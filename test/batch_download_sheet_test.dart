@@ -10,6 +10,46 @@ Track track(int i, {String platform = 'test'}) =>
     Track(platform: platform, id: i, title: 'Song $i');
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('header follows $brightness theme without list divider', (
+      tester,
+    ) async {
+      final theme = MiuixThemeData.of(brightness);
+      await tester.pumpWidget(
+        MiuixTheme(
+          data: theme,
+          child: MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showBatchDownloadSheet(
+                    context,
+                    load: (_) async => [track(1), track(2)],
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      final title = tester.widget<Text>(find.text('批量下载'));
+      expect(title.style?.color, theme.colors.onSurface);
+      expect(find.text('已选 2 / 2 首'), findsOneWidget);
+      expect(find.text('Song 1'), findsOneWidget);
+      expect(find.byType(MiuixHorizontalDivider), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BatchDownloadSheet), findsNothing);
+    });
+  }
+
   testWidgets(
     'filters local songs, selects all and disables empty submission',
     (tester) async {

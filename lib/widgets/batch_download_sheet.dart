@@ -106,6 +106,7 @@ class _BatchDownloadSheetState extends State<BatchDownloadSheet> {
                 Expanded(
                   child: MiuixText(
                     '批量下载',
+                    color: MiuixTheme.of(context).colors.onSurface,
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                   ),
@@ -182,7 +183,6 @@ class _BatchDownloadSheetState extends State<BatchDownloadSheet> {
                   ),
                 ],
               ),
-              const MiuixHorizontalDivider(),
               Expanded(
                 child: ListView.builder(
                   padding: const EdgeInsets.symmetric(vertical: 6),
