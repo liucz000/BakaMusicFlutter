@@ -27,6 +27,44 @@ fn engine() -> *mut BakaEngine {
 }
 
 #[test]
+fn source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds() {
+    let script = r#"let infoStarted=false; module.exports={platform:'Test',
+        supportedQualities:['flac','128k'],
+        getMusicInfo:async()=>{infoStarted=true;await new Promise(r=>setTimeout(r,4500));return {title:'Updated'}},
+        infoStarted:async()=>infoStarted,
+        getMediaSource:async(t,q)=>{
+            if(t.title!=='Original') throw Error('metadata changed source input');
+            if(q==='flac') await new Promise(r=>setTimeout(r,8000));
+            return {url:'https://example.test/'+q};
+        }};"#;
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    let address = engine as usize;
+    let metadata = std::thread::spawn(move || call(address as *mut BakaEngine, "getMusicInfo", json!([{"id":1}])));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while call(engine, "infoStarted", json!([])) != true {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let started = Instant::now();
+    let resolved = call(engine, "__playbackResolve", json!([{
+        "platform":"test", "track":{"id":1,"title":"Original"},
+        "preferred":"flac", "fallback":false
+    }]));
+    assert_eq!(resolved["quality"], "128k");
+    assert_eq!(resolved["track"]["title"], "Original");
+    assert!(started.elapsed() < Duration::from_secs(4));
+    let timings = resolved["timings"].as_array().unwrap();
+    assert!(!timings.iter().any(|t| t["stage"] == "getMusicInfo"));
+    assert_eq!(timings[0]["ok"], false);
+    assert!(timings[0]["ms"].as_u64().unwrap() >= 2900);
+    assert_eq!(metadata.join().unwrap()["title"], "Updated");
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
 fn ffi_requests_do_not_hold_a_global_network_lock() {
     let engine = engine();
     let address = engine as usize;

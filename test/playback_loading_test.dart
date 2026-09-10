@@ -113,6 +113,24 @@ void main() {
     }
   });
 
+  test('late metadata updates keep the loaded URL and playback intact', () async {
+    final player = ControlledAudioPlayer();
+    final handler = BakaAudioHandler(audioPlayer: player);
+    final loading = handler.playTrack(track, source);
+    await player.loadStarted.future;
+    player.loaded.complete(const Duration(minutes: 3));
+    await loading;
+    handler.updateTrackMetadata(
+      Track(platform: 'test', id: 1, title: 'Updated'),
+    );
+    expect(handler.mediaItem.value?.title, 'Updated');
+    expect(handler.mediaItem.value?.id, source.url);
+    expect((player.source as UriAudioSource).uri.toString(), source.url);
+    expect(player.plays, 1);
+    expect(player.stops, 0);
+    await player.dispose();
+  });
+
   test(
     'pending platform load can be interrupted without waiting for buffering',
     () async {

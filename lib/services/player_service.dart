@@ -151,6 +151,19 @@ class BakaAudioHandler extends BaseAudioHandler {
     return super.customAction(name, extras);
   }
 
+  void updateTrackMetadata(Track track) {
+    final item = mediaItem.value;
+    if (item == null) return;
+    mediaItem.add(
+      item.copyWith(
+        title: track.title,
+        artist: track.artists.join(', '),
+        album: track.album ?? track.platform,
+        artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
+      ),
+    );
+  }
+
   /// 播一条插件解析出的地址。headers 必须带上（bilibili 缺 Referer 403）。
   Future<void> playTrack(
     Track track,
@@ -606,6 +619,21 @@ class PlayerService {
     currentTrack.value = track;
     playbackError.value = null;
     activeQualityNotifier.value = null;
+    var displayTrack = track;
+    var sourceLoaded = false;
+    // This updates presentation only; source resolution always uses `track`.
+    unawaited(
+      RustBridge.instance
+          .getMusicInfo(track)
+          .timeout(const Duration(seconds: 3), onTimeout: () => track)
+          .then((info) {
+            if (token != _playToken) return;
+            displayTrack = info;
+            currentTrack.value = info;
+            if (sourceLoaded) handler.updateTrackMetadata(info);
+          })
+          .catchError((Object _) {}),
+    );
     try {
       final started = Stopwatch()..start();
       await handler.cancelPendingLoad();
@@ -618,7 +646,7 @@ class PlayerService {
         final next = _sourceTail.then((_) async {
           if (token != _playToken) return;
           await handler.playTrack(
-            track,
+            displayTrack,
             resolved.source,
             initialPosition: seekTo,
             autoPlay: autoPlay,
@@ -643,6 +671,8 @@ class PlayerService {
         await load();
       }
       if (token != _playToken) return;
+      sourceLoaded = true;
+      handler.updateTrackMetadata(displayTrack);
       if (kDebugMode) {
         debugPrint(
           'Playback ready: ${started.elapsedMilliseconds}ms; '

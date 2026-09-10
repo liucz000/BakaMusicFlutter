@@ -14,10 +14,10 @@ use std::{
 use tokio::sync::watch;
 
 const SOURCE_TTL: Duration = Duration::from_secs(45);
-const INFO_TTL: Duration = Duration::from_secs(300);
 const MAX_CACHE: usize = 32;
 const TOTAL_BUDGET: Duration = Duration::from_secs(30);
 const ATTEMPT_BUDGET: Duration = Duration::from_secs(8);
+const MEDIA_BUDGET: Duration = Duration::from_secs(3);
 
 struct Cached {
     created: Instant,
@@ -27,7 +27,6 @@ pub struct Playback {
     revision: AtomicU64,
     generation: watch::Sender<u64>,
     sources: Mutex<HashMap<String, Cached>>,
-    info: Mutex<HashMap<String, Cached>>,
     prefetched: Mutex<Option<String>>,
 }
 impl Default for Playback {
@@ -36,7 +35,6 @@ impl Default for Playback {
             revision: AtomicU64::new(0),
             generation: watch::channel(0).0,
             sources: Mutex::new(HashMap::new()),
-            info: Mutex::new(HashMap::new()),
             prefetched: Mutex::new(None),
         }
     }
@@ -58,7 +56,6 @@ impl Playback {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clear();
-        self.info.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
 }
 
@@ -231,7 +228,6 @@ struct Request<'a> {
     engine: &'a BakaEngine,
     hosts: HashMap<String, Arc<PluginHost>>,
     catalog: Vec<Value>,
-    revision: u64,
     lx: Option<String>,
     preferred: String,
     started: Instant,
@@ -255,39 +251,10 @@ impl Request<'_> {
         self.timings.push(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
         result
     }
-    async fn enrich(&mut self, provider: &Value, track: &Value) -> Value {
-        if !strings(&provider["methods"])
-            .iter()
-            .any(|m| m == "getMusicInfo")
-        {
-            return track.clone();
-        }
-        let key = json!([self.revision, provider["id"], track]).to_string();
-        if let Some(info) = cached(&self.engine.playback.info, &key, INFO_TTL) {
-            return info;
-        }
-        let mut result = track.clone();
-        if let Ok(Value::Object(info)) = self
-            .call(
-                provider,
-                "getMusicInfo",
-                &[track.clone()],
-                Duration::from_secs(3),
-            )
-            .await
-        {
-            if let Some(map) = result.as_object_mut() {
-                map.extend(info);
-                map.insert("id".into(), track["id"].clone());
-                remember(&self.engine.playback.info, key, result.clone());
-            }
-        }
-        result
-    }
     async fn try_track(&mut self, provider: &Value, raw: &Value) -> Result<Value, String> {
-        // Keep enrichment for plugins which need private IDs/tokens; cache it
-        // instead of guessing that all search results can skip the contract.
-        let track = self.enrich(provider, raw).await;
+        // Metadata is fetched independently by the playback UI. URL providers,
+        // including LX routes, receive the original track without waiting for it.
+        let track = raw.clone();
         let lx = self
             .lx
             .as_deref()
@@ -312,7 +279,7 @@ impl Request<'_> {
                 provider
             };
             match self
-                .call(target, "getMediaSource", &args, ATTEMPT_BUDGET)
+                .call(target, "getMediaSource", &args, MEDIA_BUDGET)
                 .await
             {
                 Ok(source) => {
@@ -475,7 +442,6 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         engine,
         hosts,
         catalog,
-        revision,
         lx: input["lx"].as_str().map(str::to_owned),
         preferred: preferred.to_owned(),
         started: Instant::now(),
