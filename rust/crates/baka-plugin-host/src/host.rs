@@ -279,9 +279,20 @@ impl PluginHost {
 
         let outcome = Arc::new(Mutex::new(None));
         let completed = outcome.clone();
+        let registration = CallRegistration {
+            calls: self.call_wakers.clone(),
+            id: self.call_sequence.fetch_add(1, Ordering::Relaxed),
+        };
+        let completion_calls = registration.calls.clone();
+        let completion_id = registration.id;
         self.context.with(move |ctx| {
             let callback = Function::new(ctx.clone(), move |ok: bool, value: String| {
                 *completed.lock().unwrap_or_else(|p| p.into_inner()) = Some((ok, value));
+                // Another caller may execute this job. Wake the result's owner,
+                // even when the shared runtime has no remaining I/O to wake it.
+                let waker = completion_calls.lock().unwrap_or_else(|p| p.into_inner())
+                    .get(&completion_id).cloned();
+                if let Some(waker) = waker { waker.wake(); }
             }).catch(&ctx).map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
             let call = format!("(done => Promise.resolve(__baka_call_entry({name_json}, {args_json})).then(v => done(true, v), e => done(false, String(e && e.message || e))))");
             let invoke = ctx.eval::<Function, _>(call).catch(&ctx)
@@ -290,10 +301,6 @@ impl PluginHost {
                 .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
             Ok::<_, BakaError>(())
         }).await?;
-        let registration = CallRegistration {
-            calls: self.call_wakers.clone(),
-            id: self.call_sequence.fetch_add(1, Ordering::Relaxed),
-        };
         // No JS Value lives across an await. Cancelling an FFI call must not
         // free a Promise from another thread outside QuickJS's runtime lock.
         let invocation = async {
@@ -428,6 +435,36 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn completion_driven_by_another_caller_wakes_the_waiter() {
+        struct Counter(AtomicU64);
+        impl Wake for Counter {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let host = PluginHost::new("wake-completion").await.unwrap();
+        host.load_script("module.exports={pending:()=>new Promise(r=>globalThis.finish=r)}")
+            .await
+            .unwrap();
+        let counter = Arc::new(Counter(AtomicU64::new(0)));
+        let waker = Waker::from(counter.clone());
+        let mut call = std::pin::pin!(host.call_entry("pending", &[]));
+        assert!(call.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+        let before = counter.0.load(Ordering::SeqCst);
+        host.eval("finish('ready')").await.unwrap();
+        // Simulate another FFI caller driving the shared QuickJS job queue.
+        while host.runtime.execute_pending_job().await.unwrap() {}
+        assert!(
+            counter.0.load(Ordering::SeqCst) > before,
+            "completed JS result must wake its owner even when another caller drives it"
+        );
+        assert_eq!(call.await.unwrap(), serde_json::json!("ready"));
+    }
 
     #[tokio::test]
     async fn evaluates_and_returns_json() {
