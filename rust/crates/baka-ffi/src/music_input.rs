@@ -96,7 +96,16 @@ fn normalize_sheet(result: Value, platform: &str, input: &str) -> Result<Value, 
     sheet.insert("title".into(), json!(title));
     sheet.insert("artwork".into(), json!(cover));
     sheet.insert("platform".into(), json!(platform));
-    sheet.insert("worksNum".into(), json!(tracks.len()));
+    // The plugin owns fetching/pagination. Do not overwrite its source total
+    // with the number of valid, unique tracks returned by normalization.
+    let total = sheet
+        .get("worksNum")
+        .and_then(text)
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(tracks.len())
+        .max(tracks.len());
+    sheet.insert("worksNum".into(), json!(total));
+    sheet.insert("importedCount".into(), json!(tracks.len()));
     sheet.insert("isImported".into(), json!(true));
     sheet.insert("musicList".into(), json!(tracks));
     Ok(Value::Object(sheet))
@@ -161,6 +170,49 @@ mod tests {
         assert_eq!(full["title"], "title");
         assert_eq!(full["description"], "desc");
         assert!(normalize_sheet(json!([]), "p", "url").is_err());
+    }
+
+    #[test]
+    fn large_imports_preserve_source_total_and_all_unique_tracks() {
+        let mut tracks: Vec<Value> = (0..1928).map(|id| json!({"id": id})).collect();
+        tracks.push(json!({"id": "42"}));
+        let sheet = normalize_sheet(
+            json!({"id": "2784566436", "worksNum": "1930", "musicList": tracks}),
+            "fixture",
+            "2784566436",
+        )
+        .unwrap();
+        assert_eq!(sheet["worksNum"], 1930);
+        assert_eq!(sheet["importedCount"], 1928);
+        assert_eq!(sheet["musicList"].as_array().unwrap().len(), 1928);
+        assert_eq!(sheet["musicList"][1927]["id"], 1927);
+    }
+
+    #[test]
+    #[ignore = "Live provider smoke test; set BAKA_QQ_PLUGIN to the updated plugin path"]
+    fn live_qq_large_import_uses_plugin_only() {
+        let source = std::fs::read_to_string(std::env::var("BAKA_QQ_PLUGIN").unwrap()).unwrap();
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let host = PluginHost::new("qq-import-smoke").await.unwrap();
+            host.load_script(&format!("const UPDATE_URL = '';\n{source}"))
+                .await
+                .unwrap();
+            let sheet = import(&host, "qq-fixture", &[json!("2784566436")])
+                .await
+                .unwrap();
+            let tracks = sheet["musicList"].as_array().unwrap();
+            println!(
+                "QQ playlist: title={}, sourceTotal={}, imported={}, first={}, last={}",
+                sheet["title"],
+                sheet["worksNum"],
+                tracks.len(),
+                tracks[0]["id"],
+                tracks.last().unwrap()["id"]
+            );
+            assert!(tracks.len() > 1000);
+            assert_eq!(sheet["title"], "我喜欢");
+            assert!(tracks.iter().all(|track| track["platform"] == "qq-fixture"));
+        });
     }
 
     #[test]

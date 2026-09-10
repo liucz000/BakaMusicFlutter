@@ -31,6 +31,70 @@ void main() {
     PlayerService.init(BakaAudioHandler(), RustBridge.instance);
   });
   testWidgets(
+    'imported snapshots expose save and repeated saves keep one library playlist',
+    (tester) async {
+      final sheet = <String, dynamic>{
+        'id': 'import-save-test',
+        'platform': 'baka',
+        'title': 'Imported snapshot',
+        'isImported': true,
+        'musicList': List.generate(1201, (i) => {'id': i, 'title': 'Song $i'}),
+      };
+      Future<void> open(bool allowSave) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CollectionPage(
+              entity: MusicEntity(
+                platform: 'baka',
+                kind: SearchKind.sheet,
+                raw: sheet,
+              ),
+              allowSave: allowSave,
+              localLoader: () async => [
+                for (final item in sheet['musicList'] as List)
+                  Track.fromJson(
+                    item as Map<String, dynamic>,
+                    platform: 'baka',
+                  ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(false);
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).onSave,
+        isNull,
+      );
+      await open(true);
+      expect(find.byTooltip('保存到我的歌单'), findsOneWidget);
+      for (var i = 0; i < 2; i++) {
+        final action = tester
+            .widget<CollectionView>(find.byType(CollectionView))
+            .onSave!;
+        await tester.runAsync(() => (action as dynamic)() as Future<void>);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('保存到我的歌单'), findsOneWidget);
+      }
+      await tester.runAsync(() async {
+        final playlists = (await LibraryService.instance.playlists())
+            .where((p) => p.title == 'Imported snapshot')
+            .toList();
+        expect(playlists, hasLength(1));
+        final tracks = await LibraryService.instance.playlistTracks(
+          playlists.single.id,
+        );
+        expect(tracks, hasLength(1201));
+        expect(tracks.last.id, 1200);
+        await LibraryService.instance.deletePlaylist(playlists.single.id);
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'custom drag persists, preserves default order and supports filtered moves',
     (tester) async {
       SharedPreferences.setMockInitialValues({});

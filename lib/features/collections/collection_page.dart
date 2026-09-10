@@ -31,10 +31,14 @@ class CollectionPage extends StatefulWidget {
     super.key,
     required this.entity,
     this.localLoader,
+    this.allowSave = false,
     this.removeTrack,
   });
   final MusicEntity entity;
   final LocalCollectionLoader? localLoader;
+
+  /// Allow saving a transient imported snapshot, not an existing library list.
+  final bool allowSave;
   final Future<void> Function(Track)? removeTrack;
   @override
   State<CollectionPage> createState() => _CollectionPageState();
@@ -383,11 +387,18 @@ class _CollectionPageState extends State<CollectionPage> {
     }
   }
 
+  bool _saving = false;
+
   Future<void> _save() async {
-    if (_tracks.isEmpty) return;
+    if (_tracks.isEmpty || _saving) return;
+    setState(() => _saving = true);
     try {
-      final id = await LibraryService.instance.createPlaylist(_entity.title);
-      await LibraryService.instance.addTracksToPlaylist(id, _tracks);
+      if (widget.allowSave && _entity.raw['isImported'] == true) {
+        await LibraryService.instance.saveImportedPlaylist(_entity.raw);
+      } else {
+        final id = await LibraryService.instance.createPlaylist(_entity.title);
+        await LibraryService.instance.addTracksToPlaylist(id, _tracks);
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -398,6 +409,8 @@ class _CollectionPageState extends State<CollectionPage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -444,7 +457,10 @@ class _CollectionPageState extends State<CollectionPage> {
           onPlay: _visible.isEmpty ? null : () => _play(0),
           downloadLoader: _downloadTracks,
           onSave:
-              !_showAlbums && widget.localLoader == null && _tracks.isNotEmpty
+              !_showAlbums &&
+                  (widget.localLoader == null || widget.allowSave) &&
+                  !_saving &&
+                  _tracks.isNotEmpty
               ? _save
               : null,
           sort: _sort,
@@ -777,6 +793,7 @@ class _CollectionViewState extends State<CollectionView> {
                     Icons.playlist_add_rounded,
                     widget.onSave!,
                     colors,
+                    tooltip: '保存到我的歌单',
                   ),
                 _roundIcon(Icons.refresh_rounded, widget.onRefresh, colors),
                 if (widget.onSearch != null)

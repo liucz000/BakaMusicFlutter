@@ -9,6 +9,7 @@ import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import '../../services/plugin_discovery.dart';
 import '../collections/collection_page.dart';
+import 'import_playlist_preview.dart';
 
 class MusicInputPage extends StatefulWidget {
   const MusicInputPage({super.key, required this.importPlaylist});
@@ -131,6 +132,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
             kind: SearchKind.sheet,
             raw: sheet,
           ),
+          allowSave: true,
           localLoader: () async => [
             for (final item in sheet['musicList'] as List)
               Track.fromJson(
@@ -197,24 +199,32 @@ class _MusicInputPageState extends State<MusicInputPage> {
                 ),
               ),
               const SizedBox(height: 20),
-              MiuixTextField(
-                controller: _input,
-                enabled: !_busy,
-                label: widget.importPlaylist ? '歌单链接或 ID' : '歌曲 ID',
-                singleLine: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _submit(),
-              ),
-              const SizedBox(height: 20),
-              MiuixButton(
-                onPressed: _busy ? null : _submit,
-                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                child: Text(
-                  _busy
-                      ? '正在处理…'
-                      : widget.importPlaylist
-                      ? '解析歌单'
-                      : '播放',
+              BakaCard(
+                insideMargin: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    MiuixTextField(
+                      controller: _input,
+                      enabled: !_busy,
+                      label: widget.importPlaylist ? '歌单链接或 ID' : '歌曲 ID',
+                      singleLine: true,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _submit(),
+                    ),
+                    const SizedBox(height: 20),
+                    MiuixButton(
+                      onPressed: _busy ? null : _submit,
+                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                      child: Text(
+                        _busy
+                            ? '正在处理…'
+                            : widget.importPlaylist
+                            ? '解析歌单'
+                            : '播放',
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (hints.isNotEmpty) ...[
@@ -233,52 +243,20 @@ class _MusicInputPageState extends State<MusicInputPage> {
                   ),
                 ),
               ],
-            ] else ...[
-              if (sheet['artwork'] is String)
-                Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      sheet['artwork'] as String,
-                      width: 160,
-                      height: 160,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox(
-                        width: 160,
-                        height: 160,
-                        child: Icon(Icons.queue_music, size: 64),
-                      ),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 20),
-              Text(sheet['title'] as String, style: theme.textStyles.title3),
-              const SizedBox(height: 8),
-              Text('${(sheet['musicList'] as List).length} 首歌曲'),
-              if (sheet['artist'] != null) Text(sheet['artist'].toString()),
-              if (sheet['description'] != null)
-                Text(sheet['description'].toString()),
-              const SizedBox(height: 20),
-              MiuixButton(
-                onPressed: _busy ? null : _open,
-                child: const Text('打开歌单'),
+            ] else
+              ImportPlaylistPreview(
+                sheet: sheet,
+                busy: _busy,
+                saved: _saved,
+                onSave: _save,
+                onOpen: _open,
+                onContinue: () => setState(() {
+                  _sheet = null;
+                  _input.clear();
+                  _error = null;
+                  _saved = false;
+                }),
               ),
-              const SizedBox(height: 12),
-              MiuixButton(
-                onPressed: _busy || _saved ? null : _save,
-                child: Text(_saved ? '已保存到音乐库' : '保存到音乐库'),
-              ),
-              MiuixTextButton(
-                '继续导入',
-                onPressed: _busy
-                    ? null
-                    : () => setState(() {
-                        _sheet = null;
-                        _input.clear();
-                        _error = null;
-                      }),
-              ),
-            ],
             if (_error != null) ...[
               const SizedBox(height: 16),
               Text(_error!, style: TextStyle(color: theme.colors.error)),
