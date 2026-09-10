@@ -559,8 +559,9 @@ const cheerioModule = (function () {
           else out.push(r);
         }
       }
-      return out;
+      return new Collection(out);
     }
+    toArray() { return this.__elems.slice(); }
     first() { return new Collection(this.__elems.slice(0, 1)); }
   }
 

@@ -12,7 +12,7 @@
 //! |---|---|---|
 //! | `axios` (get/post/getUri/bare-config, binary request bodies) | `shim::http` + JS wrapper | reqwest; getUri and byte-exact Buffer bodies are used by signed media requests. JSON bodies are parsed even under `text/plain` content-type. |
 //! | `crypto-js` (MD5, SHA1, SHA256, HmacSHA256, AES ECB/CBC Pkcs7, enc.*) | `shim::crypto` + JS wrapper | RustCrypto behind a hex boundary; NIST vectors in tests. |
-//! | `cheerio` (`load`, `$`, text/attr/children/find/each/map) | pure JS mini-DOM in `shim::js` | single-compound selectors only; throws on anything else. |
+//! | `cheerio` (`load`, `$`, text/attr/children/find/each/map/toArray/first) | pure JS mini-DOM in `shim::js` | single-compound selectors only; `map` returns a chainable collection. |
 //! | `pako.inflate` (1 site, KRC lyrics) | `flate2` zlib inflate | `{to:'string'}` only. |
 //! | `he.decode` (34 sites) | `html-escape` | decode only. |
 //! | `qs.stringify` (9 sites, flat maps) | pure JS | |
