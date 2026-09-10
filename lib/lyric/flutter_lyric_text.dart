@@ -260,7 +260,14 @@ class _LyricLayout {
 
 class _LyricPainter extends CustomPainter {
   _LyricPainter(this.layout, this.widget, this.reduceMotion)
-    : super(repaint: widget.position);
+    : super(
+        repaint:
+            widget.frozenPosition == null &&
+                !(widget.dimColor == widget.brightColor &&
+                    (reduceMotion || widget.activity <= 0))
+            ? widget.position
+            : null,
+      );
   final _LyricLayout layout;
   final FlutterLyricText widget;
   final bool reduceMotion;
@@ -273,6 +280,26 @@ class _LyricPainter extends CustomPainter {
     final amplitude = reduceMotion
         ? 0.0
         : (widget.style.fontSize ?? 28) * .05 * activity;
+    if (widget.dimColor == widget.brightColor &&
+        (reduceMotion || activity == 0)) {
+      _ink(
+        canvas,
+        Offset.zero & size,
+        Paint()..color = widget.dimColor,
+        () => layout.texture.paint(canvas, Offset(0, layout.rubyHeight)),
+      );
+      for (final label in layout.ruby) {
+        canvas.save();
+        canvas.translate(label.offset.dx, label.offset.dy);
+        _paintLayout(
+          canvas,
+          Size(label.layout.text.width, label.layout.height),
+          label.layout,
+        );
+        canvas.restore();
+      }
+      return;
+    }
     layout.frame.update(
       widget.frozenPosition ?? widget.position.value,
       amplitude,

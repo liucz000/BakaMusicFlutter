@@ -6,7 +6,56 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _ObservedPosition extends ValueNotifier<Duration> {
+  _ObservedPosition() : super(Duration.zero);
+
+  bool get isObserved => hasListeners;
+}
+
 void main() {
+  testWidgets('only live animated ink subscribes to the lyric clock', (
+    tester,
+  ) async {
+    final position = _ObservedPosition();
+    final line = LyricLine(
+      startTime: Duration.zero,
+      text: 'AAA',
+      words: [
+        LyricWord(
+          text: 'AAA',
+          startTime: Duration.zero,
+          duration: const Duration(seconds: 3),
+        ),
+      ],
+    );
+    Future<void> show({required bool active, Duration? frozen}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: KaraokeText(
+              line: line,
+              position: position,
+              style: const TextStyle(fontSize: 32),
+              dimColor: Colors.grey,
+              brightColor: active ? Colors.white : Colors.grey,
+              activity: active ? 1 : 0,
+              frozenPosition: frozen,
+            ),
+          ),
+        );
+    await show(active: false);
+    expect(position.isObserved, isFalse);
+    await show(active: true);
+    expect(position.isObserved, isTrue);
+    await show(active: true, frozen: const Duration(seconds: 1));
+    expect(position.isObserved, isFalse);
+    await show(active: true);
+    expect(position.isObserved, isTrue);
+    await show(active: false);
+    expect(position.isObserved, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    position.dispose();
+  });
+
   for (final direction in TextDirection.values) {
     testWidgets(
       'Flutter ink is visible, centered and releases once: $direction',
