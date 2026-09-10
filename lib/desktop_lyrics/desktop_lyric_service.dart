@@ -75,7 +75,6 @@ class DesktopLyricService with WidgetsBindingObserver {
         error.value = '桌面歌词切换失败：$e';
       }
     };
-    _player.resolvedTrack.addListener(_load);
     _player.lyricOffsetMs.addListener(_snapshot);
     _player.handler.player.playerStateStream.listen((_) => _snapshot());
     _player.handler.player.playbackEventStream.listen((_) => _snapshot());
@@ -177,7 +176,7 @@ class DesktopLyricService with WidgetsBindingObserver {
   void _load() async {
     final request = ++_request;
     if (!settings.value.enabled) return;
-    final track = _player.resolvedTrack.value ?? _player.currentTrack.value;
+    final track = _player.currentTrack.value;
     _document = {
       'lines': <dynamic>[],
       'title': track?.title ?? 'BakaMusic',

@@ -100,7 +100,7 @@
       description: info.description, kind: 'lx', sources,
       async getMediaSource(track, quality, source) {
         if (!sources[source] || !sources[source].qualities.includes(quality)) throw new Error('LX quality unsupported: '+quality);
-        const result = await handler({source, action:'musicUrl', info:{type:quality,musicInfo:toLxMusicInfo(source,track)}});
+        const result = await handler({source, action:'musicUrl', info:{type:quality,musicInfo:toLxMusicInfo(source,replaceLxMusicQualities({...track}, sources[source].qualities, true))}});
         const value = typeof result === 'string' ? {url:result} : result;
         if (!value || !/^https?:\/\//i.test(value.url || '')) throw new Error('LX returned an invalid media URL');
         return value;

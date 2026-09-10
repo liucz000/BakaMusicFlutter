@@ -12,6 +12,7 @@ import '../data/lyric/lyric_line.dart';
 // lazy static）；引擎指针以地址（int）跨 isolate 传递——它指向进程堆，
 // 进程内有效。
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -420,7 +421,8 @@ class RustBridge {
       if (p.id == id || p.platform == id) return p;
       final legacy = const {
         'wy': ['网易云音乐', '网易云', 'netease cloud music', 'netease'],
-        'qq': ['qq音乐', 'qq 音乐', 'qq music', 'tencent'],
+        'qq': ['tx', 'qq音乐', 'qq 音乐', 'qq music', 'tencent'],
+        'tx': ['qq', 'qq音乐', 'qq 音乐', 'qq music', 'tencent'],
         'kg': ['酷狗音乐', '酷狗', 'kugou'],
         'kw': ['酷我音乐', '酷我', 'kuwo'],
         'mg': ['咪咕音乐', '咪咕', 'migu'],
@@ -529,6 +531,7 @@ class RustBridge {
     final result = await callEntry(track.platform, '__qualityChoices', [
       track.toPluginJson(),
       allowed,
+      lx?.kind == 'lx' && source != null && lx!.sources[source] is Map,
     ]).timeout(const Duration(seconds: 15));
     final json = result as Map<String, dynamic>;
     return (
@@ -712,6 +715,8 @@ class RustBridge {
   }
 
   /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。
+  static final _lyricRequests = <String, Future<LyricText>>{};
+
   Future<LyricText> getLyric(Track track, {bool useAssociatedSource = true}) {
     final source = useAssociatedSource
         ? playbackQueue({
@@ -729,6 +734,45 @@ class RustBridge {
     final engine = _engineAddress;
     final platform = pluginFor(track.platform)?.id ?? track.platform;
     final trackJson = track.toPluginJson();
+    final key = jsonEncode([
+      engine,
+      catalogRevision.value,
+      platform,
+      trackJson,
+    ]);
+    final existing = _lyricRequests[key];
+    if (existing != null) return existing;
+    if (_lyricRequests.length >= 32) {
+      _lyricRequests.remove(_lyricRequests.keys.first);
+    }
+    final request = _fetchLyric(engine, platform, trackJson);
+    _lyricRequests[key] = request;
+    unawaited(
+      request.then<void>(
+        (value) {
+          if (value.rawLrc.trim().isEmpty &&
+              (value.parsedLines?.isEmpty ?? true) &&
+              identical(_lyricRequests[key], request)) {
+            _lyricRequests.remove(key);
+          }
+        },
+        onError: (Object e, StackTrace st) {
+          if (identical(_lyricRequests[key], request)) {
+            _lyricRequests.remove(key);
+          }
+        },
+      ),
+    );
+    return request;
+  }
+
+  // Keep isolate closures separate from cache bookkeeping: Futures are not
+  // sendable, and Dart closures in one scope can share a captured context.
+  static Future<LyricText> _fetchLyric(
+    int engine,
+    String platform,
+    Map<String, dynamic> trackJson,
+  ) {
     return Isolate.run(() {
       final raw = _BakaFfi.instance.call(engine, platform, 'getLyric', [
         trackJson,

@@ -40,9 +40,9 @@ module.exports = {
       expect(first.diagnostics['cacheHit'], false);
       final second = await resolver.resolveDetailed(track);
       expect(second.diagnostics['cacheHit'], true);
-      expect(await bridge.callEntry(track.platform, 'count', []), 2);
+      expect(await bridge.callEntry(track.platform, 'count', []), 5);
       await resolver.resolveDetailed(track, fresh: true);
-      expect(await bridge.callEntry(track.platform, 'count', []), 4);
+      expect(await bridge.callEntry(track.platform, 'count', []), 10);
 
       final oldToken = bridge.beginPlaybackRequest();
       final slow = resolver.resolveDetailed(

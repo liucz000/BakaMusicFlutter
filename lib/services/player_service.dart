@@ -617,6 +617,12 @@ class PlayerService {
     final track = _queue[_queueIndex];
     resolvedTrack.value = null;
     currentTrack.value = track;
+    // Start lyrics independently, even when the player page is closed.
+    unawaited(
+      RustBridge.instance
+          .getLyric(track)
+          .then<void>((_) {}, onError: (Object e, StackTrace st) {}),
+    );
     playbackError.value = null;
     activeQualityNotifier.value = null;
     var displayTrack = track;

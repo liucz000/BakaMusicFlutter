@@ -252,6 +252,48 @@ impl Request<'_> {
         result
     }
     async fn try_track(&mut self, provider: &Value, raw: &Value) -> Result<Value, String> {
+        // Start details alongside URL work, never ahead of lyrics or as a
+        // prerequisite for a playable search result. Some providers need a
+        // hydrated hash/token; retry with details only after the direct attempt.
+        let host = provider["id"]
+            .as_str()
+            .and_then(|id| self.hosts.get(id))
+            .cloned();
+        let input = raw.clone();
+        // Separate tasks retain independent wakeups when a URL timeout cancels
+        // its QuickJS promise. Abort the metadata task on every exit path.
+        struct PendingInfo(tokio::task::JoinHandle<Option<Value>>);
+        impl Drop for PendingInfo {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let mut info = PendingInfo(tokio::spawn(async move {
+            let host = host?;
+            tokio::time::timeout(ATTEMPT_BUDGET, host.call_entry("getMusicInfo", &[input]))
+                .await
+                .ok()?
+                .ok()
+        }));
+        let original = self.try_track_raw(provider, raw).await;
+        if original.is_ok() {
+            return original;
+        }
+        let info = (&mut info.0).await.ok().flatten();
+        if let Some(Value::Object(fields)) = info {
+            let mut enriched = raw.clone();
+            for (key, value) in fields {
+                if key != "id" && key != "platform" && !value.is_null() {
+                    enriched[&key] = value;
+                }
+            }
+            if enriched != *raw {
+                return self.try_track_raw(provider, &enriched).await;
+            }
+        }
+        original
+    }
+    async fn try_track_raw(&mut self, provider: &Value, raw: &Value) -> Result<Value, String> {
         // Metadata is fetched independently by the playback UI. URL providers,
         // including LX routes, receive the original track without waiting for it.
         let track = raw.clone();

@@ -229,7 +229,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _controlsPlaying = _player.playingStream.listen(_controls.setPlaying);
     _player.currentTrack.addListener(_onTrackChanged);
     LibraryService.instance.favoritesRevision.addListener(_onFavoritesChanged);
-    _player.resolvedTrack.addListener(_onResolvedTrackChanged);
     _onTrackChanged();
   }
 
@@ -239,7 +238,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     LibraryService.instance.favoritesRevision.removeListener(
       _onFavoritesChanged,
     );
-    _player.resolvedTrack.removeListener(_onResolvedTrackChanged);
     _lyricRequest++;
     _manualExitTimer?.cancel();
     _measurementCorrection?.cancel();
@@ -287,16 +285,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _lastAutoScrollIndex = -1;
     });
     if (track == null) return;
-    _loadLyric(_player.resolvedTrack.value ?? track);
+    _loadLyric(track);
     _refreshFavorite(track);
-  }
-
-  void _onResolvedTrackChanged() {
-    final track = _player.resolvedTrack.value;
-    _lyricRequest++;
-    if (track != null && _player.currentTrack.value != null) {
-      _loadLyric(track);
-    }
   }
 
   Future<void> _refreshFavorite(Track track) async {
