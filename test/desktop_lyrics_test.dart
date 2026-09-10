@@ -158,7 +158,7 @@ void main() {
         find.byType(KaraokeText),
       )) {
         expect(karaoke.textAlign, TextAlign.center);
-        expect(karaoke.activity, 0);
+        expect(karaoke.activity, 1);
         expect(
           karaoke.dimColor,
           karaoke.line.hasWordByWord ? Colors.white : const Color(0xFF8CE9FF),
@@ -223,7 +223,7 @@ void main() {
       expect(roman.line.hasWordByWord, true);
       expect(roman.dimColor, Colors.white);
       expect(roman.brightColor, const Color(0xFF8CE9FF));
-      expect(roman.activity, 0);
+      expect(roman.activity, 1);
       await send(
         'settings',
         const DesktopLyricSettings(
@@ -252,6 +252,7 @@ void main() {
         find.byType(KaraokeText),
       )) {
         expect(karaoke.dimColor, karaoke.brightColor);
+        expect(karaoke.activity, 0);
       }
       await tester.tapAt(
         tester.getCenter(

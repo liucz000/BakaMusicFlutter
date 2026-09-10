@@ -260,7 +260,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                 lineDuration: line.lineDuration,
               ),
               position: _position,
-              activity: 0,
+              activity: _settings.wordByWord ? 1 : 0,
               dimColor:
                   _settings.wordByWord && line.romanizationWords.isNotEmpty
                   ? Color(_settings.unsungColor)
@@ -280,7 +280,9 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                 ? Color(_settings.unsungColor)
                 : Color(_settings.color),
             brightColor: Color(_settings.color),
-            activity: 0,
+            // Use the main lyric's overlapping Rust word-motion envelope;
+            // zero activity disables lift and sustained-word emphasis entirely.
+            activity: _settings.wordByWord ? 1 : 0,
             textAlign: align,
           ),
           if (_settings.translation && (line.translation?.isNotEmpty ?? false))
