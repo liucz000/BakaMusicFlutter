@@ -1,0 +1,8 @@
+[toolchain]
+# Pinned so CI, the Android NDK build and local dev agree. Bump deliberately.
+channel = "1.93.1"
+components = ["rustfmt", "clippy"]
+targets = [
+    "aarch64-linux-android",
+    "x86_64-pc-windows-msvc",
+]

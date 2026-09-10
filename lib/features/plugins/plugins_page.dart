@@ -1,0 +1,824 @@
+import 'dart:io';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../rust/bridge.dart';
+import '../../widgets/baka_menu.dart';
+
+class PluginsPage extends StatefulWidget {
+  const PluginsPage({super.key});
+  @override
+  State<PluginsPage> createState() => _PluginsPageState();
+}
+
+class _PluginsPageState extends State<PluginsPage> {
+  final _input = TextEditingController();
+  final _code = TextEditingController();
+  final _bridge = RustBridge.instance;
+  bool _busy = false;
+  bool _reordering = false;
+  String? _message;
+  String _kind = 'auto';
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy || _reordering || !mounted) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await action();
+      if (mounted) setState(() => _message = '操作完成');
+    } catch (e) {
+      if (mounted) setState(() => _message = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _import() => _run(() async {
+    final input = _input.text.trim();
+    if (_code.text.trim().isNotEmpty) {
+      await _bridge.importPlugin(
+        input.isEmpty ? 'plugin.js' : input,
+        _code.text,
+        kind: _kind,
+      );
+      _code.clear();
+    } else if (input.startsWith('https://') || input.startsWith('http://')) {
+      final result = await _bridge.reloadPluginsFromUrls([input], kind: _kind);
+      if (result.failures.isNotEmpty) {
+        throw StateError(result.failures.join('\n'));
+      }
+    } else {
+      final file = File(input);
+      if (await file.length() > 5 * 1024 * 1024) {
+        throw const FormatException('插件超过 5 MB');
+      }
+      await _bridge.importPlugin(
+        file.uri.pathSegments.last,
+        await file.readAsString(),
+        kind: _kind,
+      );
+    }
+  });
+
+  Future<void> _pick() => _run(() async {
+    final result = await const MethodChannel('cc.baka.music/documents')
+        .invokeMapMethod<String, dynamic>('pickPlugin');
+    if (result == null) return;
+    await _bridge.importPlugin(
+      result['name'] as String,
+      result['payload'] as String,
+      kind: _kind,
+    );
+  });
+
+  Future<void> _remove(String id, String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除 $name？'),
+        content: const Text('移除插件及其本地脚本，已收藏歌曲将保留。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await _run(() => _bridge.removePlugin(id));
+  }
+
+  Future<void> _logs(String id) => _run(() async {
+    final logs = await _bridge.callEntry(id, '__hostLogs', []);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('插件日志'),
+        content: SizedBox(
+          width: 600,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              (logs as List).isEmpty ? '暂无日志' : logs.join('\n'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  });
+
+  Future<void> _variables(
+    Map<String, String> item,
+    PluginCatalogItem plugin,
+  ) async {
+    final saved = jsonDecode(item['variables'] ?? '{}') as Map;
+    final controllers = <String, TextEditingController>{};
+    for (final v in plugin.userVariables) {
+      final key = v['key'];
+      if (key is String) {
+        controllers[key] = TextEditingController(
+          text: saved[key]?.toString() ?? v['defaultValue']?.toString() ?? '',
+        );
+      }
+    }
+    try {
+      final values = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('${plugin.platform} · 配置'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final v in plugin.userVariables)
+                  if (controllers.containsKey(v['key']))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TextField(
+                        controller: controllers[v['key']],
+                        decoration: InputDecoration(
+                          labelText: (v['name'] ?? v['key']).toString(),
+                          helperText: v['hint']?.toString(),
+                        ),
+                        obscureText: v['type'] == 'password',
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, {
+                for (final e in controllers.entries) e.key: e.value.text,
+              }),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      );
+      if (values != null) {
+        await _run(() => _bridge.setPluginVariables(item['platform']!, values));
+      }
+    } finally {
+      for (final c in controllers.values) {
+        c.dispose();
+      }
+    }
+  }
+
+  String _sectionKind = 'native';
+
+  Future<void> _showImport() async {
+    var mode = 0;
+    var working = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, update) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            24,
+            0,
+            24,
+            MediaQuery.viewInsetsOf(sheetContext).bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  '添加插件',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '导入你信任的脚本，扩展音乐来源。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 22),
+                SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('链接 / 订阅')),
+                    ButtonSegment(value: 1, label: Text('粘贴代码')),
+                  ],
+                  selected: {mode},
+                  onSelectionChanged: working
+                      ? null
+                      : (v) => update(() => mode = v.first),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _input,
+                  enabled: !working,
+                  decoration: InputDecoration(
+                    labelText: mode == 0 ? '插件或订阅地址' : '脚本名称',
+                    hintText: mode == 0
+                        ? 'https://…/plugin.js'
+                        : 'my-source.js',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (mode == 1) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _code,
+                    enabled: !working,
+                    minLines: 5,
+                    maxLines: 8,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'JavaScript',
+                      alignLabelWithHint: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                BakaMenu<String>(
+                  tooltip: '插件类型',
+                  selected: _kind,
+                  enabled: !working,
+                  items: const [
+                    BakaMenuItem(
+                      'auto',
+                      '自动识别',
+                      icon: Icons.auto_awesome_outlined,
+                    ),
+                    BakaMenuItem(
+                      'native',
+                      '普通插件',
+                      icon: Icons.extension_outlined,
+                    ),
+                    BakaMenuItem('lx', 'LX 音源', icon: Icons.graphic_eq_rounded),
+                  ],
+                  onSelected: (v) => update(() => _kind = v),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.extension_outlined, size: 20),
+                        const SizedBox(width: 12),
+                        const Expanded(child: Text('插件类型')),
+                        Text(
+                          const {
+                            'auto': '自动识别',
+                            'native': '普通插件',
+                            'lx': 'LX 音源',
+                          }[_kind]!,
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.expand_more, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: working
+                      ? null
+                      : () async {
+                          if (mode == 0) _code.clear();
+                          update(() => working = true);
+                          await _import();
+                          if (!sheetContext.mounted) return;
+                          update(() => working = false);
+                          if (_message == '操作完成') Navigator.pop(sheetContext);
+                        },
+                  icon: working
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_rounded),
+                  label: Text(working ? '正在导入…' : '导入插件'),
+                ),
+                if (Platform.isAndroid)
+                  TextButton.icon(
+                    onPressed: working
+                        ? null
+                        : () async {
+                            update(() => working = true);
+                            await _pick();
+                            if (!sheetContext.mounted) return;
+                            update(() => working = false);
+                            if (_message == '操作完成') Navigator.pop(sheetContext);
+                          },
+                    icon: const Icon(Icons.folder_open_rounded),
+                    label: const Text('从设备选择 JS 文件'),
+                  ),
+                if (_message != null && _message != '操作完成')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      _message!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reorder(
+    List<Map<String, String>> visible,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    if (_busy || _reordering || oldIndex == newIndex) return;
+    final ids = visible.map((p) => p['platform']!).toList();
+    ids.insert(newIndex, ids.removeAt(oldIndex));
+    final visibleIds = ids.toSet();
+    var cursor = 0;
+    _reordering = true;
+    try {
+      await _bridge.reorderPlugins([
+        for (final p in _bridge.installedPlugins)
+          visibleIds.contains(p['platform']) ? ids[cursor++] : p['platform']!,
+      ]);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('排序保存失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _reordering = false);
+    }
+  }
+
+  Widget _pluginCard(Map<String, String> item, int index) {
+    final colors = Theme.of(context).colorScheme;
+    final id = item['platform']!;
+    final p = _bridge.pluginFor(id);
+    final enabled = item['enabled'] != 'false';
+    final isLx = item['kind'] == 'lx';
+    final selected = _bridge.selectedLxId == id;
+    final name = p?.platform ?? item['name']!;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(24),
+        border: selected && enabled
+            ? Border.all(color: colors.primary.withValues(alpha: .45))
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: isLx
+                      ? colors.tertiaryContainer
+                      : colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  isLx ? Icons.graphic_eq_rounded : Icons.extension_rounded,
+                  color: isLx
+                      ? colors.onTertiaryContainer
+                      : colors.onPrimaryContainer,
+                  size: 23,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (p?.version.isNotEmpty ?? false) 'v${p!.version}',
+                        if (p?.author.isNotEmpty ?? false) p!.author,
+                        enabled ? '已启用' : '已停用',
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: enabled,
+                onChanged: _busy
+                    ? null
+                    : (v) => _run(() => _bridge.setPluginEnabled(id, v)),
+              ),
+            ],
+          ),
+          if (p?.description.isNotEmpty ?? false)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                p!.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          if (item['error']?.isNotEmpty ?? false)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                item['error']!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: colors.error),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              ReorderableDragStartListener(
+                index: index,
+                enabled: !_busy && !_reordering,
+                child: const Tooltip(
+                  message: '拖动排序',
+                  child: Padding(
+                    padding: EdgeInsets.only(right: 12, top: 12, bottom: 12),
+                    child: Icon(Icons.drag_handle_rounded),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: isLx
+                    ? Text(
+                        p?.sources.keys.join(' · ').toUpperCase() ?? 'LX 音源',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: .6,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    : Text(
+                        p?.methods
+                                .where(
+                                  (m) => [
+                                    'search',
+                                    'getLyric',
+                                    'getAlbumInfo',
+                                    'getMusicSheetInfo',
+                                  ].contains(m),
+                                )
+                                .map(
+                                  (m) => const {
+                                    'search': '搜索',
+                                    'getLyric': '歌词',
+                                    'getAlbumInfo': '专辑',
+                                    'getMusicSheetInfo': '歌单',
+                                  }[m],
+                                )
+                                .join(' · ') ??
+                            '普通插件',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+              ),
+              if (isLx && enabled)
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () =>
+                            _run(() => _bridge.selectLx(selected ? null : id)),
+                  icon: Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    selected ? '使用中' : '使用',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              BakaMenu<String>(
+                tooltip: '插件选项',
+                enabled: !_busy,
+                onSelected: (value) {
+                  switch (value) {
+                    case 'update':
+                      _run(() async {
+                        final result = await _bridge.reloadPluginsFromUrls([
+                          item['srcUrl']!,
+                        ], kind: item['kind']!);
+                        if (result.failures.isNotEmpty) {
+                          throw StateError(result.failures.join('\n'));
+                        }
+                      });
+                    case 'logs':
+                      _logs(id);
+                    case 'config':
+                      _variables(item, p!);
+                    case 'remove':
+                      _remove(id, name);
+                    case 'info':
+                      showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: Text(name),
+                          content: SingleChildScrollView(
+                            child: SelectableText(
+                              '${item['srcUrl']!.isEmpty ? '本地导入' : item['srcUrl']}\n\n${p?.description ?? ''}',
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('关闭'),
+                            ),
+                          ],
+                        ),
+                      );
+                  }
+                },
+                items: [
+                  const BakaMenuItem('info', '插件信息', icon: Icons.info_outline),
+                  if (item['srcUrl']!.isNotEmpty)
+                    const BakaMenuItem(
+                      'update',
+                      '检查更新',
+                      icon: Icons.update_rounded,
+                    ),
+                  if (p != null)
+                    const BakaMenuItem(
+                      'logs',
+                      '运行日志',
+                      icon: Icons.receipt_long_outlined,
+                    ),
+                  if (p != null && p.userVariables.isNotEmpty)
+                    const BakaMenuItem(
+                      'config',
+                      '插件配置',
+                      icon: Icons.tune_rounded,
+                    ),
+                  const BakaMenuItem(
+                    'remove',
+                    '删除插件',
+                    icon: Icons.delete_outline,
+                    destructive: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: colors.surface,
+      appBar: AppBar(
+        title: const Text('插件管理'),
+        actions: [
+          IconButton(
+            tooltip: '添加插件',
+            onPressed: _busy ? null : _showImport,
+            icon: const Icon(Icons.add_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: ValueListenableBuilder<int>(
+        valueListenable: _bridge.catalogRevision,
+        builder: (context, _, child) {
+          final installed = _bridge.installedPlugins;
+          final visible = installed
+              .where((p) => p['kind'] == _sectionKind)
+              .toList();
+          final active = _bridge.pluginFor(_bridge.selectedLxId ?? '');
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '你的音乐，更多来源',
+                        style: TextStyle(
+                          fontSize: 25,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.5,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        '普通插件负责内容，LX 音源负责播放解析。',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      Material(
+                        color: colors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(18),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          leading: Icon(
+                            Icons.headphones_rounded,
+                            color: colors.primary,
+                          ),
+                          title: const Text(
+                            '播放解析',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                          subtitle: Text(
+                            active?.platform ?? '使用普通插件',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          trailing: active == null
+                              ? null
+                              : TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () =>
+                                            _run(() => _bridge.selectLx(null)),
+                                  child: const Text('重置'),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<String>(
+                          segments: [
+                            ButtonSegment(
+                              value: 'native',
+                              label: Text(
+                                '普通插件 ${installed.where((p) => p['kind'] != 'lx').length}',
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: 'lx',
+                              label: Text(
+                                'LX 音源 ${installed.where((p) => p['kind'] == 'lx').length}',
+                              ),
+                            ),
+                          ],
+                          selected: {_sectionKind},
+                          onSelectionChanged: (v) =>
+                              setState(() => _sectionKind = v.first),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_busy)
+                const SliverToBoxAdapter(
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+              if (_message != null && _message != '操作完成')
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: SelectableText(
+                      _message!,
+                      style: TextStyle(color: colors.error),
+                    ),
+                  ),
+                ),
+              if (_bridge.startupPluginError != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _bridge.startupPluginError!,
+                      style: TextStyle(color: colors.error),
+                    ),
+                  ),
+                ),
+              if (visible.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(36, 46, 36, 24),
+                    child: Column(
+                      children: [
+                        Icon(
+                          _sectionKind == 'lx'
+                              ? Icons.graphic_eq_rounded
+                              : Icons.extension_outlined,
+                          size: 44,
+                          color: colors.outline,
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          _sectionKind == 'lx' ? '还没有 LX 音源' : '还没有普通插件',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _sectionKind == 'lx'
+                              ? '为已有的内容来源添加播放解析'
+                              : '添加插件后，即可搜索音乐和浏览歌单',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        FilledButton.icon(
+                          onPressed: _showImport,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('添加插件'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              SliverReorderableList(
+                itemCount: visible.length,
+                proxyDecorator: (child, index, animation) =>
+                    Material(type: MaterialType.transparency, child: child),
+                onReorderItem: (oldIndex, newIndex) =>
+                    _reorder(visible, oldIndex, newIndex),
+                itemBuilder: (context, i) => KeyedSubtree(
+                  key: ValueKey(visible[i]['platform']),
+                  child: _pluginCard(visible[i], i),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: MediaQuery.paddingOf(context).bottom + 24,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

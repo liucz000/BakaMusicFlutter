@@ -1,0 +1,535 @@
+//! Playback source policy and request lifetime belong to Rust. The platform
+//! player consumes only the resolved URL/headers and the final track identity.
+use super::{BakaEngine, quality_request::ORDER};
+use baka_plugin_host::PluginHost;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::watch;
+
+const SOURCE_TTL: Duration = Duration::from_secs(45);
+const INFO_TTL: Duration = Duration::from_secs(300);
+const MAX_CACHE: usize = 32;
+const TOTAL_BUDGET: Duration = Duration::from_secs(30);
+const ATTEMPT_BUDGET: Duration = Duration::from_secs(8);
+
+struct Cached {
+    created: Instant,
+    value: Value,
+}
+pub struct Playback {
+    revision: AtomicU64,
+    generation: watch::Sender<u64>,
+    sources: Mutex<HashMap<String, Cached>>,
+    info: Mutex<HashMap<String, Cached>>,
+    prefetched: Mutex<Option<String>>,
+}
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            revision: AtomicU64::new(0),
+            generation: watch::channel(0).0,
+            sources: Mutex::new(HashMap::new()),
+            info: Mutex::new(HashMap::new()),
+            prefetched: Mutex::new(None),
+        }
+    }
+}
+impl Playback {
+    pub fn begin(&self) -> u64 {
+        let mut token = 0;
+        self.generation.send_modify(|value| {
+            *value += 1;
+            token = *value;
+        });
+        *self.prefetched.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        token
+    }
+    pub fn invalidate(&self) {
+        self.revision.fetch_add(1, Ordering::SeqCst);
+        self.begin();
+        self.sources
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+        self.info.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+}
+
+pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
+    let remaining =
+        input["durationMs"].as_i64().unwrap_or(0) - input["positionMs"].as_i64().unwrap_or(0);
+    if input["playing"] != true || !(1..=20000).contains(&remaining) {
+        return Value::Null;
+    }
+    let token = input["token"].as_u64();
+    if token != Some(*engine.playback.generation.borrow()) {
+        return Value::Null;
+    }
+    let queue = engine.queue.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(next) = queue.next_track() else {
+        return Value::Null;
+    };
+    let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"lx":input["lx"],"token":token,"prefetch":true,"fallback":true});
+    let key = request.to_string();
+    let mut previous = engine
+        .playback
+        .prefetched
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if previous.as_ref() == Some(&key) {
+        return Value::Null;
+    }
+    *previous = Some(key);
+    request
+}
+fn cached(cache: &Mutex<HashMap<String, Cached>>, key: &str, ttl: Duration) -> Option<Value> {
+    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    cache.retain(|_, entry| entry.created.elapsed() < ttl);
+    cache.get(key).map(|entry| entry.value.clone())
+}
+fn remember(cache: &Mutex<HashMap<String, Cached>>, key: String, value: Value) {
+    let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if cache.len() >= MAX_CACHE {
+        if let Some(oldest) = cache
+            .iter()
+            .min_by_key(|(_, entry)| entry.created)
+            .map(|(key, _)| key.clone())
+        {
+            cache.remove(&oldest);
+        }
+    }
+    cache.insert(
+        key,
+        Cached {
+            created: Instant::now(),
+            value,
+        },
+    );
+}
+fn text(value: &Value) -> String {
+    value.as_str().map(str::to_owned).unwrap_or_else(|| {
+        if value.is_null() {
+            String::new()
+        } else {
+            value.to_string()
+        }
+    })
+}
+fn source_code(name: &str) -> Option<&'static str> {
+    match name.trim().to_lowercase().as_str() {
+        "tx" | "qq" | "qq音乐" | "qq 音乐" | "qq music" | "tencent" => Some("tx"),
+        "wy" | "网易云音乐" | "网易云" | "netease cloud music" | "netease" => Some("wy"),
+        "kg" | "酷狗音乐" | "酷狗" | "kugou" => Some("kg"),
+        "kw" | "酷我音乐" | "酷我" | "kuwo" => Some("kw"),
+        "mg" | "咪咕音乐" | "咪咕" | "migu" => Some("mg"),
+        _ => None,
+    }
+}
+fn plugin<'a>(catalog: &'a [Value], platform: &str) -> Option<&'a Value> {
+    catalog
+        .iter()
+        .find(|p| p["id"] == platform || p["platform"] == platform)
+        .or_else(|| {
+            catalog.iter().find(|p| {
+                p["kind"] != "lx"
+                    && source_code(platform).is_some()
+                    && source_code(platform) == source_code(p["platform"].as_str().unwrap_or(""))
+            })
+        })
+}
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+fn ladder(preferred: &str) -> Vec<String> {
+    match ORDER.iter().position(|q| *q == preferred) {
+        Some(i) => ORDER[i..].iter().map(|q| q.to_string()).collect(),
+        None => std::iter::once(preferred.to_owned())
+            .chain(ORDER.iter().map(|q| q.to_string()))
+            .collect(),
+    }
+}
+fn qualities(track: &Value, provider: &Value, lx: Option<(&Value, &str)>) -> Vec<String> {
+    if let Some((lx, source)) = lx {
+        return strings(&lx["sources"][source]["qualities"]);
+    }
+    if let Some(map) = track["qualities"].as_object().filter(|map| !map.is_empty()) {
+        return map.keys().cloned().collect();
+    }
+    if let Some(map) = track["source"].as_object() {
+        let keys: Vec<_> = map
+            .iter()
+            .filter(|(_, v)| !v["url"].is_null() || !v["size"].is_null())
+            .map(|(k, _)| k.clone())
+            .collect();
+        if !keys.is_empty() {
+            return keys;
+        }
+    }
+    strings(&provider["supportedQualities"])
+}
+fn duration(track: &Value) -> Option<f64> {
+    track["durationMs"]
+        .as_f64()
+        .or_else(|| track["duration_ms"].as_f64())
+        .or_else(|| {
+            track["duration"]
+                .as_f64()
+                .map(|n| if n > 0. && n < 10000. { n * 1000. } else { n })
+        })
+}
+fn same_song(a: &Value, b: &Value) -> bool {
+    match (duration(a), duration(b)) {
+        (Some(a), Some(b)) => (a - b).abs() <= 10000.,
+        _ => true,
+    }
+}
+fn artist_name(v: &Value) -> String {
+    if let Some(a) = v.as_array() {
+        return a.first().map(artist_name).unwrap_or_default();
+    }
+    if v.is_object() {
+        return text(
+            v.get("name")
+                .or_else(|| v.get("artistName"))
+                .or_else(|| v.get("singerName"))
+                .unwrap_or(&Value::Null),
+        );
+    }
+    text(v)
+}
+fn keyword(track: &Value) -> String {
+    let title = text(
+        track
+            .get("title")
+            .or_else(|| track.get("name"))
+            .unwrap_or(&Value::Null),
+    );
+    let artist = ["artists", "singerList", "artist"]
+        .iter()
+        .map(|key| artist_name(&track[*key]))
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
+    format!("{title} {artist}").trim().to_owned()
+}
+
+struct Request<'a> {
+    engine: &'a BakaEngine,
+    hosts: HashMap<String, Arc<PluginHost>>,
+    catalog: Vec<Value>,
+    revision: u64,
+    lx: Option<String>,
+    preferred: String,
+    started: Instant,
+    timings: Vec<Value>,
+}
+impl Request<'_> {
+    async fn call(
+        &mut self,
+        provider: &Value,
+        entry: &str,
+        args: &[Value],
+        budget: Duration,
+    ) -> Result<Value, String> {
+        let id = provider["id"].as_str().ok_or("missing provider ID")?;
+        let host = self.hosts.get(id).ok_or("provider was removed")?;
+        let started = Instant::now();
+        let result = tokio::time::timeout(budget, host.call_entry(entry, args))
+            .await
+            .map_err(|_| format!("{entry} timed out"))
+            .and_then(|r| r.map_err(|e| e.to_string()));
+        self.timings.push(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
+        result
+    }
+    async fn enrich(&mut self, provider: &Value, track: &Value) -> Value {
+        if !strings(&provider["methods"])
+            .iter()
+            .any(|m| m == "getMusicInfo")
+        {
+            return track.clone();
+        }
+        let key = json!([self.revision, provider["id"], track]).to_string();
+        if let Some(info) = cached(&self.engine.playback.info, &key, INFO_TTL) {
+            return info;
+        }
+        let mut result = track.clone();
+        if let Ok(Value::Object(info)) = self
+            .call(
+                provider,
+                "getMusicInfo",
+                &[track.clone()],
+                Duration::from_secs(3),
+            )
+            .await
+        {
+            if let Some(map) = result.as_object_mut() {
+                map.extend(info);
+                map.insert("id".into(), track["id"].clone());
+                remember(&self.engine.playback.info, key, result.clone());
+            }
+        }
+        result
+    }
+    async fn try_track(&mut self, provider: &Value, raw: &Value) -> Result<Value, String> {
+        // Keep enrichment for plugins which need private IDs/tokens; cache it
+        // instead of guessing that all search results can skip the contract.
+        let track = self.enrich(provider, raw).await;
+        let lx = self
+            .lx
+            .as_deref()
+            .and_then(|id| plugin(&self.catalog, id))
+            .cloned();
+        let code = source_code(provider["platform"].as_str().unwrap_or(""));
+        let route = lx
+            .as_ref()
+            .zip(code)
+            .filter(|(lx, code)| lx["kind"] == "lx" && lx["sources"][*code].is_object());
+        let allowed = qualities(&track, provider, route);
+        let mut last = "no supported quality at or below preference".to_owned();
+        for quality in ladder(&self.preferred)
+            .into_iter()
+            .filter(|q| allowed.is_empty() || allowed.contains(q))
+        {
+            let mut args = vec![track.clone(), json!(quality)];
+            let target = if let Some((lx, code)) = route {
+                args.push(json!(code));
+                lx
+            } else {
+                provider
+            };
+            match self
+                .call(target, "getMediaSource", &args, ATTEMPT_BUDGET)
+                .await
+            {
+                Ok(source) => {
+                    let valid = source["url"]
+                        .as_str()
+                        .and_then(|url| reqwest::Url::parse(url).ok())
+                        .is_some_and(|u| {
+                            matches!(u.scheme(), "http" | "https") && u.host_str().is_some()
+                        });
+                    if !valid {
+                        last = "plugin returned no playable URL".into();
+                        continue;
+                    }
+                    let started = Instant::now();
+                    let prepared = if baka_proxy::MediaProxy::needs_proxy(&source) {
+                        match self
+                            .engine
+                            .media_proxy
+                            .get_or_try_init(baka_proxy::MediaProxy::start)
+                            .await
+                        {
+                            Ok(proxy) => proxy.resolve(source).await,
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        Ok(source)
+                    };
+                    self.timings.push(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
+                    match prepared {
+                        Ok(source) => {
+                            return Ok(
+                                json!({"source":source,"quality":quality,"track":track,"platform":provider["platform"]}),
+                            );
+                        }
+                        Err(e) => last = e,
+                    }
+                }
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+    async fn run(
+        &mut self,
+        platform: &str,
+        track: &Value,
+        fallback: bool,
+    ) -> Result<Value, String> {
+        let provider = plugin(&self.catalog, platform).cloned().unwrap_or_else(|| {
+            // Imported tracks may outlive their original plugin. A selected LX
+            // source or another search provider can still make them playable.
+            json!({"id":platform,"platform":platform,"methods":[],"supportedQualities":[]})
+        });
+        let first_error = match self.try_track(&provider, track).await {
+            Ok(result) => return Ok(result),
+            Err(e) => e,
+        };
+        if !fallback {
+            return Err(first_error);
+        }
+        let query = keyword(track);
+        if query.is_empty() {
+            return Err(first_error);
+        }
+        let candidates: Vec<_> = self
+            .catalog
+            .iter()
+            .filter(|p| {
+                p["id"] != provider["id"]
+                    && p["kind"] != "lx"
+                    && strings(&p["methods"]).iter().any(|m| m == "search")
+            })
+            .cloned()
+            .collect();
+        for other in candidates {
+            let Ok(result) = self
+                .call(
+                    &other,
+                    "search",
+                    &[json!(query), json!(1), json!("music")],
+                    ATTEMPT_BUDGET,
+                )
+                .await
+            else {
+                continue;
+            };
+            if let Some(tracks) = result["data"].as_array() {
+                for candidate in tracks
+                    .iter()
+                    .filter(|v| v.is_object())
+                    .take(3)
+                    .filter(|v| same_song(track, v))
+                {
+                    if let Ok(result) = self.try_track(&other, candidate).await {
+                        return Ok(result);
+                    }
+                }
+            }
+        }
+        Err(format!("All playback sources failed: {first_error}"))
+    }
+}
+
+pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, String> {
+    let input = args.first().ok_or("missing playback request")?;
+    let track = input
+        .get("track")
+        .filter(|v| v.is_object())
+        .ok_or("missing track")?;
+    let platform = input["platform"].as_str().ok_or("missing platform")?;
+    let preferred = input["preferred"].as_str().unwrap_or("master");
+    let token = input["token"].as_u64();
+    let (hosts, catalog, revision) = {
+        // Registry replacement is atomic; never hold this guard across I/O.
+        let _registry = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
+        (
+            engine
+                .hosts
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+            engine
+                .catalog
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone(),
+            engine.playback.revision.load(Ordering::SeqCst),
+        )
+    };
+    let mut cancellation = engine.playback.generation.subscribe();
+    if token.is_some_and(|t| t != *cancellation.borrow()) {
+        return Err("Playback request superseded".into());
+    }
+    let key = json!([
+        revision,
+        platform,
+        track,
+        preferred,
+        input["lx"],
+        input["fallback"]
+    ])
+    .to_string();
+    if input["fresh"] == true {
+        engine
+            .playback
+            .sources
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&key);
+    }
+    if input["fresh"] != true {
+        if let Some(mut result) = cached(&engine.playback.sources, &key, SOURCE_TTL) {
+            result["cacheHit"] = json!(true);
+            result["elapsedMs"] = json!(0);
+            result["timings"] = json!([]);
+            return Ok(result);
+        }
+    }
+    let mut request = Request {
+        engine,
+        hosts,
+        catalog,
+        revision,
+        lx: input["lx"].as_str().map(str::to_owned),
+        preferred: preferred.to_owned(),
+        started: Instant::now(),
+        timings: Vec::new(),
+    };
+    let fallback = input["fallback"] != false && input["prefetch"] != true;
+    let result = tokio::select! {
+        result = tokio::time::timeout(TOTAL_BUDGET, request.run(platform, track, fallback)) => result.map_err(|_| "Playback resolution exceeded 30 seconds".to_owned())?,
+        _ = cancellation.changed(), if token.is_some() => return Err("Playback request superseded".into()),
+    };
+    let mut result = result?;
+    if token.is_some_and(|t| t != *cancellation.borrow()) {
+        return Err("Playback request superseded".into());
+    }
+    result["cacheHit"] = json!(false);
+    result["elapsedMs"] = json!(request.started.elapsed().as_millis());
+    result["timings"] = json!(request.timings);
+    remember(&engine.playback.sources, key, result.clone());
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn policy_preserves_quality_order_and_duration_contract() {
+        assert_eq!(ladder("320k"), ["320k", "192k", "128k", "96k"]);
+        assert_eq!(ladder("custom").len(), 13);
+        assert!(same_song(
+            &json!({"duration":240}),
+            &json!({"durationMs":250000})
+        ));
+        assert!(!same_song(
+            &json!({"duration":240}),
+            &json!({"duration_ms":250001})
+        ));
+        assert!(same_song(&json!({}), &json!({"duration":800})));
+        assert_eq!(
+            keyword(&json!({"name":"Song","artists":[{"name":"Singer"}]})),
+            "Song Singer"
+        );
+    }
+    #[test]
+    fn lx_routing_and_quality_metadata() {
+        let p = json!({"id":"native-id","platform":"QQ音乐","supportedQualities":["flac","128k"]});
+        assert_eq!(plugin(&[p.clone()], "qq"), Some(&p));
+        let lx = json!({"sources":{"tx":{"qualities":["320k"]}}});
+        assert_eq!(
+            qualities(&json!({"qualities":{"master":{}}}), &p, Some((&lx, "tx"))),
+            ["320k"]
+        );
+        assert_eq!(
+            qualities(&json!({"source":{"hires":{"size":42}}}), &p, None),
+            ["hires"]
+        );
+    }
+}

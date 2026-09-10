@@ -1,0 +1,1046 @@
+//! C ABI between the QuickJS plugin host and Flutter.
+//!
+//! The boundary is JSON strings on both sides, on purpose: the plugin host
+//! already speaks serde_json at `call_entry`, the backup schema needs exact
+//! JSON scalar fidelity, and a handful of string functions is small enough to
+//! audit by eye. Type-safe codegen (flutter_rust_bridge) can replace this if
+//! the surface ever outgrows it — nothing here would change shape.
+//!
+//! # Contract
+//!
+//! - Every function is `extern "C"`, never panics across the boundary
+//!   (panics are caught and routed to `baka_last_error`).
+//! - Every returned `*mut c_char` is owned by the caller and freed with
+//!   `baka_string_free`.
+//! - Errors return null and leave a message in `baka_last_error`.
+//! - Plugin calls await their own Promise without holding the registry mutex.
+//!   Network calls still block the FFI caller and require a Dart worker isolate.
+//!   In-memory playback commands may be invoked synchronously by the UI.
+//!
+//! # Loader contract
+//! Start with an empty engine. Dart persists user-imported sources and passes
+//! the entire enabled registry to `baka_reload_plugins`. Every replacement is
+//! loaded and validated before the old registry is swapped. No bundled sources,
+//! provider URLs, or requestMusicUrl handlers are injected.
+
+use std::cell::RefCell;
+mod music_identity;
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_char};
+use std::panic::AssertUnwindSafe;
+use std::sync::{Arc, Mutex};
+
+use baka_plugin_host::PluginHost;
+
+mod lyric_request;
+mod lyric_render;
+#[cfg(feature = "native-lyric-renderer")]
+mod lyric_surface;
+mod collection_order;
+mod music_input;
+mod quality_request;
+mod download_quality;
+mod video_request;
+mod comment_request;
+mod webdav;
+mod playback;
+mod playback_queue;
+
+/// MusicFree convention: positive offset advances lyrics. Keep negative lyric
+/// positions before the first line; only audio seek destinations are clamped.
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_offset_position(position_us: i64, offset_ms: i64, seek: bool) -> i64 {
+    let offset = offset_ms.saturating_mul(1000);
+    if seek { position_us.saturating_sub(offset).max(0) }
+    else { position_us.saturating_add(offset) }
+}
+mod playback_stats;
+#[cfg(test)]
+mod playback_tests;
+
+pub struct BakaEngine {
+    queue: Mutex<playback_queue::Queue>,
+    listening: Mutex<playback_stats::Listening>,
+    playback: playback::Playback,
+    catalog: Mutex<Vec<serde_json::Value>>,
+    media_proxy: tokio::sync::OnceCell<baka_proxy::MediaProxy>,
+    rt: tokio::runtime::Runtime,
+    hosts: Mutex<HashMap<String, Arc<PluginHost>>>,
+    source_urls: Mutex<HashMap<String, String>>,
+    order: Mutex<Vec<String>>,
+    operation: Mutex<()>,
+}
+
+thread_local! { static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) }; }
+fn set_last_error(message: String) {
+    LAST_ERROR.with(|slot| *slot.borrow_mut() = message);
+}
+fn take_last_error() -> String {
+    LAST_ERROR.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+fn load_host(
+    rt: &tokio::runtime::Runtime,
+    id: &str,
+    file: &str,
+    source: &str,
+    update_url: &str,
+    variables: &str,
+) -> Result<Arc<PluginHost>, String> {
+    let host = rt
+        .block_on(PluginHost::new(id))
+        .map_err(|e| format!("host for {id}: {e}"))?;
+    let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
+    if !vars.is_object() {
+        return Err("Plugin variables must be an object".into());
+    }
+    let environment = format!(
+        "globalThis.env = {{userVariables:{}, getUserVariables() {{ return this.userVariables; }}, os:{}, appVersion:'0.1.0', lang:'zh-CN'}}; globalThis.process={{env:globalThis.env,platform:env.os,version:env.appVersion}}; globalThis.__musicfree_require=globalThis.require;",
+        vars,
+        serde_json::json!(std::env::consts::OS)
+    );
+    rt.block_on(host.eval(&environment))
+        .map_err(|e| e.to_string())?;
+    let is_lx = file == "lx";
+    if is_lx {
+        let prelude = format!(
+            "const __pluginCode = {}; const __pluginName = {};\n{}\n{}",
+            serde_json::to_string(source).unwrap(),
+            serde_json::to_string(id).unwrap(),
+            include_str!("../../baka-plugin-host/src/lx_adapter.js"),
+            include_str!("../../baka-plugin-host/src/lx_runtime.js")
+        );
+        rt.block_on(host.load_script_with_prelude(source, &prelude))
+            .map_err(|e| format!("load LX {id}: {e}"))?;
+        rt.block_on(host.eval("__finishLx()"))
+            .map_err(|e| e.to_string())?;
+    } else {
+        // A downloaded plugin is complete source, not a server template.
+        rt.block_on(host.load_script(source))
+            .map_err(|e| format!("load {id}: {e}"))?;
+    }
+    let valid = rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || typeof p.platform !== 'string' || !p.platform.trim()) throw new Error('Plugin platform is required'); return true; })()"))
+        .map_err(|e| e.to_string())?;
+    if valid != true {
+        return Err("Invalid plugin metadata".into());
+    }
+    let _ = update_url;
+    Ok(Arc::new(host))
+}
+
+/// Create an engine from an optional JSON source map. Production starts with
+/// `{}` and restores the user registry through `baka_reload_plugins`.
+///
+/// # Safety
+/// `sources_json` must be a valid NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_engine_new(sources_json: *const c_char) -> *mut BakaEngine {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        engine_new_impl(sources_json)
+    })) {
+        Ok(Ok(engine)) => engine,
+        Ok(Err(e)) => {
+            set_last_error(e);
+            std::ptr::null_mut()
+        }
+        Err(panic) => {
+            set_last_error(format!("host panic: {panic:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine, String> {
+    let sources_json = if sources_json.is_null() {
+        return Err("sources_json is null".into());
+    } else {
+        unsafe { CStr::from_ptr(sources_json) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    let sources: HashMap<String, String> =
+        serde_json::from_str(&sources_json).map_err(|e| format!("bad sources_json: {e}"))?;
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| format!("tokio runtime: {e}"))?;
+
+    let mut hosts = HashMap::new();
+    let mut source_urls = HashMap::new();
+    for (id, source) in &sources {
+        let host = load_host(&rt, id, "native", source, "", "{}")?;
+        hosts.insert(id.clone(), host);
+        source_urls.insert(id.clone(), String::new());
+    }
+
+    let mut order: Vec<_> = hosts.keys().cloned().collect();
+    order.sort();
+    let engine = Box::new(BakaEngine {
+        queue: Mutex::new(playback_queue::Queue::default()),
+        listening: Mutex::new(playback_stats::Listening::default()),
+        playback: playback::Playback::default(),
+        catalog: Mutex::new(Vec::new()),
+        media_proxy: tokio::sync::OnceCell::new(),
+        rt,
+        hosts: Mutex::new(hosts),
+        source_urls: Mutex::new(source_urls),
+        order: Mutex::new(order),
+        operation: Mutex::new(()),
+    });
+    Ok(Box::into_raw(engine))
+}
+
+/// # Safety
+/// `engine` must have been returned by `baka_engine_new` and not freed before.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_engine_free(engine: *mut BakaEngine) {
+    if !engine.is_null() {
+        drop(unsafe { Box::from_raw(engine) });
+    }
+}
+
+/// JSON array of the platform ids the engine loaded, e.g. `["wy","qq",...]`.
+///
+/// # Safety
+/// `engine` must be a live engine pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_platforms(engine: *mut BakaEngine) -> *mut c_char {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe { platforms_impl(engine) })) {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            set_last_error(e);
+            std::ptr::null_mut()
+        }
+        Err(panic) => {
+            set_last_error(format!("host panic: {panic:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn platforms_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
+    let engine = if engine.is_null() {
+        return Err("engine is null".into());
+    } else {
+        unsafe { &*engine }
+    };
+    let ids = engine
+        .order
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let json = serde_json::to_string(&ids).map_err(|e| e.to_string())?;
+    to_c_string(json)
+}
+
+/// Metadata for every running plugin. The script is the authority for its
+/// display platform/version/srcUrl; srcUrl falls back to the URL used by the
+/// loader because a few otherwise-valid plugins omit that optional field.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_plugin_catalog(engine: *mut BakaEngine) -> *mut c_char {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let engine_ref = unsafe { engine.as_ref() }.ok_or("engine is null".to_string())?;
+        let _operation = engine_ref
+            .operation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        unsafe { catalog_impl(engine) }
+    })) {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            set_last_error(e);
+            std::ptr::null_mut()
+        }
+        Err(panic) => {
+            set_last_error(format!("host panic: {panic:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
+    let engine = if engine.is_null() {
+        return Err("engine is null".into());
+    } else {
+        unsafe { &*engine }
+    };
+    let hosts = engine
+        .hosts
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let source_urls = engine
+        .source_urls
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let mut catalog = Vec::new();
+    let ids = engine
+        .order
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    for id in &ids {
+        let host = &hosts[id];
+        let mut metadata = engine.rt.block_on(host.eval_json(
+            "(() => { const p = module.exports; return { platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
+        )).map_err(|e| format!("catalog for {id}: {e}"))?;
+        metadata["id"] = serde_json::json!(id);
+        metadata["hints"] = music_input::normalize_hints(&metadata["hints"]);
+        metadata["srcUrl"] = serde_json::json!(source_urls.get(id).cloned().unwrap_or_default());
+        catalog.push(metadata);
+    }
+    *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog.clone();
+    to_c_string(serde_json::to_string(&catalog).map_err(|e| e.to_string())?)
+}
+
+/// Atomically replace one or more running plugin contexts with source text
+/// fetched by Dart. Input shape:
+/// `[{"platform":"wy","srcUrl":"https://.../wy.js","source":"..."}]`.
+/// Dart persists source text, variables and enabled state. This endpoint receives
+/// the complete enabled registry; an empty array removes all running plugins.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_reload_plugins(
+    engine: *mut BakaEngine,
+    plugins_json: *const c_char,
+) -> *mut c_char {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        reload_plugins_impl(engine, plugins_json)
+    })) {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            set_last_error(e);
+            std::ptr::null_mut()
+        }
+        Err(panic) => {
+            set_last_error(format!("host panic: {panic:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn reload_plugins_impl(
+    engine: *mut BakaEngine,
+    plugins_json: *const c_char,
+) -> Result<*mut c_char, String> {
+    let engine = if engine.is_null() {
+        return Err("engine is null".into());
+    } else {
+        unsafe { &*engine }
+    };
+    let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
+    let raw = unsafe { read_str(plugins_json, "plugins_json")? };
+    let plugins = serde_json::from_str::<serde_json::Value>(&raw)
+        .map_err(|e| format!("bad plugins_json: {e}"))?;
+    let plugins = plugins
+        .as_array()
+        .ok_or_else(|| "plugins_json must be an array".to_string())?;
+
+    if plugins.len() > 64 {
+        return Err("At most 64 enabled plugins are supported".into());
+    }
+    let mut replacements = Vec::with_capacity(plugins.len());
+    let mut native_names = std::collections::HashSet::new();
+    for plugin in plugins {
+        let object = plugin
+            .as_object()
+            .ok_or_else(|| "plugin reload entry must be an object".to_string())?;
+        let id = object
+            .get("platform")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "plugin reload entry is missing platform".to_string())?;
+        let file = object
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("native");
+        let src_url = object
+            .get("srcUrl")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let source = object
+            .get("source")
+            .and_then(serde_json::Value::as_str)
+            .filter(|source| !source.is_empty())
+            .ok_or_else(|| format!("plugin `{id}` has empty source"))?;
+        if replacements
+            .iter()
+            .any(|(existing, _, _): &(String, Arc<PluginHost>, String)| existing == id)
+        {
+            return Err(format!("platform `{id}` appears more than once"));
+        }
+        if source.len() > 5 * 1024 * 1024 {
+            return Err("Plugin exceeds 5 MB".into());
+        }
+        let host = load_host(
+            &engine.rt,
+            id,
+            file,
+            source,
+            src_url,
+            object
+                .get("variables")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("{}"),
+        )?;
+        if file != "lx" {
+            let name = engine
+                .rt
+                .block_on(host.eval_json("module.exports.platform"))
+                .map_err(|e| e.to_string())?;
+            if !native_names.insert(name.to_string()) {
+                return Err(format!("Duplicate native plugin platform: {name}"));
+            }
+        }
+        engine.rt.block_on(host.eval_json("JSON.parse(JSON.stringify({platform:module.exports.platform,version:module.exports.version,sources:module.exports.sources,userVariables:module.exports.userVariables,supportedQualities:module.exports.supportedQualities}))"))
+            .map_err(|e| e.to_string())?;
+        replacements.push((id.to_string(), host, src_url.to_string()));
+    }
+
+    let order = replacements.iter().map(|(id, _, _)| id.clone()).collect();
+    {
+        let mut hosts = engine
+            .hosts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut source_urls = engine
+            .source_urls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        hosts.clear();
+        source_urls.clear();
+        for (id, host, src_url) in replacements {
+            hosts.insert(id.clone(), host);
+            source_urls.insert(id, src_url);
+        }
+    }
+    *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
+    engine.playback.invalidate();
+    unsafe { catalog_impl(engine as *const BakaEngine as *mut BakaEngine) }
+}
+
+/// Reorder the enabled registry without reinitializing plugin contexts.
+/// # Safety
+/// `engine` is live; `ids_json` is a NUL-terminated JSON array of IDs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_reorder_plugins(
+    engine: *mut BakaEngine,
+    ids_json: *const c_char,
+) -> *mut c_char {
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| -> Result<*mut c_char, String> {
+        let engine_ref = unsafe { engine.as_ref() }.ok_or("engine is null")?;
+        let _operation = engine_ref
+            .operation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let ids: Vec<String> = serde_json::from_str(&unsafe { read_str(ids_json, "ids_json")? })
+            .map_err(|e| e.to_string())?;
+        let hosts = engine_ref.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        if ids.len() != hosts.len()
+            || unique.len() != ids.len()
+            || ids.iter().any(|id| !hosts.contains_key(id))
+        {
+            return Err("Order must contain each enabled plugin exactly once".into());
+        }
+        drop(hosts);
+        *engine_ref.order.lock().unwrap_or_else(|p| p.into_inner()) = ids;
+        engine_ref.playback.invalidate();
+        unsafe { catalog_impl(engine) }
+    }));
+    match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            set_last_error(error);
+            std::ptr::null_mut()
+        }
+        Err(error) => {
+            set_last_error(format!("host panic: {error:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// Call an entry point on one platform's plugin.
+///
+/// `args_json` is a JSON array of arguments, the result is the entry's return
+/// value as JSON (`null` included — the plugin may legitimately return null).
+///
+/// # Safety
+/// `engine`, `platform`, `entry`, `args_json` must be valid NUL-terminated
+/// UTF-8 strings (or null where marked optional); the result is freed with
+/// `baka_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_call(
+    engine: *mut BakaEngine,
+    platform: *const c_char,
+    entry: *const c_char,
+    args_json: *const c_char,
+) -> *mut c_char {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        call_impl(engine, platform, entry, args_json)
+    })) {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => {
+            set_last_error(e);
+            std::ptr::null_mut()
+        }
+        Err(panic) => {
+            set_last_error(format!("host panic: {panic:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn call_impl(
+    engine: *mut BakaEngine,
+    platform: *const c_char,
+    entry: *const c_char,
+    args_json: *const c_char,
+) -> Result<*mut c_char, String> {
+    let engine = if engine.is_null() {
+        return Err("engine is null".into());
+    } else {
+        unsafe { &*engine }
+    };
+    let platform = unsafe { read_str(platform, "platform")? };
+    let entry = unsafe { read_str(entry, "entry")? };
+    let args_json = unsafe { read_str(args_json, "args_json")? };
+    let args: Vec<serde_json::Value> =
+        serde_json::from_str(&args_json).map_err(|e| format!("bad args_json: {e}"))?;
+
+    if entry == "__playbackBegin" {
+        return to_c_string(engine.playback.begin().to_string());
+    }
+    if entry == "__playbackProgress" {
+        return to_c_string(playback::progress(engine, args.first().ok_or("missing progress")?).to_string());
+    }
+    if entry == "__playbackQueue" {
+        return to_c_string(engine.queue.lock().unwrap_or_else(|p| p.into_inner())
+            .command(args.first().ok_or("missing queue command")?)?.to_string());
+    }
+    if entry == "__playbackListening" {
+        return to_c_string(engine.listening.lock().unwrap_or_else(|p| p.into_inner())
+            .event(args.first().ok_or("missing listening event")?)?.to_string());
+    }
+    if entry == "__playbackResolve" {
+        return to_c_string(engine.rt.block_on(playback::resolve(engine, &args))?.to_string());
+    }
+
+    // Metadata probes do not execute plugins or hold up music/lyric requests.
+    if entry == "__musicIdentity" {
+        return to_c_string(
+            music_identity::metadata(args.first().unwrap_or(&serde_json::Value::Null)).to_string(),
+        );
+    }
+    if entry == "__mvProbeSize" {
+        let result = engine.rt.block_on(video_request::probe_size(&args))?;
+        return to_c_string(result.to_string());
+    }
+
+    if entry == "__musicShare" {
+        let host = engine
+            .hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&platform)
+            .cloned();
+        let result = engine.rt.block_on(music_identity::resolve_share(
+            host.as_deref(),
+            args.first().unwrap_or(&serde_json::Value::Null),
+        ));
+        return to_c_string(result.to_string());
+    }
+    let host = {
+        let hosts = engine
+            .hosts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        hosts
+            .get(&platform)
+            .cloned()
+            .ok_or_else(|| format!("platform `{platform}` is not loaded"))?
+    };
+
+    // Block until the entry (and everything it awaits) resolves. This holds
+    // the calling thread for as long as the plugin works — Dart callers must
+    // stay off the UI isolate.
+    if entry == "__hostLogs" {
+        return to_c_string(serde_json::to_string(&host.logs()).map_err(|e| e.to_string())?);
+    }
+    let result = if entry == "__importMusicSheet" {
+        engine
+            .rt
+            .block_on(music_input::import(&host, &platform, &args))?
+    } else if entry == "__playById" {
+        engine
+            .rt
+            .block_on(music_input::resolve_id(&host, &platform, &args))?
+    } else if entry == "__qualityChoices" {
+        engine.rt.block_on(quality_request::resolve(&host, &args))?
+    } else if entry == "getMusicComments" {
+        engine.rt.block_on(comment_request::resolve(&host, &args))?
+    } else if entry == "getMvSource" {
+        engine.rt.block_on(video_request::resolve(&host, &args))?
+    } else if entry == "getLyric" {
+        engine.rt.block_on(lyric_request::get_lyric(&host, &args))?
+    } else {
+        engine
+            .rt
+            .block_on(host.call_entry(&entry, &args))
+            .map_err(|e| e.to_string())?
+    };
+
+    let result = if entry == "getMediaSource" && baka_proxy::MediaProxy::needs_proxy(&result) {
+        engine.rt.block_on(async {
+            let proxy = engine
+                .media_proxy
+                .get_or_try_init(baka_proxy::MediaProxy::start)
+                .await?;
+            proxy.resolve(result).await
+        })?
+    } else {
+        result
+    };
+
+    let json = serde_json::to_string(&result).map_err(|e| e.to_string())?;
+    to_c_string(json)
+}
+
+/// # Safety
+/// `s` must have been returned by one of the baka_* functions returning a
+/// string. Calling it on anything else is undefined behavior.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        drop(unsafe { CString::from_raw(s) });
+    }
+}
+
+/// Last error on the calling OS thread. Owned result, free with `baka_string_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_last_error() -> *mut c_char {
+    match to_c_string(take_last_error()) {
+        Ok(s) => s,
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+unsafe fn read_str(ptr: *const c_char, name: &str) -> Result<String, String> {
+    if ptr.is_null() {
+        return Err(format!("{name} is null"));
+    }
+    Ok(unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned())
+}
+
+fn to_c_string(s: String) -> Result<*mut c_char, String> {
+    CString::new(s)
+        .map(CString::into_raw)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn download_directory_checks_and_probe_cleanup() {
+        assert!(prepare_download_directory("").is_err());
+        assert!(prepare_download_directory("relative/Music").is_err());
+        let root = std::env::temp_dir().join(format!("baka-directory-test-{}", std::process::id()));
+        let directory = root.join("Music").join("BakaMusic");
+        let path = directory.to_str().unwrap();
+        assert_eq!(prepare_download_directory(path).unwrap(), path);
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 0);
+        let occupied = root.join("file");
+        std::fs::write(&occupied, b"keep").unwrap();
+        assert!(prepare_download_directory(occupied.to_str().unwrap()).is_err());
+        assert_eq!(std::fs::read(occupied).unwrap(), b"keep");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    fn json_result(ptr: *mut c_char) -> serde_json::Value {
+        assert!(!ptr.is_null(), "{}", take_last_error());
+        let value = unsafe { CString::from_raw(ptr) };
+        serde_json::from_str(value.to_str().unwrap()).unwrap()
+    }
+    fn engine() -> *mut BakaEngine {
+        let sources = CString::new("{}").unwrap();
+        let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+        assert!(!engine.is_null(), "{}", take_last_error());
+        engine
+    }
+    fn reload(engine: *mut BakaEngine, payload: serde_json::Value) -> *mut c_char {
+        let input = CString::new(payload.to_string()).unwrap();
+        unsafe { baka_reload_plugins(engine, input.as_ptr()) }
+    }
+    fn call(
+        engine: *mut BakaEngine,
+        id: &str,
+        entry: &str,
+        args: serde_json::Value,
+    ) -> serde_json::Value {
+        let id = CString::new(id).unwrap();
+        let entry = CString::new(entry).unwrap();
+        let args = CString::new(args.to_string()).unwrap();
+        json_result(unsafe { baka_call(engine, id.as_ptr(), entry.as_ptr(), args.as_ptr()) })
+    }
+    #[test]
+    fn empty_install_replace_failure_rollback_remove() {
+        let engine = engine();
+        assert_eq!(
+            json_result(unsafe { baka_platforms(engine) }),
+            serde_json::json!([])
+        );
+        let plugin = serde_json::json!({"platform":"custom", "srcUrl":"https://example.test/arbitrary.js", "source":
+            "module.exports={platform:'Custom Music',version:'1.2.3',search:async(q,p)=>({isEnd:true,data:[{id:42,title:q,page:p}]}),getMediaSource:async(t,q)=>({url:'https://example.test/'+t.id+'/'+q,headers:{Referer:'https://example.test'}})}"});
+        let catalog = json_result(reload(engine, serde_json::json!([plugin])));
+        assert_eq!(catalog[0]["platform"], "Custom Music");
+        assert_eq!(catalog[0]["methods"][0], "search");
+        assert_eq!(
+            call(engine, "custom", "search", serde_json::json!(["hello", 2]))["data"][0]["id"],
+            42
+        );
+        let conflict = reload(
+            engine,
+            serde_json::json!([
+                {"platform":"a","source":"module.exports={platform:'Duplicate'}"},
+                {"platform":"b","source":"module.exports={platform:'Duplicate'}"}
+            ]),
+        );
+        assert!(conflict.is_null());
+        let bad = reload(
+            engine,
+            serde_json::json!([{"platform":"broken", "source":"throw new Error('bad plugin')"}]),
+        );
+        assert!(bad.is_null());
+        assert_eq!(
+            call(
+                engine,
+                "custom",
+                "getMediaSource",
+                serde_json::json!([{"id":42},"master"])
+            )["url"],
+            "https://example.test/42/master"
+        );
+        assert_eq!(
+            json_result(reload(engine, serde_json::json!([]))),
+            serde_json::json!([])
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn registry_order_is_native_and_rejects_invalid_permutations() {
+        let engine = engine();
+        let plugins = serde_json::json!([
+            {"platform":"z","source":"module.exports={platform:'Z'}"},
+            {"platform":"a","source":"module.exports={platform:'A'}"}
+        ]);
+        let catalog = json_result(reload(engine, plugins));
+        assert_eq!(catalog[0]["id"], "z");
+        assert_eq!(
+            json_result(unsafe { baka_platforms(engine) }),
+            serde_json::json!(["z", "a"])
+        );
+        let order = CString::new("[\"a\",\"z\"]").unwrap();
+        let catalog = json_result(unsafe { baka_reorder_plugins(engine, order.as_ptr()) });
+        assert_eq!(catalog[0]["id"], "a");
+        for bad in ["[\"a\",\"a\"]", "[\"a\"]", "[\"a\",\"missing\"]"] {
+            let bad = CString::new(bad).unwrap();
+            assert!(unsafe { baka_reorder_plugins(engine, bad.as_ptr()) }.is_null());
+            assert_eq!(
+                json_result(unsafe { baka_platforms(engine) }),
+                serde_json::json!(["a", "z"])
+            );
+        }
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn lx_initialization_adapter_hashes_and_crypto() {
+        let engine = engine();
+        let code = r#"/**
+ * @name Test LX
+ * @version 2.0
+ */
+const { EVENT_NAMES, on, send, utils } = lx;
+on(EVENT_NAMES.request, async ({source,action,info}) => {
+  if (action !== 'musicUrl' || source !== 'kg') throw Error('routing');
+  const m = info.musicInfo;
+  if (m.songmid !== 900 || m._types.flac.hash !== 'lossless-hash' || m.meta._qualitys.flac.hash !== 'lossless-hash') throw Error('hash mapping');
+  if (utils.crypto.md5('hello') !== '5d41402abc4b2a76b9719d911017c592') throw Error('md5');
+  if (utils.crypto.randomBytes(16).length !== 16) throw Error('random');
+  const compressed = await utils.zlib.deflate('hello');
+  if(utils.buffer.bufToString(await utils.zlib.inflate(compressed)) !== 'hello') throw Error('zlib');
+  const encrypted = utils.crypto.aesEncrypt('hello','aes-128-cbc','1234567890123456','1234567890123456');
+  if(encrypted.length !== 16) throw Error('aes');
+  return 'https://example.test/' + m.id + '/' + info.type;
+});
+send(EVENT_NAMES.inited,{sources:{kg:{name:'KG',type:'music',actions:['musicUrl'],qualitys:['96k','128k','flac','master','bogus']}}});
+"#;
+        let catalog = json_result(reload(
+            engine,
+            serde_json::json!([{"platform":"lx-fixture","kind":"lx","source":code}]),
+        ));
+        assert_eq!(catalog[0]["platform"], "Test LX");
+        assert_eq!(
+            catalog[0]["sources"]["kg"]["qualities"],
+            serde_json::json!(["96k", "128k", "flac", "master"])
+        );
+        assert_eq!(
+            call(
+                engine,
+                "lx-fixture",
+                "getMediaSource",
+                serde_json::json!([
+                    {"id":"hash-id","audio_id":900,"title":"Song","artist":"Singer","duration":240,"qualities":{"flac":{"hash":"lossless-hash","size":123}}},"96k","kg"
+                ])
+            )["url"],
+            "https://example.test/hash-id/96k"
+        );
+        assert_eq!(
+            call(
+                engine,
+                "lx-fixture",
+                "getMediaSource",
+                serde_json::json!([
+                    {"id":"hash-id","audio_id":900,"title":"Song","artist":"Singer","duration":240,"qualities":{"flac":{"hash":"lossless-hash","size":123}}},"flac","kg"
+                ])
+            )["url"],
+            "https://example.test/hash-id/flac"
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn lx_requires_initialization_and_handler() {
+        let engine = engine();
+        let result = reload(
+            engine,
+            serde_json::json!([{"platform":"lx","kind":"lx","source":"lx.on('request',()=> 'https://example.test/a')"}]),
+        );
+        assert!(result.is_null());
+        assert_eq!(
+            json_result(unsafe { baka_plugin_catalog(engine) }),
+            serde_json::json!([])
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+}
+
+/// Desktop overlay clock. Monotonic sample age is bounded so a disconnected
+/// playback engine freezes instead of singing indefinitely. Units are ms.
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_desktop_lyric_clock(
+    position: f64,
+    age: f64,
+    speed: f64,
+    duration: f64,
+) -> f64 {
+    if !position.is_finite() || !age.is_finite() || !speed.is_finite() {
+        return 0.;
+    }
+    let value = (position + age.clamp(0., 600.) * speed.clamp(0., 8.)).max(0.);
+    if duration.is_finite() && duration > 0. {
+        value.min(duration)
+    } else {
+        value
+    }
+}
+
+#[cfg(test)]
+mod desktop_clock_tests {
+    use super::baka_desktop_lyric_clock as clock;
+    #[test]
+    fn bounds_pause_speed_seek_and_invalid_samples() {
+        assert_eq!(clock(1000., 200., 1.5, 5000.), 1300.);
+        assert_eq!(clock(1000., 9000., 1., 5000.), 1600.);
+        assert_eq!(clock(1000., 200., 0., 5000.), 1000.);
+        assert_eq!(clock(100., 0., 1., 5000.), 100.);
+        assert_eq!(clock(4900., 200., 1., 5000.), 5000.);
+        assert_eq!(clock(1000., -20., 1., 0.), 1000.);
+        assert_eq!(clock(f64::NAN, 0., 1., 0.), 0.);
+    }
+}
+
+/// Allocation-free timeline evaluation. Inputs are count triples (start,end,bg).
+/// Output has count bytes. Independent of engine locks and plugin/network work.
+/// # Safety
+/// Caller owns valid arrays of count*3 doubles and count bytes for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_timeline(
+    input: *const f64,
+    count: usize,
+    seconds: f64,
+    active: *mut u8,
+) -> i32 {
+    if input.is_null() || active.is_null() || count > 20_000 || !seconds.is_finite() {
+        return -1;
+    }
+    let data = unsafe { std::slice::from_raw_parts(input, count * 3) };
+    let flags = unsafe { std::slice::from_raw_parts_mut(active, count) };
+    let (mut first, mut main, mut previous) = (-1, -1, -1);
+    for (i, row) in data.chunks_exact(3).enumerate() {
+        let hot = row[0] <= seconds && seconds < row[1];
+        flags[i] = u8::from(hot);
+        if row[0] <= seconds {
+            previous = i as i32;
+        }
+        if hot {
+            if first < 0 {
+                first = i as i32;
+            }
+            if main < 0 && row[2] == 0. {
+                main = i as i32;
+            }
+        }
+    }
+    if main >= 0 {
+        main
+    } else if first >= 0 {
+        first
+    } else {
+        previous
+    }
+}
+
+/// Bounded pure motion math, safe to call as a leaf from the UI isolate.
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_motion(elapsed: f64, duration: f64, kind: i32) -> f64 {
+    if kind == 4 { return lyric_render::progress(elapsed,duration); }
+    if !elapsed.is_finite() || !duration.is_finite() {
+        return 0.;
+    }
+    let t = (elapsed / duration.max(1.)).clamp(0., 1.);
+    match kind {
+        // Successive visible lines: 50 ms, with a 1.05 falloff after anchor.
+        3 => 0.05 * (1. - (1. / 1.05_f64).powf(elapsed.clamp(0., 20.))) / (1. - 1. / 1.05),
+        // applyAlphaToDom: RELEASE_SPEED=7, no delay. Elapsed is milliseconds.
+        2 => {
+            let alpha = (-7. * elapsed.max(0.) / 1000.).exp();
+            if alpha < 0.001 { 0. } else { alpha }
+        }
+        // CSS ease-out (0,0,.58,1), inverted by bounded bisection.
+        0 => {
+            let (mut lo, mut hi) = (0., 1.);
+            for _ in 0..20 {
+                let m = (lo + hi) / 2.;
+                let x = 3. * (1. - m) * m * m * 0.58 + m * m * m;
+                if x < t {
+                    lo = m;
+                } else {
+                    hi = m;
+                }
+            }
+            let m = (lo + hi) / 2.;
+            3. * (1. - m) * m * m + m * m * m
+        }
+        // Smooth emphasis envelope. Zero outside its finite interval.
+        1 => {
+            if elapsed <= 0. || elapsed >= duration.max(1.) {
+                0.
+            } else {
+                (std::f64::consts::PI * t).sin().powi(2)
+            }
+        }
+        _ => t,
+    }
+}
+
+fn prepare_download_directory(path: &str) -> Result<String, String> {
+    use std::io::Write;
+    static NEXT_PROBE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let directory = std::path::Path::new(path);
+    if !directory.is_absolute() {
+        return Err("Download directory must be an absolute path".into());
+    }
+    std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+    let probe = directory.join(format!(
+        ".baka-write-{}-{}",
+        std::process::id(),
+        NEXT_PROBE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|e| e.to_string())?;
+    let written = file.write_all(b"BakaMusic").and_then(|_| file.sync_all());
+    drop(file);
+    let removed = std::fs::remove_file(probe);
+    written.and(removed).map_err(|e| e.to_string())?;
+    Ok(directory.to_string_lossy().into_owned())
+}
+
+/// Validate and prepare a writable download directory. Owned result.
+/// # Safety
+/// `path` must point to a null-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_prepare_download_directory(path: *const c_char) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| {
+        let path = unsafe { read_str(path, "path") }?;
+        to_c_string(prepare_download_directory(&path)?)
+    });
+    match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            set_last_error(error);
+            std::ptr::null_mut()
+        }
+        Err(_) => {
+            set_last_error("Download directory preparation panicked".into());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// AMLL Y spring (mass .9, stiffness 90, damping 15). Seconds, pixels.
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_spring(
+    time: f64,
+    start: f64,
+    target: f64,
+    velocity: f64,
+    kind: i32,
+) -> f64 {
+    if ![time, start, target, velocity]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        return 0.;
+    }
+    let t = time.max(0.);
+    let a = 15. / (2. * 0.9);
+    let w = (90. / 0.9_f64 - a * a).sqrt();
+    let c = start - target;
+    let d = (velocity + a * c) / w;
+    let decay = (-a * t).exp();
+    let wave = c * (w * t).cos() + d * (w * t).sin();
+    if kind == 1 {
+        decay * (-a * wave + w * (-c * (w * t).sin() + d * (w * t).cos()))
+    } else {
+        target + decay * wave
+    }
+}
+
+#[cfg(test)]
+mod lyric_motion_tests {
+    use super::*;
+    #[test]
+    fn release_matches_desktop_exponential_without_hold() {
+        assert_eq!(baka_lyric_motion(0., 1000., 2), 1.);
+        assert!((baka_lyric_motion(100., 1000., 2) - (-0.7_f64).exp()).abs() < 1e-8);
+        assert!(baka_lyric_motion(400., 1000., 2) < 0.061);
+        assert_eq!(baka_lyric_motion(1000., 1000., 2), 0.);
+        let mut alpha = 1.;
+        for _ in 0..12 {
+            alpha += (0. - alpha) * (1. - (-7. / 60_f64).exp());
+        }
+        assert!((baka_lyric_motion(200., 1000., 2) - alpha).abs() < 1e-8);
+    }
+    #[test]
+    fn spring_preserves_initial_state_and_settles() {
+        assert!((baka_lyric_spring(0., 20., 300., 40., 0) - 20.).abs() < 1e-8);
+        assert!((baka_lyric_spring(0., 20., 300., 40., 1) - 40.).abs() < 1e-8);
+        assert!((baka_lyric_spring(3., 20., 300., 40., 0) - 300.).abs() < 0.001);
+    }
+}

@@ -1,0 +1,153 @@
+import 'dart:ui' as ui;
+
+import 'package:baka_music/data/lyric/lyric_line.dart';
+import 'package:baka_music/lyric/karaoke_text.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  for (final direction in TextDirection.values) {
+    testWidgets(
+      'Flutter ink is visible, centered and releases once: $direction',
+      (tester) async {
+        final position = ValueNotifier(Duration.zero);
+        final key = GlobalKey();
+        final line = LyricLine(
+          startTime: Duration.zero,
+          text: 'AAA',
+          words: [
+            LyricWord(
+              text: 'AAA',
+              startTime: Duration.zero,
+              duration: const Duration(seconds: 3),
+            ),
+          ],
+        );
+        Future<List<int>> pixels(
+          Color dim,
+          Color bright,
+          double activity,
+        ) async {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: direction,
+              child: MediaQuery(
+                data: const MediaQueryData(disableAnimations: true),
+                child: Center(
+                  child: RepaintBoundary(
+                    key: key,
+                    child: SizedBox(
+                      width: 300,
+                      child: KaraokeText(
+                        line: line,
+                        position: position,
+                        style: const TextStyle(fontSize: 32),
+                        textAlign: TextAlign.center,
+                        dimColor: dim,
+                        brightColor: bright,
+                        activity: activity,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          return (await tester.runAsync(() async {
+            final image =
+                await (key.currentContext!.findRenderObject()
+                        as RenderRepaintBoundary)
+                    .toImage();
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            final result = bytes!.buffer.asUint8List().toList();
+            image.dispose();
+            return result;
+          }))!;
+        }
+
+        const dim = Color(0x66FFFFFF);
+        final before = await pixels(dim, dim, 0);
+        position.value = const Duration(milliseconds: 2500);
+        final after = await pixels(dim, dim, 0);
+        expect(after, before);
+        final ink = <int>[];
+        for (var i = 3; i < before.length; i += 4) {
+          expect(before[i], lessThanOrEqualTo(0x66));
+          if (before[i] > 0) ink.add(((i - 3) ~/ 4) % 300);
+        }
+        expect(ink, isNotEmpty);
+        ink.sort();
+        expect((ink.first + ink.last) / 2, closeTo(150, 2));
+        final active = await pixels(dim, Colors.cyan, 1);
+        expect(active, isNot(equals(before)));
+        await tester.pumpWidget(const SizedBox());
+        position.dispose();
+      },
+    );
+  }
+
+  testWidgets(
+    'wrapped ruby and mixed scripts survive resize, seek and replacement',
+    (tester) async {
+      final position = ValueNotifier(Duration.zero);
+      final line = LyricLine(
+        startTime: Duration.zero,
+        text: '日本語 hello مرحبا',
+        words: [
+          LyricWord(
+            text: '日本語',
+            startTime: Duration.zero,
+            duration: const Duration(seconds: 2),
+            ruby: [
+              LyricWord(
+                text: 'にほんご',
+                startTime: Duration.zero,
+                duration: const Duration(seconds: 2),
+              ),
+            ],
+          ),
+          LyricWord(
+            text: 'hello',
+            startTime: const Duration(seconds: 2),
+            duration: const Duration(seconds: 2),
+          ),
+          LyricWord(
+            text: 'مرحبا',
+            startTime: const Duration(seconds: 4),
+            duration: const Duration(seconds: 2),
+          ),
+        ],
+      );
+      for (final width in [320.0, 90.0, 240.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: width,
+                child: KaraokeText(
+                  line: line,
+                  position: position,
+                  style: const TextStyle(fontSize: 28),
+                  dimColor: Colors.grey,
+                  brightColor: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        );
+        position.value = const Duration(seconds: 3);
+        await tester.pump();
+        position.value = Duration.zero;
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(Texture), findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox());
+      position.dispose();
+    },
+  );
+}

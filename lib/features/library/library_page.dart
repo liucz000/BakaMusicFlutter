@@ -1,0 +1,896 @@
+import 'package:baka_music/widgets/baka_card.dart';
+// BakaMusic - 音乐库（M5）：我喜欢 / 自建歌单 / 播放历史。
+
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../../data/model/models.dart';
+import '../../rust/bridge.dart';
+import '../../widgets/track_artwork.dart';
+import '../../player/collection_cover.dart';
+import '../../widgets/music_video_badge.dart';
+import '../mv/mv_player_page.dart';
+import '../collections/collection_page.dart';
+import '../../services/plugin_discovery.dart';
+import '../../services/library_service.dart';
+import '../../services/player_service.dart';
+import 'music_input_page.dart';
+
+enum _LibraryView { overview, favorites, history, playlist }
+
+class LibraryPage extends StatefulWidget {
+  const LibraryPage({
+    super.key,
+    required this.padding,
+    required this.tabNotifier,
+    required this.snackbarHost,
+  });
+
+  final EdgeInsets padding;
+
+  /// 壳层的 Tab 下标通知器：切到本页时刷新（IndexedStack 常驻缓存，
+  /// initState 只跑一次，不能依赖它取新数据）。
+  final ValueNotifier<int> tabNotifier;
+  final MiuixSnackbarHostState snackbarHost;
+
+  @override
+  State<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends State<LibraryPage> {
+  final _playlistTitleController = TextEditingController();
+
+  List<Track> _favorites = const [];
+  Set<(String, Object?)> _favoriteKeys = {};
+  List<Track> _history = const [];
+  List<PlaylistSummary> _playlists = const [];
+  List<Track> _playlistTracks = const [];
+  ListeningStatsSummary _stats = ListeningStatsSummary.empty;
+
+  _LibraryView _view = _LibraryView.overview;
+  PlaylistSummary? _selectedPlaylist;
+  PlaylistSummary? _editingPlaylist;
+  PlaylistSummary? _pendingDeletePlaylist;
+
+  bool _loading = true;
+  bool _refreshing = false;
+  bool _showPlaylistEditor = false;
+  bool _showDeleteDialog = false;
+  bool _showClearHistoryDialog = false;
+  int _loadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_reload());
+    widget.tabNotifier.addListener(_onTabChanged);
+    PlayerService.instance.currentTrack.addListener(_onCurrentTrackChanged);
+  }
+
+  void _onTabChanged() {
+    if (widget.tabNotifier.value == 2) unawaited(_reload());
+  }
+
+  void _onCurrentTrackChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.tabNotifier.removeListener(_onTabChanged);
+    PlayerService.instance.currentTrack.removeListener(_onCurrentTrackChanged);
+    _playlistTitleController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload({bool fromPull = false}) async {
+    final generation = ++_loadGeneration;
+    if (mounted) {
+      setState(() {
+        if (fromPull) {
+          _refreshing = true;
+        } else if (_favorites.isEmpty &&
+            _history.isEmpty &&
+            _playlists.isEmpty) {
+          _loading = true;
+        }
+      });
+    }
+
+    try {
+      final library = LibraryService.instance;
+      final values = await Future.wait<Object>([
+        library.favorites(),
+        library.history(limit: 50),
+        library.playlists(),
+        library.listeningStatsSummary(),
+        if (_view == _LibraryView.playlist && _selectedPlaylist != null)
+          library.playlistTracks(_selectedPlaylist!.id)
+        else
+          Future<List<Track>>.value(const []),
+      ]);
+      if (!mounted || generation != _loadGeneration) return;
+
+      final playlists = values[2] as List<PlaylistSummary>;
+      PlaylistSummary? selected = _selectedPlaylist;
+      if (selected != null) {
+        final selectedId = selected.id;
+        selected = playlists.cast<PlaylistSummary?>().firstWhere(
+          (playlist) => playlist?.id == selectedId,
+          orElse: () => null,
+        );
+      }
+
+      setState(() {
+        _favorites = values[0] as List<Track>;
+        _favoriteKeys = {for (final t in _favorites) (t.platform, t.id)};
+        _history = values[1] as List<Track>;
+        _playlists = playlists;
+        _stats = values[3] as ListeningStatsSummary;
+        _playlistTracks = values[4] as List<Track>;
+        _selectedPlaylist = selected;
+        if (_view == _LibraryView.playlist && selected == null) {
+          _view = _LibraryView.overview;
+          _playlistTracks = const [];
+        }
+        _loading = false;
+        _refreshing = false;
+      });
+      unawaited(_warmCollectionCovers(generation));
+    } catch (error) {
+      debugPrint('[Library] reload failed: $error');
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _loading = false;
+        _refreshing = false;
+      });
+      widget.snackbarHost.showSnackbar('音乐库刷新失败：$error');
+    }
+  }
+
+  Future<void> _warmCollectionCovers(int generation) async {
+    // Bound speculative work and avoid flooding the CDN.
+    final urls = <String?>{
+      _favorites.firstOrNull?.artwork,
+      _history.firstOrNull?.artwork,
+      ..._playlists.take(10).map((playlist) => playlist.artwork),
+    };
+    for (final url in urls) {
+      if (!mounted || generation != _loadGeneration) return;
+      if (url == null || url.isEmpty) continue;
+      await warmCollectionCover(context, url);
+    }
+  }
+
+  Future<void> _openPlaylist(PlaylistSummary playlist) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CollectionPage(
+          entity: MusicEntity(
+            platform: playlist.platform,
+            kind: SearchKind.sheet,
+            raw: {
+              ...playlist.metadata,
+              'id': playlist.id,
+              'title': playlist.title,
+              'artwork': playlist.artwork,
+              'trackCount': playlist.trackCount,
+              'worksNum': playlist.trackCount,
+              'artist': playlist.metadata['artist'] ?? '我的歌单',
+            },
+          ),
+          localLoader: () =>
+              LibraryService.instance.playlistTracks(playlist.id),
+          removeTrack: (track) =>
+              LibraryService.instance.removeFromPlaylist(playlist.id, track),
+        ),
+      ),
+    );
+    if (mounted) await _reload();
+  }
+
+  Future<void> _openCollection(_LibraryView view) async {
+    final favorite = view == _LibraryView.favorites;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CollectionPage(
+          entity: MusicEntity(
+            platform: 'baka',
+            kind: SearchKind.sheet,
+            raw: {
+              'id': favorite ? 'favorite' : 'history',
+              'title': favorite ? '我喜欢' : '最近播放',
+              'artist': '我的音乐库',
+              'artwork':
+                  (favorite ? _favorites : _history).firstOrNull?.artwork,
+            },
+          ),
+          localLoader: favorite
+              ? LibraryService.instance.favorites
+              : () => LibraryService.instance.history(limit: 500),
+          removeTrack: favorite
+              ? LibraryService.instance.removeFavorite
+              : LibraryService.instance.removeFromHistory,
+        ),
+      ),
+    );
+    if (mounted) await _reload();
+  }
+
+  void _backToOverview() {
+    setState(() {
+      _view = _LibraryView.overview;
+      _selectedPlaylist = null;
+      _playlistTracks = const [];
+    });
+  }
+
+  List<Track> get _visibleTracks => switch (_view) {
+    _LibraryView.favorites => _favorites,
+    _LibraryView.history => _history,
+    _LibraryView.playlist => _playlistTracks,
+    _LibraryView.overview => const [],
+  };
+
+  String get _detailTitle => switch (_view) {
+    _LibraryView.favorites => '我喜欢',
+    _LibraryView.history => '最近播放',
+    _LibraryView.playlist => _selectedPlaylist?.title ?? '歌单',
+    _LibraryView.overview => '音乐库',
+  };
+
+  bool _sameTrack(Track a, Track b) => a.platform == b.platform && a.id == b.id;
+
+  bool _isFavorite(Track track) =>
+      _favoriteKeys.contains((track.platform, track.id));
+
+  Future<void> _play(List<Track> tracks, int index) async {
+    try {
+      await PlayerService.instance.playQueue(tracks, startIndex: index);
+      final error = PlayerService.instance.playbackError.value;
+      if (error != null) widget.snackbarHost.showSnackbar('播放失败：$error');
+      if (mounted) await _reload();
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('播放失败：$error');
+    }
+  }
+
+  Future<void> _playAll({bool shuffled = false}) async {
+    if (_visibleTracks.isEmpty) return;
+    final tracks = List<Track>.of(_visibleTracks);
+    if (shuffled) tracks.shuffle();
+    await _play(tracks, 0);
+  }
+
+  Future<void> _insertNext(Track track) async {
+    try {
+      await PlayerService.instance.insertNext(track);
+      widget.snackbarHost.showSnackbar('已插播：${track.title}');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('插播失败：$error');
+    }
+  }
+
+  Future<void> _toggleFavorite(Track track) async {
+    try {
+      final wasFavorite = _isFavorite(track);
+      if (wasFavorite) {
+        await LibraryService.instance.removeFavorite(track);
+      } else {
+        await LibraryService.instance.toggleFavorite(track);
+      }
+      await _reload();
+      widget.snackbarHost.showSnackbar(
+        wasFavorite ? '已取消收藏' : '已收藏：${track.title}',
+      );
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('收藏操作失败：$error');
+    }
+  }
+
+  Future<void> _removeFromCurrentCollection(Track track) async {
+    try {
+      switch (_view) {
+        case _LibraryView.favorites:
+          await LibraryService.instance.removeFavorite(track);
+        case _LibraryView.history:
+          await LibraryService.instance.removeFromHistory(track);
+        case _LibraryView.playlist:
+          await LibraryService.instance.removeFromPlaylist(
+            _selectedPlaylist!.id,
+            track,
+          );
+        case _LibraryView.overview:
+          return;
+      }
+      await _reload();
+      widget.snackbarHost.showSnackbar('已移除：${track.title}');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('移除失败：$error');
+    }
+  }
+
+  void _openPlaylistEditor([PlaylistSummary? playlist]) {
+    _editingPlaylist = playlist;
+    _playlistTitleController.text = playlist?.title ?? '';
+    _playlistTitleController.selection = TextSelection.collapsed(
+      offset: _playlistTitleController.text.length,
+    );
+    setState(() => _showPlaylistEditor = true);
+  }
+
+  Future<void> _savePlaylist() async {
+    final title = _playlistTitleController.text.trim();
+    if (title.isEmpty) {
+      widget.snackbarHost.showSnackbar('请输入歌单名称');
+      return;
+    }
+    try {
+      final editing = _editingPlaylist;
+      if (editing == null) {
+        await LibraryService.instance.createPlaylist(title);
+      } else {
+        await LibraryService.instance.renamePlaylist(editing.id, title);
+      }
+      if (!mounted) return;
+      setState(() => _showPlaylistEditor = false);
+      await _reload();
+      widget.snackbarHost.showSnackbar(editing == null ? '歌单已创建' : '歌单已重命名');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('保存歌单失败：$error');
+    }
+  }
+
+  void _askDeletePlaylist(PlaylistSummary playlist) {
+    _pendingDeletePlaylist = playlist;
+    setState(() => _showDeleteDialog = true);
+  }
+
+  Future<void> _deletePlaylist() async {
+    final playlist = _pendingDeletePlaylist;
+    if (playlist == null) return;
+    try {
+      await LibraryService.instance.deletePlaylist(playlist.id);
+      if (!mounted) return;
+      if (_selectedPlaylist?.id == playlist.id) _backToOverview();
+      setState(() => _showDeleteDialog = false);
+      await _reload();
+      widget.snackbarHost.showSnackbar('已删除歌单：${playlist.title}');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('删除歌单失败：$error');
+    }
+  }
+
+  Future<void> _clearHistory() async {
+    try {
+      await LibraryService.instance.clearHistory();
+      if (!mounted) return;
+      setState(() => _showClearHistoryDialog = false);
+      await _reload();
+      widget.snackbarHost.showSnackbar('播放历史已清空');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('清空失败：$error');
+    }
+  }
+
+  Widget _collectionCard({
+    required BuildContext context,
+    required String title,
+    required String count,
+    required IconData icon,
+    required VoidCallback onPressed,
+  }) {
+    final theme = MiuixTheme.of(context);
+    return BakaCard(
+      onPressed: onPressed,
+      feedbackType: MiuixPressFeedbackType.sink,
+      insideMargin: const EdgeInsets.all(16),
+      child: SizedBox(
+        height: 88,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Icon(icon, color: theme.colors.primary, size: 28),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textStyles.subtitle,
+                ),
+                Text(
+                  count,
+                  style: theme.textStyles.body2.copyWith(
+                    color: theme.colors.onSurfaceVariantSummary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _playlistIcon(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: theme.colors.primaryContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.queue_music_rounded,
+        color: theme.colors.onPrimaryContainer,
+      ),
+    );
+  }
+
+  String _formatListenedTime(int milliseconds) {
+    final minutes = Duration(milliseconds: milliseconds).inMinutes;
+    if (minutes < 60) return '$minutes 分钟';
+    final hours = minutes ~/ 60;
+    final remainingMinutes = minutes % 60;
+    return remainingMinutes == 0
+        ? '$hours 小时'
+        : '$hours 小时 $remainingMinutes 分';
+  }
+
+  Widget _statCard({
+    required BuildContext context,
+    required IconData icon,
+    required String value,
+    required String label,
+  }) {
+    final theme = MiuixTheme.of(context);
+    return BakaCard(
+      insideMargin: const EdgeInsets.all(16),
+      child: SizedBox(
+        height: 62,
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: theme.colors.secondaryContainer,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, color: theme.colors.primary, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textStyles.subtitle,
+                  ),
+                  Text(
+                    label,
+                    style: theme.textStyles.body2.copyWith(
+                      color: theme.colors.onSurfaceVariantSummary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _playlistCard(BuildContext context, PlaylistSummary playlist) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: BakaCard(
+        child: MiuixBasicComponent(
+          title: playlist.title,
+          summary: '${playlist.trackCount} 首歌曲',
+          startAction: playlist.artwork == null
+              ? _playlistIcon(context)
+              : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
+          endActions: [
+            MiuixOverlayIconDropdownMenu.entries(
+              entries: [
+                MiuixDropdownEntry(
+                  items: [
+                    MiuixDropdownItem(
+                      text: '重命名',
+                      icon: const Icon(Icons.edit_outlined),
+                      onClick: () => _openPlaylistEditor(playlist),
+                    ),
+                    MiuixDropdownItem(
+                      text: '删除',
+                      icon: const Icon(Icons.delete_outline),
+                      onClick: () => _askDeletePlaylist(playlist),
+                    ),
+                  ],
+                ),
+              ],
+              child: const Icon(Icons.more_vert),
+            ),
+          ],
+          onClick: () => _openPlaylist(playlist),
+        ),
+      ),
+    );
+  }
+
+  Widget _overview(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    // BISECT: bypass PullToRefresh
+    return ListView(
+      primary: false,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: widget.padding.copyWith(
+        left: 16,
+        right: 16,
+        bottom: widget.padding.bottom + 24,
+      ),
+      children: [
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: _collectionCard(
+                context: context,
+                title: '我喜欢',
+                count: '${_favorites.length} 首',
+                icon: Icons.favorite_rounded,
+                onPressed: () => _openCollection(_LibraryView.favorites),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _collectionCard(
+                context: context,
+                title: '最近播放',
+                count: '${_history.length} 首',
+                icon: Icons.history_rounded,
+                onPressed: () => _openCollection(_LibraryView.history),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
+          child: Text('听歌统计', style: theme.textStyles.title3),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _statCard(
+                context: context,
+                icon: Icons.play_circle_outline_rounded,
+                value: '${_stats.totalPlayCount} 次',
+                label: '累计播放',
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _statCard(
+                context: context,
+                icon: Icons.timer_outlined,
+                value: _formatListenedTime(_stats.totalListenedMs),
+                label: '累计聆听',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        BakaCard(
+          child: MiuixBasicComponent(
+            title: _stats.topTrack?.title ?? '还没有最常播放的歌曲',
+            summary: _stats.topTrack == null
+                ? '开始播放后，这里会显示真实统计'
+                : '${_stats.topTrack!.artists.join(' / ')} · '
+                      '播放 ${_stats.topTrackPlayCount} 次 · '
+                      '共 ${_stats.uniqueTrackCount} 首',
+            startAction: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: theme.colors.primaryContainer,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.equalizer_rounded,
+                color: theme.colors.onPrimaryContainer,
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
+          child: Row(
+            children: [
+              Expanded(child: Text('我的歌单', style: theme.textStyles.title3)),
+              for (final importing in [true, false]) ...[
+                Tooltip(
+                  message: importing ? '导入歌单' : '通过 ID 播放',
+                  child: MiuixIconButton(
+                    backgroundColor: theme.colors.secondaryContainer,
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              MusicInputPage(importPlaylist: importing),
+                        ),
+                      );
+                      if (mounted) await _reload();
+                    },
+                    child: Icon(
+                      importing ? Icons.playlist_add : Icons.pin_outlined,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              MiuixIconButton(
+                onPressed: _openPlaylistEditor,
+                backgroundColor: theme.colors.secondaryContainer,
+                child: const Icon(Icons.add_rounded),
+              ),
+            ],
+          ),
+        ),
+        if (_playlists.isEmpty)
+          BakaCard(
+            insideMargin: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.playlist_add_rounded,
+                  color: theme.colors.onSurfaceVariantSummary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '创建歌单后，可从搜索结果把歌曲加入这里',
+                    style: theme.textStyles.body2.copyWith(
+                      color: theme.colors.onSurfaceVariantSummary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final playlist in _playlists) _playlistCard(context, playlist),
+      ],
+    );
+  }
+
+  Widget _artwork(BuildContext context, Track track, {required bool active}) {
+    final theme = MiuixTheme.of(context);
+    final placeholder = ColoredBox(
+      color: theme.colors.secondaryContainer,
+      child: Icon(
+        active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
+        color: active
+            ? theme.colors.primary
+            : theme.colors.onSecondaryContainer,
+      ),
+    );
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(13),
+        border: active
+            ? Border.all(color: theme.colors.primary, width: 2)
+            : null,
+      ),
+      padding: active ? const EdgeInsets.all(2) : EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(active ? 9 : 13),
+        child: track.artwork == null || track.artwork!.isEmpty
+            ? placeholder
+            : CachedNetworkImage(
+                imageUrl: track.artwork!,
+                fit: BoxFit.cover,
+                placeholder: (_, _) => placeholder,
+                errorWidget: (_, _, _) => placeholder,
+              ),
+      ),
+    );
+  }
+
+  Widget _trackRow(BuildContext context, Track track, int index) {
+    final current = PlayerService.instance.currentTrack.value;
+    final active = current != null && _sameTrack(current, track);
+    final summary = [
+      track.artists.join(' / '),
+      if (track.album?.isNotEmpty == true) track.album!,
+      track.platform,
+    ].where((part) => part.isNotEmpty).join(' · ');
+
+    return MiuixBasicComponent(
+      title: track.title,
+      summary: summary,
+      startAction: _artwork(context, track, active: active),
+      endActions: [
+        MusicVideoBadge(track: track),
+        MiuixOverlayIconDropdownMenu.entries(
+          entries: [
+            MiuixDropdownEntry(
+              items: [
+                MiuixDropdownItem(
+                  text: '插播',
+                  icon: const Icon(Icons.queue_play_next_rounded),
+                  onClick: () => _insertNext(track),
+                ),
+                if (RustBridge.isReady &&
+                    RustBridge.instance.canPlayMusicVideo(track))
+                  MiuixDropdownItem(
+                    text: '播放 MV',
+                    icon: const Icon(Icons.music_video_rounded),
+                    onClick: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => MvPlayerPage(track: track),
+                      ),
+                    ),
+                  ),
+                MiuixDropdownItem(
+                  text: _isFavorite(track) ? '取消收藏' : '收藏',
+                  icon: Icon(
+                    _isFavorite(track)
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                  ),
+                  onClick: () => _toggleFavorite(track),
+                ),
+                MiuixDropdownItem(
+                  text: _view == _LibraryView.history ? '从历史移除' : '从列表移除',
+                  icon: const Icon(Icons.remove_circle_outline_rounded),
+                  onClick: () => _removeFromCurrentCollection(track),
+                ),
+              ],
+            ),
+          ],
+          child: const Icon(Icons.more_vert),
+        ),
+      ],
+      onClick: () => _play(_visibleTracks, index),
+    );
+  }
+
+  Widget _detail(BuildContext context) => CollectionView(
+    title: _detailTitle,
+    subtitle: '我的音乐库',
+    artwork: _visibleTracks.firstOrNull?.artwork,
+    count: _visibleTracks.length,
+    loadedCount: _visibleTracks.length,
+    itemCount: _visibleTracks.length,
+    tracks: _visibleTracks,
+    currentTrack: PlayerService.instance.currentTrack,
+    onBack: _backToOverview,
+    onRefresh: () => unawaited(_reload()),
+    onPlay: _visibleTracks.isEmpty ? null : _playAll,
+    itemBuilder: (context, index) =>
+        _trackRow(context, _visibleTracks[index], index),
+  );
+
+  Widget _dialogs(BuildContext context) {
+    return Stack(
+      children: [
+        MiuixOverlayDialog(
+          show: _showPlaylistEditor,
+          title: _editingPlaylist == null ? '新建歌单' : '重命名歌单',
+          onDismissRequest: () => setState(() => _showPlaylistEditor = false),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              MiuixTextField(
+                controller: _playlistTitleController,
+                label: '歌单名称',
+                singleLine: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _savePlaylist(),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  MiuixTextButton(
+                    '取消',
+                    onPressed: () =>
+                        setState(() => _showPlaylistEditor = false),
+                  ),
+                  const SizedBox(width: 8),
+                  MiuixButton(
+                    onPressed: _savePlaylist,
+                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        MiuixOverlayDialog(
+          show: _showDeleteDialog,
+          title: '删除歌单',
+          summary: _pendingDeletePlaylist == null
+              ? null
+              : '“${_pendingDeletePlaylist!.title}”及其本地列表将被删除，歌曲文件不会受影响。',
+          onDismissRequest: () => setState(() => _showDeleteDialog = false),
+          content: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              MiuixTextButton(
+                '取消',
+                onPressed: () => setState(() => _showDeleteDialog = false),
+              ),
+              const SizedBox(width: 8),
+              MiuixButton(onPressed: _deletePlaylist, child: const Text('删除')),
+            ],
+          ),
+        ),
+        MiuixOverlayDialog(
+          show: _showClearHistoryDialog,
+          title: '清空播放历史',
+          summary: '将移除全部本地播放记录。',
+          onDismissRequest: () =>
+              setState(() => _showClearHistoryDialog = false),
+          content: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              MiuixTextButton(
+                '取消',
+                onPressed: () =>
+                    setState(() => _showClearHistoryDialog = false),
+              ),
+              const SizedBox(width: 8),
+              MiuixButton(onPressed: _clearHistory, child: const Text('清空')),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final content = (_loading || _refreshing)
+        ? Padding(
+            padding: widget.padding,
+            child: const Center(child: MiuixCircularProgressIndicator()),
+          )
+        : _view == _LibraryView.overview
+        ? _overview(context)
+        : _detail(context);
+
+    // Stack 默认按「最大非定位子节点」定尺寸；这里唯一的非定位子节点若被
+    // 挪进 Positioned.fill，整个 Stack 会在 IndexedStack 的宽松约束下收缩
+    // 成 0×0（页面表现为全白）。content 必须保持非定位，StackFit.expand
+    // 让它撑满；对话框层继续用定位覆盖。
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          content,
+          Positioned.fill(child: _dialogs(context)),
+        ],
+      ),
+    );
+  }
+}

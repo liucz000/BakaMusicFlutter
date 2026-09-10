@@ -1,0 +1,124 @@
+use baka_plugin_host::PluginHost;
+use serde_json::Value;
+
+pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
+    let original = host
+        .call_entry("getLyric", args)
+        .await
+        .map_err(|e| e.to_string());
+    if original.as_ref().is_ok_and(has_lyrics) {
+        return original;
+    }
+    let Some(track) = args.first().and_then(Value::as_object) else {
+        return original;
+    };
+    let can_enrich = host
+        .eval_json("typeof module.exports.getMusicInfo === 'function'")
+        .await
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if !can_enrich {
+        return original;
+    }
+    let Ok(Value::Object(info)) = host.call_entry("getMusicInfo", &args[..1]).await else {
+        return original;
+    };
+    let mut enriched = track.clone();
+    // Imported IDs retain their scalar type; optional null fields must not
+    // erase backup metadata such as provider tokens, hashes or songmid.
+    for (key, value) in info {
+        if key != "id" && !value.is_null() {
+            enriched.insert(key, value);
+        }
+    }
+    if &enriched == track {
+        return original;
+    }
+    let mut enriched_args = args.to_vec();
+    enriched_args[0] = Value::Object(enriched);
+    host.call_entry("getLyric", &enriched_args)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn has_lyrics(value: &Value) -> bool {
+    value.get("parseError").is_none_or(Value::is_null)
+        && (value
+            .get("rawLrc")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+            || value
+                .get("parsedLines")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn imported_tracks_retry_with_provider_metadata_and_preserve_identity() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let host = PluginHost::new("imported-lyrics").await.unwrap();
+            host.load_script(
+                r#"module.exports = {
+                getMusicInfo: async t => ({id: 'wrong', songmid: 'MID', token: null}),
+                getLyric: async t => {
+                    if (!t.songmid) throw Error('missing songmid');
+                    if (t.id !== 42 || t.token !== 'keep') throw Error('lost identity');
+                    return {rawLrc: '[00:01.00]imported lyrics'};
+                }
+            }"#,
+            )
+            .await
+            .unwrap();
+            let result = get_lyric(&host, &[json!({"id":42,"token":"keep"})])
+                .await
+                .unwrap();
+            assert!(has_lyrics(&result));
+            assert_eq!(result["rawLrc"], "[00:01.00]imported lyrics");
+        });
+    }
+
+    #[test]
+    fn empty_lyrics_retry_but_success_skips_enrichment() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let host = PluginHost::new("empty-lyrics").await.unwrap();
+            host.load_script(
+                r#"let calls = 0; module.exports = {
+                getMusicInfo: async t => {calls++; return {hash: 'HASH'}},
+                getLyric: async t => ({rawLrc: t.hash ? '[00:01.00]ok' : ''}),
+                calls: () => calls
+            }"#,
+            )
+            .await
+            .unwrap();
+            assert!(has_lyrics(
+                &get_lyric(&host, &[json!({"id":"0042"})]).await.unwrap()
+            ));
+            assert!(has_lyrics(
+                &get_lyric(&host, &[json!({"id":"0042","hash":"HASH"})])
+                    .await
+                    .unwrap()
+            ));
+            assert_eq!(host.call_entry("calls", &[]).await.unwrap(), 1);
+        });
+    }
+
+    #[test]
+    fn unavailable_enrichment_preserves_original_result() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let host = PluginHost::new("no-enrichment").await.unwrap();
+            host.load_script("module.exports={getLyric:async()=>({rawLrc:''})}").await.unwrap();
+            assert!(!has_lyrics(&get_lyric(&host, &[json!({"id":1})]).await.unwrap()));
+            host.load_script("module.exports={getLyric:async()=>{throw Error('lyric failed')},getMusicInfo:async()=>{throw Error('info failed')}}").await.unwrap();
+            assert!(get_lyric(&host, &[json!({"id":1})]).await.unwrap_err().contains("lyric failed"));
+        });
+    }
+}

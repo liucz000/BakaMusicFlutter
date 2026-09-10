@@ -1,0 +1,404 @@
+//! Authoritative queue, shuffle and repeat state. Flutter holds a UI snapshot.
+use serde_json::{Value, json};
+
+#[derive(Default)]
+pub struct Queue {
+    tracks: Vec<Value>,
+    index: Option<usize>,
+    order: Vec<usize>,
+    shuffle: bool,
+    repeat: u8,
+    artwork_overrides: Vec<Value>,
+    lyric_offsets: Vec<Value>,
+    lyric_sources: Vec<Value>,
+}
+impl Queue {
+    fn lyric_offset(&self, platform: &Value, id: &Value) -> i64 {
+        self.lyric_offsets.iter().find(|v| &v["platform"] == platform && &v["id"] == id)
+            .and_then(|v| v["offsetMs"].as_i64()).unwrap_or(0)
+    }
+    pub fn next_track(&self) -> Option<&Value> {
+        let next = self.next_index(true)?;
+        if Some(next) == self.index {
+            return None;
+        }
+        self.tracks.get(next)
+    }
+    fn rebuild(&mut self) -> Result<(), String> {
+        let mut order: Vec<_> = (0..self.tracks.len()).collect();
+        if self.shuffle {
+            for i in (1..order.len()).rev() {
+                let mut bytes = [0; 8];
+                getrandom::getrandom(&mut bytes).map_err(|e| e.to_string())?;
+                order.swap(i, (u64::from_ne_bytes(bytes) % (i as u64 + 1)) as usize);
+            }
+            if let Some(index) = self.index {
+                order.retain(|n| *n != index);
+                order.insert(0, index);
+            }
+        }
+        self.order = order;
+        Ok(())
+    }
+    fn next_index(&self, auto: bool) -> Option<usize> {
+        let pos = self.order.iter().position(|n| Some(*n) == self.index)?;
+        if auto && self.repeat == 1 {
+            return self.index;
+        }
+        self.order.get(pos + 1).copied().or_else(|| {
+            if !auto || self.repeat == 2 {
+                self.order.first().copied()
+            } else {
+                None
+            }
+        })
+    }
+    fn snapshot(&self, action: &str, include_tracks: bool) -> Value {
+        let mut result = json!({"index":self.index.map(|i| i as i64).unwrap_or(-1),
+            "shuffle":self.shuffle,"loopMode":(["off","one","all"][self.repeat as usize]),
+            "nextIndex":self.next_index(true),"action":action});
+        if include_tracks {
+            result["lyricOffsets"] = json!(self.lyric_offsets);
+            result["lyricSources"] = json!(self.lyric_sources);
+            result["tracks"] = json!(self.tracks);
+            result["artworkOverrides"] = json!(self.artwork_overrides);
+        }
+        result["lyricOffsetMs"] = json!(self.index.and_then(|i| self.tracks.get(i))
+            .map(|t| self.lyric_offset(&t["platform"], &t["raw"]["id"])).unwrap_or(0));
+        result
+    }
+    pub fn command(&mut self, input: &Value) -> Result<Value, String> {
+        let mut action = "none";
+        let index = input["index"].as_u64().unwrap_or(0) as usize;
+        match input["command"]
+            .as_str()
+            .ok_or("missing queue command name")?
+        {
+            "snapshot" => {}
+            "lyricSourceGet" => return Ok(json!({"source": self.lyric_sources.iter().find(|v| v["platform"] == input["platform"] && v["id"] == input["id"]).map(|v| &v["source"])})),
+            "lyricSource" => {
+                if !input["platform"].is_string() || input["id"].is_null() {
+                    return Err("missing track identity".into());
+                }
+                if !input["source"].is_null() && (!input["source"]["platform"].is_string() || !input["source"]["raw"].is_object() || input["source"]["raw"]["id"].is_null()) {
+                    return Err("invalid lyric source".into());
+                }
+                self.lyric_sources.retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
+                if input["source"].is_object() {
+                    self.lyric_sources.push(json!({"platform":input["platform"],"id":input["id"],"source":input["source"]}));
+                }
+            }
+            "artworkReset" => {
+                self.artwork_overrides.retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
+                for track in &mut self.tracks {
+                    if track["platform"] == input["platform"] && track["raw"]["id"] == input["id"] {
+                        let original = track["raw"].as_object_mut().unwrap().remove("_bakaOriginalArtwork").unwrap_or(input["artwork"].clone());
+                        track["raw"]["artwork"] = original;
+                    }
+                }
+            }
+            "lyricOffsetGet" => return Ok(json!({"offsetMs":self.lyric_offset(&input["platform"], &input["id"])})),
+            "lyricOffset" => {
+                let platform = input["platform"].as_str().ok_or("missing platform")?;
+                let id = input.get("id").filter(|v| !v.is_null()).ok_or("missing track id")?;
+                let offset = input["offsetMs"].as_i64().ok_or("invalid lyric offset")?;
+                self.lyric_offsets.retain(|v| v["platform"] != platform || v["id"] != *id);
+                if offset != 0 {
+                    self.lyric_offsets.push(json!({"platform":platform,"id":id,"offsetMs":offset}));
+                }
+            }
+            "artwork" => {
+                let platform = input["platform"].as_str().ok_or("missing platform")?;
+                let id = input
+                    .get("id")
+                    .filter(|v| !v.is_null())
+                    .ok_or("missing track id")?;
+                let url = input["artwork"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("missing artwork")?;
+                self.artwork_overrides
+                    .retain(|v| v["platform"] != platform || v["id"] != *id);
+                self.artwork_overrides
+                    .push(json!({"platform":platform,"id":id,"artwork":url}));
+            }
+            "replace" | "restore" => {
+                let tracks = input["tracks"].as_array().ok_or("missing tracks")?;
+                if tracks
+                    .iter()
+                    .any(|t| !t["raw"].is_object() || !t["platform"].is_string())
+                {
+                    return Err("invalid queue track".into());
+                }
+                self.tracks = tracks.clone();
+                self.index = if tracks.is_empty() {
+                    None
+                } else {
+                    Some(index.min(tracks.len() - 1))
+                };
+                if input["command"] == "restore" {
+                    self.lyric_sources = input["lyricSources"].as_array().cloned().unwrap_or_default();
+                    self.lyric_offsets = input["lyricOffsets"].as_array().cloned().unwrap_or_default();
+                    self.artwork_overrides = input["artworkOverrides"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    self.shuffle = input["shuffle"] == true;
+                    self.repeat = match input["loopMode"].as_str() {
+                        Some("one") => 1,
+                        Some("all") => 2,
+                        _ => 0,
+                    };
+                } else if self.index.is_some() {
+                    action = "play";
+                }
+                self.rebuild()?;
+            }
+            "play" => {
+                if index < self.tracks.len() {
+                    self.index = Some(index);
+                    action = "play";
+                }
+            }
+            "insert" | "appendPlay" => {
+                let track = input
+                    .get("track")
+                    .filter(|t| t["raw"].is_object() && t["platform"].is_string())
+                    .ok_or("missing track")?
+                    .clone();
+                let at = if input["command"] == "appendPlay" {
+                    self.tracks.len()
+                } else {
+                    self.index.map(|i| i + 1).unwrap_or(0)
+                };
+                self.tracks.insert(at, track);
+                self.index = Some(at);
+                self.rebuild()?;
+                action = "play";
+            }
+            "remove" => {
+                if index < self.tracks.len() {
+                    let current = self.index == Some(index);
+                    self.tracks.remove(index);
+                    if self.tracks.is_empty() {
+                        self.index = None;
+                        action = "stop";
+                    } else if let Some(i) = self.index {
+                        self.index = Some(if index < i {
+                            i - 1
+                        } else {
+                            i.min(self.tracks.len() - 1)
+                        });
+                        if current {
+                            action = "play";
+                        }
+                    }
+                    self.rebuild()?;
+                }
+            }
+            "move" => {
+                let to = input["to"].as_u64().ok_or("missing move destination")? as usize;
+                if index < self.tracks.len() && to < self.tracks.len() && index != to {
+                    let track = self.tracks.remove(index);
+                    self.tracks.insert(to, track);
+                    self.index = self.index.map(|i| {
+                        if i == index {
+                            to
+                        } else if index < i && to >= i {
+                            i - 1
+                        } else if index > i && to <= i {
+                            i + 1
+                        } else {
+                            i
+                        }
+                    });
+                    self.rebuild()?;
+                }
+            }
+            "clear" => {
+                self.tracks.clear();
+                self.order.clear();
+                self.index = None;
+                action = "stop";
+            }
+            "shuffle" => {
+                self.shuffle = !self.shuffle;
+                self.rebuild()?;
+            }
+            "repeat" => {
+                self.repeat = match self.repeat {
+                    0 => 2,
+                    2 => 1,
+                    _ => 0,
+                };
+            }
+            "next" | "ended" => {
+                let auto = input["command"] == "ended";
+                if let Some(next) = self.next_index(auto) {
+                    action = if auto && self.repeat == 1 {
+                        "repeat"
+                    } else {
+                        "play"
+                    };
+                    self.index = Some(next);
+                }
+            }
+            "previous" => {
+                if self.index.is_some() {
+                    if input["positionMs"].as_u64().unwrap_or(0) > 3000 {
+                        action = "seekStart";
+                    } else if let Some(pos) = self.order.iter().position(|n| Some(*n) == self.index)
+                    {
+                        if pos > 0 {
+                            self.index = Some(self.order[pos - 1]);
+                            action = "play";
+                        } else if self.repeat == 2 {
+                            self.index = self.order.last().copied();
+                            action = "play";
+                        } else {
+                            action = "seekStart";
+                        }
+                    }
+                }
+            }
+            _ => return Err("unknown queue command".into()),
+        }
+        let small = matches!(
+            input["command"].as_str(),
+            Some("play" | "next" | "ended" | "previous" | "shuffle" | "repeat")
+        );
+        for track in &mut self.tracks {
+            if let Some(cover) = self
+                .artwork_overrides
+                .iter()
+                .find(|v| v["platform"] == track["platform"] && v["id"] == track["raw"]["id"])
+            {
+                if track["raw"].get("_bakaOriginalArtwork").is_none() {
+                    track["raw"]["_bakaOriginalArtwork"] = track["raw"]["artwork"].clone();
+                }
+                track["raw"]["artwork"] = cover["artwork"].clone();
+            }
+        }
+        Ok(self.snapshot(action, !small))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lyric_source_survives_restore_and_resets_without_playback_changes() {
+        let mut q = queue();
+        let source = json!({"platform":"lyrics","raw":{"id":"selected"}});
+        let changed = q.command(&json!({"command":"lyricSource","platform":"test","id":1,"source":source})).unwrap();
+        assert_eq!(changed["action"], "none");
+        assert_eq!(changed["index"], 1);
+        let mut restored = Queue::default();
+        restored.command(&json!({"command":"restore","tracks":changed["tracks"],"lyricSources":changed["lyricSources"]})).unwrap();
+        assert_eq!(restored.command(&json!({"command":"lyricSourceGet","platform":"test","id":1})).unwrap()["source"], source);
+        assert!(restored.command(&json!({"command":"lyricSourceGet","platform":"other","id":1})).unwrap()["source"].is_null());
+        assert!(restored.command(&json!({"command":"lyricSourceGet","platform":"test","id":"1"})).unwrap()["source"].is_null());
+        restored.command(&json!({"command":"lyricSource","platform":"test","id":1,"source":null})).unwrap();
+        assert!(restored.command(&json!({"command":"lyricSourceGet","platform":"test","id":1})).unwrap()["source"].is_null());
+    }
+
+    #[test]
+    fn artwork_reset_restores_original_after_repeated_edits_and_restart() {
+        let mut q = Queue::default();
+        q.command(&json!({"command":"replace","tracks":[{"platform":"test","raw":{"id":1,"artwork":"original"}}]})).unwrap();
+        q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"first"})).unwrap();
+        let changed = q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"second"})).unwrap();
+        let mut restored = Queue::default();
+        restored.command(&json!({"command":"restore","tracks":changed["tracks"],"artworkOverrides":changed["artworkOverrides"]})).unwrap();
+        let reset = restored.command(&json!({"command":"artworkReset","platform":"test","id":1})).unwrap();
+        assert_eq!(reset["tracks"][0]["raw"]["artwork"], "original");
+        assert_eq!(reset["artworkOverrides"], json!([]));
+        assert_eq!(reset["action"], "none");
+    }
+    #[test]
+    fn lyric_offsets_follow_song_identity_restore_and_reset() {
+        let mut q = queue();
+        let changed = q.command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600})).unwrap();
+        assert_eq!(changed["lyricOffsetMs"], -600);
+        assert_eq!(changed["action"], "none");
+        assert_eq!(q.command(&json!({"command":"next"})).unwrap()["lyricOffsetMs"], 0);
+        assert_eq!(q.command(&json!({"command":"play","index":1})).unwrap()["lyricOffsetMs"], -600);
+        let mut restored = Queue::default();
+        restored.command(&json!({"command":"restore","tracks":[],"lyricOffsets":changed["lyricOffsets"]})).unwrap();
+        let replaced = restored.command(&json!({"command":"replace","tracks":changed["tracks"],"index":1})).unwrap();
+        assert_eq!(replaced["lyricOffsetMs"], -600);
+        assert_eq!(restored.command(&json!({"command":"lyricOffsetGet","platform":"other","id":1})).unwrap()["offsetMs"], 0);
+        assert_eq!(restored.command(&json!({"command":"lyricOffsetGet","platform":"test","id":"1"})).unwrap()["offsetMs"], 0);
+        let reset = restored.command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":0})).unwrap();
+        assert_eq!(reset["lyricOffsetMs"], 0);
+        assert_eq!(reset["lyricOffsets"], json!([]));
+    }
+    #[test]
+    fn artwork_updates_identity_without_restarting_or_changing_order() {
+        let mut q = queue();
+        let before = q.command(&json!({"command":"snapshot"})).unwrap();
+        let updated = q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"https://example.test/cover.jpg"})).unwrap();
+        assert_eq!(updated["action"], "none");
+        assert_eq!(updated["index"], before["index"]);
+        assert_eq!(updated["tracks"][1]["raw"]["artwork"], "https://example.test/cover.jpg");
+        assert!(updated["tracks"][0]["raw"]["artwork"].is_null());
+        let mut restored = Queue::default();
+        restored.command(&json!({"command":"restore","tracks":[],"artworkOverrides":updated["artworkOverrides"]})).unwrap();
+        let replaced = restored.command(&json!({"command":"replace","tracks":before["tracks"]})).unwrap();
+        assert_eq!(replaced["tracks"][1]["raw"]["artwork"], "https://example.test/cover.jpg");
+        let other = restored.command(&json!({"command":"replace","tracks":[{"platform":"other","raw":{"id":1}},{"platform":"test","raw":{"id":"1"}}]})).unwrap();
+        assert!(other["tracks"][0]["raw"]["artwork"].is_null());
+        assert!(other["tracks"][1]["raw"]["artwork"].is_null());
+    }
+    fn queue() -> Queue {
+        let mut q = Queue::default();
+        q.command(&json!({"command":"replace","tracks":(0..4).map(|id| json!({"platform":"test","raw":{"id":id}})).collect::<Vec<_>>(),"index":1})).unwrap();
+        q
+    }
+    #[test]
+    fn move_remove_and_restore_keep_current_identity() {
+        let mut q = queue();
+        let moved = q
+            .command(&json!({"command":"move","index":3,"to":0}))
+            .unwrap();
+        assert_eq!(moved["index"], 2);
+        assert_eq!(moved["tracks"][2]["raw"]["id"], 1);
+        let removed = q.command(&json!({"command":"remove","index":2})).unwrap();
+        assert_eq!(removed["action"], "play");
+        assert_eq!(removed["tracks"][2]["raw"]["id"], 2);
+    }
+    #[test]
+    fn repeat_end_previous_and_shuffle() {
+        let mut q = queue();
+        q.command(&json!({"command":"play","index":3})).unwrap();
+        assert_eq!(
+            q.command(&json!({"command":"ended"})).unwrap()["action"],
+            "none"
+        );
+        assert_eq!(q.command(&json!({"command":"next"})).unwrap()["index"], 0);
+        assert_eq!(
+            q.command(&json!({"command":"previous","positionMs":4000}))
+                .unwrap()["action"],
+            "seekStart"
+        );
+        q.command(&json!({"command":"repeat"})).unwrap();
+        assert_eq!(
+            q.command(&json!({"command":"previous"})).unwrap()["index"],
+            3
+        );
+        q.command(&json!({"command":"repeat"})).unwrap();
+        assert_eq!(
+            q.command(&json!({"command":"ended"})).unwrap()["action"],
+            "repeat"
+        );
+        q.command(&json!({"command":"shuffle"})).unwrap();
+        assert_eq!(q.order[0], 3);
+        assert_eq!(
+            q.order
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            4
+        );
+    }
+}

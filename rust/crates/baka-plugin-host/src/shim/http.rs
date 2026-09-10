@@ -1,0 +1,241 @@
+//! axios backend: one reqwest client per plugin, one promise per request.
+//!
+//! The JS-side axios shim (`js.rs`) normalizes call shapes, builds query
+//! strings and enforces axios' validateStatus semantics; this side only does
+//! the actual I/O and returns an envelope string that JS parses.
+//!
+//! The envelope (JSON string):
+//! `{"kind":"json"|"text"|"bytes"|"error", "data":..., "status":.., "headers":{..}}`
+//!
+//! - `json`: `data` is the parsed body re-serialized (JS JSON.parses it once).
+//!   Content-type must advertise JSON, exactly like axios.
+//! - `text`: `data` is the body as a lossy UTF-8 string.
+//! - `bytes`: `data` is body hex (responseType arraybuffer).
+//! - `error`: network/DNS/TLS/timeout failure. The JS side turns this into a
+//!   rejected promise carrying only the message, like an AxiosError with no
+//!   response.
+
+use std::time::Duration;
+
+use baka_core::{BakaError, Result};
+use rquickjs::function::{Async, Func};
+use serde::Deserialize;
+
+/// Sites routinely 403 default/empty user agents. The scripts set their own
+/// UA on most requests; this covers the few that forget.
+const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+/// Applied when the axios config carries no `timeout`. When it does, the
+/// script's own value wins — several scripts rely on a 10s timeout to fall
+/// back to a secondary lyric endpoint.
+const DEFAULT_TIMEOUT_MS: u64 = 20_000;
+const MAX_TIMEOUT_MS: u64 = 60_000;
+
+#[derive(Debug, Deserialize)]
+struct HttpConfig {
+    method: String,
+    url: String,
+    #[serde(default)]
+    headers: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    body_hex: Option<String>,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    want_bytes: bool,
+}
+
+#[derive(Clone)]
+pub struct HttpShim {
+    client: reqwest::Client,
+}
+
+impl HttpShim {
+    pub fn new() -> Result<Self> {
+        let client = reqwest::Client::builder()
+            .user_agent(DEFAULT_UA)
+            .build()
+            .map_err(|e| BakaError::Network(format!("client build failed: {e}")))?;
+        Ok(Self { client })
+    }
+
+    /// Define `__baka.http(configJson) -> Promise<envelopeString>`.
+    ///
+    /// `Async` turns the returned future into a promise; the closure carries
+    /// no lifetime-tied values, which keeps the rquickjs function-impl bounds
+    /// trivially satisfied (a native that both takes `Ctx<'js>` and returns
+    /// `Value<'js>` hits invariance and does not infer).
+    pub fn install(self, ctx: &rquickjs::Ctx<'_>) -> rquickjs::Result<()> {
+        let shim = self.clone();
+        let native = Func::from(Async(move |config_json: String| {
+            let shim = shim.clone();
+            async move { shim.request_envelope(config_json).await }
+        }));
+
+        let globals = ctx.globals();
+        let baka: rquickjs::Object = globals.get("__baka")?;
+        baka.set("http", native)?;
+        Ok(())
+    }
+
+    /// Never fails: config or transport errors become `{"kind":"error"}`
+    /// envelopes so the JS side decides rejection semantics.
+    async fn request_envelope(&self, config_json: String) -> String {
+        let config: HttpConfig = match serde_json::from_str(&config_json) {
+            Ok(c) => c,
+            Err(e) => return error_envelope(format!("bad axios config: {e}")),
+        };
+        self.perform(self.client.clone(), config).await
+    }
+
+    async fn perform(&self, client: reqwest::Client, config: HttpConfig) -> String {
+        let timeout_ms = config
+            .timeout_ms
+            .filter(|ms| *ms > 0)
+            .unwrap_or(DEFAULT_TIMEOUT_MS)
+            .min(MAX_TIMEOUT_MS);
+        let method = reqwest::Method::from_bytes(config.method.to_uppercase().as_bytes())
+            .unwrap_or(reqwest::Method::GET);
+
+        let mut request = client
+            .request(method, &config.url)
+            .timeout(Duration::from_millis(timeout_ms));
+        for (name, value) in &config.headers {
+            if value.is_empty() {
+                continue;
+            }
+            request = request.header(name.as_str(), value.as_str());
+        }
+        if let Some(body_hex) = &config.body_hex {
+            let body = match hex::decode(body_hex) {
+                Ok(body) => body,
+                Err(e) => return error_envelope(format!("bad axios binary body: {e}")),
+            };
+            request = request.body(body);
+        } else if let Some(body) = &config.body {
+            request = request.body(body.clone());
+        }
+
+        let mut response = match request.send().await {
+            Ok(r) => r,
+            Err(e) => return error_envelope(format!("network error: {e}")),
+        };
+        let status = response.status().as_u16();
+        let mut headers = std::collections::BTreeMap::new();
+        for (name, value) in response.headers() {
+            let entry = headers
+                .entry(name.as_str().to_ascii_lowercase())
+                .or_insert_with(String::new);
+            if !entry.is_empty() {
+                entry.push_str(", ");
+            }
+            entry.push_str(&String::from_utf8_lossy(value.as_bytes()));
+        }
+        let content_type = headers.get("content-type").cloned().unwrap_or_default();
+        let mut bytes = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    if bytes.len() + chunk.len() > 16 * 1024 * 1024 {
+                        return error_envelope("response exceeds 16 MB".into());
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                Ok(None) => break,
+                Err(e) => return error_envelope(format!("network error: {e}")),
+            }
+        }
+
+        let kind;
+        let data: std::borrow::Cow<'_, str>;
+        if config.want_bytes {
+            kind = "bytes";
+            data = hex::encode(&bytes).into();
+        } else if content_type.contains("json") || looks_like_json(&bytes) {
+            // Content-type json is axios behavior. The lookalike fallback is
+            // needed because several real endpoints (netease weapi, at least)
+            // ship a JSON body as text/plain — the scripts index straight
+            // into res.result and RN's fetch stack parses those too.
+            // arbitrary_precision keeps every JSON scalar byte-exact through
+            // the parse/reserialize round trip.
+            let value: serde_json::Value = match serde_json::from_slice(&bytes) {
+                Ok(v) => v,
+                Err(e) => {
+                    return error_envelope(format!(
+                        "content-type said json but the body did not parse: {e}"
+                    ));
+                }
+            };
+            kind = "json";
+            data = serde_json::to_string(&value)
+                .map(std::borrow::Cow::Owned)
+                .unwrap_or_default();
+        } else {
+            kind = "text";
+            data = String::from_utf8_lossy(&bytes).into_owned().into();
+        }
+
+        let envelope = serde_json::json!({
+            "kind": kind,
+            "data": data,
+            "status": status,
+            "headers": headers,
+        });
+        serde_json::to_string(&envelope).unwrap_or_else(|e| error_envelope(e.to_string()))
+    }
+}
+
+fn error_envelope(message: String) -> String {
+    serde_json::json!({ "kind": "error", "message": message }).to_string()
+}
+
+/// Conservative sniffing: only bodies that unambiguously start as a JSON
+/// document. HTML pages and base64 lyric payloads never match.
+fn looks_like_json(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(64)];
+    let head_text = String::from_utf8_lossy(head);
+    let trimmed = head_text.trim_start();
+    trimmed.starts_with('{') || trimmed.starts_with('[')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn text_round_trip_through_local_server() {
+        // Minimal TCP listener speaking just enough HTTP for reqwest.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            use std::io::{Read, Write};
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello",
+                )
+                .unwrap();
+        });
+
+        let shim = HttpShim::new().unwrap();
+        let config = HttpConfig {
+            method: "get".into(),
+            url: format!("http://{addr}/"),
+            headers: Default::default(),
+            body: None,
+            body_hex: None,
+            timeout_ms: None,
+            want_bytes: false,
+        };
+        let envelope = shim.perform(shim.client.clone(), config).await;
+        let v: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+        assert_eq!(v["kind"], "text");
+        assert_eq!(v["status"], 200);
+        assert_eq!(v["data"], "hello");
+        assert_eq!(v["headers"]["content-type"], "text/plain");
+    }
+}

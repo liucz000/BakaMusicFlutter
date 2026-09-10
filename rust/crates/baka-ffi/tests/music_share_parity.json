@@ -1,0 +1,6026 @@
+[
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://i.y.qq.com/v8/playsong.html?songid=42",
+      "url": "https://i.y.qq.com/v8/playsong.html?songid=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://i.y.qq.com/v8/playsong.html?songid=42",
+      "url": "https://i.y.qq.com/v8/playsong.html?songid=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://y.qq.com/n/ryqq/songDetail/mid",
+      "url": "https://y.qq.com/n/ryqq/songDetail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://y.qq.com/n/ryqq/songDetail/mid",
+      "url": "https://y.qq.com/n/ryqq/songDetail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://i.y.qq.com/v8/playsong.html?songid=42",
+      "url": "https://i.y.qq.com/v8/playsong.html?songid=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://i.y.qq.com/v8/playsong.html?songid=42",
+      "url": "https://i.y.qq.com/v8/playsong.html?songid=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://y.qq.com/n/ryqq/songDetail/mid",
+      "url": "https://y.qq.com/n/ryqq/songDetail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://y.qq.com/n/ryqq/songDetail/mid",
+      "url": "https://y.qq.com/n/ryqq/songDetail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qq音乐",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/42",
+      "url": "https://www.kuwo.cn/play_detail/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/42",
+      "url": "https://www.kuwo.cn/play_detail/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/mid",
+      "url": "https://www.kuwo.cn/play_detail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/mid",
+      "url": "https://www.kuwo.cn/play_detail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/9",
+      "url": "https://www.kuwo.cn/play_detail/9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/9",
+      "url": "https://www.kuwo.cn/play_detail/9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷我",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/42",
+      "url": "https://www.kuwo.cn/play_detail/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/42",
+      "url": "https://www.kuwo.cn/play_detail/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/mid",
+      "url": "https://www.kuwo.cn/play_detail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/mid",
+      "url": "https://www.kuwo.cn/play_detail/mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/9",
+      "url": "https://www.kuwo.cn/play_detail/9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kuwo.cn/play_detail/9",
+      "url": "https://www.kuwo.cn/play_detail/9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kuwo",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=42&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=42&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=42&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=42&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=1&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=1&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=1&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=1&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=HASH&album_id=9",
+      "url": "https://www.kugou.com/song/#hash=HASH&album_id=9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=HASH&album_id=9",
+      "url": "https://www.kugou.com/song/#hash=HASH&album_id=9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "酷狗",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=42&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=42&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=42&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=42&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=1&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=1&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=1&album_id=0",
+      "url": "https://www.kugou.com/song/#hash=1&album_id=0",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=HASH&album_id=9",
+      "url": "https://www.kugou.com/song/#hash=HASH&album_id=9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.kugou.com/song/#hash=HASH&album_id=9",
+      "url": "https://www.kugou.com/song/#hash=HASH&album_id=9",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "kugou",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/42",
+      "url": "https://music.migu.cn/v3/music/song/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/42",
+      "url": "https://music.migu.cn/v3/music/song/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/1",
+      "url": "https://music.migu.cn/v3/music/song/1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/1",
+      "url": "https://music.migu.cn/v3/music/song/1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/12",
+      "url": "https://music.migu.cn/v3/music/song/12",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/12",
+      "url": "https://music.migu.cn/v3/music/song/12",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "咪咕",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/42",
+      "url": "https://music.migu.cn/v3/music/song/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/42",
+      "url": "https://music.migu.cn/v3/music/song/42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/1",
+      "url": "https://music.migu.cn/v3/music/song/1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/1",
+      "url": "https://music.migu.cn/v3/music/song/1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/12",
+      "url": "https://music.migu.cn/v3/music/song/12",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.migu.cn/v3/music/song/12",
+      "url": "https://music.migu.cn/v3/music/song/12",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "migu",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=42",
+      "url": "https://music.163.com/#/song?id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=42",
+      "url": "https://music.163.com/#/song?id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=mid",
+      "url": "https://music.163.com/#/song?id=mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=mid",
+      "url": "https://music.163.com/#/song?id=mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "网易",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=42",
+      "url": "https://music.163.com/#/song?id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=42",
+      "url": "https://music.163.com/#/song?id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=mid",
+      "url": "https://music.163.com/#/song?id=mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=mid",
+      "url": "https://music.163.com/#/song?id=mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "netease",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=42",
+      "url": "https://music.163.com/#/song?id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=42",
+      "url": "https://music.163.com/#/song?id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=mid",
+      "url": "https://music.163.com/#/song?id=mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.163.com/#/song?id=mid",
+      "url": "https://music.163.com/#/song?id=mid",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=42",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=42",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=1",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=1",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=33",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=33",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "汽水",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=33",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=33",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=42",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=42",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=1",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=1",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=33",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=33",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "qishui",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=33",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=33",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=42",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=42",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=1",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=1",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=33",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=33",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "douyin",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://music.douyin.com/qishui/share/track?track_id=33",
+      "url": "https://music.douyin.com/qishui/share/track?track_id=33",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av42",
+      "url": "https://www.bilibili.com/video/av42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av42",
+      "url": "https://www.bilibili.com/video/av42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av1",
+      "url": "https://www.bilibili.com/video/av1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av1",
+      "url": "https://www.bilibili.com/video/av1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/BV123",
+      "url": "https://www.bilibili.com/video/BV123",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/BV123",
+      "url": "https://www.bilibili.com/video/BV123",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "bilibili",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av42",
+      "url": "https://www.bilibili.com/video/av42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av42",
+      "url": "https://www.bilibili.com/video/av42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av1",
+      "url": "https://www.bilibili.com/video/av1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av1",
+      "url": "https://www.bilibili.com/video/av1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/BV123",
+      "url": "https://www.bilibili.com/video/BV123",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/BV123",
+      "url": "https://www.bilibili.com/video/BV123",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "B站",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av42",
+      "url": "https://www.bilibili.com/video/av42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av42",
+      "url": "https://www.bilibili.com/video/av42",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av1",
+      "url": "https://www.bilibili.com/video/av1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/av1",
+      "url": "https://www.bilibili.com/video/av1",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/BV123",
+      "url": "https://www.bilibili.com/video/BV123",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A\nhttps://www.bilibili.com/video/BV123",
+      "url": "https://www.bilibili.com/video/BV123",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "哔哩",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "id": 42
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "songmid": "mid",
+      "id": 1
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "bvid": "BV123"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "FileHash": "HASH",
+      "AlbumID": 9
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "copyright_id": 12
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "musicrid": "mUsIc_9"
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": null,
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "Song - A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {
+      "platform": "unknown",
+      "title": " Song ",
+      "artist": " A ",
+      "trackId": 33
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "Song - A",
+      "musicTitle": "Song - A"
+    }
+  },
+  {
+    "input": {},
+    "resolved": null,
+    "expected": {
+      "message": "",
+      "musicTitle": ""
+    }
+  },
+  {
+    "input": {},
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": ""
+    }
+  },
+  {
+    "input": {},
+    "resolved": "  ",
+    "expected": {
+      "message": "",
+      "musicTitle": ""
+    }
+  },
+  {
+    "input": {
+      "id": "  x  "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "  x  ",
+      "musicTitle": "  x  "
+    }
+  },
+  {
+    "input": {
+      "id": "  x  "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "  x  \nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "  x  "
+    }
+  },
+  {
+    "input": {
+      "id": "  x  "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "  x  ",
+      "musicTitle": "  x  "
+    }
+  },
+  {
+    "input": {
+      "title": " T "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "T",
+      "musicTitle": "T"
+    }
+  },
+  {
+    "input": {
+      "title": " T "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "T\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "T"
+    }
+  },
+  {
+    "input": {
+      "title": " T "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "T",
+      "musicTitle": "T"
+    }
+  },
+  {
+    "input": {
+      "artist": " A "
+    },
+    "resolved": null,
+    "expected": {
+      "message": "A",
+      "musicTitle": "A"
+    }
+  },
+  {
+    "input": {
+      "artist": " A "
+    },
+    "resolved": "  https://share.example/song  ",
+    "expected": {
+      "message": "A\nhttps://share.example/song",
+      "url": "https://share.example/song",
+      "musicTitle": "A"
+    }
+  },
+  {
+    "input": {
+      "artist": " A "
+    },
+    "resolved": "  ",
+    "expected": {
+      "message": "A",
+      "musicTitle": "A"
+    }
+  }
+]

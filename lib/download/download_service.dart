@@ -1,0 +1,758 @@
+// M6 download service: persistent queue, bounded concurrency, resumable .part
+// files, response/signature validation, atomic finalization and metadata.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/model/models.dart';
+import '../rust/bridge.dart';
+import '../rust/download_quality.dart';
+import '../services/quality_resolver.dart';
+import 'download_integrity.dart';
+import 'download_directory.dart';
+import 'download_postprocess.dart';
+import 'file_naming.dart';
+
+enum DownloadTaskState { queued, downloading, completed, failed, cancelled }
+
+/// The retry order is native; this adapter reuses the existing source bridge
+/// (including LX routing), and checks cancellation between plugin requests.
+Future<ResolvedMedia> resolveDownloadMedia({
+  required Track track,
+  required String preferred,
+  required DownloadQualityPolicy policy,
+  required Future<MediaSource> Function(Track, String) resolve,
+  required void Function() checkCancelled,
+}) async {
+  Object? lastError;
+  for (final quality in NativeDownloadQuality.order(preferred, policy)) {
+    checkCancelled();
+    try {
+      final source = await resolve(track, quality);
+      checkCancelled();
+      return ResolvedMedia(
+        requestedTrack: track,
+        resolvedTrack: track,
+        source: source,
+        quality: quality,
+      );
+    } catch (error) {
+      checkCancelled();
+      lastError = error;
+    }
+  }
+  throw StateError('所选音质及允许尝试的音质均不可用：${track.title}（$preferred） · $lastError');
+}
+
+@immutable
+class DownloadTask {
+  const DownloadTask({
+    required this.id,
+    required this.track,
+    required this.url,
+    required this.quality,
+    required this.filePath,
+    required this.state,
+    required this.receivedBytes,
+    required this.totalBytes,
+    this.error,
+    this.warnings = const [],
+    this.requestedQuality,
+  });
+
+  final String id;
+  final Track track;
+  final String url;
+  final String quality;
+
+  /// Requested quality survives retries/restarts; missing-quality policy is
+  /// read when the task starts. `quality` records the actual resolved quality.
+  final String? requestedQuality;
+  final String filePath;
+  final DownloadTaskState state;
+  final int receivedBytes;
+  final int totalBytes;
+  final String? error;
+  final List<String> warnings;
+
+  double get progress =>
+      totalBytes <= 0 ? 0 : (receivedBytes / totalBytes).clamp(0.0, 1.0);
+
+  DownloadTask copyWith({
+    DownloadTaskState? state,
+    int? receivedBytes,
+    int? totalBytes,
+    String? url,
+    String? quality,
+    String? filePath,
+    String? error,
+    bool clearError = false,
+    List<String>? warnings,
+  }) => DownloadTask(
+    id: id,
+    track: track,
+    url: url ?? this.url,
+    quality: quality ?? this.quality,
+    requestedQuality: requestedQuality,
+    filePath: filePath ?? this.filePath,
+    state: state ?? this.state,
+    receivedBytes: receivedBytes ?? this.receivedBytes,
+    totalBytes: totalBytes ?? this.totalBytes,
+    error: clearError ? null : error ?? this.error,
+    warnings: warnings ?? this.warnings,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'track': <String, dynamic>{
+      ...track.raw,
+      'id': track.id,
+      'title': track.title,
+      'artists': [
+        for (final artist in track.artists) {'name': artist},
+      ],
+      if (track.album != null) 'album': {'name': track.album},
+      if (track.durationMs != null) 'duration': track.durationMs,
+      if (track.artwork != null) 'artwork': track.artwork,
+    },
+    'platform': track.platform,
+    'url': url,
+    'quality': quality,
+    if (requestedQuality != null) 'requestedQuality': requestedQuality,
+    'filePath': filePath,
+    'state': state.name,
+    'receivedBytes': receivedBytes,
+    'totalBytes': totalBytes,
+    if (error != null) 'error': error,
+    if (warnings.isNotEmpty) 'warnings': warnings,
+  };
+
+  factory DownloadTask.fromJson(Map<String, dynamic> json) {
+    final rawTrack = Map<String, dynamic>.from(json['track'] as Map);
+    final stateName = json['state']?.toString() ?? '';
+    return DownloadTask(
+      id: json['id'].toString(),
+      track: Track.fromJson(
+        rawTrack,
+        platform: json['platform']?.toString() ?? 'local',
+      ),
+      url: json['url']?.toString() ?? '',
+      quality: json['quality']?.toString() ?? '',
+      requestedQuality: json['requestedQuality'] as String?,
+      filePath: json['filePath']?.toString() ?? '',
+      state: DownloadTaskState.values.firstWhere(
+        (value) => value.name == stateName,
+        orElse: () => DownloadTaskState.failed,
+      ),
+      receivedBytes: (json['receivedBytes'] as num?)?.toInt() ?? 0,
+      totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
+      error: json['error']?.toString(),
+      warnings:
+          (json['warnings'] as List?)
+              ?.map((value) => value.toString())
+              .toList(growable: false) ??
+          const [],
+    );
+  }
+}
+
+@immutable
+class DownloadSettings {
+  const DownloadSettings({
+    this.fileNameTemplate = defaultDownloadFileTemplate,
+    this.postprocess = const DownloadPostprocessOptions(),
+    this.qualityPolicy = DownloadQualityPolicy.skip,
+  });
+
+  final String fileNameTemplate;
+  final DownloadPostprocessOptions postprocess;
+  final DownloadQualityPolicy qualityPolicy;
+
+  DownloadSettings copyWith({
+    String? fileNameTemplate,
+    DownloadPostprocessOptions? postprocess,
+    DownloadQualityPolicy? qualityPolicy,
+  }) => DownloadSettings(
+    fileNameTemplate: fileNameTemplate ?? this.fileNameTemplate,
+    postprocess: postprocess ?? this.postprocess,
+    qualityPolicy: qualityPolicy ?? this.qualityPolicy,
+  );
+}
+
+class DownloadService {
+  DownloadService._(this._resolver, this._bridge, this.musicDir);
+
+  static const maxConcurrent = 2;
+  static const _tasksPrefsKey = 'download.tasks.v1';
+  static const _templatePrefsKey = 'download.fileNameTemplate';
+  static const _qualityPolicyPrefsKey = 'download.whenQualityMissing';
+  static const _metadataPrefsKey = 'download.writeMetadata';
+  static const _coverPrefsKey = 'download.writeCover';
+  static const _lyricsPrefsKey = 'download.writeLyrics';
+  static const _lyricFilePrefsKey = 'download.writeLyricFile';
+
+  final QualityResolver _resolver;
+  final RustBridge _bridge;
+  Directory musicDir;
+  final ValueNotifier<String> directoryNotifier = ValueNotifier('');
+  static const _directoryPrefsKey = 'download.directory';
+  final Map<String, DownloadTask> _tasks = {};
+  final List<String> _taskOrder = [];
+  final List<String> _pendingOrder = [];
+  final Set<String> _running = {};
+  final Map<String, DownloadCancellationToken> _cancellations = {};
+
+  final ValueNotifier<List<DownloadTask>> tasksNotifier = ValueNotifier(
+    const [],
+  );
+  final ValueNotifier<DownloadSettings> settingsNotifier = ValueNotifier(
+    const DownloadSettings(),
+  );
+  Timer? _persistTimer;
+
+  static DownloadService? _instance;
+
+  static Future<DownloadService> open(
+    QualityResolver resolver,
+    RustBridge bridge,
+  ) async {
+    if (_instance != null) return _instance!;
+    final service = DownloadService._(
+      resolver,
+      bridge,
+      await _resolveMusicDir(),
+    );
+    service.directoryNotifier.value = service.musicDir.path;
+    await service._restore();
+    _instance = service;
+    service._pump();
+    return service;
+  }
+
+  static Future<Directory> _resolveMusicDir() async {
+    final prefs = await SharedPreferences.getInstance();
+    return Directory(
+      prefs.getString(_directoryPrefsKey) ??
+          await DownloadDirectory.defaultPath(),
+    );
+  }
+
+  Future<void> setDirectory(String path) async {
+    await DownloadDirectory.requestAccess();
+    final prepared = await DownloadDirectory.prepare(path.trim());
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_directoryPrefsKey, prepared)) {
+      throw const FileSystemException('下载路径保存失败');
+    }
+    musicDir = Directory(prepared);
+    directoryNotifier.value = prepared;
+  }
+
+  static DownloadService get instance {
+    final service = _instance;
+    if (service == null) throw StateError('DownloadService.open() not called');
+    return service;
+  }
+
+  String _taskKey(Track track) => '${track.platform}:${jsonEncode(track.id)}';
+
+  String _basePathFor(Track track, {String quality = ''}) {
+    final name = formatDownloadFileName(
+      template: settingsNotifier.value.fileNameTemplate,
+      track: track,
+      quality: quality,
+    );
+    return p.join(musicDir.path, name);
+  }
+
+  bool isDownloaded(Track track) {
+    final task = _tasks[_taskKey(track)];
+    if (task?.state == DownloadTaskState.completed &&
+        File(task!.filePath).existsSync()) {
+      return true;
+    }
+    final baseName = p.basename(_basePathFor(track));
+    if (!musicDir.existsSync()) return false;
+    return musicDir.listSync().whereType<File>().any((file) {
+      final name = p.basenameWithoutExtension(file.path);
+      return name == baseName ||
+          RegExp('^${RegExp.escape(baseName)} \\(\\d+\\)\$').hasMatch(name);
+    });
+  }
+
+  /// Returns false when this track already has an active or completed task.
+  bool enqueue(Track track, {String? quality}) =>
+      _enqueue(track, quality: quality);
+
+  /// Publish/persist once for a whole selection instead of rebuilding the
+  /// entire task list for every song in a large playlist.
+  ({int queued, int skipped, int failed}) enqueueBatch(
+    Iterable<Track> tracks, {
+    required String quality,
+  }) {
+    var queued = 0, skipped = 0, failed = 0;
+    for (final track in tracks) {
+      try {
+        if (track.platform == '本地') {
+          skipped++;
+        } else if (_enqueue(track, quality: quality, publish: false)) {
+          queued++;
+        } else {
+          skipped++;
+        }
+      } catch (_) {
+        failed++;
+      }
+    }
+    _notify();
+    _pump();
+    return (queued: queued, skipped: skipped, failed: failed);
+  }
+
+  bool _enqueue(Track track, {String? quality, bool publish = true}) {
+    final key = _taskKey(track);
+    final previous = _tasks[key];
+    if (previous != null &&
+        previous.state != DownloadTaskState.failed &&
+        previous.state != DownloadTaskState.cancelled) {
+      return false;
+    }
+    final task = DownloadTask(
+      id: key,
+      track: track,
+      url: '',
+      quality: quality ?? '',
+      requestedQuality: quality,
+      filePath: _basePathFor(track),
+      state: DownloadTaskState.queued,
+      receivedBytes: 0,
+      totalBytes: 0,
+    );
+    _tasks[key] = task;
+    if (!_taskOrder.contains(key)) _taskOrder.insert(0, key);
+    if (!_pendingOrder.contains(key)) _pendingOrder.add(key);
+    if (publish) {
+      _notify();
+      _pump();
+    }
+    return true;
+  }
+
+  void retry(String taskId) {
+    final task = _tasks[taskId];
+    if (task == null ||
+        (task.state != DownloadTaskState.failed &&
+            task.state != DownloadTaskState.cancelled)) {
+      return;
+    }
+    _update(
+      task.copyWith(
+        state: DownloadTaskState.queued,
+        clearError: true,
+        warnings: const [],
+      ),
+    );
+    if (!_pendingOrder.contains(taskId)) _pendingOrder.add(taskId);
+    _pump();
+  }
+
+  Future<void> cancel(String taskId, {bool deletePartial = false}) async {
+    final task = _tasks[taskId];
+    if (task == null) return;
+    _pendingOrder.remove(taskId);
+    _cancellations[taskId]?.cancel();
+    _update(task.copyWith(state: DownloadTaskState.cancelled, error: '已取消'));
+    if (deletePartial) {
+      final part = File(createDownloadPartPath(task.filePath, task.id));
+      if (await part.exists()) await part.delete();
+    }
+  }
+
+  Future<void> remove(String taskId, {bool deleteFiles = false}) async {
+    final task = _tasks[taskId];
+    if (task == null) return;
+    await cancel(taskId, deletePartial: deleteFiles);
+    if (deleteFiles && task.filePath.isNotEmpty) {
+      final audio = File(task.filePath);
+      if (await audio.exists()) await audio.delete();
+      final lyric = File('${p.withoutExtension(task.filePath)}.lrc');
+      if (await lyric.exists()) await lyric.delete();
+    }
+    _tasks.remove(taskId);
+    _taskOrder.remove(taskId);
+    _pendingOrder.remove(taskId);
+    _notify();
+  }
+
+  Future<void> clearFinished() async {
+    final ids = _taskOrder.where((id) {
+      final state = _tasks[id]?.state;
+      return state == DownloadTaskState.completed ||
+          state == DownloadTaskState.cancelled;
+    }).toList();
+    for (final id in ids) {
+      _tasks.remove(id);
+      _taskOrder.remove(id);
+    }
+    _notify();
+  }
+
+  Future<void> setFileNameTemplate(String template) async {
+    final validation = validateDownloadFileTemplate(template);
+    if (!validation.valid) throw ArgumentError(validation.error);
+    settingsNotifier.value = settingsNotifier.value.copyWith(
+      fileNameTemplate: template.trim(),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_templatePrefsKey, template.trim());
+  }
+
+  Future<void> setQualityPolicy(DownloadQualityPolicy policy) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_qualityPolicyPrefsKey, policy.name)) {
+      throw StateError('音质处理方式保存失败');
+    }
+    settingsNotifier.value = settingsNotifier.value.copyWith(
+      qualityPolicy: policy,
+    );
+  }
+
+  Future<void> setPostprocessOptions(DownloadPostprocessOptions options) async {
+    settingsNotifier.value = settingsNotifier.value.copyWith(
+      postprocess: options,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      prefs.setBool(_metadataPrefsKey, options.writeMetadata),
+      prefs.setBool(_coverPrefsKey, options.writeCover),
+      prefs.setBool(_lyricsPrefsKey, options.writeLyrics),
+      prefs.setBool(_lyricFilePrefsKey, options.writeLyricFile),
+    ]);
+  }
+
+  void _notify() {
+    tasksNotifier.value = [
+      for (final id in _taskOrder)
+        if (_tasks[id] != null) _tasks[id]!,
+    ];
+    _schedulePersist();
+  }
+
+  void _pump() {
+    while (_running.length < maxConcurrent && _pendingOrder.isNotEmpty) {
+      final key = _pendingOrder.removeAt(0);
+      final task = _tasks[key];
+      if (task == null || task.state != DownloadTaskState.queued) continue;
+      _running.add(key);
+      final token = DownloadCancellationToken();
+      _cancellations[key] = token;
+      _update(
+        task.copyWith(state: DownloadTaskState.downloading, clearError: true),
+      );
+      unawaited(
+        _runTask(key, token)
+            .catchError((Object error) {
+              final current = _tasks[key];
+              if (current != null &&
+                  current.state != DownloadTaskState.cancelled) {
+                _update(
+                  current.copyWith(
+                    state: DownloadTaskState.failed,
+                    error: error.toString(),
+                  ),
+                );
+              }
+            })
+            .whenComplete(() {
+              _running.remove(key);
+              _cancellations.remove(key);
+              _notify();
+              _pump();
+            }),
+      );
+    }
+  }
+
+  void _update(DownloadTask task) {
+    _tasks[task.id] = task;
+    _notify();
+  }
+
+  Future<void> _runTask(
+    String taskId,
+    DownloadCancellationToken cancellation,
+  ) async {
+    var task = _tasks[taskId]!;
+    await DownloadDirectory.requestAccess();
+    await DownloadDirectory.prepare(p.dirname(task.filePath));
+    cancellation.throwIfCancelled();
+    final resolved = await resolveDownloadMedia(
+      track: task.track,
+      preferred: task.requestedQuality ?? _resolver.preferredQuality,
+      policy: settingsNotifier.value.qualityPolicy,
+      resolve: _resolver.resolveOnce,
+      checkCancelled: cancellation.throwIfCancelled,
+    );
+    cancellation.throwIfCancelled();
+    // Never append bytes from a different quality after changing policy/retry.
+    final qualityChanged =
+        task.url.isNotEmpty && task.quality != resolved.quality;
+    if (qualityChanged) {
+      final part = File(createDownloadPartPath(task.filePath, task.id));
+      if (await part.exists()) await part.delete();
+      cancellation.throwIfCancelled();
+    }
+    // A restored task keeps its original target path so the stable task id
+    // can find the existing .part even if the template changed meanwhile.
+    final basePath =
+        !qualityChanged && task.url.isNotEmpty && task.filePath.isNotEmpty
+        ? task.filePath
+        : p.join(
+            p.dirname(task.filePath),
+            p.basename(_basePathFor(task.track, quality: resolved.quality)),
+          );
+    task = task.copyWith(
+      url: resolved.source.url,
+      quality: resolved.quality,
+      filePath: basePath,
+    );
+    _update(task);
+
+    var lastProgressAt = DateTime.fromMillisecondsSinceEpoch(0);
+    final result = await downloadToFile(
+      url: resolved.source.url,
+      basePath: basePath,
+      taskId: task.id,
+      headers: resolved.source.headers,
+      cancellation: cancellation,
+      onProgress: (received, total) {
+        final now = DateTime.now();
+        if (total > 0 &&
+            received != total &&
+            now.difference(lastProgressAt) <
+                const Duration(milliseconds: 180)) {
+          return;
+        }
+        lastProgressAt = now;
+        final current = _tasks[taskId];
+        if (current != null && current.state == DownloadTaskState.downloading) {
+          _update(current.copyWith(receivedBytes: received, totalBytes: total));
+        }
+      },
+    );
+    cancellation.throwIfCancelled();
+
+    final postprocess = await postprocessDownloadedTrack(
+      filePath: result,
+      track: resolved.resolvedTrack,
+      bridge: _bridge,
+      options: settingsNotifier.value.postprocess,
+      requestHeaders: resolved.source.headers,
+    );
+    cancellation.throwIfCancelled();
+    final size = await File(result).length();
+    final current = _tasks[taskId];
+    if (current != null) {
+      _update(
+        current.copyWith(
+          state: DownloadTaskState.completed,
+          filePath: result,
+          receivedBytes: size,
+          totalBytes: size,
+          warnings: postprocess.warnings,
+          clearError: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final template = prefs.getString(_templatePrefsKey);
+    settingsNotifier.value = DownloadSettings(
+      qualityPolicy: DownloadQualityPolicy.values.firstWhere(
+        (value) => value.name == prefs.getString(_qualityPolicyPrefsKey),
+        orElse: () => DownloadQualityPolicy.skip,
+      ),
+      fileNameTemplate:
+          template != null && validateDownloadFileTemplate(template).valid
+          ? template
+          : defaultDownloadFileTemplate,
+      postprocess: DownloadPostprocessOptions(
+        writeMetadata: prefs.getBool(_metadataPrefsKey) ?? true,
+        writeCover: prefs.getBool(_coverPrefsKey) ?? true,
+        writeLyrics: prefs.getBool(_lyricsPrefsKey) ?? true,
+        writeLyricFile: prefs.getBool(_lyricFilePrefsKey) ?? false,
+      ),
+    );
+
+    final raw = prefs.getString(_tasksPrefsKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final entries = jsonDecode(raw) as List<dynamic>;
+      for (final value in entries) {
+        final task = DownloadTask.fromJson(
+          Map<String, dynamic>.from(value as Map),
+        );
+        var restored = task;
+        if (task.state == DownloadTaskState.downloading ||
+            task.state == DownloadTaskState.queued) {
+          restored = task.copyWith(state: DownloadTaskState.queued);
+          _pendingOrder.add(task.id);
+        } else if (task.state == DownloadTaskState.completed &&
+            !File(task.filePath).existsSync()) {
+          restored = task.copyWith(
+            state: DownloadTaskState.failed,
+            error: '下载文件已被移动或删除',
+          );
+        }
+        _tasks[task.id] = restored;
+        _taskOrder.add(task.id);
+      }
+      _notify();
+    } catch (_) {
+      await prefs.remove(_tasksPrefsKey);
+    }
+  }
+
+  void _schedulePersist() {
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 120), () async {
+      final prefs = await SharedPreferences.getInstance();
+      final entries = [for (final id in _taskOrder) _tasks[id]!.toJson()];
+      await prefs.setString(_tasksPrefsKey, jsonEncode(entries));
+    });
+  }
+}
+
+class DownloadCancelledException implements Exception {
+  const DownloadCancelledException();
+  @override
+  String toString() => '下载已取消';
+}
+
+class DownloadCancellationToken {
+  bool _cancelled = false;
+  void Function()? _abort;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _abort?.call();
+  }
+
+  void throwIfCancelled() {
+    if (_cancelled) throw const DownloadCancelledException();
+  }
+}
+
+/// Downloads to a stable hidden .part file, validates response lengths and the
+/// media signature, then renames within the same directory atomically.
+Future<String> downloadToFile({
+  required String url,
+  required String basePath,
+  String? taskId,
+  Map<String, String> headers = const {},
+  void Function(int received, int total)? onProgress,
+  DownloadCancellationToken? cancellation,
+  HttpClient? clientOverride,
+}) async {
+  final partPath = createDownloadPartPath(basePath, taskId ?? url);
+  final partFile = File(partPath);
+  await partFile.parent.create(recursive: true);
+  final existingSize = await partFile.exists() ? await partFile.length() : 0;
+
+  final ownsClient = clientOverride == null;
+  final client = clientOverride ?? HttpClient();
+  client.connectionTimeout = const Duration(seconds: 20);
+  cancellation?._abort = () => client.close(force: true);
+  try {
+    cancellation?.throwIfCancelled();
+    final request = await client.getUrl(Uri.parse(url));
+    request.headers.set(HttpHeaders.acceptHeader, '*/*');
+    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    if (existingSize > 0) {
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=$existingSize-');
+    }
+    for (final entry in headers.entries) {
+      request.headers.set(entry.key, entry.value);
+    }
+    final response = await request.close().timeout(const Duration(seconds: 30));
+    cancellation?.throwIfCancelled();
+
+    final headerMap = <String, String>{};
+    response.headers.forEach(
+      (name, values) => headerMap[name.toLowerCase()] = values.join(', '),
+    );
+    final plan = createDownloadResponsePlan(
+      status: response.statusCode,
+      headers: headerMap,
+      existingSize: existingSize,
+    );
+    onProgress?.call(plan.startSize, plan.totalSize ?? 0);
+
+    final sink = partFile.openWrite(
+      mode: plan.append ? FileMode.append : FileMode.write,
+    );
+    var received = 0;
+    try {
+      await for (final chunk in response) {
+        cancellation?.throwIfCancelled();
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(plan.startSize + received, plan.totalSize ?? 0);
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    cancellation?.throwIfCancelled();
+
+    final actualSize = await partFile.length();
+    validateCompletedDownload(
+      plan: plan,
+      receivedBytes: received,
+      fileSize: actualSize,
+    );
+    final signatureLength = actualSize.clamp(0, 128 * 1024);
+    final signature = await partFile
+        .openRead(0, signatureLength)
+        .fold<BytesBuilder>(BytesBuilder(copy: false), (builder, chunk) {
+          builder.add(chunk);
+          return builder;
+        })
+        .then((builder) => builder.takeBytes());
+    final resolved = resolveDownloadedFilePath(basePath, signature);
+    final finalPath = await _ensureUniqueFilePath(resolved.filePath);
+    await partFile.rename(finalPath);
+    return finalPath;
+  } catch (error) {
+    if (error is DownloadIntegrityError && await partFile.exists()) {
+      await partFile.delete();
+    }
+    rethrow;
+  } finally {
+    cancellation?._abort = null;
+    if (ownsClient) client.close(force: true);
+  }
+}
+
+Future<String> _ensureUniqueFilePath(String filePath) async {
+  if (!await File(filePath).exists()) return filePath;
+  final dir = p.dirname(filePath);
+  final base = p.basenameWithoutExtension(filePath);
+  final ext = p.extension(filePath);
+  for (var index = 1; index < 10000; index++) {
+    final candidate = p.join(dir, '$base ($index)$ext');
+    if (!await File(candidate).exists()) return candidate;
+  }
+  throw DownloadIntegrityError('Unable to allocate a unique download path');
+}

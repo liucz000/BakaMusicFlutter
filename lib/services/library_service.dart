@@ -1,0 +1,640 @@
+import 'dart:isolate';
+// 本地库服务：歌单 / 收藏 / 播放历史 / 备份 v3 导入导出。
+//
+// 播放历史在每次成功出声后由 PlayerService 调 [recordPlayed] 记录。
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, Database;
+
+import '../data/backup/backup_v3.dart';
+import '../data/db/library_db.dart';
+import '../data/model/models.dart';
+
+class PlaylistSummary {
+  PlaylistSummary({
+    required this.id,
+    required this.platform,
+    required this.title,
+    required this.trackCount,
+    required this.createdAt,
+    this.metadata = const {},
+    this.fallbackArtwork,
+  });
+
+  final String id;
+  final String platform;
+  final String title;
+  final int trackCount;
+  final int createdAt;
+  final Map<String, dynamic> metadata;
+  final String? fallbackArtwork;
+
+  String? get artwork {
+    final cover = metadata['artwork'];
+    return cover is String && cover.trim().isNotEmpty
+        ? cover.trim()
+        : fallbackArtwork;
+  }
+}
+
+class ListeningStatsSummary {
+  const ListeningStatsSummary({
+    required this.totalPlayCount,
+    required this.totalListenedMs,
+    required this.uniqueTrackCount,
+    this.topTrack,
+    this.topTrackPlayCount = 0,
+  });
+
+  static const empty = ListeningStatsSummary(
+    totalPlayCount: 0,
+    totalListenedMs: 0,
+    uniqueTrackCount: 0,
+  );
+
+  final int totalPlayCount;
+  final int totalListenedMs;
+  final int uniqueTrackCount;
+  final Track? topTrack;
+  final int topTrackPlayCount;
+}
+
+class LibraryImportResult {
+  const LibraryImportResult({
+    required this.playlistCount,
+    required this.plugins,
+  });
+
+  final int playlistCount;
+  final List<BackupPlugin> plugins;
+}
+
+class LibraryService {
+  LibraryService._(this._db);
+
+  final LibraryDb _db;
+  static LibraryService? _instance;
+  final favoritesRevision = ValueNotifier(0);
+
+  /// 喜欢歌单的固定 id（与 MusicFree 的「我喜欢」对齐）。
+  static const favoritePlaylistId = 'favorite';
+
+  static Future<LibraryService> open() async {
+    if (_instance != null) return _instance!;
+    final db = await LibraryDb.open();
+    _instance = LibraryService._(db);
+    return _instance!;
+  }
+
+  static LibraryService get instance {
+    final service = _instance;
+    if (service == null) throw StateError('LibraryService.open() not called');
+    return service;
+  }
+
+  Database get _database => _db.database;
+
+  Track _trackFromJson(String json, String platform) => Track.fromJson(
+    jsonDecode(json) as Map<String, dynamic>,
+    platform: platform,
+  );
+
+  String _trackKey(Track t) => t.id.toString();
+
+  // ---- 收藏 ----
+
+  Future<bool> isFavorite(Track track) async {
+    final rows = await _database.query(
+      'favorites',
+      where: 'platform = ? AND track_key = ?',
+      whereArgs: [track.platform, _trackKey(track)],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// 返回切换后的状态（true = 已收藏）。
+  Future<bool> toggleFavorite(Track track) async {
+    final db = _database;
+    final key = _trackKey(track);
+    final exists = await db.query(
+      'favorites',
+      where: 'platform = ? AND track_key = ?',
+      whereArgs: [track.platform, key],
+      limit: 1,
+    );
+    if (exists.isNotEmpty) {
+      await db.delete(
+        'favorites',
+        where: 'platform = ? AND track_key = ?',
+        whereArgs: [track.platform, key],
+      );
+      favoritesRevision.value++;
+      return false;
+    }
+    await db.insert('favorites', {
+      'platform': track.platform,
+      'track_key': key,
+      'track_json': jsonEncode(track.raw),
+      'added_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    favoritesRevision.value++;
+    return true;
+  }
+
+  Future<List<Track>> favorites() async {
+    final rows = await _database.query('favorites', orderBy: 'added_at DESC');
+    return decodeLibraryTracks(rows);
+  }
+
+  Future<void> removeFavorite(Track track) async {
+    await _database.delete(
+      'favorites',
+      where: 'platform = ? AND track_key = ?',
+      whereArgs: [track.platform, _trackKey(track)],
+    );
+    favoritesRevision.value++;
+  }
+
+  // ---- 播放历史 ----
+
+  Future<void> recordPlayed(Track track) async {
+    final db = _database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.insert('history', {
+      'platform': track.platform,
+      'track_key': _trackKey(track),
+      'track_json': jsonEncode(track.raw),
+      'played_at': now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    // 历史上限 500 条。
+    await db.execute(
+      'DELETE FROM history WHERE (platform, played_at) IN '
+      '(SELECT platform, played_at FROM history ORDER BY played_at DESC LIMIT -1 OFFSET 500)',
+    );
+  }
+
+  Future<List<Track>> history({int limit = 100}) async {
+    final rows = await _database.query(
+      'history',
+      orderBy: 'played_at DESC',
+      limit: limit,
+    );
+    return decodeLibraryTracks(rows);
+  }
+
+  Future<void> removeFromHistory(Track track) => _database.delete(
+    'history',
+    where: 'platform = ? AND track_key = ?',
+    whereArgs: [track.platform, _trackKey(track)],
+  );
+
+  Future<void> clearHistory() => _database.delete('history');
+
+  // ---- 听歌统计 ----
+
+  /// 成功起播一次后调用。曲目完整 JSON 始终以最新一次解析结果覆盖，计数累加。
+  Future<void> recordPlayStarted(Track track) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final key = _trackKey(track);
+    await _database.transaction((txn) async {
+      final changed = await txn.rawUpdate(
+        '''
+        UPDATE listening_stats
+        SET track_json = ?, play_count = play_count + 1, last_played_at = ?
+        WHERE platform = ? AND track_key = ?
+      ''',
+        [jsonEncode(track.raw), now, track.platform, key],
+      );
+      if (changed == 0) {
+        await txn.insert('listening_stats', {
+          'platform': track.platform,
+          'track_key': key,
+          'track_json': jsonEncode(track.raw),
+          'play_count': 1,
+          'listened_ms': 0,
+          'last_played_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+  }
+
+  /// 把播放器实际走过的 position 差值写入累计时长。
+  Future<void> addListenedDuration(Track track, int milliseconds) async {
+    if (milliseconds <= 0) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final key = _trackKey(track);
+    await _database.transaction((txn) async {
+      final changed = await txn.rawUpdate(
+        '''
+        UPDATE listening_stats
+        SET track_json = ?, listened_ms = listened_ms + ?, last_played_at = ?
+        WHERE platform = ? AND track_key = ?
+      ''',
+        [jsonEncode(track.raw), milliseconds, now, track.platform, key],
+      );
+      if (changed == 0) {
+        await txn.insert('listening_stats', {
+          'platform': track.platform,
+          'track_key': key,
+          'track_json': jsonEncode(track.raw),
+          'play_count': 0,
+          'listened_ms': milliseconds,
+          'last_played_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    });
+  }
+
+  Future<ListeningStatsSummary> listeningStatsSummary() async {
+    final aggregate = (await _database.rawQuery('''
+      SELECT COUNT(*) AS track_count,
+             COALESCE(SUM(play_count), 0) AS play_count,
+             COALESCE(SUM(listened_ms), 0) AS listened_ms
+      FROM listening_stats
+    ''')).single;
+    final topRows = await _database.query(
+      'listening_stats',
+      orderBy: 'play_count DESC, listened_ms DESC, last_played_at DESC',
+      limit: 1,
+    );
+    Track? topTrack;
+    var topTrackPlayCount = 0;
+    if (topRows.isNotEmpty) {
+      final row = topRows.single;
+      topTrackPlayCount = (row['play_count'] as num?)?.toInt() ?? 0;
+      try {
+        topTrack = _trackFromJson(
+          row['track_json'] as String,
+          row['platform'] as String,
+        );
+      } catch (_) {
+        // 单条旧数据损坏时，总计仍可正常展示。
+      }
+    }
+    return ListeningStatsSummary(
+      totalPlayCount: (aggregate['play_count'] as num?)?.toInt() ?? 0,
+      totalListenedMs: (aggregate['listened_ms'] as num?)?.toInt() ?? 0,
+      uniqueTrackCount: (aggregate['track_count'] as num?)?.toInt() ?? 0,
+      topTrack: topTrack,
+      topTrackPlayCount: topTrackPlayCount,
+    );
+  }
+
+  // ---- 歌单 ----
+
+  Future<String> saveImportedPlaylist(Map<String, dynamic> sheet) async {
+    final platform = sheet['platform'] as String;
+    final id = 'import:${jsonEncode([platform, sheet['id']])}';
+    final metadata = Map<String, dynamic>.of(sheet)..remove('musicList');
+    final rows = await Isolate.run(
+      () => [
+        for (final item in (sheet['musicList'] as List).cast<Map>())
+          {
+            'platform': platform,
+            'track_key': item['id'].toString(),
+            'track_json': jsonEncode(item),
+          },
+      ],
+    );
+    if (rows.isEmpty) throw const FormatException('歌单为空');
+    await _database.transaction((txn) async {
+      await txn.insert('playlists', {
+        'id': id,
+        'platform': platform,
+        'title': sheet['title'],
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'sort': 0,
+        'metadata_json': jsonEncode(metadata),
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      final current = await txn.rawQuery(
+        'SELECT MAX(position) AS maxpos FROM playlist_tracks WHERE playlist_id = ?',
+        [id],
+      );
+      var position = ((current.single['maxpos'] as int?) ?? -1) + 1;
+      final batch = txn.batch();
+      for (final row in rows) {
+        batch.insert('playlist_tracks', {
+          'playlist_id': id,
+          'position': position++,
+          ...row,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      await batch.commit(noResult: true);
+    });
+    return id;
+  }
+
+  Future<String> createPlaylist(String title) async {
+    final normalizedTitle = title.trim();
+    if (normalizedTitle.isEmpty) {
+      throw ArgumentError.value(title, 'title', 'Playlist title is empty');
+    }
+    final id = 'pl-${DateTime.now().microsecondsSinceEpoch}';
+    await _database.insert('playlists', {
+      'id': id,
+      'platform': 'baka',
+      'title': normalizedTitle,
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+      'sort': 0,
+    });
+    return id;
+  }
+
+  Future<List<PlaylistSummary>> playlists() async {
+    final rows = await _database.rawQuery(r'''
+      SELECT p.id, p.platform, p.title, p.created_at, p.metadata_json,
+             COUNT(t.rowid_index) AS track_count
+      FROM playlists p
+      LEFT JOIN playlist_tracks t ON t.playlist_id = p.id
+      GROUP BY p.id
+      ORDER BY p.created_at DESC
+    ''');
+    final artworks = <String, String?>{};
+    for (final row in rows) {
+      final id = row['id'] as String;
+      artworks[id] = await _playlistArtwork(id);
+    }
+    return rows
+        .map(
+          (r) => PlaylistSummary(
+            fallbackArtwork: artworks[r['id']],
+            id: r['id'] as String,
+            platform: r['platform'] as String,
+            title: r['title'] as String,
+            trackCount: r['track_count'] as int? ?? 0,
+            createdAt: r['created_at'] as int,
+            metadata: r['metadata_json'] == null
+                ? const {}
+                : (jsonDecode(r['metadata_json'] as String) as Map)
+                      .cast<String, dynamic>(),
+          ),
+        )
+        .toList();
+  }
+
+  // Android's system SQLite does not always include the JSON1 extension.
+  // Read bounded pages so finding a cover does not load the entire playlist.
+  Future<String?> _playlistArtwork(String playlistId) async {
+    const pageSize = 32;
+    for (var offset = 0; ; offset += pageSize) {
+      final rows = await _database.query(
+        'playlist_tracks',
+        columns: ['track_json'],
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+        orderBy: 'position, rowid_index',
+        limit: pageSize,
+        offset: offset,
+      );
+      for (final row in rows) {
+        try {
+          final track = jsonDecode(row['track_json'] as String);
+          final artwork = track is Map ? track['artwork'] : null;
+          if (artwork is String && artwork.trim().isNotEmpty) {
+            return artwork.trim();
+          }
+        } on FormatException {
+          // A damaged cover candidate must not prevent library counts loading.
+        }
+      }
+      if (rows.length < pageSize) return null;
+    }
+  }
+
+  /// 返回 true 表示本次实际加入；false 表示歌单里已有这首歌。
+  Future<bool> addToPlaylist(String playlistId, Track track) async {
+    final maxRow = await _database.query(
+      'playlist_tracks',
+      columns: ['MAX(position) AS maxpos'],
+      where: 'playlist_id = ?',
+      whereArgs: [playlistId],
+      limit: 1,
+    );
+    final nextPos = ((maxRow.single['maxpos'] as int?) ?? -1) + 1;
+    final rowId = await _database.insert('playlist_tracks', {
+      'playlist_id': playlistId,
+      'position': nextPos,
+      'platform': track.platform,
+      'track_key': _trackKey(track),
+      'track_json': jsonEncode(track.raw),
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    return rowId > 0;
+  }
+
+  Future<void> addTracksToPlaylist(
+    String playlistId,
+    List<Track> tracks,
+  ) async {
+    final payload = await Isolate.run(
+      () => tracks
+          .map(
+            (t) => <String, Object?>{
+              'platform': t.platform,
+              'track_key': t.id.toString(),
+              'track_json': jsonEncode(t.toPluginJson()),
+            },
+          )
+          .toList(),
+    );
+    await _database.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        'SELECT MAX(position) AS maxpos FROM playlist_tracks WHERE playlist_id = ?',
+        [playlistId],
+      );
+      var position = ((rows.single['maxpos'] as int?) ?? -1) + 1;
+      final batch = txn.batch();
+      for (final row in payload) {
+        batch.insert('playlist_tracks', {
+          'playlist_id': playlistId,
+          'position': position++,
+          ...row,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<List<Track>> playlistTracks(String playlistId) async {
+    final rows = await _database.query(
+      'playlist_tracks',
+      where: 'playlist_id = ?',
+      orderBy: 'position',
+      whereArgs: [playlistId],
+    );
+    return decodeLibraryTracks(rows);
+  }
+
+  Future<void> removeFromPlaylist(String playlistId, Track track) =>
+      _database.delete(
+        'playlist_tracks',
+        where: 'playlist_id = ? AND platform = ? AND track_key = ?',
+        whereArgs: [playlistId, track.platform, _trackKey(track)],
+      );
+
+  Future<void> renamePlaylist(String playlistId, String title) async {
+    final normalizedTitle = title.trim();
+    if (normalizedTitle.isEmpty) {
+      throw ArgumentError.value(title, 'title', 'Playlist title is empty');
+    }
+    await _database.update(
+      'playlists',
+      {'title': normalizedTitle},
+      where: 'id = ?',
+      whereArgs: [playlistId],
+    );
+  }
+
+  Future<void> deletePlaylist(String playlistId) async {
+    await _database.transaction((txn) async {
+      await txn.delete(
+        'playlist_tracks',
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+      );
+      await txn.delete('playlists', where: 'id = ?', whereArgs: [playlistId]);
+    });
+  }
+
+  // ---- 备份 v3 ----
+
+  // ---- 插件注册表 ----
+
+  Future<List<BackupPlugin>> registeredPlugins() async {
+    final rows = await _database.query('plugin_registry', orderBy: 'src_url');
+    return [
+      for (final row in rows)
+        BackupPlugin(
+          srcUrl: row['src_url'] as String,
+          version: row['version'] as String,
+        ),
+    ];
+  }
+
+  /// 首次启动用运行中 catalog 补齐注册表，不覆盖备份恢复出的目标版本。
+  Future<void> seedPlugins(Iterable<BackupPlugin> plugins) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final batch = _database.batch();
+    for (final plugin in plugins) {
+      batch.insert('plugin_registry', {
+        'src_url': plugin.srcUrl,
+        'version': plugin.version,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// 备份恢复或在线重载成功后更新目标版本；源码永不写入数据库。
+  Future<void> upsertPlugins(Iterable<BackupPlugin> plugins) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final batch = _database.batch();
+    for (final plugin in plugins) {
+      batch.insert('plugin_registry', {
+        'src_url': plugin.srcUrl,
+        'version': plugin.version,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  // ---- 备份 v3 ----
+
+  /// 导出：歌单（含曲目完整 JSON）+ 注册表中的 srcUrl/version。
+  Future<String> exportBackup({List<BackupPlugin>? plugins}) async {
+    final playlistRows = await _database.query(
+      'playlists',
+      orderBy: 'created_at DESC',
+    );
+    final sheets = <Map<String, dynamic>>[];
+    for (final p in playlistRows) {
+      final id = p['id'] as String;
+      final tracks = await playlistTracks(id);
+      sheets.add({
+        if (p['metadata_json'] != null)
+          ...(jsonDecode(p['metadata_json'] as String) as Map)
+              .cast<String, dynamic>(),
+        'id': id,
+        'platform': 'baka',
+        'title': p['title'],
+        'musicList': [
+          for (final t in tracks)
+            {...t.raw, 'id': t.id, 'platform': t.platform},
+        ],
+      });
+    }
+    // 收藏作为独立歌单导出（与 MusicFree 的「我喜欢」互通）。
+    final favs = await favorites();
+    if (favs.isNotEmpty) {
+      sheets.add({
+        'id': favoritePlaylistId,
+        'platform': 'baka',
+        'title': '我喜欢',
+        'musicList': [
+          for (final t in favs) {...t.raw, 'id': t.id, 'platform': t.platform},
+        ],
+      });
+    }
+    return createBackupPayload(
+      sheets,
+      plugins: plugins ?? await registeredPlugins(),
+    );
+  }
+
+  /// 导入：歌单并入本地，同时仅持久化插件的 srcUrl/version。
+  Future<LibraryImportResult> importBackup(String payload) async {
+    final parsed = parseBackupPayload(payload);
+    var imported = 0;
+    for (final sheet in parsed.musicSheets) {
+      final musicList = (sheet['musicList'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map((m) => Track.fromJson(m, platform: m['platform'].toString()))
+          .toList();
+      if (sheet['id'] == favoritePlaylistId) {
+        for (final t in musicList) {
+          final exists = await isFavorite(t);
+          if (!exists) await toggleFavorite(t);
+        }
+        imported += 1;
+        continue;
+      }
+      final newId = await createPlaylist(
+        (sheet['title'] as String?)?.trim().isNotEmpty == true
+            ? sheet['title'] as String
+            : '导入的歌单',
+      );
+      final metadata = Map<String, dynamic>.of(sheet)..remove('musicList');
+      await _database.update(
+        'playlists',
+        {'metadata_json': jsonEncode(metadata)},
+        where: 'id = ?',
+        whereArgs: [newId],
+      );
+      for (final t in musicList) {
+        await addToPlaylist(newId, t);
+      }
+      imported += 1;
+    }
+    await upsertPlugins(parsed.plugins);
+    return LibraryImportResult(
+      playlistCount: imported,
+      plugins: List.unmodifiable(parsed.plugins),
+    );
+  }
+}
+
+Future<List<Track>> decodeLibraryTracks(List<Map<String, Object?>> rows) =>
+    Isolate.run(
+      () => rows
+          .map(
+            (r) => Track.fromJson(
+              jsonDecode(r['track_json'] as String) as Map<String, dynamic>,
+              platform: r['platform'] as String,
+            ),
+          )
+          .toList(),
+    );

@@ -1,0 +1,400 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../features/search/search_page.dart';
+import '../services/backup_file_service.dart';
+import 'track_artwork.dart';
+import 'lyric_offset_sheet.dart';
+
+import 'baka_menu.dart';
+import 'track_quality_picker.dart';
+import 'track_identity_menu.dart';
+
+import '../data/model/models.dart';
+import '../services/library_service.dart';
+import '../services/player_service.dart';
+import '../services/track_share_service.dart';
+import '../rust/bridge.dart';
+import '../features/mv/mv_player_page.dart';
+import '../download/download_service.dart';
+
+Future<void> showTrackActions(
+  BuildContext context,
+  Track track, {
+  Future<void> Function()? onRemove,
+  bool fromPlayer = false,
+}) async {
+  TrackIdentityMenu? identity;
+  try {
+    identity = await TrackIdentityMenu.load(track);
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('歌曲信息加载失败：$e')));
+  }
+  if (!context.mounted) return;
+  final bool favorite;
+  try {
+    favorite = await LibraryService.instance.isFavorite(track);
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('收藏状态加载失败：$e')));
+    return;
+  }
+  if (!context.mounted) return;
+  final action = await showBakaChoices<String>(
+    context,
+    title: track.title,
+    header: Padding(
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 12),
+      child: Row(
+        children: [
+          TrackArtwork(url: track.artwork, size: 56),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  track.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    track.artists.join(' / '),
+                    track.album,
+                  ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: MiuixTheme.of(context)
+                        .colors
+                        .onSurfaceVariantSummary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+    quickActions: [
+      BakaMenuItem(
+        'favorite',
+        favorite ? '取消收藏' : '收藏',
+        icon: favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      ),
+      const BakaMenuItem('playlist', '加入歌单', icon: Icons.playlist_add_rounded),
+      const BakaMenuItem('next', '下一首播放', icon: Icons.playlist_play_rounded),
+      const BakaMenuItem('download', '下载', icon: Icons.download_rounded),
+    ],
+    items: [
+      ...?identity?.items,
+      if (track.platform != '本地')
+        const BakaMenuItem('share', '分享歌曲', icon: Icons.share_rounded),
+      if (RustBridge.isReady && RustBridge.instance.canPlayMusicVideo(track))
+        const BakaMenuItem('mv', '播放 MV', icon: Icons.music_video_rounded),
+      if (fromPlayer) ...[
+        const BakaMenuItem('search', '搜索歌词', icon: Icons.lyrics_outlined),
+        const BakaMenuItem('cover', '搜索封面', icon: Icons.image_search_rounded),
+        const BakaMenuItem('lrc', '下载歌词 LRC', icon: Icons.lyrics_outlined),
+        BakaMenuItem(
+          'lyricOffset',
+          '歌词偏移',
+          icon: Icons.sync_alt_rounded,
+          summary: lyricOffsetLabel(
+            PlayerService.instance.lyricOffsetFor(track),
+          ),
+        ),
+        BakaMenuItem(
+          'speed',
+          '倍速调整',
+          icon: Icons.speed_rounded,
+          summary: '${PlayerService.instance.handler.player.speed}x',
+        ),
+      ],
+      for (final e in {
+        if (onRemove != null) 'remove': ('从列表移除', Icons.remove_circle_outline),
+      }.entries)
+        BakaMenuItem(
+          e.key,
+          e.value.$1,
+          icon: e.value.$2,
+          destructive: e.key == 'remove',
+        ),
+    ],
+  );
+  if (action == null || !context.mounted) return;
+  try {
+    if (action.startsWith('identity:')) {
+      await identity!.handle(context, action);
+      return;
+    }
+    switch (action) {
+      case 'lyricOffset':
+        final player = PlayerService.instance;
+        final offset = await showLyricOffsetSheet(
+          context,
+          initialOffsetMs: player.lyricOffsetFor(track),
+        );
+        if (offset != null) await player.setLyricOffset(track, offset);
+        return;
+      case 'speed':
+        final player = PlayerService.instance.handler.player;
+        final speed = await showBakaChoices<double>(
+          context,
+          title: '倍速调整',
+          selected: player.speed,
+          items: [
+            for (final speed in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
+              BakaMenuItem(
+                speed,
+                '${speed}x',
+                summary: speed == 1 ? '正常速度' : null,
+              ),
+          ],
+        );
+        if (speed != null) await player.setSpeed(speed);
+        return;
+      case 'search':
+      case 'cover':
+        final result = await Navigator.of(context).push<Object>(
+          MaterialPageRoute(
+            builder: (_) =>
+                _TrackSearchPage(track: track, selectCover: action == 'cover'),
+          ),
+        );
+        if (action == 'cover' && result is String) {
+          await PlayerService.instance.updateArtwork(track, result);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('封面已更新')));
+          }
+        }
+        if (action == 'search' && result is Track) {
+          await PlayerService.instance.updateLyricSource(track, result);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('歌词已更新')));
+          }
+        }
+        return;
+      case 'lrc':
+        final player = PlayerService.instance;
+        final current = player.currentTrack.value;
+        final source =
+            current?.platform == track.platform && current?.id == track.id
+            ? player.resolvedTrack.value ?? track
+            : track;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('正在获取歌词…')));
+        final lyric = await RustBridge.instance
+            .getLyric(source)
+            .timeout(const Duration(seconds: 30));
+        final lrc = lyric.downloadLrc;
+        if (!context.mounted) return;
+        if (lrc == null || lrc.trim().isEmpty) throw StateError('暂无可下载的歌词');
+        final name = '${track.title} - ${track.artists.join(', ')}'.replaceAll(
+          RegExp(r'[<>:"/\\|?*\x00-\x1f]'),
+          '_',
+        );
+        final path = await BackupFileService.save(
+          '$name.lrc',
+          lrc,
+          mimeType: 'text/plain',
+        );
+        if (path != null && context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('歌词已保存：$path')));
+        }
+        return;
+      case 'share':
+        final result = await TrackShareService.share(track);
+        if (!context.mounted || result == TrackShareResult.opened) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result == TrackShareResult.copied ? '分享内容已复制到剪贴板' : '分享歌曲失败',
+            ),
+          ),
+        );
+        return;
+      case 'mv':
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => MvPlayerPage(track: track)),
+        );
+        return;
+      case 'next':
+        await PlayerService.instance.insertNext(track);
+      case 'favorite':
+        await LibraryService.instance.toggleFavorite(track);
+        return;
+      case 'download':
+        final choice = await showTrackQualityPicker(
+          context,
+          track,
+          title: '下载音质',
+          selected: PlayerService.instance.preferredQuality,
+        );
+        if (choice == null || !context.mounted) return;
+        final queued = DownloadService.instance.enqueue(
+          choice.$1,
+          quality: choice.$2,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              queued ? '已加入下载队列 · ${choice.$2.toUpperCase()}' : '该歌曲已在下载列表中',
+            ),
+          ),
+        );
+        return;
+      case 'remove':
+        await onRemove!();
+      case 'playlist':
+        final playlists = await LibraryService.instance.playlists();
+        if (!context.mounted) return;
+        final id = await showBakaChoices<String>(
+          context,
+          title: '加入歌单',
+          items: [
+            const BakaMenuItem('__new', '新建歌单', icon: Icons.add_rounded),
+            for (final playlist in playlists)
+              BakaMenuItem(
+                playlist.id,
+                playlist.title,
+                summary: '${playlist.trackCount} 首',
+                icon: Icons.queue_music_rounded,
+              ),
+          ],
+        );
+        if (id == null || !context.mounted) return;
+        var selected = id;
+        if (id == '__new') {
+          final controller = TextEditingController();
+          final name = await showDialog<String>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('新建歌单'),
+              content: TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: const InputDecoration(hintText: '歌单名称'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.pop(context, controller.text.trim()),
+                  child: const Text('创建'),
+                ),
+              ],
+            ),
+          );
+          controller.dispose();
+          if (name == null || name.isEmpty) return;
+          selected = await LibraryService.instance.createPlaylist(name);
+        }
+        await LibraryService.instance.addToPlaylist(selected, track);
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已完成'), duration: Duration(seconds: 1)),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('操作失败：$e')));
+    }
+  }
+}
+
+class _TrackSearchPage extends StatefulWidget {
+  const _TrackSearchPage({required this.track, required this.selectCover});
+  final Track track;
+  final bool selectCover;
+  @override
+  State<_TrackSearchPage> createState() => _TrackSearchPageState();
+}
+
+class _TrackSearchPageState extends State<_TrackSearchPage> {
+  final _snackbar = MiuixSnackbarHostState();
+  bool _resetting = false;
+
+  Future<void> _reset() async {
+    if (_resetting) return;
+    setState(() => _resetting = true);
+    try {
+      final player = PlayerService.instance;
+      if (widget.selectCover) {
+        String? artwork = widget.track.raw['_bakaOriginalArtwork'] as String?;
+        if (!widget.track.raw.containsKey('_bakaOriginalArtwork')) {
+          final info = await RustBridge.instance
+              .getMusicInfo(
+                Track.fromJson(
+                  {
+                    ...widget.track.toPluginJson(),
+                    'artwork': widget.track.raw['_bakaOriginalArtwork'],
+                  }..remove('_bakaOriginalArtwork'),
+                  platform: widget.track.platform,
+                ),
+              )
+              .timeout(const Duration(seconds: 20));
+          artwork = info.artwork;
+        }
+        await player.updateArtwork(widget.track, artwork, reset: true);
+      } else {
+        await player.updateLyricSource(widget.track, null);
+      }
+      if (mounted) {
+        _snackbar.showSnackbar('已恢复默认${widget.selectCover ? '封面' : '歌词'}');
+      }
+    } catch (error) {
+      if (mounted) _snackbar.showSnackbar('重置失败：$error');
+    } finally {
+      if (mounted) setState(() => _resetting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MiuixScaffold(
+    topBar: MiuixSmallTopAppBar(
+      title: widget.selectCover ? '搜索封面' : '搜索歌词',
+      actions: [
+        Tooltip(
+          message: '恢复默认${widget.selectCover ? '封面' : '歌词'}',
+          child: MiuixIconButton(
+            onPressed: _resetting ? null : _reset,
+            child: const Icon(Icons.restart_alt_rounded),
+          ),
+        ),
+      ],
+      navigationIcon: IconButton(
+        tooltip: '返回',
+        onPressed: () => Navigator.pop(context),
+        icon: const Icon(Icons.arrow_back_rounded),
+      ),
+    ),
+    snackbarHost: MiuixSnackbarHost(state: _snackbar),
+    content: (padding) => SearchPage(
+      padding: padding,
+      snackbarHost: _snackbar,
+      initialQuery: '${widget.track.title} ${widget.track.artists.join(' ')}'
+          .trim(),
+      selectCover: widget.selectCover,
+      selectLyric: !widget.selectCover,
+    ),
+  );
+}

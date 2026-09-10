@@ -1,0 +1,37 @@
+[package]
+name = "baka-ffi"
+description = "C ABI boundary between the plugin host and Flutter."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: what Dart's DynamicLibrary.open loads. lib: so `cargo test` can
+# exercise the boundary logic on the host machine.
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+baka-core = { workspace = true }
+baka-plugin-host = { workspace = true }
+baka-proxy = { workspace = true }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+unicode-segmentation = "1.12"
+cosmic-text = { version = "0.14", optional = true }
+getrandom = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
+
+# call_entry is async (plugins await HTTP); the FFI side blocks on it. This
+# runtime belongs here, not in the host crate: the host stays a library that
+# runs under whatever executor its caller has.
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", optional = true }
+unicode-script = { version = "0.5", optional = true }
+
+[features]
+default = []
+# Archived renderer, retained only for historical regression tools.
+native-lyric-renderer = ["dep:cosmic-text", "dep:jni", "dep:unicode-script"]

@@ -1,0 +1,1015 @@
+import '../data/lyric/lyric_line.dart';
+// dart:ffi 绑定到 libbaka_ffi / baka_ffi.dll。
+//
+// 边界契约（见 rust/crates/baka-ffi/src/lib.rs）：
+// - 纯 JSON 字符串进出；错误返回 null，消息在 baka_last_error。
+// - 返回的 C 字符串归调用方所有，用完必须 baka_string_free。
+// - baka_call 会阻塞到插件入口返回（插件内部 await HTTP），绝不能在 UI
+//   isolate 上直接调——本类所有公开方法都经 Isolate.run 执行。
+//
+// isolate 模型：Dart 的静态状态不跨 isolate。每个 isolate 首次用到 FFI 时
+// 各自 open 一次动态库并做函数查找（_BakaFfi.instance 是 per-isolate 的
+// lazy static）；引擎指针以地址（int）跨 isolate 传递——它指向进程堆，
+// 进程内有效。
+
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/model/models.dart';
+import '../data/model/music_video.dart';
+import '../data/model/music_comment.dart';
+
+/// 每个 isolate 各自持有一份：open 动态库 + 函数签名查找。
+class _BakaFfi {
+  _BakaFfi._() {
+    final lib = DynamicLibrary.open(_libraryName);
+    _engineNew = lib.lookupFunction<EngineNewNative, EngineNewDart>(
+      'baka_engine_new',
+    );
+    _engineFree = lib.lookupFunction<EngineFreeNative, EngineFreeDart>(
+      'baka_engine_free',
+    );
+    _platforms = lib.lookupFunction<PlatformsNative, PlatformsDart>(
+      'baka_platforms',
+    );
+    _pluginCatalog = lib.lookupFunction<PluginCatalogNative, PluginCatalogDart>(
+      'baka_plugin_catalog',
+    );
+    _reloadPlugins = lib.lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
+      'baka_reload_plugins',
+    );
+    _reorderPlugins = lib
+        .lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
+          'baka_reorder_plugins',
+        );
+    _call = lib.lookupFunction<CallNative, CallDart>('baka_call');
+    _stringFree = lib.lookupFunction<StringFreeNative, StringFreeDart>(
+      'baka_string_free',
+    );
+    _lastError = lib.lookupFunction<LastErrorNative, LastErrorDart>(
+      'baka_last_error',
+    );
+  }
+
+  static final _BakaFfi instance = _BakaFfi._();
+
+  static String get _libraryName =>
+      Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll';
+
+  late final EngineNewDart _engineNew;
+  late final EngineFreeDart _engineFree;
+  late final PlatformsDart _platforms;
+  late final PluginCatalogDart _pluginCatalog;
+  late final ReloadPluginsDart _reloadPlugins;
+  late final ReloadPluginsDart _reorderPlugins;
+  late final CallDart _call;
+  late final StringFreeDart _stringFree;
+  late final LastErrorDart _lastError;
+
+  Pointer<Utf8> _toNative(String s) => s.toNativeUtf8();
+
+  /// 创建引擎。失败抛 [RustBridgeException]。
+  int engineNew(Map<String, String> sources) {
+    final jsonPtr = _toNative(jsonEncode(sources));
+    final engine = _engineNew(jsonPtr);
+    malloc.free(jsonPtr);
+    if (engine == nullptr) throw RustBridgeException(_takeLastError());
+    return engine.address;
+  }
+
+  void engineFree(int engineAddress) {
+    _engineFree(Pointer<Void>.fromAddress(engineAddress));
+  }
+
+  List<String> platforms(int engineAddress) {
+    final result = _platforms(Pointer<Void>.fromAddress(engineAddress));
+    if (result == nullptr) throw RustBridgeException(_takeLastError());
+    final text = result.toDartString();
+    _stringFree(result);
+    return (jsonDecode(text) as List).map((e) => e.toString()).toList();
+  }
+
+  String pluginCatalog(int engineAddress) {
+    final result = _pluginCatalog(Pointer<Void>.fromAddress(engineAddress));
+    if (result == nullptr) throw RustBridgeException(_takeLastError());
+    final text = result.toDartString();
+    _stringFree(result);
+    return text;
+  }
+
+  String reloadPlugins(
+    int engineAddress,
+    List<Map<String, String>> plugins, {
+    bool reorderOnly = false,
+  }) {
+    final pluginsPtr = _toNative(
+      jsonEncode(
+        reorderOnly ? plugins.map((p) => p['platform']).toList() : plugins,
+      ),
+    );
+    final result = (reorderOnly ? _reorderPlugins : _reloadPlugins)(
+      Pointer<Void>.fromAddress(engineAddress),
+      pluginsPtr,
+    );
+    malloc.free(pluginsPtr);
+    if (result == nullptr) throw RustBridgeException(_takeLastError());
+    final text = result.toDartString();
+    _stringFree(result);
+    return text;
+  }
+
+  String call(
+    int engineAddress,
+    String platform,
+    String entry,
+    List<Object?> args,
+  ) {
+    final platformPtr = _toNative(platform);
+    final entryPtr = _toNative(entry);
+    final argsPtr = _toNative(jsonEncode(args));
+    final result = _call(
+      Pointer<Void>.fromAddress(engineAddress),
+      platformPtr,
+      entryPtr,
+      argsPtr,
+    );
+    malloc
+      ..free(platformPtr)
+      ..free(entryPtr)
+      ..free(argsPtr);
+    if (result == nullptr) throw RustBridgeException(_takeLastError());
+    final text = result.toDartString();
+    _stringFree(result);
+    return text;
+  }
+
+  String _takeLastError() {
+    final ptr = _lastError();
+    if (ptr == nullptr) return 'unknown rust error';
+    final message = ptr.toDartString();
+    _stringFree(ptr);
+    return message;
+  }
+}
+
+typedef EngineNewNative = Pointer<Void> Function(Pointer<Utf8>);
+typedef EngineNewDart = Pointer<Void> Function(Pointer<Utf8>);
+typedef EngineFreeNative = Void Function(Pointer<Void>);
+typedef EngineFreeDart = void Function(Pointer<Void>);
+typedef PlatformsNative = Pointer<Utf8> Function(Pointer<Void>);
+typedef PlatformsDart = Pointer<Utf8> Function(Pointer<Void>);
+typedef PluginCatalogNative = Pointer<Utf8> Function(Pointer<Void>);
+typedef PluginCatalogDart = Pointer<Utf8> Function(Pointer<Void>);
+typedef ReloadPluginsNative = Pointer<Utf8> Function(
+  Pointer<Void>,
+  Pointer<Utf8>,
+);
+typedef ReloadPluginsDart = Pointer<Utf8> Function(
+  Pointer<Void>,
+  Pointer<Utf8>,
+);
+typedef CallNative = Pointer<Utf8> Function(
+  Pointer<Void>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+);
+typedef CallDart = Pointer<Utf8> Function(
+  Pointer<Void>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+);
+typedef StringFreeNative = Void Function(Pointer<Utf8>);
+typedef StringFreeDart = void Function(Pointer<Utf8>);
+typedef LastErrorNative = Pointer<Utf8> Function();
+typedef LastErrorDart = Pointer<Utf8> Function();
+
+/// 插件引擎的 Dart 侧门面。在主 isolate 持有引擎地址，所有调用下沉到
+/// worker isolate。
+class RustBridge {
+  RustBridge._(this._engineAddress);
+
+  final int _engineAddress;
+  static RustBridge? _instance;
+
+  /// 已启用且声明 search 方法的普通插件平台名称。
+  List<String> platforms = const [];
+  List<PluginCatalogItem> pluginCatalog = const [];
+  final catalogRevision = ValueNotifier<int>(0);
+  List<Map<String, String>> _installed = [];
+  bool _mutating = false;
+  List<Map<String, String>> get installedPlugins =>
+      _installed.map((p) => Map<String, String>.unmodifiable(p)).toList();
+  String? selectedLxId;
+  String? startupPluginError;
+
+  Future<void> restorePlugins() async {
+    final prefs = await SharedPreferences.getInstance();
+    selectedLxId = prefs.getString('plugins.selectedLx');
+    final raw = prefs.getString('plugins.sources.v1');
+    if (raw == null) return;
+    try {
+      final list = (jsonDecode(raw) as List)
+          .map(
+            (e) =>
+                (e as Map).map((k, v) => MapEntry(k.toString(), v.toString())),
+          )
+          .toList();
+      _installed = list;
+      try {
+        await _activate(list);
+        startupPluginError = null;
+        return;
+      } catch (_) {
+        /* Identify individual failures below. */
+      }
+      // One broken plugin should not prevent opening plugin management.
+      final accepted = <Map<String, String>>[];
+      final errors = <String>[];
+      for (final plugin in list) {
+        try {
+          await _activate([...accepted, plugin]);
+          accepted.add(plugin);
+        } catch (e) {
+          plugin['enabled'] = 'false';
+          plugin['error'] = e.toString();
+          accepted.add(plugin);
+          errors.add('${plugin['name']}: $e');
+        }
+      }
+      await prefs.setString('plugins.sources.v1', jsonEncode(accepted));
+      startupPluginError = errors.isEmpty ? null : errors.join('\n');
+    } catch (e) {
+      startupPluginError = e.toString();
+    }
+  }
+
+  Future<void> _activate(
+    List<Map<String, String>> plugins, {
+    bool reorderOnly = false,
+  }) async {
+    final payload = plugins.where((p) => p['enabled'] != 'false').toList();
+    final engine = _engineAddress;
+    pluginCatalog = await Isolate.run(
+      () => _parsePluginCatalog(
+        _BakaFfi.instance.reloadPlugins(
+          engine,
+          payload,
+          reorderOnly: reorderOnly,
+        ),
+      ),
+    );
+    platforms = pluginCatalog
+        .where((p) => p.kind != 'lx' && p.methods.contains('search'))
+        .map((p) => p.platform)
+        .toList();
+    catalogRevision.value++;
+  }
+
+  Future<void> _commit(
+    List<Map<String, String>> plugins, {
+    bool reorderOnly = false,
+  }) async {
+    if (_mutating) throw StateError('插件操作正在进行');
+    _mutating = true;
+    final previous = _installed;
+    try {
+      await _activate(plugins, reorderOnly: reorderOnly);
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('plugins.sources.v1', jsonEncode(plugins))) {
+        throw StateError('插件保存失败');
+      }
+      _installed = plugins;
+      catalogRevision.value++;
+    } catch (_) {
+      await _activate(previous, reorderOnly: reorderOnly);
+      rethrow;
+    } finally {
+      _mutating = false;
+    }
+  }
+
+  Future<void> importPlugin(
+    String name,
+    String source, {
+    String srcUrl = '',
+    String kind = 'auto',
+  }) async {
+    if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024) {
+      throw const FormatException('插件为空或超过 5 MB');
+    }
+    if (!const ['auto', 'native', 'lx'].contains(kind)) {
+      throw ArgumentError.value(kind, 'kind');
+    }
+    if (kind == 'auto') {
+      kind =
+          RegExp(r'(?:\blx\s*\.|window\s*\.\s*lx\b|globalThis\s*\.\s*lx\b)')
+              .hasMatch(source)
+          ? 'lx'
+          : 'native';
+    }
+    final identity = '$kind:${srcUrl.isEmpty ? name : srcUrl}';
+    final id = base64Url.encode(utf8.encode(identity)).replaceAll('=', '');
+    final old = _installed.where((p) => p['platform'] == id).firstOrNull;
+    final plugin = <String, String>{
+      ...?old,
+      'platform': id,
+      'name': name,
+      'source': source,
+      'srcUrl': srcUrl,
+      'kind': kind,
+      'enabled': old?['enabled'] ?? 'true',
+    };
+    final next = [
+      for (final p in _installed) p['platform'] == id ? plugin : p,
+      if (old == null) plugin,
+    ];
+    await _commit(next);
+  }
+
+  Future<void> setPluginVariables(String id, Map<String, String> values) =>
+      _commit([
+        for (final p in _installed)
+          p['platform'] == id ? {...p, 'variables': jsonEncode(values)} : p,
+      ]);
+
+  /// IDs include disabled plugins, preserving their place when re-enabled.
+  Future<void> reorderPlugins(List<String> ids) async {
+    final byId = {for (final p in _installed) p['platform']!: p};
+    if (ids.length != byId.length ||
+        ids.toSet().length != ids.length ||
+        ids.any((id) => !byId.containsKey(id))) {
+      throw ArgumentError('插件排序列表已变化');
+    }
+    if (_mutating) throw StateError('插件操作正在进行');
+    final previous = _installed;
+    final previousCatalog = pluginCatalog;
+    final previousPlatforms = platforms;
+    final next = [for (final id in ids) byId[id]!];
+    final catalogById = {for (final p in pluginCatalog) p.id: p};
+    final engine = _engineAddress;
+    _mutating = true;
+    // ReorderableList requires the new order before its drop animation finishes.
+    // Publish once using existing metadata; saving must not rebuild the list again.
+    _installed = next;
+    pluginCatalog = [
+      for (final id in ids)
+        if (catalogById.containsKey(id)) catalogById[id]!,
+    ];
+    platforms = pluginCatalog
+        .where((p) => p.kind != 'lx' && p.methods.contains('search'))
+        .map((p) => p.platform)
+        .toList();
+    catalogRevision.value++;
+    try {
+      final payload = next.where((p) => p['enabled'] != 'false').toList();
+      await Isolate.run(
+        () =>
+            _BakaFfi.instance.reloadPlugins(engine, payload, reorderOnly: true),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('plugins.sources.v1', jsonEncode(next))) {
+        throw StateError('插件保存失败');
+      }
+    } catch (_) {
+      _installed = previous;
+      pluginCatalog = previousCatalog;
+      platforms = previousPlatforms;
+      catalogRevision.value++;
+      final payload = previous.where((p) => p['enabled'] != 'false').toList();
+      await Isolate.run(
+        () =>
+            _BakaFfi.instance.reloadPlugins(engine, payload, reorderOnly: true),
+      );
+      rethrow;
+    } finally {
+      _mutating = false;
+    }
+  }
+
+  Future<void> setPluginEnabled(String id, bool enabled) => _commit([
+    for (final p in _installed)
+      p['platform'] == id ? {...p, 'enabled': '$enabled', 'error': ''} : p,
+  ]);
+  Future<void> removePlugin(String id) async {
+    await _commit(_installed.where((p) => p['platform'] != id).toList());
+    if (selectedLxId == id) await selectLx(null);
+  }
+
+  Future<void> selectLx(String? id) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null) {
+      await prefs.remove('plugins.selectedLx');
+    } else {
+      await prefs.setString('plugins.selectedLx', id);
+    }
+    selectedLxId = id;
+    catalogRevision.value++;
+  }
+
+  PluginCatalogItem? pluginFor(String id) {
+    for (final p in pluginCatalog) {
+      if (p.id == id || p.platform == id) return p;
+      final legacy = const {
+        'wy': ['网易云音乐', '网易云', 'netease cloud music', 'netease'],
+        'qq': ['qq音乐', 'qq 音乐', 'qq music', 'tencent'],
+        'kg': ['酷狗音乐', '酷狗', 'kugou'],
+        'kw': ['酷我音乐', '酷我', 'kuwo'],
+        'mg': ['咪咕音乐', '咪咕', 'migu'],
+      }[id];
+      if (p.kind != 'lx' &&
+          legacy != null &&
+          legacy.contains(p.platform.toLowerCase())) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  String? lxSourceFor(Track track) {
+    final name = (pluginFor(track.platform)?.platform ?? track.platform)
+        .toLowerCase();
+    for (final entry in const {
+      'tx': ['tx', 'qq', 'qq音乐', 'qq 音乐', 'qq music', 'tencent'],
+      'wy': ['wy', '网易云音乐', '网易云', 'netease cloud music', 'netease'],
+      'kg': ['kg', '酷狗音乐', '酷狗', 'kugou'],
+      'kw': ['kw', '酷我音乐', '酷我', 'kuwo'],
+      'mg': ['mg', '咪咕音乐', '咪咕', 'migu'],
+    }.entries) {
+      if (entry.value.contains(name.trim())) return entry.key;
+    }
+    return null;
+  }
+
+  List<String> qualitiesFor(Track track) {
+    final lx = pluginFor(selectedLxId ?? '');
+    final source = lxSourceFor(track);
+    if (lx?.kind == 'lx' && source != null && lx!.sources[source] is Map) {
+      return ((lx.sources[source] as Map)['qualities'] as List).cast<String>();
+    }
+    final declared = track.raw['qualities'];
+    if (declared is Map && declared.isNotEmpty) {
+      return declared.keys.cast<String>().toList();
+    }
+    final sourceQualities = track.raw['source'];
+    if (sourceQualities is Map) {
+      final keys = sourceQualities.entries
+          .where(
+            (e) =>
+                e.value is Map &&
+                ((e.value as Map)['url'] != null ||
+                    (e.value as Map)['size'] != null),
+          )
+          .map((e) => e.key.toString())
+          .toList();
+      if (keys.isNotEmpty) return keys;
+    }
+    return pluginFor(track.platform)?.supportedQualities ?? const [];
+  }
+
+  bool canPlayMusicVideo(Track track) =>
+      hasMusicVideo(track) &&
+      (pluginFor(track.platform)?.methods.contains('getMvSource') ?? false);
+
+  bool canGetMusicComments(Track track) =>
+      pluginFor(track.platform)?.methods.contains('getMusicComments') ?? false;
+
+  Future<MusicCommentPage> getMusicComments(Track track, int page) async {
+    final result = await callEntry(track.platform, 'getMusicComments', [
+      track.toPluginJson(),
+      page,
+    ]).timeout(const Duration(seconds: 30));
+    final json = result as Map;
+    return MusicCommentPage(
+      (json['items'] as List)
+          .map(
+            (v) => MusicComment.fromJson(Map<String, dynamic>.from(v as Map)),
+          )
+          .toList(),
+      json['isEnd'] as bool,
+    );
+  }
+
+  Future<VideoSource> getMvSource(Track track, {String? quality}) async {
+    final result = await callEntry(track.platform, 'getMvSource', [
+      track.toPluginJson(),
+      quality,
+    ]).timeout(const Duration(seconds: 30));
+    return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
+  }
+
+  Future<String> videoSizeText(Track track, VideoSource source) async {
+    final result = await callEntry(track.platform, '__mvProbeSize', [
+      source.json,
+    ]);
+    final json = result as Map;
+    if (json['state'] == 'stream') return '流媒体';
+    return (json['sizeText'] as String).isEmpty
+        ? '大小未知'
+        : json['sizeText'] as String;
+  }
+
+  Future<(Track, List<TrackQualityChoice>)> qualityChoicesFor(
+    Track track,
+  ) async {
+    final lx = pluginFor(selectedLxId ?? '');
+    final source = lxSourceFor(track);
+    final allowed =
+        lx?.kind == 'lx' && source != null && lx!.sources[source] is Map
+        ? ((lx.sources[source] as Map)['qualities'] as List).cast<String>()
+        : pluginFor(track.platform)?.supportedQualities ?? const <String>[];
+    final result = await callEntry(track.platform, '__qualityChoices', [
+      track.toPluginJson(),
+      allowed,
+    ]).timeout(const Duration(seconds: 15));
+    final json = result as Map<String, dynamic>;
+    return (
+      Track.fromJson(
+        Map<String, dynamic>.from(json['track'] as Map),
+        platform: track.platform,
+      ),
+      (json['choices'] as List)
+          .map(
+            (item) => TrackQualityChoice(
+              item['value'] as String,
+              item['sizeText'] as String,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  static RustBridge get instance {
+    final bridge = _instance;
+    if (bridge == null) {
+      throw StateError('RustBridge.ensure() has not completed');
+    }
+    return bridge;
+  }
+
+  static bool get isReady => _instance != null;
+
+  /// 创建空引擎，再从本地持久化注册表恢复用户导入的插件。
+  static Future<RustBridge> ensure(Map<String, String> sources) async {
+    if (_instance != null) return _instance!;
+    final address = await Isolate.run(
+      () => _BakaFfi.instance.engineNew(sources),
+    );
+    final bridge = RustBridge._(address);
+    bridge.platforms = await Isolate.run(
+      () => _BakaFfi.instance.platforms(address),
+    );
+    bridge.pluginCatalog = await Isolate.run(
+      () => _parsePluginCatalog(_BakaFfi.instance.pluginCatalog(address)),
+    );
+    _instance = bridge;
+    await bridge.restorePlugins();
+    return bridge;
+  }
+
+  /// 搜索。返回 (曲目列表, 是否已到底)。
+  Future<(List<Track>, bool)> search(String platform, String query, int page) {
+    final engine = _engineAddress;
+    final route = pluginFor(platform)?.id ?? platform;
+    return Isolate.run(() async {
+      final raw = _BakaFfi.instance.call(engine, route, 'search', [
+        query,
+        page,
+        'music',
+      ]);
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      return _parseSearch(json, platform);
+    });
+  }
+
+  Future<Track> getMusicInfo(Track track) async {
+    final plugin = pluginFor(track.platform);
+    if (plugin == null || !plugin.methods.contains('getMusicInfo')) {
+      return track;
+    }
+    try {
+      final info = await callEntry(plugin.id, 'getMusicInfo', [
+        track.toPluginJson(),
+      ]);
+      if (info is Map<String, dynamic>) {
+        return Track.fromJson({
+          ...track.toPluginJson(),
+          ...info,
+          'id': track.id,
+        }, platform: track.platform);
+      }
+    } catch (_) {
+      /* Search metadata remains usable if enrichment fails. */
+    }
+    return track;
+  }
+
+  // Atomic native command: no plugin execution, network I/O or isolate delay.
+  int beginPlaybackRequest() => jsonDecode(
+    _BakaFfi.instance.call(_engineAddress, '', '__playbackBegin', []),
+  ) as int;
+
+  Map<String, dynamic> playbackQueue(Map<String, dynamic> command) =>
+      (jsonDecode(
+        _BakaFfi.instance.call(_engineAddress, '', '__playbackQueue', [
+          command,
+        ]),
+      ) as Map).cast<String, dynamic>();
+
+  Map<String, dynamic>? playbackListening(Map<String, dynamic> event) {
+    final result = jsonDecode(
+      _BakaFfi.instance.call(_engineAddress, '', '__playbackListening', [
+        event,
+      ]),
+    );
+    return result == null ? null : (result as Map).cast<String, dynamic>();
+  }
+
+  void playbackProgress({
+    required int token,
+    required int positionMs,
+    required int durationMs,
+    required bool playing,
+    required String preferred,
+  }) {
+    final request = jsonDecode(
+      _BakaFfi.instance.call(_engineAddress, '', '__playbackProgress', [
+        {
+          'token': token,
+          'positionMs': positionMs,
+          'durationMs': durationMs,
+          'playing': playing,
+          'preferred': preferred,
+          'lx': selectedLxId,
+        },
+      ]),
+    );
+    if (request != null) {
+      // Rust decides when/what to prefetch. Failure is silent background work.
+      callEntry('', '__playbackResolve', [
+        request,
+      ]).catchError((Object _) => null);
+    }
+  }
+
+  Future<Map<String, dynamic>> resolvePlayback(
+    Track track, {
+    required String preferred,
+    int? token,
+    bool fresh = false,
+    bool fallback = true,
+  }) async => (await callEntry('', '__playbackResolve', [
+    {
+      'platform': track.platform,
+      'track': track.toPluginJson(),
+      'preferred': preferred,
+      'lx': selectedLxId,
+      'token': ?token,
+      'fresh': fresh,
+      'fallback': fallback,
+    },
+  ]) as Map).cast<String, dynamic>();
+
+  /// 取播放地址（含必需请求头，如 bilibili 的 Referer）。
+  /// 插件合法返回 null（拿不到 URL）时抛异常，由上层决定降级。
+  Future<MediaSource> getMediaSource(Track track, {String quality = '128k'}) {
+    final engine = _engineAddress;
+    final lx = pluginFor(selectedLxId ?? '');
+    final source = lxSourceFor(track);
+    final useLx =
+        lx?.kind == 'lx' && source != null && lx!.sources.containsKey(source);
+    final platform = useLx
+        ? lx.id
+        : (pluginFor(track.platform)?.id ?? track.platform);
+    final trackJson = track.toPluginJson();
+    return Isolate.run(() {
+      final raw = _BakaFfi.instance.call(engine, platform, 'getMediaSource', [
+        trackJson,
+        quality,
+        if (useLx) source,
+      ]);
+      final json = jsonDecode(raw);
+      if (json is Map<String, dynamic> &&
+          json['url'] is String &&
+          RegExp(
+            r'^https?://',
+            caseSensitive: false,
+          ).hasMatch(json['url'] as String)) {
+        return MediaSource.fromJson(json);
+      }
+      throw RustBridgeException(
+        'plugin returned no url (platform: $platform, quality: $quality)',
+      );
+    });
+  }
+
+  /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。
+  Future<LyricText> getLyric(Track track, {bool useAssociatedSource = true}) {
+    final source = useAssociatedSource
+        ? playbackQueue({
+            'command': 'lyricSourceGet',
+            'platform': track.platform,
+            'id': track.id,
+          })['source']
+        : null;
+    if (source is Map) {
+      track = Track.fromJson(
+        Map<String, dynamic>.from(source['raw'] as Map),
+        platform: source['platform'] as String,
+      );
+    }
+    final engine = _engineAddress;
+    final platform = pluginFor(track.platform)?.id ?? track.platform;
+    final trackJson = track.toPluginJson();
+    return Isolate.run(() {
+      final raw = _BakaFfi.instance.call(engine, platform, 'getLyric', [
+        trackJson,
+      ]);
+      final json = jsonDecode(raw);
+      if (json is Map<String, dynamic>) {
+        if (json['parseError'] != null) {
+          throw RustBridgeException('歌词解析失败：${json['parseError']}');
+        }
+        return LyricText(
+          rawLrc: json['rawLrc']?.toString() ?? '',
+          translation: json['translation']?.toString(),
+          romanization: json['romanization']?.toString(),
+          downloadLrc: json['downloadLrc'] as String?,
+          parsedLines: (json['parsedLines'] as List?)
+              ?.map(
+                (line) =>
+                    LyricLine.fromAmll(Map<String, dynamic>.from(line as Map)),
+              )
+              .toList(),
+        );
+      }
+      return const LyricText(rawLrc: '');
+    });
+  }
+
+  /// 通用入口调用（歌词等后续功能走这里）。
+  Future<Object?> callEntry(String platform, String entry, List<Object?> args) {
+    final engine = _engineAddress;
+    final route = pluginFor(platform)?.id ?? platform;
+    return Isolate.run(() {
+      final raw = _BakaFfi.instance.call(engine, route, entry, args);
+      return jsonDecode(raw);
+    });
+  }
+
+  /// 重新下载并替换备份中登记的插件。替换是 Rust 侧原子的：所有脚本先
+  /// 建立新 QuickJS context，全部加载成功后才换入运行 catalog。
+  Future<PluginReloadResult> reloadPluginsFromUrls(
+    Iterable<String> srcUrls, {
+    String kind = 'auto',
+  }) async {
+    final requested = srcUrls.toSet().toList(growable: false);
+    if (requested.isEmpty) {
+      return PluginReloadResult(catalog: pluginCatalog);
+    }
+    final failures = <String>[];
+    final restored = <String>{};
+    for (final url in requested) {
+      try {
+        final uri = Uri.parse(url);
+        if (!['http', 'https'].contains(uri.scheme)) {
+          throw const FormatException('请输入 HTTP(S) 插件地址');
+        }
+        final download = await _downloadPlugin(url, '');
+        if (download.error != null) throw RustBridgeException(download.error!);
+        final source = download.payload!['source']!;
+        // BakaMusic subscription shape: {plugins:[{url:...}]}.
+        if (source.trimLeft().startsWith('{')) {
+          final subscription = jsonDecode(source);
+          if (subscription is Map && subscription['plugins'] is List) {
+            for (final item in subscription['plugins'] as List) {
+              final child = item is Map ? item['url'] ?? item['srcUrl'] : item;
+              if (child is! String) continue;
+              final childUrl = uri.resolve(child).toString();
+              final script = await _downloadPlugin(childUrl, '');
+              if (script.error != null) {
+                failures.add(script.error!);
+                continue;
+              }
+              await importPlugin(
+                Uri.parse(childUrl).pathSegments.last,
+                script.payload!['source']!,
+                srcUrl: childUrl,
+                kind: kind,
+              );
+              restored.add(childUrl);
+            }
+            continue;
+          }
+        }
+        await importPlugin(
+          uri.pathSegments.isEmpty ? 'plugin.js' : uri.pathSegments.last,
+          source,
+          srcUrl: url,
+          kind: kind,
+        );
+        restored.add(url);
+      } catch (e) {
+        failures.add('$url：$e');
+      }
+    }
+    return PluginReloadResult(
+      catalog: pluginCatalog,
+      restoredUrls: restored,
+      failures: failures,
+    );
+  }
+
+  static Future<_PluginDownload> _downloadPlugin(
+    String srcUrl,
+    String platform,
+  ) async {
+    const maxPluginBytes = 5 * 1024 * 1024;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.getUrl(Uri.parse(srcUrl));
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/javascript, text/javascript, */*',
+      );
+      final response = await request.close().timeout(
+        const Duration(seconds: 20),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await response.drain<void>();
+        return _PluginDownload(error: 'HTTP ${response.statusCode}：$srcUrl');
+      }
+      if (response.contentLength > maxPluginBytes) {
+        await response.drain<void>();
+        return _PluginDownload(error: '插件文件过大：$srcUrl');
+      }
+      final bytes = BytesBuilder(copy: false);
+      var length = 0;
+      await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+        length += chunk.length;
+        if (length > maxPluginBytes) {
+          return _PluginDownload(error: '插件文件过大：$srcUrl');
+        }
+        bytes.add(chunk);
+      }
+      final source = utf8.decode(bytes.takeBytes());
+      if (source.trim().isEmpty) {
+        return _PluginDownload(error: '插件内容为空：$srcUrl');
+      }
+      return _PluginDownload(
+        payload: {'platform': platform, 'srcUrl': srcUrl, 'source': source},
+      );
+    } catch (error) {
+      return _PluginDownload(error: '$srcUrl：$error');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static (List<Track>, bool) _parseSearch(
+    Map<String, dynamic> json,
+    String platform,
+  ) {
+    final items = <Track>[];
+    final data = json['data'];
+    if (data is List) {
+      for (final item in data) {
+        if (item is Map<String, dynamic>) {
+          items.add(Track.fromJson(item, platform: platform));
+        }
+      }
+    }
+    return (items, json['isEnd'] == true);
+  }
+
+  static List<PluginCatalogItem> _parsePluginCatalog(String raw) =>
+      (jsonDecode(raw) as List)
+          .whereType<Map<String, dynamic>>()
+          .map(PluginCatalogItem.fromJson)
+          .toList(growable: false);
+}
+
+/// 首次启动不捆绑音源；用户插件通过持久化注册表加载。
+Future<Map<String, String>> loadScriptSources() async => {};
+
+class RustBridgeException implements Exception {
+  RustBridgeException(this.message);
+  final String message;
+
+  @override
+  String toString() => 'RustBridgeException: $message';
+}
+
+/// 歌词原始文本（插件契约形状）。
+class LyricText {
+  const LyricText({
+    required this.rawLrc,
+    this.translation,
+    this.romanization,
+    this.parsedLines,
+    this.downloadLrc,
+  });
+
+  /// Rust-decoded, repaired and serialized enhanced LRC for sidecar and tags.
+  /// Null means the native library predates the download serialization contract.
+  final String? downloadLrc;
+  final String? romanization;
+  final List<LyricLine>? parsedLines;
+  final String rawLrc;
+  final String? translation;
+}
+
+class PluginCatalogItem {
+  const PluginCatalogItem({
+    required this.id,
+    required this.platform,
+    required this.version,
+    required this.srcUrl,
+    this.kind = 'native',
+    this.author = '',
+    this.description = '',
+    this.hints = const {},
+    this.sources = const {},
+    this.methods = const [],
+    this.supportedQualities = const [],
+    this.userVariables = const [],
+    this.supportedSearchTypes = const [],
+    this.searchTypesDeclared = false,
+  });
+
+  final String id;
+  final String platform;
+  final String version;
+  final String srcUrl;
+  final String kind, author, description;
+  final Map<String, List<String>> hints;
+  final Map<String, dynamic> sources;
+  final List<String> methods, supportedQualities;
+  final List<String> supportedSearchTypes;
+  final bool searchTypesDeclared;
+  final List<Map<String, dynamic>> userVariables;
+
+  factory PluginCatalogItem.fromJson(Map<String, dynamic> json) =>
+      PluginCatalogItem(
+        id: json['id'].toString(),
+        platform: json['platform'].toString(),
+        version: json['version'].toString(),
+        srcUrl: json['srcUrl']?.toString() ?? '',
+        kind: json['kind']?.toString() ?? 'native',
+        author: json['author']?.toString() ?? '',
+        description: json['description']?.toString() ?? '',
+        hints:
+            (json['hints'] as Map?)?.map(
+              (key, value) =>
+                  MapEntry(key.toString(), (value as List).cast<String>()),
+            ) ??
+            const {},
+        sources: (json['sources'] as Map?)?.cast<String, dynamic>() ?? {},
+        methods: (json['methods'] as List?)?.cast<String>() ?? [],
+        supportedSearchTypes:
+            (json['supportedSearchType'] as List?)?.cast<String>() ?? const [],
+        searchTypesDeclared: json['supportedSearchType'] is List,
+        userVariables:
+            (json['userVariables'] as List?)
+                ?.whereType<Map>()
+                .map((v) => v.cast<String, dynamic>())
+                .toList() ??
+            [],
+        supportedQualities:
+            (json['supportedQualities'] as List?)?.cast<String>() ?? [],
+      );
+}
+
+class PluginReloadResult {
+  const PluginReloadResult({
+    required this.catalog,
+    this.restoredUrls = const {},
+    this.failures = const [],
+  });
+
+  final List<PluginCatalogItem> catalog;
+  final Set<String> restoredUrls;
+  final List<String> failures;
+}
+
+class _PluginDownload {
+  const _PluginDownload({this.payload, this.error});
+
+  final Map<String, String>? payload;
+  final String? error;
+}
+
+class TrackQualityChoice {
+  const TrackQualityChoice(this.value, this.sizeText);
+  final String value;
+  final String sizeText;
+}

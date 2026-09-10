@@ -1,0 +1,7 @@
+# Copy to config.toml and replace the NDK root with your local installation.
+# See docs/BUILD.md for toolchain prerequisites.
+[target.aarch64-linux-android]
+linker = "D:/Android/SDK/ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android24-clang.cmd"
+
+[target.x86_64-linux-android]
+linker = "D:/Android/SDK/ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin/x86_64-linux-android24-clang.cmd"

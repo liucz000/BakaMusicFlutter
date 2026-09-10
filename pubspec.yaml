@@ -1,0 +1,72 @@
+name: baka_music
+description: "BakaMusic - a cross-platform music player built on Flutter and Rust."
+publish_to: 'none'
+
+# NOTE: keep every comment in this file ASCII-only.
+# flutter_miuix 1.1.1 fixed a real bug here: CJK comments make `pub` fail to
+# parse the YAML on Chinese Windows (code page 936). Do not add CJK here.
+
+version: 0.1.0+1
+
+environment:
+  # flutter_miuix requires ^3.12.2; we are on 3.13.2.
+  sdk: ^3.13.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # dart:ffi helpers (Utf8 marshaling, allocators) for the Rust bridge.
+  ffi: ^2.1.0
+  # grapheme clusters for karaoke weight-by-visible-char
+  characters: ^1.3.0
+
+  # ---- UI ----
+  # Path dependency on the local checkout so UI fixes can land immediately.
+  # Switch to `flutter_miuix: ^1.1.1` (pub.dev) when the local copy is not needed.
+  flutter_miuix:
+    path: ../../flutter_miuix
+
+  cupertino_icons: ^1.0.8
+  dynamic_color: ^1.9.0
+  scroll_to_index: ^3.0.1
+
+  # ---- images / covers ----
+  cached_network_image: ^3.4.1
+  # Pure-Dart decode so cover color extraction can run in a real isolate.
+  # (dart:ui decode cannot cross an isolate boundary.)
+  image: ^4.3.0
+
+  # ---- storage ----
+  # SQLite, not Hive: backup schema v3 must preserve the original JSON scalar
+  # type of plugin track ids (number vs string) or word-by-word lyrics break.
+  sqflite: ^2.4.1
+  shared_preferences: ^2.3.5
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  # Lofty/FRB tags: title/artist/album, cover art and embedded lyrics.
+  audiotags: ^1.4.5
+
+  # ---- playback (D7: platform-side player) ----
+  just_audio: ^0.10.0
+  video_player: ^2.10.0
+  audio_service:
+    path: third_party/audio_service
+  # becomingNoisy（拔耳机暂停）等音频会话事件
+  audio_session: ^0.1.0
+
+  # ---- misc ----
+  package_info_plus: ^8.1.2
+  permission_handler: ^11.3.1
+dev_dependencies:
+  video_player_platform_interface: ^6.9.0
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.2+1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/logo.png
+

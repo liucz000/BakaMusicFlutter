@@ -1,0 +1,172 @@
+import 'dart:io';
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/widgets/baka_menu.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/services/plugin_discovery.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final directory = await Directory.systemTemp.createTemp('baka-sort-');
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    final db = await LibraryDb.open();
+    addTearDown(() async {
+      await db.database.close();
+      await directory.delete(recursive: true);
+    });
+    await RustBridge.ensure({});
+    PlayerService.init(BakaAudioHandler(), RustBridge.instance);
+  });
+  testWidgets(
+    'custom drag persists, preserves default order and supports filtered moves',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final tracks = [
+        Track(platform: 'baka', id: 1, title: 'Match A'),
+        Track(platform: 'baka', id: 2, title: 'Hidden'),
+        Track(platform: 'baka', id: 3, title: 'Match B'),
+      ];
+      Future<void> open({String id = 'custom'}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CollectionPage(
+              entity: MusicEntity(
+                platform: 'baka',
+                kind: SearchKind.sheet,
+                raw: {'id': id, 'title': 'Playlist'},
+              ),
+              localLoader: () async => tracks,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      CollectionView view() =>
+          tester.widget<CollectionView>(find.byType(CollectionView));
+      List<Object?> ids() => view().tracks.map((t) => t.id).toList();
+      await open();
+      final menu = tester.widget<BakaMenu<String>>(
+        find.byType(BakaMenu<String>),
+      );
+      expect(menu.items.any((item) => item.value == 'custom'), isTrue);
+      view().onSort!('custom');
+      await tester.pumpAndSettle();
+      final handles = find.byType(ReorderableDragStartListener);
+      expect(handles, findsNWidgets(3));
+      final from = tester.getCenter(handles.first);
+      final to = tester.getCenter(handles.last) + const Offset(0, 45);
+      final gesture = await tester.startGesture(from);
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 100));
+      for (var step = 1; step <= 10; step++) {
+        await gesture.moveTo(Offset.lerp(from, to, step / 10)!);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(ids(), [2, 3, 1]);
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(handles, findsNothing);
+      expect(view().sort, 'custom');
+      expect(ids(), [2, 3, 1]);
+      await tester.tap(find.byTooltip('调整顺序'));
+      await tester.pumpAndSettle();
+      expect(handles, findsNWidgets(3));
+      await open();
+      expect(view().sort, 'custom');
+      expect(ids(), [2, 3, 1]);
+      expect(handles, findsNothing);
+      expect(find.text('完成'), findsNothing);
+      view().onSort!('default');
+      await tester.pumpAndSettle();
+      expect(ids(), [1, 2, 3]);
+      expect(handles, findsNothing);
+      view().onSort!('custom');
+      await tester.pumpAndSettle();
+      view().onSearch!();
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Match');
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      expect(ids(), [3, 1]);
+      view().onReorder!(1, 0);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      expect(ids(), [2, 1, 3]);
+      await open(id: 'other');
+      expect(view().sort, 'default');
+      expect(ids(), [1, 2, 3]);
+      tracks.add(Track(platform: 'baka', id: 4, title: 'New'));
+      await open();
+      expect(ids(), [2, 1, 3, 4]);
+      view().onRefresh();
+      await tester.pumpAndSettle();
+      expect(ids(), [2, 1, 3, 4]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'collection sort survives reopening and is isolated by identity',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+
+      Future<void> open(String id, {String platform = 'baka'}) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CollectionPage(
+              entity: MusicEntity(
+                platform: platform,
+                kind: SearchKind.sheet,
+                raw: {'id': id, 'title': 'Playlist'},
+              ),
+              localLoader: () async => [],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      CollectionView view() =>
+          tester.widget<CollectionView>(find.byType(CollectionView));
+
+      await open('a');
+      view().onSort!('reverse');
+      await tester.pumpAndSettle();
+      await open('b');
+      expect(view().sort, 'default');
+      view().onSort!('artist');
+      await tester.pumpAndSettle();
+      await open('a', platform: 'other');
+      expect(view().sort, 'default');
+      await open('a');
+      expect(view().sort, 'reverse');
+      view().onSort!('default');
+      await tester.pumpAndSettle();
+      await open('b');
+      expect(view().sort, 'artist');
+      await open('a');
+      expect(view().sort, 'default');
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

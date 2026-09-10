@@ -1,0 +1,267 @@
+package cc.baka.music
+
+import android.app.Activity
+import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.os.Environment
+import android.os.storage.StorageManager
+import java.io.File
+import android.provider.OpenableColumns
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.android.RenderMode
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+// audio_service 要求宿主 Activity 挂进它的媒体会话生命周期，
+// 否则通知栏/锁屏控件不会工作（D7：平台侧播放）。
+class MainActivity : AudioServiceActivity() {
+    private companion object {
+        const val CHANNEL = "cc.baka.music/documents"
+        const val REQUEST_SAVE_BACKUP = 4101
+        const val REQUEST_PICK_BACKUP = 4102
+        const val REQUEST_PICK_DIRECTORY = 4103
+    }
+
+    private var pendingResult: MethodChannel.Result? = null
+    private var pendingPayload: String? = null
+
+    // Use the window's texture composition path for Android containers where
+    // a separate SurfaceView can remain black after returning from Home.
+    // Apply consistently: containers may mask the host manufacturer/model.
+    override fun getRenderMode(): RenderMode = RenderMode.texture
+
+    // Flutter invokes this only after its route stack has handled Back.
+    // Keep the task/engine alive on older Android and Android containers too.
+    override fun popSystemNavigator(): Boolean = moveTaskToBack(false)
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(DesktopLyricsPlugin::class.java)) {
+            flutterEngine.plugins.add(DesktopLyricsPlugin())
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/background")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "openNotificationSettings") {
+                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName"))
+                    }
+                    try {
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    } catch (_: SecurityException) {
+                        result.success(false)
+                    }
+                    return@setMethodCallHandler
+                }
+                if (call.method != "openBatterySettings") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+                val intents = mutableListOf<Intent>()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                    !powerManager.isIgnoringBatteryOptimizations(packageName)) {
+                    intents.add(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")))
+                    intents.add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+                intents.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")))
+                var opened = false
+                for (intent in intents) {
+                    try {
+                        startActivity(intent)
+                        opened = true
+                        break
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        // Some Android containers omit the battery settings activity.
+                    } catch (_: SecurityException) {
+                        // Fall back to an ordinary settings page when restricted.
+                    }
+                }
+                result.success(opened)
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler(::handleDocumentCall)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/share")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "shareText") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val message = call.argument<String>("message").orEmpty()
+                if (message.isEmpty()) {
+                    result.error("empty", "分享内容为空", null)
+                    return@setMethodCallHandler
+                }
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, message)
+                    putExtra(Intent.EXTRA_SUBJECT, call.argument<String>("title").orEmpty())
+                }
+                try {
+                    startActivity(Intent.createChooser(send, "分享歌曲"))
+                    // Launch success is not delivery confirmation. Dismissing
+                    // the chooser must not trigger a clipboard fallback.
+                    result.success(true)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    result.success(false)
+                } catch (_: SecurityException) {
+                    result.success(false)
+                }
+            }
+    }
+
+    private fun handleDocumentCall(call: MethodCall, result: MethodChannel.Result) {
+        if (pendingResult != null) {
+            result.error("busy", "另一个文件选择器仍在显示", null)
+            return
+        }
+        when (call.method) {
+            "downloadStorageInfo" -> result.success(mapOf(
+                "music" to android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_MUSIC
+                ).absolutePath,
+                "sdk" to android.os.Build.VERSION.SDK_INT,
+            ))
+            "pickDownloadDirectory" -> {
+                pendingResult = result
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    }
+                    startActivityForResult(intent, REQUEST_PICK_DIRECTORY)
+                } catch (error: Exception) {
+                    pendingResult = null
+                    result.error("directory_picker", error.message, null)
+                }
+            }
+            "saveBackup" -> {
+                val fileName =
+                    call.argument<String>("fileName") ?: "MusicFreeBackup.json"
+                pendingPayload = call.argument<String>("payload") ?: ""
+                pendingResult = result
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = call.argument<String>("mimeType") ?: "application/json"
+                    putExtra(Intent.EXTRA_TITLE, fileName)
+                }
+                startActivityForResult(intent, REQUEST_SAVE_BACKUP)
+            }
+
+            "pickBackup", "pickPlugin" -> {
+                pendingResult = result
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (call.method == "pickPlugin") "*/*" else "application/json"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        if (call.method == "pickPlugin") arrayOf("application/javascript", "text/javascript", "text/plain", "application/octet-stream") else arrayOf("application/json", "text/json", "text/plain"),
+                    )
+                }
+                startActivityForResult(intent, REQUEST_PICK_BACKUP)
+            }
+
+            else -> result.notImplemented()
+        }
+    }
+
+    @Deprecated("Deprecated in Android SDK; retained for FlutterActivity compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_SAVE_BACKUP && requestCode != REQUEST_PICK_BACKUP &&
+            requestCode != REQUEST_PICK_DIRECTORY) {
+            return
+        }
+
+        val result = pendingResult ?: return
+        pendingResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            pendingPayload = null
+            result.success(null)
+            return
+        }
+
+        try {
+            if (requestCode == REQUEST_PICK_DIRECTORY) {
+                // Downloads, Rust validation and tag writing use real file paths.
+                // A content URI is not a filesystem path; accept local volumes only.
+                result.success(localDirectoryPath(uri))
+            } else if (requestCode == REQUEST_SAVE_BACKUP) {
+                val payload = pendingPayload ?: ""
+                pendingPayload = null
+                contentResolver.openOutputStream(uri, "wt")!!
+                    .bufferedWriter(Charsets.UTF_8).use { it.write(payload) }
+                result.success(uri.toString())
+            } else {
+                val payload = contentResolver.openInputStream(uri)!!
+                    .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                result.success(mapOf("name" to displayName(uri), "payload" to payload))
+            }
+        } catch (error: Exception) {
+            pendingPayload = null
+            result.error("document_io", error.message, null)
+        }
+    }
+
+    private fun localDirectoryPath(uri: Uri): String {
+        require(uri.authority == "com.android.externalstorage.documents") {
+            "请选择内部存储或 SD 卡上的本地文件夹"
+        }
+        val parts = DocumentsContract.getTreeDocumentId(uri).split(":", limit = 2)
+        require(parts.size == 2) { "目录标识无效，请重新选择" }
+        val root = if (parts[0].equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val manager = getSystemService(STORAGE_SERVICE) as StorageManager
+            manager.storageVolumes.firstOrNull {
+                it.uuid.equals(parts[0], ignoreCase = true)
+            }?.directory
+        } else {
+            getExternalFilesDirs(null).filterNotNull().mapNotNull { dir ->
+                val path = dir.absolutePath.substringBefore("/Android/data/")
+                File(path).takeIf { it.name.equals(parts[0], ignoreCase = true) }
+            }.firstOrNull()
+        }
+        requireNotNull(root) { "所选存储卷尚未挂载" }
+        val base = root.canonicalFile
+        val selected = File(base, parts[1]).canonicalFile
+        require(selected == base || selected.path.startsWith(base.path + File.separator)) {
+            "目录路径超出所选存储卷"
+        }
+        require(selected.isDirectory) { "所选文件夹已不存在" }
+        return selected.absolutePath
+    }
+
+    private fun displayName(uri: Uri): String {
+        var cursor: Cursor? = null
+        return try {
+            cursor = contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )
+            if (cursor != null && cursor.moveToFirst()) cursor.getString(0)
+            else "backup.json"
+        } finally {
+            cursor?.close()
+        }
+    }
+}

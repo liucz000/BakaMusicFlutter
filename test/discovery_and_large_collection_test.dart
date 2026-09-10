@@ -1,0 +1,134 @@
+import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/services/plugin_discovery.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
+
+import 'dart:convert';
+
+void main() {
+  test('hot search accepts plugin shapes, deduplicates and never manufactures words', () {
+    expect(
+      parseHotSearchWords({
+        'data': [
+          {'searchWord': '晚风'},
+          {'first': '夏天'},
+          '晚风',
+          '',
+          {'other': 1},
+        ],
+      }),
+      ['晚风', '夏天'],
+    );
+    expect(parseHotSearchWords(null), isEmpty);
+    expect(
+      parseHotSearchWords({
+        'data': {
+          'hots': [
+            {'keyword': '月光'},
+          ],
+        },
+      }),
+      ['月光'],
+    );
+  });
+  test('quality badge is per-track, single badge, capped at HR', () {
+    Track t(Map<String, dynamic> raw) =>
+        Track(platform: 'p', id: 1, title: 'song', raw: raw);
+    expect(trackQualityBadge(t({})), isNull);
+    expect(
+      trackQualityBadge(
+        t({
+          'qualities': {'320k': {}},
+        }),
+      ),
+      'HQ',
+    );
+    expect(
+      trackQualityBadge(
+        t({
+          'qualities': {'320k': {}, 'flac': {}},
+        }),
+      ),
+      'SQ',
+    );
+    expect(
+      trackQualityBadge(
+        t({
+          'qualities': {'hires': {}, 'master': {}, 'flac': {}},
+        }),
+      ),
+      'HR',
+    );
+  });
+  test(
+    'large library JSON decode preserves numeric IDs off UI isolate',
+    () async {
+      final rows = List.generate(
+        1000,
+        (i) => <String, Object?>{
+          'platform': 'fixture',
+          'track_json': jsonEncode({
+            'id': i,
+            'title': 'Song $i',
+            'qualities': {'hires': {}},
+          }),
+        },
+      );
+      final tracks = await decodeLibraryTracks(rows);
+      expect(tracks, hasLength(1000));
+      expect(tracks.last.id, 999);
+    },
+  );
+  for (final count in [750, 3000]) {
+    testWidgets(
+      '$count tracks build lazily rather than expanding a song column',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        var built = 0;
+        final controller = AutoScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              home: Scaffold(
+                body: CollectionView(
+                  controller: controller,
+                  title: 'Large playlist',
+                  subtitle: 'Performance fixture',
+                  count: count,
+                  loadedCount: count,
+                  itemCount: count,
+                  onBack: () {},
+                  onRefresh: () {},
+                  onPlay: () {},
+                  itemBuilder: (context, i) {
+                    built++;
+                    return SizedBox(height: 76, child: Text('TRACK $i'));
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          built,
+          lessThan(25),
+          reason: 'Only viewport and cache items should be constructed',
+        );
+        final initial = built;
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
+        await tester.pumpAndSettle();
+        expect(built, lessThan(initial + 40));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

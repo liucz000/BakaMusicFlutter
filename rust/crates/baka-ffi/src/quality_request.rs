@@ -1,0 +1,198 @@
+//! Desktop music-quality metadata normalization, kept outside Flutter UI.
+use baka_plugin_host::PluginHost;
+use serde_json::{Value, json};
+pub(crate) const ORDER: [&str; 12] = [
+    "master",
+    "atmos_plus",
+    "atmos",
+    "dolby",
+    "vinyl",
+    "hires",
+    "flac24bit",
+    "flac",
+    "320k",
+    "192k",
+    "128k",
+    "96k",
+];
+fn size_text(value: Option<&Value>) -> String {
+    let Some(value) = value else {
+        return String::new();
+    };
+    let number = value
+        .as_f64()
+        .or_else(|| value.as_str()?.trim().parse().ok());
+    if let Some(bytes) = number {
+        if !bytes.is_finite() || bytes <= 0. {
+            return String::new();
+        }
+        let units = ["B", "KB", "MB", "GB", "TB"];
+        let mut n = bytes;
+        let mut unit = 0;
+        while n >= 1024. && unit < units.len() - 1 {
+            n /= 1024.;
+            unit += 1;
+        }
+        return if unit == 0 {
+            format!("{n:.0} B")
+        } else {
+            format!("{n:.2} {}", units[unit])
+        };
+    }
+    value.as_str().unwrap_or("").trim().to_owned()
+}
+fn normalize(track: &mut Value) {
+    if !track["qualities"].is_object() && track["qualitys"].is_object() {
+        track["qualities"] = track["qualitys"].clone();
+    }
+    for field in ["qualities", "source"] {
+        if let Some(map) = track[field].as_object_mut() {
+            for entry in map.values_mut() {
+                if let Some(fields) = entry.as_object_mut() {
+                    if fields.get("size").is_none_or(Value::is_null) {
+                        if let Some(size) = ["filesize", "fileSize", "size_bytes"]
+                            .iter()
+                            .find_map(|key| fields.get(*key).filter(|v| !v.is_null()).cloned())
+                        {
+                            fields.insert("size".into(), size);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+fn choices(track: &Value, allowed: &[Value]) -> Value {
+    let mut keys: Vec<String> = Vec::new();
+    for field in ["qualities", "source"] {
+        if let Some(map) = track[field].as_object() {
+            for (key, value) in map {
+                if !value.is_null()
+                    && (field == "qualities"
+                        || value.get("size").is_some()
+                        || value.get("url").is_some())
+                    && !keys.contains(key)
+                {
+                    keys.push(key.clone());
+                }
+            }
+        }
+    }
+    let allowed: Vec<&str> = allowed.iter().filter_map(Value::as_str).collect();
+    if keys.is_empty() {
+        keys = allowed.iter().map(|s| s.to_string()).collect();
+    } else if !allowed.is_empty() {
+        keys.retain(|key| allowed.contains(&key.as_str()));
+    }
+    keys.sort_by_key(|key| ORDER.iter().position(|q| *q == key).unwrap_or(ORDER.len()));
+    json!(
+        keys.iter()
+            .map(|key| {
+                let size = track["qualities"][key]
+                    .get("size")
+                    .filter(|v| !v.is_null())
+                    .or_else(|| track["source"][key].get("size"));
+                json!({"value":key,"sizeText":size_text(size)})
+            })
+            .collect::<Vec<_>>()
+    )
+}
+pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
+    let mut track = args
+        .first()
+        .cloned()
+        .filter(Value::is_object)
+        .ok_or("missing track")?;
+    normalize(&mut track);
+    if let Ok(Ok(Value::Object(info))) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        host.call_entry("getMusicInfo", &[track.clone()]),
+    )
+    .await
+    {
+        let mut info = Value::Object(info);
+        normalize(&mut info);
+        for (key, value) in info.as_object().unwrap().clone() {
+            if key == "id" || key == "platform" || value.is_null() {
+                continue;
+            }
+            if (key == "qualities" || key == "source")
+                && value.is_object()
+                && track[&key].is_object()
+            {
+                for (q, fields) in value.as_object().unwrap() {
+                    if fields.is_object() && track[&key][q].is_object() {
+                        for (field, v) in fields.as_object().unwrap() {
+                            if !v.is_null() {
+                                track[&key][q][field] = v.clone();
+                            }
+                        }
+                    } else if !fields.is_null() {
+                        track[&key][q] = fields.clone();
+                    }
+                }
+            } else {
+                track[&key] = value;
+            }
+        }
+    }
+    normalize(&mut track);
+    let allowed = args
+        .get(1)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Ok(json!({"choices": choices(&track, allowed), "track":track}))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn enriches_alias_sizes_without_losing_identity_or_hash() {
+        let host = PluginHost::new("quality-fixture").await.unwrap();
+        host.load_script("module.exports={getMusicInfo:async()=>({id:'wrong',platform:'wrong',qualitys:{flac:{fileSize:'20971520'},master:{size_bytes:41943040}}})}").await.unwrap();
+        let result = resolve(
+            &host,
+            &[
+                json!({"id":42,"platform":"keep","qualities":{"flac":{"hash":"keep"}}}),
+                json!(["flac", "master"]),
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["track"]["id"], 42);
+        assert_eq!(result["track"]["platform"], "keep");
+        assert_eq!(result["track"]["qualities"]["flac"]["hash"], "keep");
+        assert_eq!(
+            result["choices"],
+            json!([{"value":"master","sizeText":"40.00 MB"},{"value":"flac","sizeText":"20.00 MB"}])
+        );
+        host.load_script("module.exports={getMusicInfo:async()=>{throw Error('offline')}}")
+            .await
+            .unwrap();
+        let result = resolve(
+            &host,
+            &[
+                json!({"qualities":{"flac":{"size":1048576}}}),
+                json!(["flac"]),
+            ],
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["choices"][0]["sizeText"], "1.00 MB");
+    }
+    #[test]
+    fn metadata_size_and_order() {
+        let track = json!({"qualities":{"96k":{"size":1048576},"flac":{"size":"10485760"},"320k":{}},"source":{"320k":{"size":"4.5 MB"}},"size":9999});
+        assert_eq!(
+            choices(&track, &[]),
+            json!([{"value":"flac","sizeText":"10.00 MB"},{"value":"320k","sizeText":"4.5 MB"},{"value":"96k","sizeText":"1.00 MB"}])
+        );
+        assert_eq!(choices(&track, &[json!("128k")]), json!([]));
+        assert_eq!(size_text(Some(&json!(-1))), "");
+        assert_eq!(
+            choices(&json!({}), &[json!("128k")]),
+            json!([{"value":"128k","sizeText":""}])
+        );
+    }
+}

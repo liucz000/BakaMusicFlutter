@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/baka-core",
+    "crates/baka-plugin-host",
+    "crates/baka-ffi",
+    "crates/baka-crypto",
+    "crates/baka-proxy",
+]
+
+
+# rquickjs-sys ships pre-generated QuickJS bindings only for the usual
+# targets; Android is not among them, and its bindgen fallback would generate
+# against host headers (wrong type layout). The vendored copy adds the two
+# android binding files, byte-identical to the musl ones (the QuickJS C API
+# surface has no libc-flavor-dependent content -- verified by diffing the
+# shipped gnu/musl pairs). Keep the vendor dir in sync when bumping rquickjs.
+[patch.crates-io]
+rquickjs-sys = { path = "vendor/rquickjs-sys" }
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+[workspace.dependencies]
+baka-core = { path = "crates/baka-core" }
+baka-plugin-host = { path = "crates/baka-plugin-host" }
+baka-ffi = { path = "crates/baka-ffi" }
+baka-crypto = { path = "crates/baka-crypto" }
+baka-proxy = { path = "crates/baka-proxy" }
+
+# Release profile for the Android .so. LTO + single codegen unit matter here:
+# the plugin host links QuickJS (C) and reqwest, both of which benefit.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+# Keep line tables in the intermediate ELF. AGP removes them from packages and
+# publishes them separately for native crash symbolication.
+debug = 1
+incremental = false
+# Leave the build output unstripped so AGP can produce a native debug-symbol
+# archive. AGP strips the copy packaged into the release APK/AAB.
+strip = "none"
+
+# The M0 spike runs `cargo test`, which uses the dev profile. QuickJS in a debug
+# build is slow enough to skew any timing we measure, so give it opt-level 1.
+[profile.dev.package."*"]
+opt-level = 1

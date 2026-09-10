@@ -1,0 +1,106 @@
+// 本地库 SQLite schema（PLAN §M5）。
+//
+// 曲目以完整 JSON 存储（track_json 列）——这就是「SQLite 而非 Hive」的
+// 原因：备份 v3 要求还原后 id 与原 JSON 标量类型逐字节一致，任何把 id
+// 单独建列做 INTEGER/TEXT 的方案都会在某类平台上破坏它。
+// (platform, track_key) 是去重/检索键；track_key 是 id 的字符串投影，
+// 仅用于索引，绝不写回备份或请求。
+
+import 'package:sqflite/sqflite.dart';
+
+class LibraryDb {
+  LibraryDb._(this._db);
+
+  final Database _db;
+  static LibraryDb? _instance;
+
+  static Future<LibraryDb> open() async {
+    if (_instance != null) return _instance!;
+    final db = await openDatabase(
+      'baka_library.db',
+      version: 3,
+      onCreate: (db, version) async {
+        await _createLibraryTables(db);
+        await _createStatsAndPluginTables(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createStatsAndPluginTables(db);
+        }
+        if (oldVersion < 3) {
+          await db.execute(
+            'ALTER TABLE playlists ADD COLUMN metadata_json TEXT',
+          );
+        }
+      },
+    );
+    _instance = LibraryDb._(db);
+    return _instance!;
+  }
+
+  static Future<void> _createLibraryTables(DatabaseExecutor db) async {
+    await db.execute('''
+          CREATE TABLE playlists (
+            rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
+            platform TEXT NOT NULL,
+            title TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            sort INTEGER NOT NULL DEFAULT 0,
+            metadata_json TEXT
+          )''');
+    await db.execute('''
+          CREATE TABLE playlist_tracks (
+            rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist_id TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            platform TEXT NOT NULL,
+            track_key TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            UNIQUE(playlist_id, platform, track_key)
+          )''');
+    await db.execute(
+      'CREATE INDEX idx_pl_tracks ON playlist_tracks(playlist_id, position)',
+    );
+    await db.execute('''
+          CREATE TABLE favorites (
+            platform TEXT NOT NULL,
+            track_key TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            added_at INTEGER NOT NULL,
+            PRIMARY KEY (platform, track_key)
+          )''');
+    await db.execute('''
+          CREATE TABLE history (
+            played_at INTEGER NOT NULL,
+            platform TEXT NOT NULL,
+            track_key TEXT NOT NULL,
+            track_json TEXT NOT NULL,
+            PRIMARY KEY (platform, track_key)
+          )''');
+  }
+
+  static Future<void> _createStatsAndPluginTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS listening_stats (
+        platform TEXT NOT NULL,
+        track_key TEXT NOT NULL,
+        track_json TEXT NOT NULL,
+        play_count INTEGER NOT NULL DEFAULT 0,
+        listened_ms INTEGER NOT NULL DEFAULT 0,
+        last_played_at INTEGER NOT NULL,
+        PRIMARY KEY (platform, track_key)
+      )''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_listening_stats_last_played
+      ON listening_stats(last_played_at DESC)''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS plugin_registry (
+        src_url TEXT PRIMARY KEY,
+        version TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )''');
+  }
+
+  Database get database => _db;
+}

@@ -1,0 +1,104 @@
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::ffi::c_char;
+
+fn strings(input: &Value, key: &str) -> Result<Vec<String>, String> {
+    serde_json::from_value(input[key].clone()).map_err(|e| format!("{key}: {e}"))
+}
+
+fn resolve(input: &Value) -> Result<Value, String> {
+    let saved = strings(input, "saved")?;
+    let loaded = strings(input, "loaded")?;
+    let mut seen = HashSet::new();
+    // Retain unloaded IDs so pagination and refresh cannot erase their positions.
+    let mut order: Vec<_> = saved
+        .into_iter()
+        .chain(loaded.iter().cloned())
+        .filter(|id| seen.insert(id.clone()))
+        .collect();
+    if !input["oldIndex"].is_null() {
+        let visible = strings(input, "visible")?;
+        let visible_set: HashSet<_> = visible.iter().collect();
+        let slots: Vec<_> = order
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| visible_set.contains(id).then_some(i))
+            .collect();
+        let old = input["oldIndex"].as_u64().ok_or("Invalid old index")? as usize;
+        let new = input["newIndex"].as_u64().ok_or("Invalid new index")? as usize;
+        if slots.len() != visible.len() || old >= visible.len() || new > visible.len() {
+            return Err("Invalid collection reorder".into());
+        }
+        let mut moved = visible;
+        let item = moved.remove(old);
+        moved.insert(if new > old { new - 1 } else { new }, item);
+        // Filtered-out songs keep their slots in the complete custom order.
+        for (slot, id) in slots.into_iter().zip(moved) {
+            order[slot] = id;
+        }
+    }
+    let positions: std::collections::HashMap<_, _> =
+        loaded.iter().enumerate().map(|(i, id)| (id, i)).collect();
+    let indices: Vec<_> = order
+        .iter()
+        .filter_map(|id| positions.get(id).copied())
+        .collect();
+    Ok(json!({"order": order, "indices": indices}))
+}
+
+/// Pure in-memory ordering; no engine, plugin calls, locks or I/O.
+///
+/// # Safety
+/// `input` must point to a NUL-terminated UTF-8 JSON string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_collection_order(input: *const c_char) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| {
+        let raw = unsafe { super::read_str(input, "input")? };
+        let value: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        super::to_c_string(resolve(&value)?.to_string())
+    });
+    match result {
+        Ok(Ok(ptr)) => ptr,
+        other => {
+            super::set_last_error(match other {
+                Ok(Err(error)) => error,
+                _ => "Collection ordering panicked".into(),
+            });
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pagination_and_filtered_moves_preserve_hidden_slots() {
+        let result = resolve(&json!({
+            "saved": ["a", "hidden", "b", "unloaded", "a"],
+            "loaded": ["a", "hidden", "b", "new"],
+            "visible": ["a", "b"], "oldIndex": 0, "newIndex": 2
+        }))
+        .unwrap();
+        assert_eq!(
+            result["order"],
+            json!(["b", "hidden", "a", "unloaded", "new"])
+        );
+        assert_eq!(result["indices"], json!([2, 1, 0, 3]));
+        let restored = resolve(&json!({
+            "saved": result["order"], "loaded": ["new", "unloaded", "b", "a"]
+        }))
+        .unwrap();
+        assert_eq!(restored["indices"], json!([2, 3, 1, 0]));
+    }
+
+    #[test]
+    fn upward_move_and_invalid_indices() {
+        let mut input = json!({"saved": [], "loaded": ["a", "b", "c"],
+            "visible": ["a", "b", "c"], "oldIndex": 2, "newIndex": 0});
+        assert_eq!(resolve(&input).unwrap()["order"], json!(["c", "a", "b"]));
+        input["newIndex"] = json!(4);
+        assert!(resolve(&input).is_err());
+    }
+}

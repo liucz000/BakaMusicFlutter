@@ -1,0 +1,99 @@
+use super::*;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+fn result(ptr: *mut c_char) -> Value {
+    assert!(!ptr.is_null(), "{}", take_last_error());
+    let raw = unsafe { CString::from_raw(ptr) };
+    serde_json::from_str(raw.to_str().unwrap()).unwrap()
+}
+fn call(engine: *mut BakaEngine, entry: &str, args: Value) -> Value {
+    let platform = CString::new("test").unwrap();
+    let entry = CString::new(entry).unwrap();
+    let args = CString::new(args.to_string()).unwrap();
+    result(unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) })
+}
+fn engine() -> *mut BakaEngine {
+    let script = r#"let count=0; let started=false; module.exports={platform:'Test',supportedQualities:['128k'],
+        getMediaSource:async(t,q)=>{count++; return {url:'https://example.test/'+t.id+'/'+q}},
+        slow:async()=>{started=true;await new Promise(r=>setTimeout(r,450));return 'slow'},
+        fast:async()=> 'fast',started:async()=>started,count:async()=>count,
+        echo:async(n)=>{await new Promise(r=>setTimeout(r,(n%5)*3));return n}};"#;
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null(), "{}", take_last_error());
+    result(unsafe { baka_plugin_catalog(engine) });
+    engine
+}
+
+#[test]
+fn ffi_requests_do_not_hold_a_global_network_lock() {
+    let engine = engine();
+    let address = engine as usize;
+    let slow = std::thread::spawn(move || call(address as *mut BakaEngine, "slow", json!([])));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while call(engine, "started", json!([])) != true {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let started = Instant::now();
+    assert_eq!(call(engine, "fast", json!([])), "fast");
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert_eq!(slow.join().unwrap(), "slow");
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
+fn native_prefetch_is_bounded_and_reused_by_next_track() {
+    let engine = engine();
+    let tracks = json!([
+        {"platform":"test","raw":{"id":1,"title":"One"}},
+        {"platform":"test","raw":{"id":2,"title":"Two"}}
+    ]);
+    call(
+        engine,
+        "__playbackQueue",
+        json!([{"command":"replace","tracks":tracks,"index":0}]),
+    );
+    let token = call(engine, "__playbackBegin", json!([]));
+    let mut progress = json!({"token":token,"positionMs":1000,"durationMs":60000,"playing":true,"preferred":"128k"});
+    assert!(call(engine, "__playbackProgress", json!([progress])).is_null());
+    progress["positionMs"] = json!(45000);
+    progress["playing"] = json!(false);
+    assert!(call(engine, "__playbackProgress", json!([progress])).is_null());
+    progress["playing"] = json!(true);
+    let prefetch = call(engine, "__playbackProgress", json!([progress]));
+    assert_eq!(prefetch["track"]["id"], 2);
+    assert!(call(engine, "__playbackProgress", json!([progress])).is_null());
+    assert_eq!(
+        call(engine, "__playbackResolve", json!([prefetch]))["cacheHit"],
+        false
+    );
+    let next_token = call(engine, "__playbackBegin", json!([]));
+    let mut request = prefetch;
+    request["prefetch"] = json!(false);
+    request["token"] = next_token;
+    assert_eq!(
+        call(engine, "__playbackResolve", json!([request]))["cacheHit"],
+        true
+    );
+    assert_eq!(call(engine, "count", json!([])), 1);
+    request["fresh"] = json!(true);
+    assert_eq!(
+        call(engine, "__playbackResolve", json!([request]))["cacheHit"],
+        false
+    );
+    assert_eq!(call(engine, "count", json!([])), 2);
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
+fn concurrent_ffi_results_remain_isolated_across_threads() {
+    let engine = engine();
+    let address = engine as usize;
+    let workers: Vec<_> = (0..24).map(|n| std::thread::spawn(move || {
+        assert_eq!(call(address as *mut BakaEngine, "echo", json!([n])), n);
+    })).collect();
+    for worker in workers { worker.join().unwrap(); }
+    unsafe { baka_engine_free(engine) };
+}

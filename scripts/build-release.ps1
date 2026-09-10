@@ -1,0 +1,223 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('All', 'AppBundle', 'Apk')]
+    [string]$Format = 'All',
+    [string]$Ndk,
+    [switch]$Clean,
+    [switch]$SkipChecks,
+    [switch]$DisableDartObfuscation,
+    [switch]$AllowUnsigned
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$AndroidRoot = Join-Path $ProjectRoot 'android'
+$RustRoot = Join-Path $ProjectRoot 'rust'
+$LocalPropertiesPath = Join-Path $AndroidRoot 'local.properties'
+$KeyPropertiesPath = Join-Path $AndroidRoot 'key.properties'
+
+function Invoke-Checked {
+    param(
+        [Parameter(Mandatory)] [string]$Program,
+        [Parameter(Mandatory)] [string[]]$Arguments,
+        [Parameter(Mandatory)] [string]$WorkingDirectory
+    )
+
+    Push-Location $WorkingDirectory
+    try {
+        Write-Host ("> {0} {1}" -f $Program, ($Arguments -join ' ')) -ForegroundColor DarkGray
+        & $Program @Arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "$Program exited with code $LASTEXITCODE"
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+function Read-JavaProperties {
+    param([Parameter(Mandatory)] [string]$Path)
+    $properties = @{}
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $properties }
+
+    foreach ($line in Get-Content -LiteralPath $Path) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith('#') -or -not $trimmed.Contains('=')) { continue }
+        $pair = $trimmed.Split('=', 2)
+        $properties[$pair[0].Trim()] = $pair[1].Trim().Replace('\:', ':').Replace('\\', '\')
+    }
+    return $properties
+}
+
+function Resolve-NdkPath {
+    if ($Ndk) { return (Resolve-Path -LiteralPath $Ndk).Path }
+    if ($env:ANDROID_NDK_HOME) { return (Resolve-Path -LiteralPath $env:ANDROID_NDK_HOME).Path }
+    if ($env:ANDROID_NDK_ROOT) { return (Resolve-Path -LiteralPath $env:ANDROID_NDK_ROOT).Path }
+
+    $local = Read-JavaProperties $LocalPropertiesPath
+    $sdk = if ($local.ContainsKey('sdk.dir')) { $local['sdk.dir'] } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $null }
+    if (-not $sdk) { throw 'Set ANDROID_HOME or pass -Ndk.' }
+
+    $flutterSdk = if ($local.ContainsKey('flutter.sdk')) { $local['flutter.sdk'] } else { $null }
+    if ($flutterSdk) {
+        $extension = Join-Path $flutterSdk 'packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt'
+        if (Test-Path -LiteralPath $extension) {
+            $match = Select-String -LiteralPath $extension -Pattern 'val ndkVersion(?:\s*:\s*\w+)?\s*=\s*"([^"]+)"' | Select-Object -First 1
+            if ($match) {
+                $candidate = Join-Path $sdk "ndk/$($match.Matches[0].Groups[1].Value)"
+                if (Test-Path -LiteralPath $candidate -PathType Container) { return (Resolve-Path -LiteralPath $candidate).Path }
+            }
+        }
+    }
+
+    $installed = Get-ChildItem -LiteralPath (Join-Path $sdk 'ndk') -Directory |
+        Where-Object { $_.Name -match '^\d+(\.\d+)+$' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        Select-Object -First 1
+    if (-not $installed) { throw "No Android NDK installation was found under $sdk\ndk." }
+    return $installed.FullName
+}
+
+function Test-ReleaseSigningConfigured {
+    $keys = Read-JavaProperties $KeyPropertiesPath
+    $requiredKeys = @('storeFile', 'storePassword', 'keyAlias', 'keyPassword')
+    $missingFileKeys = @($requiredKeys | Where-Object {
+        -not $keys.ContainsKey($_) -or [string]::IsNullOrWhiteSpace($keys[$_])
+    })
+    if ($keys.Count -gt 0 -and $missingFileKeys.Count -eq 0) { return $true }
+
+    $environmentValues = @(
+        $env:BAKA_ANDROID_STORE_FILE,
+        $env:BAKA_ANDROID_STORE_PASSWORD,
+        $env:BAKA_ANDROID_KEY_ALIAS,
+        $env:BAKA_ANDROID_KEY_PASSWORD
+    )
+    return @($environmentValues | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -eq 0
+}
+
+$signed = Test-ReleaseSigningConfigured
+if (-not $signed -and -not $AllowUnsigned) {
+    throw 'Release signing is not configured. Copy android/key.properties.example to android/key.properties, set BAKA_ANDROID_* variables, or use -AllowUnsigned for local package inspection.'
+}
+
+$ndkRoot = Resolve-NdkPath
+$hostTag = if ($IsWindows) { 'windows-x86_64' } elseif ($IsLinux) { 'linux-x86_64' } else { 'darwin-x86_64' }
+$toolchain = Join-Path $ndkRoot "toolchains/llvm/prebuilt/$hostTag/bin"
+$commandSuffix = if ($IsWindows) { '.cmd' } else { '' }
+$exeSuffix = if ($IsWindows) { '.exe' } else { '' }
+$archiver = Join-Path $toolchain "llvm-ar$exeSuffix"
+if (-not (Test-Path -LiteralPath $archiver -PathType Leaf)) { throw "NDK toolchain missing: $toolchain" }
+
+$versionLine = Select-String -LiteralPath (Join-Path $ProjectRoot 'pubspec.yaml') -Pattern '^version:\s*(\S+)' | Select-Object -First 1
+$version = if ($versionLine) { $versionLine.Matches[0].Groups[1].Value } else { 'unknown' }
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$releaseRoot = Join-Path $ProjectRoot "artifacts/release/$version-$stamp"
+$dartSymbols = Join-Path $releaseRoot 'dart-symbols'
+New-Item -ItemType Directory -Path $dartSymbols -Force | Out-Null
+
+if ($Clean) {
+    Invoke-Checked 'flutter' @('clean') $ProjectRoot
+    Invoke-Checked 'cargo' @('clean') $RustRoot
+}
+
+if (-not $SkipChecks) {
+    Invoke-Checked 'flutter' @('analyze') $ProjectRoot
+    Invoke-Checked 'flutter' @('test') $ProjectRoot
+    Invoke-Checked 'cargo' @('test', '--workspace', '--locked') $RustRoot
+}
+
+$api = 24
+$env:ANDROID_NDK_HOME = $ndkRoot
+$env:CC_aarch64_linux_android = Join-Path $toolchain "aarch64-linux-android$api-clang$commandSuffix"
+$env:AR_aarch64_linux_android = $archiver
+$env:CC_x86_64_linux_android = Join-Path $toolchain "x86_64-linux-android$api-clang$commandSuffix"
+$env:AR_x86_64_linux_android = $archiver
+
+Invoke-Checked 'cargo' @(
+    'build', '-p', 'baka-ffi', '--release', '--locked',
+    '--target', 'aarch64-linux-android',
+    '--target', 'x86_64-linux-android'
+) $RustRoot
+
+$jniRoot = Join-Path $AndroidRoot 'app/src/main/jniLibs'
+foreach ($native in @(
+    @{ Target = 'aarch64-linux-android'; Abi = 'arm64-v8a' },
+    @{ Target = 'x86_64-linux-android'; Abi = 'x86_64' }
+)) {
+    $source = Join-Path $RustRoot "target/$($native.Target)/release/libbaka_ffi.so"
+    $destinationDirectory = Join-Path $jniRoot $native.Abi
+    New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+    Copy-Item -LiteralPath $source -Destination (Join-Path $destinationDirectory 'libbaka_ffi.so') -Force
+}
+
+$commonFlutterArguments = @(
+    '--release',
+    '--target-platform', 'android-arm64,android-x64',
+    '--tree-shake-icons'
+)
+if (-not $DisableDartObfuscation) {
+    $commonFlutterArguments += @('--obfuscate', '--split-debug-info', $dartSymbols)
+}
+
+if ($Format -in @('All', 'AppBundle')) {
+    Invoke-Checked 'flutter' (@('build', 'appbundle') + $commonFlutterArguments) $ProjectRoot
+}
+if ($Format -in @('All', 'Apk')) {
+    Invoke-Checked 'flutter' (@('build', 'apk', '--split-per-abi') + $commonFlutterArguments) $ProjectRoot
+}
+
+$packageDirectory = Join-Path $releaseRoot 'packages'
+$metadataDirectory = Join-Path $releaseRoot 'symbols'
+New-Item -ItemType Directory -Path $packageDirectory, $metadataDirectory -Force | Out-Null
+
+$outputCandidates = @()
+if ($Format -in @('All', 'AppBundle')) {
+    $outputCandidates += Join-Path $ProjectRoot 'build/app/outputs/bundle/release/app-release.aab'
+}
+if ($Format -in @('All', 'Apk')) {
+    $outputCandidates += Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'build/app/outputs/flutter-apk') -Filter '*-release.apk' -File |
+        Where-Object { $_.Name -match 'arm64-v8a|x86_64' } |
+        Select-Object -ExpandProperty FullName
+}
+foreach ($output in $outputCandidates) {
+    if (Test-Path -LiteralPath $output -PathType Leaf) { Copy-Item -LiteralPath $output -Destination $packageDirectory -Force }
+}
+
+foreach ($symbolSource in @(
+    @{ Source = 'build/app/outputs/mapping/release'; Destination = 'r8' },
+    @{ Source = 'build/app/outputs/native-debug-symbols/release'; Destination = 'android-native' }
+)) {
+    $fullSource = Join-Path $ProjectRoot $symbolSource.Source
+    if (Test-Path -LiteralPath $fullSource) {
+        Copy-Item -LiteralPath $fullSource -Destination (Join-Path $metadataDirectory $symbolSource.Destination) -Recurse -Force
+    }
+}
+
+$packages = Get-ChildItem -LiteralPath $packageDirectory -File
+if ($packages.Count -eq 0) { throw 'The build completed without producing a release package.' }
+$checksums = foreach ($package in $packages) {
+    $hash = Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256
+    "$($hash.Hash.ToLowerInvariant())  $($package.Name)"
+}
+$checksums | Set-Content -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS') -Encoding utf8NoBOM
+
+$gitRevision = (& git -C $ProjectRoot rev-parse --short HEAD 2>$null)
+if ($LASTEXITCODE -ne 0) { $gitRevision = 'uncommitted' }
+[ordered]@{
+    version = $version
+    revision = $gitRevision
+    createdUtc = (Get-Date).ToUniversalTime().ToString('o')
+    signed = $signed
+    dartObfuscated = -not $DisableDartObfuscation
+    r8Minified = $true
+    resourcesShrunk = $true
+    apkCompression = 'deflate-9-except-resource-table-and-art-profiles'
+    ndk = $ndkRoot
+    abis = @('arm64-v8a', 'x86_64')
+    packages = @($packages.Name)
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $releaseRoot 'build-manifest.json') -Encoding utf8NoBOM
+
+Write-Host "Release output: $releaseRoot" -ForegroundColor Green

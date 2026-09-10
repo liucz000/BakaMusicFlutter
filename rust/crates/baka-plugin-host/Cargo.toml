@@ -1,0 +1,51 @@
+[package]
+name = "baka-plugin-host"
+description = "QuickJS host that runs existing LX / MusicFree plugin scripts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+baka-core = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1.13"
+unicode-normalization = "0.1"
+xml-rs = "0.8.28"
+base64 = "0.22"
+
+# One Runtime + one Context per plugin. The `futures` feature is not optional
+# here: every LX entry point is async (they all await HTTP), so the host has to
+# be able to drive the QuickJS job queue.
+rquickjs = { version = "0.9", features = ["futures", "parallel"] }
+
+# ---- shims (added together with the code that uses them, see shim/mod.rs) ----
+# axios backend
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "http2"] }
+# crypto-js backend (md5/sha1/sha256/hmac + AES-ECB/CBC with Pkcs7)
+md-5 = "0.11"
+sha1 = "0.10"
+sha2 = "0.11"
+hmac = "0.13"
+aes = "0.9"
+cbc = "0.2"
+hex = "0.4"
+getrandom = "0.2"
+# pako backend (zlib inflate for KRC lyrics)
+flate2 = "1"
+# he backend
+html-escape = "0.2"
+# TextDecoder backend -- gb18030 is the whole point (kw lyrics); native support
+# is why the QuickJS route beats Hermes (MusicFree bug #4).
+encoding_rs = "0.8"
+# setTimeout without pulling tokio into the host itself
+futures-timer = "3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+# Shim dependencies are added one at a time, as each shim is actually
+# implemented against the six harvested scripts (see PLAN.md M0). The intended
+# mapping is recorded in src/shim/mod.rs; do not pre-add crates here for shims
+# that have no code yet.

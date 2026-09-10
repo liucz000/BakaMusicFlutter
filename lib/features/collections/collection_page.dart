@@ -1,0 +1,1024 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../widgets/current_track_locator.dart';
+import '../../widgets/floating_player.dart';
+
+import '../../widgets/baka_menu.dart';
+
+import '../../data/model/models.dart';
+import '../../player/artwork_network.dart';
+import '../../player/collection_cover.dart';
+import '../../services/library_service.dart';
+import '../../services/player_service.dart';
+import '../../services/plugin_discovery.dart';
+import '../../rust/bridge.dart';
+import '../../rust/collection_order.dart';
+import '../../widgets/music_track_tile.dart';
+import '../../widgets/track_artwork.dart';
+import '../../widgets/track_actions.dart';
+import '../../widgets/batch_download_sheet.dart';
+
+typedef LocalCollectionLoader = Future<List<Track>> Function();
+
+class CollectionPage extends StatefulWidget {
+  const CollectionPage({
+    super.key,
+    required this.entity,
+    this.localLoader,
+    this.removeTrack,
+  });
+  final MusicEntity entity;
+  final LocalCollectionLoader? localLoader;
+  final Future<void> Function(Track)? removeTrack;
+  @override
+  State<CollectionPage> createState() => _CollectionPageState();
+}
+
+class _CollectionPageState extends State<CollectionPage> {
+  late MusicEntity _entity = widget.entity;
+  late final _scroll = AutoScrollController(
+    suggestedRowHeight: 80,
+    viewportBoundaryGetter: () => Rect.fromLTRB(
+      0,
+      MediaQuery.paddingOf(context).top + kToolbarHeight,
+      0,
+      0,
+    ),
+  );
+  final _filter = TextEditingController();
+  final List<Track> _tracks = [];
+  List<Track> _visible = [];
+  final _keys = <(String, Object?)>{};
+  bool _loading = false, _end = false, _search = false;
+  int _page = 0, _generation = 0;
+  String? _error;
+  String _sort = 'default';
+  bool _sortSelected = false;
+  bool _editingOrder = false;
+  List<String> _customOrder = [];
+  Future<void> _orderSave = Future.value();
+  SharedPreferences? _preferences;
+  late final String? _sortKey = widget.entity.id == null
+      ? null
+      : 'collection.sort.v1.${jsonEncode([widget.localLoader == null ? 'remote' : 'local', widget.entity.platform, widget.entity.kind.key, widget.entity.id.toString()])}';
+  Timer? _debounce;
+  bool _showAlbums = false, _albumsLoading = false, _albumsEnd = false;
+  int _albumPage = 0, _albumGeneration = 0;
+  String? _albumError;
+  final _albums = <MusicEntity>[];
+  final _albumKeys = <Object?>{};
+  double _songOffset = 0, _albumOffset = 0;
+
+  Future<void> _loadAlbums({bool reset = false}) async {
+    if (_albumsLoading && !reset) return;
+    final generation = reset ? ++_albumGeneration : _albumGeneration;
+    setState(() {
+      _albumsLoading = true;
+      _albumError = null;
+      if (reset) {
+        _albumPage = 0;
+        _albumsEnd = false;
+        _albums.clear();
+        _albumKeys.clear();
+      }
+    });
+    try {
+      final (items, end) = await PluginDiscovery(RustBridge.instance)
+          .artistAlbums(_entity, _albumPage + 1);
+      if (!mounted || generation != _albumGeneration) return;
+      var added = 0;
+      for (final item in items) {
+        if (item.id == null || _albumKeys.add(item.id)) {
+          _albums.add(item);
+          added++;
+        }
+      }
+      _albumPage++;
+      _albumsEnd = end || added == 0;
+    } catch (e) {
+      if (mounted && generation == _albumGeneration) _albumError = '$e';
+    } finally {
+      if (mounted && generation == _albumGeneration) {
+        setState(() => _albumsLoading = false);
+      }
+    }
+  }
+
+  void _selectAlbums(bool albums) {
+    if (_showAlbums == albums) return;
+    if (_scroll.hasClients) {
+      if (_showAlbums) {
+        _albumOffset = _scroll.offset;
+      } else {
+        _songOffset = _scroll.offset;
+      }
+    }
+    setState(() {
+      _showAlbums = albums;
+      _editingOrder = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(
+        (albums ? _albumOffset : _songOffset).clamp(
+          0.0,
+          _scroll.position.maxScrollExtent,
+        ),
+      );
+    });
+    if (albums && _albumPage == 0 && !_albumsLoading) unawaited(_loadAlbums());
+  }
+
+  Widget _albumTile(BuildContext context, int index) {
+    final album = _albums[index];
+    return ListTile(
+      leading: TrackArtwork(url: album.artwork, size: 56, radius: 10),
+      title: Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        album.subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => CollectionPage(entity: album)),
+      ),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _preferences = preferences;
+      if (_sortKey != null) {
+        _customOrder = preferences.getStringList('$_sortKey.custom') ?? [];
+      }
+      final saved = _sortKey == null ? null : preferences.getString(_sortKey);
+      if (!_sortSelected &&
+          const {
+            'default',
+            'title',
+            'artist',
+            'reverse',
+            'custom',
+          }.contains(saved)) {
+        _sort = saved!;
+      }
+    } catch (error) {
+      debugPrint('[Collection] restore sort failed: $error');
+    }
+    if (mounted) await _load();
+  }
+
+  Future<void> _selectSort(String value) async {
+    setState(() {
+      _sortSelected = true;
+      _sort = value;
+      _editingOrder = value == 'custom';
+      _reindex();
+    });
+    if (_sortKey == null) return;
+    try {
+      final preferences = _preferences ??=
+          await SharedPreferences.getInstance();
+      if (!await preferences.setString(_sortKey, value)) {
+        throw StateError('Failed to persist collection sort');
+      }
+    } catch (error) {
+      debugPrint('[Collection] save sort failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('排序方式保存失败，请重试')));
+      }
+    }
+  }
+
+  void _onScroll() {
+    if (_scroll.isAutoScrolling) return;
+    if (_showAlbums) {
+      if (_scroll.position.extentAfter < 600 &&
+          !_albumsLoading &&
+          !_albumsEnd &&
+          _albumError == null) {
+        unawaited(_loadAlbums());
+      }
+      return;
+    }
+    if (_scroll.position.extentAfter < 600 &&
+        !_loading &&
+        !_end &&
+        _error == null) {
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _debounce?.cancel();
+    _scroll.dispose();
+    _filter.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool reset = false}) async {
+    if (_loading && !reset) return;
+    final generation = reset ? ++_generation : _generation;
+    setState(() {
+      _loading = true;
+      _error = null;
+      if (reset) {
+        _page = 0;
+        _end = false;
+        _tracks.clear();
+        _keys.clear();
+        _visible = [];
+      }
+    });
+    try {
+      late List<Track> items;
+      late bool end;
+      if (widget.localLoader != null) {
+        items = await widget.localLoader!();
+        end = true;
+      } else {
+        final result = await PluginDiscovery(RustBridge.instance)
+            .collection(_entity, _page + 1);
+        if (!mounted || generation != _generation) return;
+        _entity = result.$1;
+        items = result.$2;
+        end = result.$3;
+      }
+      if (!mounted || generation != _generation) return;
+      var added = 0;
+      for (final track in items) {
+        if (_keys.add((track.platform, track.id))) {
+          _tracks.add(track);
+          added++;
+        }
+      }
+      _page++;
+      _end = end || added == 0;
+      _reindex();
+    } catch (e) {
+      if (mounted && generation == _generation) _error = e.toString();
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _reindex() {
+    var ordered = _tracks;
+    if (_sort == 'custom') {
+      final result = NativeCollectionOrder.resolve(_customOrder, _tracks);
+      _customOrder = result.order;
+      ordered = result.tracks;
+    }
+    final query = _filter.text.trim().toLowerCase();
+    _visible = query.isEmpty
+        ? List.of(ordered)
+        : ordered
+              .where(
+                (t) => ('${t.title} ${t.artists.join(' ')} ${t.album ?? ''}')
+                    .toLowerCase()
+                    .contains(query),
+              )
+              .toList();
+    if (_sort == 'title') _visible.sort((a, b) => a.title.compareTo(b.title));
+    if (_sort == 'artist') {
+      _visible.sort((a, b) => a.artists.join().compareTo(b.artists.join()));
+    }
+    if (_sort == 'reverse') _visible = _visible.reversed.toList();
+  }
+
+  Future<List<Track>> _downloadTracks(bool Function() cancelled) async {
+    if (widget.localLoader != null) return widget.localLoader!();
+    // Independent pagination: filtering, refresh and scrolling on the page do
+    // not change the batch snapshot. Dismissal stops subsequent plugin calls.
+    var entity = _entity;
+    final tracks = <Track>[];
+    final keys = <(String, Object?)>{};
+    for (var page = 1; !cancelled(); page++) {
+      final result = await PluginDiscovery(RustBridge.instance)
+          .collection(entity, page);
+      if (cancelled()) return [];
+      entity = result.$1;
+      var added = 0;
+      for (final track in result.$2) {
+        if (keys.add((track.platform, track.id))) {
+          tracks.add(track);
+          added++;
+        }
+      }
+      if (result.$3 || added == 0) return tracks;
+    }
+    return [];
+  }
+
+  void _reorder(int oldIndex, int newIndex) {
+    if (!_editingOrder || _sort != 'custom' || oldIndex == newIndex) return;
+    try {
+      final result = NativeCollectionOrder.resolve(
+        _customOrder,
+        _tracks,
+        visible: _visible,
+        oldIndex: oldIndex,
+        newIndex: newIndex,
+      );
+      setState(() {
+        _customOrder = result.order;
+        _reindex();
+      });
+      final snapshot = List<String>.of(_customOrder);
+      // Serialize saves so rapid successive drops cannot overwrite newer order.
+      _orderSave = _orderSave.then((_) => _persistOrder(snapshot));
+    } catch (error) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('歌曲排序失败：$error')));
+    }
+  }
+
+  Future<void> _persistOrder(List<String> order) async {
+    if (_sortKey == null) return;
+    try {
+      final preferences = _preferences ??=
+          await SharedPreferences.getInstance();
+      if (!await preferences.setStringList('$_sortKey.custom', order)) {
+        throw StateError('Failed to persist collection order');
+      }
+    } catch (error) {
+      debugPrint('[Collection] save custom order failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('自定义顺序保存失败，请重新拖拽重试')));
+      }
+    }
+  }
+
+  Future<void> _play(int index) async {
+    try {
+      await PlayerService.instance.playQueue(_visible, startIndex: index);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    if (_tracks.isEmpty) return;
+    try {
+      final id = await LibraryService.instance.createPlaylist(_entity.title);
+      await LibraryService.instance.addTracksToPlaylist(id, _tracks);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已保存 ${_tracks.length} 首已加载歌曲')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Stack(
+      fit: StackFit.expand,
+      children: [
+        CollectionView(
+          bottomClearance: 80,
+          controller: _scroll,
+          title: _entity.title,
+          subtitle: '${_entity.subtitle} · ${_entity.kind.label}',
+          description: _entity.description,
+          artwork: _entity.artwork ?? _tracks.firstOrNull?.artwork,
+          count: _showAlbums
+              ? _albums.length
+              : _entity.trackCount ?? _tracks.length,
+          albumMode: _showAlbums,
+          sectionHeader:
+              _entity.kind == SearchKind.artist && widget.localLoader == null
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('歌曲')),
+                      ButtonSegment(value: true, label: Text('专辑')),
+                    ],
+                    selected: {_showAlbums},
+                    onSelectionChanged: (value) => _selectAlbums(value.single),
+                  ),
+                )
+              : null,
+          loadedCount: _tracks.length,
+          onBack: () => Navigator.pop(context),
+          onRefresh: () =>
+              _showAlbums ? _loadAlbums(reset: true) : _load(reset: true),
+          onSearch: _showAlbums
+              ? null
+              : () => setState(() => _search = !_search),
+          onPlay: _visible.isEmpty ? null : () => _play(0),
+          downloadLoader: _downloadTracks,
+          onSave:
+              !_showAlbums && widget.localLoader == null && _tracks.isNotEmpty
+              ? _save
+              : null,
+          sort: _sort,
+          onSort: _showAlbums ? null : _selectSort,
+          onReorder: !_showAlbums && _sort == 'custom' && _editingOrder
+              ? _reorder
+              : null,
+          onToggleOrderEditing: !_showAlbums && _sort == 'custom'
+              ? () => setState(() => _editingOrder = !_editingOrder)
+              : null,
+          filter: !_showAlbums && _search
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: TextField(
+                    controller: _filter,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: '在此列表中搜索',
+                      filled: true,
+                      border: OutlineInputBorder(
+                        borderSide: BorderSide.none,
+                        borderRadius: BorderRadius.all(Radius.circular(24)),
+                      ),
+                    ),
+                    onChanged: (_) {
+                      _debounce?.cancel();
+                      _debounce = Timer(const Duration(milliseconds: 180), () {
+                        if (mounted) setState(_reindex);
+                      });
+                    },
+                  ),
+                )
+              : null,
+          itemCount: _showAlbums ? _albums.length : _visible.length,
+          tracks: _showAlbums ? const [] : _visible,
+          currentTrack: PlayerService.instance.currentTrack,
+          itemBuilder: _showAlbums
+              ? _albumTile
+              : (context, i) => MusicTrackTile(
+                  key: ValueKey((_visible[i].platform, _visible[i].id)),
+                  track: _visible[i],
+                  onTap: () => _play(i),
+                  onMore: () => showTrackActions(
+                    context,
+                    _visible[i],
+                    onRemove: widget.removeTrack == null
+                        ? null
+                        : () async {
+                            await widget.removeTrack!(_visible[i]);
+                            await _load(reset: true);
+                          },
+                  ),
+                ),
+          footer: _showAlbums
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: _albumsLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _albumError != null
+                      ? Column(
+                          children: [
+                            Text(
+                              _albumError!,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            TextButton(
+                              onPressed: () => _loadAlbums(),
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        )
+                      : !_albumsEnd
+                      ? TextButton(
+                          onPressed: () => _loadAlbums(),
+                          child: const Text('加载更多'),
+                        )
+                      : Text(
+                          _albums.isEmpty
+                              ? '这里还没有专辑'
+                              : '共 ${_albums.length} 张专辑 · 已加载全部',
+                          textAlign: TextAlign.center,
+                        ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _error != null
+                      ? Column(
+                          children: [
+                            Text(
+                              _error!,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            TextButton(
+                              onPressed: () => _load(),
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        )
+                      : !_end
+                      ? TextButton(
+                          onPressed: () => _load(),
+                          child: const Text('加载更多'),
+                        )
+                      : Text(
+                          _tracks.isEmpty
+                              ? '这里还没有歌曲'
+                              : '共 ${_tracks.length} 首 · 已加载全部',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                ),
+        ),
+        const Positioned.fill(child: FloatingPlayer()),
+      ],
+    ),
+  );
+}
+
+/// A single lazy viewport; no shrink-wrapped song column, even for 10k tracks.
+class CollectionView extends StatefulWidget {
+  const CollectionView({
+    super.key,
+    this.controller,
+    this.tracks = const [],
+    this.currentTrack,
+    required this.title,
+    required this.subtitle,
+    this.description = '',
+    this.artwork,
+    required this.count,
+    required this.loadedCount,
+    required this.itemCount,
+    required this.itemBuilder,
+    required this.onBack,
+    required this.onRefresh,
+    this.onSearch,
+    this.onPlay,
+    this.onSave,
+    this.downloadLoader,
+    this.sort = 'default',
+    this.onSort,
+    this.onReorder,
+    this.onToggleOrderEditing,
+    this.filter,
+    this.footer,
+    this.sectionHeader,
+    this.albumMode = false,
+    this.bottomClearance = 0,
+  });
+  final AutoScrollController? controller;
+  final List<Track> tracks;
+  final ValueListenable<Track?>? currentTrack;
+  final String title, subtitle, description, sort;
+  final String? artwork;
+  final int count, loadedCount, itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final VoidCallback onBack, onRefresh;
+  final VoidCallback? onSearch, onPlay, onSave;
+  final BatchTrackLoader? downloadLoader;
+  final ValueChanged<String>? onSort;
+  final ReorderCallback? onReorder;
+  final VoidCallback? onToggleOrderEditing;
+  final Widget? filter, footer, sectionHeader;
+  final bool albumMode;
+  final double bottomClearance;
+  @override
+  State<CollectionView> createState() => _CollectionViewState();
+}
+
+class _CollectionViewState extends State<CollectionView> {
+  late final _ownedScroll = AutoScrollController(
+    suggestedRowHeight: 80,
+    viewportBoundaryGetter: () => Rect.fromLTRB(
+      0,
+      MediaQuery.paddingOf(context).top + kToolbarHeight,
+      0,
+      0,
+    ),
+  );
+  AutoScrollController get _scroll => widget.controller ?? _ownedScroll;
+
+  @override
+  void dispose() {
+    _ownedScroll.dispose();
+    super.dispose();
+  }
+
+  Uint8List? _bytes;
+  Color? _accent;
+  int _generation = 0;
+  @override
+  void initState() {
+    super.initState();
+    _bytes = peekArtworkBytes(widget.artwork);
+    _accent = peekCollectionAccent(widget.artwork);
+    unawaited(_cover());
+  }
+
+  @override
+  void didUpdateWidget(covariant CollectionView old) {
+    super.didUpdateWidget(old);
+    if (old.artwork != widget.artwork) unawaited(_cover());
+  }
+
+  Future<void> _cover() async {
+    final gen = ++_generation;
+    if (widget.artwork?.isNotEmpty != true) {
+      _bytes = null;
+      _accent = null;
+      return;
+    }
+    // Keep the Image mounted so gaplessPlayback retains the previous frame
+    // while the detail artwork is fetched and decoded.
+    try {
+      final bytes = await fetchArtworkBytesCached(widget.artwork!);
+      if (!mounted || gen != _generation) return;
+      setState(() => _bytes = bytes);
+      final accent = await collectionAccent(widget.artwork!, bytes);
+      if (mounted && gen == _generation) {
+        setState(() {
+          _bytes = bytes;
+          _accent = accent;
+        });
+      }
+    } catch (_) {
+      // Retain the previous cover and tint if the replacement fails to load.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tint = Color.lerp(
+      colors.surface,
+      _accent ?? colors.primary,
+      dark ? .24 : .18,
+    )!;
+    final viewport = MediaQuery.sizeOf(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    const titleStyle = TextStyle(
+      fontSize: 24,
+      height: 1.2,
+      fontWeight: FontWeight.w800,
+    );
+    const subtitleStyle = TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
+    const countStyle = TextStyle(fontSize: 14, height: 1.3);
+    const descriptionStyle = TextStyle(fontSize: 13, height: 1.4);
+    double textHeight(String text, TextStyle style, int maxLines) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: textScaler,
+        maxLines: maxLines,
+        ellipsis: '…',
+      )..layout(maxWidth: (viewport.width - 40).clamp(1.0, double.infinity));
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    final playHeight = (textScaler.scale(16) * 1.3 + 20).clamp(
+      48.0,
+      double.infinity,
+    );
+    // Keep the hero near 42% of the screen instead of width + 80. Reserve
+    // measured text space so long titles / accessibility fonts clear the toolbar.
+    final contentHeight =
+        textHeight(widget.subtitle, subtitleStyle, 1) +
+        8 +
+        textHeight(widget.title, titleStyle, 2) +
+        8 +
+        textHeight(
+          '${widget.count} ${widget.albumMode ? '张专辑' : '首歌曲'}',
+          countStyle,
+          1,
+        ) +
+        (widget.description.isEmpty
+            ? 0
+            : 8 + textHeight(widget.description, descriptionStyle, 2)) +
+        16 +
+        playHeight +
+        12;
+    final minimumHeight = kToolbarHeight + 16 + contentHeight;
+    final height = (viewport.height * .42)
+        .clamp(300.0, 380.0)
+        .clamp(minimumHeight, double.infinity);
+    return ColoredBox(
+      color: tint,
+      child: CurrentTrackLocator(
+        controller: _scroll,
+        tracks: widget.tracks,
+        currentTrack: widget.currentTrack,
+        child: CustomScrollView(
+          controller: _scroll,
+
+          slivers: [
+            SliverAppBar(
+              pinned: true,
+              expandedHeight: height,
+              backgroundColor: tint,
+              surfaceTintColor: Colors.transparent,
+              leading: _roundIcon(
+                Icons.arrow_back_rounded,
+                widget.onBack,
+                colors,
+              ),
+              actions: [
+                if (!widget.albumMode)
+                  _roundIcon(
+                    Icons.file_download_outlined,
+                    widget.downloadLoader == null && widget.tracks.isEmpty
+                        ? null
+                        : () => showBatchDownloadSheet(
+                            context,
+                            load:
+                                widget.downloadLoader ??
+                                (_) async => List.of(widget.tracks),
+                          ),
+                    colors,
+                    tooltip: '批量下载',
+                  ),
+                if (widget.onSave != null)
+                  _roundIcon(
+                    Icons.playlist_add_rounded,
+                    widget.onSave!,
+                    colors,
+                  ),
+                _roundIcon(Icons.refresh_rounded, widget.onRefresh, colors),
+                if (widget.onSearch != null)
+                  _roundIcon(Icons.search_rounded, widget.onSearch!, colors),
+                const SizedBox(width: 8),
+              ],
+              flexibleSpace: FlexibleSpaceBar(
+                background: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (_bytes != null)
+                      Image.memory(
+                        _bytes!,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        cacheWidth: 900,
+                        gaplessPlayback: true,
+                      ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            tint.withValues(alpha: .04),
+                            tint.withValues(alpha: .25),
+                            tint.withValues(alpha: .92),
+                            tint,
+                          ],
+                          stops: const [0, .36, .78, 1],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 20,
+                      right: 20,
+                      bottom: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: subtitleStyle.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            widget.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: titleStyle.copyWith(color: colors.onSurface),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${widget.count} ${widget.albumMode ? '张专辑' : '首歌曲'}',
+                            style: countStyle.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          if (widget.description.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                widget.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: descriptionStyle.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 16),
+                          if (!widget.albumMode)
+                            SizedBox(
+                              width: double.infinity,
+                              height: playHeight,
+                              child: FilledButton.icon(
+                                onPressed: widget.onPlay,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: colors.onSurface.withValues(
+                                    alpha: .72,
+                                  ),
+                                  foregroundColor: colors.surface,
+                                ),
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                label: Text(
+                                  '播放全部 (${widget.loadedCount})',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.sectionHeader != null)
+              SliverToBoxAdapter(child: widget.sectionHeader),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${widget.albumMode ? '专辑列表' : '歌曲列表'} (${widget.itemCount})',
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (widget.onToggleOrderEditing != null)
+                      if (widget.onReorder != null)
+                        TextButton.icon(
+                          onPressed: widget.onToggleOrderEditing,
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          label: const Text('完成'),
+                        )
+                      else
+                        IconButton(
+                          tooltip: '调整顺序',
+                          onPressed: widget.onToggleOrderEditing,
+                          icon: const Icon(Icons.edit_rounded, size: 20),
+                        ),
+                    if (widget.onSort != null && widget.onReorder == null)
+                      BakaMenu<String>(
+                        tooltip: '排序',
+                        selected: widget.sort,
+                        onSelected: widget.onSort,
+                        items: [
+                          for (final e in const {
+                            'default': '默认排序',
+                            'title': '按歌曲名称',
+                            'artist': '按作者',
+                            'reverse': '倒序',
+                            'custom': '自定义',
+                          }.entries)
+                            BakaMenuItem(e.key, e.value),
+                        ],
+                        child: const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              Icon(Icons.sort_rounded, size: 18),
+                              SizedBox(width: 4),
+                              Text('排序'),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.filter != null) SliverToBoxAdapter(child: widget.filter),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: widget.onReorder != null
+                  ? SliverReorderableList(
+                      itemCount: widget.itemCount,
+                      onReorderItem: (oldIndex, newIndex) => widget.onReorder!(
+                        oldIndex,
+                        newIndex > oldIndex ? newIndex + 1 : newIndex,
+                      ),
+                      itemBuilder: (context, i) => AutoScrollTag(
+                        key: ValueKey(
+                          NativeCollectionOrder.identity(widget.tracks[i]),
+                        ),
+                        controller: _scroll,
+                        index: i,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              Expanded(child: widget.itemBuilder(context, i)),
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: const Tooltip(
+                                  message: '拖动排序',
+                                  child: SizedBox(
+                                    width: 44,
+                                    height: 56,
+                                    child: Icon(Icons.drag_handle_rounded),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : SliverList.builder(
+                      itemCount: widget.itemCount,
+                      itemBuilder: (context, i) => AutoScrollTag(
+                        key: ValueKey(i),
+                        controller: _scroll,
+                        index: i,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: widget.itemBuilder(context, i),
+                        ),
+                      ),
+                    ),
+            ),
+            if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height:
+                    MediaQuery.paddingOf(context).bottom +
+                    24 +
+                    widget.bottomClearance,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _roundIcon(
+    IconData icon,
+    VoidCallback? action,
+    ColorScheme colors, {
+    String? tooltip,
+  }) => Padding(
+    padding: const EdgeInsets.all(5),
+    child: IconButton.filledTonal(
+      tooltip: tooltip,
+      onPressed: action,
+      style: IconButton.styleFrom(
+        backgroundColor: colors.surface.withValues(alpha: .72),
+      ),
+      icon: Icon(icon, size: 22),
+    ),
+  );
+}

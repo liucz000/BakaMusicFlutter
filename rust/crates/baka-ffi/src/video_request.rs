@@ -1,0 +1,314 @@
+//! MV plugin contract and metadata processing. No video decoding takes place here.
+use std::time::Duration;
+
+use baka_plugin_host::PluginHost;
+use reqwest::{Url, header};
+use serde_json::{Value, json};
+
+fn video_url(value: &Value) -> Option<String> {
+    let mut url = Url::parse(value.as_str()?.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    if url.scheme() == "https"
+        && ["fsmvpc.kugou.com", "fsmvpc.tx.kugou.com"]
+            .iter()
+            .any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")))
+    {
+        url.set_scheme("http").ok()?;
+    }
+    Some(url.to_string())
+}
+
+fn size_text(value: &Value) -> String {
+    if let Some(bytes) = value
+        .as_f64()
+        .or_else(|| value.as_str()?.trim().parse().ok())
+    {
+        if !bytes.is_finite() || bytes <= 0.0 {
+            return String::new();
+        }
+        let units = ["B", "KB", "MB", "GB", "TB"];
+        let mut n = bytes;
+        let mut i = 0;
+        while n >= 1024.0 && i < units.len() - 1 {
+            n /= 1024.0;
+            i += 1;
+        }
+        return if i == 0 {
+            format!("{n:.0} B")
+        } else {
+            format!("{n:.1} {}", units[i])
+        };
+    }
+    value.as_str().unwrap_or_default().trim().to_owned()
+}
+
+fn height(option: &Value) -> u64 {
+    if let Some(h) = option["height"].as_u64() {
+        return h;
+    }
+    let key = option["key"].as_str().unwrap_or_default().to_lowercase();
+    if key.contains("8k") {
+        return 4320;
+    }
+    if key.contains("4k") {
+        return 2160;
+    }
+    key.split(|c: char| !c.is_ascii_digit())
+        .filter_map(|n| n.parse().ok())
+        .next()
+        .unwrap_or(0)
+}
+
+fn normalize(mut source: Value, requested: &str, declared: &[Value]) -> Result<Value, String> {
+    if !source.is_object() {
+        return Err("MV source unavailable".into());
+    }
+    source["url"] = json!(video_url(&source["url"]).ok_or("MV source has no HTTP(S) URL")?);
+    let mut headers = serde_json::Map::new();
+    if let Some(map) = source["headers"].as_object() {
+        for (name, value) in map {
+            if let Some(text) = value.as_str() {
+                if header::HeaderName::from_bytes(name.as_bytes()).is_ok()
+                    && header::HeaderValue::from_str(text).is_ok()
+                {
+                    headers.insert(name.to_ascii_lowercase(), json!(text));
+                }
+            }
+        }
+    }
+    if let Some(ua) = source["userAgent"].as_str().filter(|s| !s.is_empty()) {
+        if header::HeaderValue::from_str(ua).is_ok() {
+            headers.entry("user-agent".to_owned()).or_insert(json!(ua));
+        }
+    }
+    source["headers"] = Value::Object(headers);
+    let mut backups = Vec::new();
+    if let Some(urls) = source["backupUrls"].as_array() {
+        for value in urls {
+            if let Some(url) = video_url(value) {
+                if url != source["url"].as_str().unwrap() && !backups.contains(&url) {
+                    backups.push(url);
+                }
+            }
+        }
+    }
+    source["backupUrls"] = json!(backups);
+    let actual = source["videoQuality"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(requested)
+        .to_owned();
+    source["videoQuality"] = json!(actual);
+    source["sizeText"] = json!(size_text(&source["size"]));
+    let mut choices: Vec<Value> = Vec::new();
+    // Explicit per-video availability takes precedence over platform capabilities.
+    let available = source["availableVideoQualities"]
+        .as_array()
+        .filter(|v| !v.is_empty());
+    let candidates = available.map(Vec::as_slice).unwrap_or(declared);
+    for item in candidates {
+        let mut item = if item.is_string() {
+            json!({"key": item})
+        } else {
+            item.clone()
+        };
+        let Some(key) = item["key"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if choices.iter().any(|v| v["key"] == key) {
+            continue;
+        }
+        if !item["label"].is_string() {
+            item["label"] = json!(key);
+        }
+        if key == actual && size_text(&item["size"]).is_empty() {
+            item["size"] = source["size"].clone();
+        }
+        item["sizeText"] = json!(size_text(&item["size"]));
+        choices.push(item);
+    }
+    if !choices.iter().any(|v| v["key"] == actual) {
+        choices.push(json!({"key":actual,"label":actual,"size":source["size"],"sizeText":source["sizeText"],"height":source["height"]}));
+    }
+    choices.sort_by_key(|v| std::cmp::Reverse(height(v)));
+    source["availableVideoQualities"] = json!(choices);
+    Ok(source)
+}
+
+pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
+    let track = args
+        .first()
+        .filter(|v| v.is_object())
+        .ok_or("missing MV track")?;
+    let declared = host
+        .eval_json("module.exports.supportedVideoQualities || []")
+        .await
+        .map_err(|e| e.to_string())?;
+    let declared = declared.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let preferred = declared
+        .iter()
+        .filter_map(Value::as_str)
+        .max_by_key(|key| height(&json!({"key":key})));
+    let requested = args
+        .get(1)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| track["videoQuality"].as_str().filter(|s| !s.is_empty()))
+        .or(preferred)
+        .unwrap_or("1080p");
+    let result = tokio::time::timeout(
+        Duration::from_secs(25),
+        host.call_entry("getMvSource", &[track.clone(), json!(requested)]),
+    )
+    .await
+    .map_err(|_| "MV source request timed out".to_owned())?
+    .map_err(|e| e.to_string())?;
+    normalize(result, requested, declared)
+}
+
+fn is_stream(url: &str, mime: &str) -> bool {
+    let path = Url::parse(url)
+        .map(|v| v.path().to_lowercase())
+        .unwrap_or_default();
+    path.ends_with(".m3u8")
+        || path.ends_with(".mpd")
+        || mime.to_lowercase().contains("mpegurl")
+        || mime.to_lowercase().contains("dash+xml")
+}
+
+fn response_size(response: &reqwest::Response, ranged: bool) -> Option<u64> {
+    if !response.status().is_success() {
+        return None;
+    }
+    if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        // Content-Length on a range response is only the fragment, not the file.
+        return response
+            .headers()
+            .get(header::CONTENT_RANGE)?
+            .to_str()
+            .ok()?
+            .rsplit_once('/')?
+            .1
+            .parse::<u64>()
+            .ok()
+            .filter(|v| *v > 0);
+    }
+    if ranged && response.status() != reqwest::StatusCode::OK {
+        return None;
+    }
+    response
+        .headers()
+        .get(header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse::<u64>()
+        .ok()
+        .filter(|v| *v > 0)
+}
+
+pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
+    let source = args.first().ok_or("missing MV source")?;
+    let size = size_text(&source["size"]);
+    if !size.is_empty() {
+        return Ok(json!({"sizeText":size,"state":"known"}));
+    }
+    let url = video_url(&source["url"]).ok_or("invalid MV URL")?;
+    if is_stream(&url, source["mimeType"].as_str().unwrap_or_default()) {
+        return Ok(json!({"sizeText":"","state":"stream"}));
+    }
+    let mut headers = header::HeaderMap::new();
+    if let Some(map) = source["headers"].as_object() {
+        for (name, value) in map {
+            if let (Ok(name), Some(value)) = (
+                header::HeaderName::from_bytes(name.as_bytes()),
+                value.as_str(),
+            ) {
+                if let Ok(value) = header::HeaderValue::from_str(value) {
+                    headers.insert(name, value);
+                }
+            }
+        }
+    }
+    headers.insert(
+        header::ACCEPT_ENCODING,
+        header::HeaderValue::from_static("identity"),
+    );
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .default_headers(headers)
+        .build()
+        .map_err(|e| e.to_string())?;
+    for ranged in [false, true] {
+        let request = if ranged {
+            client.get(&url).header(header::RANGE, "bytes=0-0")
+        } else {
+            client.head(&url)
+        };
+        if let Ok(response) = request.send().await {
+            let mime = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            if response.status().is_success() && is_stream(response.url().as_str(), mime) {
+                return Ok(json!({"sizeText":"","state":"stream"}));
+            }
+            if let Some(bytes) = response_size(&response, ranged) {
+                if !mime.starts_with("text/") && !mime.contains("json") {
+                    return Ok(json!({"sizeText":size_text(&json!(bytes)),"state":"known"}));
+                }
+            }
+            // Drop the response without downloading the video body.
+        }
+    }
+    Ok(json!({"sizeText":"","state":"unknown"}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_actual_quality_headers_sizes_and_signed_cdn() {
+        let source = normalize(json!({"url":"https://a.fsmvpc.tx.kugou.com/a?sign=x", "videoQuality":"720p", "size":"10485760", "userAgent":"MV-UA", "headers":{"Referer":"https://example.test/"}, "backupUrls":["file:///secret","https://backup.test/a","https://backup.test/a"], "availableVideoQualities":[{"key":"720p"},{"key":"720p"},{"key":"480p","size":"5 MB"}]}), "1080p", &[json!("4k")]).unwrap();
+        assert_eq!(source["url"], "http://a.fsmvpc.tx.kugou.com/a?sign=x");
+        assert_eq!(source["headers"]["user-agent"], "MV-UA");
+        assert_eq!(source["headers"]["referer"], "https://example.test/");
+        assert_eq!(
+            source["availableVideoQualities"].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(source["availableVideoQualities"][0]["key"], "720p");
+        assert_eq!(source["sizeText"], "10.0 MB");
+        assert_eq!(source["backupUrls"].as_array().unwrap().len(), 1);
+        assert!(normalize(json!({"url":"javascript:bad"}), "1080p", &[]).is_err());
+        assert_eq!(
+            video_url(&json!("https://fsmvpc.kugou.com.evil.test/a")).unwrap(),
+            "https://fsmvpc.kugou.com.evil.test/a"
+        );
+    }
+
+    #[tokio::test]
+    async fn plugin_keeps_numeric_identity_and_private_fields() {
+        let host = PluginHost::new("mv-fixture").await.unwrap();
+        host.load_script("module.exports={supportedVideoQualities:['480p','1080p'],getMvSource:async(t,q)=>{if(t.id!==42||t.mvHash!=='secret'||q!=='480p')throw Error('contract');return {url:'https://video.test/a',videoQuality:q}}}").await.unwrap();
+        let source = resolve(&host, &[json!({"id":42,"mvHash":"secret"}), json!("480p")])
+            .await
+            .unwrap();
+        assert_eq!(source["videoQuality"], "480p");
+        assert_eq!(source["availableVideoQualities"][0]["key"], "1080p");
+        assert_eq!(
+            probe_size(&[json!({"url":"https://video.test/list.m3u8"})])
+                .await
+                .unwrap()["state"],
+            "stream"
+        );
+    }
+}

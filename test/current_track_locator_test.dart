@@ -1,0 +1,156 @@
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/widgets/current_track_locator.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
+
+void main() {
+  final current = ValueNotifier<Track?>(null);
+  final tracks = List.generate(
+    3000,
+    (i) => Track(platform: 'test', id: i, title: 'Song $i'),
+  );
+  final button = find.byTooltip('定位当前播放歌曲');
+
+  tearDown(() => current.value = null);
+
+  Future<AutoScrollController> mount(
+    WidgetTester tester,
+    List<Track> items, {
+    int? queueIndex,
+  }) async {
+    final controller = AutoScrollController(suggestedRowHeight: 80);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CurrentTrackLocator(
+            currentTrack: current,
+            controller: controller,
+            tracks: items,
+            currentIndex: queueIndex,
+            child: ListView.builder(
+              controller: controller,
+              itemCount: items.length,
+              itemBuilder: (context, index) => AutoScrollTag(
+                key: ValueKey(index),
+                controller: controller,
+                index: index,
+                child: SizedBox(
+                  height: index.isEven ? 72 : 96,
+                  child: Text('ROW $index'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return controller;
+  }
+
+  testWidgets('locates a distant variable-height row and hides on completion', (
+    tester,
+  ) async {
+    current.value = tracks[2700];
+    await mount(tester, tracks);
+    expect(button, findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('ROW 2700').hitTestable(), findsOneWidget);
+    expect(button, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('uses the filtered order and hides after three idle seconds', (
+    tester,
+  ) async {
+    current.value = tracks[120];
+    await mount(tester, tracks.take(150).toList().reversed.toList());
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(button, findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(button, findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('ROW 29').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('does not offer a track absent from the visible source', (
+    tester,
+  ) async {
+    current.value = Track(platform: 'other', id: 10, title: 'Other');
+    await mount(tester, tracks);
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    current.value = tracks[10];
+    await tester.pump();
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(button, findsOneWidget);
+    current.value = null;
+    await tester.pump();
+    expect(button, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('duplicate queue tracks locate the actual current entry', (
+    tester,
+  ) async {
+    current.value = tracks[0];
+    await mount(tester, List.filled(100, tracks[0]), queueIndex: 80);
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('ROW 80').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('collection locates its first song below the pinned toolbar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    current.value = tracks.first;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CollectionView(
+            currentTrack: current,
+            title: 'Playlist',
+            subtitle: '',
+            count: 3000,
+            loadedCount: 3000,
+            itemCount: 3000,
+            tracks: tracks,
+            onBack: () {},
+            onRefresh: () {},
+            itemBuilder: (_, i) => SizedBox(height: 80, child: Text('SONG $i')),
+          ),
+        ),
+      ),
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1600));
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('SONG 0').hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('SONG 0')).dy,
+      greaterThanOrEqualTo(kToolbarHeight),
+    );
+    expect(tester.takeException(), isNull);
+  });
+}

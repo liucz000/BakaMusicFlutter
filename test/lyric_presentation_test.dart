@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:baka_music/data/lyric/lyric_line.dart';
+import 'package:baka_music/lyric/karaoke_text.dart';
+import 'package:baka_music/lyric/lyric_clock.dart';
+import 'package:baka_music/lyric/lyric_scroll_motion.dart';
+import 'package:baka_music/lyric/native_lyric_timeline.dart';
+import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/lyric_palette.dart';
+
+void main() {
+  testWidgets('manual scrolling cancels staggered row offsets', (tester) async {
+    final scroll = ScrollController();
+    final target = ValueNotifier<LyricScrollTarget?>(null);
+    Widget view(bool enabled) => MaterialApp(
+      home: Scaffold(
+        body: ListView(
+          controller: scroll,
+          children: [
+            LyricScrollMotion(
+              scroll: scroll,
+              target: target,
+              index: 2,
+              enabled: enabled,
+              child: const SizedBox(height: 300, child: Text('row')),
+            ),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(view(true));
+    target.value = const LyricScrollTarget(100, 0, true);
+    scroll.jumpTo(100);
+    await tester.pump();
+    final transform = find.descendant(
+      of: find.byType(LyricScrollMotion),
+      matching: find.byType(Transform),
+    );
+    expect(
+      tester.widget<Transform>(transform).transform.storage[13],
+      closeTo(100, .01),
+    );
+    await tester.pumpWidget(view(false));
+    expect(tester.widget<Transform>(transform).transform.storage[13], 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<Transform>(transform).transform.storage[13], 0);
+    await tester.pumpWidget(const SizedBox());
+    target.dispose();
+    scroll.dispose();
+  });
+  test('native row spring delays and retains velocity', () {
+    final spring = NativeLyricSpring(10, 200, 30, delay: .1);
+    expect(spring.x(.05), 10);
+    expect(spring.dx(.1), closeTo(30, .00001));
+    expect(spring.x(3), closeTo(200, .001));
+    expect(spring.isDone(3), isTrue);
+    expect(NativeLyricMath.motion(1, 1, 3), closeTo(.05, .00001));
+    expect(NativeLyricMath.motion(2, 1, 3), closeTo(.05 + .05 / 1.05, .00001));
+  });
+
+  testWidgets(
+    'romanization is above original; ending preserves and fades karaoke',
+    (tester) async {
+      final clock = LyricClock();
+      final line = LyricLine(
+        startTime: Duration.zero,
+        text: 'original',
+        romanization: 'romanization',
+        translation: 'translation',
+        words: [
+          LyricWord(
+            startTime: Duration.zero,
+            duration: const Duration(seconds: 1),
+            text: 'original',
+          ),
+        ],
+      );
+      const palette = LyricPalette(
+        current: Colors.white,
+        normal: Colors.white38,
+        translation: Colors.white54,
+      );
+      Widget view(bool active) => MaterialApp(
+        home: Scaffold(
+          body: LyricLineTile(
+            line: line,
+            clock: clock,
+            palette: palette,
+            isActive: active,
+          ),
+        ),
+      );
+      await tester.pumpWidget(view(true));
+      expect(
+        tester
+            .widget<NativePlainLyric>(
+              find.byWidgetPredicate(
+                (w) => w is NativePlainLyric && w.text == 'translation',
+              ),
+            )
+            .style
+            .color,
+        palette.current.withValues(alpha: palette.current.a * .618),
+      );
+      final karaoke = find.byType(KaraokeText);
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate(
+                (w) => w is NativePlainLyric && w.text == 'romanization',
+              ),
+            )
+            .dy,
+        lessThan(tester.getTopLeft(karaoke).dy),
+      );
+      expect(
+        tester
+            .getTopLeft(
+              find.byWidgetPredicate(
+                (w) => w is NativePlainLyric && w.text == 'translation',
+              ),
+            )
+            .dy,
+        greaterThan(tester.getTopLeft(karaoke).dy),
+      );
+      final element = tester.element(karaoke);
+      clock.position.value = const Duration(milliseconds: 850);
+      await tester.pumpWidget(view(false));
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(tester.element(karaoke), same(element));
+      expect(
+        tester.widget<KaraokeText>(karaoke).activity,
+        closeTo(NativeLyricMath.motion(90, 1000, 2), .00001),
+      );
+      clock.position.value = const Duration(milliseconds: 1200);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(
+        tester.widget<KaraokeText>(karaoke).frozenPosition,
+        const Duration(milliseconds: 850),
+      );
+      expect(
+        tester.widget<KaraokeText>(karaoke).activity,
+        inExclusiveRange(0, 1),
+      );
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(tester.widget<KaraokeText>(karaoke).activity, lessThan(.06));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(0, .00001));
+      expect(
+        tester
+            .widget<NativePlainLyric>(
+              find.byWidgetPredicate(
+                (w) => w is NativePlainLyric && w.text == 'translation',
+              ),
+            )
+            .style
+            .color,
+        palette.translation,
+      );
+      await tester.pumpWidget(view(true));
+      expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(1, .00001));
+      expect(tester.widget<KaraokeText>(karaoke).frozenPosition, isNull);
+      await tester.pumpWidget(const SizedBox());
+      clock.dispose();
+    },
+  );
+}

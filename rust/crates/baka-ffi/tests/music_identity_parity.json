@@ -1,0 +1,5521 @@
+[
+  {
+    "input": {},
+    "expected": {
+      "song": {
+        "title": "ID: unknown",
+        "copy": "{\"platform\":\"\"}"
+      },
+      "artist": {
+        "title": "作者: 未知作者",
+        "copy": "",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "本地",
+      "id": "/music/a.flac",
+      "title": "本地歌曲",
+      "artist": "作者",
+      "album": "专辑"
+    },
+    "expected": {
+      "song": {
+        "title": "ID: 本地 (id: /music/a.flac)",
+        "copy": "{\"platform\":\"本地\",\"name\":\"本地歌曲\",\"id\":\"/music/a.flac\"}"
+      },
+      "artist": {
+        "title": "作者: 作者",
+        "copy": "作者",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: 专辑",
+        "copy": "专辑",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "id": 0,
+      "title": " song ",
+      "songmid": "abcdefgh",
+      "mid": "ignored",
+      "hash": "HASH",
+      "copyright_id": 12,
+      "artist": "A",
+      "singerList": [
+        {
+          "name": "A",
+          "id": 1,
+          "mid": "000jNiaT2aHJb9"
+        }
+      ],
+      "album": {
+        "id": 2,
+        "mid": "albummid",
+        "name": "Album"
+      }
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ (id: 0, mid: abcdefgh, hash: HASH, copyrightId: 12)",
+        "copy": "{\"platform\":\"QQ\",\"name\":\"song\",\"id\":\"0\",\"mid\":\"abcdefgh\",\"hash\":\"HASH\",\"copyrightId\":\"12\"}"
+      },
+      "artist": {
+        "title": "作者: A (id: 1, mid: 000jNiaT2aHJb9)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"A\",\"artistId\":\"1\",\"artistMid\":\"000jNiaT2aHJb9\"}]}",
+        "children": [
+          {
+            "title": "A (id: 1, mid: 000jNiaT2aHJb9)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"A\",\"artistId\":\"1\",\"artistMid\":\"000jNiaT2aHJb9\"}",
+            "entity": {
+              "id": "1",
+              "name": "A",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M000000jNiaT2aHJb9.jpg",
+              "singerMID": "000jNiaT2aHJb9",
+              "mid": "000jNiaT2aHJb9"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: Album (id: 2, mid: albummid)",
+        "copy": "{\"platform\":\"QQ\",\"album\":\"Album\",\"albumId\":\"2\",\"albumMid\":\"albummid\"}",
+        "visible": true,
+        "entity": {
+          "id": "2",
+          "platform": "QQ",
+          "title": "Album",
+          "description": "",
+          "artist": "A",
+          "albumMID": "albummid",
+          "albummid": "albummid",
+          "albumId": "2"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "wy",
+      "id": 12,
+      "songmid": 12,
+      "hash": 12,
+      "contentId": 12,
+      "ar": [
+        {
+          "name": "甲",
+          "id": 1
+        },
+        {
+          "name": "乙",
+          "id": 2
+        }
+      ],
+      "album": "合集",
+      "albumId": 3
+    },
+    "expected": {
+      "song": {
+        "title": "ID: wy (id: 12)",
+        "copy": "{\"platform\":\"wy\",\"id\":\"12\",\"mid\":\"12\",\"hash\":\"12\",\"copyrightId\":\"12\"}"
+      },
+      "artist": {
+        "title": "作者: 甲, 乙 (id: 1)",
+        "copy": "{\"platform\":\"wy\",\"artists\":[{\"name\":\"甲\",\"artistId\":\"1\"},{\"name\":\"乙\",\"artistId\":\"2\"}]}",
+        "children": [
+          {
+            "title": "甲 (id: 1)",
+            "copy": "{\"platform\":\"wy\",\"name\":\"甲\",\"artistId\":\"1\"}",
+            "entity": {
+              "id": "1",
+              "name": "甲",
+              "platform": "wy",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "乙 (id: 2)",
+            "copy": "{\"platform\":\"wy\",\"name\":\"乙\",\"artistId\":\"2\"}",
+            "entity": {
+              "id": "2",
+              "name": "乙",
+              "platform": "wy",
+              "avatar": ""
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 合集 (id: 3)",
+        "copy": "{\"platform\":\"wy\",\"album\":\"合集\",\"albumId\":\"3\"}",
+        "visible": true,
+        "entity": {
+          "id": "3",
+          "platform": "wy",
+          "title": "合集",
+          "description": "",
+          "albumId": "3"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "kw",
+      "artist": "A&B",
+      "artistId": "1&2",
+      "artistMid": "abcdefgh",
+      "album": ""
+    },
+    "expected": {
+      "song": {
+        "title": "ID: kw",
+        "copy": "{\"platform\":\"kw\"}"
+      },
+      "artist": {
+        "title": "作者: A&B (id: 1, mid: abcdefgh)",
+        "copy": "{\"platform\":\"kw\",\"artists\":[{\"name\":\"A\",\"artistId\":\"1\",\"artistMid\":\"abcdefgh\"},{\"name\":\"B\",\"artistId\":\"2\"}]}",
+        "children": [
+          {
+            "title": "A (id: 1, mid: abcdefgh)",
+            "copy": "{\"platform\":\"kw\",\"name\":\"A\",\"artistId\":\"1\",\"artistMid\":\"abcdefgh\"}",
+            "entity": {
+              "id": "1",
+              "name": "A",
+              "platform": "kw",
+              "avatar": "",
+              "singerMID": "abcdefgh",
+              "mid": "abcdefgh"
+            }
+          },
+          {
+            "title": "B (id: 2)",
+            "copy": "{\"platform\":\"kw\",\"name\":\"B\",\"artistId\":\"2\"}",
+            "entity": {
+              "id": "2",
+              "name": "B",
+              "platform": "kw",
+              "avatar": ""
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "name": "A",
+          "id": "000jNiaT2aHJb9",
+          "avatar": "https://x/5639395138885805"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: A (id: 000jNiaT2aHJb9)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"A\",\"artistId\":\"000jNiaT2aHJb9\"}]}",
+        "children": [
+          {
+            "title": "A (id: 000jNiaT2aHJb9)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"A\",\"artistId\":\"000jNiaT2aHJb9\"}",
+            "entity": {
+              "id": "000jNiaT2aHJb9",
+              "name": "A",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M000000jNiaT2aHJb9.jpg",
+              "singerMID": "000jNiaT2aHJb9",
+              "mid": "000jNiaT2aHJb9"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "qq",
+      "singerList": [
+        "A",
+        "B"
+      ],
+      "singerID": 2,
+      "singerMID": "abcdefgh",
+      "album": {
+        "title": "标题"
+      },
+      "albummid": "m"
+    },
+    "expected": {
+      "song": {
+        "title": "ID: qq",
+        "copy": "{\"platform\":\"qq\"}"
+      },
+      "artist": {
+        "title": "作者: A, B (id: 2, mid: abcdefgh)",
+        "copy": "{\"platform\":\"qq\",\"artists\":[{\"name\":\"A\",\"artistId\":\"2\",\"artistMid\":\"abcdefgh\"},{\"name\":\"B\"}]}",
+        "children": [
+          {
+            "title": "A (id: 2, mid: abcdefgh)",
+            "copy": "{\"platform\":\"qq\",\"name\":\"A\",\"artistId\":\"2\",\"artistMid\":\"abcdefgh\"}",
+            "entity": {
+              "id": "2",
+              "name": "A",
+              "platform": "qq",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M000abcdefgh.jpg",
+              "singerMID": "abcdefgh",
+              "mid": "abcdefgh"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 标题 (mid: m)",
+        "copy": "{\"platform\":\"qq\",\"album\":\"标题\",\"albumMid\":\"m\"}",
+        "visible": true,
+        "entity": {
+          "id": "m",
+          "platform": "qq",
+          "title": "标题",
+          "description": "",
+          "albumMID": "m",
+          "albummid": "m"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "x",
+      "singerList": [
+        null,
+        false,
+        {}
+      ],
+      "artists": [
+        {
+          "name": "ignored",
+          "id": 99
+        }
+      ],
+      "artist": "Fallback",
+      "artist_id": 7
+    },
+    "expected": {
+      "song": {
+        "title": "ID: x",
+        "copy": "{\"platform\":\"x\"}"
+      },
+      "artist": {
+        "title": "作者: Fallback (id: 7)",
+        "copy": "{\"platform\":\"x\",\"artists\":[{\"name\":\"Fallback\",\"artistId\":\"7\"}]}",
+        "children": [
+          {
+            "title": "Fallback (id: 7)",
+            "copy": "{\"platform\":\"x\",\"name\":\"Fallback\",\"artistId\":\"7\"}",
+            "entity": {
+              "id": "7",
+              "name": "Fallback",
+              "platform": "x",
+              "avatar": ""
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "x",
+      "artist": "Daft Punk / Soft Cell / 迈克尔·杰克逊 / A · B / C feat. D",
+      "artistId": "1/2/3/4/5/6/7"
+    },
+    "expected": {
+      "song": {
+        "title": "ID: x",
+        "copy": "{\"platform\":\"x\"}"
+      },
+      "artist": {
+        "title": "作者: Daft Punk / Soft Cell / 迈克尔·杰克逊 / A · B / C feat. D (id: 1)",
+        "copy": "{\"platform\":\"x\",\"artists\":[{\"name\":\"Daft Punk\",\"artistId\":\"1\"},{\"name\":\"Soft Cell\",\"artistId\":\"2\"},{\"name\":\"迈克尔·杰克逊\",\"artistId\":\"3\"},{\"name\":\"A\",\"artistId\":\"4\"},{\"name\":\"B\",\"artistId\":\"5\"},{\"name\":\"C\",\"artistId\":\"6\"},{\"name\":\"D\",\"artistId\":\"7\"}]}",
+        "children": [
+          {
+            "title": "Daft Punk (id: 1)",
+            "copy": "{\"platform\":\"x\",\"name\":\"Daft Punk\",\"artistId\":\"1\"}",
+            "entity": {
+              "id": "1",
+              "name": "Daft Punk",
+              "platform": "x",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "Soft Cell (id: 2)",
+            "copy": "{\"platform\":\"x\",\"name\":\"Soft Cell\",\"artistId\":\"2\"}",
+            "entity": {
+              "id": "2",
+              "name": "Soft Cell",
+              "platform": "x",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "迈克尔·杰克逊 (id: 3)",
+            "copy": "{\"platform\":\"x\",\"name\":\"迈克尔·杰克逊\",\"artistId\":\"3\"}",
+            "entity": {
+              "id": "3",
+              "name": "迈克尔·杰克逊",
+              "platform": "x",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "A (id: 4)",
+            "copy": "{\"platform\":\"x\",\"name\":\"A\",\"artistId\":\"4\"}",
+            "entity": {
+              "id": "4",
+              "name": "A",
+              "platform": "x",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "B (id: 5)",
+            "copy": "{\"platform\":\"x\",\"name\":\"B\",\"artistId\":\"5\"}",
+            "entity": {
+              "id": "5",
+              "name": "B",
+              "platform": "x",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "C (id: 6)",
+            "copy": "{\"platform\":\"x\",\"name\":\"C\",\"artistId\":\"6\"}",
+            "entity": {
+              "id": "6",
+              "name": "C",
+              "platform": "x",
+              "avatar": ""
+            }
+          },
+          {
+            "title": "D (id: 7)",
+            "copy": "{\"platform\":\"x\",\"name\":\"D\",\"artistId\":\"7\"}",
+            "entity": {
+              "id": "7",
+              "name": "D",
+              "platform": "x",
+              "avatar": ""
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "x",
+      "singerList": [
+        {
+          "name": "A&B",
+          "id": "1&2",
+          "mid": "first",
+          "avatar": "https://avatar"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: x",
+        "copy": "{\"platform\":\"x\"}"
+      },
+      "artist": {
+        "title": "作者: A, B (id: 1, mid: first)",
+        "copy": "{\"platform\":\"x\",\"artists\":[{\"name\":\"A\",\"artistId\":\"1\",\"artistMid\":\"first\"},{\"name\":\"B\",\"artistId\":\"2\"}]}",
+        "children": [
+          {
+            "title": "A (id: 1, mid: first)",
+            "copy": "{\"platform\":\"x\",\"name\":\"A\",\"artistId\":\"1\",\"artistMid\":\"first\"}",
+            "entity": {
+              "id": "1",
+              "name": "A",
+              "platform": "x",
+              "avatar": "https://avatar",
+              "singerMID": "first",
+              "mid": "first"
+            }
+          },
+          {
+            "title": "B (id: 2)",
+            "copy": "{\"platform\":\"x\",\"name\":\"B\",\"artistId\":\"2\"}",
+            "entity": {
+              "id": "2",
+              "name": "B",
+              "platform": "x",
+              "avatar": ""
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "本地",
+      "singerList": [
+        {
+          "name": "A",
+          "id": 1
+        },
+        {
+          "name": "B",
+          "id": 2
+        }
+      ],
+      "album": {
+        "id": 3,
+        "name": "Local"
+      }
+    },
+    "expected": {
+      "song": {
+        "title": "ID: 本地",
+        "copy": "{\"platform\":\"本地\"}"
+      },
+      "artist": {
+        "title": "作者: A, B (id: 1)",
+        "copy": "{\"platform\":\"本地\",\"artists\":[{\"name\":\"A\",\"artistId\":\"1\"},{\"name\":\"B\",\"artistId\":\"2\"}]}",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: Local (id: 3)",
+        "copy": "{\"platform\":\"本地\",\"album\":\"Local\",\"albumId\":\"3\"}",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": " ",
+      "artist": " ",
+      "album": " "
+    },
+    "expected": {
+      "song": {
+        "title": "ID: unknown",
+        "copy": "{\"platform\":\" \"}"
+      },
+      "artist": {
+        "title": "作者: 未知作者",
+        "copy": "",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "songid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (id: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"id\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "songId": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (id: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"id\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "songMid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (mid: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"mid\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "media_mid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (mid: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"mid\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "mediaMid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (mid: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"mid\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "FileHash": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (hash: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"hash\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "fileHash": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (hash: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"hash\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "copyrightId": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (copyrightId: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"copyrightId\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "copyright_id": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (copyrightId: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"copyrightId\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "contentId": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (copyrightId: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"copyrightId\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "content_id": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p (copyrightId: 42)",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\",\"copyrightId\":\"42\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B",
+        "copy": "B",
+        "visible": true,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "albumid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (id: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumId\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumId": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "albumId": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (id: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumId\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumId": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "album_id": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (id: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumId\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumId": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "AlbumID": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (id: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumId\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumId": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "albummid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (mid: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumMid\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumMID": "42",
+          "albummid": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "albumMid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (mid: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumMid\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumMID": "42",
+          "albummid": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "p",
+      "title": "T",
+      "artist": "A",
+      "album": "B",
+      "album_mid": 42
+    },
+    "expected": {
+      "song": {
+        "title": "ID: p",
+        "copy": "{\"platform\":\"p\",\"name\":\"T\"}"
+      },
+      "artist": {
+        "title": "作者: A",
+        "copy": "A",
+        "children": []
+      },
+      "album": {
+        "title": "专辑: B (mid: 42)",
+        "copy": "{\"platform\":\"p\",\"album\":\"B\",\"albumMid\":\"42\"}",
+        "visible": true,
+        "entity": {
+          "id": "42",
+          "platform": "p",
+          "title": "B",
+          "description": "",
+          "artist": "A",
+          "albumMID": "42",
+          "albummid": "42"
+        }
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singerid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singerId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singer_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singerID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "artistId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "artistid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "artist_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "author_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "authorId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "pmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singerMID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singerMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singermid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "singer_mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "artistMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singerList": [
+        {
+          "singerName": "Singer",
+          "artistmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singerid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singerId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singer_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singerID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "artistId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "artistid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "artist_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "author_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "authorId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "pmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singerMID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singerMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singermid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "singer_mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "artistMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "artists": [
+        {
+          "singerName": "Singer",
+          "artistmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singerid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singerId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singer_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singerID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "artistId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "artistid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "artist_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "author_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "authorId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "pmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singerMID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singerMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singermid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "singer_mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "artistMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "ar": [
+        {
+          "singerName": "Singer",
+          "artistmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singerid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singerId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singer_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singerID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "artistId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "artistid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "artist_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "author_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "authorId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "pmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singerMID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singerMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singermid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "singer_mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "artistMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singer": [
+        {
+          "singerName": "Singer",
+          "artistmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singerid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singerId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singer_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singerID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "artistId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "artistid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "artist_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "author_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "authorId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "pmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singerMID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singerMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singermid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "singer_mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "artistMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "singers": [
+        {
+          "singerName": "Singer",
+          "artistmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singerid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singerId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singer_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singerID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "artistId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "artistid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "artist_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "author_id": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "authorId": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (id: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistId\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (id: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistId\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "pmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singerMID": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singerMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singermid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "singer_mid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "artistMid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  },
+  {
+    "input": {
+      "platform": "QQ",
+      "authors": [
+        {
+          "singerName": "Singer",
+          "artistmid": "12345678x"
+        }
+      ]
+    },
+    "expected": {
+      "song": {
+        "title": "ID: QQ",
+        "copy": "{\"platform\":\"QQ\"}"
+      },
+      "artist": {
+        "title": "作者: Singer (mid: 12345678x)",
+        "copy": "{\"platform\":\"QQ\",\"artists\":[{\"name\":\"Singer\",\"artistMid\":\"12345678x\"}]}",
+        "children": [
+          {
+            "title": "Singer (mid: 12345678x)",
+            "copy": "{\"platform\":\"QQ\",\"name\":\"Singer\",\"artistMid\":\"12345678x\"}",
+            "entity": {
+              "id": "12345678x",
+              "name": "Singer",
+              "platform": "QQ",
+              "avatar": "https://y.gtimg.cn/music/photo_new/T001R500x500M00012345678x.jpg",
+              "singerMID": "12345678x",
+              "mid": "12345678x"
+            }
+          }
+        ]
+      },
+      "album": {
+        "title": "专辑: 未知专辑",
+        "copy": "",
+        "visible": false,
+        "entity": null
+      }
+    }
+  }
+]

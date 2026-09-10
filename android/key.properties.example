@@ -1,0 +1,5 @@
+# Copy this file to android/key.properties. The real file is ignored by Git.
+storeFile=../signing/baka-release.jks
+storePassword=CHANGE_ME
+keyAlias=baka
+keyPassword=CHANGE_ME

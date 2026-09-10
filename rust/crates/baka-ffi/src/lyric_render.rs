@@ -1,0 +1,205 @@
+//! Allocation-free frame planning. Flutter submits shaped boxes once and draws
+//! the returned masks; timing, easing and reading-order coverage live here.
+use std::ffi::{CStr, CString, c_char};
+use unicode_segmentation::UnicodeSegmentation;
+
+fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
+    let text = input["text"].as_str().unwrap_or("");
+    let mut cursor = 0;
+    let mut plan = Vec::new();
+    for (index, w) in input["words"].as_array().into_iter().flatten().enumerate() {
+        let source = w["text"].as_str().unwrap_or("");
+        let (start, source) =
+            if let Some(i) = text[cursor..].find(source).filter(|_| !source.is_empty()) {
+                (cursor + i, source)
+            } else if let Some(i) = text[cursor..]
+                .find(source.trim())
+                .filter(|_| !source.trim().is_empty())
+            {
+                (cursor + i, source.trim())
+            } else {
+                continue;
+            };
+        let duration = w["duration"].as_f64().unwrap_or(0.).max(0.);
+        let time = w["start"].as_f64().unwrap_or(0.);
+        let graphemes: Vec<_> = source.graphemes(true).collect();
+        let count = graphemes.len();
+        let mut offset = text[..start].encode_utf16().count();
+        let glyphs: Vec<_> = graphemes
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let end = offset + g.encode_utf16().count();
+                let begin = (duration * i as f64 / count as f64).round();
+                let finish = (duration * (i + 1) as f64 / count as f64).round();
+                let value = serde_json::json!([offset, end, time + begin, finish - begin]);
+                offset = end;
+                value
+            })
+            .collect();
+        plan.push(serde_json::json!({"word":index,"glyphs":glyphs}));
+        cursor = start + source.len();
+    }
+    plan
+}
+/// Returns an owned JSON glyph plan with UTF-16 selections and microsecond times.
+/// # Safety
+/// input must be a valid null-terminated UTF-8 string; free using baka_string_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_glyph_plan(input: *const c_char) -> *mut c_char {
+    if input.is_null() {
+        return std::ptr::null_mut();
+    }
+    let result = std::panic::catch_unwind(|| {
+        let raw = unsafe { CStr::from_ptr(input) }.to_str().ok()?;
+        if raw.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+        CString::new(serde_json::to_string(&glyph_plan(&value)).ok()?).ok()
+    });
+    result
+        .ok()
+        .flatten()
+        .map_or(std::ptr::null_mut(), CString::into_raw)
+}
+pub fn progress(elapsed: f64, duration: f64) -> f64 {
+    if !elapsed.is_finite() || !duration.is_finite() {
+        return 0.;
+    }
+    if duration <= 0. {
+        return if elapsed >= 0. { 1. } else { 0. };
+    }
+    (elapsed / duration).clamp(0., 1.)
+}
+
+/// Input rows: start_us, duration_us, left, top, right, bottom, rtl,
+/// total_grapheme_width, preceding_box_width. Output: progress, gradient_start,
+/// gradient_end, filled_left, filled_right. Buffers are retained by the caller.
+/// # Safety
+/// input/output must be nonoverlapping arrays of count*9/count*5 doubles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_masks(
+    input: *const f64,
+    count: usize,
+    time: f64,
+    output: *mut f64,
+) {
+    if count == 0 || count > 100_000 || input.is_null() || output.is_null() {
+        return;
+    }
+    let input = unsafe { std::slice::from_raw_parts(input, count * 9) };
+    let output = unsafe { std::slice::from_raw_parts_mut(output, count * 5) };
+    for (row, out) in input.chunks_exact(9).zip(output.chunks_exact_mut(5)) {
+        let width = (row[4] - row[2]).max(0.);
+        let height = (row[5] - row[3]).max(0.);
+        let sung = row[7] * progress(time - row[0], row[1]) - row[8];
+        let local = if width > 0. {
+            (sung / width).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let feather = (width * 0.65).min(height * 0.32);
+        let edge = -feather + (width + 2. * feather) * local;
+        let rtl = row[6] != 0.;
+        out[0] = local;
+        out[1] = if rtl {
+            row[4] - edge + feather
+        } else {
+            row[2] + edge - feather
+        };
+        out[2] = if rtl {
+            row[4] - edge - feather
+        } else {
+            row[2] + edge + feather
+        };
+        out[3] = if rtl { row[4] - width * local } else { row[2] };
+        out[4] = if rtl { row[4] } else { row[2] + width * local };
+    }
+}
+
+/// Input start_us/duration_us pairs; output state (-1 pending, 0 moving, 1
+/// settled), y translation and scale. One call plans every word in the row.
+/// # Safety
+/// input/output must be nonoverlapping arrays of count*2/count*3 doubles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_word_frames(
+    input: *const f64,
+    count: usize,
+    time: f64,
+    amplitude: f64,
+    activity: f64,
+    output: *mut f64,
+) {
+    if count == 0 || count > 100_000 || input.is_null() || output.is_null() {
+        return;
+    }
+    let input = unsafe { std::slice::from_raw_parts(input, count * 2) };
+    let output = unsafe { std::slice::from_raw_parts_mut(output, count * 3) };
+    for (row, out) in input.chunks_exact(2).zip(output.chunks_exact_mut(3)) {
+        let elapsed = time - row[0];
+        let duration = row[1].max(1_000_000.);
+        out[0] = if elapsed < 0. {
+            -1.
+        } else if elapsed >= duration {
+            1.
+        } else {
+            0.
+        };
+        if out[0] != 0. {
+            out[1] = if out[0] > 0. { -amplitude } else { 0. };
+            out[2] = 1.;
+            continue;
+        }
+        out[1] = -amplitude * super::baka_lyric_motion(elapsed, duration, 0);
+        let emphasis = if amplitude == 0. || row[1] < 1_000_000. {
+            0.
+        } else {
+            super::baka_lyric_motion(elapsed, duration, 1)
+        };
+        out[2] = 1. + emphasis * 0.035 * activity;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn glyph_plan_keeps_combining_and_emoji_clusters() {
+        let plan = glyph_plan(&serde_json::json!({"text":"a\u{301}👩‍💻字","words":[
+            {"text":"a\u{301}👩‍💻字","start":1000,"duration":9000}]}));
+        assert_eq!(
+            plan[0]["glyphs"],
+            serde_json::json!([
+                [0, 2, 1000., 3000.],
+                [2, 7, 4000., 3000.],
+                [7, 8, 7000., 3000.]
+            ])
+        );
+    }
+    #[test]
+    fn wrapped_rtl_masks_preserve_reading_order_and_endpoints() {
+        let rows = [
+            0., 100., 0., 0., 40., 20., 0., 100., 0., 0., 100., 10., 20., 70., 40., 1., 100., 40.,
+        ];
+        let mut out = [0.; 10];
+        unsafe {
+            baka_lyric_masks(rows.as_ptr(), 2, 70., out.as_mut_ptr());
+        }
+        assert_eq!(out[0], 1.);
+        assert_eq!(out[5], 0.5);
+        assert_eq!(&out[8..], &[40., 70.]);
+        unsafe {
+            baka_lyric_masks(rows.as_ptr(), 2, 0., out.as_mut_ptr());
+        }
+        assert_eq!(out[0], 0.);
+        assert_eq!(out[5], 0.);
+        unsafe {
+            baka_lyric_masks(rows.as_ptr(), 2, 100., out.as_mut_ptr());
+        }
+        assert_eq!(out[0], 1.);
+        assert_eq!(out[5], 1.);
+        assert_eq!(progress(0., 0.), 1.);
+        assert_eq!(progress(-1., 0.), 0.);
+    }
+}

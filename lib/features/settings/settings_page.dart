@@ -1,0 +1,759 @@
+import 'package:baka_music/widgets/baka_card.dart';
+// BakaMusic - 设置页（M3：miuix Preference 落地）。
+//
+// 只放真实存在的设置项，不摆假条目（PLAN 纪律：空接口比缺接口更糟）。
+// 音质偏好经 PlayerService 写入 QualityResolver 并持久化；
+// 关于区的版本号来自 package_info_plus。
+
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../rust/webdav.dart';
+
+import '../../data/backup/backup_v3.dart';
+import '../../download/download_postprocess.dart';
+import '../../download/download_service.dart';
+import '../../rust/download_quality.dart';
+import '../../download/download_directory.dart';
+import '../../download/file_naming.dart';
+import '../downloads/downloads_page.dart';
+import '../plugins/plugins_page.dart';
+import '../../rust/bridge.dart';
+import '../../services/backup_file_service.dart';
+import '../../services/library_service.dart';
+import '../../services/player_service.dart';
+import '../../services/background_playback.dart';
+import '../../services/quality_resolver.dart';
+import 'appearance_preferences.dart';
+import '../../desktop_lyrics/desktop_lyric_preferences.dart';
+import '../../desktop_lyrics/desktop_lyric_service.dart';
+
+enum _BackupOperation { importing, exporting }
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({
+    super.key,
+    required this.padding,
+    required this.snackbarHost,
+  });
+
+  final EdgeInsets padding;
+  final MiuixSnackbarHostState snackbarHost;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  String _version = '';
+  _BackupOperation? _backupOperation;
+  bool get _backupBusy => _backupOperation != null || _webdavSaving;
+  bool _webdavSaving = false;
+  bool _showFileTemplateDialog = false;
+  bool _showDirectoryDialog = false;
+  bool _directoryBusy = false;
+  final _directoryController = TextEditingController();
+  late final TextEditingController _fileTemplateController;
+  final _webdavUrl = TextEditingController();
+  final _webdavUsername = TextEditingController();
+  final _webdavPassword = TextEditingController();
+  bool _webdavLoaded = false;
+  bool _webdavPasswordVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWebdav();
+    _fileTemplateController = TextEditingController(
+      text: DownloadService.instance.settingsNotifier.value.fileNameTemplate,
+    );
+    PackageInfo.fromPlatform()
+        .then((info) => info.version)
+        .then((version) {
+          if (mounted) setState(() => _version = version);
+        })
+        .catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _webdavUrl.dispose();
+    _webdavUsername.dispose();
+    _webdavPassword.dispose();
+    _directoryController.dispose();
+    _fileTemplateController.dispose();
+    super.dispose();
+  }
+
+  void _openDownloads() {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage()));
+  }
+
+  Future<void> _openBatterySettings() async {
+    try {
+      final opened = await BackgroundPlayback.openBatterySettings();
+      if (!opened && mounted) {
+        widget.snackbarHost.showSnackbar('当前系统未提供电池设置入口');
+      }
+    } catch (_) {
+      if (mounted) widget.snackbarHost.showSnackbar('无法打开系统电池设置');
+    }
+  }
+
+  Future<void> _openNotificationSettings() async {
+    try {
+      final opened = await BackgroundPlayback.openNotificationSettings();
+      if (!opened && mounted) widget.snackbarHost.showSnackbar('无法打开通知设置');
+    } catch (_) {
+      if (mounted) widget.snackbarHost.showSnackbar('无法打开通知设置');
+    }
+  }
+
+  void _openFileTemplate() {
+    _fileTemplateController.text =
+        DownloadService.instance.settingsNotifier.value.fileNameTemplate;
+    setState(() => _showFileTemplateDialog = true);
+  }
+
+  Future<void> _pickDirectory() async {
+    if (_directoryBusy) return;
+    setState(() => _directoryBusy = true);
+    try {
+      final path = await DownloadDirectory.pick();
+      if (!mounted || path == null) return;
+      _directoryController.text = path;
+    } catch (error) {
+      if (mounted) widget.snackbarHost.showSnackbar('选择目录失败：$error');
+    } finally {
+      if (mounted) setState(() => _directoryBusy = false);
+    }
+  }
+
+  Future<void> _saveDirectory({bool reset = false}) async {
+    if (_directoryBusy) return;
+    setState(() => _directoryBusy = true);
+    try {
+      final path = reset
+          ? await DownloadDirectory.defaultPath()
+          : _directoryController.text;
+      await DownloadService.instance.setDirectory(path);
+      if (mounted) setState(() => _showDirectoryDialog = false);
+      widget.snackbarHost.showSnackbar('下载路径已更新');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('无法设置下载路径：$error');
+    } finally {
+      if (mounted) setState(() => _directoryBusy = false);
+    }
+  }
+
+  Future<void> _saveFileTemplate() async {
+    final template = _fileTemplateController.text.trim();
+    final validation = validateDownloadFileTemplate(template);
+    if (!validation.valid) {
+      widget.snackbarHost.showSnackbar(validation.error ?? '模板格式错误');
+      return;
+    }
+    await DownloadService.instance.setFileNameTemplate(template);
+    if (!mounted) return;
+    setState(() => _showFileTemplateDialog = false);
+    widget.snackbarHost.showSnackbar(
+      '文件名示例：${previewDownloadFileName(template)}',
+    );
+  }
+
+  Future<void> _setPostprocessOptions(
+    DownloadPostprocessOptions options,
+  ) async {
+    await DownloadService.instance.setPostprocessOptions(options);
+  }
+
+  Future<void> _loadWebdav() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _webdavUrl.text = prefs.getString('backup.webdav.url') ?? '';
+      _webdavUsername.text = prefs.getString('backup.webdav.username') ?? '';
+      _webdavPassword.text = prefs.getString('backup.webdav.password') ?? '';
+    } catch (_) {
+      if (mounted) widget.snackbarHost.showSnackbar('WebDAV 配置读取失败');
+    } finally {
+      if (mounted) setState(() => _webdavLoaded = true);
+    }
+  }
+
+  Future<void> _saveWebdav() async {
+    if (_webdavUrl.text.trim().isEmpty ||
+        _webdavUsername.text.trim().isEmpty ||
+        _webdavPassword.text.isEmpty) {
+      throw StateError('URL、账号、密码不可为空');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    for (final entry in {
+      'backup.webdav.url': _webdavUrl.text.trim(),
+      'backup.webdav.username': _webdavUsername.text.trim(),
+      'backup.webdav.password': _webdavPassword.text,
+    }.entries) {
+      if (!await prefs.setString(entry.key, entry.value)) {
+        throw StateError('WebDAV 配置保存失败');
+      }
+    }
+  }
+
+  Future<String?> _webdavTransfer([String? payload]) => NativeWebDav.transfer(
+    url: _webdavUrl.text.trim(),
+    username: _webdavUsername.text.trim(),
+    password: _webdavPassword.text,
+    payload: payload,
+  );
+
+  Future<void> _saveWebdavSettings() async {
+    if (_backupBusy) return;
+    setState(() => _webdavSaving = true);
+    try {
+      await _saveWebdav();
+      if (mounted) widget.snackbarHost.showSnackbar('WebDAV 配置已保存');
+    } catch (error) {
+      if (mounted) widget.snackbarHost.showSnackbar('保存失败：$error');
+    } finally {
+      if (mounted) setState(() => _webdavSaving = false);
+    }
+  }
+
+  Future<void> _exportBackup({bool webdav = false}) async {
+    if (_backupBusy) return;
+    setState(() => _backupOperation = _BackupOperation.exporting);
+    try {
+      if (webdav) await _saveWebdav();
+      final payload = await LibraryService.instance.exportBackup(
+        plugins: [
+          for (final p in RustBridge.instance.installedPlugins)
+            if (p['srcUrl']!.isNotEmpty)
+              BackupPlugin(
+                srcUrl: p['srcUrl']!,
+                version:
+                    RustBridge.instance.pluginFor(p['platform']!)?.version ??
+                    '',
+              ),
+        ],
+      );
+      if (webdav) {
+        await _webdavTransfer(payload);
+        if (mounted) widget.snackbarHost.showSnackbar('WebDAV 备份成功');
+        return;
+      }
+      final fileName = createBackupFileName();
+      final location = await BackupFileService.save(fileName, payload);
+      if (location != null) widget.snackbarHost.showSnackbar('备份已导出');
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('导出失败：$error');
+    } finally {
+      if (mounted) setState(() => _backupOperation = null);
+    }
+  }
+
+  Future<void> _importBackup({bool webdav = false}) async {
+    if (_backupBusy) return;
+    setState(() => _backupOperation = _BackupOperation.importing);
+    try {
+      if (webdav) await _saveWebdav();
+      final payload = webdav
+          ? await _webdavTransfer()
+          : (await BackupFileService.pick())?.payload;
+      if (payload == null) return;
+      final result = await LibraryService.instance.importBackup(payload);
+      var restoredPlugins = 0;
+      if (result.plugins.isNotEmpty) {
+        final reload = await RustBridge.instance.reloadPluginsFromUrls(
+          result.plugins.map((plugin) => plugin.srcUrl),
+        );
+        final restoredCatalog = reload.catalog
+            .where((plugin) => reload.restoredUrls.contains(plugin.srcUrl))
+            .toList(growable: false);
+        await LibraryService.instance.upsertPlugins(
+          restoredCatalog.map(
+            (plugin) =>
+                BackupPlugin(srcUrl: plugin.srcUrl, version: plugin.version),
+          ),
+        );
+        restoredPlugins = restoredCatalog.length;
+        if (reload.failures.isNotEmpty) {
+          widget.snackbarHost.showSnackbar(
+            '${reload.failures.length} 个插件本次拉取失败',
+          );
+        }
+      }
+      widget.snackbarHost.showSnackbar(
+        '已导入 ${result.playlistCount} 个歌单、恢复 $restoredPlugins 个插件',
+      );
+    } catch (error) {
+      widget.snackbarHost.showSnackbar('导入失败：$error');
+    } finally {
+      if (mounted) setState(() => _backupOperation = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = PlayerService.instance;
+    final qualities = QualityResolver.qualityChoices;
+    final pluginCatalog = RustBridge.instance.pluginCatalog;
+
+    final list = ListView(
+      primary: false,
+      padding: widget.padding.copyWith(
+        left: 16,
+        right: 16,
+        bottom: widget.padding.bottom + 32,
+      ),
+      children: [
+        const MiuixSmallTitle('外观'),
+        AppearancePreferences(
+          onError: () => widget.snackbarHost.showSnackbar('外观设置保存失败'),
+        ),
+        const MiuixSmallTitle('播放'),
+        BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              if (BackgroundPlayback.supported)
+                MiuixArrowPreference(
+                  title: '播放通知设置',
+                  summary: '通知权限与播放通知渠道',
+                  onClick: _openNotificationSettings,
+                ),
+              if (BackgroundPlayback.supported)
+                MiuixArrowPreference(
+                  title: '后台播放电池设置',
+                  summary: '系统电池优化与后台运行权限',
+                  onClick: _openBatterySettings,
+                ),
+              ValueListenableBuilder(
+                valueListenable: player.preferredQualityNotifier,
+                builder: (context, quality, _) =>
+                    MiuixOverlayDropdownPreference(
+                      title: '音质偏好',
+                      summary: '优先使用所选音质，播放失败时自动选择可用音质',
+                      items: [for (final q in qualities.keys) qualities[q]!],
+                      selectedIndex: qualities.keys
+                          .toList()
+                          .indexOf(quality)
+                          .clamp(0, qualities.length - 1),
+                      onSelectedIndexChange: (index) {
+                        player.setPreferredQuality(
+                          qualities.keys.elementAt(index),
+                        );
+                      },
+                    ),
+              ),
+            ],
+          ),
+        ),
+        const MiuixSmallTitle('插件'),
+        BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              MiuixArrowPreference(
+                title: '插件管理',
+                summary: pluginCatalog.isEmpty
+                    ? '管理搜索和播放音源'
+                    : '已启用 ${pluginCatalog.length} 个音源',
+                onClick: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PluginsPage(),
+                    ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+        if (DesktopLyricService.supported) ...[
+          const MiuixSmallTitle('桌面歌词'),
+          const DesktopLyricPreferences(),
+        ],
+        const MiuixSmallTitle('下载'),
+        BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              ValueListenableBuilder<String>(
+                valueListenable: DownloadService.instance.directoryNotifier,
+                builder: (context, path, _) => MiuixArrowPreference(
+                  title: '下载路径',
+                  summary: path,
+                  onClick: () {
+                    _directoryController.text = path;
+                    setState(() => _showDirectoryDialog = true);
+                  },
+                ),
+              ),
+              ValueListenableBuilder<List<DownloadTask>>(
+                valueListenable: DownloadService.instance.tasksNotifier,
+                builder: (context, tasks, _) {
+                  final active = tasks
+                      .where(
+                        (task) =>
+                            task.state == DownloadTaskState.queued ||
+                            task.state == DownloadTaskState.downloading,
+                      )
+                      .length;
+                  final finished = tasks
+                      .where(
+                        (task) => task.state == DownloadTaskState.completed,
+                      )
+                      .length;
+                  return MiuixArrowPreference(
+                    title: '下载管理',
+                    summary: active == 0 && finished == 0
+                        ? '暂无下载任务'
+                        : '$active 个下载中 · $finished 个已完成',
+                    onClick: _openDownloads,
+                  );
+                },
+              ),
+              ValueListenableBuilder<DownloadSettings>(
+                valueListenable: DownloadService.instance.settingsNotifier,
+                builder: (context, settings, _) => Column(
+                  children: [
+                    MiuixOverlayDropdownPreference(
+                      title: '下载音质不可用时',
+                      items: [
+                        for (final policy in DownloadQualityPolicy.values)
+                          policy.label,
+                      ],
+                      selectedIndex: DownloadQualityPolicy.values.indexOf(
+                        settings.qualityPolicy,
+                      ),
+                      onSelectedIndexChange: (index) async {
+                        final policy = DownloadQualityPolicy.values[index];
+                        try {
+                          await DownloadService.instance.setQualityPolicy(
+                            policy,
+                          );
+                        } catch (error) {
+                          if (mounted) {
+                            widget.snackbarHost.showSnackbar('保存失败：$error');
+                          }
+                        }
+                      },
+                    ),
+                    MiuixArrowPreference(
+                      title: '文件命名模板',
+                      summary:
+                          '${settings.fileNameTemplate}\n'
+                          '示例：${previewDownloadFileName(settings.fileNameTemplate)}',
+                      onClick: _openFileTemplate,
+                    ),
+                    MiuixSwitchPreference(
+                      title: '写入音乐标签',
+                      summary: '保存标题、歌手和专辑信息',
+                      value: settings.postprocess.writeMetadata,
+                      onChanged: (value) => _setPostprocessOptions(
+                        settings.postprocess.copyWith(writeMetadata: value),
+                      ),
+                    ),
+                    MiuixSwitchPreference(
+                      title: '嵌入封面',
+                      summary: '将专辑封面保存到音频文件',
+                      value: settings.postprocess.writeCover,
+                      enabled: settings.postprocess.writeMetadata,
+                      onChanged: (value) => _setPostprocessOptions(
+                        settings.postprocess.copyWith(writeCover: value),
+                      ),
+                    ),
+                    MiuixSwitchPreference(
+                      title: '嵌入歌词',
+                      summary: '将歌词保存到音频文件',
+                      value: settings.postprocess.writeLyrics,
+                      enabled: settings.postprocess.writeMetadata,
+                      onChanged: (value) => _setPostprocessOptions(
+                        settings.postprocess.copyWith(writeLyrics: value),
+                      ),
+                    ),
+                    MiuixSwitchPreference(
+                      title: '保存 LRC 歌词文件',
+                      summary: '同时保存为独立歌词文件',
+                      value: settings.postprocess.writeLyricFile,
+                      onChanged: (value) => _setPostprocessOptions(
+                        settings.postprocess.copyWith(writeLyricFile: value),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const MiuixSmallTitle('备份'),
+        BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              MiuixArrowPreference(
+                title: '导出备份',
+                summary: _backupOperation == _BackupOperation.exporting
+                    ? '正在导出…'
+                    : '保存歌单、收藏和音源设置',
+                enabled: !_backupBusy,
+                onClick: _exportBackup,
+              ),
+              MiuixArrowPreference(
+                title: '导入备份',
+                summary: _backupOperation == _BackupOperation.importing
+                    ? '正在导入…'
+                    : '从备份文件恢复歌单、收藏和音源设置',
+                enabled: !_backupBusy,
+                onClick: _importBackup,
+              ),
+            ],
+          ),
+        ),
+        const MiuixSmallTitle('WebDAV'),
+        BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    MiuixTextField(
+                      controller: _webdavUrl,
+                      insideMargin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      trailingIcon: const SizedBox(width: 48, height: 48),
+                      label: '服务器 URL',
+                      singleLine: true,
+                      enabled: _webdavLoaded && !_backupBusy,
+                      keyboardType: TextInputType.url,
+                    ),
+                    const SizedBox(height: 12),
+                    MiuixTextField(
+                      controller: _webdavUsername,
+                      insideMargin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      trailingIcon: const SizedBox(width: 48, height: 48),
+                      label: '账号',
+                      singleLine: true,
+                      enabled: _webdavLoaded && !_backupBusy,
+                    ),
+                    const SizedBox(height: 12),
+                    MiuixTextField(
+                      controller: _webdavPassword,
+                      insideMargin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      label: '密码',
+                      singleLine: true,
+                      enabled: _webdavLoaded && !_backupBusy,
+                      obscureText: !_webdavPasswordVisible,
+                      trailingIcon: SizedBox.square(
+                        dimension: 48,
+                        child: IconButton(
+                          tooltip: _webdavPasswordVisible ? '隐藏密码' : '显示密码',
+                          onPressed: _webdavLoaded && !_backupBusy
+                              ? () => setState(
+                                  () => _webdavPasswordVisible =
+                                      !_webdavPasswordVisible,
+                                )
+                              : null,
+                          icon: Icon(
+                            _webdavPasswordVisible
+                                ? Icons.visibility
+                                : Icons.visibility_off,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              MiuixArrowPreference(
+                title: '备份到 WebDAV',
+                summary: _backupOperation == _BackupOperation.exporting
+                    ? '正在备份…'
+                    : null,
+                enabled: _webdavLoaded && !_backupBusy,
+                onClick: () => _exportBackup(webdav: true),
+              ),
+              MiuixArrowPreference(
+                title: '从 WebDAV 恢复',
+                summary: _backupOperation == _BackupOperation.importing
+                    ? '正在恢复…'
+                    : null,
+                enabled: _webdavLoaded && !_backupBusy,
+                onClick: () => _importBackup(webdav: true),
+              ),
+              MiuixArrowPreference(
+                title: '保存连接配置',
+                enabled: _webdavLoaded && !_backupBusy,
+                onClick: _saveWebdavSettings,
+              ),
+            ],
+          ),
+        ),
+        const MiuixSmallTitle('关于'),
+        BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              MiuixArrowPreference(
+                title: 'BakaMusic',
+                summary: _version.isEmpty ? '音乐播放器' : '版本 $_version',
+                enabled: false,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          list,
+          Positioned.fill(
+            child: MiuixOverlayDialog(
+              show: _showDirectoryDialog,
+              title: '下载路径',
+              onDismissRequest: () {
+                if (!_directoryBusy) {
+                  setState(() => _showDirectoryDialog = false);
+                }
+              },
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MiuixTextField(
+                    controller: _directoryController,
+                    label: '文件夹绝对路径',
+                    singleLine: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _saveDirectory(),
+                    trailingIcon: DownloadDirectory.supportsPicker
+                        ? Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Tooltip(
+                              message: '选择文件夹',
+                              child: MiuixIconButton(
+                                onPressed: _directoryBusy
+                                    ? null
+                                    : _pickDirectory,
+                                child: const MiuixIcon(
+                                  icon: Icons.folder_open_rounded,
+                                  size: 22,
+                                  contentDescription: '选择文件夹',
+                                ),
+                              ),
+                            ),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      MiuixTextButton(
+                        '恢复默认',
+                        onPressed: _directoryBusy
+                            ? null
+                            : () => _saveDirectory(reset: true),
+                        insideMargin: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 13,
+                        ),
+                      ),
+                      const Spacer(),
+                      MiuixTextButton(
+                        '取消',
+                        onPressed: _directoryBusy
+                            ? null
+                            : () =>
+                                  setState(() => _showDirectoryDialog = false),
+                      ),
+                      const SizedBox(width: 8),
+                      MiuixButton(
+                        onPressed: _directoryBusy ? null : _saveDirectory,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(
+                          context,
+                        ),
+                        child: Text(_directoryBusy ? '正在保存' : '保存'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: MiuixOverlayDialog(
+              show: _showFileTemplateDialog,
+              title: '文件命名模板',
+              summary: '变量：{title} {artist} {album} {quality} {platform} {id}',
+              onDismissRequest: () =>
+                  setState(() => _showFileTemplateDialog = false),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MiuixOverlayDropdownPreference(
+                    title: '常用模板',
+                    items: downloadFileTemplatePresets.keys.toList(),
+                    selectedIndex: downloadFileTemplatePresets.values
+                        .toList()
+                        .indexOf(_fileTemplateController.text)
+                        .clamp(0, downloadFileTemplatePresets.length - 1),
+                    onSelectedIndexChange: (index) {
+                      setState(() {
+                        _fileTemplateController.text =
+                            downloadFileTemplatePresets.values.elementAt(index);
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  MiuixTextField(
+                    controller: _fileTemplateController,
+                    label: '自定义模板',
+                    singleLine: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _saveFileTemplate(),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      MiuixTextButton(
+                        '取消',
+                        onPressed: () =>
+                            setState(() => _showFileTemplateDialog = false),
+                      ),
+                      const SizedBox(width: 8),
+                      MiuixButton(
+                        onPressed: _saveFileTemplate,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(
+                          context,
+                        ),
+                        child: const Text('保存'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

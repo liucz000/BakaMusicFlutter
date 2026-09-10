@@ -1,0 +1,107 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/widgets/track_quality_picker.dart';
+import 'package:baka_music/download/download_service.dart';
+
+void main() {
+  final track = Track(platform: 'fixture', id: 42, title: 'Song');
+  testWidgets(
+    'quality sheet shows sizes without any icons and returns selection',
+    (tester) async {
+      (Track, String)? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                child: const Text('open'),
+                onPressed: () async {
+                  selected = await showModalBottomSheet<(Track, String)>(
+                    context: context,
+                    builder: (_) => TrackQualityPicker(
+                      title: '下载音质',
+                      selected: '320k',
+                      load: () async => (
+                        track,
+                        const [
+                          TrackQualityChoice('flac', '24.80 MB'),
+                          TrackQualityChoice('320k', '8.40 MB'),
+                          TrackQualityChoice('96k', '2.40 MB'),
+                          TrackQualityChoice('128k', ''),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('24.80 MB'), findsOneWidget);
+      expect(find.text('8.40 MB'), findsOneWidget);
+      expect(find.text('流畅音质 96K'), findsOneWidget);
+      expect(find.text('大小未知'), findsOneWidget);
+      expect(find.byType(Icon), findsNothing);
+      await tester.tap(find.text('24.80 MB'));
+      await tester.pumpAndSettle();
+      expect(selected?.$2, 'flac');
+      expect(selected?.$1, same(track));
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('loading and error offer retry without invented sizes', (
+    tester,
+  ) async {
+    var calls = 0;
+    final pending = Completer<(Track, List<TrackQualityChoice>)>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TrackQualityPicker(
+            title: '播放音质',
+            load: () {
+              calls++;
+              return calls == 1
+                  ? pending.future
+                  : Future.value((track, <TrackQualityChoice>[]));
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.text('正在获取音质与大小…'), findsOneWidget);
+    pending.completeError(StateError('fixture failure'));
+    await tester.pumpAndSettle();
+    expect(find.text('音质信息获取失败'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无可用音质'), findsOneWidget);
+    expect(calls, 2);
+  });
+  test('download quality survives persistence and retry copies; legacy stays automatic', () {
+    final task = DownloadTask(
+      id: 'fixture',
+      track: track,
+      url: '',
+      quality: 'flac',
+      requestedQuality: 'flac',
+      filePath: 'song',
+      state: DownloadTaskState.queued,
+      receivedBytes: 0,
+      totalBytes: 0,
+    );
+    final restored = DownloadTask.fromJson(task.toJson())
+        .copyWith(state: DownloadTaskState.failed);
+    expect(restored.requestedQuality, 'flac');
+    expect(restored.quality, 'flac');
+    final legacy = task.toJson()..remove('requestedQuality');
+    expect(DownloadTask.fromJson(legacy).requestedQuality, isNull);
+  });
+}

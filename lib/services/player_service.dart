@@ -1,0 +1,914 @@
+// BakaMusic - 播放服务（D7：平台侧播放；M2 播放核心）。
+//
+// 职责与边界：
+// - just_audio 出声，audio_service 接系统（通知栏/锁屏/音频焦点/耳机按键）。
+// - Rust owns queue order, repeat/shuffle, source resolution and listening time.
+// - Dart mirrors native snapshots and forwards platform player events/commands.
+// - auto-advance 用 just_audio 可靠的 ProcessingState.completed 语义，
+//   不用 MusicFree 往队列塞假轨的 hack。
+// - 队列/模式/进度经 SharedPreferences 持久化，重启恢复（不自动出声）。
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:isolate';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/model/models.dart';
+import '../rust/bridge.dart';
+import '../player/flowing_background.dart';
+import 'library_service.dart';
+import 'quality_resolver.dart';
+import 'media_notification.dart';
+import 'background_playback.dart';
+
+enum BakaLoopMode { off, one, all }
+
+@immutable
+class PlayerQueueSnapshot {
+  const PlayerQueueSnapshot({this.tracks = const [], this.currentIndex = -1});
+
+  final List<Track> tracks;
+  final int currentIndex;
+
+  Track? get current => currentIndex >= 0 && currentIndex < tracks.length
+      ? tracks[currentIndex]
+      : null;
+}
+
+/// audio_service 的 handler：把 just_audio 的状态镜像给系统媒体会话，
+/// 并把系统控制键（通知栏上一首/下一首、耳机线控）转给 [PlayerService]。
+class BakaAudioHandler extends BaseAudioHandler {
+  final AudioPlayer player;
+
+  /// 由 PlayerService 注入；系统控制键最终驱动队列。
+  void Function()? onSkipNext;
+  void Function()? onSkipPrevious;
+  void Function()? onBeforeSeek;
+  Future<void> Function()? onToggleFavorite;
+  Future<void> Function()? onToggleDesktopLyrics;
+  bool _favorite = false;
+  DesktopLyricsNotificationState _lyricsState =
+      DesktopLyricsNotificationState.off;
+
+  void setDesktopLyricsState({required bool enabled, required bool locked}) {
+    final next = !enabled
+        ? DesktopLyricsNotificationState.off
+        : locked
+        ? DesktopLyricsNotificationState.locked
+        : DesktopLyricsNotificationState.enabled;
+    if (_lyricsState == next) return;
+    _lyricsState = next;
+    _broadcastState(player.playerState);
+  }
+
+  bool _videoSuspended = false;
+  bool _loadingSource = false;
+
+  Future<void> cancelPendingLoad() async {
+    if (_loadingSource) await player.stop();
+  }
+
+  void setVideoSuspended(bool value) {
+    _videoSuspended = value;
+    _broadcastState(player.playerState);
+  }
+
+  void setFavorite(bool value) {
+    if (_favorite == value) return;
+    _favorite = value;
+    _broadcastState(player.playerState);
+  }
+
+  BakaAudioHandler({AudioPlayer? audioPlayer})
+    : player = audioPlayer ?? AudioPlayer(useProxyForRequestHeaders: false) {
+    player.playingStream.listen((playing) {
+      if (_videoSuspended && playing) {
+        unawaited(player.pause());
+      }
+    });
+    player.playerStateStream.listen(_broadcastState);
+    player.playbackEventStream.listen(
+      (_) => _broadcastState(player.playerState),
+    );
+    player.durationStream.listen((duration) {
+      final item = mediaItem.value;
+      if (item != null &&
+          duration != null &&
+          duration > Duration.zero &&
+          item.duration != duration) {
+        mediaItem.add(item.copyWith(duration: duration));
+      }
+    });
+  }
+
+  void _broadcastState(PlayerState state) {
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: _videoSuspended
+            ? const []
+            : mediaNotificationControls(
+                playing: state.playing,
+                favorite: _favorite,
+                lyricsState: _lyricsState,
+              ),
+        androidCompactActionIndices: _videoSuspended
+            ? const []
+            : const [1, 2, 3],
+        systemActions: _videoSuspended ? const {} : const {MediaAction.seek},
+        processingState: switch (state.processingState) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: state.playing,
+        updatePosition: player.position,
+        bufferedPosition: player.bufferedPosition,
+        speed: player.speed,
+      ),
+    );
+  }
+
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    if (name == lyricsNotificationAction) {
+      await onToggleDesktopLyrics?.call();
+      return {'available': onToggleDesktopLyrics != null};
+    }
+    if (name == favoriteNotificationAction) {
+      await onToggleFavorite?.call();
+      return null;
+    }
+    return super.customAction(name, extras);
+  }
+
+  /// 播一条插件解析出的地址。headers 必须带上（bilibili 缺 Referer 403）。
+  Future<void> playTrack(
+    Track track,
+    MediaSource source, {
+    Duration? initialPosition,
+    bool autoPlay = true,
+    bool Function()? isCurrent,
+  }) async {
+    await player.pause();
+    if (isCurrent != null && !isCurrent()) return;
+    final item = MediaItem(
+      id: source.url,
+      title: track.title,
+      artist: track.artists.join(', '),
+      album: track.album ?? track.platform,
+      artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
+      duration: track.durationMs == null || track.durationMs! <= 0
+          ? null
+          : Duration(milliseconds: track.durationMs!),
+    );
+    mediaItem.add(item);
+    _loadingSource = true;
+    try {
+      await player.setAudioSource(
+        AudioSource.uri(Uri.parse(source.url), headers: source.headers),
+        initialPosition: initialPosition,
+      );
+    } finally {
+      _loadingSource = false;
+    }
+    if (isCurrent != null && !isCurrent()) return;
+    // just_audio 的 play() Future 会到暂停/停止/播完才结束。播放命令必须在
+    // 已发给平台后立即返回，否则搜索页 loading、历史记录和持久化都会一直
+    // 等到整首歌结束。运行期错误由 PlayerService 的 errorStream 订阅呈现。
+    if (autoPlay && !_videoSuspended) {
+      unawaited(player.play().catchError((Object _) {}));
+    }
+  }
+
+  @override
+  Future<void> play() async {
+    if (!_videoSuspended) await player.play();
+  }
+
+  @override
+  Future<void> pause() => player.pause();
+
+  @override
+  Future<void> stop() async {
+    await player.stop();
+    await super.stop();
+  }
+
+  @override
+  Future<void> seek(Duration position) {
+    if (_videoSuspended) return Future.value();
+    onBeforeSeek?.call();
+    return player.seek(position);
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    if (!_videoSuspended) onSkipNext?.call();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (!_videoSuspended) onSkipPrevious?.call();
+  }
+}
+
+/// 全局播放门面 + 队列编排。
+class PlayerService {
+  PlayerService._(this.handler, this._resolver) {
+    // 播完自动接续（completed 是 just_audio 的可靠结束语义）。
+    handler.player.processingStateStream.listen((state) {
+      if (state == ProcessingState.completed) _onTrackEnded();
+    });
+    handler.player.errorStream.listen((error) {
+      if (_pendingPlaybackToken != null) return;
+      playbackError.value = error.message ?? error.toString();
+    });
+    handler.player.positionStream.listen(_onStatsPosition);
+    handler.player.playingStream.listen(_onStatsPlayingChanged);
+    // 拔耳机暂停（becomingNoisy 在 audio_session 包里）。
+    AudioSession.instance.then((session) {
+      session.becomingNoisyEventStream.listen((_) {
+        handler.pause();
+      });
+    });
+    handler.onSkipNext = () => next();
+    handler.onSkipPrevious = () => previous();
+    handler.onBeforeSeek = _onBeforeStatsSeek;
+    handler.onToggleFavorite = _toggleNotificationFavorite;
+    currentTrack.addListener(_refreshNotificationFavorite);
+    currentTrack.addListener(() {
+      unawaited(FlowingBackground.preload(currentTrack.value?.artwork));
+    });
+    LibraryService.instance.favoritesRevision.addListener(
+      _refreshNotificationFavorite,
+    );
+  }
+
+  int _favoriteRevision = 0;
+  bool _favoriteBusy = false;
+
+  Future<void> _refreshNotificationFavorite() async {
+    final revision = ++_favoriteRevision;
+    final track = currentTrack.value;
+    handler.setFavorite(false);
+    if (track == null) return;
+    try {
+      final favorite = await LibraryService.instance.isFavorite(track);
+      if (revision == _favoriteRevision) handler.setFavorite(favorite);
+    } catch (_) {
+      // A database error must not interrupt playback or media controls.
+    }
+  }
+
+  Future<void> _toggleNotificationFavorite() async {
+    final track = currentTrack.value;
+    if (track == null || _favoriteBusy) return;
+    _favoriteBusy = true;
+    try {
+      await LibraryService.instance.toggleFavorite(track);
+    } catch (error) {
+      playbackError.value = '收藏失败：$error';
+    } finally {
+      _favoriteBusy = false;
+    }
+  }
+
+  final BakaAudioHandler handler;
+  final QualityResolver _resolver;
+
+  static PlayerService? _instance;
+
+  /// 播放队列与索引。_order 是播放顺序（队列下标的排列），随机模式时
+  /// 与队列顺序不同；_orderPos 是 _order 里「当前」的位置。
+  final List<Track> _queue = [];
+  int _queueIndex = -1;
+  int? _nativePlayToken;
+  Future<void> _sourceTail = Future<void>.value();
+
+  BakaLoopMode _loopMode = BakaLoopMode.off;
+  bool _shuffle = false;
+
+  /// 防止并发解析互相踩（快速连点、auto-advance 与手动切歌竞态）。
+  int _playToken = 0;
+  int? _pendingPlaybackToken;
+  bool _videoActive = false;
+
+  /// The returned release function is idempotent and owns only this music state.
+  Future<Future<void> Function(bool resume)> suspendForVideo() async {
+    if (_videoActive) throw StateError('MV is already open');
+    _videoActive = true;
+    final wasPlaying = isPlaying;
+    final track = currentTrack.value;
+    final token = _playToken;
+    handler.setVideoSuspended(true);
+    try {
+      await handler.pause();
+    } catch (_) {
+      _videoActive = false;
+      handler.setVideoSuspended(false);
+      rethrow;
+    }
+    var released = false;
+    return (bool resume) async {
+      if (released) return;
+      released = true;
+      _videoActive = false;
+      handler.setVideoSuspended(false);
+      if (resume &&
+          wasPlaying &&
+          token == _playToken &&
+          currentTrack.value == track) {
+        unawaited(
+          handler.play().catchError((Object error) {
+            playbackError.value = error.toString();
+          }),
+        );
+      }
+    };
+  }
+
+  Duration? _resumePositionMs;
+
+  /// 当前听歌统计会话。position 只累计正常向前推进的小差值；seek 会显式
+  /// 跳过下一次位置事件。每累计 15 秒落库一次，避免进程被回收时丢整段时长。
+  Future<void> _statsWriteTail = Future<void>.value();
+
+  // ---- UI 绑定点 ----
+  final ValueNotifier<Track?> currentTrack = ValueNotifier(null);
+
+  /// Provider metadata for the actual source, separate from library identity.
+  final ValueNotifier<Track?> resolvedTrack = ValueNotifier(null);
+  final ValueNotifier<BakaLoopMode> loopModeNotifier = ValueNotifier(
+    BakaLoopMode.off,
+  );
+  final ValueNotifier<bool> shuffleNotifier = ValueNotifier(false);
+  final ValueNotifier<String?> playbackError = ValueNotifier(null);
+  final activeQualityNotifier = ValueNotifier<String?>(null);
+
+  final ValueNotifier<String> preferredQualityNotifier = ValueNotifier(
+    QualityResolver.defaultPreferredQuality,
+  );
+  final ValueNotifier<PlayerQueueSnapshot> queueNotifier = ValueNotifier(
+    const PlayerQueueSnapshot(),
+  );
+
+  static void init(
+    BakaAudioHandler handler,
+    RustBridge bridge, {
+    QualityResolver? resolver,
+  }) {
+    if (_instance != null) return;
+    _instance = PlayerService._(handler, resolver ?? QualityResolver(bridge));
+  }
+
+  static PlayerService get instance {
+    final service = _instance;
+    if (service == null) {
+      throw StateError('PlayerService.init() has not been called');
+    }
+    return service;
+  }
+
+  // ---- 队列操作 ----
+
+  final lyricOffsetMs = ValueNotifier<int>(0);
+
+  int lyricOffsetFor(Track track) =>
+      RustBridge.instance.playbackQueue({
+            'command': 'lyricOffsetGet',
+            'platform': track.platform,
+            'id': track.id,
+          })['offsetMs']
+          as int;
+
+  Future<void> setLyricOffset(Track track, int offsetMs) async {
+    _queueCommand('lyricOffset', {
+      'platform': track.platform,
+      'id': track.id,
+      'offsetMs': offsetMs,
+    });
+    await _persist();
+  }
+
+  Future<void> updateLyricSource(Track track, Track? source) async {
+    _queueCommand('lyricSource', {
+      'platform': track.platform,
+      'id': track.id,
+      'source': source == null ? null : _nativeTrack(source),
+    });
+    final current = currentTrack.value;
+    if (current?.platform == track.platform && current?.id == track.id) {
+      final resolved = resolvedTrack.value ?? current!;
+      resolvedTrack.value = Track.fromJson(
+        resolved.toPluginJson(),
+        platform: resolved.platform,
+      );
+    }
+    await _persist();
+  }
+
+  Future<void> updateArtwork(
+    Track track,
+    String? url, {
+    bool reset = false,
+  }) async {
+    _queueCommand(reset ? 'artworkReset' : 'artwork', {
+      'platform': track.platform,
+      'id': track.id,
+      'artwork': url,
+    });
+    if (_queueIndex >= 0 && _queueIndex < _queue.length) {
+      currentTrack.value = _queue[_queueIndex];
+      final item = handler.mediaItem.value;
+      final current = currentTrack.value!;
+      if (item != null &&
+          current.platform == track.platform &&
+          current.id == track.id) {
+        handler.mediaItem.add(
+          item.copyWith(artUri: Uri.tryParse(current.artwork ?? '')),
+        );
+      }
+    }
+    await _persist();
+  }
+
+  Future<void> playById(String pluginId, String input) async {
+    final bridge = RustBridge.instance;
+    final result = (await bridge.callEntry(pluginId, '__playById', [
+      input,
+      [
+        for (final track in _queue)
+          {
+            ...track.toPluginJson(),
+            'platform': bridge.pluginFor(track.platform)?.id ?? track.platform,
+          },
+      ],
+    ]) as Map).cast<String, dynamic>();
+    final track = Track.fromJson(
+      (result['track'] as Map).cast<String, dynamic>(),
+      platform: pluginId,
+    );
+    // Resolution is asynchronous: match again against the current queue.
+    final existing = _queue.indexWhere(
+      (t) =>
+          (bridge.pluginFor(t.platform)?.id ?? t.platform) == pluginId &&
+          t.id.toString() == track.id.toString(),
+    );
+    if (existing >= 0) {
+      await playAt(existing);
+    } else {
+      await _applyQueueAction(
+        _queueCommand('appendPlay', {'track': _nativeTrack(track)}),
+      );
+    }
+    if (playbackError.value != null) throw StateError(playbackError.value!);
+  }
+
+  /// 用一份列表替换整个队列并从 [startIndex] 播（搜索页点歌的主入口）。
+  Future<void> playQueue(List<Track> tracks, {int startIndex = 0}) async {
+    if (tracks.isEmpty) return;
+    await _applyQueueAction(
+      _queueCommand('replace', {
+        'tracks': tracks.map(_nativeTrack).toList(),
+        'index': startIndex.clamp(0, tracks.length - 1),
+      }),
+    );
+  }
+
+  /// 插播：把单曲插到当前曲目之后，立即播放它。
+  Future<void> insertNext(Track track) async {
+    await _applyQueueAction(
+      _queueCommand('insert', {'track': _nativeTrack(track)}),
+    );
+  }
+
+  Future<void> removeAt(int queueIndex) async {
+    if (queueIndex < 0 || queueIndex >= _queue.length) return;
+    await _applyQueueAction(_queueCommand('remove', {'index': queueIndex}));
+  }
+
+  /// 从队列页点选指定曲目。
+  Future<void> playAt(int queueIndex) => _playAt(queueIndex);
+
+  /// 将 [oldIndex] 的曲目移动到移除后的 [newIndex]。
+  Future<void> reorder(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    if (newIndex < 0 || newIndex >= _queue.length || oldIndex == newIndex) {
+      return;
+    }
+    await _applyQueueAction(
+      _queueCommand('move', {'index': oldIndex, 'to': newIndex}),
+    );
+  }
+
+  Future<void> clearQueue() async {
+    await _applyQueueAction(_queueCommand('clear'));
+  }
+
+  /// 随机开关。开启时保持当前曲不动，打乱其余的播放顺序。
+  Future<void> toggleShuffle() async {
+    await _applyQueueAction(_queueCommand('shuffle'));
+  }
+
+  Future<void> cycleLoopMode() async {
+    await _applyQueueAction(_queueCommand('repeat'));
+  }
+
+  BakaLoopMode get loopMode => _loopMode;
+  bool get shuffle => _shuffle;
+
+  /// 偏好音质（设置页读写）。
+  String get preferredQuality => _resolver.preferredQuality;
+  Future<void> setPreferredQuality(String quality) async {
+    _resolver.preferredQuality = quality;
+    preferredQualityNotifier.value = quality;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('playback.preferredQuality', quality);
+    } catch (_) {}
+  }
+
+  Future<void> switchQuality(String quality) async {
+    if (!QualityResolver.qualityChoices.containsKey(quality)) {
+      throw ArgumentError.value(quality, 'quality');
+    }
+    final track = currentTrack.value;
+    final position = handler.player.position;
+    final wasPlaying = isPlaying;
+    await setPreferredQuality(quality);
+    if (track == null || currentTrack.value != track || _queueIndex < 0) return;
+    await _playCurrent(seekTo: position, autoPlay: wasPlaying);
+  }
+
+  int get queueLength => _queue.length;
+  Track? trackAt(int queueIndex) =>
+      queueIndex >= 0 && queueIndex < _queue.length ? _queue[queueIndex] : null;
+
+  // ---- 播放控制 ----
+
+  Future<void> togglePlayPause() async {
+    if (!handler.player.playing) {
+      final resumed = _resumePositionMs;
+      final needsFreshStart =
+          handler.player.processingState == ProcessingState.idle;
+      if (needsFreshStart && currentTrack.value != null) {
+        // 恢复态：解析 + seek 到上次进度。
+        await _playCurrent(seekTo: resumed);
+        return;
+      }
+    }
+    if (handler.player.playing) {
+      await handler.pause();
+    } else {
+      await handler.play();
+    }
+  }
+
+  Future<void> next({bool auto = false}) async {
+    await _applyQueueAction(_queueCommand(auto ? 'ended' : 'next'));
+  }
+
+  Future<void> previous() async {
+    await _applyQueueAction(
+      _queueCommand('previous', {
+        'positionMs': handler.player.position.inMilliseconds,
+      }),
+    );
+  }
+
+  Future<void> stop() async {
+    ++_playToken;
+    _pendingPlaybackToken = null;
+    RustBridge.instance.beginPlaybackRequest();
+    _finishListeningSession();
+    await handler.stop();
+    await _persist();
+  }
+
+  /// 解析当前曲并出声。整个异步过程挂 [_playToken] 下，过期即弃。
+  Future<void> _playCurrent({Duration? seekTo, bool autoPlay = true}) async {
+    if (autoPlay) unawaited(BackgroundPlayback.requestNotificationPermission());
+    final token = ++_playToken;
+    _pendingPlaybackToken = token;
+    final nativeToken = RustBridge.instance.beginPlaybackRequest();
+    final track = _queue[_queueIndex];
+    resolvedTrack.value = null;
+    currentTrack.value = track;
+    playbackError.value = null;
+    activeQualityNotifier.value = null;
+    try {
+      final started = Stopwatch()..start();
+      await handler.cancelPendingLoad();
+      if (token != _playToken) return;
+      var resolved = await _resolver.resolveDetailed(track, token: nativeToken);
+      if (token != _playToken) return;
+      playbackError.value = null;
+      _finishListeningSession();
+      Future<void> load() {
+        final next = _sourceTail.then((_) async {
+          if (token != _playToken) return;
+          await handler.playTrack(
+            track,
+            resolved.source,
+            initialPosition: seekTo,
+            autoPlay: autoPlay,
+            isCurrent: () => token == _playToken,
+          );
+        });
+        _sourceTail = next.catchError((Object _) {});
+        return next;
+      }
+
+      try {
+        await load();
+      } catch (_) {
+        if (token != _playToken) return;
+        if (resolved.diagnostics['cacheHit'] != true) rethrow;
+        resolved = await _resolver.resolveDetailed(
+          track,
+          token: nativeToken,
+          fresh: true,
+        );
+        if (token != _playToken) return;
+        await load();
+      }
+      if (token != _playToken) return;
+      if (kDebugMode) {
+        debugPrint(
+          'Playback ready: ${started.elapsedMilliseconds}ms; '
+          'resolve=${resolved.diagnostics['elapsedMs']}ms; '
+          'cache=${resolved.diagnostics['cacheHit']}; '
+          'stages=${resolved.diagnostics['timings']}',
+        );
+      }
+      playbackError.value = null;
+      activeQualityNotifier.value = resolved.quality;
+      _nativePlayToken = nativeToken;
+      resolvedTrack.value = resolved.resolvedTrack;
+      _beginListeningSession(track);
+      _resumePositionMs = null;
+      _pendingPlaybackToken = null;
+      // 历史是旁路能力：本地库写失败时，已经开始的音频不能被标成播放失败。
+      try {
+        await Future.wait([
+          LibraryService.instance.recordPlayed(track),
+          LibraryService.instance.recordPlayStarted(track),
+        ]);
+      } catch (_) {}
+      await _persist();
+    } catch (error) {
+      if (token != _playToken) return;
+      playbackError.value = error.toString();
+      // Keep the selected track visible on failure or timeout.
+    } finally {
+      if (_pendingPlaybackToken == token) _pendingPlaybackToken = null;
+    }
+  }
+
+  Future<void> _playAt(int queueIndex, {Duration? seekTo}) async {
+    if (queueIndex < 0 || queueIndex >= _queue.length) return;
+    _queueCommand('play', {'index': queueIndex});
+    await _playCurrent(seekTo: seekTo);
+  }
+
+  void _onTrackEnded() {
+    if (_videoActive || _pendingPlaybackToken != null) return;
+    unawaited(next(auto: true));
+  }
+
+  Future<void> _repeatCurrentTrack() async {
+    final token = _playToken;
+    final track = currentTrack.value;
+    if (track == null) return;
+    _finishListeningSession();
+    await handler.seek(Duration.zero);
+    if (token != _playToken) return;
+    _beginListeningSession(track);
+    unawaited(handler.play().catchError((Object _) {}));
+    _onStatsPlayingChanged(true);
+    try {
+      await Future.wait([
+        LibraryService.instance.recordPlayed(track),
+        LibraryService.instance.recordPlayStarted(track),
+      ]);
+    } catch (_) {}
+  }
+
+  // ---- 听歌统计 ----
+
+  void _beginListeningSession(Track track) {
+    _listeningEvent('begin', {
+      'track': _nativeTrack(track),
+      'playing': handler.player.playing,
+    });
+  }
+
+  void _onStatsPosition(Duration position) {
+    final nativeToken = _nativePlayToken;
+    if (nativeToken != null) {
+      RustBridge.instance.playbackProgress(
+        token: nativeToken,
+        positionMs: position.inMilliseconds,
+        durationMs: handler.player.duration?.inMilliseconds ?? 0,
+        playing: handler.player.playing,
+        preferred: preferredQuality,
+      );
+    }
+    _listeningEvent('position', {'positionMs': position.inMilliseconds});
+  }
+
+  void _onStatsPlayingChanged(bool playing) {
+    _listeningEvent('playing', {'playing': playing});
+  }
+
+  void _onBeforeStatsSeek() {
+    _listeningEvent('seek');
+  }
+
+  void _finishListeningSession() {
+    _listeningEvent('finish');
+  }
+
+  void _listeningEvent(String event, [Map<String, dynamic> args = const {}]) {
+    final result = RustBridge.instance.playbackListening({
+      'event': event,
+      'positionMs': handler.player.position.inMilliseconds,
+      ...args,
+    });
+    if (result == null) return;
+    final item = result['track'] as Map;
+    final track = Track.fromJson(
+      (item['raw'] as Map).cast<String, dynamic>(),
+      platform: item['platform'] as String,
+    );
+    final milliseconds = result['milliseconds'] as int;
+    _statsWriteTail = _statsWriteTail.then((_) async {
+      try {
+        await LibraryService.instance.addListenedDuration(track, milliseconds);
+      } catch (_) {
+        // 统计写入是旁路能力，不打断播放。
+      }
+    });
+  }
+
+  static Map<String, dynamic> _nativeTrack(Track track) => {
+    'platform': track.platform,
+    'raw': track.toPluginJson(),
+  };
+
+  String _queueCommand(String command, [Map<String, dynamic> args = const {}]) {
+    final state = RustBridge.instance.playbackQueue({
+      'command': command,
+      ...args,
+    });
+    final tracks = state['tracks'] as List?;
+    if (tracks != null) {
+      _queue
+        ..clear()
+        ..addAll(
+          tracks.map(
+            (item) => Track.fromJson(
+              (item['raw'] as Map).cast<String, dynamic>(),
+              platform: item['platform'] as String,
+            ),
+          ),
+        );
+    }
+    _queueIndex = state['index'] as int;
+    lyricOffsetMs.value = state['lyricOffsetMs'] as int? ?? 0;
+    _shuffle = state['shuffle'] as bool;
+    _loopMode = BakaLoopMode.values.byName(state['loopMode'] as String);
+    shuffleNotifier.value = _shuffle;
+    loopModeNotifier.value = _loopMode;
+    _publishQueue();
+    return state['action'] as String;
+  }
+
+  Future<void> _applyQueueAction(String action) async {
+    switch (action) {
+      case 'play':
+        await _playCurrent();
+      case 'repeat':
+        await _repeatCurrentTrack();
+      case 'seekStart':
+        await handler.seek(Duration.zero);
+      case 'stop':
+        await stop();
+        if (_queue.isNotEmpty) return;
+        _resumePositionMs = null;
+        resolvedTrack.value = null;
+        currentTrack.value = null;
+      default:
+        await _persist();
+    }
+  }
+
+  void _publishQueue() {
+    queueNotifier.value = PlayerQueueSnapshot(
+      tracks: List.unmodifiable(_queue),
+      currentIndex: _queueIndex,
+    );
+  }
+
+  // ---- 持久化 ----
+
+  static const _prefsKey = 'player.state.v1';
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final state = {
+        'lyricSources': RustBridge.instance.playbackQueue({
+          'command': 'snapshot',
+        })['lyricSources'],
+        'lyricOffsets': RustBridge.instance.playbackQueue({
+          'command': 'snapshot',
+        })['lyricOffsets'],
+        'artworkOverrides': RustBridge.instance.playbackQueue({
+          'command': 'snapshot',
+        })['artworkOverrides'],
+        'queue': [
+          for (final t in _queue) {'platform': t.platform, 'raw': t.raw},
+        ],
+        'index': _queueIndex,
+        'loopMode': _loopMode.name,
+        'shuffle': _shuffle,
+        // 进度采样于保存时刻；恢复后首次播放 seek 到这里。
+        'positionMs': handler.player.position.inMilliseconds,
+      };
+      final encoded = await Isolate.run(() => jsonEncode(state));
+      await prefs.setString(_prefsKey, encoded);
+    } catch (_) {
+      // 持久化失败不影响播放。
+    }
+  }
+
+  /// 启动恢复：队列/模式/当前曲回到内存，**不自动出声**。
+  /// 恢复的进度暂存 [_resumePositionMs]，用户按播放时 seek 过去。
+  Future<void> restoreFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null) return;
+      final state = jsonDecode(raw) as Map<String, dynamic>;
+      final queueJson = state['queue'] as List? ?? [];
+      final tracks = <Track>[];
+      for (final item in queueJson) {
+        if (item is Map<String, dynamic> &&
+            item['raw'] is Map<String, dynamic>) {
+          tracks.add(
+            Track.fromJson(
+              item['raw'] as Map<String, dynamic>,
+              platform: item['platform'].toString(),
+            ),
+          );
+        }
+      }
+
+      _queueCommand('restore', {
+        'lyricSources': state['lyricSources'],
+        'lyricOffsets': state['lyricOffsets'],
+        'artworkOverrides': state['artworkOverrides'],
+        'tracks': tracks.map(_nativeTrack).toList(),
+        'index': tracks.isEmpty
+            ? 0
+            : (state['index'] as num? ?? 0).toInt().clamp(0, tracks.length - 1),
+        'loopMode': state['loopMode'],
+        'shuffle': state['shuffle'],
+      });
+      final savedQuality = prefs.getString('playback.preferredQuality');
+      if (savedQuality != null) {
+        _resolver.preferredQuality = savedQuality;
+        preferredQualityNotifier.value = savedQuality;
+      }
+      final posMs = (state['positionMs'] as num? ?? 0).toInt();
+      if (posMs > 0) _resumePositionMs = Duration(milliseconds: posMs);
+
+      loopModeNotifier.value = _loopMode;
+      shuffleNotifier.value = _shuffle;
+      currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
+      _publishQueue();
+    } catch (_) {
+      // 坏档不阻塞启动。
+    }
+  }
+
+  // ---- UI 读数 ----
+
+  bool get isPlaying => handler.player.playing;
+  Stream<bool> get playingStream => handler.player.playingStream;
+  Stream<Duration> get positionStream => handler.player.positionStream;
+  Stream<Duration?> get durationStream => handler.player.durationStream;
+  Duration get position => handler.player.position;
+  Duration? get duration => handler.player.duration;
+}

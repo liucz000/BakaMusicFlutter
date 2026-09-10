@@ -1,0 +1,663 @@
+//! One isolated QuickJS runtime + context per plugin.
+
+use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    future::{Future, poll_fn},
+    sync::{
+        Weak,
+        atomic::{AtomicU64, Ordering},
+    },
+    task::{Context, Poll, Wake, Waker},
+};
+
+use baka_core::{BakaError, Result};
+use rquickjs::{
+    AsyncContext, AsyncRuntime, CatchResultExt, Coerced, Ctx, Function, Object, Value,
+    function::Rest,
+};
+
+use crate::shim::{self, js::CJS_GLOBALS_JS};
+
+/// Plugins can allocate a lot while parsing a big search response, but a
+/// runaway script must not take the app down with it.
+const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
+
+/// QuickJS defaults to 256 KiB. Several harvested scripts use recursive
+/// descent parsers, so give them room before blaming the host for a stack
+/// overflow that is really a plugin bug.
+const STACK_SIZE: usize = 2 * 1024 * 1024;
+
+/// Upper bound on captured `console` lines. Plugins log per search result, so
+/// an unbounded buffer would grow for as long as the app runs.
+const LOG_CAPACITY: usize = 2000;
+
+/// Identity of a loaded plugin. Carried into every error so a failure names the
+/// plugin that caused it instead of just "javascript error".
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ScriptId(String);
+
+impl ScriptId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ScriptId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<&str> for ScriptId {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<String> for ScriptId {
+    fn from(value: String) -> Self {
+        Self::new(value)
+    }
+}
+
+type LogSink = Arc<Mutex<Vec<String>>>;
+
+type CallWakers = Arc<Mutex<HashMap<u64, Waker>>>;
+struct RuntimeWake(Weak<Mutex<HashMap<u64, Waker>>>);
+impl Wake for RuntimeWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        if let Some(calls) = self.0.upgrade() {
+            let wakers: Vec<_> = calls
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .values()
+                .cloned()
+                .collect();
+            for waker in wakers {
+                waker.wake();
+            }
+        }
+    }
+}
+struct CallRegistration {
+    calls: CallWakers,
+    id: u64,
+}
+impl Drop for CallRegistration {
+    fn drop(&mut self) {
+        let wakers: Vec<_> = {
+            let mut calls = self.calls.lock().unwrap_or_else(|p| p.into_inner());
+            calls.remove(&self.id);
+            calls.values().cloned().collect()
+        };
+        for waker in wakers {
+            waker.wake();
+        }
+    }
+}
+
+/// A single plugin's JavaScript world.
+///
+/// Each `PluginHost` owns its own [`AsyncRuntime`] and [`AsyncContext`], so two
+/// plugins cannot see or clobber each other's globals. That is the whole point
+/// of this design: see the crate docs for the four MusicFree bugs it removes.
+pub struct PluginHost {
+    call_wakers: CallWakers,
+    call_sequence: AtomicU64,
+    id: ScriptId,
+    runtime: AsyncRuntime,
+    context: AsyncContext,
+    logs: LogSink,
+    deadline: Arc<Mutex<std::time::Instant>>,
+}
+
+impl PluginHost {
+    /// Build an isolated context with `console` installed and nothing else.
+    ///
+    /// No network, no timers, no `require`. Those arrive as shims, each one
+    /// together with the script that proves it is needed.
+    pub async fn new(id: impl Into<ScriptId>) -> Result<Self> {
+        let id = id.into();
+
+        let runtime = AsyncRuntime::new().map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+        runtime.set_memory_limit(MEMORY_LIMIT).await;
+        runtime.set_max_stack_size(STACK_SIZE).await;
+
+        let deadline = Arc::new(Mutex::new(
+            std::time::Instant::now() + std::time::Duration::from_secs(30),
+        ));
+        let interrupt_deadline = deadline.clone();
+        runtime
+            .set_interrupt_handler(Some(Box::new(move || {
+                std::time::Instant::now()
+                    > *interrupt_deadline.lock().unwrap_or_else(|p| p.into_inner())
+            })))
+            .await;
+
+        let context = AsyncContext::full(&runtime)
+            .await
+            .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+
+        let logs: LogSink = Arc::new(Mutex::new(Vec::new()));
+
+        let install = {
+            let id = id.clone();
+            let logs = logs.clone();
+            context
+                .with(move |ctx| {
+                    install_console(&ctx, &id, logs)?;
+                    shim::install(&ctx)?;
+                    Ok::<_, BakaError>(())
+                })
+                .await
+        };
+        install?;
+
+        Ok(Self {
+            call_wakers: Arc::new(Mutex::new(HashMap::new())),
+            call_sequence: AtomicU64::new(0),
+            id,
+            runtime,
+            context,
+            logs,
+            deadline,
+        })
+    }
+
+    fn reset_deadline(&self) {
+        *self.deadline.lock().unwrap_or_else(|p| p.into_inner()) =
+            std::time::Instant::now() + std::time::Duration::from_secs(30);
+    }
+
+    pub fn id(&self) -> &ScriptId {
+        &self.id
+    }
+
+    /// Snapshot of everything the plugin has logged so far.
+    pub fn logs(&self) -> Vec<String> {
+        self.logs.lock().map(|l| l.clone()).unwrap_or_default()
+    }
+
+    /// Snapshot, then clear. Useful between calls in a test.
+    pub fn take_logs(&self) -> Vec<String> {
+        self.logs
+            .lock()
+            .map(|mut l| std::mem::take(&mut *l))
+            .unwrap_or_default()
+    }
+
+    /// Evaluate a script for its side effects, then drain the job queue.
+    ///
+    /// This is how a plugin gets loaded: LX scripts assign their entry points
+    /// onto `globalThis` at top level.
+    pub async fn eval(&self, source: &str) -> Result<()> {
+        self.reset_deadline();
+        let id = self.id.clone();
+        self.context
+            .with(move |ctx| {
+                ctx.eval::<Value, _>(source)
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                Ok::<_, BakaError>(())
+            })
+            .await?;
+        self.runtime.idle().await;
+        Ok(())
+    }
+
+    /// Load a CommonJS-style plugin script.
+    ///
+    /// Sets up `module` / `exports` for this context (one script per context,
+    /// so there is no reset problem), evaluates the source, and drains the
+    /// job queue so any top-level async work settles before the first entry
+    /// call.
+    pub async fn load_script(&self, source: &str) -> Result<()> {
+        self.reset_deadline();
+        let id = self.id.clone();
+        let source = source.to_string();
+        self.context
+            .with(move |ctx| {
+                ctx.eval::<Value, _>(CJS_GLOBALS_JS)
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                ctx.eval::<Value, _>(source.as_str())
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                Ok::<_, BakaError>(())
+            })
+            .await?;
+        self.runtime.idle().await;
+        Ok(())
+    }
+
+    /// Load a script following the baka-plugins loader convention.
+    ///
+    /// The baka-plugins server prepends a "request handler" to every plugin
+    /// it serves: the constants the script references (`UPDATE_URL`,
+    /// `API_URL`, `API_KEY`) plus a generated `requestMusicUrl` function
+    /// (generated per configured source — see functions/plugin.js there).
+    /// The scripts call `requestMusicUrl` from `getMediaSource`; loading
+    /// them without the handler is a ReferenceError. `prelude` is that
+    /// handler code, verbatim from the serving side — the host stays
+    /// agnostic about which remote source is configured.
+    pub async fn load_script_with_prelude(&self, source: &str, prelude: &str) -> Result<()> {
+        let wrapped = format!("{prelude}\n{source}");
+        self.load_script(&wrapped).await
+    }
+
+    /// Convenience wrapper: only the UPDATE_URL constant (enough for scripts
+    /// whose URL resolution does not go through the remote handler).
+    pub async fn load_script_from(&self, source: &str, update_url: &str) -> Result<()> {
+        let url_json = serde_json::to_string(update_url)?;
+        let prelude = format!("const UPDATE_URL = {url_json};");
+        self.load_script_with_prelude(source, &prelude).await
+    }
+
+    /// Call an exported plugin function by name and bring the result back as
+    /// JSON.
+    ///
+    /// Await the entry's own Promise; other calls may be awaiting network I/O
+    /// in the same runtime without delaying or overwriting this result.
+    pub async fn call_entry(
+        &self,
+        name: &str,
+        args: &[serde_json::Value],
+    ) -> Result<serde_json::Value> {
+        self.reset_deadline();
+        let id = self.id.clone();
+        let name_for_err = name.to_string();
+        let name_json = serde_json::to_string(name)?;
+        let args_json = serde_json::to_string(args)?;
+
+        let outcome = Arc::new(Mutex::new(None));
+        let completed = outcome.clone();
+        self.context.with(move |ctx| {
+            let callback = Function::new(ctx.clone(), move |ok: bool, value: String| {
+                *completed.lock().unwrap_or_else(|p| p.into_inner()) = Some((ok, value));
+            }).catch(&ctx).map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+            let call = format!("(done => Promise.resolve(__baka_call_entry({name_json}, {args_json})).then(v => done(true, v), e => done(false, String(e && e.message || e))))");
+            let invoke = ctx.eval::<Function, _>(call).catch(&ctx)
+                .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+            invoke.call::<_, Value>((callback,)).catch(&ctx)
+                .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+            Ok::<_, BakaError>(())
+        }).await?;
+        let registration = CallRegistration {
+            calls: self.call_wakers.clone(),
+            id: self.call_sequence.fetch_add(1, Ordering::Relaxed),
+        };
+        // No JS Value lives across an await. Cancelling an FFI call must not
+        // free a Promise from another thread outside QuickJS's runtime lock.
+        let invocation = async {
+            loop {
+                if let Some((ok, value)) = outcome.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                    return if ok { serde_json::from_str(&value).map_err(BakaError::from) }
+                    else { Err(BakaError::js(self.id.as_str(), format!("{name_for_err}: {value}"))) };
+                }
+                match self.runtime.execute_pending_job().await {
+                    Ok(true) | Err(_) => continue,
+                    Ok(false) => {
+                        let mut waiting = true;
+                        poll_fn(|_| if std::mem::take(&mut waiting) { Poll::Pending } else { Poll::Ready(()) }).await;
+                    }
+                }
+            }
+        };
+        let mut invocation = std::pin::pin!(invocation);
+        // QuickJS's internal scheduler has one root waker. Multiplex it across
+        // FFI threads, so a finished/cancelled fast call cannot strand slow I/O.
+        let wake = Waker::from(Arc::new(RuntimeWake(Arc::downgrade(&self.call_wakers))));
+        poll_fn(|cx| {
+            registration
+                .calls
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(registration.id, cx.waker().clone());
+            invocation.as_mut().poll(&mut Context::from_waker(&wake))
+        })
+        .await
+    }
+
+    /// Evaluate an expression and bring the result back as JSON.
+    ///
+    /// Going through `JSON.stringify` keeps the boundary to one well-understood
+    /// format. It also means the result is exactly what a plugin would hand to
+    /// its own caller, which is what the backup schema needs to preserve.
+    pub async fn eval_json(&self, source: &str) -> Result<serde_json::Value> {
+        self.reset_deadline();
+        let id = self.id.clone();
+        let raw = self
+            .context
+            .with(move |ctx| {
+                let value: Value = ctx
+                    .eval(source)
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+
+                let json = ctx
+                    .json_stringify(value)
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+
+                // `undefined` stringifies to None, not to the string "null".
+                let Some(json) = json else {
+                    return Ok::<_, BakaError>(None);
+                };
+
+                let text = json
+                    .to_string()
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+
+                Ok(Some(text))
+            })
+            .await?;
+        match raw {
+            None => Ok(serde_json::Value::Null),
+            Some(text) => serde_json::from_str(&text).map_err(BakaError::from),
+        }
+    }
+
+    /// Whether a global exists and is not `undefined`.
+    ///
+    /// After loading a script this answers the only question that matters at
+    /// M0: did the plugin actually register its entry points?
+    pub async fn has_global(&self, name: &str) -> Result<bool> {
+        let id = self.id.clone();
+        let name = name.to_string();
+        self.context
+            .with(move |ctx| {
+                let value: Option<Value> = ctx
+                    .globals()
+                    .get(name.as_str())
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                Ok::<_, BakaError>(matches!(value, Some(v) if !v.is_undefined()))
+            })
+            .await
+    }
+}
+
+/// Install `console.{log,info,warn,error,debug}`.
+///
+/// Every level lands in the same buffer, tagged, because plugin authors are not
+/// consistent about which level they use for the line you actually want.
+fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
+    let to_js_err = |e: rquickjs::Error| BakaError::js(id.as_str(), e.to_string());
+
+    let console = Object::new(ctx.clone()).map_err(to_js_err)?;
+
+    for level in ["log", "info", "warn", "error", "debug"] {
+        let logs = logs.clone();
+        let plugin = id.as_str().to_string();
+
+        let f = Function::new(ctx.clone(), move |args: Rest<Coerced<String>>| {
+            let body = args
+                .iter()
+                .map(|arg| arg.0.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let line = format!("[{plugin}] {level}: {body}");
+
+            // Mirror to stderr so a hanging plugin still shows progress.
+            eprintln!("{line}");
+
+            if let Ok(mut logs) = logs.lock() {
+                if logs.len() < LOG_CAPACITY {
+                    logs.push(line);
+                }
+            }
+        })
+        .map_err(to_js_err)?;
+
+        console.set(level, f).map_err(to_js_err)?;
+    }
+
+    ctx.globals().set("console", console).map_err(to_js_err)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn evaluates_and_returns_json() {
+        let host = PluginHost::new("test").await.unwrap();
+        let value = host
+            .eval_json("({ ok: true, list: [1, 2, 3], name: 'baka' })")
+            .await
+            .unwrap();
+
+        assert_eq!(value["ok"], serde_json::json!(true));
+        assert_eq!(value["list"], serde_json::json!([1, 2, 3]));
+        assert_eq!(value["name"], serde_json::json!("baka"));
+    }
+
+    #[tokio::test]
+    async fn undefined_becomes_null() {
+        let host = PluginHost::new("test").await.unwrap();
+        assert_eq!(
+            host.eval_json("undefined").await.unwrap(),
+            serde_json::Value::Null
+        );
+    }
+
+    /// The reason this crate exists. Two plugins must not share a global.
+    #[tokio::test]
+    async fn contexts_are_isolated() {
+        let a = PluginHost::new("plugin-a").await.unwrap();
+        let b = PluginHost::new("plugin-b").await.unwrap();
+
+        a.eval("globalThis.leaked = 'from-a';").await.unwrap();
+
+        assert!(a.has_global("leaked").await.unwrap());
+        assert!(!b.has_global("leaked").await.unwrap());
+    }
+
+    /// MusicFree's notes record `let` redeclaration collisions caused by
+    /// reusing one global across plugins. Separate contexts make the same
+    /// declaration in two plugins a non-event.
+    #[tokio::test]
+    async fn same_top_level_declaration_in_two_plugins() {
+        let a = PluginHost::new("plugin-a").await.unwrap();
+        let b = PluginHost::new("plugin-b").await.unwrap();
+
+        a.eval("let env = 'a';").await.unwrap();
+        b.eval("let env = 'b';").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn console_is_captured() {
+        let host = PluginHost::new("test").await.unwrap();
+        host.eval("console.log('hello', 42); console.warn('careful');")
+            .await
+            .unwrap();
+
+        let logs = host.take_logs();
+        assert_eq!(logs.len(), 2);
+        assert!(logs[0].contains("log: hello 42"), "{logs:?}");
+        assert!(logs[1].contains("warn: careful"), "{logs:?}");
+        assert!(host.take_logs().is_empty());
+    }
+
+    #[tokio::test]
+    async fn syntax_error_names_the_plugin() {
+        let host = PluginHost::new("wy").await.unwrap();
+        let err = host.eval("this is not javascript").await.unwrap_err();
+
+        let text = err.to_string();
+        assert!(text.contains("wy"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn thrown_error_is_reported_not_swallowed() {
+        let host = PluginHost::new("kg").await.unwrap();
+        let err = host
+            .eval("throw new Error('no playable url');")
+            .await
+            .unwrap_err();
+
+        let text = err.to_string();
+        assert!(text.contains("no playable url"), "{text}");
+    }
+
+    /// A plugin that has not been loaded has no entry points. `require` and
+    /// friends come from the shim and exist from the start; `module` (and
+    /// with it the plugin's exports) only exists once load_script ran.
+    #[tokio::test]
+    async fn fresh_context_has_no_plugin_globals() {
+        let host = PluginHost::new("test").await.unwrap();
+        assert!(host.has_global("require").await.unwrap());
+        assert!(!host.has_global("module").await.unwrap());
+        assert!(!host.has_global("lx").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn loads_commonjs_and_calls_entries() {
+        let host = PluginHost::new("test").await.unwrap();
+        host.load_script(
+            r#"
+            const { Buffer } = require("buffer");
+            const CryptoJs = require("crypto-js");
+            module.exports = {
+              async echo(x) { return { got: x, md5: CryptoJs.MD5(String(x)).toString() }; },
+              async b64() { return Buffer.from("hi").toString("base64"); },
+            };
+        "#,
+        )
+        .await
+        .unwrap();
+
+        let out = host
+            .call_entry("echo", &[serde_json::json!("abc")])
+            .await
+            .unwrap();
+        assert_eq!(out["got"], serde_json::json!("abc"));
+        assert_eq!(
+            out["md5"],
+            serde_json::json!("900150983cd24fb0d6963f7d28e17f72")
+        );
+
+        let out = host.call_entry("b64", &[]).await.unwrap();
+        assert_eq!(out, serde_json::json!("aGk="));
+    }
+
+    /// The scripts declare `const qs = require("qs")`, `const Buffer`, etc.
+    /// at top level. Those must not collide with shim globals — the shim
+    /// exposes everything as globalThis properties, which top-level `const`
+    /// legally shadows.
+    #[tokio::test]
+    async fn plugin_can_redeclare_shim_module_names() {
+        let host = PluginHost::new("test").await.unwrap();
+        host.load_script(
+            r#"
+            const qs = require("qs");
+            const he = require("he");
+            const bigInt = require("big-integer");
+            const { Buffer } = require("buffer");
+            module.exports = {
+              async run() {
+                const { Buffer: B } = require("buffer");
+                return {
+                  qs: qs.stringify({ a: "1&2", b: "x y" }),
+                  he: he.decode("a &amp; b"),
+                  rsa: bigInt("010001", 16).toString(16),
+                  buf: Buffer.from("ok").toString(),
+                };
+              },
+            };
+        "#,
+        )
+        .await
+        .unwrap();
+        let out = host.call_entry("run", &[]).await.unwrap();
+        assert_eq!(out["qs"], serde_json::json!("a=1%262&b=x%20y"));
+        assert_eq!(out["he"], serde_json::json!("a & b"));
+        assert_eq!(out["rsa"], serde_json::json!("10001"));
+        assert_eq!(out["buf"], serde_json::json!("ok"));
+    }
+
+    #[tokio::test]
+    async fn missing_entry_is_an_error_naming_the_entry() {
+        let host = PluginHost::new("test").await.unwrap();
+        host.load_script("module.exports = {};").await.unwrap();
+        let err = host.call_entry("search", &[]).await.unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("search"), "{text}");
+        assert!(text.contains("test"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn thrown_error_surfaces_message() {
+        let host = PluginHost::new("test").await.unwrap();
+        host.load_script("module.exports = { async boom() { throw new Error('kaboom'); } };")
+            .await
+            .unwrap();
+        let err = host.call_entry("boom", &[]).await.unwrap_err();
+        assert!(err.to_string().contains("kaboom"), "{err}");
+    }
+
+    /// axios against a local server: JSON auto-parse, headers, and the
+    /// validateStatus rejection scripts rely on for fallbacks.
+    #[tokio::test]
+    async fn axios_end_to_end() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            for stream in listener.incoming() {
+                let mut stream = match stream {
+                    Ok(s) => s,
+                    Err(_) => return,
+                };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" {
+                        break;
+                    }
+                }
+                let body = br#"{"ok":true,"items":[1,2,3]}"#;
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+                let _ = stream.write_all(body);
+            }
+        });
+
+        let host = PluginHost::new("test").await.unwrap();
+        host.load_script(
+            r#"
+            const axios = require("axios");
+            module.exports = {
+              async get(url) { const r = await axios.get(url, { timeout: 5000 }); return r.data; },
+            };
+        "#,
+        )
+        .await
+        .unwrap();
+        let out = host
+            .call_entry("get", &[serde_json::json!(format!("http://{addr}/data"))])
+            .await
+            .unwrap();
+        assert_eq!(out["ok"], serde_json::json!(true));
+        assert_eq!(out["items"], serde_json::json!([1, 2, 3]));
+    }
+}

@@ -1,0 +1,368 @@
+# Native lyric migration
+
+## Superseding decision: Flutter rendering (2026-09-10)
+
+Follow-up: restored the Flutter DPR-aware text texture cache for fractional
+word lift and scale, following MusicFree's retained-text transform approach
+(`feed228`, `d74f55f`). TextPainter rasterizes once per layout/DPR; animation
+draws the cached Flutter image with bilinear filtering. Ruby uses the same
+cache path. Layout disposal releases images. Rust timing remains unchanged.
+
+The user stopped the pure Rust renderer migration. Production main-player and
+desktop lyrics now use `flutter_lyric_text.dart`: Flutter TextPainter performs
+shaping, fallback, wrapping and measurement; Canvas draws timed highlights,
+lift, emphasis/glow and ruby. Existing paging, scrolling and release widgets
+remain in use. Rust still owns acquisition, decryption, parsing, Baka repairs,
+vocal rules, timeline selection, glyph timing plans and numerical motion.
+
+Android no longer registers NativeLyricsPlugin in either engine. Default
+baka-ffi builds exclude lyric_surface/lyric_document and their cosmic-text,
+jni and unicode-script dependencies. Historical native rendering sources and
+tests are archived for reference; tests under tool/archived_native_lyrics need
+an explicitly built `--features native-lyric-renderer` library and are not
+production acceptance tests. Do not enable this feature in release builds.
+
+This restores the Flutter rendering boundary, not a byte-for-byte recovery of
+an earlier checkout (the workspace has no tracked application baseline).
+Exact AMLL per-character choreography and ruby spanning multiple visual rows
+remain visual parity work. No physical-device frame-rate/power claim is made.
+The sections below are historical migration notes, not the current target.
+
+User requirement: prioritize native Rust for all requested features.
+
+Latest rendering boundary (2026-09-10): production main/desktop lyric text is
+shaped, rasterized and composited in Rust. Flutter retains viewport positioning,
+scroll/gesture integration, accessibility semantics and presentation of native
+textures. See "Native text surfaces" below; older sections describe prior stages.
+
+## Retained viewport compositor and first-frame fix (2026-09-10)
+
+### UI-thread contention follow-up
+
+The retained viewport initially regressed interactive performance: synchronous
+FFI display-list submission waited on the same scene/row mutexes held during
+CPU composition and Android buffer posting. Submission now uses `try_lock` and
+returns busy (2) without mutating the last complete frame. Flutter retries the
+latest state next vsync rather than blocking gestures or accumulating old frames.
+Integer translations use direct premultiplied integer blending instead of the
+generic per-pixel inverse-affine/four-sample path. Fractional transforms retain
+the existing bilinear path and pixel regressions.
+
+Twelve Rust surface tests pass, including a held-lock nonblocking regression.
+Device frame-time improvement remains to be measured; this is not a 60fps claim.
+`lyric_document.rs` / `native_lyric_document.dart` are work-in-progress state-machine
+infrastructure, not yet connected to the production main/desktop document paths.
+Do not label native layout, release state or scheduling migration complete.
+
+Production main and desktop lyrics now use **one retained texture per viewport**,
+not one per original/translation/romanization row. `NativeLyricViewport` retains
+its scene ID and Android texture across line changes, role insertion/removal,
+song loading and viewport resizing. Standalone native-text previews/tests retain
+the row presentation path outside a viewport scope.
+
+- Flutter samples visible row affine transforms and ancestor clips after layout,
+  including rows below repaint boundaries. Existing scrolling, gestures,
+  semantics, release and spring widgets remain intact. Packed scalar display
+  lists cross FFI; no bitmap data crosses the Android Dart channel.
+- Rust validates and atomically replaces the whole display list, retains row
+  scenes with Arc ownership, rasterizes and composites all rows before a single
+  buffer post. Premultiplied source-over, fractional sampling and clip coverage
+  are native. Superseded widget disposal cannot invalidate submitted row scenes.
+  The viewport pixel buffer is reused; resize retains the surface/scene handles.
+- The initial device run exposed a real regression: staging opacity **0.001**
+  becomes alpha **0** in Flutter's `Color.getAlphaFromOpacity`; `RenderOpacity`
+  then skips painting and the first-consumed fence waits forever. This was not
+  missing lyric input. The shared warmup constant is now **1/255**, with a
+  quantization regression test. Both engines now acknowledge first consumption.
+- Host validation: 11 native surface tests (including 128 row/size changes,
+  retained/disposed handles, rejected transactions, fractional clipping and
+  affine/premultiplied composition); 34 focused Flutter regressions plus the new
+  warmup quantization case. Viewport widget tests cover stable IDs, one image,
+  role replacement, retained pixels during decode, idle deduplication, scroll
+  clipping and half-pixel transforms under repaint boundaries.
+- Device evidence: MuMu Android/Vulkan `127.0.0.1:5559`, 1440x2560. The corrected
+  26.013s stress recording has 614 frames and switches lines every 500ms in both
+  engines. Logs show exactly one texture created in each engine and first-frame
+  consumption in both, with no texture replacement/disposal during the run.
+  `artifacts/native-viewport-fixed.png` shows both windows displaying text;
+  `native-viewport-fixed.mp4` and `.log` retain evidence. FFmpeg blackframe found
+  no frames with >=1% near-black pixels in crop 1440:2000:0:200 at threshold 24.
+  This detector does not prove absence of tiny artifacts or establish 60fps.
+- The stress target is `tool/native_lyric_viewport_stress.dart`, not the application
+  entrypoint. Final application builds must use `lib/main.dart`.
+
+Remaining full-migration work: native ownership of viewport/group layout and
+animation state, native frame scheduling and viewport fades, GPU composition,
+OEM font configuration parity and physical-device frame/power profiling. This
+change completes the retained-surface/pixel-composition boundary, not all AMLL
+behavior or a wholly Rust-owned viewport engine.
+
+## Follow-up rendering regressions (2026-09-10)
+
+- Android now distinguishes producer submission from Flutter consumer readiness.
+  Replacement textures enter a low-opacity staging layer until their first
+  `onFrameConsumed` callback; only then does Dart publish them and retire the
+  previous texture. Same-size line changes reuse the existing texture ID.
+  This closes the publish-before-acquire race left by the previous priming fix.
+- Overlay bootstrap uses zero window alpha until its measured bounds are
+  acknowledged and a subsequent Flutter frame completes, rather than exposing
+  the default 150dp window while content layout is arriving.
+- Main translation active alpha is 0.618 of the primary highlight, following
+  `BakaMusic/src/amll-core/lyric-player/dom/lyric-line.ts` gradient subOpacity.
+  Existing native release timing is retained; desktop custom colors are unchanged.
+- TextStyle family now crosses the native ABI and participates in scene identity.
+  cosmic-text 0.14 has an empty Android platform fallback list: explicit Noto Sans
+  CJK fallback now prevents directory-order selection of unrelated serif fonts.
+  This uses zh-CN Han preference and Japanese kana preference; OEM fonts.xml and
+  user-installed/custom asset fonts are not yet mirrored comprehensively.
+- Host checks: eight native surface tests and 21 focused Flutter tests passed;
+  analysis of the three changed Dart production files reported no issues.
+  Both Android ABIs and the debug APK also built successfully. The desktop
+  interaction test now locates NativePlainLyric rather than the retired Text widget.
+  Consumer-fence behavior and opening geometry still require Android device
+  stress recordings. Do not treat host pixel tests as proof of zero device flashes.
+- Whole-viewport surfaces remain the long-term architecture: one retained surface
+  per main/desktop viewport avoids per-row surface creation during layout changes.
+  This patch does not claim that migration or physical-device visual parity.
+
+## Glow and texture replacement regression (2026-09-10)
+
+- Restored the missing native emphasis glow. Duration-dependent blurred glyph
+  masks share the bounded font cache; Rust composites them behind the ink and
+  releases them with activity. This retains the existing native emphasis
+  envelope; exact desktop per-character choreography remains open.
+- Android primes each external texture with native pixels before returning its
+  ID. Flutter retains the previous presentation until its replacement is ready,
+  rejects superseded generations and retires old resources after frame submission.
+  The host RGBA path likewise retains its previous image during asynchronous decode.
+- Eight native surface tests and thirteen focused Flutter tests passed, including
+  visible glow/released alpha and rapid scene replacement. Both Android ABIs and
+  the production debug APK were rebuilt; installed with data retained on
+  `127.0.0.1:5559` (MuMu, Android 15, x86_64).
+- `artifacts/lyrics-5559-switch-after.mp4` captures six next/previous commands with
+  both main and overlay lyrics visible. All 639 frames (19.90 seconds) passed
+  FFmpeg blackframe detection at 1% area / luma threshold 32. Native/Flutter error
+  logs were empty; the overlay also remained visible on Home. This evidence does
+  not exclude smaller artifacts or establish physical-device GPU/power performance.
+- Remaining native migration: viewport/group layout, animation state ownership,
+  frame scheduling, viewport fade, and optional GPU/Windows texture backends.
+  Flutter still drives row transforms and release state; this is not a completed
+  whole-viewport migration.
+
+Reference behavior: ../BakaMusic/src/renderer/utils/lyric-parser.ts and
+../BakaMusic/src/amll-core; cover/lyric paging: ../XianYu-Music-Mobile.
+
+Checklist:
+- [x] Horizontal paging and retained lyric scroll state
+- [x] QQ end-to-end lyric acquisition verified against a live song
+- [x] Native QQ custom DES / bounded zlib, desktop golden vectors and live QQ verification
+- [x] Native LRC/QRC/YRC/A2 core with repeat timestamps, offsets and mixed physical lines
+- [ ] Full native format parity (TTML/KRC/ESLyric/LYL/LYS/LQE and Baka repairs)
+- [ ] Native Baka translation and romanization repair
+- [ ] Native Baka duet and background-vocal rules
+- [x] Native lyric timeline / overlapping vocals, allocation-free UI-isolate FFI
+- [ ] Full emphasis, ruby and spring rendering parity
+
+Do not silently remove desktop handling while replacing the implementation.
+
+## Current routing
+
+Rust decrypts and parses all lyric fields. The production host no longer loads
+the desktop JS bundle. The vendored bundle remains a development-only oracle
+for `scripts/gen-lyric-parity.cjs`. `parserBackend` / `decryptBackend` report
+`rust`. Parser errors are surfaced instead of silently rendering raw syntax.
+
+Implemented native formats: LRC, QRC, YRC, A2, KRC text, ESLyric, LYL, LYS,
+LQE and TTML (including inline/sidecar secondary fields, ruby, background vocals).
+Implemented rules: timestamp merging, anchored secondary alignment, repeated
+romanization inheritance, recognized singer markers, bounded cross-line and
+inline parenthetical duet splitting, and conservative unlabeled dialogue turns.
+The original differential corpus contains 15 cases. The additional direct-PC
+corpus captured on 2026-09-10 contains 48 cases; neither proves exhaustive parity.
+
+Rendering now includes ruby timing, word-timed romanization, native ease-out
+lift and emphasis envelope, and velocity-preserving native Rust springs using
+AMLL's Y parameters. Rows now have independent springs with 50 ms stagger and
+1.05 delay falloff after the anchor; manual gestures cancel visual offsets.
+Romanization appears above the original and translation below it. Completed
+lines retain their karaoke painter, freeze their word masks and immediately
+release highlight using the desktop `applyAlphaToDom` exponential speed of 7
+evaluated in Rust. Highlight shadows and emphasis also release to zero. This
+replaces the incorrect 100 ms hold copied from the outer CSS opacity transition.
+The painter now uses disjoint dim/bright regions and a single coverage mask for
+partial glyph gradients. Previously, moving tail words painted bright over dim;
+even equal inactive colors accumulated alpha, and frozen masks kept that brighter
+tail indefinitely. Pixel regressions cover both partial and completed frozen
+tails, requiring their released opacity to match settled glyphs within 1%.
+Full per-glyph emphasis and desktop group-level background-vocal spring layout
+remain different. Ruby wrapping/RTL and TTML
+metadata variants need broader visual and differential verification.
+
+Pending UI scope from the original request: retain the XianYu horizontal
+cover/lyric pages; remove return-to-top animation on revisiting lyrics; port
+AMLL word lift/emphasis, spring scrolling and active-line timing without
+sacrificing frame pacing. Exact visual parity is not claimed by basic tests.
+
+Presentation regression tests cover secondary-text order, retained karaoke
+elements at line end, fade timing, reactivation, native spring initial velocity,
+stagger timing and manual-scroll cancellation. Device frame pacing and complex
+duet/ruby visual parity still need verification.
+
+## Download lyric export repair (2026-09-09)
+
+Root cause: `combineDownloadedLyrics` persisted the plugin `rawLrc` field and
+appended a translation block. It never serialized the decoded/parsed word model.
+The raw field is not an export format, even when QRC decryption succeeds.
+
+Reference inspected: BakaMusic `src/common/download-postprocess.ts`, renderer
+`core/downloader/postprocess.ts`, worker `downloader.ts`, and plugin-manager
+`main/lyric-decrypt.ts`.
+
+Implemented:
+- Native serializer in `lyric_native/export.rs`, attached as `downloadLrc` by
+  the existing native parse callback. JS only transports the returned object.
+- Default order matches desktop: romanization, original, translation, interleaved
+  per line. Original and romanization word clocks use `<mm:ss.mmm>` plus a final
+  end marker. Line-only sources stay valid ordinary LRC; no invented word clocks.
+- Both sidecar and embedded tags consume the same prepared string. Missing native
+  export results raise a warning rather than persisting raw provider data.
+- Native serializer also supports custom/deduplicated order, line-only output,
+  plain text, blank timestamp delimiters and ti/ar/al/by metadata.
+- Intentional correctness differences from desktop: rounding carries across
+  seconds/minutes; source offset is not re-emitted after native timestamps have
+  already absorbed it; untimed prefix/tail text is preserved.
+- Acquisition timeout is 20 seconds. Disabled metadata plus disabled sidecar
+  skips lyric fetching. Failed decoding leaves an existing sidecar untouched;
+  failed file writes no longer report a successful sidecar path.
+
+Verification: native format/export unit tests, desktop DES encrypted golden
+vectors through the plugin boundary, TTML/translation-only integration cases,
+existing native rich-format differential corpus, FFI acquisition tests, and a
+Flutter real-DLL test that writes encrypted QRC as an enhanced UTF-8 sidecar.
+
+Remaining scope (not claimed complete): desktop export order/word-level/plain-text
+selectors are implemented in the Rust serializer but not exposed as new Flutter
+settings; no full AMLL format/render parity claim beyond the existing corpus.
+Standard enhanced LRC retains vocal text/timing but has no standardized encoding
+for TTML ruby, singer identity or background-vocal layout flags. Old downloaded
+files are not rewritten automatically; download again to regenerate them.
+Embedded-tag bytes and Android on-device downloads still need device verification.
+
+## Direct PC comparison and native rendering calculations (2026-09-10)
+
+Reference: `D:/Github/Music/BakaMusic/src/renderer/utils/lyric-parser.ts`.
+Reference file SHA-256:
+`315DAAD7A255131DB3DBC7D77C663ACA4409660D84569AB23FDF3D517BB652F6`.
+Reference repository HEAD: `1a3823bd4004d3e83dc0293b0f6153e1dd58ce85`.
+The working file is the oracle, not an assumption that HEAD contains it.
+
+`scripts/capture-desktop-lyrics.cjs` runs the actual PC parser under its own
+installed dependencies, capturing inputs from its format/duet suites. It adds
+the supplied QQ song's flattened local LRC and its independently fetched,
+natively decrypted original/translation/romanization fields. Results live in
+`rust/crates/baka-plugin-host/tests/desktop_lyric_parity.json`.
+
+Native behavior added or corrected:
+
+- PC script statistics, English/pinyin/romaji classification, complete credit
+  label matching, parallel primary selection and secondary classification.
+- Timestamp comment filtering (`//`), short blank-line handling versus >=4s
+  interludes, embedded Netease JSON text and regular alternating bilingual rows.
+- Credit-safe 300ms direct matching, duration-bounded initial anchor search and
+  bidirectional sequential secondary repair; speaker labels stripped from fields.
+- Artist aliases, standalone/parallel speaker markers, repeated audience roles,
+  cross-line parentheses, word-preserving vocal splitting and secondary trimming.
+- Repeated English chorus translation repair, TTML word-mode detection, sidecar
+  romanization and blank-paragraph alignment, whitespace and split-word timing.
+- Main-page translation follows the active color and native release envelope.
+  Empty native results are authoritative; the old Dart parser is no longer a
+  fallback in the production player.
+
+QQ `579704844` / `0016bZbj0QvC1C` has the first romanization at 1.039s and
+the corresponding original at 1.333s. The online PC pipeline receives separate
+fields and correctly skips the composer credit. The new native merge does the
+same. The provided flattened LRC requires an additional import repair: a sole
+untimed romaji row colliding with a credit is attached to a word-timed Japanese
+row within 300ms only when a following vocal establishes the embedded-romaji
+pattern. `parse_desktop` retains the literal PC oracle behavior for comparison;
+production `parse` applies this narrowly guarded repair afterwards. No files in
+the PC repository or the user's original LRC are modified.
+
+Rendering computation now uses Rust for Unicode grapheme segmentation, UTF-16
+word matching, glyph timings, per-word animation state/lift/scale, RTL/wrapped
+glyph coverage and feather-mask boundaries. Shaped box geometry is registered
+once; two allocation-free native calls update reusable buffers per painted row.
+Ruby selection boxes are cached rather than remeasured every frame. Flutter
+still owns `TextPainter` font shaping, raster textures, Canvas submission,
+viewport layout and gestures. This is **not** a complete Rust GPU renderer.
+
+Validation compares line text, translation/romanization, vocal flags, line clocks
+and real word/romanization-word text and clocks. It also checks the QQ online and
+flattened-input first-line assignment. Existing plugin/decryption/export tests,
+native glyph/mask tests and Flutter fade/texture/pixel/paging tests remain gates.
+
+Still open: complete AMLL group-level visual behavior and emphasis curves,
+full font shaping/GPU rendering in Rust, exhaustive TTML metadata/timing variants,
+and Android device frame-time profiling. No universal 1:1 parser or full native
+rendering completion claim is made from the regression corpus alone.
+
+## Native text surfaces (2026-09-10)
+
+`baka-ffi/src/lyric_surface.rs` now owns the production text renderer:
+
+- cosmic-text/rustybuzz shaping, platform font fallback, bidirectional runs,
+  word/glyph wrapping, line metrics and aligned placement.
+- Swash glyph rasterization with a shared bounded glyph cache. Live scenes retain
+  their glyph coverage; changing time, color or activity does not reshape text.
+- Premultiplied RGBA composition, grapheme/ligature coverage, RTL feathered
+  highlighting, word lift/scale, bilinear subpixel movement and timed ruby.
+- Original, romanization and translation use the same renderer and metrics in
+  the main player and the independent desktop-lyrics engine. Role sizes remain
+  1.0 / 0.7 / 0.8; the active translation retains the same highlight release.
+- The old production `TextPainter`/Canvas karaoke implementation is removed.
+  Plain lyric roles also use native pixels. Layout-only measurement does not
+  allocate pixel buffers or rasterize glyphs.
+
+Android `NativeLyricsPlugin` registers in both engines. It only owns Flutter
+texture/Surface lifetimes and schedules native drawing on an executor. Each
+texture retains at most one pending frame, and Rust writes directly to an
+`ANativeWindow`. No pixel buffer crosses the Dart channel.
+Flutter frame-consumption callbacks prevent offscreen textures from filling
+their producer queues. Texture release abandons the consumer before engine
+detachment so outstanding native acquisitions can finish. Integer scene IDs and
+retained references make stale frames/disposal safe across engines. Frame buffers
+and word-motion arrays are reused. The main-isolate bridge submits scalar frame
+parameters and lays out a Texture with semantics; static frames are deduplicated.
+
+Host preview/tests use the same Rust renderer with caller-owned RGBA buffers;
+Flutter uploads the finished pixels to an image. This host preview path is not a
+Windows native texture plugin. Android uses cached **CPU** composition followed by
+native texture presentation, not a Rust GPU text renderer. No claim of optimal
+device performance or identical browser font pixels is made without profiling.
+AMLL group-level choreography and exhaustive format/visual parity remain separate
+from moving text drawing into Rust.
+
+Verification includes native Unicode/paragraph/RTL/ruby/seek/zero-duration and
+handle/buffer tests; Flutter real-DLL coverage checks wrapping, subpixel lift at
+DPR 1 and 3, exact released alpha, translation highlighting and scroll/pager
+regressions. `tool/native_lyric_preview.dart` is a device-only smoke entrypoint,
+not the application entrypoint. Android API 29 emulator captures in
+`artifacts/native-lyrics-{start,moving,end,resume,narrow}.png` demonstrate native
+glyphs, progressive RTL/LTR fill, ruby and wrapping at 1080x2220 and 720x1280.
+The completed and resumed captures are byte-identical. The SwiftShader emulator
+logs an unrelated Flutter Impeller gradient shader warning; native surfaces
+remain visible. Physical-device GPU/power/frame-time profiling remains open.
+
+The regression run passed 29 Flutter tests, 14 Rust lyric-related tests
+(including six native-surface cases), and the 48-case desktop parser corpus
+plus the QQ first-romanization regression. ARM64 and x86_64 JNI/FFI exports build.
+`native-lyrics-overlay.png` and `native-lyrics-overlay-home.png` also verify both
+engines drawing together, the overlay surviving Home, and repeated overlay-engine
+destruction/recreation without native surface errors. The smoke target's refresh
+button toggles text surfaces; holding it toggles the desktop window (requires
+Android overlay permission). This target is not included as the app's startup UI.
+
+A final wide-viewport check adds a seventh native-surface regression: emphasis
+must leave the texture edges transparent at 1200 logical pixels. Texture padding
+now includes word-scale expansion as well as vertical lift; the affected Flutter
+pixel/centering tests were rerun after this change.
