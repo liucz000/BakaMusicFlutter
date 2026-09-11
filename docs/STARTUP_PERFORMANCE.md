@@ -132,3 +132,16 @@ Windows debug 微基准使用 7 个本地 harvested 插件，比较上次保存�
   `search_selection_test.dart` 的 associated lyrics and LRC export restore 测试。
   该测试未调用新增播放恢复生命周期，读取 `player.state.v1` 为 null；并行进行的
   播放持久化改动与本次插件提交分开保留。尚未把全套测试标记为通过。
+
+### 歌词恢复测试失败诊断（后续修正）
+
+单独复现确认：上述失败发生于测试读取 `player.state.v1` 时的非空断言，
+在此之前歌词关联、LRC 内容与解析断言均已通过。根因是测试 `setUpAll` 只调用
+`PlayerService.init()`，遗漏生产启动中随后等待的 `restoreFromPrefs()`。
+播放持久化的 `_restored` 保护因此始终关闭，快照返回 null，保存被跳过。
+该保护用于避免启动阶段的播放器事件覆盖尚未读取的存档，应该保留。
+
+修正仅补齐测试的恢复生命周期，不改变 Rust 懒加载或生产持久化行为；增加
+存档存在的明确断言，并检查恢复默认歌词源后持久化的 `lyricSources` 也已清空。
+搜索/播放恢复/持久化专项测试 9 项通过；`flutter test` 全量 325 项通过，
+`flutter analyze` 无问题。前述全量测试遗留失败已解除。

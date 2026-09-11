@@ -35,6 +35,9 @@ void main() {
     });
     bridge = await RustBridge.ensure({});
     PlayerService.init(BakaAudioHandler(), bridge);
+    // Match application bootstrap: persistence stays gated until restoration
+    // finishes, so early player events cannot overwrite saved state.
+    await PlayerService.instance.restoreFromPrefs();
     for (final entry in {
       'Songs': ['music'],
       'Both': ['music', 'album'],
@@ -94,15 +97,20 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
       expect(associated.downloadLrc, contains('Replacement lyric'));
       expect(associated.parsedLines, isNotEmpty);
       final prefs = await SharedPreferences.getInstance();
-      expect(
-        jsonDecode(prefs.getString('player.state.v1')!)['lyricSources'],
-        hasLength(1),
-      );
+      final saved = prefs.getString('player.state.v1');
+      expect(saved, isNotNull, reason: 'Lyric association must be persisted');
+      expect(jsonDecode(saved!)['lyricSources'], hasLength(1));
       await player.updateLyricSource(original, null);
       expect(player.lyricSourceRevision.value, revision + 2);
       final reset = await bridge.getLyric(original);
       expect(reset.rawLrc, contains('Original lyric'));
       expect(reset.downloadLrc, contains('Original lyric'));
+      expect(
+        jsonDecode(prefs.getString('player.state.v1')!)['lyricSources'],
+        isEmpty,
+        reason:
+            'Restoring the default source must also clear its saved override',
+      );
     },
   );
 
