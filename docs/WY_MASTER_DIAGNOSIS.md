@@ -62,25 +62,28 @@ The same process logged an HTTP 403 loading its wy notification artUri.
 Requesting that image with a Dart User-Agent returned 403; the shared player
 image headers returned 200 (413297 bytes). See [notification fix](NOTIFICATION_ARTWORK.md).
 
-## Playback remediation and remaining work
+## Playback remediation
 
-No audio workaround is enabled by this diagnosis. Increasing URL timeouts or
-merely requesting a larger codec input buffer does not address the observed
-system rewrite. Do not silently downgrade quality or patch global device settings.
+Android playback now requests Rust software decoding for FLAC streams whose
+STREAMINFO maximum compressed frame exceeds 32 KiB, or does not declare a
+maximum. Increasing URL timeouts or merely requesting a larger codec input
+buffer would not address the observed system rewrite.
 
-Prioritize a Rust software FLAC decode path for affected streams, with bounded
-streaming and retained sample rate/bit depth, feeding PCM to the platform audio
-output. This needs seek/range/cancellation and startup-memory tests; treating
-compressed frame byte slices as independent frames is invalid. An independent
-software FLAC extractor is another integration option, subject to the project's
-Rust-first architecture decision. Android documents the FLAC library extractor
-versus platform decoder distinction:
+`baka-proxy` probes only the 42-byte FLAC header, decodes with Symphonia in a
+bounded blocking-worker pool and exposes a seekable PCM WAV loopback stream.
+The original sample rate and integer bit depth are retained. Arbitrary WAV byte
+ranges map to accurate FLAC sample seeks; HTTP Range, cancellation and two-chunk
+backpressure prevent whole-file buffering. Downloads continue to receive the
+original FLAC source. Selection is based on actual FLAC metadata, not provider
+or quality labels. Android documents the FLAC library extractor versus platform
+decoder distinction:
 https://developer.android.com/media/media3/exoplayer/supported-formats
 
-Acceptance must include the physical device: master ready/position advancing,
-no buffer-too-small loop, original quality preserved, seek/pause/resume and
-next-track cancellation, plus atmos/flac and other-provider regression checks.
-The notification fix also needs a rebuilt-device visual check.
+Automated coverage uses generated 8/16/24/32-bit FLAC fixtures and includes
+byte-exact PCM, unaligned/suffix ranges, seeks with and without a seek table,
+far seeks, truncation, ignored origins, worker cancellation and the pre-existing
+encrypted proxy suite. The affected physical device was subsequently verified:
+wy master starts and advances through this path without the former decoder loop.
 
 ## Repeatable host-only check
 

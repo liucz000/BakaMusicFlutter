@@ -647,7 +647,12 @@ class PlayerService {
       final started = Stopwatch()..start();
       await handler.cancelPendingLoad();
       if (token != _playToken) return;
-      var resolved = await _resolver.resolveDetailed(track, token: nativeToken);
+      var resolved = await _resolver.resolveDetailed(
+        track,
+        token: nativeToken,
+        softwareFlac:
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+      );
       if (token != _playToken) return;
       playbackError.value = null;
       _finishListeningSession();
@@ -675,6 +680,8 @@ class PlayerService {
           track,
           token: nativeToken,
           fresh: true,
+          softwareFlac:
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
         );
         if (token != _playToken) return;
         await load();
@@ -761,6 +768,8 @@ class PlayerService {
         durationMs: handler.player.duration?.inMilliseconds ?? 0,
         playing: handler.player.playing,
         preferred: preferredQuality,
+        softwareFlac:
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
       );
     }
     _listeningEvent('position', {'positionMs': position.inMilliseconds});

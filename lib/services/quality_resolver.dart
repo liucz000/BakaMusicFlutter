@@ -52,6 +52,7 @@ class QualityResolver {
     int? token,
     bool fresh = false,
     bool fallback = true,
+    bool softwareFlac = false,
   }) async {
     final result = await _bridge.resolvePlayback(
       track,
@@ -59,6 +60,7 @@ class QualityResolver {
       token: token,
       fresh: fresh,
       fallback: fallback,
+      softwareFlac: softwareFlac,
     );
     return ResolvedMedia(
       requestedTrack: track,

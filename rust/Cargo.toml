@@ -17,6 +17,7 @@ members = [
 # shipped gnu/musl pairs). Keep the vendor dir in sync when bumping rquickjs.
 [patch.crates-io]
 rquickjs-sys = { path = "vendor/rquickjs-sys" }
+symphonia-bundle-flac = { path = "vendor/symphonia-bundle-flac" }
 
 [workspace.package]
 version = "0.1.0"

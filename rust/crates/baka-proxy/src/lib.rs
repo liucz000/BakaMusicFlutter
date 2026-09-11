@@ -1,6 +1,8 @@
 //! Loopback URLs expose plaintext without downloading the complete encrypted file.
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
+mod flac;
+
 use axum::{
     Router,
     body::{Body, Bytes},
@@ -28,6 +30,7 @@ type Result<T> = std::result::Result<T, String>;
 
 enum Decoder {
     Qmc(Qmc2Decoder),
+    Flac(flac::Layout),
     Cenc {
         decoder: CencDecoder,
         mdat_offset: u64,
@@ -50,6 +53,7 @@ struct Entry {
 struct Shared {
     client: Client,
     sessions: Mutex<HashMap<String, Entry>>,
+    flac_workers: Arc<tokio::sync::Semaphore>,
 }
 
 /// Own for the lifetime of the playback engine. Dropping closes the listener.
@@ -85,6 +89,7 @@ impl MediaProxy {
         let shared = Arc::new(Shared {
             client,
             sessions: Mutex::new(HashMap::new()),
+            flac_workers: Arc::new(tokio::sync::Semaphore::new(4)),
         });
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -136,7 +141,7 @@ impl MediaProxy {
     }
 
     /// Apply the MusicFree/BakaMusic ekey/cek result contract before returning to Dart.
-    pub async fn resolve(&self, mut source: Value) -> Result<Value> {
+    pub async fn resolve(&self, source: Value) -> Result<Value> {
         if !Self::needs_proxy(&source) {
             return Ok(source);
         }
@@ -219,6 +224,10 @@ impl MediaProxy {
             total,
             mime,
         });
+        self.register(source, session, extension)
+    }
+
+    fn register(&self, mut source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
         let mut random = [0u8; 16];
         getrandom::getrandom(&mut random).map_err(|_| "Cannot create stream token")?;
         let token = hex::encode(random);
@@ -558,7 +567,12 @@ async fn serve(
     let body = if method == Method::HEAD {
         Body::empty()
     } else {
-        match stream_body(&shared.client, session.clone(), start, end).await {
+        let result = if let Decoder::Flac(layout) = &session.decoder {
+            flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
+        } else {
+            stream_body(&shared.client, session.clone(), start, end).await
+        };
+        match result {
             Ok(body) => body,
             Err(_) => return (StatusCode::BAD_GATEWAY, "Media upstream failed").into_response(),
         }
@@ -589,6 +603,7 @@ async fn serve(
 
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
+        Decoder::Flac(_) => return Err("FLAC uses the PCM worker".into()),
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
         Decoder::Cenc {
             decoder,
@@ -633,6 +648,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             if n == 0 { continue; }
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
+                Decoder::Flac(_) => unreachable!("FLAC uses the PCM worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

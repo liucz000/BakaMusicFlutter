@@ -1,0 +1,366 @@
+//! Deterministic, locally generated FLAC with verbatim >32KiB frames. No CDN,
+//! licensed media, encoder executable or checked-in binary fixture is required.
+use axum::{
+    Router,
+    body::Body,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::Response,
+    routing::get,
+};
+use baka_proxy::MediaProxy;
+use reqwest::Client;
+use serde_json::json;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use tokio::net::TcpListener;
+
+fn crc8(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0u8, |mut c, &b| {
+        c ^= b;
+        for _ in 0..8 {
+            c = if c & 128 != 0 { (c << 1) ^ 7 } else { c << 1 };
+        }
+        c
+    })
+}
+fn crc16(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0u16, |mut c, &b| {
+        c ^= u16::from(b) << 8;
+        for _ in 0..8 {
+            c = if c & 32768 != 0 {
+                (c << 1) ^ 0x8005
+            } else {
+                c << 1
+            };
+        }
+        c
+    })
+}
+fn u24(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_be_bytes()[1..]);
+}
+
+fn fixture(block: usize, frames: usize, seektable: bool) -> (Vec<u8>, Vec<u8>) {
+    fixture_depth(block, frames, seektable, 24, 2)
+}
+
+fn fixture_depth(
+    block: usize,
+    frames: usize,
+    seektable: bool,
+    bits: usize,
+    channels: usize,
+) -> (Vec<u8>, Vec<u8>) {
+    let samples = block * frames;
+    let mut audio = Vec::new();
+    let mut pcm = Vec::new();
+    let mut table = Vec::new();
+    let mut maximum = 0;
+    for n in 0..frames {
+        table.extend_from_slice(&((n * block) as u64).to_be_bytes());
+        table.extend_from_slice(&(audio.len() as u64).to_be_bytes());
+        table.extend_from_slice(&(block as u16).to_be_bytes());
+        let mut frame = vec![0xff, 0xf8, 0x70, ((channels - 1) << 4) as u8, n as u8];
+        frame.extend_from_slice(&((block - 1) as u16).to_be_bytes());
+        frame.push(crc8(&frame));
+        let value = |i: usize, ch: usize| -> u32 {
+            // Full signed 24-bit range including negative and low-bit detail.
+            ((i as u32).wrapping_mul(76543) ^ (ch as u32 * 0x918273)) & ((1u64 << bits) - 1) as u32
+        };
+        for ch in 0..channels {
+            frame.push(2); // verbatim subframe, no wasted bits
+            for i in n * block..(n + 1) * block {
+                frame.extend_from_slice(&value(i, ch).to_be_bytes()[4 - bits / 8..]);
+            }
+        }
+        for i in n * block..(n + 1) * block {
+            for ch in 0..channels {
+                if bits == 8 {
+                    pcm.push(value(i, ch) as u8 ^ 128);
+                } else {
+                    pcm.extend_from_slice(&value(i, ch).to_le_bytes()[..bits / 8]);
+                }
+            }
+        }
+        frame.extend_from_slice(&crc16(&frame).to_be_bytes());
+        maximum = maximum.max(frame.len());
+        audio.extend(frame);
+    }
+    let mut flac = b"fLaC".to_vec();
+    flac.extend_from_slice(&[if seektable { 0 } else { 128 }, 0, 0, 34]);
+    flac.extend_from_slice(&(block as u16).to_be_bytes());
+    flac.extend_from_slice(&(block as u16).to_be_bytes());
+    u24(&mut flac, maximum as u32);
+    u24(&mut flac, maximum as u32);
+    flac.extend_from_slice(
+        &((192000u64 << 44)
+            | (((channels - 1) as u64) << 41)
+            | (((bits - 1) as u64) << 36)
+            | samples as u64)
+            .to_be_bytes(),
+    );
+    flac.extend_from_slice(&[0; 16]); // unspecified MD5
+    if seektable {
+        flac.push(0x83);
+        u24(&mut flac, table.len() as u32);
+        flac.extend(table);
+    }
+    flac.extend(audio);
+    (flac, pcm)
+}
+
+#[derive(Clone)]
+struct Origin {
+    bytes: Arc<Vec<u8>>,
+    sent: Arc<AtomicUsize>,
+    ignore_range: bool,
+}
+struct Server {
+    url: String,
+    origin: Origin,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+async fn serve(State(origin): State<Origin>, headers: HeaderMap) -> Response {
+    if headers.get("x-fixture").and_then(|v| v.to_str().ok()) != Some("required") {
+        return Response::builder().status(403).body(Body::empty()).unwrap();
+    }
+    let range = headers["range"]
+        .to_str()
+        .unwrap()
+        .strip_prefix("bytes=")
+        .unwrap();
+    let (a, b) = range.split_once('-').unwrap();
+    let a = a.parse::<usize>().unwrap();
+    let b = b.parse::<usize>().unwrap().min(origin.bytes.len() - 1);
+    let (a, b) = if origin.ignore_range {
+        (0, origin.bytes.len() - 1)
+    } else {
+        (a, b)
+    };
+    origin.sent.fetch_add(b - a + 1, Ordering::SeqCst);
+    let mut response = Response::builder()
+        .status(if origin.ignore_range { 200 } else { 206 })
+        .header("content-type", "audio/mpeg") // mislabelled CDN
+        .header("content-length", b - a + 1);
+    if !origin.ignore_range {
+        response = response.header(
+            "content-range",
+            format!("bytes {a}-{b}/{}", origin.bytes.len()),
+        );
+    }
+    response
+        .body(Body::from(origin.bytes[a..=b].to_vec()))
+        .unwrap()
+}
+async fn server(bytes: Vec<u8>, ignore_range: bool) -> Server {
+    let origin = Origin {
+        bytes: Arc::new(bytes),
+        sent: Arc::new(AtomicUsize::new(0)),
+        ignore_range,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/opaque", listener.local_addr().unwrap());
+    let app = Router::new()
+        .route("/opaque", get(serve))
+        .with_state(origin.clone());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    Server { url, origin, task }
+}
+fn source(server: &Server) -> serde_json::Value {
+    json!({"url":server.url,"headers":{"x-fixture":"required"}})
+}
+
+#[tokio::test]
+async fn pcm_is_exact_and_ranges_are_sample_accurate_with_and_without_seektable() {
+    for seektable in [true, false] {
+        let (flac, pcm) = fixture(16384, 8, seektable);
+        let origin = server(flac, false).await;
+        let proxy = MediaProxy::start().await.unwrap();
+        let raw = source(&origin);
+        assert_eq!(
+            proxy.resolve(raw.clone()).await.unwrap(),
+            raw,
+            "download stays FLAC"
+        );
+        let prepared = proxy.prepare_playback(raw).await.unwrap();
+        assert_eq!(prepared["playbackDecoder"], "rust-flac-pcm");
+        assert_eq!(
+            origin.origin.sent.load(Ordering::SeqCst),
+            42,
+            "prepare never decodes whole file"
+        );
+        let url = prepared["url"].as_str().unwrap();
+        let client = Client::new();
+        let head = client.head(url).send().await.unwrap();
+        assert_eq!(head.status(), 200);
+        assert_eq!(
+            head.headers()["content-length"],
+            (44 + pcm.len()).to_string()
+        );
+        assert_eq!(
+            origin.origin.sent.load(Ordering::SeqCst),
+            42,
+            "HEAD is local"
+        );
+        let full = client.get(url).send().await.unwrap().bytes().await.unwrap();
+        assert_eq!(&full[..4], b"RIFF");
+        assert_eq!(&full[24..28], &192000u32.to_le_bytes());
+        assert_eq!(&full[34..36], &24u16.to_le_bytes());
+        assert_eq!(&full[44..], &pcm);
+        for (start, end) in [
+            (0, 20),
+            (37, 121),
+            (45, 1001),
+            (300007, 303019),
+            (full.len() - 13, full.len() - 1),
+        ] {
+            let r = client
+                .get(url)
+                .header("range", format!("bytes={start}-{end}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 206);
+            assert_eq!(&r.bytes().await.unwrap()[..], &full[start..=end]);
+        }
+        let tail = client
+            .get(url)
+            .header("range", "bytes=-19")
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(&tail[..], &full[full.len() - 19..]);
+        assert_eq!(
+            client
+                .get(url)
+                .header("range", format!("bytes={}-", full.len()))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::RANGE_NOT_SATISFIABLE
+        );
+    }
+}
+
+#[tokio::test]
+async fn small_frames_and_non_flac_are_not_rewritten() {
+    for bytes in [fixture(1024, 2, true).0, vec![b'x'; 100]] {
+        let origin = server(bytes, false).await;
+        let proxy = MediaProxy::start().await.unwrap();
+        let raw = source(&origin);
+        assert_eq!(proxy.prepare_playback(raw.clone()).await.unwrap(), raw);
+    }
+}
+
+#[tokio::test]
+async fn far_seek_uses_ranges_instead_of_decoding_from_start() {
+    let (bytes, pcm) = fixture(16384, 80, true);
+    let origin = server(bytes, false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
+    let start = pcm.len() - 1027;
+    let data = Client::new()
+        .get(prepared["url"].as_str().unwrap())
+        .header("range", format!("bytes={}-", 44 + start))
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&data[..], &pcm[start..]);
+    assert!(
+        origin.origin.sent.load(Ordering::SeqCst) < 1024 * 1024,
+        "seek should read only metadata and nearby frames"
+    );
+}
+
+#[tokio::test]
+async fn truncated_frames_fail_instead_of_emitting_short_successful_pcm() {
+    let (mut bytes, _) = fixture(16384, 3, true);
+    bytes.truncate(bytes.len() - 50000);
+    let origin = server(bytes, false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
+    let response = Client::new()
+        .get(prepared["url"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert!(response.bytes().await.is_err());
+}
+
+#[tokio::test]
+async fn integer_pcm_depths_and_unknown_frame_size_preserve_samples() {
+    for (bits, channels) in [(8, 1), (16, 2), (24, 1), (32, 2)] {
+        let (mut bytes, pcm) = fixture_depth(1024, 3, true, bits, channels);
+        bytes[15..18].fill(0); // unknown frame maximum requires software decoding
+        let origin = server(bytes, false).await;
+        let proxy = MediaProxy::start().await.unwrap();
+        let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
+        let data = Client::new()
+            .get(prepared["url"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap();
+        assert_eq!(&data[44..], &pcm, "{bits}-bit {channels}-channel");
+    }
+}
+
+#[tokio::test]
+async fn dropped_stream_releases_workers_and_stops_origin_reads() {
+    let (bytes, _) = fixture(16384, 80, true);
+    let origin = server(bytes, false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
+    let client = Client::new();
+    let url = prepared["url"].as_str().unwrap();
+    for _ in 0..6 {
+        let mut response = client.get(url).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert!(response.chunk().await.unwrap().is_some());
+        drop(response);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let before = origin.origin.sent.load(Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(
+            origin.origin.sent.load(Ordering::SeqCst),
+            before,
+            "cancelled worker kept fetching"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ignored_ranges_fail_far_seek_without_downloading_origin_prefix() {
+    let (bytes, pcm) = fixture(16384, 8, true);
+    let origin = server(bytes, true).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
+    let result = Client::new()
+        .get(prepared["url"].as_str().unwrap())
+        .header("range", format!("bytes={}-", pcm.len() - 100))
+        .send()
+        .await;
+    assert!(match result {
+        Ok(response) => response.bytes().await.is_err(),
+        Err(_) => true,
+    });
+}

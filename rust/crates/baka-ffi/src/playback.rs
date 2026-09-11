@@ -73,7 +73,7 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
     let Some(next) = queue.next_track() else {
         return Value::Null;
     };
-    let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"lx":input["lx"],"token":token,"prefetch":true,"fallback":true});
+    let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"lx":input["lx"],"token":token,"prefetch":true,"fallback":true,"softwareFlac":input["softwareFlac"]});
     let key = request.to_string();
     let mut previous = engine
         .playback
@@ -230,6 +230,7 @@ struct Request<'a> {
     catalog: Vec<Value>,
     lx: Option<String>,
     preferred: String,
+    software_flac: bool,
     started: Instant,
     timings: Vec<Value>,
 }
@@ -336,19 +337,25 @@ impl Request<'_> {
                         continue;
                     }
                     let started = Instant::now();
-                    let prepared = if baka_proxy::MediaProxy::needs_proxy(&source) {
-                        match self
-                            .engine
-                            .media_proxy
-                            .get_or_try_init(baka_proxy::MediaProxy::start)
-                            .await
-                        {
-                            Ok(proxy) => proxy.resolve(source).await,
-                            Err(e) => Err(e),
-                        }
-                    } else {
-                        Ok(source)
-                    };
+                    let prepared =
+                        if self.software_flac || baka_proxy::MediaProxy::needs_proxy(&source) {
+                            match self
+                                .engine
+                                .media_proxy
+                                .get_or_try_init(baka_proxy::MediaProxy::start)
+                                .await
+                            {
+                                Ok(proxy) => match proxy.resolve(source).await {
+                                    Ok(source) if self.software_flac => {
+                                        proxy.prepare_playback(source).await
+                                    }
+                                    other => other,
+                                },
+                                Err(e) => Err(e),
+                            }
+                        } else {
+                            Ok(source)
+                        };
                     self.timings.push(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
                     match prepared {
                         Ok(source) => {
@@ -461,7 +468,8 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         track,
         preferred,
         input["lx"],
-        input["fallback"]
+        input["fallback"],
+        input["softwareFlac"]
     ])
     .to_string();
     if input["fresh"] == true {
@@ -486,6 +494,7 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         catalog,
         lx: input["lx"].as_str().map(str::to_owned),
         preferred: preferred.to_owned(),
+        software_flac: input["softwareFlac"] == true,
         started: Instant::now(),
         timings: Vec::new(),
     };

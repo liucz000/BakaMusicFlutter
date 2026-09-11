@@ -694,6 +694,7 @@ class RustBridge {
     required int durationMs,
     required bool playing,
     required String preferred,
+    bool softwareFlac = false,
   }) {
     final request = jsonDecode(
       _BakaFfi.instance.call(_engineAddress, '', '__playbackProgress', [
@@ -702,6 +703,7 @@ class RustBridge {
           'positionMs': positionMs,
           'durationMs': durationMs,
           'playing': playing,
+          'softwareFlac': softwareFlac,
           'preferred': preferred,
           'lx': selectedLxId,
         },
@@ -721,6 +723,7 @@ class RustBridge {
     int? token,
     bool fresh = false,
     bool fallback = true,
+    bool softwareFlac = false,
   }) async => (await callEntry('', '__playbackResolve', [
     {
       'platform': track.platform,
@@ -730,6 +733,7 @@ class RustBridge {
       'token': ?token,
       'fresh': fresh,
       'fallback': fallback,
+      'softwareFlac': softwareFlac,
     },
   ]) as Map).cast<String, dynamic>();
 

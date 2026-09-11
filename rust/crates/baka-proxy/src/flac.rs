@@ -1,0 +1,364 @@
+//! Large-frame FLAC -> seekable PCM WAV. No complete-file download or Dart PCM copies.
+//! Each GET owns a decoder and a bounded HTTP read window. Dropping its response
+//! cancels pending origin I/O and unblocks the backpressured decoding worker.
+use super::*;
+use std::io::{self, Read, Seek, SeekFrom};
+use symphonia::core::{
+    audio::SampleBuffer,
+    codecs::DecoderOptions,
+    formats::{FormatOptions, SeekMode, SeekTo},
+    io::{MediaSource, MediaSourceStream},
+    meta::{Limit, MetadataOptions},
+    probe::Hint,
+};
+use tokio::sync::mpsc;
+
+const WINDOW: u64 = 256 * 1024;
+const WAV_HEADER: u64 = 44;
+type Chunk = io::Result<Bytes>;
+
+#[derive(Clone)]
+pub(super) struct Layout {
+    rate: u32,
+    channels: u16,
+    bits: u16,
+    samples: u64,
+    source_total: u64,
+    data_len: u64,
+    header: Vec<u8>,
+}
+
+impl Layout {
+    fn parse(probe: &[u8], source_total: u64) -> Result<Option<Self>> {
+        if probe.get(..4) != Some(b"fLaC") {
+            return Ok(None);
+        }
+        if probe.len() < 42 || probe[4] & 127 != 0 || probe[5..8] != [0, 0, 34] {
+            return Err("Invalid FLAC STREAMINFO".into());
+        }
+        let max_frame = u32::from_be_bytes([0, probe[15], probe[16], probe[17]]);
+        // Unknown maximums take the conservative path. Small frames keep the
+        // ordinary player and download source unchanged, regardless of provider.
+        if max_frame != 0 && max_frame <= 32768 {
+            return Ok(None);
+        }
+        let packed = u64::from_be_bytes(probe[18..26].try_into().unwrap());
+        let rate = (packed >> 44) as u32;
+        let channels = ((packed >> 41) & 7) as u16 + 1;
+        let bits = ((packed >> 36) & 31) as u16 + 1;
+        let samples = packed & 0xf_ffff_ffff;
+        // The first delivery targets mono/stereo integer PCM. Never silently
+        // reduce bit depth or advertise a guessed duration for unknown lengths.
+        if rate == 0 || channels > 2 || ![8, 16, 24, 32].contains(&bits) || samples == 0 {
+            return Err("Unsupported FLAC PCM layout or unknown sample count".into());
+        }
+        let data_len = samples
+            .checked_mul(u64::from(channels) * u64::from(bits / 8))
+            .filter(|n| *n <= u64::from(u32::MAX) - 37)
+            .ok_or("FLAC PCM exceeds RIFF size limit")?;
+        let align = channels * (bits / 8);
+        let mut header = Vec::with_capacity(44);
+        header.extend_from_slice(b"RIFF");
+        header.extend_from_slice(&(36 + data_len as u32 + (data_len % 2) as u32).to_le_bytes());
+        header.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0");
+        header.extend_from_slice(&channels.to_le_bytes());
+        header.extend_from_slice(&rate.to_le_bytes());
+        header.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
+        header.extend_from_slice(&align.to_le_bytes());
+        header.extend_from_slice(&bits.to_le_bytes());
+        header.extend_from_slice(b"data");
+        header.extend_from_slice(&(data_len as u32).to_le_bytes());
+        Ok(Some(Self {
+            rate,
+            channels,
+            bits,
+            samples,
+            source_total,
+            data_len,
+            header,
+        }))
+    }
+
+    fn total(&self) -> u64 {
+        WAV_HEADER + self.data_len + self.data_len % 2
+    }
+    fn align(&self) -> u64 {
+        u64::from(self.channels) * u64::from(self.bits / 8)
+    }
+}
+
+impl MediaProxy {
+    /// Playback-only preparation, AFTER encrypted source resolution. Downloads
+    /// deliberately never call this method and retain their original container.
+    pub async fn prepare_playback(&self, source: Value) -> Result<Value> {
+        let raw = source["url"].as_str().ok_or("Missing media URL")?;
+        let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
+        if !matches!(src.scheme(), "http" | "https") || src.host_str().is_none() {
+            return Ok(source);
+        }
+        let path = src.path().to_ascii_lowercase();
+        // Known non-FLAC containers need no extra request. For opaque URLs,
+        // inspect actual magic rather than trusting quality labels or CDN MIME.
+        if [
+            ".mp3", ".m4a", ".mp4", ".m3u8", ".mpd", ".ogg", ".wav", ".aac",
+        ]
+        .iter()
+        .any(|ext| path.ends_with(ext))
+        {
+            return Ok(source);
+        }
+        let headers = source_headers(&source)?;
+        let probe = tokio::time::timeout(
+            Duration::from_secs(5),
+            fetch(&self.shared.client, &src, &headers, 0, 42, MAX_LAYOUT),
+        )
+        .await;
+        let (probe, total) = match probe {
+            Ok(Ok(value)) => value,
+            _ if !path.ends_with(".flac") => return Ok(source),
+            _ => return Err("FLAC header request failed or timed out".into()),
+        };
+        let Some(layout) = Layout::parse(&probe, total)? else {
+            return Ok(source);
+        };
+        let session = Arc::new(Session {
+            src,
+            headers,
+            total: layout.total(),
+            mime: "audio/wav",
+            decoder: Decoder::Flac(layout),
+        });
+        let mut prepared = self.register(source, session, "wav")?;
+        prepared["playbackDecoder"] = serde_json::json!("rust-flac-pcm");
+        Ok(prepared)
+    }
+}
+
+struct RemoteReader {
+    shared: Arc<Shared>,
+    session: Arc<Session>,
+    runtime: tokio::runtime::Handle,
+    sender: mpsc::Sender<Chunk>,
+    total: u64,
+    position: u64,
+    window_start: u64,
+    window: Vec<u8>,
+}
+
+impl Read for RemoteReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.sender.is_closed() {
+            return Err(io::Error::other("PCM request cancelled"));
+        }
+        if out.is_empty() || self.position >= self.total {
+            return Ok(0);
+        }
+        if self.position < self.window_start
+            || self.position >= self.window_start + self.window.len() as u64
+        {
+            let start = self.position;
+            let size = WINDOW.min(self.total - start);
+            self.window = self.runtime.block_on(async {
+                tokio::select! {
+                    biased;
+                    _ = self.sender.closed() => Err(io::Error::other("PCM request cancelled")),
+                    result = tokio::time::timeout(Duration::from_secs(15), async {
+                        let (mut response, total, skip) = upstream(&self.shared.client,
+                            &self.session.src, &self.session.headers, start, start + size - 1).await?;
+                        if total != self.total || skip != 0 {
+                            return Err("FLAC origin changed length or ignored Range".to_owned());
+                        }
+                        let mut bytes = Vec::with_capacity(size as usize);
+                        while bytes.len() < size as usize {
+                            let chunk = response.chunk().await.map_err(|_| "FLAC range read failed")?
+                                .ok_or("Truncated FLAC range")?;
+                            let n = (size as usize - bytes.len()).min(chunk.len());
+                            bytes.extend_from_slice(&chunk[..n]);
+                        }
+                        Ok(bytes)
+                    }) => result.map_err(|_| io::Error::other("FLAC range timed out"))?
+                        .map_err(io::Error::other),
+                }
+            })?;
+            self.window_start = start;
+        }
+        let offset = (self.position - self.window_start) as usize;
+        let n = out.len().min(self.window.len() - offset);
+        out[..n].copy_from_slice(&self.window[offset..offset + n]);
+        self.position += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for RemoteReader {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        let position = match from {
+            SeekFrom::Start(n) => i128::from(n),
+            SeekFrom::Current(n) => i128::from(self.position) + i128::from(n),
+            SeekFrom::End(n) => i128::from(self.total) + i128::from(n),
+        };
+        if position < 0 || position > i128::from(self.total) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "FLAC seek out of bounds",
+            ));
+        }
+        self.position = position as u64;
+        Ok(self.position)
+    }
+}
+impl MediaSource for RemoteReader {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.total)
+    }
+}
+
+pub(super) async fn stream(
+    shared: Arc<Shared>,
+    session: Arc<Session>,
+    layout: Layout,
+    start: u64,
+    end: u64,
+) -> Result<Body> {
+    // Header/RIFF-pad requests do not need a decoder or upstream connection.
+    if end < WAV_HEADER {
+        return Ok(Body::from(
+            layout.header[start as usize..=end as usize].to_vec(),
+        ));
+    }
+    if start >= WAV_HEADER + layout.data_len {
+        return Ok(Body::from(vec![0]));
+    }
+    let permit = shared
+        .flac_workers
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| "PCM workers busy; retry after cancelling the previous request")?;
+    let (sender, mut receiver) = mpsc::channel::<Chunk>(2);
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let reader = RemoteReader {
+            shared,
+            session,
+            runtime,
+            sender: sender.clone(),
+            total: layout.source_total,
+            position: 0,
+            window_start: 0,
+            window: Vec::new(),
+        };
+        if let Err(error) = decode(reader, &layout, start, end, &sender) {
+            #[cfg(debug_assertions)]
+            eprintln!("PCM stream [{start}-{end}] failed: {error}");
+            let _ = sender.blocking_send(Err(error));
+        }
+    });
+    let body = async_stream::stream! {
+        while let Some(chunk) = receiver.recv().await { yield chunk; }
+    };
+    Ok(Body::from_stream(body))
+}
+
+fn decode(
+    reader: RemoteReader,
+    layout: &Layout,
+    start: u64,
+    end: u64,
+    sender: &mpsc::Sender<Chunk>,
+) -> io::Result<()> {
+    let send = |bytes: Vec<u8>| {
+        sender
+            .blocking_send(Ok(Bytes::from(bytes)))
+            .map_err(|_| io::Error::other("PCM request cancelled"))
+    };
+    if start < WAV_HEADER {
+        send(layout.header[start as usize..].to_vec())?;
+    }
+    let stream = MediaSourceStream::new(Box::new(reader), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("flac");
+    let mut format = symphonia::default::get_probe()
+        .format(
+            &hint,
+            stream,
+            &FormatOptions::default(),
+            &MetadataOptions {
+                limit_metadata_bytes: Limit::Maximum(64 * 1024),
+                limit_visual_bytes: Limit::Maximum(0),
+            },
+        )
+        .map_err(io::Error::other)?
+        .format;
+    let track = format
+        .default_track()
+        .ok_or_else(|| io::Error::other("No FLAC track"))?;
+    let id = track.id;
+    let params = &track.codec_params;
+    if params.sample_rate != Some(layout.rate)
+        || params.bits_per_sample != Some(u32::from(layout.bits))
+        || params.channels.map(|c| c.count()) != Some(layout.channels as usize)
+        || params.n_frames != Some(layout.samples)
+    {
+        return Err(io::Error::other("FLAC layout changed since probe"));
+    }
+    let mut decoder = symphonia::default::get_codecs()
+        .make(params, &DecoderOptions::default())
+        .map_err(io::Error::other)?;
+    let mut cursor = start.max(WAV_HEADER);
+    let pcm_end = end.min(WAV_HEADER + layout.data_len - 1);
+    let sample = (cursor - WAV_HEADER) / layout.align();
+    if sample > 0 {
+        format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::TimeStamp {
+                    ts: sample,
+                    track_id: id,
+                },
+            )
+            .map_err(io::Error::other)?;
+        decoder.reset();
+    }
+    while cursor <= pcm_end {
+        if sender.is_closed() {
+            return Err(io::Error::other("PCM request cancelled"));
+        }
+        let packet = format.next_packet().map_err(io::Error::other)?;
+        if packet.track_id() != id {
+            continue;
+        }
+        let decoded = decoder.decode(&packet).map_err(io::Error::other)?;
+        let mut buffer = SampleBuffer::<i32>::new(decoded.capacity() as u64, *decoded.spec());
+        buffer.copy_interleaved_ref(decoded);
+        let packet_start = WAV_HEADER + packet.ts() * layout.align();
+        let packet_end = packet_start + buffer.samples().len() as u64 * u64::from(layout.bits / 8);
+        if packet_end <= cursor {
+            continue;
+        }
+        if packet_start > cursor {
+            return Err(io::Error::other("FLAC seek left a PCM gap"));
+        }
+        let mut pcm = Vec::with_capacity((packet_end - packet_start) as usize);
+        for sample in buffer.samples() {
+            // Symphonia's signed samples are left-aligned. WAV 8-bit is unsigned;
+            // 16/24/32-bit WAV is signed little-endian, without a float roundtrip.
+            let bytes = sample.to_le_bytes();
+            if layout.bits == 8 {
+                pcm.push(bytes[3] ^ 0x80);
+            } else {
+                pcm.extend_from_slice(&bytes[4 - (layout.bits / 8) as usize..]);
+            }
+        }
+        let next = packet_end.min(pcm_end + 1);
+        send(pcm[(cursor - packet_start) as usize..(next - packet_start) as usize].to_vec())?;
+        cursor = next;
+    }
+    if end >= WAV_HEADER + layout.data_len {
+        send(vec![0])?;
+    }
+    Ok(())
+}
