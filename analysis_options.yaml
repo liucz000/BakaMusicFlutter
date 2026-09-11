@@ -16,6 +16,8 @@ analyzer:
     # Harvested reference snippets are intentionally incomplete and are never
     # compiled into the app. Keep project analysis focused on lib/ and test/.
     - reference/**
+    # Local build and diagnostic output; not application source.
+    - artifacts/**
 
 linter:
   # The lint rules applied to this project can be customized in the
