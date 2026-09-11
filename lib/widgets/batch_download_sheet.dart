@@ -171,7 +171,11 @@ class _BatchDownloadSheetState extends State<BatchDownloadSheet> {
                 title: '已选 ${_selected.length} / ${_tracks!.length} 首',
                 onClick: _toggleAll,
                 endActions: [
-                  const MiuixText('全选', fontSize: 14),
+                  MiuixText(
+                    '全选',
+                    color: MiuixTheme.of(context).colors.onSurface,
+                    fontSize: 14,
+                  ),
                   const SizedBox(width: 10),
                   MiuixCheckbox(
                     value: _selected.isEmpty

@@ -39,6 +39,8 @@ void main() {
 
       final title = tester.widget<Text>(find.text('批量下载'));
       expect(title.style?.color, theme.colors.onSurface);
+      final selectAll = tester.widget<Text>(find.text('全选'));
+      expect(selectAll.style?.color, theme.colors.onSurface);
       expect(find.text('已选 2 / 2 首'), findsOneWidget);
       expect(find.text('Song 1'), findsOneWidget);
       expect(find.byType(MiuixHorizontalDivider), findsNothing);
