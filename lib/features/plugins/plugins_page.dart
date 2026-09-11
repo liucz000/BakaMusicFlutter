@@ -643,20 +643,24 @@ class _PluginsPageState extends State<PluginsPage> {
                       ),
               ),
               if (isLx && enabled)
-                TextButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () =>
-                            _run(() => _bridge.selectLx(selected ? null : id)),
-                  icon: Icon(
-                    selected
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    selected ? '使用中' : '使用',
-                    style: const TextStyle(fontSize: 12),
+                SizedBox(
+                  width: 84,
+                  child: TextButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(
+                            () => _bridge.selectLx(selected ? null : id),
+                          ),
+                    icon: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      selected ? '使用中' : '使用',
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
               BakaMenu<String>(
