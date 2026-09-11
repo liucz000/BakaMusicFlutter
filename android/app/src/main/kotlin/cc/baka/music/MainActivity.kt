@@ -167,6 +167,8 @@ class MainActivity : AudioServiceActivity() {
                 pendingResult = result
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                     type = if (call.method == "pickPlugin") "*/*" else "application/json"
                     putExtra(
                         Intent.EXTRA_MIME_TYPES,
@@ -209,6 +211,16 @@ class MainActivity : AudioServiceActivity() {
                     .bufferedWriter(Charsets.UTF_8).use { it.write(payload) }
                 result.success(uri.toString())
             } else {
+                val grantFlags = data.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                if (grantFlags != 0) {
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, grantFlags)
+                    } catch (_: SecurityException) {
+                        // A one-shot grant is still valid for this import.
+                    }
+                }
                 val payload = contentResolver.openInputStream(uri)!!
                     .bufferedReader(Charsets.UTF_8).use { it.readText() }
                 result.success(mapOf("name" to displayName(uri), "payload" to payload))

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../rust/bridge.dart';
 import '../../widgets/baka_menu.dart';
@@ -83,8 +84,16 @@ class _PluginsPageState extends State<PluginsPage> {
   });
 
   Future<void> _pick() => _run(() async {
-    final result = await const MethodChannel('cc.baka.music/documents')
-        .invokeMapMethod<String, dynamic>('pickPlugin');
+    final channel = const MethodChannel('cc.baka.music/documents');
+    final info = await channel.invokeMapMethod<String, dynamic>(
+      'downloadStorageInfo',
+    );
+    if ((info?['sdk'] as int? ?? 30) <= 29 &&
+        !await Permission.storage.isGranted &&
+        !await Permission.storage.request().isGranted) {
+      throw StateError('请授予存储访问权限后重试');
+    }
+    final result = await channel.invokeMapMethod<String, dynamic>('pickPlugin');
     if (result == null) return;
     await _bridge.importPlugin(
       result['name'] as String,
