@@ -13,6 +13,24 @@
 ## Code context
 Prefer `mcp__fast-context__fast_context_search` for exploratory code search when available.
 
+## iOS progress tracking preference (2026-09-12)
+- Treat `docs/IOS_STATUS.md` as the living source of truth for iOS progress and
+  `docs/IOS_WORK_PLAN.md` as the implementation plan. Read both before iOS work.
+- Update the status document during every iOS task: mark work in progress when
+  starting, then record meaningful implementation changes, validation results,
+  blockers, scope decisions and next steps as they occur, not only at release.
+- Before ending a turn, keep the status accurate even when work is incomplete.
+  Include related status updates in the same atomic commit as each iOS feature
+  or fix. Do not commit unfinished code just to publish a progress update.
+- Distinguish implemented, awaiting verification and verified complete. Never
+  present host tests, simulator tests or planned capabilities as device proof.
+- Record test commands/results, device/OS/tool versions when available, and
+  relevant evidence/commit references. For the current commit, say "this commit"
+  rather than attempting to embed its own hash; backfill references later.
+- Keep pending parity work and free-account signing/renewal limitations visible.
+  Do not put Apple account details, credentials, profiles or device identifiers
+  into the status document. This is a persistent project instruction.
+
 ## User architecture preference (2026-09-08)
 - All requested functionality should prioritize native Rust implementation.
 - In particular: lyric decryption, format parsing, Baka-specific lyric repair,

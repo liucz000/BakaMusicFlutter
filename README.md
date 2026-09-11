@@ -23,7 +23,8 @@ pwsh ./scripts/build-release.ps1
 
 iOS 端以免费 Apple 账户自签安装为首发路线，完整的功能差距、架构、
 安装续签、后台播放/下载、备份迁移与分阶段验收见
-[iOS 工作计划](docs/IOS_WORK_PLAN.md)。目前处于规划阶段，尚无可交付 IPA。
+[iOS 工作计划](docs/IOS_WORK_PLAN.md)。实际进度、验证结果与下一步见
+[iOS 开发状态](docs/IOS_STATUS.md)，随每次 iOS 开发同步更新。
 
 ## 开发入门
 
