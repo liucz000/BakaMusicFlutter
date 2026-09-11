@@ -318,23 +318,6 @@ class _SettingsPageState extends State<SettingsPage> {
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
-              ValueListenableBuilder<bool>(
-                valueListenable: player.autoPlayOnStartupNotifier,
-                builder: (context, enabled, _) => MiuixSwitchPreference(
-                  title: '软件启动时自动播放歌曲',
-                  summary: '从退出前保存的播放进度继续播放，默认关闭',
-                  value: enabled,
-                  onChanged: (value) async {
-                    try {
-                      await player.setAutoPlayOnStartup(value);
-                    } catch (error) {
-                      if (mounted) {
-                        widget.snackbarHost.showSnackbar('保存失败：$error');
-                      }
-                    }
-                  },
-                ),
-              ),
               if (BackgroundPlayback.supported)
                 MiuixArrowPreference(
                   title: '播放通知设置',
@@ -364,6 +347,23 @@ class _SettingsPageState extends State<SettingsPage> {
                         );
                       },
                     ),
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: player.autoPlayOnStartupNotifier,
+                builder: (context, enabled, _) => MiuixSwitchPreference(
+                  title: '软件启动时自动播放歌曲',
+                  summary: '从退出前保存的播放进度继续播放',
+                  value: enabled,
+                  onChanged: (value) async {
+                    try {
+                      await player.setAutoPlayOnStartup(value);
+                    } catch (error) {
+                      if (mounted) {
+                        widget.snackbarHost.showSnackbar('保存失败：$error');
+                      }
+                    }
+                  },
+                ),
               ),
             ],
           ),
