@@ -467,7 +467,7 @@ class _PluginsPageState extends State<PluginsPage> {
                     const SizedBox(height: 4),
                     Text(
                       [
-                        if (p?.version.isNotEmpty ?? false) 'v${p!.version}',
+                        if (p?.version.isNotEmpty ?? false) p!.version,
                         if (p?.author.isNotEmpty ?? false) p!.author,
                         enabled ? '已启用' : '已停用',
                       ].join(' · '),

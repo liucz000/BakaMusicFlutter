@@ -82,7 +82,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     await tester.pumpAndSettle();
     expect(find.text('Metadata Native'), findsOneWidget);
     expect(find.text('普通插件说明'), findsOneWidget);
-    expect(find.text('v1.2 · Baka · 已停用'), findsOneWidget);
+    expect(find.text('1.2 · Baka · 已停用'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(
       tester
@@ -96,7 +96,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     await tester.pumpAndSettle();
     expect(find.text('Metadata LX'), findsOneWidget);
     expect(find.text('LX 插件说明'), findsOneWidget);
-    expect(find.text('v3.4 · LX Author · 已停用'), findsOneWidget);
+    expect(find.text('3.4 · LX Author · 已停用'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
