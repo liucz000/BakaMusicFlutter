@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/karaoke_text.dart';
+import 'package:baka_music/lyric/native_lyric_text.dart'
+    show NativeLyricViewport;
 import 'package:baka_music/desktop_lyrics/desktop_lyric_overlay.dart';
 
 @pragma('vm:entry-point')
