@@ -559,7 +559,7 @@ class _SearchPageState extends State<SearchPage> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      entity.subtitle,
+                      entity.searchSubtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

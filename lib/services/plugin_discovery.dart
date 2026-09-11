@@ -56,6 +56,16 @@ class MusicEntity {
     return _displayCreator(creator ?? platform);
   }
 
+  /// Search-only presentation, matching MusicFree's album `date` contract.
+  /// Preserve provider formatting rather than guessing dates or time zones.
+  String get searchSubtitle {
+    final date = raw['date'];
+    if (kind != SearchKind.album || date is! String || date.trim().isEmpty) {
+      return subtitle;
+    }
+    return [if (subtitle.trim().isNotEmpty) subtitle, date.trim()].join(' · ');
+  }
+
   String get description =>
       (raw['description'] ?? raw['desc'] ?? '').toString();
   int? get trackCount => int.tryParse(
