@@ -4,9 +4,9 @@
 
 ## 1. 当前结论
 
-- **当前阶段：规划完成，等待启动 M0 环境与免费签名验证。**
+- **当前阶段：M0 基线核查进行中；M1 共用 FFI 加载器与静态库声明已实现，Apple 集成待执行。**
 - 已完成：源码差距审计、[完整工作计划](IOS_WORK_PLAN.md)、本状态文档及项目持续更新规则。
-- 尚未开始：iOS 工程、Apple Rust/FFI 集成、iOS 平台功能和发布流水线。
+- 已实现：统一 FFI 平台加载器与 Rust staticlib 声明；host 全量回归已通过。iOS 工程、Apple 链接集成、平台功能和发布流水线尚未开始。
 - 现有 iOS 产物：无；Apple 编译、模拟器、真机、免费签名/续签测试：均未执行。
 - 本次环境为 Windows/PowerShell；Mac、Xcode 和 iOS 真机可用情况待确认，不推断设备已经就绪或不存在。
 - 范围：单主 App、免费 Apple 账户自签；Rust 业务/歌词计算 + Flutter 渲染 + Swift 系统接口。不启用归档原生歌词渲染器。
@@ -32,9 +32,9 @@
 
 | 阶段 | 状态 | 已完成/证据 | 剩余门槛 |
 | --- | --- | --- | --- |
-| 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；本提交：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
-| M0 基线与签名可行性 | 未开始 | 无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
-| M1 工程与 Rust/FFI | 未开始 | 无 | iOS shell、Apple staticlib/XCFramework、统一加载器、Release ABI 符号、真机/模拟器启动和 Android 回归 |
+| 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；`ddc6765`：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
+| M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
+| M1 工程与 Rust/FFI | 进行中 | 本提交：共用平台加载器、staticlib 声明及 host 测试 | iOS shell、Apple staticlib/XCFramework、Release ABI 符号、真机/模拟器启动；持续 Android 回归 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
 | M3 文件、插件与迁移 | 未开始 | 无 | Files/分享、插件导入、沙盒路径、Keychain、兼容备份和完整迁移 |
 | M4 下载生命周期 | 未开始 | 无 | URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
@@ -50,7 +50,7 @@
 | 工作项 | 状态 | 当前差距/后续验证 |
 | --- | --- | --- |
 | iOS 工程与可复现依赖 | 未开始 | 无 `ios/`；flutter_miuix 本地路径需要可复现获取策略 |
-| Rust Apple 构建/QuickJS/FFI | 未开始 | 当前缺 Apple 静态集成；多个加载器仍按 Android/Windows 分流 |
+| Rust Apple 构建/QuickJS/FFI | 进行中 | 已统一 8 处加载入口、增加 staticlib；Apple XCFramework/符号保留/QuickJS 编译和运行待验证 |
 | 在线/本地播放与队列 | 未开始 | 验证 Apple 播放器、自定义请求头、Range 和 URL 到期 |
 | 后台音频/锁屏/耳机/AirPlay | 未开始 | iOS 会话、Now Playing、路由、中断、锁屏代理及换曲 |
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
@@ -67,8 +67,11 @@
 | 日期 | 范围/环境 | 检查 | 结果与证据 |
 | --- | --- | --- | --- |
 | 2026-09-12 | 工作计划，Windows | 13 章节、M0–M6、代码围栏、相对文档链接；`git diff --cached --check` | 通过；`0bd8f86`，仅文档验证 |
-| 2026-09-12 | 状态/持久规则，Windows | 文档链接、状态阶段、AGENTS.md 规则和 staged diff 检查 | 通过；本提交，仅文档验证 |
-| — | Flutter/Rust 共用测试（iOS 本轮） | 尚未执行 | 本次为文档任务，不引用 Android 历史结果冒充本轮通过 |
+| 2026-09-12 | 状态/持久规则，Windows | 文档链接、状态阶段、AGENTS.md 规则和 staged diff 检查 | 通过；`ddc6765`，仅文档验证 |
+| 2026-09-12 | Windows，共用 FFI | `flutter analyze --no-pub`；6 个文件的定向 Flutter 测试；`cargo test --manifest-path rust/Cargo.toml -p baka-ffi --locked` | 通过：分析零问题；Flutter 19 项；Rust 68 项、1 项 live provider 忽略；本提交 |
+| 2026-09-12 | Windows，staticlib/dynamic library | `cargo build --manifest-path rust/Cargo.toml -p baka-ffi --locked` | 通过，host `.lib` 和 `.dll` 已生成；不是 Apple 产物 |
+| 2026-09-12 | Windows，共用层全量回归 | `flutter test --no-pub --concurrency=1`；Rust workspace `--no-fail-fast -j 1 -- --test-threads=1` | Flutter 334 项通过；Rust 重试 153 项通过、2 项忽略；首次 live 源失败见日志记录；本提交 |
+| 2026-09-12 | Windows → Android ARM64 | `scripts/build-arm64-v8a.bat debug` | 成功生成 debug APK；Rust release `.so` 构建成功；未做设备播放测试；本提交 |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 待 M0/M1 环境与实现 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
@@ -90,9 +93,9 @@
 ## 7. 下一次工作入口
 
 1. 读取本文件、工作计划及项目规则，检查工作区，保留其他进行中的修改。
-2. 启动 M0，先确认可用 Mac/Xcode/设备；只对实际开始的项目标记“进行中”。
+2. 继续 M0：确认可用 Mac/Xcode/设备，固定 flutter_miuix 获取方式（当前仍为本地路径）。
 3. 固定最低系统与依赖获取方式，以最小 Release 工程验证免费签名和后台音频配置。
-4. 建立真实续签观察记录，再推进 M1 工程和 Rust/FFI 接入。
+4. 建立真实续签观察记录；继续 M1 iOS shell、XCFramework 集成、QuickJS Apple 编译与 Release ABI 核验，复用已统一的 FFI 加载器。
 5. 遇到环境缺口时记录事实和替代推进项，Apple 验证继续保留待办。
 
 ## 8. 变更日志
@@ -103,3 +106,37 @@
 - 将持续更新规则写入项目 `AGENTS.md`，供后续会话读取遵循。
 - README 与工作计划增加本文件入口，实际实施进度统一在此维护。
 - 本次没有实施 iOS 功能，也没有生成 IPA；下一步为 M0。
+
+### 2026-09-12：启动 M0 与 M1 共用层准备
+
+- 已读取工作计划和状态，当前 Windows 主机：Flutter 3.47.2（d3b14c8769）、Dart 3.13.2、rustc 1.93.1。Apple 环境/设备仍待确认。
+- fast-context 工具本轮未提供，使用文件读取与 rg。保留未跟踪的 `.workbuddy/`，不纳入提交。
+- flutter_miuix 仍为本地路径，当前 checkout 为 `964c180e3b4687820986a53ff2d8b7bc9cf7a395`；尚未改变获取方式或声称依赖可复现。
+- 本提交完成共用加载器与 8 处 FFI 入口收敛，按 isolate 延迟缓存；未知平台显式报错，iOS 使用 `DynamicLibrary.process()`，保留其他平台文件名。新增 8 项策略/缓存/异常/worker isolate 测试。
+- Cargo 增加 `staticlib`，保留 `cdylib`/`lib`；未启用 `native-lyric-renderer`。归档渲染入口仅替换加载器，不恢复生产使用；活动歌词仍由 Flutter 渲染。
+- 初次 analyze 检出移除 `dart:io` 导致 bridge HTTP 类型缺失，已恢复 import，重新检查零问题。
+- 定向测试命令：PATH 前置 `rust/target/debug` 后运行 `flutter test --no-pub test/native_library_test.dart test/lazy_plugin_bridge_test.dart test/download_tags_ffi_test.dart test/download_directory_picker_test.dart test/native_lyric_math_test.dart test/download_lyric_ffi_test.dart`，19 项通过；真实 Windows DLL 调用覆盖插件、标签和歌词 worker isolate，不代表 iOS ABI。
+- 广泛回归首次并行执行 `flutter test --no-pub` 与 Cargo workspace 测试遇到主机内存/页面文件不足（Rust os error 1455、Flutter 测试进程退出），中止 Flutter 本轮执行并改用低并发重试；未将资源失败判定为源码既有缺陷。
+- iOS shell、Apple 静态链接/符号保留、设备运行和签名续签仍待执行；免费账户期限和能力限制不变。
+
+### 2026-09-12：接续对话记录，收尾共用 FFI
+
+- 本次启动时：核对对话遗留改动，串行重跑 Rust workspace 与 Flutter 全量回归；收尾结果见下方记录。
+- 本轮未提供 fast-context，使用文件读取与 rg；保留 .workbuddy/ 和对话原文，不纳入功能提交。
+
+- 本轮 `flutter analyze --no-pub` 通过（零问题）；首次串行 Rust workspace 回归在 live Tencent 验收失败：搜索成功，上游播放源接口返回错误。继续使用 `--no-fail-fast` 收集完整结果，不修改插件或弱化验收断言。
+- `--no-fail-fast` 复跑时 Tencent 通过；`concurrent_ffi_results_remain_isolated_across_threads` 超过数分钟未结束，定向终止该测试进程以收集其余 target（其余通过）。随后以 `-j 1 -- --test-threads=1` 复核，结果见下方本轮记录；`-j 1` 仅限制编译任务，不限制测试线程。并发测试停滞原因待定位，不归因于本次平台加载器。
+
+### 2026-09-12：再次接续执行
+
+- 本次启动时：审查遗留 FFI 差异；重新执行低并发 host 回归，补齐 BUILD 文档旧加载策略说明。此前串行回归日志已结束，仍以本轮命令结果记录验收。
+- 保留未跟踪的 .workbuddy/ 与 docs/对话.md；本轮无 fast-context 工具，使用文件读取与 rg。
+
+- 本轮 `flutter analyze --no-pub` 零问题；`cargo build --manifest-path rust/Cargo.toml -p baka-ffi --locked -j 1` 成功。
+- Rust 首次串行 workspace 回归失败于 live Tencent 搜索连续两次空结果；保留此失败，未修改断言。随后执行 `cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast -j 1 -- --test-threads=1` 全部通过（153 项、2 项忽略），包含此前停滞的并发 FFI 测试；这是低并发重试通过，非已定位或修复资源/并发问题。
+- BUILD 文档两处平台加载说明已同步，所有 8 个加载入口复核完成；iOS 进程符号策略仅为链接准备，不表示 Apple ABI 已验收。
+
+- `flutter test --no-pub --concurrency=1`（PATH 前置 `rust/target/debug`）：334 项全部通过；`dart format --output=none --set-exit-if-changed` 检查 10 个相关 Dart 文件，零格式变更。
+
+- Android `scripts/build-arm64-v8a.bat debug` 通过：Rust ARM64 release 库及 Flutter debug APK 均构建成功；package_info_plus 的 Kotlin Gradle Plugin 提示为后续工具链兼容风险，不是本次构建失败。未开展 Android 真机功能验证。
+- 收尾：共用加载器/staticlib 这一独立准备项已实现、审查并通过 host/Android 构建检查，随本提交保存；M0/M1 整体仍进行中。下一步固定 flutter_miuix 依赖、建立 iOS shell 与 Apple 静态集成，再验证 Release ABI/设备启动；免费签名及真实 7 天续签周期仍待验证。

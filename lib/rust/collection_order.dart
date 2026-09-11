@@ -1,15 +1,13 @@
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
 import '../data/model/models.dart';
+import 'native_library.dart';
 
 class NativeCollectionOrder {
-  static final _lib = DynamicLibrary.open(
-    Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll',
-  );
+  static final _lib = bakaNativeLibrary;
   static final _resolve = _lib
       .lookupFunction<
         Pointer<Utf8> Function(Pointer<Utf8>),

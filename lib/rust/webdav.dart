@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+
+import 'native_library.dart';
 
 class NativeWebDav {
   static Future<String?> transfer({
@@ -23,9 +24,7 @@ class NativeWebDav {
   }
 
   static String? _transfer(String json) {
-    final lib = DynamicLibrary.open(
-      Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll',
-    );
+    final lib = bakaNativeLibrary;
     final call = lib
         .lookupFunction<
           Pointer<Utf8> Function(Pointer<Utf8>),

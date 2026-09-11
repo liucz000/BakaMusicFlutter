@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'native_library.dart';
+
 /// Native transactional tagging, always off the UI isolate.
 Future<void> writeDownloadTags({
   required String path,
@@ -16,12 +18,7 @@ Future<void> writeDownloadTags({
   String? lyrics,
   Uint8List? cover,
 }) => Isolate.run(() {
-  final name = Platform.isAndroid || Platform.isLinux
-      ? 'libbaka_ffi.so'
-      : Platform.isMacOS
-      ? 'libbaka_ffi.dylib'
-      : 'baka_ffi.dll';
-  final library = DynamicLibrary.open(name);
+  final library = bakaNativeLibrary;
   final write = library
       .lookupFunction<
         Pointer<Utf8> Function(Pointer<Utf8>),

@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+
+import 'native_library.dart';
 
 enum DownloadQualityPolicy {
   lower('优先下载较低音质'),
@@ -14,9 +15,7 @@ enum DownloadQualityPolicy {
 }
 
 class NativeDownloadQuality {
-  static final _lib = DynamicLibrary.open(
-    Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll',
-  );
+  static final _lib = bakaNativeLibrary;
   static final _order = _lib
       .lookupFunction<
         Pointer<Utf8> Function(Pointer<Utf8>),

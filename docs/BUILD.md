@@ -17,7 +17,7 @@
 | Linux | x64 / ARM64 | 未接入 | 无 |
 | Web | JavaScript / WebAssembly | 不适用 | 无；项目依赖 `dart:ffi`、`dart:io` 和本机动态库 |
 
-这里的“未接入”不是 Flutter SDK 不支持该平台，而是本项目尚缺对应 Flutter 平台工程、Rust 动态库构建/打包流程，部分 Dart 代码也只处理 Android 和 Windows 的动态库名称。不要只运行 `flutter create --platforms=... .` 后就把该平台视为可用。
+这里的“未接入”不是 Flutter SDK 不支持该平台，而是本项目尚缺对应 Flutter 平台工程、Rust 动态库构建/打包流程，Dart FFI 已统一为平台加载器（iOS 进程符号、Android/Linux `.so`、macOS `.dylib`、Windows `.dll`），但这不代表静态链接和平台运行已经验证。不要只运行 `flutter create --platforms=... .` 后就把该平台视为可用。
 
 ## 2. 通用环境准备
 
@@ -277,7 +277,7 @@ Windows ARM64 当前没有 Rust target、Flutter Runner 配置或 CI 验证，�
 
 - 仓库没有对应的 `ios/`、`macos/`、`linux/`、`web/` 平台工程
 - Rust 工具链没有配置对应 targets，也没有 `.a` / `.dylib` / `.so` 的打包脚本
-- `lib/rust/bridge.dart` 和原生歌词代码只在 Android 使用 `libbaka_ffi.so`，其他平台一律尝试 `baka_ffi.dll`
+- FFI 已统一使用 `lib/rust/native_library.dart` 的平台策略；iOS 使用进程符号，仍待静态库接入和 Release 符号保留验证。Cargo 已声明 `staticlib`，host 产物不代表 Apple 链接通过
 - 部分业务代码存在 Android 专用分支，需要逐平台验证或实现
 - Web 无法直接加载当前 C ABI 动态库；需要单独设计 Wasm 边界，并替换 `dart:io` 等本机 API
 

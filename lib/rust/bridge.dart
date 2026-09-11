@@ -26,11 +26,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/model/models.dart';
 import '../data/model/music_video.dart';
 import '../data/model/music_comment.dart';
+import 'native_library.dart';
 
-/// 每个 isolate 各自持有一份：open 动态库 + 函数签名查找。
+/// 每个 isolate 各自持有一份：平台库句柄 + 函数签名查找。
 class _BakaFfi {
   _BakaFfi._() {
-    final lib = DynamicLibrary.open(_libraryName);
+    final lib = bakaNativeLibrary;
     _engineNew = lib.lookupFunction<EngineNewNative, EngineNewDart>(
       'baka_engine_new',
     );
@@ -58,9 +59,6 @@ class _BakaFfi {
   }
 
   static final _BakaFfi instance = _BakaFfi._();
-
-  static String get _libraryName =>
-      Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll';
 
   late final EngineNewDart _engineNew;
   late final EngineFreeDart _engineFree;

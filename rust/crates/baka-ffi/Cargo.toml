@@ -7,9 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [lib]
-# cdylib: what Dart's DynamicLibrary.open loads. lib: so `cargo test` can
-# exercise the boundary logic on the host machine.
-crate-type = ["cdylib", "lib"]
+# cdylib: Android/desktop dynamic loading; staticlib: Apple app linking.
+# lib: host tests. Apple archive integration and symbol retention are separate.
+crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
 lofty = "0.25.1"

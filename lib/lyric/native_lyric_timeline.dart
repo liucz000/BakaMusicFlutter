@@ -1,11 +1,11 @@
 import 'dart:ffi';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/physics.dart';
 
 import '../data/lyric/lyric_line.dart';
+import '../rust/native_library.dart';
 
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
@@ -89,9 +89,7 @@ class NativeLyricMath {
         Double Function(Double, Double, Double, Double, Int32),
         double Function(double, double, double, double, int)
       >('baka_lyric_spring', isLeaf: true);
-  static final _lib = DynamicLibrary.open(
-    Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll',
-  );
+  static final _lib = bakaNativeLibrary;
   static final timeline = _lib
       .lookupFunction<
         Int32 Function(Pointer<Double>, UintPtr, Double, Pointer<Uint8>),

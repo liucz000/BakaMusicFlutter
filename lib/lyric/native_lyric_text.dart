@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../data/lyric/lyric_line.dart';
+import '../rust/native_library.dart';
 
 part 'native_lyric_viewport.dart';
 part 'native_lyric_document.dart';
@@ -23,9 +24,7 @@ const nativeLyricWarmupOpacity = 1 / 255;
 /// Rust owns typography and pixels. Flutter only positions the resulting image
 /// or Android texture and exposes the lyric to accessibility services.
 class NativeLyricScene {
-  static final _lib = DynamicLibrary.open(
-    Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll',
-  );
+  static final _lib = bakaNativeLibrary;
   static final _create = _lib
       .lookupFunction<
         Pointer<Utf8> Function(Pointer<Utf8>),

@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../rust/native_library.dart';
+
 class DownloadDirectory {
   static const _channel = MethodChannel('cc.baka.music/documents');
 
@@ -47,9 +49,7 @@ class DownloadDirectory {
   }
 
   static Future<String> prepare(String path) => Isolate.run(() {
-    final library = DynamicLibrary.open(
-      Platform.isAndroid ? 'libbaka_ffi.so' : 'baka_ffi.dll',
-    );
+    final library = bakaNativeLibrary;
     final prepare = library
         .lookupFunction<
           Pointer<Utf8> Function(Pointer<Utf8>),
