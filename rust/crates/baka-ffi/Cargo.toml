@@ -12,6 +12,11 @@ publish.workspace = true
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
+lofty = "0.25.1"
+tempfile = "3"
+sha2 = "0.11"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
 baka-core = { workspace = true }
 baka-plugin-host = { workspace = true }
 baka-proxy = { workspace = true }

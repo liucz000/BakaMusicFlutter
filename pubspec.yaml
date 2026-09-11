@@ -44,8 +44,6 @@ dependencies:
   shared_preferences: ^2.3.5
   path: ^1.9.1
   path_provider: ^2.1.5
-  # Lofty/FRB tags: title/artist/album, cover art and embedded lyrics.
-  audiotags: ^1.4.5
 
   # ---- playback (D7: platform-side player) ----
   just_audio: ^0.10.0

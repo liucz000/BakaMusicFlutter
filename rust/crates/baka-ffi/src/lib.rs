@@ -40,6 +40,7 @@ mod collection_order;
 mod music_input;
 mod quality_request;
 mod download_quality;
+mod download_tags;
 mod video_request;
 mod comment_request;
 mod webdav;

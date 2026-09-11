@@ -4,12 +4,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:audiotags/audiotags.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
 import '../data/model/models.dart';
 import '../rust/bridge.dart';
+import '../rust/download_tags.dart';
 
 class DownloadPostprocessOptions {
   const DownloadPostprocessOptions({
@@ -216,36 +216,22 @@ Future<void> _writeEmbeddedMetadata({
   required String lyrics,
   required DownloadCover? cover,
 }) async {
-  Picture? picture;
-  if (cover != null) {
-    var bytes = cover.bytes;
-    var mime = switch (cover.mimeType) {
-      'image/jpeg' => MimeType.jpeg,
-      'image/png' => MimeType.png,
-      'image/gif' => MimeType.gif,
-      _ => null,
-    };
-    if (mime == null) {
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) throw StateError('封面转码失败');
-      bytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 90));
-      mime = MimeType.jpeg;
-    }
-    picture = Picture(
-      pictureType: PictureType.coverFront,
-      mimeType: mime,
-      bytes: bytes,
-    );
+  Uint8List? bytes = cover?.bytes;
+  if (cover != null &&
+      cover.mimeType != 'image/jpeg' &&
+      cover.mimeType != 'image/png' &&
+      cover.mimeType != 'image/gif') {
+    final decoded = img.decodeImage(cover.bytes);
+    if (decoded == null) throw StateError('封面转码失败');
+    bytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 90));
   }
-  await AudioTags.write(
-    filePath,
-    Tag(
-      title: track.title,
-      trackArtist: track.artists.join(' / '),
-      album: track.album,
-      albumArtist: track.artists.isEmpty ? null : track.artists.first,
-      lyrics: lyrics.trim().isEmpty ? null : lyrics,
-      pictures: [?picture],
-    ),
+  await writeDownloadTags(
+    path: filePath,
+    title: track.title,
+    artist: track.artists.join(' / '),
+    album: track.album,
+    albumArtist: track.artists.isEmpty ? null : track.artists.first,
+    lyrics: lyrics.trim().isEmpty ? null : lyrics,
+    cover: bytes,
   );
 }
