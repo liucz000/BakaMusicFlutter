@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/playback_state_persistence.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/quality_resolver.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -13,6 +16,31 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+class StartupResolver extends QualityResolver {
+  StartupResolver(super.bridge);
+  final gate = Completer<void>();
+  var calls = 0;
+
+  @override
+  Future<ResolvedMedia> resolveDetailed(
+    Track track, {
+    String? preferred,
+    int? token,
+    bool fresh = false,
+    bool fallback = true,
+    bool softwareFlac = false,
+  }) async {
+    calls++;
+    await gate.future;
+    return ResolvedMedia(
+      requestedTrack: track,
+      resolvedTrack: track,
+      source: MediaSource(url: 'https://example.test/audio'),
+      quality: '320k',
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,11 +77,14 @@ void main() {
       final audio = ControlledAudioPlayer();
       audio.loaded.complete(const Duration(minutes: 3));
       final handler = BakaAudioHandler(audioPlayer: audio);
-      PlayerService.init(handler, bridge);
+      final resolver = StartupResolver(bridge);
+      PlayerService.init(handler, bridge, resolver: resolver);
       final player = PlayerService.instance;
       await player.restoreFromPrefs();
       expect(player.position.inMilliseconds, 42000);
       expect(audio.plays, 0);
+      expect(player.autoPlayOnStartupNotifier.value, false);
+      expect(resolver.calls, 0);
       await player.cycleLoopMode();
       await player.toggleShuffle();
       await player.stop();
@@ -64,6 +95,19 @@ void main() {
       expect(saved['positionMs'], 42000);
       await player.restoreFromPrefs();
       expect(player.position.inMilliseconds, 42000);
+      await player.setAutoPlayOnStartup(true);
+      expect(prefs.getBool(PlayerService.autoPlayOnStartupKey), true);
+      await player.restoreFromPrefs().timeout(const Duration(seconds: 1));
+      expect(audio.plays, 0); // Source resolution does not block restore.
+      resolver.gate.complete();
+      await audio.loadStarted.future.timeout(const Duration(seconds: 2));
+      expect(audio.initial, const Duration(seconds: 42));
+      for (var i = 0; i < 100 && audio.plays == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(audio.plays, 1);
+      await player.setAutoPlayOnStartup(false);
+      expect(prefs.getBool(PlayerService.autoPlayOnStartupKey), false);
       await player.clearQueue();
       expect(
         jsonDecode(
@@ -71,6 +115,16 @@ void main() {
         )['positionMs'],
         0,
       );
+      await player.setAutoPlayOnStartup(true);
+      await player.restoreFromPrefs();
+      expect(resolver.calls, 1); // Empty queues never start playback.
+      await prefs.setString(PlaybackStatePersistence.prefsKey, '{broken');
+      await player.restoreFromPrefs();
+      expect(resolver.calls, 1);
+      await prefs.remove(PlaybackStatePersistence.prefsKey);
+      await player.restoreFromPrefs();
+      expect(player.autoPlayOnStartupNotifier.value, true);
+      expect(resolver.calls, 1);
       await audio.dispose();
       await db.database.close();
       await directory.delete(recursive: true);

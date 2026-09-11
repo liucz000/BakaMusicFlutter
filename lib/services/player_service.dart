@@ -6,7 +6,7 @@
 // - Dart mirrors native snapshots and forwards platform player events/commands.
 // - auto-advance 用 just_audio 可靠的 ProcessingState.completed 语义，
 //   不用 MusicFree 往队列塞假轨的 hack。
-// - 队列/模式/进度经 SharedPreferences 持久化，重启恢复（不自动出声）。
+// - 队列/模式/进度经 SharedPreferences 持久化，重启恢复（默认不自动出声）。
 
 import 'dart:async';
 import 'dart:convert';
@@ -385,6 +385,8 @@ class PlayerService {
     BakaLoopMode.off,
   );
   final ValueNotifier<bool> shuffleNotifier = ValueNotifier(false);
+  final ValueNotifier<bool> autoPlayOnStartupNotifier = ValueNotifier(false);
+  static const autoPlayOnStartupKey = 'playback.autoPlayOnStartup';
   final ValueNotifier<String?> playbackError = ValueNotifier(null);
   final activeQualityNotifier = ValueNotifier<String?>(null);
 
@@ -563,6 +565,14 @@ class PlayerService {
 
   /// 偏好音质（设置页读写）。
   String get preferredQuality => _resolver.preferredQuality;
+  Future<void> setAutoPlayOnStartup(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(autoPlayOnStartupKey, enabled)) {
+      throw StateError('启动播放设置保存失败');
+    }
+    autoPlayOnStartupNotifier.value = enabled;
+  }
+
   Future<void> setPreferredQuality(String quality) async {
     _resolver.preferredQuality = quality;
     preferredQualityNotifier.value = quality;
@@ -911,11 +921,19 @@ class PlayerService {
     };
   }
 
-  /// 启动恢复：队列/模式/当前曲回到内存，**不自动出声**。
-  /// 恢复的进度暂存 [_resumePositionMs]，用户按播放时 seek 过去。
+  /// Restore local state first; opt-in playback resolves in the background so
+  /// a slow/unavailable source never holds up application startup.
   Future<void> restoreFromPrefs() async {
+    var restoredQueue = false;
     try {
       final prefs = await SharedPreferences.getInstance();
+      autoPlayOnStartupNotifier.value =
+          prefs.getBool(autoPlayOnStartupKey) ?? false;
+      final savedQuality = prefs.getString('playback.preferredQuality');
+      if (savedQuality != null) {
+        _resolver.preferredQuality = savedQuality;
+        preferredQualityNotifier.value = savedQuality;
+      }
       final raw = prefs.getString(PlaybackStatePersistence.prefsKey);
       if (raw == null) return;
       final state = jsonDecode(raw) as Map<String, dynamic>;
@@ -944,11 +962,6 @@ class PlayerService {
         'loopMode': state['loopMode'],
         'shuffle': state['shuffle'],
       });
-      final savedQuality = prefs.getString('playback.preferredQuality');
-      if (savedQuality != null) {
-        _resolver.preferredQuality = savedQuality;
-        preferredQualityNotifier.value = savedQuality;
-      }
       final posMs = (state['positionMs'] as num? ?? 0).toInt();
       _resumePositionMs = Duration(milliseconds: posMs < 0 ? 0 : posMs);
 
@@ -956,10 +969,18 @@ class PlayerService {
       shuffleNotifier.value = _shuffle;
       currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
       _publishQueue();
+      restoredQueue = _queue.isNotEmpty;
     } catch (_) {
       // 坏档不阻塞启动。
     } finally {
       _restored = true;
+    }
+    if (restoredQueue && autoPlayOnStartupNotifier.value) {
+      unawaited(
+        _playCurrent(seekTo: _resumePositionMs).catchError((Object error) {
+          playbackError.value = error.toString();
+        }),
+      );
     }
   }
 
