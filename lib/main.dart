@@ -1,10 +1,9 @@
 // BakaMusic - 应用入口。
 //
-// 启动顺序有依赖，全部在 runApp 之前完成：
-//   1. 创建空插件引擎
-//   2. 恢复用户导入的普通插件与 LX 音源
-//   3. audio_service 初始化（通知栏媒体会话）
-// 任何一步失败都直接显示错误页——绝不能带着坏状态进 UI（废案 A 的教训）。
+// Independent services initialize concurrently; playback waits for its engine,
+// audio session and library. Optional desktop lyrics report their own errors.
+
+import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -19,6 +18,8 @@ import 'ui/app.dart';
 import 'ui/appearance.dart';
 import 'ui/system_bars.dart';
 import 'core/frame_diagnostics.dart';
+import 'core/startup_trace.dart';
+import 'core/startup_tasks.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
 
@@ -29,45 +30,107 @@ void desktopLyricsMain() {
 }
 
 Future<void> main() async {
+  StartupTrace.begin();
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
-  await enableBakaEdgeToEdge();
+  // Configure system bars before attaching the bootstrap UI.
+  await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
   startFrameDiagnostics();
 
   runApp(const BootstrapApp());
+  StartupTrace.mark('bootstrapRunApp');
 
   try {
-    await AppearanceSettings.instance.restore();
-    final sources = await loadScriptSources();
-    await RustBridge.ensure(sources);
-
-    final handler = await AudioService.init(
-      builder: BakaAudioHandler.new,
-      config: const AudioServiceConfig(
-        androidNotificationChannelId: 'cc.baka.music.playback',
-        androidNotificationChannelName: 'BakaMusic 播放',
-        // Keep the service foreground through transient audio-focus pauses.
-        // An explicit stop still releases the service and its notification.
-        androidStopForegroundOnPause: false,
-        androidNotificationIcon: 'drawable/ic_stat_music',
-        artDownscaleWidth: 512,
-        artDownscaleHeight: 512,
-      ),
-    );
-    final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
-    await LibraryService.open();
-    final resolver = QualityResolver(RustBridge.instance);
-    PlayerService.init(handler, RustBridge.instance, resolver: resolver);
-    // 恢复上次播放状态（队列/模式/进度），不自动出声。
-    await PlayerService.instance.restoreFromPrefs();
-    await DesktopLyricService.instance.initialize();
-    await DownloadService.open(resolver, RustBridge.instance);
-
+    await _startup();
     runApp(const BakaApp());
+    StartupTrace.mark('appRunApp');
+    if (StartupTrace.enabled) {
+      // Diagnostics must not extend the measured bootstrap path or fail the UI.
+      try {
+        StartupTrace.mark(
+          'rustStartupProfile',
+          extra: await RustBridge.instance.startupProfile(),
+        );
+      } catch (error) {
+        StartupTrace.mark('profileError', extra: {'error': '$error'});
+      }
+    }
   } catch (error) {
     runApp(BootstrapErrorApp(error: error));
+    StartupTrace.mark('bootstrapError', extra: {'error': '$error'});
   }
+  StartupTrace.summary();
+}
+
+/// runApp(BakaApp()) 之前的全部启动工作。
+Future<void> _startup() async {
+  final failures = StartupTasks();
+
+  // 四组互不依赖的工作立刻起飞。
+  final appearance = failures.guard(
+    'appearanceRestore',
+    AppearanceSettings.instance.restore,
+  );
+  final engine = failures.guard('engineAndPlugins', () async {
+    final sources = await loadScriptSources();
+    final bridge = await RustBridge.ensure(sources);
+    return bridge;
+  });
+  final audio = failures.guard('audioServiceInit', _openAudioService);
+  final library = failures.guard('libraryOpen', LibraryService.open);
+
+  // 按依赖顺序收取：PlayerService 需要引擎与音频会话，曲库与外观只需
+  // 在进 UI 前就位。
+  final bridge = await engine;
+  final handler = await audio;
+  await library;
+  await appearance;
+  failures.throwFirst();
+
+  final resolver = QualityResolver(bridge!);
+  PlayerService.init(handler!, bridge, resolver: resolver);
+
+  // Restore required state concurrently; desktop lyrics start afterwards so
+  // their first snapshot sees the restored queue, without delaying the app.
+  final restore = failures.guard(
+    'playbackRestore',
+    PlayerService.instance.restoreFromPrefs,
+  );
+  final download = failures.guard(
+    'downloadService',
+    () => DownloadService.open(resolver, bridge),
+  );
+  await restore;
+  await download;
+  failures.throwFirst();
+  unawaited(
+    StartupTrace.stage(
+      'desktopLyrics',
+      DesktopLyricService.instance.initialize,
+    ).catchError((Object error) {
+      DesktopLyricService.instance.error.value = error.toString();
+    }),
+  );
+}
+
+/// Android 前台媒体服务 + 音频会话。与 Rust 引擎无关，可并行启动。
+Future<BakaAudioHandler> _openAudioService() async {
+  final handler = await AudioService.init(
+    builder: BakaAudioHandler.new,
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'cc.baka.music.playback',
+      androidNotificationChannelName: 'BakaMusic 播放',
+      // Keep the service foreground through transient audio-focus pauses.
+      // An explicit stop still releases the service and its notification.
+      androidStopForegroundOnPause: false,
+      androidNotificationIcon: 'drawable/ic_stat_music',
+      artDownscaleWidth: 512,
+      artDownscaleHeight: 512,
+    ),
+  );
+  final session = await AudioSession.instance;
+  await session.configure(const AudioSessionConfiguration.music());
+  return handler;
 }
 
 /// 引擎加载期间的启动屏。

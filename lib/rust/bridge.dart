@@ -193,6 +193,14 @@ typedef StringFreeDart = void Function(Pointer<Utf8>);
 typedef LastErrorNative = Pointer<Utf8> Function();
 typedef LastErrorDart = Pointer<Utf8> Function();
 
+/// Worker result; the notifier-owning facade stays on the UI isolate.
+class _WarmedEngine {
+  const _WarmedEngine(this.address, this.catalogJson);
+  final int address;
+  // Null means bulk restore failed; an empty successful catalog is "[]".
+  final String? catalogJson;
+}
+
 /// 插件引擎的 Dart 侧门面。在主 isolate 持有引擎地址，所有调用下沉到
 /// worker isolate。
 class RustBridge {
@@ -219,12 +227,7 @@ class RustBridge {
     final raw = prefs.getString('plugins.sources.v1');
     if (raw == null) return;
     try {
-      final list = (jsonDecode(raw) as List)
-          .map(
-            (e) =>
-                (e as Map).map((k, v) => MapEntry(k.toString(), v.toString())),
-          )
-          .toList();
+      final list = _decodeInstalled(raw);
       _installed = list;
       _restorePluginMetadata(list);
       try {
@@ -234,25 +237,36 @@ class RustBridge {
       } catch (_) {
         /* Identify individual failures below. */
       }
-      // One broken plugin should not prevent opening plugin management.
-      final accepted = <Map<String, String>>[];
-      final errors = <String>[];
-      for (final plugin in list) {
-        try {
-          await _activate([...accepted, plugin]);
-          accepted.add(plugin);
-        } catch (e) {
-          plugin['enabled'] = 'false';
-          plugin['error'] = e.toString();
-          accepted.add(plugin);
-          errors.add('${plugin['name']}: $e');
-        }
-      }
-      await prefs.setString('plugins.sources.v1', jsonEncode(accepted));
-      startupPluginError = errors.isEmpty ? null : errors.join('\n');
+      await _identifyBrokenPlugins(list, prefs);
     } catch (e) {
       startupPluginError = e.toString();
     }
+  }
+
+  /// 整批加载失败后，按索引序逐个并入以定位坏插件。
+  ///
+  /// 一个坏插件不应该挡住插件管理页：坏的那个标记为 `enabled=false` 并记下
+  /// `error`，其余照常生效。合并后的清单写回 prefs，`startupPluginError`
+  /// 汇总成一行。
+  Future<void> _identifyBrokenPlugins(
+    List<Map<String, String>> list,
+    SharedPreferences prefs,
+  ) async {
+    final accepted = <Map<String, String>>[];
+    final errors = <String>[];
+    for (final plugin in list) {
+      try {
+        await _activate([...accepted, plugin]);
+        accepted.add(plugin);
+      } catch (e) {
+        plugin['enabled'] = 'false';
+        plugin['error'] = e.toString();
+        accepted.add(plugin);
+        errors.add('${plugin['name']}: $e');
+      }
+    }
+    await prefs.setString('plugins.sources.v1', jsonEncode(accepted));
+    startupPluginError = errors.isEmpty ? null : errors.join('\n');
   }
 
   Future<void> _activate(
@@ -262,22 +276,14 @@ class RustBridge {
   }) async {
     final payload = plugins.where((p) => p['enabled'] != 'false').toList();
     final engine = _engineAddress;
-    pluginCatalog = await Isolate.run(
-      () => _parsePluginCatalog(
-        _BakaFfi.instance.reloadPlugins(
-          engine,
-          payload,
-          reorderOnly: reorderOnly,
-        ),
+    final catalogJson = await Isolate.run(
+      () => _BakaFfi.instance.reloadPlugins(
+        engine,
+        payload,
+        reorderOnly: reorderOnly,
       ),
     );
-    for (final plugin in pluginCatalog) {
-      _pluginMetadata[plugin.id] = plugin;
-    }
-    platforms = pluginCatalog
-        .where((p) => p.kind != 'lx' && p.methods.contains('search'))
-        .map((p) => p.platform)
-        .toList();
+    _adoptCatalog(catalogJson);
     if (notify) catalogRevision.value++;
   }
 
@@ -692,22 +698,121 @@ class RustBridge {
 
   static bool get isReady => _instance != null;
 
-  /// 创建空引擎，再从本地持久化注册表恢复用户导入的插件。
-  static Future<RustBridge> ensure(Map<String, String> sources) async {
-    if (_instance != null) return _instance!;
-    final address = await Isolate.run(
-      () => _BakaFfi.instance.engineNew(sources),
+  /// Create the engine and restore its registry in a single worker isolate.
+  static Future<RustBridge> ensure(Map<String, String> sources) {
+    if (_instance != null) return Future.value(_instance!);
+    return _initializing ??= _initialize(sources).whenComplete(() {
+      _initializing = null;
+    });
+  }
+
+  static Future<RustBridge>? _initializing;
+
+  static Future<RustBridge> _initialize(Map<String, String> sources) async {
+    final prefs = await SharedPreferences.getInstance();
+    final selectedLxId = prefs.getString('plugins.selectedLx');
+    final raw = prefs.getString('plugins.sources.v1');
+
+    // prefs 里的注册表可能损坏。原 restorePlugins 把它记进 startupPluginError
+    // 而不是让启动失败，这里保持同一语义：解析不了就当作没有插件，
+    // 引擎照常建起来，插件管理页仍可打开。
+    List<Map<String, String>> installed = const [];
+    String? decodeError;
+    if (raw != null) {
+      try {
+        installed = _decodeInstalled(raw);
+      } catch (error) {
+        decodeError = error.toString();
+      }
+    }
+    final payload = installed.where((p) => p['enabled'] != 'false').toList();
+
+    final warmed = await Isolate.run(() {
+      final address = _BakaFfi.instance.engineNew(sources);
+      try {
+        return _WarmedEngine(
+          address,
+          raw == null || decodeError != null
+              ? _BakaFfi.instance.pluginCatalog(address)
+              : _BakaFfi.instance.reloadPlugins(address, payload),
+        );
+      } catch (error) {
+        if (raw == null || decodeError != null) {
+          _BakaFfi.instance.engineFree(address);
+          rethrow;
+        }
+        // 首次加载失败时只报上引擎地址，由调用方走逐个重试的既有路径
+        // （restorePlugins 的 accepted/errors 循环），保持原错误语义。
+        return _WarmedEngine(address, null);
+      }
+    });
+
+    final bridge = RustBridge._(warmed.address);
+    try {
+      bridge.selectedLxId = selectedLxId;
+      if (decodeError != null) {
+        bridge.startupPluginError = decodeError;
+        bridge._adoptCatalog(warmed.catalogJson!);
+      } else {
+        await bridge._adoptWarmed(installed, warmed);
+      }
+      _instance = bridge;
+      return bridge;
+    } catch (_) {
+      // A failed bootstrap must not leak a native engine or publish a facade.
+      await Isolate.run(() => _BakaFfi.instance.engineFree(warmed.address));
+      rethrow;
+    }
+  }
+
+  static List<Map<String, String>> _decodeInstalled(String raw) =>
+      (jsonDecode(raw) as List)
+          .map(
+            (e) =>
+                (e as Map).map((k, v) => MapEntry(k.toString(), v.toString())),
+          )
+          .toList();
+
+  /// 接手 [ensure] 在 isolate 内已完成的首次加载结果。
+  ///
+  /// 语义与 [restorePlugins] 的首轮一致：先尝试整批生效，失败则逐个
+  /// 重试并记录坏插件，`startupPluginError` 汇总。
+  Future<void> _adoptWarmed(
+    List<Map<String, String>> installed,
+    _WarmedEngine warmed,
+  ) async {
+    _installed = installed;
+    _restorePluginMetadata(installed);
+    if (warmed.catalogJson != null) {
+      _adoptCatalog(warmed.catalogJson!);
+      startupPluginError = null;
+      return;
+    }
+    // 首次整批加载失败：复用与 restorePlugins 相同的逐个甄别路径。
+    final prefs = await SharedPreferences.getInstance();
+    await _identifyBrokenPlugins(installed, prefs);
+  }
+
+  /// 用已解析好的目录 JSON 更新本实例的目录视图。
+  void _adoptCatalog(String catalogJson) {
+    pluginCatalog = _parsePluginCatalog(catalogJson);
+    for (final plugin in pluginCatalog) {
+      _pluginMetadata[plugin.id] = plugin;
+    }
+    platforms = pluginCatalog
+        .where((p) => p.kind != 'lx' && p.methods.contains('search'))
+        .map((p) => p.platform)
+        .toList();
+  }
+
+  /// Rust 侧记录的启动阶段耗时。仅埋点开启时调用。
+  Future<Map<String, dynamic>> startupProfile() {
+    final engine = _engineAddress;
+    return Isolate.run(
+      () => (jsonDecode(
+        _BakaFfi.instance.call(engine, '', '__startupProfile', const []),
+      ) as Map).cast<String, dynamic>(),
     );
-    final bridge = RustBridge._(address);
-    bridge.platforms = await Isolate.run(
-      () => _BakaFfi.instance.platforms(address),
-    );
-    bridge.pluginCatalog = await Isolate.run(
-      () => _parsePluginCatalog(_BakaFfi.instance.pluginCatalog(address)),
-    );
-    _instance = bridge;
-    await bridge.restorePlugins();
-    return bridge;
   }
 
   /// 搜索。返回 (曲目列表, 是否已到底)。

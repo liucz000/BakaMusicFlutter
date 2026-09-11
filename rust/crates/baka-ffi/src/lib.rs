@@ -32,20 +32,20 @@ use std::sync::{Arc, Mutex};
 
 use baka_plugin_host::PluginHost;
 
-mod lyric_request;
-mod lyric_render;
-#[cfg(feature = "native-lyric-renderer")]
-mod lyric_surface;
 mod collection_order;
-mod music_input;
-mod quality_request;
+mod comment_request;
 mod download_quality;
 mod download_tags;
-mod video_request;
-mod comment_request;
-mod webdav;
+mod lyric_render;
+mod lyric_request;
+#[cfg(feature = "native-lyric-renderer")]
+mod lyric_surface;
+mod music_input;
 mod playback;
 mod playback_queue;
+mod quality_request;
+mod video_request;
+mod webdav;
 
 /// MusicFree convention: positive offset advances lyrics. Keep negative lyric
 /// positions before the first line; only audio seek destinations are clamped.
@@ -70,6 +70,54 @@ pub struct BakaEngine {
     source_urls: Mutex<HashMap<String, String>>,
     order: Mutex<Vec<String>>,
     operation: Mutex<()>,
+    startup: Mutex<StartupProfile>,
+}
+
+/// Stage timings for the startup path, written by `engine_new_impl` and
+/// `reload_plugins_impl`.
+///
+/// Recorded unconditionally rather than behind a flag: it is a few `Instant`s
+/// and one small vector per reload, and without it every startup claim is a
+/// guess. Read back through `baka_call(engine, "", "__startupProfile", [])` so
+/// the C ABI surface does not grow for diagnostics.
+#[derive(Default)]
+struct StartupProfile {
+    engine_new_ms: f64,
+    /// Wall clock of the parallel plugin-loading stage.
+    plugin_load_ms: f64,
+    /// Sum of overlapping worker spans, not an estimate of serial performance.
+    plugin_sum_ms: f64,
+    reload_ms: f64,
+    workers: usize,
+    plugins: Vec<(String, f64)>,
+}
+
+impl StartupProfile {
+    fn to_json(&self) -> serde_json::Value {
+        fn round(value: f64) -> f64 {
+            (value * 100.).round() / 100.
+        }
+        serde_json::json!({
+            "engineNewMs": round(self.engine_new_ms),
+            "pluginLoadMs": round(self.plugin_load_ms),
+            "pluginSumMs": round(self.plugin_sum_ms),
+            "reloadMs": round(self.reload_ms),
+            "workers": self.workers,
+            "plugins": self
+                .plugins
+                .iter()
+                .map(|(id, ms)| serde_json::json!({"id": id, "ms": round(*ms)}))
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// Emit the timings on stderr when tracing is asked for, then store them.
+fn record_startup(engine: &BakaEngine, profile: StartupProfile) {
+    if std::env::var_os("BAKA_STARTUP_TRACE").is_some() {
+        eprintln!("BAKA_STARTUP_TRACE {}", profile.to_json());
+    }
+    *engine.startup.lock().unwrap_or_else(|p| p.into_inner()) = profile;
 }
 
 thread_local! { static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) }; }
@@ -190,6 +238,123 @@ fn load_host(
     }
 }
 
+/// A reload entry that has been parsed and validated, but not yet executed.
+struct PendingPlugin {
+    id: String,
+    requested_kind: String,
+    source: String,
+    src_url: String,
+    variables: String,
+}
+
+struct LoadedPlugin {
+    id: String,
+    host: Arc<PluginHost>,
+    src_url: String,
+    kind: PluginKind,
+    /// `module.exports.platform` for native plugins. `None` for LX sources,
+    /// whose display name comes from the adapter's own catalog instead.
+    native_name: Option<serde_json::Value>,
+    metadata: serde_json::Value,
+    elapsed_ms: f64,
+}
+
+/// Outcome of one parallel loading stage.
+struct LoadStage {
+    workers: usize,
+    wall_ms: f64,
+    results: Vec<Result<LoadedPlugin, String>>,
+}
+
+/// Bound parallel initialization to avoid creating one runtime per input at once.
+fn load_worker_count(plugins: usize) -> usize {
+    std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1)
+        .min(4)
+        .min(plugins)
+}
+
+fn load_pending(
+    rt: &tokio::runtime::Runtime,
+    plugin: &PendingPlugin,
+) -> Result<LoadedPlugin, String> {
+    let started = std::time::Instant::now();
+    let (host, kind) = load_host(
+        rt,
+        &plugin.id,
+        &plugin.requested_kind,
+        &plugin.source,
+        &plugin.src_url,
+        &plugin.variables,
+    )?;
+    let metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
+    let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
+    Ok(LoadedPlugin {
+        id: plugin.id.clone(),
+        host,
+        src_url: plugin.src_url.clone(),
+        kind,
+        native_name,
+        metadata,
+        elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
+    })
+}
+
+/// Instantiate every plugin, in parallel when there is more than one.
+///
+/// Each [`PluginHost`] owns its own QuickJS runtime and context, so hosts share
+/// no state while loading; the only shared resource is the tokio runtime, which
+/// already serves concurrent `block_on` calls from the FFI threads that call
+/// `baka_call`. Results keep their input order, so the caller's error and
+/// duplicate-platform checks report exactly what the former sequential loop
+/// reported.
+fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>) -> LoadStage {
+    let started = std::time::Instant::now();
+    let count = pending.len();
+    let workers = load_worker_count(count);
+
+    let results = if workers < 2 {
+        pending
+            .iter()
+            .map(|plugin| load_pending(rt, plugin))
+            .collect()
+    } else {
+        let queue = Mutex::new(pending.into_iter().enumerate());
+        let slots: Vec<Mutex<Option<Result<LoadedPlugin, String>>>> =
+            (0..count).map(|_| Mutex::new(None)).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    loop {
+                        let next = {
+                            let mut queue = queue.lock().unwrap_or_else(|p| p.into_inner());
+                            queue.next()
+                        };
+                        let Some((index, plugin)) = next else { break };
+                        let outcome = load_pending(rt, &plugin);
+                        *slots[index].lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
+                    }
+                });
+            }
+        });
+        slots
+            .into_iter()
+            .map(|slot| {
+                slot.into_inner()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(|| Err("plugin load did not run".into()))
+            })
+            .collect()
+    };
+
+    LoadStage {
+        workers,
+        wall_ms: started.elapsed().as_secs_f64() * 1000.,
+        results,
+    }
+}
+
 /// Create an engine from an optional JSON source map. Production starts with
 /// `{}` and restores the user registry through `baka_reload_plugins`.
 ///
@@ -213,6 +378,7 @@ pub unsafe extern "C" fn baka_engine_new(sources_json: *const c_char) -> *mut Ba
 }
 
 unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine, String> {
+    let started = std::time::Instant::now();
     let sources_json = if sources_json.is_null() {
         return Err("sources_json is null".into());
     } else {
@@ -250,6 +416,10 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         source_urls: Mutex::new(source_urls),
         order: Mutex::new(order),
         operation: Mutex::new(()),
+        startup: Mutex::new(StartupProfile {
+            engine_new_ms: started.elapsed().as_secs_f64() * 1000.,
+            ..StartupProfile::default()
+        }),
     });
     Ok(Box::into_raw(engine))
 }
@@ -322,6 +492,22 @@ pub unsafe extern "C" fn baka_plugin_catalog(engine: *mut BakaEngine) -> *mut c_
     }
 }
 
+// Validate the complete catalog before publishing a replacement registry.
+fn host_metadata(
+    rt: &tokio::runtime::Runtime,
+    host: &PluginHost,
+    id: &str,
+    src_url: &str,
+) -> Result<serde_json::Value, String> {
+    let mut metadata = rt.block_on(host.eval_json(
+        "(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); return { platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
+    )).map_err(|e| format!("catalog for {id}: {e}"))?;
+    metadata["id"] = serde_json::json!(id);
+    metadata["hints"] = music_input::normalize_hints(&metadata["hints"]);
+    metadata["srcUrl"] = serde_json::json!(src_url);
+    Ok(metadata)
+}
+
 unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
     let engine = if engine.is_null() {
         return Err("engine is null".into());
@@ -346,12 +532,12 @@ unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
         .clone();
     for id in &ids {
         let host = &hosts[id];
-        let mut metadata = engine.rt.block_on(host.eval_json(
-            "(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); return { platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
-        )).map_err(|e| format!("catalog for {id}: {e}"))?;
-        metadata["id"] = serde_json::json!(id);
-        metadata["hints"] = music_input::normalize_hints(&metadata["hints"]);
-        metadata["srcUrl"] = serde_json::json!(source_urls.get(id).cloned().unwrap_or_default());
+        let metadata = host_metadata(
+            &engine.rt,
+            host,
+            id,
+            source_urls.get(id).map(String::as_str).unwrap_or_default(),
+        )?;
         catalog.push(metadata);
     }
     *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog.clone();
@@ -387,6 +573,7 @@ unsafe fn reload_plugins_impl(
     engine: *mut BakaEngine,
     plugins_json: *const c_char,
 ) -> Result<*mut c_char, String> {
+    let reload_started = std::time::Instant::now();
     let engine = if engine.is_null() {
         return Err("engine is null".into());
     } else {
@@ -403,8 +590,10 @@ unsafe fn reload_plugins_impl(
     if plugins.len() > 64 {
         return Err("At most 64 enabled plugins are supported".into());
     }
-    let mut replacements = Vec::with_capacity(plugins.len());
-    let mut native_names = std::collections::HashSet::new();
+
+    // Parse and validate everything before any JavaScript runs: the loading
+    // stage below only touches input already known to be well formed.
+    let mut pending = Vec::with_capacity(plugins.len());
     for plugin in plugins {
         let object = plugin
             .as_object()
@@ -426,41 +615,63 @@ unsafe fn reload_plugins_impl(
             .and_then(serde_json::Value::as_str)
             .filter(|source| !source.is_empty())
             .ok_or_else(|| format!("plugin `{id}` has empty source"))?;
-        if replacements
+        if pending
             .iter()
-            .any(|(existing, _, _, _): &(String, Arc<PluginHost>, String, PluginKind)| existing == id)
+            .any(|existing: &PendingPlugin| existing.id == id)
         {
             return Err(format!("platform `{id}` appears more than once"));
         }
         if source.len() > 5 * 1024 * 1024 {
             return Err("Plugin exceeds 5 MB".into());
         }
-        let (host, resolved_kind) = load_host(
-            &engine.rt,
-            id,
-            file,
-            source,
-            src_url,
-            object
+        pending.push(PendingPlugin {
+            id: id.to_string(),
+            requested_kind: file.to_string(),
+            source: source.to_string(),
+            src_url: src_url.to_string(),
+            variables: object
                 .get("variables")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or("{}"),
-        )?;
-        if resolved_kind != PluginKind::Lx {
-            let name = engine
-                .rt
-                .block_on(host.eval_json("module.exports.platform"))
-                .map_err(|e| e.to_string())?;
+                .unwrap_or("{}")
+                .to_string(),
+        });
+    }
+
+    let stage = load_all(&engine.rt, pending);
+    let mut replacements = Vec::with_capacity(stage.results.len());
+    let mut native_names = std::collections::HashSet::new();
+    let mut timings = Vec::with_capacity(stage.results.len());
+    let mut plugin_sum_ms = 0.0;
+    let mut catalog = Vec::with_capacity(stage.results.len());
+    // Consumed in input order, so the first failure and the first duplicate
+    // platform are the ones the former sequential loop would have reported.
+    for outcome in stage.results {
+        let LoadedPlugin {
+            id,
+            host,
+            src_url,
+            kind,
+            native_name,
+            metadata,
+            elapsed_ms,
+        } = outcome?;
+        if let Some(name) = native_name {
             if !native_names.insert(name.to_string()) {
                 return Err(format!("Duplicate native plugin platform: {name}"));
             }
         }
-        engine.rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); return JSON.parse(JSON.stringify({platform:p.platform,version:p.version,sources:p.sources,userVariables:p.userVariables,supportedQualities:p.supportedQualities})); })()"))
-            .map_err(|e| e.to_string())?;
-        replacements.push((id.to_string(), host, src_url.to_string(), resolved_kind));
+        catalog.push(metadata);
+        plugin_sum_ms += elapsed_ms;
+        timings.push((id.clone(), elapsed_ms));
+        replacements.push((id, host, src_url, kind));
     }
 
-    let order = replacements.iter().map(|(id, _, _, _)| id.clone()).collect();
+    let catalog_json = serde_json::to_string(&catalog).map_err(|e| e.to_string())?;
+    let result = to_c_string(catalog_json)?;
+    let order = replacements
+        .iter()
+        .map(|(id, _, _, _)| id.clone())
+        .collect();
     {
         let mut hosts = engine
             .hosts
@@ -478,8 +689,25 @@ unsafe fn reload_plugins_impl(
         }
     }
     *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
+    *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog;
     engine.playback.invalidate();
-    unsafe { catalog_impl(engine as *const BakaEngine as *mut BakaEngine) }
+    let engine_new_ms = engine
+        .startup
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .engine_new_ms;
+    record_startup(
+        engine,
+        StartupProfile {
+            engine_new_ms,
+            plugin_load_ms: stage.wall_ms,
+            plugin_sum_ms,
+            reload_ms: reload_started.elapsed().as_secs_f64() * 1000.,
+            workers: stage.workers,
+            plugins: timings,
+        },
+    );
+    Ok(result)
 }
 
 /// Reorder the enabled registry without reinitializing plugin contexts.
@@ -572,22 +800,45 @@ unsafe fn call_impl(
     let args: Vec<serde_json::Value> =
         serde_json::from_str(&args_json).map_err(|e| format!("bad args_json: {e}"))?;
 
+    if entry == "__startupProfile" {
+        let profile = engine.startup.lock().unwrap_or_else(|p| p.into_inner());
+        return to_c_string(profile.to_json().to_string());
+    }
     if entry == "__playbackBegin" {
         return to_c_string(engine.playback.begin().to_string());
     }
     if entry == "__playbackProgress" {
-        return to_c_string(playback::progress(engine, args.first().ok_or("missing progress")?).to_string());
+        return to_c_string(
+            playback::progress(engine, args.first().ok_or("missing progress")?).to_string(),
+        );
     }
     if entry == "__playbackQueue" {
-        return to_c_string(engine.queue.lock().unwrap_or_else(|p| p.into_inner())
-            .command(args.first().ok_or("missing queue command")?)?.to_string());
+        return to_c_string(
+            engine
+                .queue
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command(args.first().ok_or("missing queue command")?)?
+                .to_string(),
+        );
     }
     if entry == "__playbackListening" {
-        return to_c_string(engine.listening.lock().unwrap_or_else(|p| p.into_inner())
-            .event(args.first().ok_or("missing listening event")?)?.to_string());
+        return to_c_string(
+            engine
+                .listening
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .event(args.first().ok_or("missing listening event")?)?
+                .to_string(),
+        );
     }
     if entry == "__playbackResolve" {
-        return to_c_string(engine.rt.block_on(playback::resolve(engine, &args))?.to_string());
+        return to_c_string(
+            engine
+                .rt
+                .block_on(playback::resolve(engine, &args))?
+                .to_string(),
+        );
     }
 
     // Metadata probes do not execute plugins or hold up music/lyric requests.
@@ -940,9 +1191,12 @@ on(EVENT_NAMES.request, async () => 'https://example.test/audio');
 send(EVENT_NAMES.inited, {status:true,sources});
 "#;
         for kind in ["auto", "lx"] {
-            let catalog = json_result(reload(engine, serde_json::json!([
-                {"platform":"dynamic-lx","kind":kind,"source":source}
-            ])));
+            let catalog = json_result(reload(
+                engine,
+                serde_json::json!([
+                    {"platform":"dynamic-lx","kind":kind,"source":source}
+                ]),
+            ));
             assert_eq!(catalog[0]["kind"], "lx");
             assert_eq!(catalog[0]["version"], "v8.5");
             assert_eq!(catalog[0]["sources"]["tx"]["qualities"], serde_json::json!(["128k","flac"]));
@@ -960,6 +1214,151 @@ send(EVENT_NAMES.inited, {status:true,sources});
         assert_eq!(
             json_result(unsafe { baka_plugin_catalog(engine) }),
             serde_json::json!([])
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+
+    /// Loading plugins in parallel must not reorder the registry, drop a
+    /// per-plugin timing, or lose the metadata the serial loop used to read
+    /// inline.
+    #[test]
+    fn parallel_reload_keeps_registry_order_and_reports_per_plugin_timing() {
+        let engine = engine();
+        let catalog = json_result(reload(
+            engine,
+            serde_json::json!([
+                {"platform":"first","source":"module.exports={platform:'First',version:'1'}"},
+                {"platform":"second","source":"module.exports={platform:'Second',version:'2'}"},
+                {"platform":"third","kind":"lx","source":"const {EVENT_NAMES,on,send}=globalThis.lx;on(EVENT_NAMES.request,async()=>'https://example.test/a');send(EVENT_NAMES.inited,{sources:{kg:{actions:['musicUrl'],qualitys:['128k']}}});"},
+                {"platform":"fourth","source":"module.exports={platform:'Fourth',version:'4'}"}
+            ]),
+        ));
+        let ids: Vec<_> = catalog
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(ids, ["first", "second", "third", "fourth"]);
+        assert_eq!(catalog[0]["platform"], "First");
+        assert_eq!(catalog[1]["platform"], "Second");
+        assert_eq!(catalog[2]["kind"], "lx");
+        assert_eq!(catalog[3]["platform"], "Fourth");
+        assert_eq!(
+            json_result(unsafe { baka_platforms(engine) }),
+            serde_json::json!(["first", "second", "third", "fourth"])
+        );
+
+        let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
+        let per_plugin: Vec<_> = profile["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(per_plugin, ["first", "second", "third", "fourth"]);
+        assert!(profile["pluginLoadMs"].as_f64().unwrap() > 0.);
+        assert!(profile["pluginSumMs"].as_f64().unwrap() > 0.);
+        assert!(profile["reloadMs"].as_f64().unwrap() > 0.);
+        assert_eq!(
+            profile["workers"].as_u64().unwrap() as usize,
+            load_worker_count(4)
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+
+    #[test]
+    fn catalog_failure_does_not_publish_replacement_hosts() {
+        let engine = engine();
+        let original = json_result(reload(
+            engine,
+            serde_json::json!([
+                {"platform":"keep","source":"module.exports={platform:'Keep',search:()=>42}"}
+            ]),
+        ));
+        for source in [
+            "module.exports={platform:'Bad', get author(){throw Error('bad catalog')}}",
+            "module.exports={platform:'Bad', sources:{value:1n}}",
+        ] {
+            assert!(
+                reload(
+                    engine,
+                    serde_json::json!([
+                        {"platform":"bad","source":source}
+                    ])
+                )
+                .is_null()
+            );
+            assert_eq!(
+                json_result(unsafe { baka_plugin_catalog(engine) }),
+                original
+            );
+            assert_eq!(call(engine, "keep", "search", serde_json::json!([])), 42);
+        }
+        unsafe { baka_engine_free(engine) };
+    }
+
+    #[test]
+    fn parallel_reload_rejects_duplicate_display_platforms_atomically() {
+        let engine = engine();
+        let original = json_result(reload(
+            engine,
+            serde_json::json!([
+                {"platform":"keep","source":"module.exports={platform:'Keep'}"}
+            ]),
+        ));
+        assert!(
+            reload(
+                engine,
+                serde_json::json!([
+                    {"platform":"a","source":"module.exports={platform:'Same'}"},
+                    {"platform":"b","source":"module.exports={platform:'Same'}"}
+                ])
+            )
+            .is_null()
+        );
+        assert!(take_last_error().contains("Duplicate native plugin platform"));
+        assert_eq!(
+            json_result(unsafe { baka_plugin_catalog(engine) }),
+            original
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+
+    #[test]
+    fn worker_count_is_bounded_and_handles_empty_registry() {
+        assert_eq!(load_worker_count(0), 0);
+        assert_eq!(load_worker_count(1), 1);
+        assert!((1..=4).contains(&load_worker_count(64)));
+    }
+
+    /// A multi-plugin reload that must fail still reports the *first* failure
+    /// in input order and leaves the previous registry untouched.
+    #[test]
+    fn parallel_reload_reports_lowest_index_failure_and_keeps_old_registry() {
+        let engine = engine();
+        assert_eq!(
+            json_result(reload(
+                engine,
+                serde_json::json!([{"platform":"keep","source":"module.exports={platform:'Keep'}"}]),
+            ))[0]["platform"],
+            "Keep"
+        );
+        let failed = reload(
+            engine,
+            serde_json::json!([
+                {"platform":"a","source":"module.exports={platform:'A'}"},
+                {"platform":"b","source":"throw new Error('second is broken')"},
+                {"platform":"c","source":"throw new Error('third is broken')"}
+            ]),
+        );
+        assert!(failed.is_null());
+        let error = take_last_error();
+        assert!(error.contains("second is broken"), "{error}");
+        assert!(!error.contains("third is broken"), "{error}");
+        assert_eq!(
+            json_result(unsafe { baka_platforms(engine) }),
+            serde_json::json!(["keep"])
         );
         unsafe { baka_engine_free(engine) };
     }
