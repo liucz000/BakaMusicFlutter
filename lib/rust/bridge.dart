@@ -326,31 +326,102 @@ class RustBridge {
         : {identityId(kind)};
     // Reuse IDs created by the former Dart-side detector when an existing
     // import is updated in automatic mode.
-    final old = _installed
+    var old = _installed
         .where((plugin) => candidateIds.contains(plugin['platform']))
         .firstOrNull;
-    final id = old?['platform'] ?? identityId(kind);
-    final plugin = <String, String>{
-      ...?old,
-      'platform': id,
-      'name': name,
-      'source': source,
-      'srcUrl': srcUrl,
-      'kind': kind,
-      'enabled': old?['enabled'] ?? 'true',
-    };
-    final next = [
-      for (final p in _installed) p['platform'] == id ? plugin : p,
-      if (old == null) plugin,
-    ];
+    final lxName = _lxPluginName(source, name, kind);
+    old ??= lxName == null
+        ? null
+        : _installed.where((plugin) {
+            final metadata = installedPluginInfo(plugin['platform']!);
+            return metadata?.kind == 'lx' && metadata?.platform == lxName;
+          }).firstOrNull;
+
+    Future<void> commitReplacing(Map<String, String>? existing) {
+      final id = existing?['platform'] ?? identityId(kind);
+      final plugin = <String, String>{
+        ...?existing,
+        'platform': id,
+        'name': name,
+        'source': source,
+        'srcUrl': srcUrl,
+        'kind': kind,
+        'enabled': existing?['enabled'] ?? 'true',
+      };
+      return _commit([
+        for (final p in _installed)
+          if (p['platform'] == id) plugin else p,
+        if (existing == null) plugin,
+      ]);
+    }
+
     try {
-      await _commit(next);
+      await commitReplacing(old);
     } on RustBridgeException catch (error) {
+      final duplicatePlatform = _duplicateNativePlatform(error.message);
+      final existing = duplicatePlatform == null
+          ? null
+          : _installed.where((plugin) {
+              final metadata = installedPluginInfo(plugin['platform']!);
+              return metadata?.kind != 'lx' &&
+                  metadata?.platform == duplicatePlatform;
+            }).firstOrNull;
+      if (existing != null && existing['platform'] != old?['platform']) {
+        await commitReplacing(existing);
+        return;
+      }
       if (kind == 'auto' && error.message.contains('[plugin-kind:auto]')) {
         throw PluginKindDetectionException(error.message);
       }
       rethrow;
     }
+  }
+
+  static String? _duplicateNativePlatform(String message) {
+    const marker = 'Duplicate native plugin platform: ';
+    final start = message.indexOf(marker);
+    if (start < 0) return null;
+    final encoded = message.substring(start + marker.length).trim();
+    try {
+      final value = jsonDecode(encoded);
+      return value is String && value.trim().isNotEmpty ? value : null;
+    } catch (_) {
+      return encoded.isEmpty ? null : encoded.replaceAll('"', '');
+    }
+  }
+
+  static String? _lxPluginName(
+    String source,
+    String fallbackName,
+    String kind,
+  ) {
+    final looksLikeLx =
+        kind == 'lx' ||
+        (kind == 'auto' &&
+            const [
+              'lx.',
+              'window.lx',
+              'globalThis.lx',
+              'EVENT_NAMES',
+              'currentScriptInfo',
+            ].any(source.contains));
+    if (!looksLikeLx) return null;
+    final header = RegExp(r'^\uFEFF?\s*/\*[\s\S]*?\*/')
+        .firstMatch(source)
+        ?.group(0);
+    final declared = header == null
+        ? null
+        : RegExp(
+            r'^\s*\*?\s*@name\s+(.+?)\s*$',
+            caseSensitive: false,
+            multiLine: true,
+          ).firstMatch(header)?.group(1)?.trim();
+    final value = (declared?.isNotEmpty ?? false)
+        ? declared!
+        : fallbackName.trim();
+    return value.isEmpty
+        ? 'LX Source'
+        : value.substring(0, value.length.clamp(0, 128));
   }
 
   Future<void> setPluginVariables(String id, Map<String, String> values) =>

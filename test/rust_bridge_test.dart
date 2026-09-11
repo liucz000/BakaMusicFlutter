@@ -127,5 +127,45 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     expect(result.restoredUrls.single, endsWith('/arbitrary-name.js'));
     expect(bridge.pluginCatalog.single.platform, 'Fixture');
     await bridge.removePlugin(bridge.pluginCatalog.single.id);
+
+    await bridge.importPlugin(
+      'first-name.js',
+      "module.exports={platform:'Replace Me',version:'1',search:async()=>({data:[],isEnd:true})}",
+    );
+    final replaceId = bridge.pluginCatalog.single.id;
+    await bridge.setPluginVariables(replaceId, {'token': 'keep'});
+    await bridge.importPlugin(
+      'different-name.js',
+      "module.exports={platform:'Replace Me',version:'2',search:async()=>({data:[],isEnd:true})}",
+    );
+    expect(bridge.pluginCatalog, hasLength(1));
+    expect(bridge.pluginCatalog.single.id, replaceId);
+    expect(bridge.pluginCatalog.single.version, '2');
+    expect(bridge.installedPlugins.single['variables'], contains('keep'));
+    await bridge.removePlugin(replaceId);
+
+    await bridge.importPlugin('lx-v1.js', '''
+/**
+ * @name Replace LX
+ * @version 1
+ */
+lx.on(lx.EVENT_NAMES.request,async()=> 'https://example.test/v1');
+lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
+''');
+    final lxReplaceId = bridge.pluginCatalog.single.id;
+    await bridge.selectLx(lxReplaceId);
+    await bridge.importPlugin('renamed-lx-v2.js', '''
+/**
+ * @name Replace LX
+ * @version 2
+ */
+lx.on(lx.EVENT_NAMES.request,async()=> 'https://example.test/v2');
+lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
+''');
+    expect(bridge.pluginCatalog, hasLength(1));
+    expect(bridge.pluginCatalog.single.id, lxReplaceId);
+    expect(bridge.pluginCatalog.single.version, '2');
+    expect(bridge.selectedLxId, lxReplaceId);
+    await bridge.removePlugin(lxReplaceId);
   });
 }
