@@ -19,6 +19,12 @@ pwsh ./scripts/build-release.ps1
 完整的签名、CI 环境变量、产物目录和符号归档说明见
 [Android 正式版构建指南](docs/ANDROID_RELEASE_BUILD.md)。
 
+## iOS 开发计划
+
+iOS 端以免费 Apple 账户自签安装为首发路线，完整的功能差距、架构、
+安装续签、后台播放/下载、备份迁移与分阶段验收见
+[iOS 工作计划](docs/IOS_WORK_PLAN.md)。目前处于规划阶段，尚无可交付 IPA。
+
 ## 开发入门
 
 This project is a starting point for a Flutter application.
