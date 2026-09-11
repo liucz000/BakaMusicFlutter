@@ -317,16 +317,19 @@ class RustBridge {
     if (!const ['auto', 'native', 'lx'].contains(kind)) {
       throw ArgumentError.value(kind, 'kind');
     }
-    if (kind == 'auto') {
-      kind =
-          RegExp(r'(?:\blx\s*\.|window\s*\.\s*lx\b|globalThis\s*\.\s*lx\b)')
-              .hasMatch(source)
-          ? 'lx'
-          : 'native';
-    }
-    final identity = '$kind:${srcUrl.isEmpty ? name : srcUrl}';
-    final id = base64Url.encode(utf8.encode(identity)).replaceAll('=', '');
-    final old = _installed.where((p) => p['platform'] == id).firstOrNull;
+    final locator = srcUrl.isEmpty ? name : srcUrl;
+    String identityId(String candidateKind) => base64Url
+        .encode(utf8.encode('$candidateKind:$locator'))
+        .replaceAll('=', '');
+    final candidateIds = kind == 'auto'
+        ? ['auto', 'native', 'lx'].map(identityId).toSet()
+        : {identityId(kind)};
+    // Reuse IDs created by the former Dart-side detector when an existing
+    // import is updated in automatic mode.
+    final old = _installed
+        .where((plugin) => candidateIds.contains(plugin['platform']))
+        .firstOrNull;
+    final id = old?['platform'] ?? identityId(kind);
     final plugin = <String, String>{
       ...?old,
       'platform': id,
@@ -340,7 +343,14 @@ class RustBridge {
       for (final p in _installed) p['platform'] == id ? plugin : p,
       if (old == null) plugin,
     ];
-    await _commit(next);
+    try {
+      await _commit(next);
+    } on RustBridgeException catch (error) {
+      if (kind == 'auto' && error.message.contains('[plugin-kind:auto]')) {
+        throw PluginKindDetectionException(error.message);
+      }
+      rethrow;
+    }
   }
 
   Future<void> setPluginVariables(String id, Map<String, String> values) =>
@@ -469,7 +479,11 @@ class RustBridge {
   ) => [
     for (final plugin in plugins)
       if (_pluginMetadata[plugin['platform']] case final metadata?)
-        {...plugin, 'metadata': jsonEncode(metadata.toJson())}
+        {
+          ...plugin,
+          'kind': metadata.kind,
+          'metadata': jsonEncode(metadata.toJson()),
+        }
       else
         {...plugin},
   ];
@@ -989,6 +1003,15 @@ class RustBridgeException implements Exception {
 
   @override
   String toString() => 'RustBridgeException: $message';
+}
+
+class PluginKindDetectionException implements Exception {
+  PluginKindDetectionException(this.details);
+
+  final String details;
+
+  @override
+  String toString() => '插件类型自动识别失败，请选择普通插件或 LX 音源后重新导入。';
 }
 
 /// 歌词原始文本（插件契约形状）。

@@ -24,6 +24,7 @@ class _PluginsPageState extends State<PluginsPage> {
   Future<void> _toggleQueue = Future.value();
   String? _message;
   String _kind = 'auto';
+  bool _kindDetectionFailed = false;
 
   @override
   void dispose() {
@@ -37,12 +38,18 @@ class _PluginsPageState extends State<PluginsPage> {
     setState(() {
       _busy = true;
       _message = null;
+      _kindDetectionFailed = false;
     });
     try {
       await action();
       if (mounted) setState(() => _message = '操作完成');
     } catch (e) {
-      if (mounted) setState(() => _message = e.toString());
+      if (mounted) {
+        setState(() {
+          _message = e.toString();
+          _kindDetectionFailed = e is PluginKindDetectionException;
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -311,7 +318,11 @@ class _PluginsPageState extends State<PluginsPage> {
                     ),
                     BakaMenuItem('lx', 'LX 音源', icon: Icons.graphic_eq_rounded),
                   ],
-                  onSelected: (v) => update(() => _kind = v),
+                  onSelected: (v) => update(() {
+                    _kind = v;
+                    _kindDetectionFailed = false;
+                    _message = null;
+                  }),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Row(
@@ -332,6 +343,51 @@ class _PluginsPageState extends State<PluginsPage> {
                     ),
                   ),
                 ),
+                if (_kindDetectionFailed && _kind == 'auto') ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.errorContainer
+                          .withValues(alpha: .55),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('请选择插件类型后重新导入。'),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => update(() {
+                                  _kind = 'native';
+                                  _kindDetectionFailed = false;
+                                  _message = null;
+                                }),
+                                icon: const Icon(Icons.extension_outlined),
+                                label: const Text('普通插件'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => update(() {
+                                  _kind = 'lx';
+                                  _kindDetectionFailed = false;
+                                  _message = null;
+                                }),
+                                icon: const Icon(Icons.graphic_eq_rounded),
+                                label: const Text('LX 音源'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 FilledButton.icon(
                   onPressed: working

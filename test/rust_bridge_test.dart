@@ -49,6 +49,16 @@ lx.on(lx.EVENT_NAMES.request,async({source,info})=>{
 lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k','master']}}});
 ''');
     final lx = bridge.pluginCatalog.singleWhere((p) => p.kind == 'lx');
+    final prefs = await SharedPreferences.getInstance();
+    final persistedAfterLx =
+        jsonDecode(prefs.getString('plugins.sources.v1')!) as List;
+    expect(
+      persistedAfterLx.cast<Map>().singleWhere(
+        (plugin) => plugin['platform'] == lx.id,
+      )['kind'],
+      'lx',
+      reason: 'Rust runtime detection is persisted for the next startup',
+    );
     expect(bridge.platforms, [id], reason: 'LX is not a search provider');
     await bridge.selectLx(lx.id);
     expect(bridge.qualitiesFor(tracks.single), ['320k', 'master']);
@@ -56,11 +66,10 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
       (await bridge.getMediaSource(tracks.single, quality: 'master')).url,
       'https://example.test/lx/master',
     );
-    final prefs = await SharedPreferences.getInstance();
     expect(jsonDecode(prefs.getString('plugins.sources.v1')!), hasLength(2));
     await expectLater(
       bridge.importPlugin('bad.js', 'throw Error("bad script")'),
-      throwsA(isA<RustBridgeException>()),
+      throwsA(isA<PluginKindDetectionException>()),
     );
     expect(bridge.pluginCatalog, hasLength(2));
     await bridge.setPluginEnabled(lx.id, false);

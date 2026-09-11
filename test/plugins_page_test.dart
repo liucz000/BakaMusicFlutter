@@ -99,4 +99,41 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     expect(find.text('3.4 · LX Author · 已停用'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('ambiguous automatic import offers explicit plugin types', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加插件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('粘贴代码'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(2));
+    await tester.enterText(fields.first, 'unknown.js');
+    await tester.enterText(fields.last, 'const value = 1;');
+    await tester.tap(find.text('导入插件'));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.text('请选择插件类型后重新导入。').evaluate().isNotEmpty) {
+        break;
+      }
+    }
+    expect(find.text('请选择插件类型后重新导入。'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '普通插件'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'LX 音源'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'LX 音源'));
+    await tester.pump();
+    expect(find.text('请选择插件类型后重新导入。'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

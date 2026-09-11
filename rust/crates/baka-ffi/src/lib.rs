@@ -79,10 +79,30 @@ fn take_last_error() -> String {
     LAST_ERROR.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
 }
 
-fn load_host(
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PluginKind {
+    Native,
+    Lx,
+}
+
+fn source_looks_like_lx(source: &str) -> bool {
+    // This is only an ordering hint. Runtime validation below is authoritative,
+    // because minifiers can hide every readable reference to the LX global.
+    [
+        "lx.",
+        "window.lx",
+        "globalThis.lx",
+        "EVENT_NAMES",
+        "currentScriptInfo",
+    ]
+    .iter()
+    .any(|signal| source.contains(signal))
+}
+
+fn load_host_as_kind(
     rt: &tokio::runtime::Runtime,
     id: &str,
-    file: &str,
+    kind: PluginKind,
     source: &str,
     update_url: &str,
     variables: &str,
@@ -101,8 +121,7 @@ fn load_host(
     );
     rt.block_on(host.eval(&environment))
         .map_err(|e| e.to_string())?;
-    let is_lx = file == "lx";
-    if is_lx {
+    if kind == PluginKind::Lx {
         let prelude = format!(
             "const __pluginCode = {}; const __pluginName = {};\n{}\n{}",
             serde_json::to_string(source).unwrap(),
@@ -119,13 +138,55 @@ fn load_host(
         rt.block_on(host.load_script(source))
             .map_err(|e| format!("load {id}: {e}"))?;
     }
-    let valid = rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || typeof p.platform !== 'string' || !p.platform.trim()) throw new Error('Plugin platform is required'); return true; })()"))
+    let valid = rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); if (typeof p.platform !== 'string' || !p.platform.trim()) throw new Error('Plugin platform is required'); return true; })()"))
         .map_err(|e| e.to_string())?;
     if valid != true {
         return Err("Invalid plugin metadata".into());
     }
     let _ = update_url;
     Ok(Arc::new(host))
+}
+
+fn load_host(
+    rt: &tokio::runtime::Runtime,
+    id: &str,
+    requested_kind: &str,
+    source: &str,
+    update_url: &str,
+    variables: &str,
+) -> Result<(Arc<PluginHost>, PluginKind), String> {
+    let load = |kind| {
+        load_host_as_kind(rt, id, kind, source, update_url, variables)
+            .map(|host| (host, kind))
+    };
+    match requested_kind {
+        "native" => load(PluginKind::Native),
+        "lx" => load(PluginKind::Lx),
+        "auto" => {
+            let (first, second) = if source_looks_like_lx(source) {
+                (PluginKind::Lx, PluginKind::Native)
+            } else {
+                (PluginKind::Native, PluginKind::Lx)
+            };
+            match load(first) {
+                Ok(loaded) => Ok(loaded),
+                Err(first_error) => match load(second) {
+                    Ok(loaded) => Ok(loaded),
+                    Err(second_error) => {
+                        let (native_error, lx_error) = if first == PluginKind::Native {
+                            (first_error, second_error)
+                        } else {
+                            (second_error, first_error)
+                        };
+                        Err(format!(
+                            "[plugin-kind:auto] 插件类型自动识别失败，请手动选择普通插件或 LX 音源。\n普通插件：{native_error}\nLX 音源：{lx_error}"
+                        ))
+                    }
+                },
+            }
+        }
+        other => Err(format!("Unsupported plugin kind: {other}")),
+    }
 }
 
 /// Create an engine from an optional JSON source map. Production starts with
@@ -170,7 +231,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let mut hosts = HashMap::new();
     let mut source_urls = HashMap::new();
     for (id, source) in &sources {
-        let host = load_host(&rt, id, "native", source, "", "{}")?;
+        let (host, _) = load_host(&rt, id, "native", source, "", "{}")?;
         hosts.insert(id.clone(), host);
         source_urls.insert(id.clone(), String::new());
     }
@@ -285,7 +346,7 @@ unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
     for id in &ids {
         let host = &hosts[id];
         let mut metadata = engine.rt.block_on(host.eval_json(
-            "(() => { const p = module.exports; return { platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
+            "(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); return { platform:p.platform, version:p.version || '', author:p.author || '', description:p.description || '', hints:p.hints || {}, kind:p.kind || 'native', sources:p.sources || {}, supportedSearchType:p.supportedSearchType ?? null, supportedQualities:p.supportedQualities || [], userVariables:p.userVariables || [], methods:Object.keys(p).filter(k => typeof p[k] === 'function') }; })()"
         )).map_err(|e| format!("catalog for {id}: {e}"))?;
         metadata["id"] = serde_json::json!(id);
         metadata["hints"] = music_input::normalize_hints(&metadata["hints"]);
@@ -366,14 +427,14 @@ unsafe fn reload_plugins_impl(
             .ok_or_else(|| format!("plugin `{id}` has empty source"))?;
         if replacements
             .iter()
-            .any(|(existing, _, _): &(String, Arc<PluginHost>, String)| existing == id)
+            .any(|(existing, _, _, _): &(String, Arc<PluginHost>, String, PluginKind)| existing == id)
         {
             return Err(format!("platform `{id}` appears more than once"));
         }
         if source.len() > 5 * 1024 * 1024 {
             return Err("Plugin exceeds 5 MB".into());
         }
-        let host = load_host(
+        let (host, resolved_kind) = load_host(
             &engine.rt,
             id,
             file,
@@ -384,7 +445,7 @@ unsafe fn reload_plugins_impl(
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("{}"),
         )?;
-        if file != "lx" {
+        if resolved_kind != PluginKind::Lx {
             let name = engine
                 .rt
                 .block_on(host.eval_json("module.exports.platform"))
@@ -393,12 +454,12 @@ unsafe fn reload_plugins_impl(
                 return Err(format!("Duplicate native plugin platform: {name}"));
             }
         }
-        engine.rt.block_on(host.eval_json("JSON.parse(JSON.stringify({platform:module.exports.platform,version:module.exports.version,sources:module.exports.sources,userVariables:module.exports.userVariables,supportedQualities:module.exports.supportedQualities}))"))
+        engine.rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); return JSON.parse(JSON.stringify({platform:p.platform,version:p.version,sources:p.sources,userVariables:p.userVariables,supportedQualities:p.supportedQualities})); })()"))
             .map_err(|e| e.to_string())?;
-        replacements.push((id.to_string(), host, src_url.to_string()));
+        replacements.push((id.to_string(), host, src_url.to_string(), resolved_kind));
     }
 
-    let order = replacements.iter().map(|(id, _, _)| id.clone()).collect();
+    let order = replacements.iter().map(|(id, _, _, _)| id.clone()).collect();
     {
         let mut hosts = engine
             .hosts
@@ -410,7 +471,7 @@ unsafe fn reload_plugins_impl(
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         hosts.clear();
         source_urls.clear();
-        for (id, host, src_url) in replacements {
+        for (id, host, src_url, _) in replacements {
             hosts.insert(id.clone(), host);
             source_urls.insert(id, src_url);
         }
@@ -809,6 +870,55 @@ send(EVENT_NAMES.inited,{sources:{kg:{name:'KG',type:'music',actions:['musicUrl'
             )["url"],
             "https://example.test/hash-id/flac"
         );
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn auto_kind_runtime_fallback_loads_obfuscated_lx_and_native_plugins() {
+        let engine = engine();
+        let encoded_lx = r#"/**
+ * @name Encoded Source
+ * @version 7
+ */
+const api = globalThis[String.fromCharCode(108, 120)];
+const events = api[String.fromCharCode(69, 86, 69, 78, 84, 95, 78, 65, 77, 69, 83)];
+api[['o', 'n'].join('')](events[['r', 'e', 'q', 'u', 'e', 's', 't'].join('')], async () => ({url:'https://example.test/encoded'}));
+api[['s', 'e', 'n', 'd'].join('')](events[['i', 'n', 'i', 't', 'e', 'd'].join('')], {sources:{tx:{actions:['musicUrl'],qualitys:['320k']}}});
+"#;
+        assert!(!source_looks_like_lx(encoded_lx));
+        let catalog = json_result(reload(
+            engine,
+            serde_json::json!([
+                {"platform":"native-auto","kind":"auto","source":"module.exports={platform:'Native Auto',version:'1'}"},
+                {"platform":"encoded-auto","kind":"auto","source":encoded_lx}
+            ]),
+        ));
+        assert_eq!(catalog[0]["kind"], "native");
+        assert_eq!(catalog[1]["platform"], "Encoded Source");
+        assert_eq!(catalog[1]["kind"], "lx");
+        assert_eq!(
+            call(
+                engine,
+                "encoded-auto",
+                "getMediaSource",
+                serde_json::json!([{"id":"song"}, "320k", "tx"])
+            )["url"],
+            "https://example.test/encoded"
+        );
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn auto_kind_failure_reports_manual_choices_without_catalog_type_error() {
+        let engine = engine();
+        let result = reload(
+            engine,
+            serde_json::json!([{"platform":"unknown","kind":"auto","source":"const value = 1"}]),
+        );
+        assert!(result.is_null());
+        let error = take_last_error();
+        assert!(error.contains("[plugin-kind:auto]"), "{error}");
+        assert!(error.contains("普通插件"), "{error}");
+        assert!(error.contains("LX 音源"), "{error}");
+        assert!(!error.contains("Cannot convert undefined or null to object"));
         unsafe { baka_engine_free(engine) };
     }
     #[test]
