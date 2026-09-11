@@ -64,9 +64,9 @@ fn normalize(track: &mut Value) {
 }
 #[cfg(test)]
 fn choices(track: &Value, allowed: &[Value]) -> Value {
-    choices_with_override(track, allowed, false)
+    choices_with_policy(track, allowed, false)
 }
-fn choices_with_override(track: &Value, allowed: &[Value], override_all: bool) -> Value {
+fn choices_with_policy(track: &Value, allowed: &[Value], require_declared: bool) -> Value {
     let mut keys: Vec<String> = Vec::new();
     for field in ["qualities", "source"] {
         if let Some(map) = track[field].as_object() {
@@ -83,7 +83,7 @@ fn choices_with_override(track: &Value, allowed: &[Value], override_all: bool) -
         }
     }
     let allowed: Vec<&str> = allowed.iter().filter_map(Value::as_str).collect();
-    if override_all || keys.is_empty() {
+    if keys.is_empty() && !require_declared {
         keys = allowed.iter().map(|s| s.to_string()).collect();
     } else if !allowed.is_empty() {
         keys.retain(|key| allowed.contains(&key.as_str()));
@@ -108,8 +108,9 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
         .filter(Value::is_object)
         .ok_or("missing track")?;
     normalize(&mut track);
-    // LX capabilities are authoritative and already known. Opening its menu
-    // must not wait for the ordinary provider's optional metadata endpoint.
+    // An LX override only narrows the song's declared formats. Its capability
+    // list is not evidence that every format exists for this particular song,
+    // and the ordinary provider's optional metadata call must not delay the UI.
     if args.get(2) == Some(&json!(true)) {
         let allowed = args
             .get(1)
@@ -117,7 +118,7 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         return Ok(
-            json!({"choices": choices_with_override(&track, allowed, true), "track": track}),
+            json!({"choices": choices_with_policy(&track, allowed, true), "track": track}),
         );
     }
     if let Ok(Ok(Value::Object(info))) = tokio::time::timeout(
@@ -159,7 +160,7 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     Ok(
-        json!({"choices": choices_with_override(&track, allowed, args.get(2) == Some(&json!(true))), "track":track}),
+        json!({"choices": choices_with_policy(&track, allowed, args.get(2) == Some(&json!(true))), "track":track}),
     )
 }
 #[cfg(test)]
@@ -200,7 +201,7 @@ mod tests {
         assert_eq!(result["choices"][0]["sizeText"], "1.00 MB");
     }
     #[tokio::test]
-    async fn lx_menu_uses_capabilities_without_waiting_for_metadata() {
+    async fn lx_menu_intersects_capabilities_with_track_metadata() {
         let host = PluginHost::new("lx-menu").await.unwrap();
         host.load_script("module.exports={getMusicInfo:()=>new Promise(()=>{})}")
             .await
@@ -221,11 +222,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             result["choices"],
-            json!([
-                {"value":"master","sizeText":""},
-                {"value":"128k","sizeText":"1.00 KB"},
-            ])
+            json!([{"value":"128k","sizeText":"1.00 KB"}])
         );
+        let empty = resolve(&host, &[json!({}), json!(["master"]), json!(true)])
+            .await
+            .unwrap();
+        assert_eq!(empty["choices"], json!([]));
     }
     #[test]
     fn metadata_size_and_order() {

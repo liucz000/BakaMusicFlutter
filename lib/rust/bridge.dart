@@ -506,27 +506,36 @@ class RustBridge {
   List<String> qualitiesFor(Track track) {
     final lx = pluginFor(selectedLxId ?? '');
     final source = lxSourceFor(track);
+    final declared = _declaredQualitiesFor(track);
     if (lx?.kind == 'lx' && source != null && lx!.sources[source] is Map) {
-      return ((lx.sources[source] as Map)['qualities'] as List).cast<String>();
+      final supported = ((lx.sources[source] as Map)['qualities'] as List)
+          .cast<String>()
+          .toSet();
+      return declared.where(supported.contains).toList();
     }
-    final declared = track.raw['qualities'];
+    if (declared.isNotEmpty) return declared;
+    return pluginFor(track.platform)?.supportedQualities ?? const [];
+  }
+
+  List<String> _declaredQualitiesFor(Track track) {
+    final declared = track.raw['qualities'] ?? track.raw['qualitys'];
     if (declared is Map && declared.isNotEmpty) {
-      return declared.keys.cast<String>().toList();
+      return declared.entries
+          .where((entry) => entry.value != null)
+          .map((entry) => entry.key.toString())
+          .toList();
     }
     final sourceQualities = track.raw['source'];
-    if (sourceQualities is Map) {
-      final keys = sourceQualities.entries
-          .where(
-            (e) =>
-                e.value is Map &&
-                ((e.value as Map)['url'] != null ||
-                    (e.value as Map)['size'] != null),
-          )
-          .map((e) => e.key.toString())
-          .toList();
-      if (keys.isNotEmpty) return keys;
-    }
-    return pluginFor(track.platform)?.supportedQualities ?? const [];
+    if (sourceQualities is! Map) return const [];
+    return sourceQualities.entries
+        .where(
+          (entry) =>
+              entry.value is Map &&
+              ((entry.value as Map)['url'] != null ||
+                  (entry.value as Map)['size'] != null),
+        )
+        .map((entry) => entry.key.toString())
+        .toList();
   }
 
   bool canPlayMusicVideo(Track track) =>

@@ -61,7 +61,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     );
     expect(bridge.platforms, [id], reason: 'LX is not a search provider');
     await bridge.selectLx(lx.id);
-    expect(bridge.qualitiesFor(tracks.single), ['320k', 'master']);
+    expect(bridge.qualitiesFor(tracks.single), isEmpty);
     expect(
       (await bridge.getMediaSource(tracks.single, quality: 'master')).url,
       'https://example.test/lx/master',

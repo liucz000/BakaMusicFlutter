@@ -49,10 +49,10 @@ lx.send(lx.EVENT_NAMES.inited, {sources: {tx: {actions: ['musicUrl'], qualitys: 
           },
         },
       );
-      expect(bridge.qualitiesFor(track), ['128k', 'master']);
+      expect(bridge.qualitiesFor(track), ['128k']);
       final (_, choices) = await bridge.qualityChoicesFor(track);
-      expect(choices.map((c) => c.value), ['master', '128k']);
-      expect(choices.first.sizeText, '');
+      expect(choices.map((c) => c.value), ['128k']);
+      expect(choices.first.sizeText, '1.00 KB');
       expect(
         (await bridge.getMusicInfo(track)).artwork,
         'https://example.test/cover',
