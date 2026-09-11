@@ -57,7 +57,9 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Future<void> _import() => _run(() async {
-    final input = _input.text.trim();
+    // Clipboard URLs may carry a BOM; stripping it prevents falling through
+    // to File.length(), which produces a misleading PathNotFoundException.
+    final input = _input.text.replaceFirst('\uFEFF', '').trim();
     if (_code.text.trim().isNotEmpty) {
       await _bridge.importPlugin(
         input.isEmpty ? 'plugin.js' : input,
@@ -65,7 +67,7 @@ class _PluginsPageState extends State<PluginsPage> {
         kind: _kind,
       );
       _code.clear();
-    } else if (input.startsWith('https://') || input.startsWith('http://')) {
+    } else if (_isRemotePluginUrl(input)) {
       final result = await _bridge.reloadPluginsFromUrls([input], kind: _kind);
       if (result.failures.isNotEmpty) {
         throw StateError(result.failures.join('\n'));
@@ -82,6 +84,13 @@ class _PluginsPageState extends State<PluginsPage> {
       );
     }
   });
+
+  bool _isRemotePluginUrl(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
 
   Future<void> _pick() => _run(() async {
     final channel = const MethodChannel('cc.baka.music/documents');
