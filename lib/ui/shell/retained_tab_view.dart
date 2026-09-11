@@ -21,12 +21,16 @@ class _RetainedTabViewState extends State<RetainedTabView>
     duration: const Duration(milliseconds: 460),
   )..addStatusListener(_settled);
   final Map<int, double> _starts = {}, _ends = {};
+
+  // Mount on first selection and retain state thereafter.
+  final Set<int> _mounted = {};
   bool _reduced = false;
   double get _t => Curves.easeInOutCubicEmphasized.transform(_motion.value);
   double _offset(int i) => _starts[i]! + (_ends[i]! - _starts[i]!) * _t;
   @override
   void initState() {
     super.initState();
+    _mounted.add(widget.index);
     _starts[widget.index] = 0;
     _ends[widget.index] = 0;
   }
@@ -40,6 +44,8 @@ class _RetainedTabViewState extends State<RetainedTabView>
   @override
   void didUpdateWidget(RetainedTabView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 切到还没挂载的页面时必须先挂上它，否则下面按 _starts 算的位移没有子树。
+    _mounted.add(widget.index);
     if (oldWidget.index == widget.index) return;
     final current = {for (final i in _starts.keys) i: _offset(i)};
     final direction =
@@ -91,27 +97,31 @@ class _RetainedTabViewState extends State<RetainedTabView>
           fit: StackFit.expand,
           children: [
             for (var i = 0; i < widget.children.length; i++)
-              Offstage(
-                key: ValueKey(i),
-                offstage: !_starts.containsKey(i),
-                child: TickerMode(
-                  enabled: _starts.containsKey(i),
-                  child: ExcludeSemantics(
-                    excluding: i != widget.index,
-                    child: IgnorePointer(
-                      ignoring: i != widget.index || _motion.isAnimating,
-                      child: Transform.translate(
-                        offset: Offset(
-                          (_starts.containsKey(i) ? _offset(i) : 0) *
-                              constraints.maxWidth,
-                          0,
+              if (_mounted.contains(i))
+                Offstage(
+                  key: ValueKey(i),
+                  offstage: !_starts.containsKey(i),
+                  child: TickerMode(
+                    enabled: _starts.containsKey(i),
+                    child: ExcludeSemantics(
+                      excluding: i != widget.index,
+                      child: IgnorePointer(
+                        ignoring: i != widget.index || _motion.isAnimating,
+                        child: Transform.translate(
+                          offset: Offset(
+                            (_starts.containsKey(i) ? _offset(i) : 0) *
+                                constraints.maxWidth,
+                            0,
+                          ),
+                          child: RepaintBoundary(child: widget.children[i]),
                         ),
-                        child: RepaintBoundary(child: widget.children[i]),
                       ),
                     ),
                   ),
-                ),
-              ),
+                )
+              else
+                // 还没轮到挂载：只留一个占位，页面子树根本不进树。
+                SizedBox.shrink(key: ValueKey('pending-$i')),
           ],
         ),
       ),
