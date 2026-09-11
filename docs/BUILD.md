@@ -12,7 +12,7 @@
 | Android | x86 (`x86`) | 不支持，缺少 Rust FFI `.so` | 无 |
 | Windows | x64 | Rust FFI 可编译，但仓库未提交 `windows/` 工程 | 需完成平台接入后才能生成 EXE 目录 |
 | Windows | ARM64 | 未接入 | 无 |
-| iOS | ARM64 / Simulator | 未接入 | 无 |
+| iOS | ARM64 / Simulator | 工程骨架已建立，Rust 静态集成/Apple 验证待完成 | 无；见 [iOS 接入说明](IOS_BUILD.md) |
 | macOS | ARM64 / x64 | 未接入 | 无 |
 | Linux | x64 / ARM64 | 未接入 | 无 |
 | Web | JavaScript / WebAssembly | 不适用 | 无；项目依赖 `dart:ffi`、`dart:io` 和本机动态库 |
@@ -287,7 +287,7 @@ Windows ARM64 当前没有 Rust target、Flutter Runner 配置或 CI 验证，�
 
 这些平台当前不能生成可运行的 BakaMusic 包，主要原因包括：
 
-- 仓库没有对应的 `ios/`、`macos/`、`linux/`、`web/` 平台工程
+- iOS 已有 Flutter/Xcode 工程骨架，但缺 Rust 静态链接与 Apple 编译验证；见 [iOS 接入说明](IOS_BUILD.md)。macOS、Linux、Web 尚无平台工程
 - Rust 工具链没有配置对应 targets，也没有 `.a` / `.dylib` / `.so` 的打包脚本
 - FFI 已统一使用 `lib/rust/native_library.dart` 的平台策略；iOS 使用进程符号，仍待静态库接入和 Release 符号保留验证。Cargo 已声明 `staticlib`，host 产物不代表 Apple 链接通过
 - 部分业务代码存在 Android 专用分支，需要逐平台验证或实现

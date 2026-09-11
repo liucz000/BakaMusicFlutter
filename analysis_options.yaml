@@ -18,6 +18,7 @@ analyzer:
     - reference/**
     # Local build and diagnostic output; not application source.
     - artifacts/**
+    - ios/**
 
 linter:
   # The lint rules applied to this project can be customized in the

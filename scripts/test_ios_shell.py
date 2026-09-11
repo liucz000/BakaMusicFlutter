@@ -1,0 +1,82 @@
+"""Host-only configuration checks, not an Xcode build or device test.
+
+Run: python -m unittest discover -s scripts -p test_ios_shell.py -v
+"""
+
+import json
+from pathlib import Path
+import plistlib
+import re
+import struct
+import unittest
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+IOS = ROOT / "ios"
+
+
+class IosShellTests(unittest.TestCase):
+    def test_plists_and_storyboards_parse(self):
+        for path in IOS.rglob("*.plist"):
+            if "Pods" not in path.parts:
+                with self.subTest(path=path):
+                    plistlib.loads(path.read_bytes())
+        for pattern in ("*.storyboard", "*.xcscheme", "*.xcworkspacedata"):
+            for path in IOS.rglob(pattern):
+                if "Pods" not in path.parts:
+                    ET.parse(path)
+
+    def test_minimal_app_configuration(self):
+        info = plistlib.loads((IOS / "Runner/Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleDisplayName"], "BakaMusic")
+        self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
+        self.assertEqual(info["CFBundleShortVersionString"], "$(FLUTTER_BUILD_NAME)")
+        self.assertEqual(info["CFBundleVersion"], "$(FLUTTER_BUILD_NUMBER)")
+        self.assertEqual(info["UIBackgroundModes"], ["audio"])
+        self.assertFalse(info["UIApplicationSceneManifest"]["UIApplicationSupportsMultipleScenes"])
+        self.assertNotIn("NSAppTransportSecurity", info)
+        self.assertNotIn("UIFileSharingEnabled", info)
+        for key in ("NSMicrophoneUsageDescription", "NSContactsUsageDescription", "NSPhotoLibraryUsageDescription"):
+            self.assertNotIn(key, info)
+
+    def test_project_identity_and_deployment_target(self):
+        project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
+        ids = re.findall(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", project)
+        self.assertEqual(ids.count("cc.baka.music"), 3)
+        self.assertEqual(ids.count("cc.baka.music.RunnerTests"), 3)
+        targets = re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([^;]+);", project)
+        self.assertEqual(targets, ["15.0"] * 3)
+        self.assertNotIn("DEVELOPMENT_TEAM =", project)
+        self.assertNotIn("PROVISIONING_PROFILE_SPECIFIER =", project)
+        self.assertNotIn(".appex", project)
+        self.assertIn("FlutterGeneratedPluginSwiftPackage", project)
+        self.assertIn("platform :ios, '15.0'", (IOS / "Podfile").read_text())
+        for mode in ("Debug", "Release"):
+            config = (IOS / f"Flutter/{mode}.xcconfig").read_text()
+            self.assertIn('"Generated.xcconfig"', config)
+            self.assertIn(f"Pods-Runner.{mode.lower()}.xcconfig", config)
+        metadata = (ROOT / ".metadata").read_text()
+        for platform in ("android", "ios"):
+            self.assertIn(f"platform: {platform}", metadata)
+
+    def test_icons_have_exact_dimensions_and_no_alpha_channel(self):
+        folder = IOS / "Runner/Assets.xcassets/AppIcon.appiconset"
+        catalog = json.loads((folder / "Contents.json").read_text())
+        self.assertTrue(catalog["images"])
+        for icon in catalog["images"]:
+            with self.subTest(icon=icon["filename"]):
+                data = (folder / icon["filename"]).read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                size = round(float(icon["size"].split("x")[0]) * float(icon["scale"][:-1]))
+                self.assertEqual(struct.unpack(">II", data[16:24]), (size, size))
+                self.assertEqual(data[25], 2)  # PNG truecolour RGB, no alpha.
+
+    def test_scene_engine_registers_plugins(self):
+        delegate = (IOS / "Runner/AppDelegate.swift").read_text()
+        self.assertIn("FlutterImplicitEngineDelegate", delegate)
+        self.assertIn("GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)", delegate)
+        self.assertIn("FlutterSceneDelegate", (IOS / "Runner/SceneDelegate.swift").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
