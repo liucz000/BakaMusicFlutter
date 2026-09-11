@@ -17,9 +17,9 @@
 
 use std::time::Duration;
 
-use baka_core::{BakaError, Result};
 use rquickjs::function::{Async, Func};
 use serde::Deserialize;
+use std::sync::{Arc, OnceLock};
 
 /// Sites routinely 403 default/empty user agents. The scripts set their own
 /// UA on most requests; this covers the few that forget.
@@ -49,16 +49,27 @@ struct HttpConfig {
 
 #[derive(Clone)]
 pub struct HttpShim {
-    client: reqwest::Client,
+    client: Arc<OnceLock<std::result::Result<reqwest::Client, String>>>,
 }
 
 impl HttpShim {
-    pub fn new() -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent(DEFAULT_UA)
-            .build()
-            .map_err(|e| BakaError::Network(format!("client build failed: {e}")))?;
-        Ok(Self { client })
+    pub fn new() -> Self {
+        Self {
+            client: Arc::new(OnceLock::new()),
+        }
+    }
+
+    // Most plugins only declare metadata at startup. Build their HTTP client
+    // on the first request, sharing it across calls but never across plugins.
+    fn client(&self) -> std::result::Result<reqwest::Client, String> {
+        self.client
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .user_agent(DEFAULT_UA)
+                    .build()
+                    .map_err(|e| format!("client build failed: {e}"))
+            })
+            .clone()
     }
 
     /// Define `__baka.http(configJson) -> Promise<envelopeString>`.
@@ -87,7 +98,10 @@ impl HttpShim {
             Ok(c) => c,
             Err(e) => return error_envelope(format!("bad axios config: {e}")),
         };
-        self.perform(self.client.clone(), config).await
+        match self.client() {
+            Ok(client) => self.perform(client, config).await,
+            Err(error) => error_envelope(error),
+        }
     }
 
     async fn perform(&self, client: reqwest::Client, config: HttpConfig) -> String {
@@ -204,6 +218,36 @@ fn looks_like_json(bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn clients_are_lazy_and_scoped_to_one_plugin() {
+        let shim = HttpShim::new();
+        let other = HttpShim::new();
+        assert!(shim.client.get().is_none());
+        assert!(!Arc::ptr_eq(&shim.client, &other.client));
+        let clone = shim.clone();
+        assert!(Arc::ptr_eq(&shim.client, &clone.client));
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    shim.client().unwrap();
+                });
+            }
+        });
+        assert!(clone.client.get().unwrap().is_ok());
+        assert!(other.client.get().is_none());
+    }
+
+    #[tokio::test]
+    async fn invalid_config_does_not_construct_client() {
+        let shim = HttpShim::new();
+        let envelope = shim.request_envelope("not json".into()).await;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&envelope).unwrap()["kind"],
+            "error"
+        );
+        assert!(shim.client.get().is_none());
+    }
+
     #[tokio::test]
     async fn text_round_trip_through_local_server() {
         // Minimal TCP listener speaking just enough HTTP for reqwest.
@@ -221,17 +265,11 @@ mod tests {
                 .unwrap();
         });
 
-        let shim = HttpShim::new().unwrap();
-        let config = HttpConfig {
-            method: "get".into(),
-            url: format!("http://{addr}/"),
-            headers: Default::default(),
-            body: None,
-            body_hex: None,
-            timeout_ms: None,
-            want_bytes: false,
-        };
-        let envelope = shim.perform(shim.client.clone(), config).await;
+        let shim = HttpShim::new();
+        assert!(shim.client.get().is_none());
+        let config = serde_json::json!({"method":"get", "url":format!("http://{addr}/")});
+        let envelope = shim.request_envelope(config.to_string()).await;
+        assert!(shim.client.get().unwrap().is_ok());
         let v: serde_json::Value = serde_json::from_str(&envelope).unwrap();
         assert_eq!(v["kind"], "text");
         assert_eq!(v["status"], 200);
