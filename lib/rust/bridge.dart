@@ -46,6 +46,10 @@ class _BakaFfi {
     _reloadPlugins = lib.lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
       'baka_reload_plugins',
     );
+    _restorePlugins = lib
+        .lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
+          'baka_restore_plugins',
+        );
     _reorderPlugins = lib
         .lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
           'baka_reorder_plugins',
@@ -69,6 +73,7 @@ class _BakaFfi {
   late final PlatformsDart _platforms;
   late final PluginCatalogDart _pluginCatalog;
   late final ReloadPluginsDart _reloadPlugins;
+  late final ReloadPluginsDart _restorePlugins;
   late final ReloadPluginsDart _reorderPlugins;
   late final CallDart _call;
   late final StringFreeDart _stringFree;
@@ -109,16 +114,20 @@ class _BakaFfi {
     int engineAddress,
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
+    bool lazy = true,
   }) {
     final pluginsPtr = _toNative(
       jsonEncode(
         reorderOnly ? plugins.map((p) => p['platform']).toList() : plugins,
       ),
     );
-    final result = (reorderOnly ? _reorderPlugins : _reloadPlugins)(
-      Pointer<Void>.fromAddress(engineAddress),
-      pluginsPtr,
-    );
+    final result =
+        (reorderOnly
+        ? _reorderPlugins
+        : (lazy ? _restorePlugins : _reloadPlugins))(
+          Pointer<Void>.fromAddress(engineAddress),
+          pluginsPtr,
+        );
     malloc.free(pluginsPtr);
     if (result == nullptr) throw RustBridgeException(_takeLastError());
     final text = result.toDartString();
@@ -213,6 +222,7 @@ class RustBridge {
   List<String> platforms = const [];
   List<PluginCatalogItem> pluginCatalog = const [];
   final Map<String, PluginCatalogItem> _pluginMetadata = {};
+  final Map<String, String> _lazySnapshots = {};
   final catalogRevision = ValueNotifier<int>(0);
   List<Map<String, String>> _installed = [];
   bool _mutating = false;
@@ -232,6 +242,7 @@ class RustBridge {
       _restorePluginMetadata(list);
       try {
         await _activate(list);
+        await _persistRestoredSnapshots(prefs);
         startupPluginError = null;
         return;
       } catch (_) {
@@ -265,7 +276,8 @@ class RustBridge {
         errors.add('${plugin['name']}: $e');
       }
     }
-    await prefs.setString('plugins.sources.v1', jsonEncode(accepted));
+    _installed = _withPluginMetadata(accepted);
+    await prefs.setString('plugins.sources.v1', jsonEncode(_installed));
     startupPluginError = errors.isEmpty ? null : errors.join('\n');
   }
 
@@ -354,6 +366,9 @@ class RustBridge {
         'kind': kind,
         'enabled': existing?['enabled'] ?? 'true',
       };
+      // Explicit re-import/update validates a fresh runtime even when the
+      // downloaded bytes match. Other plugins retain their lazy snapshots.
+      plugin.remove('lazySnapshot');
       return _commit([
         for (final p in _installed)
           if (p['platform'] == id) plugin else p,
@@ -497,6 +512,7 @@ class RustBridge {
   Future<void> removePlugin(String id) async {
     await _commit(_installed.where((p) => p['platform'] != id).toList());
     _pluginMetadata.remove(id);
+    _lazySnapshots.remove(id);
     if (selectedLxId == id) await selectLx(null);
   }
 
@@ -560,6 +576,7 @@ class RustBridge {
           ...plugin,
           'kind': metadata.kind,
           'metadata': jsonEncode(metadata.toJson()),
+          'lazySnapshot': ?_lazySnapshots[plugin['platform']],
         }
       else
         {...plugin},
@@ -785,6 +802,7 @@ class RustBridge {
     _restorePluginMetadata(installed);
     if (warmed.catalogJson != null) {
       _adoptCatalog(warmed.catalogJson!);
+      await _persistRestoredSnapshots(await SharedPreferences.getInstance());
       startupPluginError = null;
       return;
     }
@@ -793,8 +811,24 @@ class RustBridge {
     await _identifyBrokenPlugins(installed, prefs);
   }
 
+  // Persist upgraded snapshots once, serialized with bootstrap/user mutations.
+  Future<void> _persistRestoredSnapshots(SharedPreferences prefs) async {
+    final next = _withPluginMetadata(_installed);
+    if (jsonEncode(next) == jsonEncode(_installed)) return;
+    if (await prefs.setString('plugins.sources.v1', jsonEncode(next))) {
+      _installed = next;
+    }
+  }
+
   /// 用已解析好的目录 JSON 更新本实例的目录视图。
   void _adoptCatalog(String catalogJson) {
+    for (final item in jsonDecode(catalogJson) as List) {
+      if (item is Map &&
+          item['id'] is String &&
+          item['_lazySnapshot'] is String) {
+        _lazySnapshots[item['id'] as String] = item['_lazySnapshot'] as String;
+      }
+    }
     pluginCatalog = _parsePluginCatalog(catalogJson);
     for (final plugin in pluginCatalog) {
       _pluginMetadata[plugin.id] = plugin;

@@ -40,3 +40,6 @@ unicode-script = { version = "0.5", optional = true }
 default = []
 # Archived renderer, retained only for historical regression tools.
 native-lyric-renderer = ["dep:cosmic-text", "dep:jni", "dep:unicode-script"]
+
+[build-dependencies]
+sha2 = "0.11"

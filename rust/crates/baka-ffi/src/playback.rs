@@ -1,7 +1,7 @@
 //! Playback source policy and request lifetime belong to Rust. The platform
 //! player consumes only the resolved URL/headers and the final track identity.
+use super::RegisteredPlugin;
 use super::{BakaEngine, quality_request::ORDER};
-use baka_plugin_host::PluginHost;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -226,7 +226,7 @@ fn keyword(track: &Value) -> String {
 
 struct Request<'a> {
     engine: &'a BakaEngine,
-    hosts: HashMap<String, Arc<PluginHost>>,
+    hosts: HashMap<String, Arc<RegisteredPlugin>>,
     catalog: Vec<Value>,
     lx: Option<String>,
     preferred: String,
@@ -245,10 +245,15 @@ impl Request<'_> {
         let id = provider["id"].as_str().ok_or("missing provider ID")?;
         let host = self.hosts.get(id).ok_or("provider was removed")?;
         let started = Instant::now();
-        let result = tokio::time::timeout(budget, host.call_entry(entry, args))
-            .await
-            .map_err(|_| format!("{entry} timed out"))
-            .and_then(|r| r.map_err(|e| e.to_string()));
+        let result = tokio::time::timeout(budget, async {
+            let host = host.get(self.engine.rt.clone()).await?;
+            host.call_entry(entry, args)
+                .await
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|_| format!("{entry} timed out"))
+        .and_then(|r| r.map_err(|e| e.to_string()));
         self.timings.push(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
         result
     }
@@ -261,6 +266,7 @@ impl Request<'_> {
             .and_then(|id| self.hosts.get(id))
             .cloned();
         let input = raw.clone();
+        let rt = self.engine.rt.clone();
         // Separate tasks retain independent wakeups when a URL timeout cancels
         // its QuickJS promise. Abort the metadata task on every exit path.
         struct PendingInfo(tokio::task::JoinHandle<Option<Value>>);
@@ -270,11 +276,16 @@ impl Request<'_> {
             }
         }
         let mut info = PendingInfo(tokio::spawn(async move {
-            let host = host?;
-            tokio::time::timeout(ATTEMPT_BUDGET, host.call_entry("getMusicInfo", &[input]))
-                .await
-                .ok()?
-                .ok()
+            let slot = host?;
+            tokio::time::timeout(ATTEMPT_BUDGET, async {
+                let host = slot.get(rt).await?;
+                host.call_entry("getMusicInfo", &[input])
+                    .await
+                    .map_err(|e| e.to_string())
+            })
+            .await
+            .ok()?
+            .ok()
         }));
         let original = self.try_track_raw(provider, raw).await;
         if original.is_ok() {

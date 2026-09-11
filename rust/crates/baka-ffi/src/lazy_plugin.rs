@@ -1,0 +1,278 @@
+//! A registry generation owns immutable descriptors and per-plugin single-flight
+//! initialization. Old requests retain their generation; completion never writes
+//! into the current registry. Catalog reads never initialize a plugin.
+use super::{PendingPlugin, PluginHost, host_metadata, load_host};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::{Arc, OnceLock};
+use tokio::runtime::Runtime;
+
+pub(super) struct RegisteredPlugin {
+    pub metadata: Value,
+    source: Option<PendingPlugin>,
+    host: OnceLock<Result<Arc<PluginHost>, String>>,
+}
+
+fn fingerprint(source: &PendingPlugin, metadata: &Value) -> String {
+    let bytes = serde_json::to_vec(&json!([
+        env!("BAKA_PLUGIN_ABI"),
+        source.id,
+        source.source,
+        source.src_url,
+        source.variables,
+        metadata
+    ]))
+    .unwrap();
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+pub(super) fn snapshot(source: &PendingPlugin, metadata: &Value) -> String {
+    json!({"version":1,"digest":fingerprint(source, metadata),"metadata":metadata}).to_string()
+}
+
+pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
+    let cached: Value = serde_json::from_str(source.snapshot.as_deref()?).ok()?;
+    let metadata = &cached["metadata"];
+    if cached["version"] != 1
+        || !metadata.is_object()
+        || metadata["id"] != source.id
+        || metadata["srcUrl"] != source.src_url
+        || !matches!(metadata["kind"].as_str(), Some("native" | "lx"))
+        || (source.requested_kind != "auto" && metadata["kind"] != source.requested_kind)
+        || metadata["platform"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+        || !metadata["methods"].is_array()
+        || cached["digest"].as_str()? != fingerprint(source, metadata)
+    {
+        return None;
+    }
+    Some(metadata.clone())
+}
+
+impl RegisteredPlugin {
+    pub fn ready(host: Arc<PluginHost>, metadata: Value) -> Arc<Self> {
+        Arc::new(Self {
+            metadata,
+            source: None,
+            host: OnceLock::from(Ok(host)),
+        })
+    }
+    pub fn deferred(source: PendingPlugin, metadata: Value) -> Arc<Self> {
+        Arc::new(Self {
+            metadata,
+            source: Some(source),
+            host: OnceLock::new(),
+        })
+    }
+    pub fn state(&self) -> Value {
+        match self.host.get() {
+            None => json!({"state":"pending"}),
+            Some(Ok(_)) => json!({"state":"ready"}),
+            Some(Err(error)) => json!({"state":"failed","error":error}),
+        }
+    }
+    pub async fn get(self: &Arc<Self>, rt: Arc<Runtime>) -> Result<Arc<PluginHost>, String> {
+        if let Some(result) = self.host.get() {
+            return result.clone();
+        }
+        let slot = self.clone();
+        // Blocking loader uses Runtime::block_on. Keep it off Tokio workers;
+        // cancellation of one waiter does not cancel shared initialization.
+        tokio::task::spawn_blocking(move || {
+            slot.host
+                .get_or_init(|| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let source = slot.source.as_ref().ok_or("Missing plugin source")?;
+                        let (host, _) = load_host(
+                            &rt,
+                            &source.id,
+                            &source.requested_kind,
+                            &source.source,
+                            &source.src_url,
+                            &source.variables,
+                        )?;
+                        let actual = host_metadata(&rt, &host, &source.id, &source.src_url)?;
+                        let mut expected = slot.metadata.clone();
+                        expected.as_object_mut().unwrap().remove("_lazySnapshot");
+                        if actual != expected {
+                            return Err(format!(
+                                "Plugin {} metadata changed; reload the plugin",
+                                source.id
+                            ));
+                        }
+                        Ok(host)
+                    }))
+                    .unwrap_or_else(|_| {
+                        Err("Plugin initialization panicked; reload the plugin".into())
+                    })
+                })
+                .clone()
+        })
+        .await
+        .map_err(|e| format!("Plugin initialization task: {e}"))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::load_pending;
+
+    fn runtime() -> Arc<Runtime> {
+        Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap(),
+        )
+    }
+    fn source() -> PendingPlugin {
+        PendingPlugin {
+            id: "test".into(),
+            requested_kind: "native".into(),
+            source: "let n=0; module.exports={platform:'Test',search:async()=>++n}".into(),
+            src_url: "".into(),
+            variables: "{}".into(),
+            snapshot: None,
+        }
+    }
+    fn prepared(rt: &Runtime, mut p: PendingPlugin) -> PendingPlugin {
+        let loaded = load_pending(rt, &p, false).unwrap();
+        p.snapshot = Some(loaded.metadata["_lazySnapshot"].as_str().unwrap().into());
+        p
+    }
+    #[test]
+    fn snapshots_invalidate_for_source_variables_identity_kind_url_and_corruption() {
+        let rt = runtime();
+        let p = prepared(&rt, source());
+        assert!(cached_metadata(&p).is_some());
+        for field in 0..7 {
+            let mut changed = p.clone();
+            match field {
+                0 => changed.source.push(' '),
+                1 => changed.variables = r#"{"key":"new"}"#.into(),
+                2 => changed.id.push('2'),
+                3 => changed.requested_kind = "lx".into(),
+                4 => changed.src_url.push('x'),
+                5 => changed.snapshot = Some("broken".into()),
+                _ => {
+                    let mut snapshot: Value =
+                        serde_json::from_str(changed.snapshot.as_ref().unwrap()).unwrap();
+                    snapshot["metadata"]["platform"] = json!("tampered");
+                    changed.snapshot = Some(snapshot.to_string());
+                }
+            }
+            assert!(cached_metadata(&changed).is_none(), "field {field}");
+        }
+    }
+    #[test]
+    fn restore_is_deferred_and_concurrent_calls_share_one_runtime() {
+        let rt = runtime();
+        let p = prepared(&rt, source());
+        let loaded = load_pending(&rt, &p, true).unwrap();
+        assert_eq!(loaded.host.state()["state"], "pending");
+        let hosts = rt.block_on(async {
+            let mut tasks = Vec::new();
+            for _ in 0..24 {
+                let slot = loaded.host.clone();
+                let rt = rt.clone();
+                tasks.push(tokio::spawn(async move { slot.get(rt).await.unwrap() }));
+            }
+            let mut hosts = Vec::new();
+            for task in tasks {
+                hosts.push(task.await.unwrap());
+            }
+            hosts
+        });
+        for host in &hosts {
+            assert!(Arc::ptr_eq(host, &hosts[0]));
+        }
+        assert_eq!(loaded.host.state()["state"], "ready");
+        assert_eq!(rt.block_on(hosts[0].call_entry("search", &[])).unwrap(), 1);
+        assert_eq!(rt.block_on(hosts[1].call_entry("search", &[])).unwrap(), 2);
+        // A replacement owns a separate generation; old in-flight work stays valid.
+        let replacement = load_pending(&rt, &p, true).unwrap();
+        assert_eq!(replacement.host.state()["state"], "pending");
+        assert_eq!(rt.block_on(hosts[0].call_entry("search", &[])).unwrap(), 3);
+    }
+    #[test]
+    fn initialization_error_is_shared_until_reload() {
+        let rt = runtime();
+        let mut p = source();
+        p.source = "throw new Error('init failure')".into();
+        let metadata =
+            json!({"id":"test","platform":"Test","srcUrl":"","kind":"native","methods":[]});
+        p.snapshot = Some(snapshot(&p, &metadata));
+        let slot = load_pending(&rt, &p, true).unwrap().host;
+        let a = rt.block_on(slot.get(rt.clone())).err().unwrap();
+        let b = rt.block_on(slot.get(rt.clone())).err().unwrap();
+        assert_eq!(a, b);
+        assert!(a.contains("init failure"));
+        assert_eq!(slot.state()["state"], "failed");
+        let repaired = load_pending(&rt, &source(), false).unwrap();
+        assert_eq!(repaired.host.state()["state"], "ready");
+    }
+    #[test]
+    fn lx_snapshot_restore_and_first_media_call() {
+        let rt = runtime();
+        let mut p = source();
+        p.requested_kind = "lx".into();
+        p.source = "const {EVENT_NAMES,on,send}=globalThis.lx;on(EVENT_NAMES.request,async()=> 'https://example.test/a');send(EVENT_NAMES.inited,{sources:{kg:{actions:['musicUrl'],qualitys:['128k']}}});".into();
+        let p = prepared(&rt, p);
+        let loaded = load_pending(&rt, &p, true).unwrap();
+        assert_eq!(loaded.host.state()["state"], "pending");
+        let host = rt.block_on(loaded.host.get(rt.clone())).unwrap();
+        let value = rt
+            .block_on(host.call_entry(
+                "getMediaSource",
+                &[
+                    json!({"source":"kg","id":"1","hash":"abc"}),
+                    json!("128k"),
+                    json!("kg"),
+                ],
+            ))
+            .unwrap();
+        assert!(value.to_string().contains("https://example.test/a"));
+    }
+
+    #[test]
+    fn dropped_generation_keeps_inflight_slot_but_does_not_resurrect_it() {
+        let rt = runtime();
+        let p = prepared(&rt, source());
+        let old = load_pending(&rt, &p, true).unwrap();
+        let inflight = old.host.clone();
+        drop(old);
+        let replacement = load_pending(&rt, &p, true).unwrap();
+        let host = rt.block_on(inflight.get(rt.clone())).unwrap();
+        assert_eq!(rt.block_on(host.call_entry("search", &[])).unwrap(), 1);
+        assert_eq!(replacement.host.state()["state"], "pending");
+        let new_host = rt.block_on(replacement.host.get(rt.clone())).unwrap();
+        assert!(!Arc::ptr_eq(&host, &new_host));
+        assert_eq!(rt.block_on(new_host.call_entry("search", &[])).unwrap(), 1);
+    }
+
+    #[test]
+    fn stale_abi_and_missing_snapshot_fall_back_to_validation() {
+        let rt = runtime();
+        let missing = source();
+        assert!(cached_metadata(&missing).is_none());
+        assert_eq!(
+            load_pending(&rt, &missing, true).unwrap().host.state()["state"],
+            "ready"
+        );
+        let mut stale = prepared(&rt, source());
+        let mut cached: Value = serde_json::from_str(stale.snapshot.as_ref().unwrap()).unwrap();
+        cached["digest"] = json!("previous-host-build");
+        stale.snapshot = Some(cached.to_string());
+        assert!(cached_metadata(&stale).is_none());
+        assert_eq!(
+            load_pending(&rt, &stale, true).unwrap().host.state()["state"],
+            "ready"
+        );
+    }
+}

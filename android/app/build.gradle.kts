@@ -133,7 +133,8 @@ val verifyPluginRuntime by tasks.registering {
     doLast {
         check(!libraries.isEmpty) { "Build Rust Android libraries before packaging." }
         libraries.forEach { library ->
-            check(library.readBytes().toString(Charsets.ISO_8859_1).contains("[plugin-kind:auto]")) {
+            val symbols = library.readBytes().toString(Charsets.ISO_8859_1)
+            check(symbols.contains("[plugin-kind:auto]") && symbols.contains("baka_restore_plugins")) {
                 "Stale plugin runtime: $library. Run scripts/build-plugin-android.ps1 before packaging."
             }
         }

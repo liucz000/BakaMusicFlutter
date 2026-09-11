@@ -47,9 +47,26 @@ Future<void> main() async {
     if (StartupTrace.enabled) {
       // Diagnostics must not extend the measured bootstrap path or fail the UI.
       try {
+        final profile = await RustBridge.instance.startupProfile();
+        final states = (profile['runtimeStates'] as Map?)?.values ?? const [];
         StartupTrace.mark(
           'rustStartupProfile',
-          extra: await RustBridge.instance.startupProfile(),
+          // IDs can encode subscription URLs/tokens; keep device logs compact
+          // and avoid Android logcat truncating the lazy-runtime evidence.
+          extra: {
+            for (final key in [
+              'engineNewMs',
+              'pluginLoadMs',
+              'pluginSumMs',
+              'reloadMs',
+              'workers',
+            ])
+              key: profile[key],
+            'runtimeCounts': {
+              for (final state in ['pending', 'ready', 'failed'])
+                state: states.where((value) => value['state'] == state).length,
+            },
+          },
         );
       } catch (error) {
         StartupTrace.mark('profileError', extra: {'error': '$error'});

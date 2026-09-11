@@ -24,7 +24,9 @@
 //! provider URLs, or requestMusicUrl handlers are injected.
 
 use std::cell::RefCell;
+mod lazy_plugin;
 mod music_identity;
+use lazy_plugin::RegisteredPlugin;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
 use std::panic::AssertUnwindSafe;
@@ -52,8 +54,11 @@ mod webdav;
 #[unsafe(no_mangle)]
 pub extern "C" fn baka_lyric_offset_position(position_us: i64, offset_ms: i64, seek: bool) -> i64 {
     let offset = offset_ms.saturating_mul(1000);
-    if seek { position_us.saturating_sub(offset).max(0) }
-    else { position_us.saturating_add(offset) }
+    if seek {
+        position_us.saturating_sub(offset).max(0)
+    } else {
+        position_us.saturating_add(offset)
+    }
 }
 mod playback_stats;
 #[cfg(test)]
@@ -65,8 +70,8 @@ pub struct BakaEngine {
     playback: playback::Playback,
     catalog: Mutex<Vec<serde_json::Value>>,
     media_proxy: tokio::sync::OnceCell<baka_proxy::MediaProxy>,
-    rt: tokio::runtime::Runtime,
-    hosts: Mutex<HashMap<String, Arc<PluginHost>>>,
+    rt: Arc<tokio::runtime::Runtime>,
+    hosts: Mutex<HashMap<String, Arc<RegisteredPlugin>>>,
     source_urls: Mutex<HashMap<String, String>>,
     order: Mutex<Vec<String>>,
     operation: Mutex<()>,
@@ -205,8 +210,7 @@ fn load_host(
     variables: &str,
 ) -> Result<(Arc<PluginHost>, PluginKind), String> {
     let load = |kind| {
-        load_host_as_kind(rt, id, kind, source, update_url, variables)
-            .map(|host| (host, kind))
+        load_host_as_kind(rt, id, kind, source, update_url, variables).map(|host| (host, kind))
     };
     match requested_kind {
         "native" => load(PluginKind::Native),
@@ -239,17 +243,19 @@ fn load_host(
 }
 
 /// A reload entry that has been parsed and validated, but not yet executed.
+#[derive(Clone)]
 struct PendingPlugin {
     id: String,
     requested_kind: String,
     source: String,
     src_url: String,
     variables: String,
+    snapshot: Option<String>,
 }
 
 struct LoadedPlugin {
     id: String,
-    host: Arc<PluginHost>,
+    host: Arc<RegisteredPlugin>,
     src_url: String,
     kind: PluginKind,
     /// `module.exports.platform` for native plugins. `None` for LX sources,
@@ -278,8 +284,29 @@ fn load_worker_count(plugins: usize) -> usize {
 fn load_pending(
     rt: &tokio::runtime::Runtime,
     plugin: &PendingPlugin,
+    lazy: bool,
 ) -> Result<LoadedPlugin, String> {
     let started = std::time::Instant::now();
+    if lazy {
+        if let Some(mut metadata) = lazy_plugin::cached_metadata(plugin) {
+            let kind = if metadata["kind"] == "lx" {
+                PluginKind::Lx
+            } else {
+                PluginKind::Native
+            };
+            let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
+            metadata["_lazySnapshot"] = serde_json::json!(plugin.snapshot);
+            return Ok(LoadedPlugin {
+                id: plugin.id.clone(),
+                host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone()),
+                src_url: plugin.src_url.clone(),
+                kind,
+                native_name,
+                metadata,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
+            });
+        }
+    }
     let (host, kind) = load_host(
         rt,
         &plugin.id,
@@ -288,7 +315,9 @@ fn load_pending(
         &plugin.src_url,
         &plugin.variables,
     )?;
-    let metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
+    let mut metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
+    metadata["_lazySnapshot"] = serde_json::json!(lazy_plugin::snapshot(plugin, &metadata));
+    let host = RegisteredPlugin::ready(host, metadata.clone());
     let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
     Ok(LoadedPlugin {
         id: plugin.id.clone(),
@@ -309,7 +338,7 @@ fn load_pending(
 /// `baka_call`. Results keep their input order, so the caller's error and
 /// duplicate-platform checks report exactly what the former sequential loop
 /// reported.
-fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>) -> LoadStage {
+fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>, lazy: bool) -> LoadStage {
     let started = std::time::Instant::now();
     let count = pending.len();
     let workers = load_worker_count(count);
@@ -317,7 +346,7 @@ fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>) -> LoadSt
     let results = if workers < 2 {
         pending
             .iter()
-            .map(|plugin| load_pending(rt, plugin))
+            .map(|plugin| load_pending(rt, plugin, lazy))
             .collect()
     } else {
         let queue = Mutex::new(pending.into_iter().enumerate());
@@ -332,7 +361,7 @@ fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>) -> LoadSt
                             queue.next()
                         };
                         let Some((index, plugin)) = next else { break };
-                        let outcome = load_pending(rt, &plugin);
+                        let outcome = load_pending(rt, &plugin, lazy);
                         *slots[index].lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
                     }
                 });
@@ -399,7 +428,8 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let mut source_urls = HashMap::new();
     for (id, source) in &sources {
         let (host, _) = load_host(&rt, id, "native", source, "", "{}")?;
-        hosts.insert(id.clone(), host);
+        let metadata = host_metadata(&rt, &host, id, "")?;
+        hosts.insert(id.clone(), RegisteredPlugin::ready(host, metadata));
         source_urls.insert(id.clone(), String::new());
     }
 
@@ -411,7 +441,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         playback: playback::Playback::default(),
         catalog: Mutex::new(Vec::new()),
         media_proxy: tokio::sync::OnceCell::new(),
-        rt,
+        rt: Arc::new(rt),
         hosts: Mutex::new(hosts),
         source_urls: Mutex::new(source_urls),
         order: Mutex::new(order),
@@ -519,11 +549,6 @@ unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let source_urls = engine
-        .source_urls
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
     let mut catalog = Vec::new();
     let ids = engine
         .order
@@ -532,12 +557,7 @@ unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
         .clone();
     for id in &ids {
         let host = &hosts[id];
-        let metadata = host_metadata(
-            &engine.rt,
-            host,
-            id,
-            source_urls.get(id).map(String::as_str).unwrap_or_default(),
-        )?;
+        let metadata = host.metadata.clone();
         catalog.push(metadata);
     }
     *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog.clone();
@@ -555,7 +575,7 @@ pub unsafe extern "C" fn baka_reload_plugins(
     plugins_json: *const c_char,
 ) -> *mut c_char {
     match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe {
-        reload_plugins_impl(engine, plugins_json)
+        reload_plugins_impl(engine, plugins_json, false)
     })) {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
@@ -569,9 +589,34 @@ pub unsafe extern "C" fn baka_reload_plugins(
     }
 }
 
+/// Restore validated catalog snapshots without executing matching scripts.
+/// Missing, stale or corrupt snapshots use the normal validated loader.
+/// # Safety
+/// Same pointer contract as `baka_reload_plugins`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_restore_plugins(
+    engine: *mut BakaEngine,
+    plugins_json: *const c_char,
+) -> *mut c_char {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        reload_plugins_impl(engine, plugins_json, true)
+    })) {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            set_last_error(error);
+            std::ptr::null_mut()
+        }
+        Err(error) => {
+            set_last_error(format!("host panic: {error:?}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
 unsafe fn reload_plugins_impl(
     engine: *mut BakaEngine,
     plugins_json: *const c_char,
+    lazy: bool,
 ) -> Result<*mut c_char, String> {
     let reload_started = std::time::Instant::now();
     let engine = if engine.is_null() {
@@ -624,11 +669,28 @@ unsafe fn reload_plugins_impl(
         if source.len() > 5 * 1024 * 1024 {
             return Err("Plugin exceeds 5 MB".into());
         }
+        if !matches!(file, "auto" | "native" | "lx") {
+            return Err(format!("Unsupported plugin kind: {file}"));
+        }
+        let variables = object
+            .get("variables")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("{}");
+        if !serde_json::from_str::<serde_json::Value>(variables)
+            .map_err(|e| e.to_string())?
+            .is_object()
+        {
+            return Err("Plugin variables must be an object".into());
+        }
         pending.push(PendingPlugin {
             id: id.to_string(),
             requested_kind: file.to_string(),
             source: source.to_string(),
             src_url: src_url.to_string(),
+            snapshot: object
+                .get("lazySnapshot")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
             variables: object
                 .get("variables")
                 .and_then(serde_json::Value::as_str)
@@ -637,7 +699,7 @@ unsafe fn reload_plugins_impl(
         });
     }
 
-    let stage = load_all(&engine.rt, pending);
+    let stage = load_all(&engine.rt, pending, lazy);
     let mut replacements = Vec::with_capacity(stage.results.len());
     let mut native_names = std::collections::HashSet::new();
     let mut timings = Vec::with_capacity(stage.results.len());
@@ -801,8 +863,19 @@ unsafe fn call_impl(
         serde_json::from_str(&args_json).map_err(|e| format!("bad args_json: {e}"))?;
 
     if entry == "__startupProfile" {
-        let profile = engine.startup.lock().unwrap_or_else(|p| p.into_inner());
-        return to_c_string(profile.to_json().to_string());
+        let mut profile = engine
+            .startup
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .to_json();
+        let hosts = engine.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        profile["runtimeStates"] = serde_json::json!(
+            hosts
+                .iter()
+                .map(|(id, slot)| (id.clone(), slot.state()))
+                .collect::<HashMap<_, _>>()
+        );
+        return to_c_string(profile.to_string());
     }
     if entry == "__playbackBegin" {
         return to_c_string(engine.playback.begin().to_string());
@@ -859,6 +932,10 @@ unsafe fn call_impl(
             .unwrap_or_else(|p| p.into_inner())
             .get(&platform)
             .cloned();
+        let host = match host {
+            Some(slot) => Some(engine.rt.block_on(slot.get(engine.rt.clone()))?),
+            None => None,
+        };
         let result = engine.rt.block_on(music_identity::resolve_share(
             host.as_deref(),
             args.first().unwrap_or(&serde_json::Value::Null),
@@ -875,6 +952,8 @@ unsafe fn call_impl(
             .cloned()
             .ok_or_else(|| format!("platform `{platform}` is not loaded"))?
     };
+
+    let host = engine.rt.block_on(host.get(engine.rt.clone()))?;
 
     // Block until the entry (and everything it awaits) resolves. This holds
     // the calling thread for as long as the plugin works — Dart callers must
@@ -983,6 +1062,33 @@ mod tests {
         let engine = unsafe { baka_engine_new(sources.as_ptr()) };
         assert!(!engine.is_null(), "{}", take_last_error());
         engine
+    }
+    #[test]
+    fn lazy_restore_routes_playback_without_loading_unrelated_plugins() {
+        let engine = engine();
+        let mut payload = serde_json::json!([
+            {"platform":"test","kind":"native","source":"module.exports={platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({url:'https://example.test/audio.mp3'})}"},
+            {"platform":"unused","kind":"native","source":"module.exports={platform:'Unused',search:async()=>[]}"}
+        ]);
+        let catalog = json_result(reload(engine, payload.clone()));
+        for (index, entry) in payload.as_array_mut().unwrap().iter_mut().enumerate() {
+            entry["lazySnapshot"] = catalog[index]["_lazySnapshot"].clone();
+        }
+        let input = CString::new(payload.to_string()).unwrap();
+        json_result(unsafe { baka_restore_plugins(engine, input.as_ptr()) });
+        json_result(unsafe { baka_plugin_catalog(engine) });
+        let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
+        assert_eq!(profile["runtimeStates"]["test"]["state"], "pending");
+        assert_eq!(profile["runtimeStates"]["unused"]["state"], "pending");
+        let resolved = call(engine, "test", "__playbackResolve", serde_json::json!([{
+            "platform":"test","track":{"id":"1","title":"One"},
+            "preferred":"128k","fallback":false
+        }]));
+        assert_eq!(resolved["source"]["url"], "https://example.test/audio.mp3");
+        let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
+        assert_eq!(profile["runtimeStates"]["test"]["state"], "ready");
+        assert_eq!(profile["runtimeStates"]["unused"]["state"], "pending");
+        unsafe { baka_engine_free(engine) };
     }
     fn reload(engine: *mut BakaEngine, payload: serde_json::Value) -> *mut c_char {
         let input = CString::new(payload.to_string()).unwrap();
@@ -1199,7 +1305,10 @@ send(EVENT_NAMES.inited, {status:true,sources});
             ));
             assert_eq!(catalog[0]["kind"], "lx");
             assert_eq!(catalog[0]["version"], "v8.5");
-            assert_eq!(catalog[0]["sources"]["tx"]["qualities"], serde_json::json!(["128k","flac"]));
+            assert_eq!(
+                catalog[0]["sources"]["tx"]["qualities"],
+                serde_json::json!(["128k", "flac"])
+            );
         }
         unsafe { baka_engine_free(engine) };
     }
@@ -1443,7 +1552,9 @@ pub unsafe extern "C" fn baka_lyric_timeline(
 /// Bounded pure motion math, safe to call as a leaf from the UI isolate.
 #[unsafe(no_mangle)]
 pub extern "C" fn baka_lyric_motion(elapsed: f64, duration: f64, kind: i32) -> f64 {
-    if kind == 4 { return lyric_render::progress(elapsed,duration); }
+    if kind == 4 {
+        return lyric_render::progress(elapsed, duration);
+    }
     if !elapsed.is_finite() || !duration.is_finite() {
         return 0.;
     }
