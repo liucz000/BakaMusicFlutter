@@ -204,6 +204,7 @@ class RustBridge {
   /// 已启用且声明 search 方法的普通插件平台名称。
   List<String> platforms = const [];
   List<PluginCatalogItem> pluginCatalog = const [];
+  final Map<String, PluginCatalogItem> _pluginMetadata = {};
   final catalogRevision = ValueNotifier<int>(0);
   List<Map<String, String>> _installed = [];
   bool _mutating = false;
@@ -225,6 +226,7 @@ class RustBridge {
           )
           .toList();
       _installed = list;
+      _restorePluginMetadata(list);
       try {
         await _activate(list);
         startupPluginError = null;
@@ -256,6 +258,7 @@ class RustBridge {
   Future<void> _activate(
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
+    bool notify = true,
   }) async {
     final payload = plugins.where((p) => p['enabled'] != 'false').toList();
     final engine = _engineAddress;
@@ -268,11 +271,14 @@ class RustBridge {
         ),
       ),
     );
+    for (final plugin in pluginCatalog) {
+      _pluginMetadata[plugin.id] = plugin;
+    }
     platforms = pluginCatalog
         .where((p) => p.kind != 'lx' && p.methods.contains('search'))
         .map((p) => p.platform)
         .toList();
-    catalogRevision.value++;
+    if (notify) catalogRevision.value++;
   }
 
   Future<void> _commit(
@@ -283,15 +289,16 @@ class RustBridge {
     _mutating = true;
     final previous = _installed;
     try {
-      await _activate(plugins, reorderOnly: reorderOnly);
+      await _activate(plugins, reorderOnly: reorderOnly, notify: false);
       final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setString('plugins.sources.v1', jsonEncode(plugins))) {
+      final persisted = _withPluginMetadata(plugins);
+      if (!await prefs.setString('plugins.sources.v1', jsonEncode(persisted))) {
         throw StateError('插件保存失败');
       }
-      _installed = plugins;
+      _installed = persisted;
       catalogRevision.value++;
     } catch (_) {
-      await _activate(previous, reorderOnly: reorderOnly);
+      await _activate(previous, reorderOnly: reorderOnly, notify: false);
       rethrow;
     } finally {
       _mutating = false;
@@ -402,6 +409,7 @@ class RustBridge {
   ]);
   Future<void> removePlugin(String id) async {
     await _commit(_installed.where((p) => p['platform'] != id).toList());
+    _pluginMetadata.remove(id);
     if (selectedLxId == id) await selectLx(null);
   }
 
@@ -435,6 +443,36 @@ class RustBridge {
     }
     return null;
   }
+
+  /// Display metadata for an installed plugin, including disabled plugins.
+  /// Runtime routing must keep using [pluginFor], which only sees active hosts.
+  PluginCatalogItem? installedPluginInfo(String id) =>
+      pluginFor(id) ?? _pluginMetadata[id];
+
+  void _restorePluginMetadata(List<Map<String, String>> plugins) {
+    for (final plugin in plugins) {
+      final raw = plugin['metadata'];
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final metadata = PluginCatalogItem.fromJson(
+          (jsonDecode(raw) as Map).cast<String, dynamic>(),
+        );
+        _pluginMetadata[metadata.id] = metadata;
+      } catch (_) {
+        // Old or corrupt snapshots are refreshed next time the plugin starts.
+      }
+    }
+  }
+
+  List<Map<String, String>> _withPluginMetadata(
+    List<Map<String, String>> plugins,
+  ) => [
+    for (final plugin in plugins)
+      if (_pluginMetadata[plugin['platform']] case final metadata?)
+        {...plugin, 'metadata': jsonEncode(metadata.toJson())}
+      else
+        {...plugin},
+  ];
 
   String? lxSourceFor(Track track) {
     final name = (pluginFor(track.platform)?.platform ?? track.platform)
@@ -1031,6 +1069,22 @@ class PluginCatalogItem {
         supportedQualities:
             (json['supportedQualities'] as List?)?.cast<String>() ?? [],
       );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'platform': platform,
+    'version': version,
+    'srcUrl': srcUrl,
+    'kind': kind,
+    'author': author,
+    'description': description,
+    'hints': hints,
+    'sources': sources,
+    'methods': methods,
+    'supportedSearchType': searchTypesDeclared ? supportedSearchTypes : null,
+    'supportedQualities': supportedQualities,
+    'userVariables': userVariables,
+  };
 }
 
 class PluginReloadResult {

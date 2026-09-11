@@ -19,6 +19,9 @@ class _PluginsPageState extends State<PluginsPage> {
   final _bridge = RustBridge.instance;
   bool _busy = false;
   bool _reordering = false;
+  final Set<String> _toggling = {};
+  final Map<String, bool> _optimisticEnabled = {};
+  Future<void> _toggleQueue = Future.value();
   String? _message;
   String _kind = 'auto';
 
@@ -102,6 +105,31 @@ class _PluginsPageState extends State<PluginsPage> {
       ),
     );
     if (confirmed == true) await _run(() => _bridge.removePlugin(id));
+  }
+
+  void _togglePlugin(String id, bool enabled) {
+    if (_toggling.contains(id)) return;
+    setState(() {
+      _toggling.add(id);
+      _optimisticEnabled[id] = enabled;
+    });
+    _toggleQueue = _toggleQueue.then((_) async {
+      try {
+        await _bridge.setPluginEnabled(id, enabled);
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('插件开关保存失败：$error')));
+        }
+      } finally {
+        if (mounted) {
+          setState(() {
+            _toggling.remove(id);
+            _optimisticEnabled.remove(id);
+          });
+        }
+      }
+    });
   }
 
   Future<void> _logs(String id) => _run(() async {
@@ -385,8 +413,8 @@ class _PluginsPageState extends State<PluginsPage> {
   Widget _pluginCard(Map<String, String> item, int index) {
     final colors = Theme.of(context).colorScheme;
     final id = item['platform']!;
-    final p = _bridge.pluginFor(id);
-    final enabled = item['enabled'] != 'false';
+    final p = _bridge.installedPluginInfo(id);
+    final enabled = _optimisticEnabled[id] ?? (item['enabled'] != 'false');
     final isLx = item['kind'] == 'lx';
     final selected = _bridge.selectedLxId == id;
     final name = p?.platform ?? item['name']!;
@@ -454,10 +482,11 @@ class _PluginsPageState extends State<PluginsPage> {
                 ),
               ),
               Switch(
+                key: ValueKey('plugin-switch-$id'),
                 value: enabled,
-                onChanged: _busy
+                onChanged: _busy || _toggling.contains(id)
                     ? null
-                    : (v) => _run(() => _bridge.setPluginEnabled(id, v)),
+                    : (v) => _togglePlugin(id, v),
               ),
             ],
           ),

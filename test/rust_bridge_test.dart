@@ -64,6 +64,14 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     );
     expect(bridge.pluginCatalog, hasLength(2));
     await bridge.setPluginEnabled(lx.id, false);
+    expect(bridge.installedPluginInfo(lx.id)?.platform, 'Test LX');
+    expect(bridge.installedPluginInfo(lx.id)?.version, '2.0');
+    final disabledRegistry =
+        jsonDecode(prefs.getString('plugins.sources.v1')!) as List;
+    final disabledLx = disabledRegistry.cast<Map>().singleWhere(
+      (plugin) => plugin['platform'] == lx.id,
+    );
+    expect(jsonDecode(disabledLx['metadata'] as String)['platform'], 'Test LX');
     expect(
       (await bridge.getMediaSource(tracks.single)).url,
       'https://example.test/native/128k',
@@ -71,6 +79,8 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     await bridge.restorePlugins();
     expect(bridge.pluginCatalog, hasLength(1));
     expect(bridge.installedPlugins, hasLength(2));
+    expect(bridge.installedPluginInfo(lx.id)?.platform, 'Test LX');
+    expect(bridge.installedPluginInfo(lx.id)?.version, '2.0');
     await bridge.setPluginEnabled(lx.id, true);
     expect(
       (await bridge.getMediaSource(tracks.single, quality: 'master')).url,
