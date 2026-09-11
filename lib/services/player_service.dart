@@ -10,7 +10,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:isolate';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -26,6 +25,7 @@ import 'library_service.dart';
 import 'quality_resolver.dart';
 import 'media_notification.dart';
 import 'background_playback.dart';
+import 'playback_state_persistence.dart';
 
 enum BakaLoopMode { off, one, all }
 
@@ -50,6 +50,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   void Function()? onSkipNext;
   void Function()? onSkipPrevious;
   void Function()? onBeforeSeek;
+  Future<void> Function()? onPersist;
   Future<void> Function()? onToggleFavorite;
   Future<void> Function()? onToggleDesktopLyrics;
   bool _favorite = false;
@@ -212,19 +213,24 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() async {
+    await player.pause();
+    await onPersist?.call();
+  }
 
   @override
   Future<void> stop() async {
+    await onPersist?.call();
     await player.stop();
     await super.stop();
   }
 
   @override
-  Future<void> seek(Duration position) {
-    if (_videoSuspended) return Future.value();
+  Future<void> seek(Duration position) async {
+    if (_videoSuspended) return;
     onBeforeSeek?.call();
-    return player.seek(position);
+    await player.seek(position);
+    await onPersist?.call();
   }
 
   @override
@@ -260,6 +266,11 @@ class PlayerService {
     handler.onSkipNext = () => next();
     handler.onSkipPrevious = () => previous();
     handler.onBeforeSeek = _onBeforeStatsSeek;
+    _persistence = PlaybackStatePersistence(
+      snapshot: _persistenceSnapshot,
+      playingStream: handler.player.playingStream,
+    );
+    handler.onPersist = _persist;
     handler.onToggleFavorite = _toggleNotificationFavorite;
     currentTrack.addListener(_refreshNotificationFavorite);
     currentTrack.addListener(() {
@@ -354,6 +365,8 @@ class PlayerService {
   }
 
   Duration? _resumePositionMs;
+  bool _restored = false;
+  late final PlaybackStatePersistence _persistence;
 
   /// 当前听歌统计会话。position 只累计正常向前推进的小差值；seek 会显式
   /// 跳过下一次位置事件。每累计 15 秒落库一次，避免进程被回收时丢整段时长。
@@ -564,7 +577,7 @@ class PlayerService {
       throw ArgumentError.value(quality, 'quality');
     }
     final track = currentTrack.value;
-    final position = handler.player.position;
+    final position = this.position;
     final wasPlaying = isPlaying;
     await setPreferredQuality(quality);
     if (track == null || currentTrack.value != track || _queueIndex < 0) return;
@@ -612,6 +625,7 @@ class PlayerService {
     _pendingPlaybackToken = null;
     RustBridge.instance.beginPlaybackRequest();
     _finishListeningSession();
+    _resumePositionMs = position;
     await handler.stop();
     await _persist();
   }
@@ -623,6 +637,9 @@ class PlayerService {
     _pendingPlaybackToken = token;
     final nativeToken = RustBridge.instance.beginPlaybackRequest();
     final track = _queue[_queueIndex];
+    // Until this source is loaded, the platform still reports the old track.
+    _resumePositionMs = seekTo ?? Duration.zero;
+    unawaited(_persist());
     resolvedTrack.value = null;
     currentTrack.value = track;
     // Start lyrics independently, even when the player page is closed.
@@ -875,35 +892,23 @@ class PlayerService {
 
   // ---- 持久化 ----
 
-  static const _prefsKey = 'player.state.v1';
+  Future<void> _persist() => _persistence.save();
 
-  Future<void> _persist() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final state = {
-        'lyricSources': RustBridge.instance.playbackQueue({
-          'command': 'snapshot',
-        })['lyricSources'],
-        'lyricOffsets': RustBridge.instance.playbackQueue({
-          'command': 'snapshot',
-        })['lyricOffsets'],
-        'artworkOverrides': RustBridge.instance.playbackQueue({
-          'command': 'snapshot',
-        })['artworkOverrides'],
-        'queue': [
-          for (final t in _queue) {'platform': t.platform, 'raw': t.raw},
-        ],
-        'index': _queueIndex,
-        'loopMode': _loopMode.name,
-        'shuffle': _shuffle,
-        // 进度采样于保存时刻；恢复后首次播放 seek 到这里。
-        'positionMs': handler.player.position.inMilliseconds,
-      };
-      final encoded = await Isolate.run(() => jsonEncode(state));
-      await prefs.setString(_prefsKey, encoded);
-    } catch (_) {
-      // 持久化失败不影响播放。
-    }
+  Map<String, dynamic>? _persistenceSnapshot() {
+    if (!_restored) return null;
+    final native = RustBridge.instance.playbackQueue({'command': 'snapshot'});
+    return {
+      'lyricSources': native['lyricSources'],
+      'lyricOffsets': native['lyricOffsets'],
+      'artworkOverrides': native['artworkOverrides'],
+      'queue': [
+        for (final t in _queue) {'platform': t.platform, 'raw': t.raw},
+      ],
+      'index': _queueIndex,
+      'loopMode': _loopMode.name,
+      'shuffle': _shuffle,
+      'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
+    };
   }
 
   /// 启动恢复：队列/模式/当前曲回到内存，**不自动出声**。
@@ -911,7 +916,7 @@ class PlayerService {
   Future<void> restoreFromPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_prefsKey);
+      final raw = prefs.getString(PlaybackStatePersistence.prefsKey);
       if (raw == null) return;
       final state = jsonDecode(raw) as Map<String, dynamic>;
       final queueJson = state['queue'] as List? ?? [];
@@ -945,7 +950,7 @@ class PlayerService {
         preferredQualityNotifier.value = savedQuality;
       }
       final posMs = (state['positionMs'] as num? ?? 0).toInt();
-      if (posMs > 0) _resumePositionMs = Duration(milliseconds: posMs);
+      _resumePositionMs = Duration(milliseconds: posMs < 0 ? 0 : posMs);
 
       loopModeNotifier.value = _loopMode;
       shuffleNotifier.value = _shuffle;
@@ -953,6 +958,8 @@ class PlayerService {
       _publishQueue();
     } catch (_) {
       // 坏档不阻塞启动。
+    } finally {
+      _restored = true;
     }
   }
 
@@ -960,8 +967,9 @@ class PlayerService {
 
   bool get isPlaying => handler.player.playing;
   Stream<bool> get playingStream => handler.player.playingStream;
-  Stream<Duration> get positionStream => handler.player.positionStream;
+  Stream<Duration> get positionStream =>
+      handler.player.positionStream.map((value) => _resumePositionMs ?? value);
   Stream<Duration?> get durationStream => handler.player.durationStream;
-  Duration get position => handler.player.position;
+  Duration get position => _resumePositionMs ?? handler.player.position;
   Duration? get duration => handler.player.duration;
 }
