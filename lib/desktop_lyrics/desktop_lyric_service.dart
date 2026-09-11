@@ -68,6 +68,7 @@ class DesktopLyricService with WidgetsBindingObserver {
       }
     });
     _player.currentTrack.addListener(_load);
+    _player.lyricSourceRevision.addListener(_load);
     _player.handler.onToggleDesktopLyrics = () async {
       try {
         await _updateFrom((current) => current.notificationTapChanges);

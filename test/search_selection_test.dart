@@ -85,7 +85,9 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
         title: 'Replacement lyric',
       );
       final player = PlayerService.instance;
+      final revision = player.lyricSourceRevision.value;
       await player.updateLyricSource(original, source);
+      expect(player.lyricSourceRevision.value, revision + 1);
       final associated = await bridge.getLyric(original);
       expect(associated.rawLrc, contains('Replacement lyric'));
       expect(associated.downloadLrc, contains('Replacement lyric'));
@@ -96,6 +98,7 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
         hasLength(1),
       );
       await player.updateLyricSource(original, null);
+      expect(player.lyricSourceRevision.value, revision + 2);
       final reset = await bridge.getLyric(original);
       expect(reset.rawLrc, contains('Original lyric'));
       expect(reset.downloadLrc, contains('Original lyric'));

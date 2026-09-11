@@ -362,6 +362,10 @@ class PlayerService {
   // ---- UI 绑定点 ----
   final ValueNotifier<Track?> currentTrack = ValueNotifier(null);
 
+  /// Increments when the lyric source for any queued track changes.
+  /// Lyric views listen separately because the track identity stays the same.
+  final ValueNotifier<int> lyricSourceRevision = ValueNotifier(0);
+
   /// Provider metadata for the actual source, separate from library identity.
   final ValueNotifier<Track?> resolvedTrack = ValueNotifier(null);
   final ValueNotifier<BakaLoopMode> loopModeNotifier = ValueNotifier(
@@ -422,6 +426,7 @@ class PlayerService {
       'id': track.id,
       'source': source == null ? null : _nativeTrack(source),
     });
+    lyricSourceRevision.value++;
     final current = currentTrack.value;
     if (current?.platform == track.platform && current?.id == track.id) {
       final resolved = resolvedTrack.value ?? current!;
