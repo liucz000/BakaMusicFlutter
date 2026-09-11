@@ -71,6 +71,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
       );
       await bridge.setPluginEnabled(native.id, false);
       await bridge.setPluginEnabled(lx.id, false);
+      await bridge.selectLx(lx.id);
     });
 
     tester.view.physicalSize = const Size(430, 1000);
@@ -97,6 +98,16 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     expect(find.text('Metadata LX'), findsOneWidget);
     expect(find.text('LX 插件说明'), findsOneWidget);
     expect(find.text('3.4 · LX Author · 已停用'), findsOneWidget);
+    final titleBefore = tester.getTopLeft(find.text('3.4 · LX Author · 已停用'));
+    await tester.tap(find.byKey(ValueKey('plugin-switch-${lx.id}')));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+      if (find.text('3.4 · LX Author · 已启用').evaluate().isNotEmpty) break;
+    }
+    expect(tester.getTopLeft(find.text('3.4 · LX Author · 已启用')), titleBefore);
     expect(tester.takeException(), isNull);
   });
 

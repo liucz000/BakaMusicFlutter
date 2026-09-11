@@ -480,9 +480,12 @@ class _PluginsPageState extends State<PluginsPage> {
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(24),
-        border: selected && enabled
-            ? Border.all(color: colors.primary.withValues(alpha: .45))
-            : null,
+        // Keep decoration padding stable while the selected source is toggled.
+        border: Border.all(
+          color: selected && enabled
+              ? colors.primary.withValues(alpha: .45)
+              : Colors.transparent,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
