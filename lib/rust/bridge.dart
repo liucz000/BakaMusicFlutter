@@ -37,14 +37,8 @@ class _BakaFfi {
     _engineFree = lib.lookupFunction<EngineFreeNative, EngineFreeDart>(
       'baka_engine_free',
     );
-    _platforms = lib.lookupFunction<PlatformsNative, PlatformsDart>(
-      'baka_platforms',
-    );
     _pluginCatalog = lib.lookupFunction<PluginCatalogNative, PluginCatalogDart>(
       'baka_plugin_catalog',
-    );
-    _reloadPlugins = lib.lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
-      'baka_reload_plugins',
     );
     _restorePlugins = lib
         .lookupFunction<ReloadPluginsNative, ReloadPluginsDart>(
@@ -70,9 +64,7 @@ class _BakaFfi {
 
   late final EngineNewDart _engineNew;
   late final EngineFreeDart _engineFree;
-  late final PlatformsDart _platforms;
   late final PluginCatalogDart _pluginCatalog;
-  late final ReloadPluginsDart _reloadPlugins;
   late final ReloadPluginsDart _restorePlugins;
   late final ReloadPluginsDart _reorderPlugins;
   late final CallDart _call;
@@ -94,14 +86,6 @@ class _BakaFfi {
     _engineFree(Pointer<Void>.fromAddress(engineAddress));
   }
 
-  List<String> platforms(int engineAddress) {
-    final result = _platforms(Pointer<Void>.fromAddress(engineAddress));
-    if (result == nullptr) throw RustBridgeException(_takeLastError());
-    final text = result.toDartString();
-    _stringFree(result);
-    return (jsonDecode(text) as List).map((e) => e.toString()).toList();
-  }
-
   String pluginCatalog(int engineAddress) {
     final result = _pluginCatalog(Pointer<Void>.fromAddress(engineAddress));
     if (result == nullptr) throw RustBridgeException(_takeLastError());
@@ -114,20 +98,16 @@ class _BakaFfi {
     int engineAddress,
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
-    bool lazy = true,
   }) {
     final pluginsPtr = _toNative(
       jsonEncode(
         reorderOnly ? plugins.map((p) => p['platform']).toList() : plugins,
       ),
     );
-    final result =
-        (reorderOnly
-        ? _reorderPlugins
-        : (lazy ? _restorePlugins : _reloadPlugins))(
-          Pointer<Void>.fromAddress(engineAddress),
-          pluginsPtr,
-        );
+    final result = (reorderOnly ? _reorderPlugins : _restorePlugins)(
+      Pointer<Void>.fromAddress(engineAddress),
+      pluginsPtr,
+    );
     malloc.free(pluginsPtr);
     if (result == nullptr) throw RustBridgeException(_takeLastError());
     final text = result.toDartString();
@@ -173,8 +153,6 @@ typedef EngineNewNative = Pointer<Void> Function(Pointer<Utf8>);
 typedef EngineNewDart = Pointer<Void> Function(Pointer<Utf8>);
 typedef EngineFreeNative = Void Function(Pointer<Void>);
 typedef EngineFreeDart = void Function(Pointer<Void>);
-typedef PlatformsNative = Pointer<Utf8> Function(Pointer<Void>);
-typedef PlatformsDart = Pointer<Utf8> Function(Pointer<Void>);
 typedef PluginCatalogNative = Pointer<Utf8> Function(Pointer<Void>);
 typedef PluginCatalogDart = Pointer<Utf8> Function(Pointer<Void>);
 typedef ReloadPluginsNative = Pointer<Utf8> Function(

@@ -137,6 +137,10 @@ val verifyPluginRuntime by tasks.registering {
             check(symbols.contains("[plugin-kind:auto]") && symbols.contains("baka_restore_plugins")) {
                 "Stale plugin runtime: $library. Run scripts/build-plugin-android.ps1 before packaging."
             }
+            check(listOf("baka_platforms", "baka_reload_plugins", "baka_lyric_scene_create")
+                .none(symbols::contains)) {
+                "Retired or archived FFI packaged in $library. Rebuild with default Cargo features."
+            }
         }
     }
 }

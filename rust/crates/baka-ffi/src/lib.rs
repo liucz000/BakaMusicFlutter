@@ -19,8 +19,8 @@
 //!
 //! # Loader contract
 //! Start with an empty engine. Dart persists user-imported sources and passes
-//! the entire enabled registry to `baka_reload_plugins`. Every replacement is
-//! loaded and validated before the old registry is swapped. No bundled sources,
+//! the entire enabled registry to `baka_restore_plugins`. Every replacement is
+//! validated (using a matching snapshot or fresh load) before registry swap. No bundled sources,
 //! provider URLs, or requestMusicUrl handlers are injected.
 
 use std::cell::RefCell;
@@ -72,7 +72,6 @@ pub struct BakaEngine {
     media_proxy: tokio::sync::OnceCell<baka_proxy::MediaProxy>,
     rt: Arc<tokio::runtime::Runtime>,
     hosts: Mutex<HashMap<String, Arc<RegisteredPlugin>>>,
-    source_urls: Mutex<HashMap<String, String>>,
     order: Mutex<Vec<String>>,
     operation: Mutex<()>,
     startup: Mutex<StartupProfile>,
@@ -256,8 +255,6 @@ struct PendingPlugin {
 struct LoadedPlugin {
     id: String,
     host: Arc<RegisteredPlugin>,
-    src_url: String,
-    kind: PluginKind,
     /// `module.exports.platform` for native plugins. `None` for LX sources,
     /// whose display name comes from the adapter's own catalog instead.
     native_name: Option<serde_json::Value>,
@@ -299,8 +296,6 @@ fn load_pending(
             return Ok(LoadedPlugin {
                 id: plugin.id.clone(),
                 host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone()),
-                src_url: plugin.src_url.clone(),
-                kind,
                 native_name,
                 metadata,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
@@ -322,8 +317,6 @@ fn load_pending(
     Ok(LoadedPlugin {
         id: plugin.id.clone(),
         host,
-        src_url: plugin.src_url.clone(),
-        kind,
         native_name,
         metadata,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
@@ -385,7 +378,7 @@ fn load_all(rt: &tokio::runtime::Runtime, pending: Vec<PendingPlugin>, lazy: boo
 }
 
 /// Create an engine from an optional JSON source map. Production starts with
-/// `{}` and restores the user registry through `baka_reload_plugins`.
+/// `{}` and restores the user registry through `baka_restore_plugins`.
 ///
 /// # Safety
 /// `sources_json` must be a valid NUL-terminated UTF-8 string.
@@ -425,12 +418,10 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         .map_err(|e| format!("tokio runtime: {e}"))?;
 
     let mut hosts = HashMap::new();
-    let mut source_urls = HashMap::new();
     for (id, source) in &sources {
         let (host, _) = load_host(&rt, id, "native", source, "", "{}")?;
         let metadata = host_metadata(&rt, &host, id, "")?;
         hosts.insert(id.clone(), RegisteredPlugin::ready(host, metadata));
-        source_urls.insert(id.clone(), String::new());
     }
 
     let mut order: Vec<_> = hosts.keys().cloned().collect();
@@ -443,7 +434,6 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         media_proxy: tokio::sync::OnceCell::new(),
         rt: Arc::new(rt),
         hosts: Mutex::new(hosts),
-        source_urls: Mutex::new(source_urls),
         order: Mutex::new(order),
         operation: Mutex::new(()),
         startup: Mutex::new(StartupProfile {
@@ -467,8 +457,8 @@ pub unsafe extern "C" fn baka_engine_free(engine: *mut BakaEngine) {
 ///
 /// # Safety
 /// `engine` must be a live engine pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn baka_platforms(engine: *mut BakaEngine) -> *mut c_char {
+#[cfg(test)]
+unsafe fn baka_platforms(engine: *mut BakaEngine) -> *mut c_char {
     match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe { platforms_impl(engine) })) {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
@@ -482,6 +472,7 @@ pub unsafe extern "C" fn baka_platforms(engine: *mut BakaEngine) -> *mut c_char 
     }
 }
 
+#[cfg(test)]
 unsafe fn platforms_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
     let engine = if engine.is_null() {
         return Err("engine is null".into());
@@ -569,8 +560,9 @@ unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
 /// `[{"platform":"wy","srcUrl":"https://.../wy.js","source":"..."}]`.
 /// Dart persists source text, variables and enabled state. This endpoint receives
 /// the complete enabled registry; an empty array removes all running plugins.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn baka_reload_plugins(
+// Eager loading is a test oracle, not part of the shipped FFI surface.
+#[cfg(test)]
+unsafe fn baka_reload_plugins(
     engine: *mut BakaEngine,
     plugins_json: *const c_char,
 ) -> *mut c_char {
@@ -592,7 +584,7 @@ pub unsafe extern "C" fn baka_reload_plugins(
 /// Restore validated catalog snapshots without executing matching scripts.
 /// Missing, stale or corrupt snapshots use the normal validated loader.
 /// # Safety
-/// Same pointer contract as `baka_reload_plugins`.
+/// `engine` must be live; `plugins_json` must be a NUL-terminated UTF-8 array.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn baka_restore_plugins(
     engine: *mut BakaEngine,
@@ -711,8 +703,6 @@ unsafe fn reload_plugins_impl(
         let LoadedPlugin {
             id,
             host,
-            src_url,
-            kind,
             native_name,
             metadata,
             elapsed_ms,
@@ -725,29 +715,23 @@ unsafe fn reload_plugins_impl(
         catalog.push(metadata);
         plugin_sum_ms += elapsed_ms;
         timings.push((id.clone(), elapsed_ms));
-        replacements.push((id, host, src_url, kind));
+        replacements.push((id, host));
     }
 
     let catalog_json = serde_json::to_string(&catalog).map_err(|e| e.to_string())?;
     let result = to_c_string(catalog_json)?;
     let order = replacements
         .iter()
-        .map(|(id, _, _, _)| id.clone())
+        .map(|(id, _)| id.clone())
         .collect();
     {
         let mut hosts = engine
             .hosts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut source_urls = engine
-            .source_urls
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         hosts.clear();
-        source_urls.clear();
-        for (id, host, src_url, _) in replacements {
-            hosts.insert(id.clone(), host);
-            source_urls.insert(id, src_url);
+        for (id, host) in replacements {
+            hosts.insert(id, host);
         }
     }
     *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
