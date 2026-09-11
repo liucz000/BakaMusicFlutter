@@ -922,6 +922,33 @@ api[['s', 'e', 'n', 'd'].join('')](events[['i', 'n', 'i', 't', 'e', 'd'].join(''
         unsafe { baka_engine_free(engine) };
     }
     #[test]
+    fn auto_kind_supports_destructured_global_lx_api() {
+        let engine = engine();
+        // Credential-free reproduction of a dynamically configured LX source.
+        let source = r#"/*!
+ * @name Dynamic LX Fixture
+ * @version v8.5
+ */
+const MUSIC_QUALITY = {tx:['128k','flac'],kg:['320k']};
+const { EVENT_NAMES, request, on, send, env, version } = globalThis.lx;
+const sources = {};
+Object.keys(MUSIC_QUALITY).forEach(source => {
+  sources[source] = {type:'music',actions:['musicUrl'],qualitys:MUSIC_QUALITY[source]};
+});
+on(EVENT_NAMES.request, async () => 'https://example.test/audio');
+send(EVENT_NAMES.inited, {status:true,sources});
+"#;
+        for kind in ["auto", "lx"] {
+            let catalog = json_result(reload(engine, serde_json::json!([
+                {"platform":"dynamic-lx","kind":kind,"source":source}
+            ])));
+            assert_eq!(catalog[0]["kind"], "lx");
+            assert_eq!(catalog[0]["version"], "v8.5");
+            assert_eq!(catalog[0]["sources"]["tx"]["qualities"], serde_json::json!(["128k","flac"]));
+        }
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
     fn lx_requires_initialization_and_handler() {
         let engine = engine();
         let result = reload(

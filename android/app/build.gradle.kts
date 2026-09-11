@@ -125,6 +125,22 @@ flutter {
     source = "../.."
 }
 
+// Flutter packages prebuilt jniLibs; it does not run Cargo. In particular an
+// old x86_64 library silently treated `auto` as native while ARM64 worked.
+val verifyPluginRuntime by tasks.registering {
+    val libraries = fileTree("src/main/jniLibs") { include("**/libbaka_ffi.so") }
+    inputs.files(libraries)
+    doLast {
+        check(!libraries.isEmpty) { "Build Rust Android libraries before packaging." }
+        libraries.forEach { library ->
+            check(library.readBytes().toString(Charsets.ISO_8859_1).contains("[plugin-kind:auto]")) {
+                "Stale plugin runtime: $library. Run scripts/build-plugin-android.ps1 before packaging."
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyPluginRuntime) }
+
 // AGP always exempts common image/media extensions from compression. Finish
 // release APKs here, BEFORE Flutter copies them and before release archiving.
 // Never edit a signed ZIP without re-signing it. Bundle outputs are untouched.
