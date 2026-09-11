@@ -1,8 +1,26 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:baka_music/services/media_notification.dart';
+import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('artwork headers survive metadata and duration updates', () {
+    final item = MediaItem(
+      id: 'track',
+      title: 'Song',
+      artUri: Uri.parse('https://example.test/cover.jpg'),
+      artHeaders: kArtworkRequestHeaders,
+    );
+    final updated = item
+        .copyWith(duration: const Duration(seconds: 120))
+        .copyWith(title: 'Updated song')
+        .copyWith(artUri: Uri.parse('https://example.test/new.jpg'));
+    expect(updated.artHeaders, kArtworkRequestHeaders);
+    expect(updated.copyWith(artHeaders: {'Referer': 'test'}).artHeaders, {
+      'Referer': 'test',
+    });
+    expect(updated.copyWith(artHeaders: null).artHeaders, isNull);
+  });
   test('lyrics notification exposes three distinct states', () {
     final icons = <String>{};
     final labels = <String>{};

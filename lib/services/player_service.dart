@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/model/models.dart';
 import '../rust/bridge.dart';
 import '../player/flowing_background.dart';
+import '../player/artwork_network.dart';
 import 'library_service.dart';
 import 'quality_resolver.dart';
 import 'media_notification.dart';
@@ -160,6 +161,7 @@ class BakaAudioHandler extends BaseAudioHandler {
         artist: track.artists.join(', '),
         album: track.album ?? track.platform,
         artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
+        artHeaders: kArtworkRequestHeaders,
       ),
     );
   }
@@ -180,6 +182,7 @@ class BakaAudioHandler extends BaseAudioHandler {
       artist: track.artists.join(', '),
       album: track.album ?? track.platform,
       artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
+      artHeaders: kArtworkRequestHeaders,
       duration: track.durationMs == null || track.durationMs! <= 0
           ? null
           : Duration(milliseconds: track.durationMs!),
