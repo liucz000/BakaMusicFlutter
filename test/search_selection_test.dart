@@ -14,6 +14,7 @@ import 'package:baka_music/features/search/search_tabs.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/widgets/track_artwork.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -150,6 +151,7 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
     await settle(tester);
     expect(find.byType(SearchTabs), findsOneWidget);
     expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+    expect(find.byType(TrackArtwork), findsOneWidget);
     await tester.tap(find.textContaining('Lyric song:music:'));
     await settle(tester);
     expect(selectedTrack?.id, 'Lyric songmusic');

@@ -452,9 +452,9 @@ class _SearchPageState extends State<SearchPage> {
       return MiuixBasicComponent(
         title: track.title,
         summary: track.artists.join(' / '),
-        startAction: const Padding(
+        startAction: Padding(
           padding: EdgeInsets.only(right: 16),
-          child: Icon(Icons.lyrics_outlined),
+          child: TrackArtwork(url: track.artwork, size: 88),
         ),
         endActions: const [Icon(Icons.check_circle_outline_rounded)],
         onClick: () async {
