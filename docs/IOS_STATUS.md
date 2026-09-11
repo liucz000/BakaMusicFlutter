@@ -6,7 +6,7 @@
 
 - **当前阶段：M0 基线核查进行中；M1 共用 FFI 加载器与静态库声明已实现，Apple 集成待执行。**
 - 已完成：源码差距审计、[完整工作计划](IOS_WORK_PLAN.md)、本状态文档及项目持续更新规则。
-- 已实现：统一 FFI 平台加载器与 Rust staticlib 声明；host 全量回归已通过。iOS 工程、Apple 链接集成、平台功能和发布流水线尚未开始。
+- 已实现：统一 FFI 平台加载器与 Rust staticlib 声明；host 全量回归已通过；flutter_miuix 已固定 Git SHA 和锁文件。iOS 工程、Apple 链接集成、平台功能和发布流水线尚未开始。
 - 现有 iOS 产物：无；Apple 编译、模拟器、真机、免费签名/续签测试：均未执行。
 - 本次环境为 Windows/PowerShell；Mac、Xcode 和 iOS 真机可用情况待确认，不推断设备已经就绪或不存在。
 - 范围：单主 App、免费 Apple 账户自签；Rust 业务/歌词计算 + Flutter 渲染 + Swift 系统接口。不启用归档原生歌词渲染器。
@@ -33,8 +33,8 @@
 | 阶段 | 状态 | 已完成/证据 | 剩余门槛 |
 | --- | --- | --- | --- |
 | 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；`ddc6765`：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
-| M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
-| M1 工程与 Rust/FFI | 进行中 | 本提交：共用平台加载器、staticlib 声明及 host 测试 | iOS shell、Apple staticlib/XCFramework、Release ABI 符号、真机/模拟器启动；持续 Android 回归 |
+| M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；本提交固定 UI 依赖；无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
+| M1 工程与 Rust/FFI | 进行中 | `ce9e422`：共用平台加载器、staticlib 声明及 host 测试 | iOS shell、Apple staticlib/XCFramework、Release ABI 符号、真机/模拟器启动；持续 Android 回归 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
 | M3 文件、插件与迁移 | 未开始 | 无 | Files/分享、插件导入、沙盒路径、Keychain、兼容备份和完整迁移 |
 | M4 下载生命周期 | 未开始 | 无 | URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
@@ -49,7 +49,7 @@
 
 | 工作项 | 状态 | 当前差距/后续验证 |
 | --- | --- | --- |
-| iOS 工程与可复现依赖 | 未开始 | 无 `ios/`；flutter_miuix 本地路径需要可复现获取策略 |
+| iOS 工程与可复现依赖 | 进行中 | flutter_miuix 已固定完整 Git SHA；锁文件获取、host 测试及 Android 构建通过；iOS shell 尚未建立 |
 | Rust Apple 构建/QuickJS/FFI | 进行中 | 已统一 8 处加载入口、增加 staticlib；Apple XCFramework/符号保留/QuickJS 编译和运行待验证 |
 | 在线/本地播放与队列 | 未开始 | 验证 Apple 播放器、自定义请求头、Range 和 URL 到期 |
 | 后台音频/锁屏/耳机/AirPlay | 未开始 | iOS 会话、Now Playing、路由、中断、锁屏代理及换曲 |
@@ -68,10 +68,11 @@
 | --- | --- | --- | --- |
 | 2026-09-12 | 工作计划，Windows | 13 章节、M0–M6、代码围栏、相对文档链接；`git diff --cached --check` | 通过；`0bd8f86`，仅文档验证 |
 | 2026-09-12 | 状态/持久规则，Windows | 文档链接、状态阶段、AGENTS.md 规则和 staged diff 检查 | 通过；`ddc6765`，仅文档验证 |
-| 2026-09-12 | Windows，共用 FFI | `flutter analyze --no-pub`；6 个文件的定向 Flutter 测试；`cargo test --manifest-path rust/Cargo.toml -p baka-ffi --locked` | 通过：分析零问题；Flutter 19 项；Rust 68 项、1 项 live provider 忽略；本提交 |
+| 2026-09-12 | Windows，共用 FFI | `flutter analyze --no-pub`；6 个文件的定向 Flutter 测试；`cargo test --manifest-path rust/Cargo.toml -p baka-ffi --locked` | 通过：分析零问题；Flutter 19 项；Rust 68 项、1 项 live provider 忽略；`ce9e422` |
 | 2026-09-12 | Windows，staticlib/dynamic library | `cargo build --manifest-path rust/Cargo.toml -p baka-ffi --locked` | 通过，host `.lib` 和 `.dll` 已生成；不是 Apple 产物 |
-| 2026-09-12 | Windows，共用层全量回归 | `flutter test --no-pub --concurrency=1`；Rust workspace `--no-fail-fast -j 1 -- --test-threads=1` | Flutter 334 项通过；Rust 重试 153 项通过、2 项忽略；首次 live 源失败见日志记录；本提交 |
-| 2026-09-12 | Windows → Android ARM64 | `scripts/build-arm64-v8a.bat debug` | 成功生成 debug APK；Rust release `.so` 构建成功；未做设备播放测试；本提交 |
+| 2026-09-12 | Windows，共用层全量回归 | `flutter test --no-pub --concurrency=1`；Rust workspace `--no-fail-fast -j 1 -- --test-threads=1` | Flutter 334 项通过；Rust 重试 153 项通过、2 项忽略；首次 live 源失败见日志记录；`ce9e422` |
+| 2026-09-12 | Windows → Android ARM64 | `scripts/build-arm64-v8a.bat debug` | 成功生成 debug APK；Rust release `.so` 构建成功；未做设备播放测试；`ce9e422` |
+| 2026-09-12 | Windows，固定 UI 依赖 | `flutter pub get --enforce-lockfile`、`flutter analyze --no-pub`、`flutter test --no-pub --concurrency=1`、`scripts/build-arm64-v8a.bat debug` | 全部通过；Flutter 334 项，Android ARM64 debug APK；仅 UI 依赖来源变化；本提交 |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 待 M0/M1 环境与实现 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
@@ -93,7 +94,7 @@
 ## 7. 下一次工作入口
 
 1. 读取本文件、工作计划及项目规则，检查工作区，保留其他进行中的修改。
-2. 继续 M0：确认可用 Mac/Xcode/设备，固定 flutter_miuix 获取方式（当前仍为本地路径）。
+2. 继续 M0：确认可用 Mac/Xcode/设备，复用已固定的 flutter_miuix Git SHA 与锁文件，确认 Mac 获取及工具链基线。
 3. 固定最低系统与依赖获取方式，以最小 Release 工程验证免费签名和后台音频配置。
 4. 建立真实续签观察记录；继续 M1 iOS shell、XCFramework 集成、QuickJS Apple 编译与 Release ABI 核验，复用已统一的 FFI 加载器。
 5. 遇到环境缺口时记录事实和替代推进项，Apple 验证继续保留待办。
@@ -112,7 +113,7 @@
 - 已读取工作计划和状态，当前 Windows 主机：Flutter 3.47.2（d3b14c8769）、Dart 3.13.2、rustc 1.93.1。Apple 环境/设备仍待确认。
 - fast-context 工具本轮未提供，使用文件读取与 rg。保留未跟踪的 `.workbuddy/`，不纳入提交。
 - flutter_miuix 仍为本地路径，当前 checkout 为 `964c180e3b4687820986a53ff2d8b7bc9cf7a395`；尚未改变获取方式或声称依赖可复现。
-- 本提交完成共用加载器与 8 处 FFI 入口收敛，按 isolate 延迟缓存；未知平台显式报错，iOS 使用 `DynamicLibrary.process()`，保留其他平台文件名。新增 8 项策略/缓存/异常/worker isolate 测试。
+- `ce9e422` 完成共用加载器与 8 处 FFI 入口收敛，按 isolate 延迟缓存；未知平台显式报错，iOS 使用 `DynamicLibrary.process()`，保留其他平台文件名。新增 8 项策略/缓存/异常/worker isolate 测试。
 - Cargo 增加 `staticlib`，保留 `cdylib`/`lib`；未启用 `native-lyric-renderer`。归档渲染入口仅替换加载器，不恢复生产使用；活动歌词仍由 Flutter 渲染。
 - 初次 analyze 检出移除 `dart:io` 导致 bridge HTTP 类型缺失，已恢复 import，重新检查零问题。
 - 定向测试命令：PATH 前置 `rust/target/debug` 后运行 `flutter test --no-pub test/native_library_test.dart test/lazy_plugin_bridge_test.dart test/download_tags_ffi_test.dart test/download_directory_picker_test.dart test/native_lyric_math_test.dart test/download_lyric_ffi_test.dart`，19 项通过；真实 Windows DLL 调用覆盖插件、标签和歌词 worker isolate，不代表 iOS ABI。
@@ -139,4 +140,18 @@
 - `flutter test --no-pub --concurrency=1`（PATH 前置 `rust/target/debug`）：334 项全部通过；`dart format --output=none --set-exit-if-changed` 检查 10 个相关 Dart 文件，零格式变更。
 
 - Android `scripts/build-arm64-v8a.bat debug` 通过：Rust ARM64 release 库及 Flutter debug APK 均构建成功；package_info_plus 的 Kotlin Gradle Plugin 提示为后续工具链兼容风险，不是本次构建失败。未开展 Android 真机功能验证。
-- 收尾：共用加载器/staticlib 这一独立准备项已实现、审查并通过 host/Android 构建检查，随本提交保存；M0/M1 整体仍进行中。下一步固定 flutter_miuix 依赖、建立 iOS shell 与 Apple 静态集成，再验证 Release ABI/设备启动；免费签名及真实 7 天续签周期仍待验证。
+- 收尾：共用加载器/staticlib 这一独立准备项已实现、审查并通过 host/Android 构建检查，随 `ce9e422` 保存；M0/M1 整体仍进行中。下一步固定 flutter_miuix 依赖、建立 iOS shell 与 Apple 静态集成，再验证 Release ABI/设备启动；免费签名及真实 7 天续签周期仍待验证。
+
+### 2026-09-12：M0 固定 UI 依赖
+
+- 本次启动时：将 flutter_miuix 的本机路径切换为当前已回归的完整 Git SHA，更新锁文件及构建指引，验证远程获取和共用层回归。
+- 已核对本地依赖的已跟踪文件无修改；远程 HEAD 与本地提交均为 964c180e3b4687820986a53ff2d8b7bc9cf7a395。保留依赖目录的未跟踪说明文件和本仓库 .workbuddy/。
+- 本轮 fast-context 未提供，使用文件读取与 rg；Apple 编译/签名/续签仍待验证。
+
+- `flutter pub get` 成功（仅 flutter_miuix 一项依赖来源变化）；`flutter pub get --enforce-lockfile` 成功；package_config 指向 Pub Git 缓存而非原 checkout，缓存 HEAD 与固定 SHA 一致且已跟踪文件无差异。
+- `flutter analyze --no-pub` 零问题；`.gitignore` 增加本地覆盖文件，`git check-ignore pubspec_overrides.yaml` 通过。后续全量回归和 Android 构建结果见下方。
+
+- `flutter test --no-pub --concurrency=1`：334 项全部通过（Windows DLL 路径与上一轮一致）。此变更未调整 Rust 源码；Rust workspace 结果沿用 ce9e422，不标作本轮重跑。
+
+- `scripts/build-arm64-v8a.bat debug` 成功；仍有 package_info_plus 的 KGP 迁移提示。未执行 Apple 构建或设备测试，不将 Android 构建视为 iOS 验证。
+- 完成：UI 依赖获取方式及锁文件已固定，文档包含本机联调覆盖与发布前移除覆盖的要求；随本提交保存。下一步为 iOS shell/静态集成与 Mac 工具链验证；M0/M1 保持进行中，免费账户签名和 7 天续签观察仍待执行。

@@ -208,9 +208,11 @@ packages:
   flutter_miuix:
     dependency: "direct main"
     description:
-      path: "../../flutter_miuix"
-      relative: true
-    source: path
+      path: "."
+      ref: "964c180e3b4687820986a53ff2d8b7bc9cf7a395"
+      resolved-ref: "964c180e3b4687820986a53ff2d8b7bc9cf7a395"
+      url: "https://github.com/ChuxinNeko/flutter_miuix"
+    source: git
     version: "1.1.1"
   flutter_test:
     dependency: "direct dev"

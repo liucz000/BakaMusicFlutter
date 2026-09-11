@@ -38,19 +38,31 @@ rustc -V
 cargo -V
 ```
 
-项目使用本地路径依赖：
+UI 依赖固定到已回归的 Git 提交（无需仓库外的本机目录）：
 
 ```yaml
 flutter_miuix:
-  path: ../../flutter_miuix
+  git:
+    url: https://github.com/ChuxinNeko/flutter_miuix
+    ref: 964c180e3b4687820986a53ff2d8b7bc9cf7a395
 ```
 
-因此仓库同级目录结构必须能让 `../../flutter_miuix` 指向有效的 `flutter_miuix` 工程；否则先调整 `pubspec.yaml` 的路径或改用兼容的 pub.dev 版本。
+提交中的 `pubspec.lock` 同时锁定解析结果；首次获取需要 Git 和 GitHub 网络访问。CI/发布使用 `flutter pub get --enforce-lockfile`，避免悄然更新版本。`audio_service` 保持仓库内 `third_party/audio_service` 路径，随项目获取。
+
+本地联调 UI 库时，可在根目录创建已忽略的 `pubspec_overrides.yaml`（仅影响本机，发布验证前移走该文件并重新获取依赖）：
+
+```yaml
+dependency_overrides:
+  flutter_miuix:
+    path: /absolute/path/to/flutter_miuix
+```
+
+升级 UI 依赖时显式更新完整 SHA 和锁文件，并执行静态分析、Flutter 测试及 Android 构建回归；不要将本机覆盖文件提交。
 
 获取依赖并做基础检查：
 
 ```powershell
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 cargo test --manifest-path rust/Cargo.toml --workspace
@@ -302,7 +314,7 @@ flutter build apk --debug --target-platform android-arm64,android-x64
 - `Failed to load dynamic library 'libbaka_ffi.so'`：目标 ABI 的 `.so` 未构建、未复制或 APK 未包含它
 - `Failed to load dynamic library 'baka_ffi.dll'`：Windows DLL 不在进程可搜索目录，或 DLL 架构与应用不一致
 - `No pubspec.yaml file found`：命令没有在仓库根目录执行
-- 本地 `flutter_miuix` 路径不存在：修正 `pubspec.yaml` 的路径依赖后重新运行 `flutter pub get`
+- `flutter_miuix` Git 获取失败：检查 Git/GitHub 网络访问；保留固定 SHA，恢复网络后重试 `flutter pub get --enforce-lockfile`。如使用本机覆盖，检查 `pubspec_overrides.yaml` 路径并在发布验证前移走该文件
 - release 能构建但不能上架：当前仍是 debug 签名，先完成第 4.7 节的正式签名配置
 
 检查 APK 实际包含的 ABI：
