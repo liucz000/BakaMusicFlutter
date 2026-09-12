@@ -1,6 +1,6 @@
 # 全方位横屏与自适应布局方案
 
-日期：2026-09-12。状态：**推荐方案已采用；P0 导航/搜索、P1-A 播放器已实现，主机验证通过，设备验收待执行**。
+日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层已实现，主机验证通过，设备验收待执行**。
 
 入口：[交互预览](design/landscape/index.html) · [视觉依据](design/landscape/DESIGN_CONTEXT.md) · [iOS 实时状态](IOS_STATUS.md)。
 
@@ -167,12 +167,12 @@ AdaptivePageScaffold
 
 ## 8. 浮层、键盘、安全区、手势
 
-统一 `AdaptiveOverlayPresenter`（拟新增）决定**展示位置**，业务内容只写一次：
+实装采用 `showAdaptiveSheet / AdaptiveSheetBody` 和 `AdaptiveOverlayDialog`，保留 Material 路由及 Miuix popup host 的关闭/返回合同；业务内容只写一次：
 
 | 场景 | 展示与限制 |
 | --- | --- |
 | 矮屏 + 少量操作 | 锚定菜单或居中限宽对话框；48 dp 命中区，超长菜单滚动 |
-| 矮屏 + 音质/偏移/批量下载等长内容 | 使用全高尾侧面板或全页；最大高度来自可用区域减边距；头尾操作固定、主体 `Flexible` 滚动 |
+| 矮屏 + 音质/偏移/批量下载等长内容 | 当前使用近全可用高度的限宽底部面板；高度来自避让后的约束；标题随正文滚动，批量下载提交固定，其他确认可滚到；尾侧面板留后续 |
 | IME 后可用高度极小 | 表单用几乎全可用高度；标题精简、输入及确认可滚到；避免固定最小高度大于剩余高度 |
 | 宽屏队列 / 详情 | 尾侧面板 360–420 dp；保留蒙层、关闭入口、Esc/返回及焦点恢复 |
 | 确认删除 / 清空 | 限宽对话框；危险操作不因横屏换成无确认的图标 |
@@ -276,7 +276,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter test --no-pub --concurrency=1 test/adaptive_layout_test.dart test/search_landscape_test.dart test/search_selection_test.dart test/search_page_test.dart test/settings_keyboard_layout_test.dart test/retained_tab_view_test.dart test/localization_test.dart
   ```
 
-### P1-A：播放器及歌词保留（本提交）
+### P1-A：播放器及歌词保留（`531e491`）
 
 - `NowPlayingLayout` 使用局部宽高决策；568×320、667×375、844×390 的真实 `PlayerPage` 首屏可直接点击暂停/前后曲/收起，安全区及 1.6 倍文字测试通过。保留同一个服务、时钟和曲目。
 - 歌词子树通过稳定 key 在分页/双栏间重挂载，隐藏面板仍保留视口但不参与触摸/语义；12 次窗口/显隐切换测试验证同一 State 和 controller。
@@ -284,9 +284,22 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 - 顶栏接入显式封面/歌词切换；修复 pager 初次点击被 lazy 字段初始化吞掉的问题，并将跳页移至帧末，覆盖减少动态效果及动画未结束再次切换。
 - 6 文件定向回归 **37 项通过**；`flutter analyze --no-pub` 零问题；`flutter test --no-pub --concurrency=1` **409 项全部通过**。未改歌词解析/时间轴/数值运动合同，未启用归档 renderer。
 
+### P1-B：共享浮层和输入（本提交）
+
+- 选择列表、音质、歌词偏移、批量下载、插件导入接入统一限宽面板。短高使用剩余高度而非整屏百分比；底部安全区/IME 取最大值，只避让一次，旋转不新建路由或加载任务。
+- 长标题/曲目信息与选项共享滚动体，批量列表仍是懒 sliver，音质/全选控件可随列表滚走，提交留在可见底部；3000 首用例保持选择且只构建可见附近行。
+- 设置路径/命名、歌单新建/重命名/删除/清空接入 `AdaptiveOverlayDialog`：Miuix 窗口弹层保留，标题、说明、输入和确认一起滚动；按钮使用 Wrap 适应大字，主设置 section 卡片未拆分。
+- 新回归覆盖 568×320/844×390、1.6–2.0 倍文字、长表头末项、真实提交返回、IME 一次避让、旋转保留草稿/选择/加载次数、短高设置确认；相关套件 **31 项通过**，`flutter analyze --no-pub` 零问题。全量回归在页面专项收尾再执行。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter test --no-pub --concurrency=1 test/settings_keyboard_layout_test.dart test/landscape_overlay_test.dart test/track_quality_picker_test.dart test/batch_download_sheet_test.dart test/search_landscape_test.dart test/search_selection_test.dart
+  flutter analyze --no-pub
+  ```
+
 ### 设计预览与后续
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**P1-B 浮层 → P1-C 页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
+- 下一步：**P1-C 歌单/首页页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。

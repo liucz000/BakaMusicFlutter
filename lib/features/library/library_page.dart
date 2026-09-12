@@ -10,6 +10,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
+import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../widgets/track_artwork.dart';
 import '../../player/collection_cover.dart';
 import '../../widgets/music_video_badge.dart';
@@ -686,7 +687,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _dialogs(BuildContext context) {
     return Stack(
       children: [
-        MiuixOverlayDialog(
+        AdaptiveOverlayDialog(
           show: _showPlaylistEditor,
           title: _editingPlaylist == null ? tr("新建歌单") : tr("重命名歌单"),
           onDismissRequest: () => setState(() => _showPlaylistEditor = false),
@@ -701,15 +702,16 @@ class _LibraryPageState extends State<LibraryPage> {
                 onSubmitted: (_) => _savePlaylist(),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   MiuixTextButton(
                     tr("取消"),
                     onPressed: () =>
                         setState(() => _showPlaylistEditor = false),
                   ),
-                  const SizedBox(width: 8),
                   MiuixButton(
                     onPressed: _savePlaylist,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
@@ -720,7 +722,7 @@ class _LibraryPageState extends State<LibraryPage> {
             ],
           ),
         ),
-        MiuixOverlayDialog(
+        AdaptiveOverlayDialog(
           show: _showDeleteDialog,
           title: tr("删除歌单"),
           summary: _pendingDeletePlaylist == null
@@ -729,33 +731,35 @@ class _LibraryPageState extends State<LibraryPage> {
                   _pendingDeletePlaylist!.title,
                 ]),
           onDismissRequest: () => setState(() => _showDeleteDialog = false),
-          content: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          content: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               MiuixTextButton(
                 tr("取消"),
                 onPressed: () => setState(() => _showDeleteDialog = false),
               ),
-              const SizedBox(width: 8),
               MiuixButton(onPressed: _deletePlaylist, child: Text(tr("删除"))),
             ],
           ),
         ),
-        MiuixOverlayDialog(
+        AdaptiveOverlayDialog(
           show: _showClearHistoryDialog,
           title: tr("清空播放历史"),
           summary: tr("将移除全部本地播放记录。"),
           onDismissRequest: () =>
               setState(() => _showClearHistoryDialog = false),
-          content: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          content: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: [
               MiuixTextButton(
                 tr("取消"),
                 onPressed: () =>
                     setState(() => _showClearHistoryDialog = false),
               ),
-              const SizedBox(width: 8),
               MiuixButton(onPressed: _clearHistory, child: Text(tr("清空"))),
             ],
           ),

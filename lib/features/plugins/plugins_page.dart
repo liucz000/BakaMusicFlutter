@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../rust/bridge.dart';
 import '../../widgets/baka_menu.dart';
+import '../../ui/adaptive/adaptive_sheet.dart';
 
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key});
@@ -253,19 +254,11 @@ class _PluginsPageState extends State<PluginsPage> {
   Future<void> _showImport() async {
     var mode = 0;
     var working = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
+    await showAdaptiveSheet<void>(
+      context,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, update) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            24,
-            0,
-            24,
-            MediaQuery.viewInsetsOf(sheetContext).bottom + 24,
-          ),
+          padding: const EdgeInsets.all(24),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,

@@ -12,6 +12,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../rust/webdav.dart';
+import '../../ui/adaptive/adaptive_dialog.dart';
 
 import '../../data/backup/backup_v3.dart';
 import '../../download/download_postprocess.dart';
@@ -654,7 +655,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           list,
           Positioned.fill(
-            child: MiuixOverlayDialog(
+            child: AdaptiveOverlayDialog(
               show: _showDirectoryDialog,
               title: tr("下载路径"),
               onDismissRequest: () {
@@ -691,7 +692,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         : null,
                   ),
                   const SizedBox(height: 18),
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       MiuixTextButton(
                         tr("恢复默认"),
@@ -703,7 +707,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           vertical: 13,
                         ),
                       ),
-                      const Spacer(),
                       MiuixTextButton(
                         tr("取消"),
                         onPressed: _directoryBusy
@@ -711,7 +714,6 @@ class _SettingsPageState extends State<SettingsPage> {
                             : () =>
                                   setState(() => _showDirectoryDialog = false),
                       ),
-                      const SizedBox(width: 8),
                       MiuixButton(
                         onPressed: _directoryBusy ? null : _saveDirectory,
                         colors: MiuixButtonDefaults.buttonColorsPrimary(
@@ -726,7 +728,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           Positioned.fill(
-            child: MiuixOverlayDialog(
+            child: AdaptiveOverlayDialog(
               show: _showFileTemplateDialog,
               title: tr("文件命名模板"),
               summary: tr(
@@ -760,15 +762,16 @@ class _SettingsPageState extends State<SettingsPage> {
                     onSubmitted: (_) => _saveFileTemplate(),
                   ),
                   const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       MiuixTextButton(
                         tr("取消"),
                         onPressed: () =>
                             setState(() => _showFileTemplateDialog = false),
                       ),
-                      const SizedBox(width: 8),
                       MiuixButton(
                         onPressed: _saveFileTemplate,
                         colors: MiuixButtonDefaults.buttonColorsPrimary(

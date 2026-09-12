@@ -2,6 +2,8 @@ import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../ui/adaptive/adaptive_sheet.dart';
+
 String lyricOffsetLabel(int milliseconds) => milliseconds == 0
     ? tr("正常")
     : tr("{0} {1} 秒", [
@@ -12,16 +14,9 @@ String lyricOffsetLabel(int milliseconds) => milliseconds == 0
 Future<int?> showLyricOffsetSheet(
   BuildContext context, {
   required int initialOffsetMs,
-}) => showModalBottomSheet<int>(
-  context: context,
-  useSafeArea: true,
-  isScrollControlled: true,
+}) => showAdaptiveSheet<int>(
+  context,
   backgroundColor: MiuixTheme.of(context).colors.surface,
-  constraints: const BoxConstraints(maxWidth: 560),
-  shape: const RoundedSuperellipseBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-  ),
-  clipBehavior: Clip.antiAlias,
   builder: (_) => LyricOffsetSheet(initialOffsetMs: initialOffsetMs),
 );
 
@@ -40,8 +35,7 @@ class _LyricOffsetSheetState extends State<LyricOffsetSheet> {
     AppLocale.watch(context);
 
     final colors = MiuixTheme.of(context).colors;
-    return SafeArea(
-      top: false,
+    return AdaptiveSheetBody(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
