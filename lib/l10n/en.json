@@ -664,5 +664,18 @@
   "颜色值（#RRGGBB）": "Color value (#RRGGBB)",
   "请输入 6 位十六进制颜色值，例如 #6750A4": "Enter a 6-digit hexadecimal color, e.g. #6750A4",
   "从设备选择 JS 文件（可多选）": "Choose JS files from device (multiple allowed)",
-  "已导入 {0} 个插件，失败 {1} 个": "Imported {0} plugins; {1} failed"
+  "已导入 {0} 个插件，失败 {1} 个": "Imported {0} plugins; {1} failed",
+  "删除选中的 {0} 个插件？": "Delete {0} selected plugins?",
+  "已删除 {0} 个插件": "Deleted {0} plugins",
+  "批量更新完成：成功 {0}，失败 {1}，跳过 {2}": "Batch update complete: {0} succeeded, {1} failed, {2} skipped",
+  "没有在线地址的本地插件已跳过。": "Local plugins without an online URL were skipped.",
+  "已选择 {0} 个插件": "{0} plugins selected",
+  "取消当前分类全选": "Deselect this category",
+  "全选当前分类": "Select this category",
+  "清空选择": "Clear selection",
+  "批量更新": "Batch update",
+  "批量删除": "Batch delete",
+  "选择 {0}": "Select {0}",
+  "完成选择": "Done selecting",
+  "批量管理": "Batch manage"
 }

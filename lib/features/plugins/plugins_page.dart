@@ -25,6 +25,9 @@ class _PluginsPageState extends State<PluginsPage> {
   final _bridge = RustBridge.instance;
   bool _busy = false;
   bool _reordering = false;
+  bool _selecting = false;
+  final Set<String> _selected = {};
+  String? _batchMessage;
   final Set<String> _toggling = {};
   final Map<String, bool> _optimisticEnabled = {};
   Future<void> _toggleQueue = Future.value();
@@ -44,6 +47,7 @@ class _PluginsPageState extends State<PluginsPage> {
     setState(() {
       _busy = true;
       _message = null;
+      _batchMessage = null;
       _kindDetectionFailed = false;
     });
     try {
@@ -136,6 +140,127 @@ class _PluginsPageState extends State<PluginsPage> {
       ),
     );
     if (confirmed == true) await _run(() => _bridge.removePlugin(id));
+  }
+
+  List<Map<String, String>> get _selectedPlugins => _bridge.installedPlugins
+      .where((item) => _selected.contains(item['platform']))
+      .toList();
+
+  Future<void> _batchRemove() async {
+    final items = _selectedPlugins;
+    if (_busy || _reordering || items.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('删除选中的 {0} 个插件？', [items.length])),
+        content: Text(tr('移除插件及其本地脚本，已收藏歌曲将保留。')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('取消')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('删除')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      await _toggleQueue;
+      await _bridge.removePlugins(items.map((item) => item['platform']!));
+      if (!mounted) return;
+      _selected.clear();
+      _batchMessage = tr('已删除 {0} 个插件', [items.length]);
+    });
+  }
+
+  Future<void> _batchUpdate() async {
+    final items = _selectedPlugins;
+    if (items.isEmpty) return;
+    await _run(() async {
+      await _toggleQueue;
+      var succeeded = 0;
+      var skipped = 0;
+      final failures = <String>[];
+      // Snapshot the selection: catalog notifications may rebuild the list.
+      for (final item in items) {
+        final url = item['srcUrl'] ?? '';
+        if (!_isRemotePluginUrl(url)) {
+          skipped++;
+          continue;
+        }
+        try {
+          final result = await _bridge.reloadPluginsFromUrls([
+            url,
+          ], kind: item['kind'] ?? 'auto');
+          if (result.failures.isEmpty) {
+            succeeded++;
+            if (mounted) _selected.remove(item['platform']);
+          } else {
+            failures.add('${item['name']}: ${result.failures.join('\n')}');
+          }
+        } catch (error) {
+          failures.add('${item['name']}: $error');
+        }
+      }
+      if (!mounted) return;
+      _batchMessage = [
+        tr('批量更新完成：成功 {0}，失败 {1}，跳过 {2}', [
+          succeeded,
+          failures.length,
+          skipped,
+        ]),
+        if (skipped > 0) tr('没有在线地址的本地插件已跳过。'),
+        ...failures,
+      ].join('\n');
+    });
+  }
+
+  Widget _batchControls(List<Map<String, String>> visible) {
+    final ids = visible.map((item) => item['platform']!).toSet();
+    final allSelected = ids.isNotEmpty && ids.every(_selected.contains);
+    final locked = _busy || _reordering;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(tr('已选择 {0} 个插件', [_selectedPlugins.length])),
+          TextButton(
+            onPressed: locked || ids.isEmpty
+                ? null
+                : () => setState(() {
+                    if (allSelected) {
+                      _selected.removeAll(ids);
+                    } else {
+                      _selected.addAll(ids);
+                    }
+                  }),
+            child: Text(tr(allSelected ? '取消当前分类全选' : '全选当前分类')),
+          ),
+          TextButton(
+            onPressed: locked || _selected.isEmpty
+                ? null
+                : () => setState(_selected.clear),
+            child: Text(tr('清空选择')),
+          ),
+          OutlinedButton.icon(
+            onPressed: locked || _selectedPlugins.isEmpty ? null : _batchUpdate,
+            icon: const Icon(Icons.update_rounded),
+            label: Text(tr('批量更新')),
+          ),
+          OutlinedButton.icon(
+            onPressed: locked || _selectedPlugins.isEmpty ? null : _batchRemove,
+            icon: const Icon(Icons.delete_outline),
+            label: Text(tr('批量删除')),
+          ),
+        ],
+      ),
+    );
   }
 
   void _togglePlugin(String id, bool enabled) {
@@ -487,7 +612,7 @@ class _PluginsPageState extends State<PluginsPage> {
     int oldIndex,
     int newIndex,
   ) async {
-    if (_busy || _reordering || oldIndex == newIndex) return;
+    if (_busy || _reordering || _selecting || oldIndex == newIndex) return;
     final ids = visible.map((p) => p['platform']!).toList();
     ids.insert(newIndex, ids.removeAt(oldIndex));
     final visibleIds = ids.toSet();
@@ -533,6 +658,21 @@ class _PluginsPageState extends State<PluginsPage> {
         children: [
           Row(
             children: [
+              if (_selecting)
+                Checkbox(
+                  key: ValueKey('plugin-select-$id'),
+                  semanticLabel: tr('选择 {0}', [name]),
+                  value: _selected.contains(id),
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() {
+                          if (value == true) {
+                            _selected.add(id);
+                          } else {
+                            _selected.remove(id);
+                          }
+                        }),
+                ),
               Container(
                 width: 44,
                 height: 44,
@@ -584,7 +724,7 @@ class _PluginsPageState extends State<PluginsPage> {
               Switch(
                 key: ValueKey('plugin-switch-$id'),
                 value: enabled,
-                onChanged: _busy || _toggling.contains(id)
+                onChanged: _busy || _selecting || _toggling.contains(id)
                     ? null
                     : (v) => _togglePlugin(id, v),
               ),
@@ -619,7 +759,7 @@ class _PluginsPageState extends State<PluginsPage> {
             children: [
               ReorderableDragStartListener(
                 index: index,
-                enabled: !_busy && !_reordering,
+                enabled: !_busy && !_reordering && !_selecting,
                 child: Tooltip(
                   message: tr("拖动排序"),
                   child: Padding(
@@ -668,7 +808,7 @@ class _PluginsPageState extends State<PluginsPage> {
               ),
               BakaMenu<String>(
                 tooltip: tr("插件选项"),
-                enabled: !_busy,
+                enabled: !_busy && !_selecting,
                 onSelected: (value) {
                   switch (value) {
                     case 'update':
@@ -754,8 +894,18 @@ class _PluginsPageState extends State<PluginsPage> {
         title: Text(tr("插件管理")),
         actions: [
           IconButton(
+            tooltip: tr(_selecting ? '完成选择' : '批量管理'),
+            onPressed: _busy || _reordering
+                ? null
+                : () => setState(() {
+                    _selecting = !_selecting;
+                    _selected.clear();
+                  }),
+            icon: Icon(_selecting ? Icons.done : Icons.checklist_rounded),
+          ),
+          IconButton(
             tooltip: tr("添加插件"),
-            onPressed: _busy ? null : _showImport,
+            onPressed: _busy || _selecting ? null : _showImport,
             icon: const Icon(Icons.add_rounded),
           ),
           const SizedBox(width: 8),
@@ -860,6 +1010,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                     setState(() => _sectionKind = v.first),
                               ),
                             ),
+                            if (_selecting) _batchControls(visible),
                           ],
                         ),
                       ),
@@ -867,6 +1018,13 @@ class _PluginsPageState extends State<PluginsPage> {
                     if (_busy)
                       const SliverToBoxAdapter(
                         child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                    if (_batchMessage != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: SelectableText(_batchMessage!),
+                        ),
                       ),
                     if (_message != null && _message != '操作完成')
                       SliverToBoxAdapter(
@@ -924,7 +1082,9 @@ class _PluginsPageState extends State<PluginsPage> {
                               ),
                               const SizedBox(height: 22),
                               FilledButton.icon(
-                                onPressed: _showImport,
+                                onPressed: _busy || _selecting
+                                    ? null
+                                    : _showImport,
                                 icon: const Icon(Icons.add_rounded),
                                 label: Text(tr("添加插件")),
                               ),

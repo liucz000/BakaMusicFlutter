@@ -532,9 +532,20 @@ class RustBridge {
     },
   );
   Future<void> removePlugin(String id) async {
-    await _commit(_installed.where((p) => p['platform'] != id).toList());
-    _pluginMetadata.remove(id);
-    _lazySnapshots.remove(id);
+    await removePlugins([id]);
+  }
+
+  /// Commit the selected removals together through the native registry loader.
+  Future<void> removePlugins(Iterable<String> ids) async {
+    final selected = ids.toSet();
+    if (selected.isEmpty) return;
+    await _commit(
+      _installed.where((p) => !selected.contains(p['platform'])).toList(),
+    );
+    for (final id in selected) {
+      _pluginMetadata.remove(id);
+      _lazySnapshots.remove(id);
+    }
   }
 
   PluginCatalogItem? pluginFor(String id) {
