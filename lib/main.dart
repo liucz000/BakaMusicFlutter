@@ -200,7 +200,9 @@ class BootstrapApp extends StatelessWidget {
         home: Builder(
           builder: (context) => BakaSystemBars(
             brightness: Theme.of(context).brightness,
-            child: Scaffold(body: Center(child: const AppStartupLogo())),
+            child: Scaffold(
+              body: Center(child: const AppStartupLogo(holdFirstFrame: true)),
+            ),
           ),
         ),
       ),
