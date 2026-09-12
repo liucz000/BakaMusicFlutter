@@ -28,7 +28,7 @@ void main() {
     expect(offset.single.translation, 'translated');
     expect(offset.single.startTime.inMilliseconds, 1000);
   });
-  testWidgets('lyrics toggle action switches from cover without a swipe', (
+  testWidgets('external page selection switches from cover without a swipe', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -41,8 +41,9 @@ void main() {
           body: StatefulBuilder(
             builder: (context, setState) => Column(
               children: [
-                LyricsToggleButton(
-                  value: shown,
+                IconButton(
+                  key: const ValueKey('lyrics-toggle'),
+                  icon: const Icon(Icons.swap_horiz),
                   onPressed: () => setState(() => shown = !shown),
                 ),
                 Expanded(
@@ -130,51 +131,55 @@ void main() {
     },
   );
 
-  testWidgets('rotation and hidden split pane retain the same lyric state', (
-    tester,
-  ) async {
-    addTearDown(tester.view.reset);
-    Future<void> mount(Size size, bool shown) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: NowPlayingLayout(
-              coverBuilder: (size) => SizedBox.square(dimension: size),
-              songInfo: const Text('song'),
-              transport: const SizedBox(height: 100),
-              actions: const SizedBox(height: 48),
-              showLyrics: shown,
-              lyrics: const _RetainedLyricsProbe(),
+  testWidgets(
+    'rotation retains lyric state and split mode ignores narrow page choice',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      Future<void> mount(Size size, bool shown) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NowPlayingLayout(
+                coverBuilder: (size) => SizedBox.square(dimension: size),
+                songInfo: const Text('song'),
+                transport: const SizedBox(height: 100),
+                actions: const SizedBox(height: 48),
+                showLyrics: shown,
+                lyrics: const _RetainedLyricsProbe(),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    }
-
-    await mount(const Size(390, 844), true);
-    final probe = find.byType(_RetainedLyricsProbe, skipOffstage: false);
-    final state = tester.state<_RetainedLyricsProbeState>(probe);
-    state.scroll.jumpTo(1200);
-    await tester.pump();
-    for (var i = 0; i < 3; i++) {
-      for (final entry in [
-        (const Size(667, 375), true),
-        (const Size(844, 390), false),
-        (const Size(390, 320), false),
-        (const Size(390, 844), true),
-      ]) {
-        await mount(entry.$1, entry.$2);
-        expect(tester.state(probe), same(state));
-        expect(state.scroll.hasClients, isTrue);
-        expect(state.scroll.offset, 1200);
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       }
-    }
-    await tester.pumpWidget(const SizedBox());
-  });
+
+      await mount(const Size(390, 844), true);
+      final probe = find.byType(_RetainedLyricsProbe, skipOffstage: false);
+      final state = tester.state<_RetainedLyricsProbeState>(probe);
+      state.scroll.jumpTo(1200);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        for (final entry in [
+          (const Size(667, 375), true),
+          (const Size(844, 390), false),
+          (const Size(390, 320), false),
+          (const Size(390, 844), true),
+        ]) {
+          await mount(entry.$1, entry.$2);
+          expect(tester.state(probe), same(state));
+          expect(state.scroll.hasClients, isTrue);
+          expect(state.scroll.offset, 1200);
+          if (entry.$1.width >= NowPlayingLayout.splitMinWidth) {
+            expect(find.byType(ListView).hitTestable(), findsOneWidget);
+          }
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
 
 class _RetainedLyricsProbe extends StatefulWidget {

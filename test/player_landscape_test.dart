@@ -164,7 +164,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await mount(tester, size);
         expect(find.byType(PageView), findsNothing);
         expect(tester.takeException(), isNull);
-        for (final label in ['暂停', '上一首', '下一首', '收起播放器', '歌词显示设置']) {
+        for (final label in ['暂停', '上一首', '下一首', '收起播放器']) {
           final button = find.byTooltip(label).hitTestable();
           expect(button, findsOneWidget, reason: label);
           final target = find.ancestor(
@@ -189,6 +189,16 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         for (final label in ['随机播放', '歌曲评论', '播放队列']) {
           expect(find.byTooltip(label).hitTestable(), findsOneWidget);
         }
+        expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
+        final title = find.widgetWithText(InkWell, '正在播放').hitTestable();
+        expect(title, findsOneWidget);
+        expect(tester.getSize(title).height, greaterThanOrEqualTo(48));
+        await tester.tap(title);
+        await tester.pump();
+        expect(find.text('歌词显示'), findsOneWidget);
+        expect(find.text('显示歌词'), findsNothing);
+        Navigator.of(tester.element(find.text('歌词显示'))).pop();
+        await tester.pump();
         await screenshot(tester, 'landscape-${size.width.toInt()}');
         final before = audio.pauses;
         await tester.tap(find.byTooltip('暂停'));
@@ -217,22 +227,20 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       final pause = tester.getRect(find.byTooltip('暂停'));
       expect(pause.left, greaterThanOrEqualTo(44));
       expect(pause.bottom, lessThanOrEqualTo(369));
-      await tester.tap(find.byKey(const ValueKey('lyrics-toggle')));
+      await tester.tap(find.text('正在播放'));
       await tester.pump();
-      await tester.tap(find.widgetWithText(SwitchListTile, '显示歌词'));
+      expect(find.text('歌词显示'), findsOneWidget);
+      expect(find.text('显示歌词'), findsNothing);
+      expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
+      final fontSize = find.byType(Slider).last;
+      tester.widget<Slider>(fontSize).onChanged!(32);
       await tester.pump();
-      Navigator.of(tester.element(find.widgetWithText(SwitchListTile, '显示歌词')))
-          .pop();
+      expect(find.text('32'), findsOneWidget);
+      Navigator.of(tester.element(find.text('歌词显示'))).pop();
       await tester.pump();
-      expect(
-        tester
-            .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
-            .showLyrics,
-        isFalse,
-      );
       await mount(tester, const Size(390, 844), scale: 1.6);
       expect(tester.state(find.byType(PlayerPage)), same(state));
-      expect(find.byType(LyricsToggleButton), findsNothing);
+      expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
       expect(
         tester
             .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
@@ -241,7 +249,14 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       );
       await mount(tester, const Size(844, 390), safe: safe, scale: 1.6);
       expect(tester.state(find.byType(PlayerPage)), same(state));
-      expect(find.byType(LyricsToggleButton), findsOneWidget);
+      expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
+      expect(find.byType(ListView).hitTestable(), findsOneWidget);
+      await tester.tap(find.text('正在播放'));
+      await tester.pump();
+      expect(find.text('32'), findsOneWidget);
+      expect(find.text('显示歌词'), findsNothing);
+      Navigator.of(tester.element(find.text('歌词显示'))).pop();
+      await tester.pump();
       expect(PlayerService.instance.currentTrack.value, same(track));
       expect(audio.stops, 0);
       expect(audio.source, isNull);
@@ -255,7 +270,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     (tester) async {
       addTearDown(tester.view.reset);
       await mount(tester, const Size(390, 844));
-      expect(find.byType(LyricsToggleButton), findsNothing);
+      expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
       expect(find.byTooltip('收起播放器'), findsOneWidget);
       expect(find.byTooltip('歌曲选项'), findsOneWidget);
       await tester.drag(find.byType(PageView), const Offset(-330, 0));

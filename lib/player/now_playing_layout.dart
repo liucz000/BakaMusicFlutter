@@ -201,14 +201,10 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                     ),
                   ),
                 ),
-                SizedBox(width: widget.showLyrics ? 16 : 0),
-                // Hidden lyrics keep their viewport, but lose hit testing and
-                // accessibility. Bounded width also makes Offstage measurable.
-                Visibility(
-                  visible: widget.showLyrics,
-                  maintainState: true,
-                  child: SizedBox(width: lyricWidth, child: lyrics),
-                ),
+                const SizedBox(width: 16),
+                // Split mode always shows lyrics; showLyrics only selects the
+                // retained cover/lyrics page in the narrow layout.
+                SizedBox(width: lyricWidth, child: lyrics),
               ],
             ),
           );
@@ -315,48 +311,6 @@ class CollapsingPlayerControls extends StatelessWidget {
           alignment: Alignment.bottomCenter,
           heightFactor: value,
           child: Opacity(opacity: value, child: child),
-        ),
-      ),
-    );
-  }
-}
-
-/// Explicit cover/lyrics switch used by the player toolbar. Keeping the
-/// route callback outside PageView makes the button work on either page and
-/// while a swipe animation is still settling.
-class LyricsToggleButton extends StatelessWidget {
-  const LyricsToggleButton({
-    super.key,
-    required this.value,
-    required this.onPressed,
-    this.opensSettings = false,
-  });
-  final bool opensSettings;
-  final bool value;
-  final VoidCallback onPressed;
-  @override
-  Widget build(BuildContext context) {
-    AppLocale.watch(context);
-    return Semantics(
-      button: true,
-      toggled: value,
-      label: opensSettings
-          ? tr("歌词显示设置")
-          : value
-          ? tr("显示封面")
-          : tr("显示歌词"),
-      child: IconButton(
-        key: const ValueKey('lyrics-toggle'),
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        tooltip: opensSettings
-            ? tr("歌词显示设置")
-            : value
-            ? tr("显示封面")
-            : tr("显示歌词"),
-        onPressed: onPressed,
-        icon: Icon(
-          Icons.lyrics_outlined,
-          color: value ? Colors.white : Colors.white38,
         ),
       ),
     );

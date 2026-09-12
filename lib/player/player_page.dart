@@ -88,7 +88,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     });
   }
 
-  Future<void> _openLyricDisplay({bool showVisibility = false}) async {
+  Future<void> _openLyricDisplay() async {
     if (_lyricPanelOpen) return;
     final box =
         _lyricSettingsAnchor.currentContext!.findRenderObject()! as RenderBox;
@@ -116,13 +116,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     width: 320,
                     child: SingleChildScrollView(
                       child: LyricDisplayPanel(
-                        showLyrics: showVisibility ? _showLyrics : null,
-                        onVisibilityChanged: showVisibility
-                            ? (value) {
-                                setState(() => _showLyrics = value);
-                                refresh(() {});
-                              }
-                            : null,
                         options: _lyricDisplay,
                         hasTranslation: _lines.any(
                           (line) => line.translation?.isNotEmpty == true,
@@ -519,31 +512,20 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             onPressed: () => Navigator.of(context).pop(),
           ),
           Expanded(
-            child: split
-                ? title
-                : InkWell(
-                    key: _lyricSettingsAnchor,
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: _openLyricDisplay,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Semantics(
-                        button: true,
-                        label: tr("歌词显示设置"),
-                        child: title,
-                      ),
-                    ),
-                  ),
-          ),
-          if (split)
-            KeyedSubtree(
+            child: InkWell(
               key: _lyricSettingsAnchor,
-              child: LyricsToggleButton(
-                value: _showLyrics,
-                opensSettings: true,
-                onPressed: () => _openLyricDisplay(showVisibility: true),
+              borderRadius: BorderRadius.circular(12),
+              onTap: _openLyricDisplay,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Semantics(
+                  button: true,
+                  label: tr("歌词显示设置"),
+                  child: title,
+                ),
               ),
             ),
+          ),
           IconButton(
             tooltip: tr("歌曲选项"),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
