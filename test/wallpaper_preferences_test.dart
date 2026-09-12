@@ -106,7 +106,7 @@ void main() {
     expect(settings.value.active, isTrue);
     expect(store.imports, 1);
     expect(find.byType(WallpaperImage), findsOneWidget);
-    for (final title in ['壁纸图片', '启用壁纸', '壁纸模糊', '壁纸遮罩', '壁纸适配', '移除壁纸']) {
+    for (final title in ['壁纸图片', '启用壁纸', '模糊程度', '背景淡化', '显示方式', '移除壁纸']) {
       expect(
         find.ancestor(of: find.text(title), matching: find.byType(BakaCard)),
         findsOneWidget,
@@ -220,9 +220,9 @@ void main() {
       await gesture.up();
       await settle(tester);
       expect(settings.value.options.blur, greaterThan(8));
-      await tester.ensureVisible(find.text('壁纸适配'));
+      await tester.ensureVisible(find.text('显示方式'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('壁纸适配'));
+      await tester.tap(find.text('显示方式'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('完整显示').last);
       await settle(tester);
@@ -274,7 +274,7 @@ void main() {
             boundaryKey: boundary,
           );
           expect(tester.takeException(), isNull);
-          for (final title in ['壁纸模糊', '壁纸遮罩', '壁纸适配', '移除壁纸']) {
+          for (final title in ['模糊程度', '背景淡化', '显示方式', '移除壁纸']) {
             await tester.ensureVisible(find.text(tr(title)));
             await tester.pumpAndSettle();
             expect(find.text(tr(title)).hitTestable(), findsOneWidget);

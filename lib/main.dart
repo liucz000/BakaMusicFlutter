@@ -18,9 +18,11 @@ import 'services/player_service.dart';
 import 'services/quality_resolver.dart';
 import 'ui/app.dart';
 import 'ui/appearance.dart';
+import 'ui/appearance_photo_picker.dart';
+import 'ui/branding/app_icon_settings.dart';
+import 'ui/branding/app_startup_logo.dart';
 import 'ui/system_bars.dart';
 import 'ui/wallpaper/wallpaper_settings.dart';
-import 'ui/wallpaper/wallpaper_photo_picker.dart';
 import 'core/frame_diagnostics.dart';
 import 'core/startup_trace.dart';
 import 'core/startup_tasks.dart';
@@ -37,7 +39,12 @@ Future<void> main() async {
   StartupTrace.begin();
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
-  await AppLocale.instance.restore();
+  // Restore branding before the first Flutter frame, avoiding a flash of the
+  // bundled logo followed by the custom image. No plugin engine is needed.
+  await Future.wait([
+    AppLocale.instance.restore(),
+    AppIconSettings.instance.restore(),
+  ]);
   // Configure system bars before attaching the bootstrap UI.
   await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
   startFrameDiagnostics();
@@ -93,6 +100,7 @@ Future<void> _startup() async {
     await Future.wait([
       AppearanceSettings.instance.restore(),
       WallpaperSettings.instance.restore(),
+      AppIconSettings.desktopInstance.restore(),
     ]);
   });
   final engine = failures.guard('engineAndPlugins', () async {
@@ -109,12 +117,16 @@ Future<void> _startup() async {
   final handler = await audio;
   await library;
   await appearance;
-  // A failed recovered image must not prevent music playback or discard the
-  // previously persisted wallpaper. Avoid logging the selected photo path.
+  // Route the one Android lost-photo mailbox by its persisted purpose; an icon
+  // choice must never become a wallpaper. Avoid logging selected photo paths.
   try {
-    await WallpaperPhotoPicker.recoverLostSelection();
+    await AppearancePhotoPicker.recover(
+      importWallpaper: WallpaperSettings.instance.importImage,
+      importStartupLogo: AppIconSettings.instance.importImage,
+      importDesktopIcon: AppIconSettings.desktopInstance.importImage,
+    );
   } catch (_) {
-    debugPrint('Wallpaper photo recovery failed; previous settings retained.');
+    debugPrint('Appearance photo recovery failed; previous settings retained.');
   }
   failures.throwFirst();
 
@@ -188,17 +200,7 @@ class BootstrapApp extends StatelessWidget {
         home: Builder(
           builder: (context) => BakaSystemBars(
             brightness: Theme.of(context).brightness,
-            child: Scaffold(
-              body: Center(
-                child: Image.asset(
-                  'assets/branding/logo.png',
-                  width: 192,
-                  height: 192,
-                  fit: BoxFit.contain,
-                  semanticLabel: 'BakaMusic',
-                ),
-              ),
-            ),
+            child: Scaffold(body: Center(child: const AppStartupLogo())),
           ),
         ),
       ),

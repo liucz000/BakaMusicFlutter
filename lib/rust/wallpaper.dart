@@ -19,23 +19,38 @@ class WallpaperException implements Exception {
 
 /// Filesystem/image work is separate from UI preference persistence so a
 /// failed preference write can retain the old image and clean up the new one.
-abstract interface class WallpaperStore {
+abstract interface class AppearanceImageStore {
   Future<String> importImage(String source);
   Future<String?> resolve(String asset);
   Future<void> prune(String? keep);
 }
 
-class NativeWallpaperStore implements WallpaperStore {
+// Kept for existing wallpaper callers; icons use the same native transactions.
+typedef WallpaperStore = AppearanceImageStore;
+
+class NativeWallpaperStore implements AppearanceImageStore {
   NativeWallpaperStore({Future<Directory> Function()? supportDirectory})
-    : _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
+    : this._(supportDirectory: supportDirectory);
+
+  NativeWallpaperStore._({
+    Future<Directory> Function()? supportDirectory,
+    this._kind = 'wallpaper',
+    this._subdirectory = 'wallpapers',
+  }) : _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
 
   final Future<Directory> Function() _supportDirectory;
+  final String _kind;
+  final String _subdirectory;
 
   Future<Map<String, dynamic>> _run(Map<String, Object?> command) async {
     // Never persist the container's absolute path (not stable across iOS
     // installation/renewal). Only the native content-addressed name is saved.
-    final directory = p.join((await _supportDirectory()).path, 'wallpapers');
-    return _invokeWallpaper({...command, 'directory': directory});
+    final directory = p.join((await _supportDirectory()).path, _subdirectory);
+    return _invokeWallpaper({
+      ...command,
+      'directory': directory,
+      'kind': _kind,
+    });
   }
 
   @override
@@ -51,6 +66,16 @@ class NativeWallpaperStore implements WallpaperStore {
   Future<void> prune(String? keep) async {
     await _run({'operation': 'prune', 'keep': keep});
   }
+}
+
+/// 512 px, centered square PNGs in their own content-addressed namespace.
+/// The existing native image ABI owns decoding, EXIF, cropping and publication.
+class NativeAppIconStore extends NativeWallpaperStore {
+  NativeAppIconStore({super.supportDirectory, bool desktop = false})
+    : super._(
+        kind: 'app_icon',
+        subdirectory: desktop ? 'desktop-icons' : 'startup-logos',
+      );
 }
 
 Future<Map<String, dynamic>> _invokeWallpaper(Map<String, Object?> command) =>

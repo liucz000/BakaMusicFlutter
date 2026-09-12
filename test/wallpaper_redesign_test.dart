@@ -5,7 +5,7 @@ import 'package:baka_music/ui/wallpaper/wallpaper_settings.dart';
 import 'wallpaper_settings_test.dart' show MemoryWallpaperStore;
 
 import 'package:baka_music/features/settings/appearance_preferences.dart';
-import 'package:baka_music/features/settings/wallpaper_settings_page.dart';
+import 'package:baka_music/features/settings/appearance_customization_page.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +17,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets(
-    'wallpaper entry has no icon, summary or divider and opens its own page',
+    'wallpaper and icon settings share one card entry and secondary page',
     (tester) async {
       await tester.pumpWidget(
         MiuixTheme(
@@ -31,9 +31,11 @@ void main() {
           ),
         ),
       );
-      final entry = find.byKey(const ValueKey('wallpaper-entry'));
+      final entry = find.byKey(
+        const ValueKey('appearance-customization-entry'),
+      );
       final preference = tester.widget<MiuixArrowPreference>(entry);
-      expect(preference.summary, isNull);
+      expect(preference.summary, '更换桌面图标、启动图案和应用壁纸');
       expect(preference.startAction, isNull);
       expect(find.byType(Divider), findsNothing);
       expect(find.byKey(const ValueKey('wallpaper-picker')), findsNothing);
@@ -44,7 +46,9 @@ void main() {
       await tester.ensureVisible(entry);
       await tester.tap(entry);
       await tester.pumpAndSettle();
-      expect(find.byType(WallpaperSettingsPage), findsOneWidget);
+      expect(find.byType(AppearanceCustomizationPage), findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop-icon-picker')), findsOneWidget);
+      expect(find.byKey(const ValueKey('startup-icon-picker')), findsOneWidget);
       expect(
         find.ancestor(
           of: find.byKey(const ValueKey('wallpaper-picker')),
@@ -80,9 +84,9 @@ void main() {
                   size: size,
                   textScaler: TextScaler.linear(2),
                 ),
-                child: WallpaperSettingsPage(
-                  settings: settings,
-                  pickImage: () async => null,
+                child: AppearanceCustomizationPage(
+                  wallpaperSettings: settings,
+                  pickWallpaper: () async => null,
                 ),
               ),
             ),

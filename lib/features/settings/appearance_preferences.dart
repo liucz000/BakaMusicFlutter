@@ -6,7 +6,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../ui/appearance.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'language_preference.dart';
-import 'wallpaper_settings_page.dart';
+import 'appearance_customization_page.dart';
 
 /// All appearance controls live in the same settings card.
 class AppearancePreferences extends StatefulWidget {
@@ -183,11 +183,12 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                 ],
               ],
               MiuixArrowPreference(
-                key: const ValueKey('wallpaper-entry'),
-                title: tr('自定义主题壁纸'),
+                key: const ValueKey('appearance-customization-entry'),
+                title: tr('图标与壁纸'),
+                summary: tr('更换桌面图标、启动图案和应用壁纸'),
                 onClick: () => Navigator.of(context).push(
                   AdaptivePageRoute<void>(
-                    builder: (_) => const WallpaperSettingsPage(),
+                    builder: (_) => const AppearanceCustomizationPage(),
                   ),
                 ),
               ),

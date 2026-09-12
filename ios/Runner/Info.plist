@@ -31,7 +31,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>选择照片作为自定义壁纸</string>
+	<string>选择照片，用于设置壁纸、桌面图标和启动图案</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

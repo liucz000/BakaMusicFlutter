@@ -2,6 +2,26 @@
 
 最后更新：2026-09-12（Asia/Shanghai）。
 
+## 本次图标与壁纸界面优化（2026-09-12）
+
+- 已实现（本提交；主机验证通过，Apple/设备待验证）：桌面图标、启动图案、壁纸继续各占共享卡片；80 dp 紧凑预览与用途说明并排，窄屏大字号自动上下排列，顶栏标题避让返回按钮。简繁中文/英文统一为用户文案，iOS 选图与恢复默认提示后续导出，Android 提示添加或更新；清理 20 条已停用的翻译键。检查了设置主页面各分组，下载路径、播放/后台选项和 WebDAV 表单仍在对应卡片内。
+- 已修复并回归：损坏 JSON、缺失或非法 `asset` 均保留可恢复图标副本；显式 `{"asset": null}` 才表示恢复默认。两个图标目标均覆盖，新用例修复前 **9 项通过、1 项失败**，修复后定向和全量通过，失败证据保留。
+- 验证环境：Windows / Flutter 3.47.2 / Dart 3.13.2 / Rust 1.93.1 / Python 3.13.5；基线 `e57080b` 加本次功能。11 文件专项 **83 项通过**，`flutter test --no-pub --concurrency=1` **656 项通过**（3 分 02 秒），`flutter analyze --no-pub` 零问题；`python -m unittest discover -s scripts -p test_ios_shell.py -v` **6 项通过**。暂存 Rust 快照核对 255 个文件一致，FFI lib **89 项通过、1 项既有在线测试 ignored**（含 12 项图片用例），host DLL 构建成功；命令与范围见 [图标与壁纸验证](APPEARANCE_CUSTOMIZATION.md#验证入口)。
+- 构建与视觉：Android NDK 29.0.14206865 的 ARM64 Rust release 库及 **ARM64 debug APK 构建成功**；APK 内 FFI 为 AArch64，`baka_wallpaper` 导出已核对，归档 `native-lyric-renderer` 未启用。保留既有 package_info_plus KGP 迁移提示。**11 项真实字体视觉 fixture 通过、21 张 Noto Sans SC / Material Icons 主机截图已复核**，覆盖三语、横竖屏及两倍字号；21 个 Dart 文件、Rust 图片模块格式检查与 diff 检查通过。以上均为主机/构建证据。
+- 验证历史与证据：上轮全量 654 项通过；末轮 Rust 编译随会话中断未得到结果，本轮已重新验证。上轮截图与全量测试争用 SQLite DLL，串行复跑通过；本轮 C 盘余量较低，TEMP/TMP 使用 D 盘忽略目录。日志、截图、源码快照、APK 与校验清单在 `artifacts/appearance-polish/resume/`，前置记录保留在 `artifacts/app-icon/`；构建物、对话原文和无关 Rust 工作区改动均排除在功能提交外。
+- 待验证/下一步：Apple 编译、静态 Rust 集成、模拟器/真机 Photos/HEIC/Files/iPad、系统桌面操作与冷启动继续待验收；既有 parity、完整迁移与免费账户签名/续签限制仍保留。顶栏透明度、播放队列/导入歌单/通过 ID 播放页的壁纸、表单和面板主题均保持原范围；后续 A/B/C 方案见 [设置页方案](APPEARANCE_CUSTOMIZATION.md#后续方案待实施)，按轻透壁纸 → 表单面板 → 高级自定义渐进实施。
+
+## 本次自定义桌面图标与启动屏 Logo（2026-09-12）
+
+以下为前置实现阶段的历史记录；最终布局、文案和集成验证以上方收尾条目为准。
+
+- 已实现（本提交；主机验证通过，Apple/设备待验证）：“图标与壁纸”统一二级页面，桌面图标、Flutter 启动屏 Logo、壁纸各占独立卡片。桌面与启动图使用不同偏好键和存储目录，分别选图/恢复默认，也可显式复制另一项图片而不保持联动。Android 接系统固定快捷方式，iOS 接 Files 图标导出及快捷指令添加主屏幕说明；说明见 [图标与启动屏](APPEARANCE_CUSTOMIZATION.md)。
+- 范围已区分：任意上传图片用于桌面快捷入口与 Flutter 启动页；原安装图标和最初的系统原生开屏仍使用包内资源，其他页面图标保持原样。iOS 桌面入口由用户在快捷指令中完成，不标作原安装图标已替换。
+- Windows / Flutter 3.47.2 / Dart 3.13.2 / Rust 1.93.1：11 文件专项 **81 项通过**；基线 `78d2205` 加本次功能的隔离快照，`flutter test --no-pub --concurrency=1` **650 项通过**（3 分 22 秒），`flutter analyze --no-pub` 零问题。Rust FFI lib **83 项通过、1 项既有在线测试 ignored**，含 12 项图片用例；host DLL 构建、锁文件获取、6 项 iOS 主机静态检查通过。
+- 三语/横竖屏/两倍字及普通字号的 **20 张 Noto Sans SC 主机截图已复核**，11 项视觉 fixture 通过。Android NDK 29.0.14206865 的 ARM64 Rust release 库、**ARM64 debug APK 构建成功**；确认 `baka_wallpaper` 导出且未启用归档歌词 renderer。既有 package_info_plus KGP 迁移提示保留。日志、截图、快照与 APK 位于忽略目录 `artifacts/app-icon/`；不是设备证据，也不含同期独立插件/播放页变更。
+- 验证历史保留：初次 9 项 lint 及私有初始化形参调用名已修正；文件与截图 fixture 的 fake-async 等待已改用 `tester.runAsync`。首次全量 649 项通过/1 项 `lazy_plugin_bridge_test` 30 秒超时，该文件保持原样，单独复跑通过后全量 650 项通过，未判定超时根因。首次交叉构建从快照根目录启动，未读取 Rust 子目录 linker 配置；改在 Rust 目录使用明确的 NDK linker 后通过。失败与成功日志分开保存。
+- 待验证：Apple 编译、静态 Rust 集成、照片/HEIC/Files/iPad、两端系统桌面操作及冷启动；Android 真实确认/取消/更新/Activity 回收保持设备待办。既有 parity、免费账户签名/续签和完整迁移待办保持不变。
+
 ## 本次横屏侧栏完善（2026-09-12）
 
 - 已实现（本提交），主机验证通过：四项在安全区内上下对齐、等距分布；超出高度时保留滚动与至少 48 dp 点击区。壁纸模式移除 86% 不透明的通栏矩形，仅选中项显示局部圆角底色；宽窗展开控制、窄窗/IME 策略及页面状态保留。

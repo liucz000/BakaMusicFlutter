@@ -1,4 +1,4 @@
-import '../../ui/wallpaper/wallpaper_photo_picker.dart';
+import '../../ui/appearance_photo_picker.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -59,7 +59,14 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
   }
 
   Future<void> _choose() => _run(() async {
-    final path = await (widget.pickImage ?? WallpaperPhotoPicker.pick)();
+    if (widget.pickImage == null) {
+      await AppearancePhotoPicker.choose(
+        purpose: AppearancePhotoPurpose.wallpaper,
+        importImage: _settings.importImage,
+      );
+      return;
+    }
+    final path = await widget.pickImage!();
     if (path == null) return; // System cancellation leaves all state untouched.
     await _settings.importImage(path);
   });
@@ -82,6 +89,15 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                tr('为首页、搜索、音乐库和设置换上喜欢的背景。'),
+                style: theme.textStyles.body2.copyWith(
+                  color: theme.colors.onSurfaceVariantSummary,
+                ),
+              ),
+            ),
             MiuixArrowPreference(
               key: const ValueKey('wallpaper-picker'),
               title: tr('壁纸图片'),
@@ -190,7 +206,7 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                 ),
                 MiuixSliderPreference(
                   key: const ValueKey('wallpaper-blur'),
-                  title: tr('壁纸模糊'),
+                  title: tr('模糊程度'),
                   value: preview.blur,
                   valueText: '${preview.blur.round()}',
                   max: WallpaperOptions.maxBlur,
@@ -201,8 +217,8 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                 ),
                 MiuixSliderPreference(
                   key: const ValueKey('wallpaper-scrim-control'),
-                  title: tr('壁纸遮罩'),
-                  summary: tr('调高后文字更清晰'),
+                  title: tr('背景淡化'),
+                  summary: tr('调高后背景更柔和，文字更清晰'),
                   value: preview.scrim,
                   valueText: '${(preview.scrim * 100).round()}%',
                   min: WallpaperOptions.minScrim,
@@ -212,7 +228,7 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                   onValueChangeFinished: _saveAdjustments,
                 ),
                 CompactDropdownPreference(
-                  title: tr('壁纸适配'),
+                  title: tr('显示方式'),
                   summary: options.fit == WallpaperFit.cover
                       ? tr('铺满背景，超出部分居中裁剪')
                       : tr('保留完整图片，空白处使用主题底色'),
@@ -240,7 +256,7 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
               MiuixArrowPreference(
                 key: const ValueKey('wallpaper-remove'),
                 title: tr('移除壁纸'),
-                summary: tr('只删除应用内副本，原图片保持不变'),
+                summary: tr('恢复默认背景，保留原照片'),
                 enabled: !_busy,
                 onClick: () => _run(_settings.remove),
               ),

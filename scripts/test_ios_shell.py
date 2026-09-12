@@ -37,7 +37,7 @@ class IosShellTests(unittest.TestCase):
         self.assertFalse(info["UIApplicationSceneManifest"]["UIApplicationSupportsMultipleScenes"])
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertNotIn("UIFileSharingEnabled", info)
-        self.assertEqual(info["NSPhotoLibraryUsageDescription"], "选择照片作为自定义壁纸")
+        self.assertEqual(info["NSPhotoLibraryUsageDescription"], "选择照片，用于设置壁纸、桌面图标和启动图案")
         for key in ("NSMicrophoneUsageDescription", "NSContactsUsageDescription", "NSCameraUsageDescription", "NSPhotoLibraryAddUsageDescription"):
             self.assertNotIn(key, info)
 
@@ -78,6 +78,18 @@ class IosShellTests(unittest.TestCase):
         self.assertIn("FlutterImplicitEngineDelegate", delegate)
         self.assertIn("GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)", delegate)
         self.assertIn("FlutterSceneDelegate", (IOS / "Runner/SceneDelegate.swift").read_text())
+
+    def test_icon_export_is_registered_without_dynamic_bundle_icon_claims(self):
+        delegate = (IOS / "Runner/AppDelegate.swift").read_text()
+        self.assertIn('registrar(forPlugin: "AppIconPlugin")', delegate)
+        plugin = (IOS / "Runner/AppIconPlugin.swift").read_text()
+        for contract in ("UIDocumentPickerViewController(forExporting:", "asCopy: true",
+                         "documentPickerWasCancelled", "presentationControllerDidDismiss",
+                         "registrar.viewController()", 'finish("cancelled")'):
+            self.assertIn(contract, plugin)
+        self.assertNotIn("setAlternateIconName", plugin)
+        project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
+        self.assertEqual(project.count("AppIconPlugin.swift in Sources"), 2)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
-//! Bounded, metadata-free wallpaper imports. The UI stores only an asset name;
+//! Bounded, metadata-free appearance images. The wallpaper ABI also accepts an
+//! optional app_icon kind so both features share the same audited import path.
+//! The UI stores only an asset name;
 //! the current application-support directory is supplied on every operation.
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
@@ -20,6 +22,31 @@ const FORMAT_ERROR: &str = "wallpaper_format";
 const DECODE_ERROR: &str = "wallpaper_decode";
 const ASSET_ERROR: &str = "wallpaper_asset";
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum ImageKind {
+    #[default]
+    Wallpaper,
+    AppIcon,
+}
+
+impl ImageKind {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Wallpaper => "wallpaper-",
+            Self::AppIcon => "app-icon-",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Request {
+    #[serde(default)]
+    kind: ImageKind,
+    #[serde(flatten)]
+    command: Command,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 enum Command {
@@ -37,9 +64,9 @@ enum Command {
     },
 }
 
-fn valid_asset(asset: &str) -> bool {
+fn valid_asset(asset: &str, kind: ImageKind) -> bool {
     asset
-        .strip_prefix("wallpaper-")
+        .strip_prefix(kind.prefix())
         .and_then(|s| s.strip_suffix(".png"))
         .is_some_and(|hash| {
             hash.len() == 64
@@ -69,7 +96,7 @@ fn image_error(error: image::ImageError) -> String {
     .into()
 }
 
-fn normalize(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+fn normalize(bytes: &[u8], kind: ImageKind) -> Result<(Vec<u8>, u32, u32), String> {
     if bytes.len() as u64 > MAX_INPUT_BYTES {
         return Err(SIZE_ERROR.into());
     }
@@ -95,7 +122,18 @@ fn normalize(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     let orientation = decoder.orientation().map_err(image_error)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(image_error)?;
     image.apply_orientation(orientation);
-    if image.width() > MAX_OUTPUT_EDGE || image.height() > MAX_OUTPUT_EDGE {
+    if kind == ImageKind::AppIcon {
+        // Crop after EXIF orientation; the preview, Flutter splash and system
+        // shortcut all use the identical square, without source metadata.
+        let edge = image.width().min(image.height());
+        image = image.crop_imm(
+            (image.width() - edge) / 2,
+            (image.height() - edge) / 2,
+            edge,
+            edge,
+        );
+        image = image.resize_exact(512, 512, image::imageops::FilterType::Triangle);
+    } else if image.width() > MAX_OUTPUT_EDGE || image.height() > MAX_OUTPUT_EDGE {
         image = image.resize(
             MAX_OUTPUT_EDGE,
             MAX_OUTPUT_EDGE,
@@ -113,7 +151,7 @@ fn normalize(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     Ok((output.into_inner(), width, height))
 }
 
-fn import(directory: &Path, source: &Path) -> Result<Value, String> {
+fn import(directory: &Path, source: &Path, kind: ImageKind) -> Result<Value, String> {
     let file = File::open(source).map_err(|_| IO_ERROR.to_owned())?;
     let metadata = file.metadata().map_err(|_| IO_ERROR.to_owned())?;
     if !metadata.is_file() {
@@ -127,12 +165,12 @@ fn import(directory: &Path, source: &Path) -> Result<Value, String> {
     file.take(MAX_INPUT_BYTES + 1)
         .read_to_end(&mut input)
         .map_err(|_| IO_ERROR.to_owned())?;
-    let (encoded, width, height) = normalize(&input)?;
+    let (encoded, width, height) = normalize(&input, kind)?;
     let hash: String = Sha256::digest(&encoded)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let asset = format!("wallpaper-{hash}.png");
+    let asset = format!("{}{hash}.png", kind.prefix());
     fs::create_dir_all(directory).map_err(|_| IO_ERROR.to_owned())?;
     let mut staged = tempfile::Builder::new()
         .prefix(".wallpaper-import-")
@@ -153,8 +191,8 @@ fn import(directory: &Path, source: &Path) -> Result<Value, String> {
     Ok(json!({ "asset": asset, "width": width, "height": height }))
 }
 
-fn resolve(directory: &Path, asset: &str) -> Result<Value, String> {
-    if !valid_asset(asset) {
+fn resolve(directory: &Path, asset: &str, kind: ImageKind) -> Result<Value, String> {
+    if !valid_asset(asset, kind) {
         return Err(ASSET_ERROR.into());
     }
     let path = directory.join(asset);
@@ -166,9 +204,9 @@ fn resolve(directory: &Path, asset: &str) -> Result<Value, String> {
     Ok(json!({ "path": exists.then(|| path.to_string_lossy().into_owned()) }))
 }
 
-fn prune(directory: &Path, keep: Option<&str>) -> Result<Value, String> {
+fn prune(directory: &Path, keep: Option<&str>, kind: ImageKind) -> Result<Value, String> {
     // Validate *before* deleting anything, including on an absent directory.
-    if keep.is_some_and(|asset| !valid_asset(asset)) {
+    if keep.is_some_and(|asset| !valid_asset(asset, kind)) {
         return Err(ASSET_ERROR.into());
     }
     let entries = match fs::read_dir(directory) {
@@ -182,7 +220,7 @@ fn prune(directory: &Path, keep: Option<&str>) -> Result<Value, String> {
         let Some(name) = name.to_str() else { continue };
         // No recursion, no symlinks and no original user files. Only exact
         // names emitted by import() inside the dedicated directory are owned.
-        if valid_asset(name)
+        if valid_asset(name, kind)
             && Some(name) != keep
             && entry
                 .file_type()
@@ -195,7 +233,7 @@ fn prune(directory: &Path, keep: Option<&str>) -> Result<Value, String> {
     Ok(json!({}))
 }
 
-fn execute(command: Command) -> Result<Value, String> {
+fn execute(Request { kind, command }: Request) -> Result<Value, String> {
     let directory = match &command {
         Command::Import { directory, .. }
         | Command::Resolve { directory, .. }
@@ -205,9 +243,9 @@ fn execute(command: Command) -> Result<Value, String> {
         return Err(IO_ERROR.into());
     }
     match &command {
-        Command::Import { source, .. } => import(directory, Path::new(source)),
-        Command::Resolve { asset, .. } => resolve(directory, asset),
-        Command::Prune { keep, .. } => prune(directory, keep.as_deref()),
+        Command::Import { source, .. } => import(directory, Path::new(source), kind),
+        Command::Resolve { asset, .. } => resolve(directory, asset, kind),
+        Command::Prune { keep, .. } => prune(directory, keep.as_deref(), kind),
     }
 }
 
@@ -240,6 +278,95 @@ pub unsafe extern "C" fn baka_wallpaper(input: *const c_char) -> *mut c_char {
 mod tests {
     use super::*;
     use image::{ImageBuffer, Rgba};
+
+    // Keep the original wallpaper regression cases exercising the default kind.
+    fn valid_asset(asset: &str) -> bool {
+        super::valid_asset(asset, ImageKind::Wallpaper)
+    }
+    fn normalize(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+        super::normalize(bytes, ImageKind::Wallpaper)
+    }
+    fn import(directory: &Path, source: &Path) -> Result<Value, String> {
+        super::import(directory, source, ImageKind::Wallpaper)
+    }
+    fn resolve(directory: &Path, asset: &str) -> Result<Value, String> {
+        super::resolve(directory, asset, ImageKind::Wallpaper)
+    }
+    fn prune(directory: &Path, keep: Option<&str>) -> Result<Value, String> {
+        super::prune(directory, keep, ImageKind::Wallpaper)
+    }
+
+    #[test]
+    fn icon_crops_the_center_to_a_bounded_square_and_preserves_alpha() {
+        let mut image = ImageBuffer::from_pixel(16, 8, Rgba([255_u8, 0, 0, 255]));
+        for x in 4..12 {
+            for y in 0..8 {
+                image.put_pixel(x, y, Rgba([20, 90, 180, 150]));
+            }
+        }
+        let mut input = Cursor::new(Vec::new());
+        image.write_to(&mut input, ImageFormat::Png).unwrap();
+        let (output, width, height) =
+            super::normalize(input.get_ref(), ImageKind::AppIcon).unwrap();
+        assert_eq!((width, height), (512, 512));
+        let decoded = image::load_from_memory(&output).unwrap().into_rgba8();
+        assert!(decoded.pixels().all(|pixel| pixel.0 == [20, 90, 180, 150]));
+        assert!(!output.windows(4).any(|chunk| chunk == b"eXIf"));
+    }
+
+    #[test]
+    fn icon_assets_are_independent_and_cleanup_never_removes_wallpapers() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("original.png");
+        fixture(&source, 40);
+        let original = fs::read(&source).unwrap();
+        let root = temp.path().join("images");
+        let wallpaper = import(&root, &source).unwrap();
+        let icon = super::import(&root, &source, ImageKind::AppIcon).unwrap();
+        let asset = icon["asset"].as_str().unwrap();
+        assert!(super::valid_asset(asset, ImageKind::AppIcon));
+        assert!(!valid_asset(asset));
+        assert_eq!(icon["width"], 512);
+        assert_eq!(icon["height"], 512);
+        assert_eq!(
+            super::import(&root, &source, ImageKind::AppIcon).unwrap(),
+            icon
+        );
+        assert_eq!(resolve(&root, asset).unwrap_err(), ASSET_ERROR);
+        assert_eq!(prune(&root, Some(asset)).unwrap_err(), ASSET_ERROR);
+        super::prune(&root, None, ImageKind::AppIcon).unwrap();
+        assert!(!root.join(asset).exists());
+        assert!(root.join(wallpaper["asset"].as_str().unwrap()).is_file());
+        assert_eq!(fs::read(source).unwrap(), original);
+    }
+
+    #[test]
+    fn legacy_requests_default_to_wallpaper_and_unknown_kinds_are_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        for (kind, prefix) in [(None, "wallpaper-"), (Some("app_icon"), "app-icon-")] {
+            let source = temp.path().join("source.png");
+            fixture(&source, 40);
+            let mut request = json!({
+                "operation": "import", "source": source,
+                "directory": temp.path().join("output"),
+            });
+            if let Some(kind) = kind {
+                request["kind"] = json!(kind);
+            }
+            let result = execute(serde_json::from_value(request).unwrap()).unwrap();
+            assert!(result["asset"].as_str().unwrap().starts_with(prefix));
+        }
+        assert!(
+            serde_json::from_value::<Request>(json!({
+                "operation": "prune", "directory": temp.path(), "kind": "unknown"
+            }))
+            .is_err()
+        );
+        assert_eq!(
+            super::normalize(b"invalid", ImageKind::AppIcon).unwrap_err(),
+            FORMAT_ERROR
+        );
+    }
 
     fn fixture(path: &Path, color: u8) {
         ImageBuffer::from_pixel(32, 20, Rgba([color, 90, 180, 150]))

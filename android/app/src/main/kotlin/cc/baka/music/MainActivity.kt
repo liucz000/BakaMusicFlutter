@@ -42,6 +42,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(AppIconPlugin::class.java)) {
+            flutterEngine.plugins.add(AppIconPlugin())
+        }
         if (!flutterEngine.plugins.has(DesktopLyricsPlugin::class.java)) {
             flutterEngine.plugins.add(DesktopLyricsPlugin())
         }
