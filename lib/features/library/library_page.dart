@@ -20,6 +20,7 @@ import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'music_input_page.dart';
 import 'library_stat_card.dart';
+import 'library_icon_badge.dart';
 
 enum _LibraryView { overview, favorites, history, playlist }
 
@@ -382,48 +383,6 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Widget _collectionCard({
-    required BuildContext context,
-    required String title,
-    required String count,
-    required IconData icon,
-    required VoidCallback onPressed,
-  }) {
-    final theme = MiuixTheme.of(context);
-    return BakaCard(
-      onPressed: onPressed,
-      feedbackType: MiuixPressFeedbackType.sink,
-      insideMargin: const EdgeInsets.all(16),
-      child: SizedBox(
-        height: 88,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Icon(icon, color: theme.colors.primary, size: 28),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textStyles.subtitle,
-                ),
-                Text(
-                  count,
-                  style: theme.textStyles.body2.copyWith(
-                    color: theme.colors.onSurfaceVariantSummary,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _playlistIcon(BuildContext context) {
     final theme = MiuixTheme.of(context);
     return Container(
@@ -501,28 +460,29 @@ class _LibraryPageState extends State<LibraryPage> {
       ),
       children: [
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: _collectionCard(
-                context: context,
-                title: tr("我喜欢"),
-                count: tr("{0} 首", [_favorites.length]),
-                icon: Icons.favorite_rounded,
-                onPressed: () => _openCollection(_LibraryView.favorites),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: LibraryStatCard(
+                  label: tr("我喜欢"),
+                  value: tr("{0} 首", [_favorites.length]),
+                  icon: Icons.favorite_rounded,
+                  onPressed: () => _openCollection(_LibraryView.favorites),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _collectionCard(
-                context: context,
-                title: tr("最近播放"),
-                count: tr("{0} 首", [_history.length]),
-                icon: Icons.history_rounded,
-                onPressed: () => _openCollection(_LibraryView.history),
+              const SizedBox(width: 12),
+              Expanded(
+                child: LibraryStatCard(
+                  label: tr("最近播放"),
+                  value: tr("{0} 首", [_history.length]),
+                  icon: Icons.history_rounded,
+                  onPressed: () => _openCollection(_LibraryView.history),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
@@ -559,18 +519,9 @@ class _LibraryPageState extends State<LibraryPage> {
                 : '${_stats.topTrack!.artists.join(' / ')} · '
                       '${tr("播放 {0} 次 · ", [_stats.topTrackPlayCount])}'
                       '${tr("共 {0} 首", [_stats.uniqueTrackCount])}',
-            startAction: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: theme.colors.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                Icons.equalizer_rounded,
-                color: theme.colors.onPrimaryContainer,
-              ),
+            startAction: const LibraryIconBadge(
+              icon: Icons.equalizer_rounded,
+              size: 48,
             ),
           ),
         ),
