@@ -194,11 +194,11 @@ void main() {
   });
 
   group('createBackupFileName', () {
-    test('format matches MusicFree naming', () {
-      // 2026-08-29T00:00:00Z
-      final name = createBackupFileName(1787952000000);
-      expect(name, startsWith('MusicFreeBackup-'));
-      expect(name, endsWith('.json'));
+    test('uses BakaMusic branding with a filesystem-safe UTC timestamp', () {
+      final name = createBackupFileName(
+        DateTime.parse('2026-09-13T00:51:17.123+08:00').millisecondsSinceEpoch,
+      );
+      expect(name, 'BakaMusicBackup-2026-09-12T16-51-17Z.json');
       expect(name, isNot(contains(':')));
     });
   });

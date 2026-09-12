@@ -72,7 +72,8 @@ class BackupFileService {
           (entity) =>
               entity is File &&
               entity.path.toLowerCase().endsWith('.json') &&
-              entity.path.contains('MusicFreeBackup-'),
+              (entity.uri.pathSegments.last.startsWith('BakaMusicBackup-') ||
+                  entity.uri.pathSegments.last.startsWith('MusicFreeBackup-')),
         )
         .cast<File>()
         .toList();

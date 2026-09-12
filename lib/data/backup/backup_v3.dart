@@ -258,7 +258,7 @@ ParsedBackup parseBackupPayload(Object source) {
   throw BackupFormatException('Unsupported backup schema or version');
 }
 
-/// 备份文件名（与 MusicFree 命名兼容）。
+/// BakaMusic 备份文件名；旧备份的导入兼容性由内容格式决定。
 String createBackupFileName([int? createdAtMs]) {
   final created =
       DateTime.fromMillisecondsSinceEpoch(
@@ -268,5 +268,5 @@ String createBackupFileName([int? createdAtMs]) {
           .toIso8601String()
           .replaceFirst(RegExp(r'\.\d{3}Z$'), 'Z')
           .replaceAll(':', '-');
-  return 'MusicFreeBackup-$created.json';
+  return 'BakaMusicBackup-$created.json';
 }
