@@ -42,6 +42,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
   bool _measureScheduled = false;
   bool _presented = false;
   bool _adjusting = false;
+  bool _dragging = false;
   bool _playing = false, _expanded = false;
   String _title = 'BakaMusic', _status = '等待播放';
   Timer? _collapse;
@@ -305,6 +306,23 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
     );
   }
 
+  void _beginDrag(DragStartDetails _) {
+    _dragging = true;
+    _touch();
+    unawaited(_call('beginDrag'));
+  }
+
+  void _updateDrag(DragUpdateDetails event) {
+    unawaited(_call('drag', {'dx': event.delta.dx, 'dy': event.delta.dy}));
+  }
+
+  void _endDrag() {
+    // Finish only the winning axis. Accepted pointer cancellation also ends it.
+    if (!_dragging) return;
+    _dragging = false;
+    unawaited(_call('endDrag'));
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
@@ -397,48 +415,57 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                         physics: _expanded
                             ? null
                             : const NeverScrollableScrollPhysics(),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            setState(() => _expanded = !_expanded);
-                            _touch();
-                            _measure();
-                          },
-                          onPanStart: (_) {
-                            _touch();
-                            unawaited(_call('beginDrag'));
-                          },
-                          onPanUpdate: (event) => _call('drag', {
-                            'dx': event.delta.dx,
-                            'dy': event.delta.dy,
-                          }),
-                          onPanEnd: (_) => _call('endDrag'),
-                          onPanCancel: () => _call('endDrag'),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (_visible.isEmpty) ...[
-                                  Text(
-                                    _title,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: _settings.fontSize,
-                                      fontWeight: FontWeight.bold,
+                        child: ConstrainedBox(
+                          // Include empty space below short lyrics in the drag target.
+                          constraints: BoxConstraints(
+                            minHeight: _expanded ? 144 : (_lyricHeight ?? 0),
+                          ),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              setState(() => _expanded = !_expanded);
+                              _touch();
+                              _measure();
+                            },
+                            // Match Scrollable's axis touch slop: a pan recognizer
+                            // waits longer and loses slow vertical drags to stretching.
+                            onVerticalDragStart: _beginDrag,
+                            onVerticalDragUpdate: _updateDrag,
+                            onVerticalDragEnd: (_) => _endDrag(),
+                            onHorizontalDragStart: _beginDrag,
+                            onHorizontalDragUpdate: _updateDrag,
+                            onHorizontalDragEnd: (_) => _endDrag(),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                12,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (_visible.isEmpty) ...[
+                                    Text(
+                                      _title,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: _settings.fontSize,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    _status.isEmpty ? tr("前奏…") : tr(_status),
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white70,
+                                    Text(
+                                      _status.isEmpty ? tr("前奏…") : tr(_status),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.white70,
+                                      ),
                                     ),
-                                  ),
-                                ] else
-                                  ..._visible.map(_line),
-                              ],
+                                  ] else
+                                    ..._visible.map(_line),
+                                ],
+                              ),
                             ),
                           ),
                         ),
