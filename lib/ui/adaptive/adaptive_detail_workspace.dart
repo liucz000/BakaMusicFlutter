@@ -1,0 +1,328 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'adaptive_display_region.dart';
+import 'adaptive_layout.dart';
+
+@immutable
+class AdaptiveWorkspaceLayout {
+  factory AdaptiveWorkspaceLayout(
+    AdaptiveDisplayRegions display,
+    TextDirection direction,
+  ) {
+    final primary = display.primary(direction);
+    var master = primary, detail = primary;
+    var navigation = AdaptiveLayout.from(display.mediaFor(primary));
+    // A real hinge is the divider. Never subtract its width and then lay out
+    // across it; two physical regions own their own insets and popup hosts.
+    final candidates =
+        display.regions.where((r) {
+          final size = display.usableSize(r);
+          return size.width >= 360 && size.height >= 320;
+        }).toList()..sort((a, b) {
+          final top = a.top.compareTo(b.top);
+          if (top != 0) return top;
+          return direction == TextDirection.ltr
+              ? a.left.compareTo(b.left)
+              : b.right.compareTo(a.right);
+        });
+    if (candidates.length >= 2) {
+      master = candidates[0];
+      detail = candidates[1];
+      navigation = AdaptiveLayout.from(display.mediaFor(master));
+      return AdaptiveWorkspaceLayout._(
+        primary,
+        master,
+        detail,
+        navigation,
+        true,
+      );
+    }
+    final available = display.usableSize(primary);
+    if (navigation.safeSize.width < 1000 ||
+        navigation.safeSize.height < 600 ||
+        available.height < 280) {
+      return AdaptiveWorkspaceLayout._(
+        primary,
+        master,
+        detail,
+        navigation,
+        false,
+      );
+    }
+    final rail = navigation.navigation == AppNavigationLayout.expandedRail
+        ? 240.0
+        : 80.0;
+    final safe = display.mediaFor(primary).viewPadding;
+    final width =
+        rail + 360 + (direction == TextDirection.ltr ? safe.left : safe.right);
+    if (direction == TextDirection.ltr) {
+      master = Rect.fromLTWH(primary.left, primary.top, width, primary.height);
+      detail = Rect.fromLTRB(
+        master.right + 1,
+        primary.top,
+        primary.right,
+        primary.bottom,
+      );
+    } else {
+      master = Rect.fromLTWH(
+        primary.right - width,
+        primary.top,
+        width,
+        primary.height,
+      );
+      detail = Rect.fromLTRB(
+        primary.left,
+        primary.top,
+        master.left - 1,
+        primary.bottom,
+      );
+    }
+    return AdaptiveWorkspaceLayout._(primary, master, detail, navigation, true);
+  }
+
+  const AdaptiveWorkspaceLayout._(
+    this.primary,
+    this.master,
+    this.detail,
+    this.navigation,
+    this.split,
+  );
+  final Rect primary, master, detail;
+  final AdaptiveLayout navigation;
+  final bool split;
+}
+
+/// UI navigation contract. Collection data and playback remain in services.
+class DetailWorkspaceScope extends InheritedWidget {
+  const DetailWorkspaceScope({
+    super.key,
+    required this.selection,
+    required this.open,
+    required this.update,
+    required this.close,
+    required super.child,
+  });
+  final Object? selection;
+  final Future<void> Function(Object identity, WidgetBuilder builder) open;
+  final void Function(Object identity, WidgetBuilder builder) update;
+  final ValueChanged<Object> close;
+  static DetailWorkspaceScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DetailWorkspaceScope>();
+  @override
+  bool updateShouldNotify(DetailWorkspaceScope oldWidget) =>
+      selection != oldWidget.selection;
+}
+
+class DetailPaneScope extends InheritedWidget {
+  const DetailPaneScope({
+    super.key,
+    required this.embedded,
+    required super.child,
+  });
+  final bool embedded;
+  static bool embeddedOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DetailPaneScope>()?.embedded ??
+      false;
+  @override
+  bool updateShouldNotify(DetailPaneScope oldWidget) =>
+      embedded != oldWidget.embedded;
+}
+
+class AdaptiveDetailWorkspace extends StatefulWidget {
+  const AdaptiveDetailWorkspace({
+    super.key,
+    required this.active,
+    required this.masterBuilder,
+    required this.emptyBuilder,
+  });
+  final bool active;
+  final WidgetBuilder masterBuilder, emptyBuilder;
+  @override
+  State<AdaptiveDetailWorkspace> createState() =>
+      _AdaptiveDetailWorkspaceState();
+}
+
+class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
+  final _navigator = GlobalKey<NavigatorState>();
+  final _masterFocus = FocusScopeNode(debugLabel: 'workspace-master');
+  final _detailFocus = FocusScopeNode(debugLabel: 'workspace-detail');
+  Object? _selection;
+  WidgetBuilder? _detail;
+  Completer<void>? _closed;
+  ({AdaptiveDisplayRegions display, Rect rect, AdaptiveLayout layout})?
+  _masterFrame;
+  ({AdaptiveDisplayRegions display, Rect rect, bool embedded})? _detailFrame;
+
+  Future<void> _open(Object identity, WidgetBuilder builder) {
+    if (_selection == identity) return _closed!.future;
+    _closed?.complete();
+    final closed = Completer<void>();
+    setState(() {
+      _selection = identity;
+      _detail = builder;
+      _closed = closed;
+    });
+    return closed.future;
+  }
+
+  void _update(Object identity, WidgetBuilder builder) {
+    if (_selection == identity) setState(() => _detail = builder);
+  }
+
+  void _close(Object identity) {
+    if (_selection == identity) {
+      _navigator.currentState?.popUntil((route) => route.isFirst);
+    }
+  }
+
+  void _removed(Page<Object?> page) {
+    if (page.key != ValueKey(_selection)) return;
+    setState(() {
+      _selection = null;
+      _detail = null;
+      _closed?.complete();
+      _closed = null;
+    });
+    // The origin button/list remains mounted, including its focus history.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.active) _masterFocus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _closed?.complete();
+    _masterFocus.dispose();
+    _detailFocus.dispose();
+    super.dispose();
+  }
+
+  Widget _visibility({required bool visible, required Widget child}) =>
+      Offstage(
+        offstage: !visible,
+        child: TickerMode(
+          enabled: visible,
+          child: ExcludeFocus(
+            excluding: !visible,
+            child: ExcludeSemantics(excluding: !visible, child: child),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final display = AdaptiveDisplayRegions(
+        MediaQuery.of(context),
+        size: bounds.biggest,
+      );
+      final layout = AdaptiveWorkspaceLayout(
+        display,
+        Directionality.of(context),
+      );
+      // A keyboard opening a master-side editor must not hide that editor when
+      // a tabletop's other pane becomes too short for a split view.
+      final editingMaster =
+          display.media.viewInsets.bottom > 0 && _masterFocus.hasFocus;
+      final split = widget.active && layout.split;
+      final showDetail =
+          widget.active && (split || (_selection != null && !editingMaster));
+      final showMaster = !showDetail || split;
+      final masterRect = split ? layout.master : layout.primary;
+      final detailRect = split ? layout.detail : layout.primary;
+      // Offstage still lays out its child. Freeze hidden panes' media/bounds so
+      // rotation or a tab switch does not clamp a retained scroll position to
+      // an invisible, temporarily smaller list extent.
+      if (showMaster || _masterFrame == null) {
+        _masterFrame = (
+          display: display,
+          rect: masterRect,
+          layout: split
+              ? layout.navigation.withPaneInsets(display.mediaFor(masterRect))
+              : AdaptiveLayout.from(display.mediaFor(masterRect)),
+        );
+      }
+      if (showDetail || _detailFrame == null) {
+        _detailFrame = (display: display, rect: detailRect, embedded: split);
+      }
+      final master = _masterFrame!;
+      final detail = _detailFrame!;
+      return DetailWorkspaceScope(
+        selection: _selection,
+        open: _open,
+        update: _update,
+        close: _close,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fromRect(
+              key: const ValueKey('workspace-master'),
+              rect: master.rect,
+              child: _visibility(
+                visible: showMaster,
+                child: AdaptivePane(
+                  display: master.display,
+                  region: master.rect,
+                  builder: (context) => AdaptiveLayoutScope(
+                    layout: master.layout,
+                    child: FocusScope(
+                      node: _masterFocus,
+                      onFocusChange: (_) {
+                        if (mounted) setState(() {});
+                      },
+                      child: Builder(builder: widget.masterBuilder),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fromRect(
+              key: const ValueKey('workspace-detail'),
+              rect: detail.rect,
+              child: _visibility(
+                visible: showDetail,
+                child: AdaptivePane(
+                  display: detail.display,
+                  region: detail.rect,
+                  builder: (context) => DetailPaneScope(
+                    embedded: detail.embedded,
+                    child: FocusScope(
+                      node: _detailFocus,
+                      child: NavigatorPopHandler<void>(
+                        enabled: widget.active && _selection != null,
+                        onPopWithResult: (_) {
+                          if (widget.active &&
+                              _navigator.currentState!.canPop()) {
+                            _navigator.currentState!.pop();
+                          }
+                        },
+                        child: Navigator(
+                          key: _navigator,
+                          requestFocus: showDetail,
+                          pages: [
+                            MaterialPage<void>(
+                              key: const ValueKey('workspace-empty'),
+                              child: Builder(builder: widget.emptyBuilder),
+                            ),
+                            if (_detail != null)
+                              MaterialPage<void>(
+                                key: ValueKey(_selection),
+                                child: Builder(builder: _detail!),
+                              ),
+                          ],
+                          onDidRemovePage: _removed,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}

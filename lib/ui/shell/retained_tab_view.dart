@@ -107,13 +107,21 @@ class _RetainedTabViewState extends State<RetainedTabView>
                       excluding: i != widget.index,
                       child: IgnorePointer(
                         ignoring: i != widget.index || _motion.isAnimating,
-                        child: Transform.translate(
-                          offset: Offset(
-                            (_starts.containsKey(i) ? _offset(i) : 0) *
-                                constraints.maxWidth,
-                            0,
+                        child: ExcludeFocus(
+                          excluding: i != widget.index,
+                          child: Transform.translate(
+                            offset: Offset(
+                              (_starts.containsKey(i) ? _offset(i) : 0) *
+                                  constraints.maxWidth,
+                              0,
+                            ),
+                            child: RepaintBoundary(
+                              child: _RetainedPageFrame(
+                                active: i == widget.index,
+                                child: widget.children[i],
+                              ),
+                            ),
                           ),
-                          child: RepaintBoundary(child: widget.children[i]),
                         ),
                       ),
                     ),
@@ -126,5 +134,42 @@ class _RetainedTabViewState extends State<RetainedTabView>
         ),
       ),
     ),
+  );
+}
+
+/// A hidden/outgoing tab keeps its previous viewport and configuration. In a
+/// master-detail shell the active page width changes when switching tabs;
+/// laying out hidden lists at that new width would clamp their scroll offsets.
+class _RetainedPageFrame extends StatefulWidget {
+  const _RetainedPageFrame({required this.active, required this.child});
+  final bool active;
+  final Widget child;
+  @override
+  State<_RetainedPageFrame> createState() => _RetainedPageFrameState();
+}
+
+class _RetainedPageFrameState extends State<_RetainedPageFrame> {
+  ({Size size, MediaQueryData media, Widget child})? _frame;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      if (widget.active || _frame == null) {
+        _frame = (
+          size: bounds.biggest,
+          media: MediaQuery.of(context),
+          child: widget.child,
+        );
+      }
+      final frame = _frame!;
+      return OverflowBox(
+        alignment: AlignmentDirectional.topStart,
+        minWidth: frame.size.width,
+        maxWidth: frame.size.width,
+        minHeight: frame.size.height,
+        maxHeight: frame.size.height,
+        child: MediaQuery(data: frame.media, child: frame.child),
+      );
+    },
   );
 }

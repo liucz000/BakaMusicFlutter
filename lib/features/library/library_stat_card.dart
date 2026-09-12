@@ -12,49 +12,60 @@ class LibraryStatCard extends StatelessWidget {
     required this.value,
     required this.label,
     this.onPressed,
+    this.selected = false,
   });
 
   final IconData icon;
   final String value;
   final String label;
   final VoidCallback? onPressed;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final theme = MiuixTheme.of(context);
-    return BakaCard(
-      onPressed: onPressed,
-      feedbackType: onPressed == null
-          ? MiuixPressFeedbackType.none
-          : MiuixPressFeedbackType.sink,
-      insideMargin: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              LibraryIconBadge(icon: icon),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  style: theme.textStyles.body2.copyWith(
-                    color: theme.colors.onSurface,
+    return Semantics(
+      selected: selected,
+      child: BakaCard(
+        colors: selected
+            ? MiuixCardColors(
+                color: theme.colors.secondaryContainer,
+                contentColor: theme.colors.onSurface,
+              )
+            : null,
+        onPressed: onPressed,
+        feedbackType: onPressed == null
+            ? MiuixPressFeedbackType.none
+            : MiuixPressFeedbackType.sink,
+        insideMargin: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                LibraryIconBadge(icon: icon),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: theme.textStyles.body2.copyWith(
+                      color: theme.colors.onSurface,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: theme.textStyles.title3.copyWith(
-              fontWeight: FontWeight.w600,
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: theme.textStyles.title3.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -144,7 +144,7 @@ AdaptivePageScaffold
 | 页面 | 手机横屏 | 平板 / 桌面宽窗 | 验收重点 |
 | --- | --- | --- | --- |
 | 首页 | 无独立顶栏；去掉重复问候占高；推荐用较小封面或响应网格，栏目都在主滚动内 | 网格按最小卡宽 160–180 dp 分列；榜单和推荐可分区 | 平台切换、下拉刷新、空插件/加载/失败可滚可点；横向推荐不驱动纵向标题 |
-| 音乐库 | 快捷入口横排/换行；歌单正文连续滚动，完整显示操作 | 可选歌单列表 + 已选歌单详情双栏，先按独立阶段实施 | 选择/收藏/排序/导入状态及锚点保留；不因换布局重复读库 |
+| 音乐库 | 快捷入口横排/换行；歌单正文连续滚动，完整显示操作 | 歌单/收藏/历史列表 + 所选详情双栏（P2-B），窄窗保留同一详情路由 | 选择/收藏/排序/导入状态及锚点保留；不因换布局重复读库 |
 | 歌单 / 专辑 / 作者 / 榜单 | 封面约 96–128 dp 与元信息横排；取消 300 dp 固定 hero；播放/下载动作放可滚区 | 左侧简要信息，右侧列表仅在两边均满足最小宽度时启用 | 超长标题/介绍可展开；至少能直接看到列表起始；3000 首仍懒构建 |
 | 设置 | 默认单列整卡、最大宽 960；标题与操作合理换行 | 每列至少 360 dp 时可双列**完整 section 卡片**，不是把行随意拆开 | 外观、语言、播放、下载路径、命名、后台、备份、插件、关于均留在对应共享容器；顺序/焦点可预测 |
 | 插件 / 订阅 | 紧凑工具栏；导入/更新主动作保留；次要操作进更多 | 信息列表可增列，但导入表单仍限宽 | URL/JSON 长文本、键盘、错误、禁用/重排和确认弹窗 |
@@ -368,7 +368,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 
 - 主机视觉复核：`artifacts/landscape-ui-review/` 内 3 张 Flutter fixture PNG（568/844 控件、568 错误末项）逐张检查；测试加载 Windows 微软雅黑及 MaterialIcons 字体，使用占位渐变而非真实视频。生成用例 3 项通过；素材/工具保持在忽略目录，不纳入功能代码或设备证据。MV 系统方向恢复、真机视频与媒体互斥仍按设备矩阵验收。
 
-### P2-A：连续屏区与折叠路由（本提交）
+### P2-A：连续屏区与折叠路由（`f48d345`）
 
 - 新增 `AdaptiveDisplayRegions` / `AdaptivePane`：按真实遮挡或半开折痕拆分连续屏区，多铰链逐区求交，平放零宽折痕保留完整窗口；优先最大可用区域，同面积遵循阅读方向。横向铰链配合 IME 只扣除实际相交屏区的键盘高度。
 - 每个屏区获得局部 `MediaQuery.size`、安全区/键盘/系统手势 inset 和平移后的 display feature；导航、输入、进度条、浮动播放器与页面 popup host 位于同一连续区。保持稳定的 Stack / Positioned / MediaQuery 祖先，姿态变化不重建页面 State 或控制器。
@@ -381,6 +381,24 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   ```
 
 - 日志在忽略目录 `artifacts/adaptive-workspace/`。音乐库双屏主从与尾侧队列接续实施；Apple/Android 真机姿态、OEM 铰链报告、键盘及读屏/性能仍待设备验证。
+
+### P2-B：宽屏音乐库主从工作区（本提交）
+
+- 平放窗口的安全宽度至少 1000 dp、安全高度至少 600 dp、IME 后至少 280 dp 时，音乐库显示主从双栏。主栏预算为 360 dp 内容加 80/240 dp 导航，详情使用余下空间；保留整窗导航/顶栏策略，但左右安全区只由实际所属窗格消费。RTL 镜像。
+- 书本/桌面姿态有两个至少 360×320 dp 的可用物理屏区时，按阅读顺序放置音乐库和详情，铰链直接作为分隔；空间不足时显示单个连续屏区。主栏编辑器打开 IME 时优先保持编辑器可见。
+- `AdaptiveDetailWorkspace` 保留主栏与详情 Navigator；歌单、收藏和历史在详情区打开，重复点选不重开，另选项目替换详情。窄窗只显示详情，返回先退出详情的下级路由，再回到原列表。切换一级页、折叠、旋转保留 State、筛选和控制器。
+- 隐藏窗格与退场/隐藏一级页冻结之前的 viewport、MediaQuery 和页面配置，避免不可见的重排把滚动位置夹到新列表末端；隐藏页排除焦点与语义。可见页面继续响应实际窗口约束。
+- 主栏重命名更新同一详情 State 的元信息；删除选中歌单关闭详情；详情移除曲目后同步主栏数量。嵌入详情不重复显示浮动播放器，主栏保留唯一 mini player。播放器及 MV 从根 Navigator 打开，不被嵌套详情裁切。
+- 新增 12 项布局测试与 5 项真实音乐库测试，覆盖断点、双轴铰链、RTL、局部刘海/IME、返回顺序、3000 首懒列表、三语/两倍字体、过滤、切页/旋转锚点、重命名删除和真实媒体入口。SQLite/FFI 测试交替等待真实 I/O 与 fake-clock 帧，避免固定 90 ms 等待后在加载动画中空转。
+- Windows / Flutter 3.47.2 / Dart 3.13.2：11 文件定向 **79 项通过**，全项目分析零问题。初次集成首页独立 fixture 的末项定位出现一次失败，单独重跑通过，完整 11 文件重跑亦通过；非主从页面修改，原日志保留。日志位于 `artifacts/adaptive-workspace/`。Apple/设备姿态与键盘、读屏、触摸和性能验证继续待办，侧队列接续实施。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  $env:TEMP = Join-Path (Get-Location) 'artifacts\adaptive-workspace\temp'
+  $env:TMP = $env:TEMP
+  flutter test --no-pub --concurrency=1 --reporter expanded test/library_workspace_test.dart test/adaptive_detail_workspace_test.dart test/retained_tab_view_test.dart test/adaptive_layout_test.dart test/search_landscape_test.dart test/library_playlist_actions_test.dart test/collection_sort_test.dart test/localization_test.dart test/shell_top_bar_test.dart test/wallpaper_shell_test.dart test/home_landscape_test.dart
+  flutter analyze --no-pub
+  ```
 
 ### 一级页面横屏顶栏（本提交）
 
@@ -434,5 +452,5 @@ cargo test --manifest-path rust/Cargo.toml --workspace --locked -j 1
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**设备专项验收**，包括 MV 系统方向恢复、真实视频/媒体互斥、系统键盘、读屏及性能。折叠铰链适配细化、宽屏 master-detail 和宽窗尾侧队列属于**后续待实施功能**，与已落地的共用页面分开记录；尚未把所有设计项标为交付完成。
+- 下一步：**设备专项验收**，包括 MV 系统方向恢复、真实视频/媒体互斥、系统键盘、读屏及性能。折叠连续区与音乐库 master-detail 已按 P2-A/B 实施，宽窗尾侧队列仍在实施，与已落地的共用页面分开记录；尚未把所有设计项标为交付完成。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。

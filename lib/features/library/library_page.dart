@@ -12,6 +12,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
+import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../widgets/track_artwork.dart';
 import '../../player/collection_cover.dart';
 import '../../widgets/music_video_badge.dart';
@@ -47,6 +48,7 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   final _playlistTitleController = TextEditingController();
+  final _overviewScroll = ScrollController();
 
   List<Track> _favorites = const [];
   Set<(String, Object?)> _favoriteKeys = {};
@@ -88,6 +90,7 @@ class _LibraryPageState extends State<LibraryPage> {
     widget.tabNotifier.removeListener(_onTabChanged);
     PlayerService.instance.currentTrack.removeListener(_onCurrentTrackChanged);
     _playlistTitleController.dispose();
+    _overviewScroll.dispose();
     super.dispose();
   }
 
@@ -144,6 +147,18 @@ class _LibraryPageState extends State<LibraryPage> {
         _loading = false;
         _refreshing = false;
       });
+      final workspace = DetailWorkspaceScope.maybeOf(context);
+      final selection = workspace?.selection;
+      if (selection case ('playlist', final String id)) {
+        final match = playlists
+            .where((playlist) => playlist.id == id)
+            .firstOrNull;
+        if (match == null) {
+          workspace!.close(selection);
+        } else {
+          workspace!.update(selection, (_) => _playlistDetail(match));
+        }
+      }
       unawaited(_warmCollectionCovers(generation));
     } catch (error) {
       debugPrint('[Library] reload failed: $error');
@@ -170,58 +185,66 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  CollectionPage _playlistDetail(PlaylistSummary playlist) => CollectionPage(
+    entity: MusicEntity(
+      platform: playlist.platform,
+      kind: SearchKind.sheet,
+      raw: {
+        ...playlist.metadata,
+        'id': playlist.id,
+        'title': playlist.title,
+        'artwork': playlist.artwork,
+        'trackCount': playlist.trackCount,
+        'worksNum': playlist.trackCount,
+        'artist': playlist.metadata['artist'] ?? tr("我的歌单"),
+      },
+    ),
+    localLoader: () => LibraryService.instance.playlistTracks(playlist.id),
+    removeTrack: (track) async {
+      await LibraryService.instance.removeFromPlaylist(playlist.id, track);
+      if (mounted) await _reload();
+    },
+  );
+
   Future<void> _openPlaylist(PlaylistSummary playlist) async {
-    await Navigator.of(context).push(
-      AdaptivePageRoute<void>(
-        builder: (_) => CollectionPage(
-          entity: MusicEntity(
-            platform: playlist.platform,
-            kind: SearchKind.sheet,
-            raw: {
-              ...playlist.metadata,
-              'id': playlist.id,
-              'title': playlist.title,
-              'artwork': playlist.artwork,
-              'trackCount': playlist.trackCount,
-              'worksNum': playlist.trackCount,
-              'artist': playlist.metadata['artist'] ?? tr("我的歌单"),
-            },
-          ),
-          localLoader: () =>
-              LibraryService.instance.playlistTracks(playlist.id),
-          removeTrack: (track) =>
-              LibraryService.instance.removeFromPlaylist(playlist.id, track),
-        ),
-      ),
-    );
+    final workspace = DetailWorkspaceScope.maybeOf(context);
+    if (workspace?.selection == ('playlist', playlist.id)) return;
+    Widget page(BuildContext context) => _playlistDetail(playlist);
+    if (workspace != null) {
+      await workspace.open(('playlist', playlist.id), page);
+    } else {
+      await Navigator.of(context).push(AdaptivePageRoute<void>(builder: page));
+    }
     if (mounted) await _reload();
   }
 
   Future<void> _openCollection(_LibraryView view) async {
     final favorite = view == _LibraryView.favorites;
-    await Navigator.of(context).push(
-      AdaptivePageRoute<void>(
-        builder: (_) => CollectionPage(
-          entity: MusicEntity(
-            platform: 'baka',
-            kind: SearchKind.sheet,
-            raw: {
-              'id': favorite ? 'favorite' : 'history',
-              'title': favorite ? tr("我喜欢") : tr("最近播放"),
-              'artist': tr("我的音乐库"),
-              'artwork':
-                  (favorite ? _favorites : _history).firstOrNull?.artwork,
-            },
-          ),
-          localLoader: favorite
-              ? LibraryService.instance.favorites
-              : () => LibraryService.instance.history(limit: 500),
-          removeTrack: favorite
-              ? LibraryService.instance.removeFavorite
-              : LibraryService.instance.removeFromHistory,
-        ),
+    final workspace = DetailWorkspaceScope.maybeOf(context);
+    if (workspace?.selection == ('library', view.name)) return;
+    Widget page(BuildContext context) => CollectionPage(
+      entity: MusicEntity(
+        platform: 'baka',
+        kind: SearchKind.sheet,
+        raw: {
+          'id': favorite ? 'favorite' : 'history',
+          'title': favorite ? tr("我喜欢") : tr("最近播放"),
+          'artist': tr("我的音乐库"),
+          'artwork': (favorite ? _favorites : _history).firstOrNull?.artwork,
+        },
       ),
+      localLoader: favorite
+          ? LibraryService.instance.favorites
+          : () => LibraryService.instance.history(limit: 500),
+      removeTrack: favorite
+          ? LibraryService.instance.removeFavorite
+          : LibraryService.instance.removeFromHistory,
     );
+    if (workspace != null) {
+      await workspace.open(('library', view.name), page);
+    } else {
+      await Navigator.of(context).push(AdaptivePageRoute<void>(builder: page));
+    }
     if (mounted) await _reload();
   }
 
@@ -404,40 +427,53 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _playlistCard(BuildContext context, PlaylistSummary playlist) {
+    final selected =
+        DetailWorkspaceScope.maybeOf(context)?.selection ==
+        ('playlist', playlist.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: BakaCard(
-        child: MiuixBasicComponent(
-          title: playlist.title,
-          summary: tr("{0} 首歌曲", [playlist.trackCount]),
-          startAction: playlist.artwork == null
-              ? const LibraryIconBadge(
-                  icon: Icons.queue_music_rounded,
-                  size: 48,
+      child: Semantics(
+        key: ValueKey(('library-playlist', playlist.id)),
+        selected: selected,
+        child: BakaCard(
+          colors: selected
+              ? MiuixCardColors(
+                  color: MiuixTheme.of(context).colors.secondaryContainer,
+                  contentColor: MiuixTheme.of(context).colors.onSurface,
                 )
-              : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
-          endActions: [
-            MiuixOverlayIconDropdownMenu.entries(
-              entries: [
-                MiuixDropdownEntry(
-                  items: [
-                    MiuixDropdownItem(
-                      text: tr("重命名"),
-                      icon: const Icon(Icons.edit_outlined),
-                      onClick: () => _openPlaylistEditor(playlist),
-                    ),
-                    MiuixDropdownItem(
-                      text: tr("删除"),
-                      icon: const Icon(Icons.delete_outline),
-                      onClick: () => _askDeletePlaylist(playlist),
-                    ),
-                  ],
-                ),
-              ],
-              child: const Icon(Icons.more_vert),
-            ),
-          ],
-          onClick: () => _openPlaylist(playlist),
+              : null,
+          child: MiuixBasicComponent(
+            title: playlist.title,
+            summary: tr("{0} 首歌曲", [playlist.trackCount]),
+            startAction: playlist.artwork == null
+                ? const LibraryIconBadge(
+                    icon: Icons.queue_music_rounded,
+                    size: 48,
+                  )
+                : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
+            endActions: [
+              MiuixOverlayIconDropdownMenu.entries(
+                entries: [
+                  MiuixDropdownEntry(
+                    items: [
+                      MiuixDropdownItem(
+                        text: tr("重命名"),
+                        icon: const Icon(Icons.edit_outlined),
+                        onClick: () => _openPlaylistEditor(playlist),
+                      ),
+                      MiuixDropdownItem(
+                        text: tr("删除"),
+                        icon: const Icon(Icons.delete_outline),
+                        onClick: () => _askDeletePlaylist(playlist),
+                      ),
+                    ],
+                  ),
+                ],
+                child: const Icon(Icons.more_vert),
+              ),
+            ],
+            onClick: () => _openPlaylist(playlist),
+          ),
         ),
       ),
     );
@@ -447,6 +483,8 @@ class _LibraryPageState extends State<LibraryPage> {
     final theme = MiuixTheme.of(context);
     // BISECT: bypass PullToRefresh
     return ListView(
+      key: const PageStorageKey('library-overview'),
+      controller: _overviewScroll,
       primary: false,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: widget.padding.copyWith(
@@ -463,6 +501,9 @@ class _LibraryPageState extends State<LibraryPage> {
               Expanded(
                 child: LibraryStatCard(
                   label: tr("我喜欢"),
+                  selected:
+                      DetailWorkspaceScope.maybeOf(context)?.selection ==
+                      ('library', 'favorites'),
                   value: tr("{0} 首", [_favorites.length]),
                   icon: Icons.favorite_rounded,
                   onPressed: () => _openCollection(_LibraryView.favorites),
@@ -472,6 +513,9 @@ class _LibraryPageState extends State<LibraryPage> {
               Expanded(
                 child: LibraryStatCard(
                   label: tr("最近播放"),
+                  selected:
+                      DetailWorkspaceScope.maybeOf(context)?.selection ==
+                      ('library', 'history'),
                   value: tr("{0} 首", [_history.length]),
                   icon: Icons.history_rounded,
                   onPressed: () => _openCollection(_LibraryView.history),
@@ -645,11 +689,12 @@ class _LibraryPageState extends State<LibraryPage> {
                   MiuixDropdownItem(
                     text: tr("播放 MV"),
                     icon: const Icon(Icons.music_video_rounded),
-                    onClick: () => Navigator.of(context).push<void>(
-                      AdaptivePageRoute(
-                        builder: (_) => MvPlayerPage(track: track),
-                      ),
-                    ),
+                    onClick: () =>
+                        Navigator.of(context, rootNavigator: true).push<void>(
+                          AdaptivePageRoute(
+                            builder: (_) => MvPlayerPage(track: track),
+                          ),
+                        ),
                   ),
                 MiuixDropdownItem(
                   text: _isFavorite(track) ? tr("取消收藏") : tr("收藏"),

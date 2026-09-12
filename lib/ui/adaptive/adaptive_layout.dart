@@ -52,6 +52,19 @@ class AdaptiveLayout {
   final bool keyboardVisible;
   final AppNavigationLayout navigation;
 
+  /// Keep the continuous window's navigation/header policy when a master pane
+  /// gets narrower, but consume only the insets actually owned by that pane.
+  AdaptiveLayout withPaneInsets(MediaQueryData media) {
+    final pane = AdaptiveLayout.from(media);
+    return AdaptiveLayout._(
+      safeSize: safeSize,
+      visibleHeight: pane.visibleHeight,
+      bodyInsets: pane.bodyInsets,
+      keyboardVisible: pane.keyboardVisible,
+      navigation: navigation,
+    );
+  }
+
   // Use the safe window before IME resizing, not the page's remaining height.
   bool get isLandscape => safeSize.width > safeSize.height;
   bool get compactHeight => safeSize.height < 480;

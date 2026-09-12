@@ -272,7 +272,7 @@ Future<void> showTrackActions(
         );
         return;
       case 'mv':
-        await Navigator.of(context).push<void>(
+        await Navigator.of(context, rootNavigator: true).push<void>(
           AdaptivePageRoute(builder: (_) => MvPlayerPage(track: track)),
         );
         return;

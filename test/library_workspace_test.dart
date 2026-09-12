@@ -1,0 +1,353 @@
+import 'dart:io';
+import 'dart:async';
+import 'dart:ui' show DisplayFeature, DisplayFeatureType, DisplayFeatureState;
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/features/library/library_page.dart';
+import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/features/mv/mv_player_page.dart';
+import 'package:baka_music/player/player_navigation.dart';
+import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/ui/shell/app_shell.dart';
+import 'package:baka_music/widgets/floating_player.dart';
+import 'package:baka_music/widgets/mini_player_bar.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
+import 'package:baka_music/widgets/track_actions.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ControlledAudioPlayer audio;
+  late String wideId, editId;
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    activeLanguage = 'zh-Hans';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final directory = await Directory.systemTemp.createTemp('baka-workspace-');
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    final bridge = await RustBridge.ensure({});
+    await bridge.importPlugin('workspace-fixture.js', r'''
+module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation fixture has no video stream')}};
+''');
+    audio = ControlledAudioPlayer();
+    audio.loaded.complete(const Duration(minutes: 3));
+    PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
+    final library = LibraryService.instance;
+    wideId = await library.createPlaylist('Wide collection');
+    await library.addTracksToPlaylist(
+      wideId,
+      List.generate(
+        3000,
+        (i) => Track(
+          platform: 'fixture',
+          id: i,
+          title: 'Song $i',
+          artists: ['Artist'],
+        ),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await library.createPlaylist('Empty list $i');
+    }
+    editId = await library.createPlaylist('Editable collection');
+    await library.addToPlaylist(
+      editId,
+      Track(platform: 'fixture', id: 3001, title: 'Editable song'),
+    );
+  });
+  tearDownAll(() async {
+    await audio.dispose();
+    await (await LibraryDb.open()).database.close();
+  });
+  tearDown(() {
+    activeLanguage = 'zh-Hans';
+    PlayerService.instance.currentTrack.value = null;
+  });
+
+  Future<void> settle(WidgetTester tester, {bool Function()? ready}) async {
+    // SQLite's isolate and the 3000-track decode run on real time. Alternate
+    // real I/O and fake-clock frames instead of spinning a loading indicator
+    // for ten fake minutes while database responses are still queued.
+    for (var i = 0; i < 200; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      if (!tester.binding.hasScheduledFrame && (ready?.call() ?? true)) break;
+    }
+    await tester.pumpAndSettle();
+    if (ready != null) expect(ready(), isTrue);
+  }
+
+  Future<void> mount(
+    WidgetTester tester,
+    Size size, {
+    double scale = 1,
+    double keyboard = 0,
+    List<DisplayFeature> features = const [],
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              textScaler: TextScaler.linear(scale),
+              displayFeatures: features,
+              viewInsets: EdgeInsets.only(bottom: keyboard),
+            ),
+            child: const AppShell(),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Future<void> library(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('navigation-rail-2')));
+    await settle(tester);
+  }
+
+  Finder playlist(String id) => find.byKey(ValueKey(('library-playlist', id)));
+  Future<void> open(WidgetTester tester, String id) async {
+    await tester.scrollUntilVisible(
+      playlist(id),
+      350,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const PageStorageKey('library-overview')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      maxScrolls: 40,
+    );
+    await tester.tap(
+      find.descendant(
+        of: playlist(id),
+        matching: find.byType(MiuixBasicComponent),
+      ),
+    );
+    await settle(tester);
+  }
+
+  testWidgets(
+    'real library and 3000-song detail retain state, filtering and master anchor',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      PlayerService.instance.currentTrack.value = Track(
+        platform: 'fixture',
+        id: 0,
+        title: 'Song 0',
+      );
+      await mount(tester, const Size(1280, 800));
+      await library(tester);
+      final master = tester.state(find.byType(LibraryPage));
+      await open(tester, wideId);
+      final detail = tester.state(find.byType(CollectionPage));
+      final view = tester.widget<CollectionView>(find.byType(CollectionView));
+      expect(view.loadedCount, 3000);
+      expect(find.byType(MusicTrackTile).evaluate().length, lessThan(40));
+      expect(find.byType(MiniPlayerBar), findsOneWidget);
+      expect(find.byType(FloatingPlayer), findsNothing);
+      expect(
+        tester.getRect(find.byType(LibraryPage)).right,
+        lessThan(tester.getRect(find.byType(CollectionPage)).left),
+      );
+      final masterScroll = tester
+          .widget<ListView>(
+            find.byKey(const PageStorageKey('library-overview')),
+          )
+          .controller!;
+      final masterOffset = masterScroll.offset;
+      expect(masterOffset, greaterThan(400));
+      await tester.tap(find.byKey(const ValueKey('navigation-rail-0')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('navigation-rail-2')));
+      await settle(tester);
+      expect(tester.state(find.byType(CollectionPage)), same(detail));
+      expect(masterScroll.offset, closeTo(masterOffset, 1));
+      await tester.tap(find.byTooltip('搜索'));
+      await tester.pumpAndSettle();
+      final filter = find.descendant(
+        of: find.byType(CollectionPage),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(filter);
+      await tester.enterText(filter, 'Song 29');
+      await tester.pump(const Duration(milliseconds: 240));
+      await mount(tester, const Size(390, 844), keyboard: 240);
+      expect(tester.state(find.byType(CollectionPage)), same(detail));
+      expect(tester.widget<TextField>(filter).controller!.text, 'Song 29');
+      expect(find.byType(LibraryPage), findsNothing);
+      await mount(tester, const Size(1280, 800));
+      expect(tester.state(find.byType(CollectionPage)), same(detail));
+      expect(tester.state(find.byType(LibraryPage)), same(master));
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).loadedCount,
+        3000,
+      );
+      expect(masterScroll.offset, closeTo(masterOffset, 1));
+      await tester.tap(find.byTooltip('关闭'));
+      await settle(tester);
+      expect(find.byType(CollectionPage), findsNothing);
+      expect(tester.state(find.byType(LibraryPage)), same(master));
+      expect(masterScroll.offset, closeTo(masterOffset, 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final entry in [
+    ('en', const Size(1440, 900), const Rect.fromLTWH(700, 0, 40, 900)),
+    ('zh-Hant', const Size(900, 900), const Rect.fromLTWH(0, 430, 900, 40)),
+  ]) {
+    testWidgets('real large-text library spans safe panes ${entry.$1}', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      activeLanguage = entry.$1;
+      await mount(
+        tester,
+        entry.$2,
+        scale: 2,
+        features: [
+          DisplayFeature(
+            bounds: entry.$3,
+            type: DisplayFeatureType.hinge,
+            state: DisplayFeatureState.unknown,
+          ),
+        ],
+      );
+      await library(tester);
+      await open(tester, wideId);
+      expect(
+        tester.getRect(find.byType(CollectionPage)).overlaps(entry.$3),
+        isFalse,
+      );
+      expect(
+        tester.getRect(find.byType(LibraryPage)).overlaps(entry.$3),
+        isFalse,
+      );
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).loadedCount,
+        3000,
+      );
+      await tester.tap(find.byTooltip(tr('关闭')));
+      await settle(tester);
+      expect(find.byType(CollectionPage), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'player and MV opened from detail use root navigator and return to selection',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await mount(tester, const Size(1280, 800));
+      await library(tester);
+      await open(tester, editId);
+      final detail = tester.state(find.byType(CollectionPage));
+      final context = tester.element(find.byType(CollectionPage));
+      final root = Navigator.of(context, rootNavigator: true);
+      expect(Navigator.of(context), isNot(same(root)));
+      unawaited(openPlayerPage(context));
+      // The lyric clock intentionally schedules frames even while paused.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(tester.getSize(find.byType(PlayerPage)), const Size(1280, 800));
+      root.pop();
+      await settle(tester);
+      expect(tester.state(find.byType(CollectionPage)), same(detail));
+
+      unawaited(
+        showTrackActions(
+          context,
+          Track(
+            platform: 'fixture',
+            id: 'mv',
+            title: 'MV navigation',
+            raw: {'mvId': 'navigation'},
+          ),
+        ),
+      );
+      await settle(
+        tester,
+        ready: () => find.text('播放 MV').evaluate().isNotEmpty,
+      );
+      await tester.tap(find.text('播放 MV'));
+      await settle(
+        tester,
+        ready: () => find.byType(MvPlayerPage).evaluate().isNotEmpty,
+      );
+      expect(tester.getSize(find.byType(MvPlayerPage)), const Size(1280, 800));
+      await tester.binding.handlePopRoute();
+      await settle(
+        tester,
+        ready: () => find.byType(MvPlayerPage).evaluate().isEmpty,
+      );
+      expect(tester.state(find.byType(CollectionPage)), same(detail));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'master rename updates existing detail; deleting selection closes only detail',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await mount(tester, const Size(1280, 800));
+      await library(tester);
+      await open(tester, editId);
+      final state = tester.state(find.byType(CollectionPage));
+      final menu = find.descendant(
+        of: playlist(editId),
+        matching: find.byIcon(Icons.more_vert),
+      );
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重命名').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Renamed collection');
+      await tester.tap(find.widgetWithText(MiuixButton, '保存'));
+      await settle(tester);
+      expect(tester.state(find.byType(CollectionPage)), same(state));
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).title,
+        'Renamed collection',
+      );
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MiuixButton, '删除'));
+      await settle(tester);
+      expect(find.byType(CollectionPage), findsNothing);
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}

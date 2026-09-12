@@ -12,7 +12,7 @@ import '../../widgets/baka_menu.dart';
 import '../../widgets/glass_dock.dart';
 import '../../widgets/mini_player_bar.dart';
 import '../adaptive/adaptive_layout.dart';
-import '../adaptive/adaptive_display_region.dart';
+import '../adaptive/adaptive_detail_workspace.dart';
 import 'retained_tab_view.dart';
 import '../system_bars.dart';
 import '../wallpaper/theme_wallpaper.dart';
@@ -225,7 +225,41 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    return ThemeWallpaper(child: AdaptiveDisplayRegion(builder: _buildShell));
+    return ThemeWallpaper(
+      child: AdaptiveDetailWorkspace(
+        active: _tab == 2,
+        masterBuilder: _buildShell,
+        emptyBuilder: (context) => Material(
+          color: MiuixTheme.of(context).colors.surface,
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.library_music_outlined,
+                      size: 56,
+                      color: MiuixTheme.of(context)
+                          .colors
+                          .onSurfaceVariantSummary,
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      tr('我的音乐库'),
+                      style: MiuixTheme.of(context).textStyles.title3,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(tr('选择一个项目查看详情'), textAlign: TextAlign.center),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildShell(BuildContext context) {
@@ -238,10 +272,7 @@ class _AppShellState extends State<AppShell> {
             : MiuixTheme.of(context).colors.surface,
         child: LayoutBuilder(
           builder: (context, bounds) {
-            final layout = AdaptiveLayout.from(
-              MediaQuery.of(context),
-              windowSize: bounds.biggest,
-            );
+            final layout = AdaptiveLayout.of(context);
             return AdaptiveLayoutScope(
               layout: layout,
               // Root popup host stays full-window; only ordinary content is

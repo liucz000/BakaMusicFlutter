@@ -23,6 +23,7 @@ import '../../services/plugin_discovery.dart';
 import '../../rust/bridge.dart';
 import '../../rust/collection_order.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
+import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
@@ -167,6 +168,18 @@ class _CollectionPageState extends State<CollectionPage> {
     super.initState();
     _scroll.addListener(_onScroll);
     unawaited(_initialize());
+  }
+
+  @override
+  void didUpdateWidget(CollectionPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.localLoader != null &&
+        widget.entity.id == oldWidget.entity.id &&
+        widget.entity.platform == oldWidget.entity.platform) {
+      // Master-side rename/count changes update metadata, not the loaded list,
+      // filter, sort or reading anchor.
+      _entity = widget.entity;
+    }
   }
 
   Future<void> _initialize() async {
@@ -426,12 +439,14 @@ class _CollectionPageState extends State<CollectionPage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    final embedded = DetailPaneScope.embeddedOf(context);
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,
         children: [
           CollectionView(
-            bottomClearance: 80,
+            bottomClearance: embedded ? 16 : 80,
+            closeButton: embedded,
             controller: _scroll,
             title: _entity.title,
             subtitle: '${_entity.subtitle} · ${_entity.kind.label}',
@@ -593,7 +608,7 @@ class _CollectionPageState extends State<CollectionPage> {
                           ),
                   ),
           ),
-          const Positioned.fill(child: FloatingPlayer()),
+          if (!embedded) const Positioned.fill(child: FloatingPlayer()),
         ],
       ),
     );
@@ -630,6 +645,7 @@ class CollectionView extends StatefulWidget {
     this.sectionHeader,
     this.albumMode = false,
     this.bottomClearance = 0,
+    this.closeButton = false,
   });
   final AutoScrollController? controller;
   final List<Track> tracks;
@@ -646,6 +662,7 @@ class CollectionView extends StatefulWidget {
   final VoidCallback? onToggleOrderEditing;
   final Widget? filter, footer, sectionHeader;
   final bool albumMode;
+  final bool closeButton;
   final double bottomClearance;
   @override
   State<CollectionView> createState() => _CollectionViewState();
@@ -834,10 +851,12 @@ class _CollectionViewState extends State<CollectionView> {
             backgroundColor: tint,
             surfaceTintColor: Colors.transparent,
             leading: _roundIcon(
-              Icons.arrow_back_rounded,
+              widget.closeButton
+                  ? Icons.close_rounded
+                  : Icons.arrow_back_rounded,
               widget.onBack,
               colors,
-              tooltip: tr('返回'),
+              tooltip: widget.closeButton ? tr('关闭') : tr('返回'),
             ),
             actions: [
               if (overflowActions) ...[
