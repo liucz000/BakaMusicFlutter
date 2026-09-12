@@ -82,11 +82,15 @@ class LyricDisplayPanel extends StatelessWidget {
     required this.onChanged,
     required this.hasTranslation,
     required this.hasRomaji,
+    this.showLyrics,
+    this.onVisibilityChanged,
   });
   final LyricDisplayOptions options;
   final ValueChanged<LyricDisplayOptions> onChanged;
   final bool hasTranslation;
   final bool hasRomaji;
+  final bool? showLyrics;
+  final ValueChanged<bool>? onVisibilityChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -104,6 +108,13 @@ class LyricDisplayPanel extends StatelessWidget {
               tr("歌词显示"),
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
+            if (showLyrics != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr("显示歌词")),
+                value: showLyrics!,
+                onChanged: onVisibilityChanged,
+              ),
             const SizedBox(height: 16),
             Row(
               children: [

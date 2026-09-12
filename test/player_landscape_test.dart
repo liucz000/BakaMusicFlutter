@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -38,6 +41,20 @@ void main() {
   );
 
   setUpAll(() async {
+    const font = String.fromEnvironment('player.qaFont');
+    const icons = String.fromEnvironment('player.qaIcons');
+    for (final entry in {
+      'sans-serif': font,
+      'Roboto': font,
+      'Segoe UI': font,
+      'MaterialIcons': icons,
+    }.entries) {
+      if (entry.value.isEmpty) continue;
+      await (FontLoader(entry.key)..addFont(
+            File(entry.value).readAsBytes().then(ByteData.sublistView),
+          ))
+          .load();
+    }
     activeLanguage = 'zh-Hans';
     SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -89,7 +106,10 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
               textScaler: TextScaler.linear(scale),
               disableAnimations: true,
             ),
-            child: const PlayerPage(),
+            child: const RepaintBoundary(
+              key: ValueKey('player-qa'),
+              child: PlayerPage(),
+            ),
           ),
         ),
       ),
@@ -116,6 +136,22 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     }
   }
 
+  Future<void> screenshot(WidgetTester tester, String name) async {
+    const directory = String.fromEnvironment('player.qaDirectory');
+    if (directory.isEmpty) return;
+    await tester.runAsync(() async {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('player-qa')),
+      );
+      final image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      final file = File('$directory/$name.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(bytes!.buffer.asUint8List());
+    });
+  }
+
   for (final size in [
     const Size(568, 320),
     const Size(667, 375),
@@ -128,7 +164,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await mount(tester, size);
         expect(find.byType(PageView), findsNothing);
         expect(tester.takeException(), isNull);
-        for (final label in ['暂停', '上一首', '下一首', '收起播放器', '显示封面']) {
+        for (final label in ['暂停', '上一首', '下一首', '收起播放器', '歌词显示设置']) {
           final button = find.byTooltip(label).hitTestable();
           expect(button, findsOneWidget, reason: label);
           final target = find.ancestor(
@@ -141,10 +177,31 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
           expect(rect.top, greaterThanOrEqualTo(0));
           expect(rect.bottom, lessThanOrEqualTo(size.height));
         }
+        final lyrics = tester.getRect(find.byType(ListView));
+        final more = tester.getRect(find.byTooltip('歌曲选项'));
+        final tools = tester.getRect(find.byTooltip('播放队列'));
+        final transport = tester.getRect(find.byTooltip('暂停'));
+        expect(lyrics.top, 0);
+        expect(lyrics.bottom, size.height);
+        expect(more.right, lessThan(lyrics.left));
+        expect(tools.top, greaterThanOrEqualTo(transport.bottom));
+        expect(tools.bottom, closeTo(size.height - 4, 1));
+        for (final label in ['随机播放', '歌曲评论', '播放队列']) {
+          expect(find.byTooltip(label).hitTestable(), findsOneWidget);
+        }
+        await screenshot(tester, 'landscape-${size.width.toInt()}');
         final before = audio.pauses;
         await tester.tap(find.byTooltip('暂停'));
         await tester.pump();
         expect(audio.pauses, before + 1);
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('歌曲选项').hitTestable(), findsNothing);
+        await screenshot(tester, 'immersed-${size.width.toInt()}');
+        await tester.tapAt(Offset(size.width / 4, size.height / 2));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('歌曲选项').hitTestable(), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
     );
@@ -161,6 +218,11 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       expect(pause.left, greaterThanOrEqualTo(44));
       expect(pause.bottom, lessThanOrEqualTo(369));
       await tester.tap(find.byKey(const ValueKey('lyrics-toggle')));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(SwitchListTile, '显示歌词'));
+      await tester.pump();
+      Navigator.of(tester.element(find.widgetWithText(SwitchListTile, '显示歌词')))
+          .pop();
       await tester.pump();
       expect(
         tester

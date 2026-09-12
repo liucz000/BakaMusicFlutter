@@ -17,6 +17,69 @@ void main() {
     duration: Duration(milliseconds: duration),
   );
   testWidgets(
+    'split immersion expands artwork, keeps lyrics fixed and reverses',
+    (tester) async {
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var visible = true;
+      late StateSetter update;
+      const coverKey = ValueKey('immersion-artwork');
+      const lyricsKey = ValueKey('immersion-lyrics');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return NowPlayingLayout(
+                  headerBuilder: (_, _) =>
+                      const SizedBox(height: 56, child: Text('header')),
+                  coverBuilder: (size) =>
+                      SizedBox.square(key: coverKey, dimension: size),
+                  songInfo: const SizedBox(height: 64, child: Text('metadata')),
+                  transport: const SizedBox(
+                    height: 120,
+                    child: Text('transport'),
+                  ),
+                  actions: const SizedBox(height: 48, child: Text('tools')),
+                  lyrics: const SizedBox.expand(key: lyricsKey),
+                  showLyrics: true,
+                  controlsVisible: visible,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final original = tester.getRect(find.byKey(coverKey));
+      final lyrics = tester.getRect(find.byKey(lyricsKey));
+      update(() => visible = false);
+      await tester.pump();
+      expect(tester.getRect(find.byKey(coverKey)), original);
+      await tester.pump(const Duration(milliseconds: 190));
+      final mid = tester.getSize(find.byKey(coverKey)).width;
+      expect(mid, greaterThan(original.width));
+      expect(tester.getRect(find.byKey(lyricsKey)), lyrics);
+      await tester.pump(const Duration(milliseconds: 200));
+      final full = tester.getRect(find.byKey(coverKey));
+      expect(full.width, greaterThan(mid));
+      expect(full.width, closeTo(full.height, .001));
+      expect(full.center.dy, closeTo(195, 1));
+      expect(find.text('header').hitTestable(), findsNothing);
+      expect(find.text('tools').hitTestable(), findsNothing);
+      update(() => visible = true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 190));
+      expect(tester.getSize(find.byKey(coverKey)).width, lessThan(full.width));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.getRect(find.byKey(coverKey)), original);
+      expect(tester.getRect(find.byKey(lyricsKey)), lyrics);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'playing hides after inactivity; activity restarts timeout; pause reveals',
     (tester) async {
       final controller = ImmersiveControlsController();

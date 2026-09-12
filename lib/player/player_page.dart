@@ -87,7 +87,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     });
   }
 
-  Future<void> _openLyricDisplay() async {
+  Future<void> _openLyricDisplay({bool showVisibility = false}) async {
     if (_lyricPanelOpen) return;
     final box =
         _lyricSettingsAnchor.currentContext!.findRenderObject()! as RenderBox;
@@ -115,6 +115,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     width: 320,
                     child: SingleChildScrollView(
                       child: LyricDisplayPanel(
+                        showLyrics: showVisibility ? _showLyrics : null,
+                        onVisibilityChanged: showVisibility
+                            ? (value) {
+                                setState(() => _showLyrics = value);
+                                refresh(() {});
+                              }
+                            : null,
                         options: _lyricDisplay,
                         hasTranslation: _lines.any(
                           (line) => line.translation?.isNotEmpty == true,
@@ -447,120 +454,104 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 ),
                 const ColoredBox(color: Color(0x66000000)),
                 SafeArea(
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          children: [
-                            IconButton(
-                              tooltip: tr("收起播放器"),
-                              constraints: const BoxConstraints(
-                                minWidth: 48,
-                                minHeight: 48,
-                              ),
-                              icon: const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 32,
-                              ),
-                              onPressed: () => Navigator.of(context).pop(),
-                            ),
-                            Expanded(
-                              child: InkWell(
-                                key: _lyricSettingsAnchor,
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: _openLyricDisplay,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    minHeight: 48,
-                                  ),
-                                  child: Semantics(
-                                    button: true,
-                                    label: tr("歌词显示设置"),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          tr("正在播放"),
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            letterSpacing: 2,
-                                            color: Colors.white70,
-                                          ),
-                                        ),
-                                        if (track?.album?.isNotEmpty == true)
-                                          Text(
-                                            track!.album!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: Colors.white54,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (MediaQuery.orientationOf(context) ==
-                                Orientation.landscape)
-                              LyricsToggleButton(
-                                value: _showLyrics,
-                                onPressed: () =>
-                                    setState(() => _showLyrics = !_showLyrics),
-                              ),
-                            IconButton(
-                              tooltip: tr("歌曲选项"),
-                              constraints: const BoxConstraints(
-                                minWidth: 48,
-                                minHeight: 48,
-                              ),
-                              icon: const Icon(Icons.more_vert_rounded),
-                              onPressed: track == null
-                                  ? null
-                                  : () => showTrackActions(
-                                      context,
-                                      track,
-                                      fromPlayer: true,
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            NowPlayingLayout(
-                              coverBuilder: (size) => _largeCover(track, size),
-                              songInfo: _songInfo(track),
-                              transport: _transport(),
-                              compactSongInfo: _songInfo(track, compact: true),
-                              compactTransport: _transport(compact: true),
-                              actions: _bottomActions(),
-                              lyrics: _lyrics(palette),
-                              showLyrics: _showLyrics,
-                              onPageChanged: (value) =>
-                                  setState(() => _showLyrics = value),
-                              controlsVisible: _controls.visible,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  child: NowPlayingLayout(
+                    headerBuilder: (split, compact) =>
+                        _playerHeader(track, split: split, compact: compact),
+                    coverBuilder: (size) => _largeCover(track, size),
+                    songInfo: _songInfo(track),
+                    transport: _transport(),
+                    compactSongInfo: _songInfo(track, compact: true),
+                    compactTransport: _transport(compact: true),
+                    actions: _bottomActions(),
+                    lyrics: _lyrics(palette),
+                    showLyrics: _showLyrics,
+                    onPageChanged: (value) =>
+                        setState(() => _showLyrics = value),
+                    controlsVisible: _controls.visible,
                   ),
                 ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _playerHeader(
+    Track? track, {
+    required bool split,
+    required bool compact,
+  }) {
+    final title = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          tr("正在播放"),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 2,
+            color: Colors.white70,
+          ),
+        ),
+        if ((!split || !compact) && track?.album?.isNotEmpty == true)
+          Text(
+            track!.album!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.white54),
+          ),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: split ? 0 : 12, vertical: 4),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: tr("收起播放器"),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          Expanded(
+            child: split
+                ? title
+                : InkWell(
+                    key: _lyricSettingsAnchor,
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _openLyricDisplay,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Semantics(
+                        button: true,
+                        label: tr("歌词显示设置"),
+                        child: title,
+                      ),
+                    ),
+                  ),
+          ),
+          if (split)
+            KeyedSubtree(
+              key: _lyricSettingsAnchor,
+              child: LyricsToggleButton(
+                value: _showLyrics,
+                opensSettings: true,
+                onPressed: () => _openLyricDisplay(showVisibility: true),
+              ),
+            ),
+          IconButton(
+            tooltip: tr("歌曲选项"),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.more_vert_rounded),
+            onPressed: track == null
+                ? null
+                : () => showTrackActions(context, track, fromPlayer: true),
+          ),
+        ],
       ),
     );
   }

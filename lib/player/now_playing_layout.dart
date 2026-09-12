@@ -14,12 +14,14 @@ class NowPlayingLayout extends StatefulWidget {
     required this.actions,
     required this.lyrics,
     required this.showLyrics,
+    this.headerBuilder,
     this.compactSongInfo,
     this.compactTransport,
     this.controlsVisible = true,
     this.onPageChanged,
   });
   final Widget Function(double size) coverBuilder;
+  final Widget Function(bool split, bool compact)? headerBuilder;
   final Widget songInfo;
   final Widget transport;
   final Widget? compactSongInfo;
@@ -30,7 +32,7 @@ class NowPlayingLayout extends StatefulWidget {
   final bool controlsVisible;
   final ValueChanged<bool>? onPageChanged;
 
-  // 224 dp controls + 16 dp gap + 288 dp lyrics + 32 dp gutters.
+  // 240 dp controls + 16 dp gap + 272 dp lyrics + 32 dp gutters.
   static const splitMinWidth = 560.0;
 
   @override
@@ -40,6 +42,10 @@ class NowPlayingLayout extends StatefulWidget {
 class _NowPlayingLayoutState extends State<NowPlayingLayout> {
   final _lyricsKey = GlobalKey(debugLabel: 'retained-player-lyrics');
   final _pagerKey = GlobalKey(debugLabel: 'retained-cover-lyric-pager');
+  final _coverKey = GlobalKey(debugLabel: 'retained-player-cover');
+
+  Rect? _restingCover;
+  bool _restingRow = false;
 
   Widget _controls(Widget child) =>
       CollapsingPlayerControls(visible: widget.controlsVisible, child: child);
@@ -55,40 +61,105 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     ),
   );
 
-  /// Primary transport stays in view; only metadata/secondary actions scroll.
-  Widget _compactAlbum() => LayoutBuilder(
-    builder: (context, bounds) => Column(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            primary: false,
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    widget.coverBuilder(48),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _controls(
-                        widget.compactSongInfo ?? widget.songInfo,
+  /// Metadata yields space first; transport and tools stay bottom-aligned.
+  Widget _splitAlbum(bool compact) => Column(
+    children: [
+      if (widget.headerBuilder != null)
+        _controls(widget.headerBuilder!(true, compact)),
+      Expanded(
+        child: LayoutBuilder(
+          builder: (context, bounds) => TweenAnimationBuilder<double>(
+            tween: Tween(end: widget.controlsVisible ? 0 : 1),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 380),
+            curve: Curves.easeInOutCubic,
+            builder: (context, immersion, _) {
+              final row = bounds.maxHeight < 180;
+              final normalSize = row
+                  ? 48.0
+                  : math
+                        .min(
+                          bounds.maxWidth,
+                          math.max(
+                            48.0,
+                            bounds.maxHeight - (compact ? 100 : 128),
+                          ),
+                        )
+                        .clamp(48.0, 440.0);
+              final fullSize = math.max(
+                0.0,
+                math.min(bounds.maxWidth, bounds.maxHeight),
+              );
+              final candidate = Rect.fromLTWH(
+                row ? 0 : (bounds.maxWidth - normalSize) / 2,
+                row ? math.max(0, (bounds.maxHeight - 72) / 2) : 0,
+                normalSize,
+                normalSize,
+              );
+              // Freeze the source geometry while controls release height:
+              // crossing the compact breakpoint must not snap the artwork.
+              if (immersion == 0 || _restingCover == null) {
+                _restingCover = candidate;
+                _restingRow = row;
+              }
+              final normal = _restingCover!;
+              final full = Rect.fromLTWH(
+                (bounds.maxWidth - fullSize) / 2,
+                (bounds.maxHeight - fullSize) / 2,
+                fullSize,
+                fullSize,
+              );
+              final cover = Rect.lerp(normal, full, immersion)!;
+              return Stack(
+                children: [
+                  Positioned.fromRect(
+                    rect: cover,
+                    child: KeyedSubtree(
+                      key: _coverKey,
+                      child: widget.coverBuilder(cover.width),
+                    ),
+                  ),
+                  Positioned(
+                    left: _restingRow ? 56 : 0,
+                    right: 0,
+                    top: _restingRow ? normal.top : normal.bottom + 12,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      ignoring: !widget.controlsVisible,
+                      child: ExcludeSemantics(
+                        excluding: !widget.controlsVisible,
+                        child: Opacity(
+                          opacity: 1 - immersion,
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: compact
+                                ? widget.compactSongInfo ?? widget.songInfo
+                                : widget.songInfo,
+                          ),
+                        ),
                       ),
                     ),
-                  ],
-                ),
-                _controls(_actions()),
-              ],
-            ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: bounds.maxHeight),
-          child: SingleChildScrollView(
-            primary: false,
-            child: _controls(widget.compactTransport ?? widget.transport),
+      ),
+      Flexible(
+        flex: 0,
+        child: SingleChildScrollView(
+          primary: false,
+          child: _controls(
+            compact
+                ? widget.compactTransport ?? widget.transport
+                : widget.transport,
           ),
         ),
-      ],
-    ),
+      ),
+      _controls(_actions()),
+    ],
   );
 
   @override
@@ -112,37 +183,13 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
             ],
           ),
         );
-        Widget album(double width, double height) => SingleChildScrollView(
-          primary: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: math.max(0, height)),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const SizedBox(height: 12),
-                widget.coverBuilder(
-                  math
-                      .min(
-                        width,
-                        math.max(
-                          120.0,
-                          height - (widget.controlsVisible ? 300 : 40),
-                        ),
-                      )
-                      .clamp(80.0, 440.0),
-                ),
-                controls,
-              ],
-            ),
-          ),
-        );
         final lyrics = KeyedSubtree(key: _lyricsKey, child: widget.lyrics);
         if (wide) {
           final available = math.max(0.0, bounds.maxWidth - 48);
-          final controlWidth = (available * .42).clamp(224.0, 440.0);
+          final controlWidth = (available * .40).clamp(240.0, 440.0);
           final lyricWidth = available - controlWidth;
           return Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, needsScroll ? 8 : 24),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -150,12 +197,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 520),
-                      child: needsScroll
-                          ? _compactAlbum()
-                          : LayoutBuilder(
-                              builder: (_, area) =>
-                                  album(area.maxWidth, area.maxHeight),
-                            ),
+                      child: _splitAlbum(needsScroll),
                     ),
                   ),
                 ),
@@ -184,51 +226,61 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           ),
           lyrics: lyrics,
         );
-        return Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: bounds.maxWidth < 360 ? 16 : 28,
-          ),
-          child: needsScroll
-              ? Column(
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        primary: false,
-                        child: Column(
-                          children: [
-                            SizedBox(
-                              height: math.max(
-                                160,
-                                bounds.maxHeight *
-                                    (widget.controlsVisible ? .65 : 1),
-                              ),
-                              child: pager,
-                            ),
-                            _controls(
-                              widget.compactSongInfo ?? widget.songInfo,
-                            ),
-                            _controls(_actions()),
-                          ],
-                        ),
-                      ),
-                    ),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: bounds.maxHeight),
-                      child: SingleChildScrollView(
-                        primary: false,
-                        child: _controls(
-                          widget.compactTransport ?? widget.transport,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  children: [
-                    Expanded(child: pager),
-                    controls,
-                  ],
+        return Column(
+          children: [
+            if (widget.headerBuilder != null)
+              widget.headerBuilder!(false, needsScroll),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: bounds.maxWidth < 360 ? 16 : 28,
                 ),
+                child: needsScroll
+                    ? Column(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              primary: false,
+                              child: Column(
+                                children: [
+                                  SizedBox(
+                                    height: math.max(
+                                      160,
+                                      bounds.maxHeight *
+                                          (widget.controlsVisible ? .65 : 1),
+                                    ),
+                                    child: pager,
+                                  ),
+                                  _controls(
+                                    widget.compactSongInfo ?? widget.songInfo,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: bounds.maxHeight,
+                            ),
+                            child: SingleChildScrollView(
+                              primary: false,
+                              child: _controls(
+                                widget.compactTransport ?? widget.transport,
+                              ),
+                            ),
+                          ),
+                          _controls(_actions()),
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          Expanded(child: pager),
+                          controls,
+                        ],
+                      ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -277,7 +329,9 @@ class LyricsToggleButton extends StatelessWidget {
     super.key,
     required this.value,
     required this.onPressed,
+    this.opensSettings = false,
   });
+  final bool opensSettings;
   final bool value;
   final VoidCallback onPressed;
   @override
@@ -286,11 +340,19 @@ class LyricsToggleButton extends StatelessWidget {
     return Semantics(
       button: true,
       toggled: value,
-      label: value ? tr("显示封面") : tr("显示歌词"),
+      label: opensSettings
+          ? tr("歌词显示设置")
+          : value
+          ? tr("显示封面")
+          : tr("显示歌词"),
       child: IconButton(
         key: const ValueKey('lyrics-toggle'),
         constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        tooltip: value ? tr("显示封面") : tr("显示歌词"),
+        tooltip: opensSettings
+            ? tr("歌词显示设置")
+            : value
+            ? tr("显示封面")
+            : tr("显示歌词"),
         onPressed: onPressed,
         icon: Icon(
           Icons.lyrics_outlined,
