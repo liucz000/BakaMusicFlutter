@@ -380,9 +380,13 @@ class _CollectionPageState extends State<CollectionPage> {
     }
   }
 
-  Future<void> _play(int index) async {
+  Future<void> _play(int index, {bool playAll = false}) async {
     try {
-      await PlayerService.instance.playQueue(_visible, startIndex: index);
+      if (playAll) {
+        await PlayerService.instance.playQueue(_visible, startIndex: index);
+      } else {
+        await PlayerService.instance.playFromList(_visible, startIndex: index);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -461,7 +465,7 @@ class _CollectionPageState extends State<CollectionPage> {
             onSearch: _showAlbums
                 ? null
                 : () => setState(() => _search = !_search),
-            onPlay: _visible.isEmpty ? null : () => _play(0),
+            onPlay: _visible.isEmpty ? null : () => _play(0, playAll: true),
             downloadLoader: _downloadTracks,
             onSave:
                 !_showAlbums &&

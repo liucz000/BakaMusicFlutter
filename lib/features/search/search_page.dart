@@ -281,7 +281,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _play(int index) async {
     try {
-      await PlayerService.instance.playQueue(_tracks, startIndex: index);
+      await PlayerService.instance.playFromList(_tracks, startIndex: index);
     } catch (e) {
       widget.snackbarHost.showSnackbar(tr("播放失败：{0}", [e]));
     }

@@ -29,6 +29,7 @@ import '../../services/player_service.dart';
 import '../../services/background_playback.dart';
 import '../../services/quality_resolver.dart';
 import 'appearance_preferences.dart';
+import 'track_tap_preference.dart';
 import '../../desktop_lyrics/desktop_lyric_preferences.dart';
 import '../../desktop_lyrics/desktop_lyric_service.dart';
 
@@ -351,6 +352,12 @@ class _SettingsPageState extends State<SettingsPage> {
                         );
                       },
                     ),
+              ),
+              TrackTapPreference(
+                behavior: player.trackTapBehaviorNotifier,
+                onChanged: player.setTrackTapBehavior,
+                onError: (error) =>
+                    widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error])),
               ),
               ValueListenableBuilder<bool>(
                 valueListenable: player.autoPlayOnStartupNotifier,

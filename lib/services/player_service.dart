@@ -248,6 +248,8 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 }
 
+enum TrackTapBehavior { playList, playSingle }
+
 /// 全局播放门面 + 队列编排。
 class PlayerService {
   PlayerService._(this.handler, this._resolver) {
@@ -391,6 +393,8 @@ class PlayerService {
   final ValueNotifier<bool> shuffleNotifier = ValueNotifier(false);
   final ValueNotifier<bool> autoPlayOnStartupNotifier = ValueNotifier(false);
   static const autoPlayOnStartupKey = 'playback.autoPlayOnStartup';
+  static const trackTapBehaviorKey = 'playback.trackTapBehavior';
+  final trackTapBehaviorNotifier = ValueNotifier(TrackTapBehavior.playList);
   final ValueNotifier<String?> playbackError = ValueNotifier(null);
   final activeQualityNotifier = ValueNotifier<String?>(null);
 
@@ -515,7 +519,37 @@ class PlayerService {
     if (playbackError.value != null) throw StateError(playbackError.value!);
   }
 
-  /// 用一份列表替换整个队列并从 [startIndex] 播（搜索页点歌的主入口）。
+  /// A song-row tap respects the preference; explicit play-all bypasses it.
+  /// Queue mutations and playback selection still run through the Rust queue.
+  Future<void> playFromList(List<Track> tracks, {int startIndex = 0}) async {
+    if (tracks.isEmpty) return;
+    final index = startIndex.clamp(0, tracks.length - 1);
+    if (trackTapBehaviorNotifier.value == TrackTapBehavior.playList) {
+      await playQueue(tracks, startIndex: index);
+      return;
+    }
+    final track = tracks[index];
+    final existing = _queue.indexWhere(
+      (item) => item.platform == track.platform && item.id == track.id,
+    );
+    if (existing >= 0) {
+      await playAt(existing);
+    } else {
+      await _applyQueueAction(
+        _queueCommand('appendPlay', {'track': _nativeTrack(track)}),
+      );
+    }
+  }
+
+  Future<void> setTrackTapBehavior(TrackTapBehavior behavior) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(trackTapBehaviorKey, behavior.name)) {
+      throw StateError('Failed to persist track tap behavior');
+    }
+    trackTapBehaviorNotifier.value = behavior;
+  }
+
+  /// 用一份列表替换整个队列并从 [startIndex] 播，不受点歌偏好影响。
   Future<void> playQueue(List<Track> tracks, {int startIndex = 0}) async {
     if (tracks.isEmpty) return;
     await _applyQueueAction(
@@ -934,6 +968,11 @@ class PlayerService {
       final prefs = await SharedPreferences.getInstance();
       autoPlayOnStartupNotifier.value =
           prefs.getBool(autoPlayOnStartupKey) ?? false;
+      trackTapBehaviorNotifier.value =
+          prefs.getString(trackTapBehaviorKey) ==
+              TrackTapBehavior.playSingle.name
+          ? TrackTapBehavior.playSingle
+          : TrackTapBehavior.playList;
       final savedQuality = prefs.getString('playback.preferredQuality');
       if (savedQuality != null) {
         _resolver.preferredQuality = savedQuality;

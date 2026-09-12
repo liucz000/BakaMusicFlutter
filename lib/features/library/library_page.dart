@@ -251,9 +251,17 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _isFavorite(Track track) =>
       _favoriteKeys.contains((track.platform, track.id));
 
-  Future<void> _play(List<Track> tracks, int index) async {
+  Future<void> _play(
+    List<Track> tracks,
+    int index, {
+    bool playAll = false,
+  }) async {
     try {
-      await PlayerService.instance.playQueue(tracks, startIndex: index);
+      if (playAll) {
+        await PlayerService.instance.playQueue(tracks, startIndex: index);
+      } else {
+        await PlayerService.instance.playFromList(tracks, startIndex: index);
+      }
       final error = PlayerService.instance.playbackError.value;
       if (error != null) {
         widget.snackbarHost.showSnackbar(tr("播放失败：{0}", [error]));
@@ -268,7 +276,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (_visibleTracks.isEmpty) return;
     final tracks = List<Track>.of(_visibleTracks);
     if (shuffled) tracks.shuffle();
-    await _play(tracks, 0);
+    await _play(tracks, 0, playAll: true);
   }
 
   Future<void> _insertNext(Track track) async {
