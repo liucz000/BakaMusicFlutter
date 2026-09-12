@@ -520,7 +520,6 @@ class _LibraryPageState extends State<LibraryPage> {
                 Tooltip(
                   message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
                   child: MiuixIconButton(
-                    backgroundColor: theme.colors.secondaryContainer,
                     onPressed: () async {
                       await Navigator.of(context).push(
                         MaterialPageRoute<void>(
@@ -532,6 +531,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     },
                     child: Icon(
                       importing ? Icons.playlist_add : Icons.pin_outlined,
+                      color: theme.colors.primary,
                     ),
                   ),
                 ),
@@ -539,8 +539,7 @@ class _LibraryPageState extends State<LibraryPage> {
               ],
               MiuixIconButton(
                 onPressed: _openPlaylistEditor,
-                backgroundColor: theme.colors.secondaryContainer,
-                child: const Icon(Icons.add_rounded),
+                child: Icon(Icons.add_rounded, color: theme.colors.primary),
               ),
             ],
           ),

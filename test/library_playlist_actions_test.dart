@@ -1,0 +1,190 @@
+import 'dart:io';
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/features/library/library_page.dart';
+import 'package:baka_music/features/library/music_input_page.dart';
+import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    activeLanguage = 'zh-Hans';
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final directory = await Directory.systemTemp.createTemp(
+      'baka-library-actions-',
+    );
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    final db = await LibraryDb.open();
+    addTearDown(() async {
+      await db.database.close();
+      await databaseFactory.deleteDatabase(db.database.path);
+      await directory.delete();
+    });
+    final bridge = await RustBridge.ensure({});
+    final handler = BakaAudioHandler();
+    PlayerService.init(handler, bridge);
+    addTearDown(handler.player.dispose);
+  });
+
+  Future<void> settleLibrary(WidgetTester tester) async {
+    // SQLite work runs outside the widget test's fake clock.
+    for (var i = 0; i < 40 && find.text('我的歌单').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('我的歌单'), findsOneWidget);
+    await tester.ensureVisible(find.text('我的歌单'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> mount(
+    WidgetTester tester, {
+    double width = 390,
+    Brightness brightness = Brightness.light,
+  }) async {
+    final tabs = ValueNotifier(2);
+    tester.view.physicalSize = Size(width, 900);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.platformBrightnessTestValue = brightness;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      tabs.dispose();
+      tester.view.reset();
+      tester.platformDispatcher.clearPlatformBrightnessTestValue();
+    });
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        light: lightColorScheme().copy(primary: const Color(0xff315b43)),
+        dark: darkColorScheme().copy(primary: const Color(0xffb0d2b8)),
+        child: MaterialApp(
+          home: MiuixScaffold(
+            content: (padding) => LibraryPage(
+              padding: padding,
+              tabNotifier: tabs,
+              snackbarHost: MiuixSnackbarHostState(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settleLibrary(tester);
+  }
+
+  Finder action(IconData icon) => find.ancestor(
+    of: find.byIcon(icon),
+    matching: find.byType(MiuixIconButton),
+  );
+
+  const icons = [Icons.playlist_add, Icons.pin_outlined, Icons.add_rounded];
+  for (final brightness in Brightness.values) {
+    for (final width in [320.0, 390.0]) {
+      testWidgets('playlist actions have no backplates at $brightness/$width', (
+        tester,
+      ) async {
+        await mount(tester, width: width, brightness: brightness);
+        final theme = MiuixTheme.of(tester.element(find.byType(LibraryPage)));
+        expect(theme.brightness, brightness);
+        final rects = <Rect>[];
+        for (final icon in icons) {
+          final finder = action(icon);
+          final button = tester.widget<MiuixIconButton>(finder);
+          expect(button.backgroundColor, isNull);
+          expect(button.enabled, isTrue);
+          expect(button.onPressed, isNotNull);
+          expect(
+            tester.widget<Icon>(find.byIcon(icon)).color,
+            theme.colors.primary,
+          );
+          // Removing the plate must preserve the original hit area.
+          expect(tester.getSize(finder), const Size(40, 40));
+          rects.add(tester.getRect(finder));
+          final decoration = find.descendant(
+            of: finder,
+            matching: find.byType(DecoratedBox),
+          );
+          expect(decoration, findsNothing);
+
+          // A transient press overlay remains, but no resting background.
+          final gesture = await tester.startGesture(tester.getCenter(finder));
+          await tester.pump(const Duration(milliseconds: 120));
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(decoration, findsOneWidget);
+          final overlay =
+              tester.widget<DecoratedBox>(decoration).decoration
+                  as BoxDecoration;
+          expect(overlay.color!.a, greaterThan(0));
+          await gesture.cancel();
+          await tester.pumpAndSettle();
+          // The spring can settle with a negligible alpha instead of exact zero.
+          expect(
+            tester
+                .widgetList<DecoratedBox>(decoration)
+                .map((box) => (box.decoration as BoxDecoration).color!.a),
+            everyElement(lessThan(.001)),
+          );
+        }
+        for (var i = 1; i < rects.length; i++) {
+          expect(rects[i].center.dy, closeTo(rects[0].center.dy, .01));
+          expect(rects[i].left - rects[i - 1].right, closeTo(8, .01));
+        }
+        expect(find.byTooltip('导入歌单'), findsOneWidget);
+        expect(find.byTooltip('通过 ID 播放'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final importing in [true, false]) {
+    testWidgets('playlist action opens the correct input mode: $importing', (
+      tester,
+    ) async {
+      await mount(tester);
+      await tester.tap(
+        action(importing ? Icons.playlist_add : Icons.pin_outlined),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<MusicInputPage>(find.byType(MusicInputPage))
+            .importPlaylist,
+        importing,
+      );
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.pump();
+      await settleLibrary(tester);
+    });
+  }
+
+  testWidgets('add playlist action still opens the editor', (tester) async {
+    await mount(tester);
+    await tester.tap(action(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('新建歌单'), findsOneWidget);
+    expect(find.byType(MiuixTextField), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建歌单'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
