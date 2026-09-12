@@ -509,11 +509,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 ),
                               ),
                             ),
-                            LyricsToggleButton(
-                              value: _showLyrics,
-                              onPressed: () =>
-                                  setState(() => _showLyrics = !_showLyrics),
-                            ),
+                            if (MediaQuery.orientationOf(context) ==
+                                Orientation.landscape)
+                              LyricsToggleButton(
+                                value: _showLyrics,
+                                onPressed: () =>
+                                    setState(() => _showLyrics = !_showLyrics),
+                              ),
                             IconButton(
                               tooltip: tr("歌曲选项"),
                               constraints: const BoxConstraints(

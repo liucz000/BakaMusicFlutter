@@ -170,6 +170,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       );
       await mount(tester, const Size(390, 844), scale: 1.6);
       expect(tester.state(find.byType(PlayerPage)), same(state));
+      expect(find.byType(LyricsToggleButton), findsNothing);
       expect(
         tester
             .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
@@ -178,6 +179,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       );
       await mount(tester, const Size(844, 390), safe: safe, scale: 1.6);
       expect(tester.state(find.byType(PlayerPage)), same(state));
+      expect(find.byType(LyricsToggleButton), findsOneWidget);
       expect(PlayerService.instance.currentTrack.value, same(track));
       expect(audio.stops, 0);
       expect(audio.source, isNull);
@@ -191,9 +193,12 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     (tester) async {
       addTearDown(tester.view.reset);
       await mount(tester, const Size(390, 844));
-      await tester.tap(find.byKey(const ValueKey('lyrics-toggle')));
+      expect(find.byType(LyricsToggleButton), findsNothing);
+      expect(find.byTooltip('收起播放器'), findsOneWidget);
+      expect(find.byTooltip('歌曲选项'), findsOneWidget);
+      await tester.drag(find.byType(PageView), const Offset(-330, 0));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       final list = find.byType(ListView);
       expect(
         tester
