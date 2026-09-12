@@ -152,8 +152,9 @@ class DesktopLyricsPlugin : FlutterPlugin, ComponentCallbacks {
                         "drag" -> {
                             // Screen-space deltas do not oscillate when the window
                             // itself moves under Flutter's local pointer coordinates.
-                            horizontalAnchor = DesktopLyricGeometry.anchor(screen().x,
-                                params?.width ?: 0, dragX + rawX - downX, horizontalAnchor)
+                            horizontalAnchor = DesktopLyricGeometry.dragAnchor(screen().x,
+                                params?.width ?: 0, dragX + rawX - downX, horizontalAnchor,
+                                density.toDouble())
                             y = dragY + rawY - downY
                             updateBounds(); result.success(null)
                         }
