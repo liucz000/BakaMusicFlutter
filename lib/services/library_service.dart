@@ -9,7 +9,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:sqflite/sqflite.dart' show ConflictAlgorithm, Database;
+import 'package:sqflite/sqflite.dart'
+    show ConflictAlgorithm, Database, Transaction;
 
 import '../data/backup/backup_v3.dart';
 import '../data/db/library_db.dart';
@@ -137,11 +138,18 @@ class LibraryService {
       favoritesRevision.value++;
       return false;
     }
-    await db.insert('favorites', {
-      'platform': track.platform,
-      'track_key': key,
-      'track_json': jsonEncode(track.raw),
-      'added_at': DateTime.now().millisecondsSinceEpoch,
+    await db.transaction((txn) async {
+      final latest = await txn.rawQuery(
+        'SELECT MAX(added_at) AS latest FROM favorites',
+      );
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final previous = (latest.single['latest'] as int?) ?? 0;
+      await txn.insert('favorites', {
+        'platform': track.platform,
+        'track_key': key,
+        'track_json': jsonEncode(track.raw),
+        'added_at': now > previous ? now : previous + 1,
+      });
     });
     favoritesRevision.value++;
     return true;
@@ -312,20 +320,7 @@ class LibraryService {
         'sort': 0,
         'metadata_json': jsonEncode(metadata),
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      final current = await txn.rawQuery(
-        'SELECT MAX(position) AS maxpos FROM playlist_tracks WHERE playlist_id = ?',
-        [id],
-      );
-      var position = ((current.single['maxpos'] as int?) ?? -1) + 1;
-      final batch = txn.batch();
-      for (final row in rows) {
-        batch.insert('playlist_tracks', {
-          'playlist_id': id,
-          'position': position++,
-          ...row,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
-      await batch.commit(noResult: true);
+      await _prependPlaylistRows(txn, id, rows);
     });
     return id;
   }
@@ -409,22 +404,49 @@ class LibraryService {
 
   /// 返回 true 表示本次实际加入；false 表示歌单里已有这首歌。
   Future<bool> addToPlaylist(String playlistId, Track track) async {
-    final maxRow = await _database.query(
-      'playlist_tracks',
-      columns: ['MAX(position) AS maxpos'],
-      where: 'playlist_id = ?',
-      whereArgs: [playlistId],
-      limit: 1,
+    return _database.transaction((txn) async {
+      final added = await _prependPlaylistRows(txn, playlistId, [
+        {
+          'platform': track.platform,
+          'track_key': _trackKey(track),
+          'track_json': jsonEncode(track.raw),
+        },
+      ]);
+      return added > 0;
+    });
+  }
+
+  // MusicFree SortedMusicList.add: prepend the batch in source order, leaving
+  // existing songs in place. Allocate positions inside the write transaction;
+  // negative positions also work with existing libraries without reversing them.
+  Future<int> _prependPlaylistRows(
+    Transaction txn,
+    String playlistId,
+    List<Map<String, Object?>> rows,
+  ) async {
+    if (rows.isEmpty) return 0;
+    final current = await txn.rawQuery(
+      'SELECT MIN(position) AS minpos FROM playlist_tracks WHERE playlist_id = ?',
+      [playlistId],
     );
-    final nextPos = ((maxRow.single['maxpos'] as int?) ?? -1) + 1;
-    final rowId = await _database.insert('playlist_tracks', {
-      'playlist_id': playlistId,
-      'position': nextPos,
-      'platform': track.platform,
-      'track_key': _trackKey(track),
-      'track_json': jsonEncode(track.raw),
-    }, conflictAlgorithm: ConflictAlgorithm.ignore);
-    return rowId > 0;
+    var position = ((current.single['minpos'] as int?) ?? 0) - rows.length;
+    final batch = txn.batch();
+    for (final row in rows) {
+      batch.insert('playlist_tracks', {
+        'playlist_id': playlistId,
+        'position': position++,
+        ...row,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      // changes() is reliable even when an ignored insert leaves last_insert_rowid
+      // pointing at an earlier successful insert on the same connection.
+      batch.rawQuery('SELECT changes() AS added');
+    }
+    final results = await batch.commit();
+    var added = 0;
+    for (var i = 1; i < results.length; i += 2) {
+      added += ((results[i] as List).single as Map)['added'] as int;
+    }
+    return added;
   }
 
   Future<void> addTracksToPlaylist(
@@ -443,20 +465,7 @@ class LibraryService {
           .toList(),
     );
     await _database.transaction((txn) async {
-      final rows = await txn.rawQuery(
-        'SELECT MAX(position) AS maxpos FROM playlist_tracks WHERE playlist_id = ?',
-        [playlistId],
-      );
-      var position = ((rows.single['maxpos'] as int?) ?? -1) + 1;
-      final batch = txn.batch();
-      for (final row in payload) {
-        batch.insert('playlist_tracks', {
-          'playlist_id': playlistId,
-          'position': position++,
-          ...row,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
-      await batch.commit(noResult: true);
+      await _prependPlaylistRows(txn, playlistId, payload);
     });
   }
 
@@ -464,7 +473,7 @@ class LibraryService {
     final rows = await _database.query(
       'playlist_tracks',
       where: 'playlist_id = ?',
-      orderBy: 'position',
+      orderBy: 'position, rowid_index',
       whereArgs: [playlistId],
     );
     return decodeLibraryTracks(rows);
@@ -597,10 +606,26 @@ class LibraryService {
           .map((m) => Track.fromJson(m, platform: m['platform'].toString()))
           .toList();
       if (sheet['id'] == favoritePlaylistId) {
-        for (final t in musicList) {
-          final exists = await isFavorite(t);
-          if (!exists) await toggleFavorite(t);
-        }
+        await _database.transaction((txn) async {
+          final latest = await txn.rawQuery(
+            'SELECT MAX(added_at) AS latest FROM favorites',
+          );
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final previous = (latest.single['latest'] as int?) ?? 0;
+          final base = now > previous ? now : previous + 1;
+          final batch = txn.batch();
+          for (var i = 0; i < musicList.length; i++) {
+            final track = musicList[i];
+            batch.insert('favorites', {
+              'platform': track.platform,
+              'track_key': _trackKey(track),
+              'track_json': jsonEncode(track.raw),
+              'added_at': base + musicList.length - i - 1,
+            }, conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+          await batch.commit(noResult: true);
+        });
+        favoritesRevision.value++;
         imported += 1;
         continue;
       }
@@ -616,9 +641,7 @@ class LibraryService {
         where: 'id = ?',
         whereArgs: [newId],
       );
-      for (final t in musicList) {
-        await addToPlaylist(newId, t);
-      }
+      await addTracksToPlaylist(newId, musicList);
       imported += 1;
     }
     await upsertPlugins(parsed.plugins);

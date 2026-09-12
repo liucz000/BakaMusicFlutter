@@ -48,14 +48,18 @@ void main() {
       expect(playlists.single.trackCount, 3);
       expect(playlists.single.metadata['description'], 'Description');
       final tracks = await library.playlistTracks(id);
-      expect(tracks.map((t) => t.id), [42, 43, 44]);
+      expect(tracks.map((t) => t.id), [44, 42, 43]);
       expect(tracks.first.raw['token'], 'private');
       final backup = await library.exportBackup();
       await library.deletePlaylist(id);
       await library.importBackup(backup);
       final restored = (await library.playlists()).single;
       expect(restored.metadata['artwork'], 'https://example.test/cover');
-      expect((await library.playlistTracks(restored.id)).first.id, isA<int>());
+      expect((await library.playlistTracks(restored.id)).map((t) => t.id), [
+        44,
+        42,
+        43,
+      ]);
       await expectLater(
         library.saveImportedPlaylist(sheet([])),
         throwsFormatException,
@@ -94,6 +98,12 @@ void main() {
           'id': 'late-cover',
           'artwork': '  https://example.test/late  ',
         }, platform: 'test'),
+      );
+      await db.database.update(
+        'playlist_tracks',
+        {'position': 100},
+        where: 'playlist_id = ? AND track_key = ?',
+        whereArgs: [localId, 'late-cover'],
       );
       expect((await local()).artwork, 'https://example.test/late');
       expect((await local()).trackCount, 35);
