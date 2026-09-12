@@ -39,3 +39,5 @@ Runner/GeneratedPluginRegistrant.*
 *.ipa
 *.xcarchive/
 *.dSYM/
+/Rust/Frameworks/
+/Rust/.build-*/

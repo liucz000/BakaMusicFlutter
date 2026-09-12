@@ -53,6 +53,9 @@ iOS 端以免费 Apple 账户自签安装为首发路线，完整的功能差距
 [iOS 工作计划](docs/IOS_WORK_PLAN.md)。实际进度、验证结果与下一步见
 [iOS 开发状态](docs/IOS_STATUS.md)，随每次 iOS 开发同步更新。
 
+Rust XCFramework、本地 pod 和 Release ABI 检查的命令见
+[iOS 构建说明](docs/IOS_BUILD.md)。构建接线已实现，Apple 编译/模拟器/真机仍待验证，暂无 IPA。
+
 ## 开发入门
 
 This project is a starting point for a Flutter application.

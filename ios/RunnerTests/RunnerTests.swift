@@ -1,8 +1,87 @@
 import Flutter
 import UIKit
 import XCTest
+import Darwin
 
 class RunnerTests: XCTestCase {
+
+  // BEGIN GENERATED BAKA FFI SYMBOLS
+  private let rustSymbols = [
+    "baka_call",
+    "baka_collection_order",
+    "baka_desktop_lyric_clock",
+    "baka_download_quality_order",
+    "baka_engine_free",
+    "baka_engine_new",
+    "baka_last_error",
+    "baka_lyric_glyph_plan",
+    "baka_lyric_masks",
+    "baka_lyric_motion",
+    "baka_lyric_offset_position",
+    "baka_lyric_spring",
+    "baka_lyric_timeline",
+    "baka_lyric_word_frames",
+    "baka_plugin_catalog",
+    "baka_prepare_download_directory",
+    "baka_reorder_plugins",
+    "baka_restore_plugins",
+    "baka_string_free",
+    "baka_wallpaper",
+    "baka_webdav",
+    "baka_write_download_tags",
+  ]
+  // END GENERATED BAKA FFI SYMBOLS
+
+  // Resolve dynamically, just like Dart. Direct C imports would themselves
+  // root the symbols and could hide a missing Runner linker configuration.
+  func testProductionRustSymbolsAreVisibleToProcessLookup() throws {
+    let process = try XCTUnwrap(dlopen(nil, RTLD_NOW))
+    defer { dlclose(process) }
+    for symbol in rustSymbols {
+      XCTAssertNotNil(dlsym(process, symbol), "Missing process symbol: \(symbol)")
+    }
+    for symbol in ["baka_lyric_scene_create", "baka_lyric_viewport_update", "baka_lyric_document_set"] {
+      XCTAssertNil(dlsym(process, symbol), "Archived renderer linked: \(symbol)")
+    }
+  }
+
+  func testRustQuickJSCallAndStringOwnership() throws {
+    typealias EngineNew = @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutableRawPointer?
+    typealias EngineFree = @convention(c) (UnsafeMutableRawPointer?) -> Void
+    typealias Call = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    typealias StringFree = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
+    typealias LastError = @convention(c) () -> UnsafeMutablePointer<CChar>?
+    let process = try XCTUnwrap(dlopen(nil, RTLD_NOW))
+    defer { dlclose(process) }
+    let create = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_engine_new")), to: EngineNew.self)
+    let destroy = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_engine_free")), to: EngineFree.self)
+    let call = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_call")), to: Call.self)
+    let free = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_string_free")), to: StringFree.self)
+    let lastError = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_last_error")), to: LastError.self)
+    // No providers or network: exercise QuickJS objects, async jobs and UTF-8.
+    let sources = #"{"probe":"module.exports={platform:'probe',echo:async value=>({text:value,n:42})}"}"#
+    let engine = try XCTUnwrap(sources.withCString { create($0) })
+    defer { destroy(engine) }
+    let output = "probe".withCString { platform in
+      "echo".withCString { entry in
+        #"["歌词 / iOS"]"#.withCString { args in call(engine, platform, entry, args) }
+      }
+    }
+    let string = try XCTUnwrap(output)
+    defer { free(string) }
+    let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(String(cString: string).utf8)) as? [String: Any])
+    XCTAssertEqual(value["text"] as? String, "歌词 / iOS")
+    XCTAssertEqual(value["n"] as? Int, 42)
+
+    XCTAssertNil(create(nil))
+    let error = try XCTUnwrap(lastError())
+    XCTAssertFalse(String(cString: error).isEmpty)
+    free(error)
+    // A consumed thread-local error is empty and still owned by the caller.
+    let consumed = try XCTUnwrap(lastError())
+    XCTAssertEqual(String(cString: consumed), "")
+    free(consumed)
+  }
 
   func testAppDeclaresOnlyAudioBackgroundMode() {
     XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String], ["audio"])

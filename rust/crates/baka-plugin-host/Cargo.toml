@@ -45,6 +45,11 @@ futures-timer = "3"
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
+# No iOS bindings are shipped upstream. Generate them with the same Apple
+# target/SDK flags as the QuickJS C build; never reuse Android/macOS layouts.
+[target.'cfg(target_os = "ios")'.dependencies]
+rquickjs = { version = "0.9", features = ["bindgen"] }
+
 # Shim dependencies are added one at a time, as each shim is actually
 # implemented against the six harvested scripts (see PLAN.md M0). The intended
 # mapping is recorded in src/shim/mod.rs; do not pre-add crates here for shims

@@ -1,0 +1,3 @@
+// Keep external names for DynamicLibrary.process() after Release stripping.
+// Per-symbol -u roots come from the local BakaFfi pod, not a global -all_load.
+STRIP_STYLE = non-global

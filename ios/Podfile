@@ -30,6 +30,10 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
 
+  # Static Rust XCFramework, prepared before pod install by build-ios.sh.
+  # This is the only Rust integration path; do not add a second SPM binary.
+  pod 'BakaFfi', :path => 'Rust'
+
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do
     inherit! :search_paths

@@ -4,6 +4,11 @@
 
 实时进度、验证结果、阻碍与下一步统一维护在 [iOS 开发状态](IOS_STATUS.md)；每次开展 iOS 工作时同步更新。
 
+2026-09-13 实施对照：工程骨架、固定 UI 依赖和统一加载器已落地；本轮接入
+`build-ios.sh`、本地 BakaFfi pod/XCFramework、iOS 专属 QuickJS bindings 生成及
+Release ABI 门禁。Apple 编译/模拟器/真机仍待验证；本计划的初始审计表保留历史
+时点，当前可用命令及边界以 [IOS_BUILD.md](IOS_BUILD.md) 和状态账本为准。
+
 ## 1. 目标与交付边界
 
 把现有 Android 音乐体验迁移到 iPhone/iPad，开发者不购买 Apple Developer Program 会员；用户通过自己的免费 Apple Account 签名安装。交付源码、供重签的未签名 IPA、校验清单、安装/续签/备份手册，而非共用开发者证书。
@@ -208,6 +213,10 @@ Range/resume data 是可用优化而非成功保证；校验 ETag/Last-Modified�
 ## 9. 构建、发布与诊断
 
 拟交付脚本：`scripts/build-ios.sh`、`scripts/package-ios-unsigned.sh`、`scripts/check-ios-artifact.sh`；新增 `docs/IOS_BUILD.md`、`docs/IOS_SELF_SIGNING.md`、`docs/IOS_TEST_MATRIX.md`、`docs/IOS_RELEASE_CHECKLIST.md`。这些文件在相应阶段实现，本次仅规划。
+
+实施进度：`build-ios.sh` 及 `IOS_BUILD.md` 已实现，新增 `check-ios-ffi.sh` 只负责 M1
+活动符号门禁。IPA 打包、完整产物审计、签名手册/设备矩阵和发布清单仍待对应阶段，
+不要把 FFI 检查脚本当作完整 `check-ios-artifact.sh`。
 
 Mac 构建骨架（集成完成后的预期命令，不代表当前仓库可执行）：
 

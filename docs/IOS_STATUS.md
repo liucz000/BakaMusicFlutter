@@ -1,6 +1,21 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-09-12（Asia/Shanghai）。
+最后更新：2026-09-13（Asia/Shanghai）。
+
+## 本次 M1 Rust Apple 静态集成（2026-09-13）
+
+- 已实现（本提交；主机专项通过，Apple 待验证）：XCFramework 构建、薄本地 pod 接线与 Release 活动 ABI 符号检查。本轮已先读取三份 iOS 文档，范围不包含 UI、歌词渲染或播放业务改动。
+- 当前为 Windows/PowerShell；fast-context 工具本轮未提供，使用文件读取与 rg。保留工作区其他任务及未跟踪对话记录，独立审查和提交本项。
+- 验证边界：主机配置/构建计划/ABI 专项及 Android 构建已完成；全量 Flutter 的两项既有布局失败保留在下方。Apple 编译、QuickJS Apple ABI、Swift 测试、模拟器/真机启动和签名续签仍待实际环境验证。
+- 下一步：确认 Mac/Xcode，按 IOS_BUILD.md 执行双 target 构建、pod 解析、模拟器探针、设备 Release 门禁和免费签名实测；M0/M1 整体继续进行中，不将主机结果提升为 Apple 产物或设备证明。
+- 实质进展：生产导入图核对 22 个活动 C ABI，已生成与 Rust 签名一致的头文件/XCTest 清单；完成双 target Release staticlib、XCFramework、本地 pod、逐架构 nm 与设备 Release dyld exports 门禁。QuickJS 改为 iOS 专属 bindgen，使用实际 C 编译 target/SDK 参数；归档 renderer 继续关闭。详细命令与未验收范围已写入 IOS_BUILD.md。
+- 主机初验：40 项 Python 配置/构建流程测试通过；构建流程使用合成工具响应，不代表 Apple 构建。首轮回滚测试因 Windows 临时目录短路径与 resolve 后长路径比较未命中模拟异常而失败，统一 fixture 路径后通过，生产回滚逻辑未因此改动；Rust 格式初检提示已修正。
+- 依赖核查：Cargo.lock 新增 iOS bindgen 依赖。首次用 cargo metadata 的合并 feature 集合断言平台隔离失败；改用 `cargo tree -p baka-ffi --target … -e features -i rquickjs-sys --locked` 验证，iOS 启用 bindgen，Windows/Android 不启用。既有依赖版本和生产 renderer feature 保持原样。
+- 主机回归进展：Windows host DLL/staticlib 构建成功；`cargo test --workspace --locked --no-fail-fast -j 1 -- --test-threads=1` **179 项通过、4 项既有测试忽略**；`flutter pub get --enforce-lockfile` 成功，分析零问题。使用实际 host DLL 复核 XCTest 同款 QuickJS async/UTF-8/字符串释放/线程局部错误 fixture，通过；NDK Clang 对生成头的 C/C++ 语法检查通过。以上均非 Apple ABI/Swift 执行证明。
+- Flutter 验证：6 文件 FFI 专项 **19 项通过**（与既有加载器专项相同命令）；全量 `flutter test --no-pub --concurrency=1` **727 项通过、2 项失败**，未标为全绿。失败为 `library_workspace_test.dart` 的英文大字号折叠窗用例和 `search_landscape_test.dart` 的折叠搜索用例，均硬编码寻找缺失的 `navigation-rail-*` 键；两文件单独复跑仍为 **9 通过 / 2 失败**。
+- 已核对回归基线：由 `git archive 4b20c91` 建立独立源码快照，获取同一锁定依赖、使用同一 host DLL 后执行上述两文件，仍为 **9 通过 / 相同 2 失败**。该快照没有本次 iOS 源码改动，但并非独立重编的旧 DLL；本轮 lib/test 无差异，保留断言原样，列为既有共用布局回归待办。初次全量、专项复跑和基线日志分别保留在忽略目录 `artifacts/ios-static-integration/`。
+- Android 回归：`scripts/build-arm64-v8a.bat debug` 成功完成 Rust ARM64 Release 库及 debug APK；NDK **29.0.14206865**。包内 FFI 核对为 AArch64 ELF，22 个活动 ABI 全部导出，归档 renderer 符号未出现。保留既有 package_info_plus KGP 未来兼容提示；未执行 Android 设备测试。
+- 收尾：Python/Black、Rust build.rs 格式、两份 shell 语法、生成 ABI 漂移与 diff 检查通过；Mac 命令、手动 pod 刷新、防陈旧头/符号检查及产物边界已同步到构建文档。此次交付可执行构建接线和回归，不包含 IPA、Apple 环境成功记录或免费签名/真实 7 天续签证明。
 
 ## 本次二级页面过渡修复（2026-09-12）
 
@@ -123,9 +138,9 @@
 
 ## 1. 当前结论
 
-- **当前阶段：M0 基线核查进行中；M1 共用 FFI 加载器与静态库声明已实现，iOS shell 已建立，Apple 静态集成待执行。**
+- **当前阶段：M0 基线核查进行中；M1 共用加载器、iOS shell 与 Rust 静态构建接线已实现，Apple 编译/运行待验证。**
 - 已完成：源码差距审计、[完整工作计划](IOS_WORK_PLAN.md)、本状态文档及项目持续更新规则。
-- 已实现：统一 FFI 平台加载器与 Rust staticlib 声明；host 全量回归已通过；flutter_miuix 已固定 Git SHA 和锁文件。iOS 工程骨架已建立，静态配置检查通过；Apple 链接集成、平台功能和发布流水线尚待推进。
+- 已实现：统一 FFI 加载器/staticlib、固定 UI 依赖、iOS shell；本提交增加双 target XCFramework、本地 pod、QuickJS iOS bindings 生成与 Release ABI 门禁。构建接线与 Apple 实际编译/运行分开验收，平台功能和 IPA 发布仍待推进。
 - 现有 iOS 产物：无；Apple 编译、模拟器、真机、免费签名/续签测试：均未执行。
 - 本次环境为 Windows/PowerShell；Mac、Xcode 和 iOS 真机可用情况待确认，不推断设备已经就绪或不存在。
 - 范围：单主 App、免费 Apple 账户自签；Rust 业务/歌词计算 + Flutter 渲染 + Swift 系统接口。不启用归档原生歌词渲染器。
@@ -153,11 +168,11 @@
 | --- | --- | --- | --- |
 | 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；`ddc6765`：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
 | M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；`921f6b9` 固定 UI 依赖；无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
-| M1 工程与 Rust/FFI | 进行中 | `ce9e422`：共用平台加载器/staticlib；本提交：iOS shell 及主机配置检查 | Apple staticlib/XCFramework、Release ABI 符号、真机/模拟器启动；持续 Android 回归 |
+| M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；本提交：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
 | M3 文件、插件与迁移 | 未开始 | 无 | Files/分享、插件导入、沙盒路径、Keychain、兼容备份和完整迁移 |
 | M4 下载生命周期 | 未开始 | 无 | URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
-| M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 三语设置、选择菜单代理与 iOS 语言声明；本提交新增主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
+| M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
 | M6 自签发行验收 | 未开始 | 无 | 未签名 IPA 发布、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
 
 具体阶段依赖、工作日估算和验收要求见[计划第 10–11 节](IOS_WORK_PLAN.md#10-分期执行与完成门槛)。阶段中的单项完成不自动将整个阶段标记完成。
@@ -169,7 +184,7 @@
 | 工作项 | 状态 | 当前差距/后续验证 |
 | --- | --- | --- |
 | iOS 工程与可复现依赖 | 进行中 | flutter_miuix 已固定完整 Git SHA；锁文件获取、host 测试及 Android 构建通过；iOS shell 已建立，Apple 构建及系统兼容性待验证 |
-| Rust Apple 构建/QuickJS/FFI | 进行中 | 已统一 8 处加载入口、增加 staticlib；Apple XCFramework/符号保留/QuickJS 编译和运行待验证 |
+| Rust Apple 构建/QuickJS/FFI | 进行中（接线已实现） | 共用加载器/staticlib、XCFramework/本地 pod、22 个活动符号与 iOS bindgen 已接线；Apple 编译/Release 动态查找/QuickJS/worker isolate 实测待验证 |
 | 在线/本地播放与队列 | 未开始 | 验证 Apple 播放器、自定义请求头、Range 和 URL 到期 |
 | 后台音频/锁屏/耳机/AirPlay | 未开始 | iOS 会话、Now Playing、路由、中断、锁屏代理及换曲 |
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
@@ -192,8 +207,12 @@
 | 2026-09-12 | Windows，共用层全量回归 | `flutter test --no-pub --concurrency=1`；Rust workspace `--no-fail-fast -j 1 -- --test-threads=1` | Flutter 334 项通过；Rust 重试 153 项通过、2 项忽略；首次 live 源失败见日志记录；`ce9e422` |
 | 2026-09-12 | Windows → Android ARM64 | `scripts/build-arm64-v8a.bat debug` | 成功生成 debug APK；Rust release `.so` 构建成功；未做设备播放测试；`ce9e422` |
 | 2026-09-12 | Windows，固定 UI 依赖 | `flutter pub get --enforce-lockfile`、`flutter analyze --no-pub`、`flutter test --no-pub --concurrency=1`、`scripts/build-arm64-v8a.bat debug` | 全部通过；Flutter 334 项，Android ARM64 debug APK；仅 UI 依赖来源变化；`921f6b9` |
-| 2026-09-12 | Windows，iOS shell 静态配置与回归 | Python unittest（test_ios_shell.py）；flutter analyze；Flutter 全量低并发测试；Android ARM64 debug 构建 | 5 项配置检查、334 项 Flutter 测试通过；分析零问题、APK 构建通过；不是 Apple 编译证明；本提交 |
-| — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 待 M0/M1 环境与实现 |
+| 2026-09-12 | Windows，iOS shell 静态配置与回归 | Python unittest（test_ios_shell.py）；flutter analyze；Flutter 全量低并发测试；Android ARM64 debug 构建 | 5 项配置检查、334 项 Flutter 测试通过；分析零问题、APK 构建通过；不是 Apple 编译证明；`0c0c2f6` |
+| 2026-09-13 | Windows / Python 3.13.5，M1 构建接线 | `python -m unittest discover -s scripts -p "test_ios_*.py" -v`；`python scripts/ios_ffi.py check`；计划预览 | 40 项主机测试、22 个活动 ABI 清单通过；Apple 工具响应为合成 fixture，非 Apple 构建证明；本提交 |
+| 2026-09-13 | Windows / Rust 1.93.1 | host build；workspace `--locked --no-fail-fast -j 1 -- --test-threads=1`；三 target 的 `cargo tree` | DLL/staticlib 成功；179 项通过、4 项既有忽略；仅 iOS 解析启用 bindgen；本提交 |
+| 2026-09-13 | Windows / Flutter 3.47.2 / Dart 3.13.2 | 锁文件获取、analyze、6 文件 FFI 专项、全量测试、两文件基线对照 | 获取成功/分析零问题/专项 19 通过；全量 727 通过、2 失败，`4b20c91` 源码快照以同一 host DLL 复现相同两项；未标全绿，本提交 |
+| 2026-09-13 | Windows → Android ARM64 / NDK 29.0.14206865 | `scripts/build-arm64-v8a.bat debug`；包内 ELF/导出检查 | Rust Release 库和 debug APK 构建通过；AArch64、22 个 ABI、无归档 renderer；非设备证明，本提交 |
+| — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 构建接线已实现，待 Mac 环境执行及运行探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
 
@@ -210,14 +229,15 @@
 | 后台任务与 loopback | 方案分级，未实现 | 直连用系统传输；依赖应用进程的任务持久化等待恢复 |
 | 改签名身份/卸载数据风险 | 方案已列，未验证 | 覆盖安装、完整外部备份、相对路径与跨 ID 导入测试 |
 | 额外扩展/付费 capability | 首发排除，不列作已支持 | 后续独立验证 entitlement/App ID/共享容器要求再决策 |
+| 共用折叠布局测试回归 | 2026-09-13：2 项侧栏键断言在本轮与 `4b20c91` 源码快照均失败 | 单独核对竖向连续窗格的导航形态及 fixture 期望；不通过放宽断言掩盖问题，保留全量失败记录 |
 
 ## 7. 下一次工作入口
 
 1. 读取本文件、工作计划及项目规则，检查工作区，保留其他进行中的修改。
-2. 继续 M0：确认可用 Mac/Xcode/设备，复用已固定的 flutter_miuix Git SHA 与锁文件，确认 Mac 获取及工具链基线。
-3. 固定最低系统与依赖获取方式，以最小 Release 工程验证免费签名和后台音频配置。
-4. 建立真实续签观察记录；在已建 shell 上继续 M1 XCFramework 集成、QuickJS Apple 编译与 Release ABI 核验，复用已统一的 FFI 加载器。
-5. 遇到环境缺口时记录事实和替代推进项，Apple 验证继续保留待办。
+2. 继续 M0：确认 Mac/Xcode/设备和 Python 3.11+，记录实际 SDK/CocoaPods 版本，复用固定 Flutter/Rust/UI 依赖。
+3. 按 IOS_BUILD.md 运行 `bash scripts/build-ios.sh --rust-only`，验证 QuickJS Apple bindings/双 target 静态库；审查真实 Podfile.lock/Package.resolved，执行模拟器 XCTest 及 Flutter 主/worker isolate 探针。
+4. 执行默认 `build-ios.sh` 的未签名设备 Release 与 nm/dyld exports 门禁，再以个人 Team 验证真机脱离调试启动；建立真实免费签名/7 天到期续签记录。
+5. 在可启动基线上推进 M2 音频会话/系统媒体控制及 M3 Files/数据迁移；记录实际环境缺口，保留平台 parity、最低系统与设备生命周期待办，不把主机结果提升为设备证据。
 
 ## 8. 变更日志
 

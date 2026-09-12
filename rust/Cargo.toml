@@ -15,6 +15,8 @@ members = [
 # android binding files, byte-identical to the musl ones (the QuickJS C API
 # surface has no libc-flavor-dependent content -- verified by diffing the
 # shipped gnu/musl pairs). Keep the vendor dir in sync when bumping rquickjs.
+# iOS instead generates bindings using cc's actual Apple target/SDK flags;
+# see vendor/rquickjs-sys/build.rs and the plugin host's target dependency.
 [patch.crates-io]
 rquickjs-sys = { path = "vendor/rquickjs-sys" }
 symphonia-bundle-flac = { path = "vendor/symphonia-bundle-flac" }
@@ -32,7 +34,7 @@ baka-ffi = { path = "crates/baka-ffi" }
 baka-crypto = { path = "crates/baka-crypto" }
 baka-proxy = { path = "crates/baka-proxy" }
 
-# Release profile for the Android .so. LTO + single codegen unit matter here:
+# Release profile for Android .so and Apple staticlib. LTO + one codegen unit:
 # the plugin host links QuickJS (C) and reqwest, both of which benefit.
 [profile.release]
 opt-level = 3

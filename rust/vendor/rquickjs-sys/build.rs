@@ -196,6 +196,22 @@ fn main() {
         bindgen_cflags.push(sysroot);
     }
 
+    if target_os == "ios" {
+        assert!(
+            cfg!(feature = "bindgen"),
+            "iOS QuickJS requires the bindgen feature and the selected Apple SDK"
+        );
+        // cc resolves Rust's iOS/simulator triples to Clang triples, applies
+        // IPHONEOS_DEPLOYMENT_TARGET and selects the matching -isysroot. Give
+        // bindgen those exact arguments rather than host or Android headers.
+        let compiler = builder.get_compiler();
+        bindgen_cflags.extend(compiler.args().iter().map(|arg| {
+            arg.to_str()
+                .expect("non-UTF-8 Apple compiler argument")
+                .to_owned()
+        }));
+    }
+
     // generating bindings
     bindgen(
         out_dir,
@@ -275,7 +291,13 @@ where
     let out_dir = out_dir.as_ref();
     let header_file = header_file.as_ref();
 
-    let mut cflags = vec![format!("--target={}", target)];
+    let ios = env::var("CARGO_CFG_TARGET_OS").unwrap() == "ios";
+    let mut cflags = if ios {
+        // cc already provided the versioned Clang target, including simulator.
+        Vec::new()
+    } else {
+        vec![format!("--target={}", target)]
+    };
     cflags.append(&mut add_cflags);
 
     //format!("-I{}", out_dir.parent().display()),
@@ -289,7 +311,9 @@ where
     }
 
     let mut builder = bindgen_rs::Builder::default()
-        .detect_include_paths(true)
+        // iOS has an explicit SDK and matched libclang; host include discovery
+        // could otherwise inject macOS headers into an iPhone build.
+        .detect_include_paths(!ios)
         .clang_arg("-xc")
         .clang_arg("-v")
         .clang_args(cflags)

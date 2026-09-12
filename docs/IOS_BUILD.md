@@ -1,59 +1,163 @@
-# iOS 工程接入与构建状态
+# iOS 工程与 Rust 静态构建
 
-## 当前边界
+## 当前边界（2026-09-13）
 
-本页记录 **M1 工程骨架**，不是可运行 IPA 的发布指南。`ios/` 由 Flutter
-3.47.2（`d3b14c8769`）生成：单个 Runner、测试 target、Swift SceneDelegate、
-自动插件注册；应用标识基值 `cc.baka.music`，显示名 BakaMusic，版本来自 pubspec。
-未设置开发团队、证书或 profile。RunnerTests 是测试 target，不随 App 打包为扩展。
+**M1 构建接线已实现，Apple 集成待验证。** 已有单 Runner 工程、统一 FFI
+加载器、Apple 双 target 构建脚本、静态 XCFramework 本地 pod、活动 ABI 清单及
+Release 符号门禁。当前没有 Apple 编译、Swift 测试、模拟器、真机或免费签名
+通过记录，也没有 IPA；实际结果见 [持续状态](IOS_STATUS.md)。
 
-部署目标使用当前 Flutter 模板的 iOS **15.0**，最终支持范围仍待 Xcode、全部插件、
-Rust Apple target 和设备验证。保留 iPhone/iPad 布局配置不等于 iPad 已验收。
+`ios/` 基于 Flutter 3.47.2（`d3b14c8769`），采用 Swift SceneDelegate 和自动
+插件注册；标识基值 `cc.baka.music`，显示名 BakaMusic，版本来自 pubspec。
+RunnerTests 是测试 target，不随 App 打包为扩展。未设置个人开发团队、证书或 profile。
 
-**关键缺口：Rust `.a`/XCFramework 尚未接入 Runner。** Dart 使用进程符号查找，
-仅生成此工程后直接启动业务入口预计会出现 FFI 缺符号。当前没有 Apple 编译、
-Swift 测试、模拟器或真机通过记录，也没有 IPA；详见 [持续状态](IOS_STATUS.md)。
+最低系统暂定 **iOS 15.0**，最终范围待 Xcode、插件、Rust Apple target 和设备
+验证。保留 iPhone/iPad 布局配置不等于 iPad 已验收。
 
-## 工程配置
+## 主机检查（Windows/macOS）
 
-- 保留 Flutter 3.47.2 默认 Swift Package Manager 集成。
-- `Podfile` 与 xcconfig 保留 Flutter 官方 CocoaPods fallback 接法，供暂未支持
-  SPM 的插件使用；不手工重复注册插件。Mac 首次解析后需审查并提交实际产生的
-  Podfile.lock/Package.resolved，记录 Xcode、SDK、CocoaPods 版本；本轮没有伪造锁文件。
-- `UIBackgroundModes` 仅声明 `audio`。这只是系统配置；会话、中断、媒体控制、
-  锁屏代理及自动换曲仍属 M2 验证范围。
-- 不添加全局 ATS 放开、不暴露 Documents、不预先请求麦克风/相册/通讯录权限。
-  loopback HTTP 与 LAN/WebDAV 策略留在网络专项实测后配置。
-- 复用 `assets/branding/logo.png` 生成各尺寸图标和启动图；AppIcon 使用无 alpha
-  RGB PNG。重新生成：`dart run scripts/generate_ios_branding.dart`。
-- `Generated.xcconfig`、插件注册产物、Pods、SPM 临时目录及本机签名信息不进仓库。
-  Android 文件保持原样；`.metadata` 仅新增 iOS 生成版本记录。
-
-## 当前可执行的主机检查
+需要 Python **3.11+**。下面的计划预览不执行 Apple 工具、不生成构建产物：
 
 ```powershell
+python scripts/ios_build.py --plan
+python scripts/ios_ffi.py check
+python -m unittest discover -s scripts -p "test_ios_*.py" -v
 flutter pub get --enforce-lockfile
-python -m unittest discover -s scripts -p test_ios_shell.py -v
 flutter analyze --no-pub
 ```
 
-Python 检查 XML/plist、标识与部署目标、后台配置、插件注册声明及图标尺寸/颜色类型；
-它不是 Xcode 项目语义解析、链接检查或设备证明。`RunnerTests.swift` 中的配置断言
-留待 Apple 集成后在 Xcode 执行。
+Python 覆盖生产 Dart 导入图、Rust C 签名、生成清单漂移、SDK/target 选择、逐切片
+符号判定、暂存发布/失败回滚及原有 plist/图标配置。构建流程测试使用合成命令响应，
+**不是 Xcode/podspec 语义检查、Apple 链接或设备证明**。
 
-## Mac 下一步接入顺序
+## Mac 构建
 
-1. 记录 `flutter --version`、`rustc -V`、`xcodebuild -version`、
-   `xcrun --sdk iphoneos --show-sdk-version`、`pod --version`；验证固定依赖获取。
-2. 用当前锁定 Rust 构建 `aarch64-apple-ios` 与 `aarch64-apple-ios-sim`，
-   检查 QuickJS C bindings/SDK 与依赖兼容性；生产保持 renderer feature 关闭。
-3. 实现静态 XCFramework 与薄插件/pod 集成，针对 Dart 查找的全部活动 ABI 保留符号；
-   用 `nm` 检查 Release 链接结果，避免 dead stripping。此步骤尚待实施。
-4. 生成并验证 Flutter/SPM/CocoaPods 构建产物，先模拟器 FFI/插件探针，再构建
-   `flutter build ios --release --no-codesign`。这是集成后的验收步骤，非当前成功记录。
-5. 在本机 Xcode 选择个人 Team 与账户可用的 Bundle ID，验证 Release 脱离调试启动。
-   私钥、账户及 profile 留在本机；不要把个人标识提交进工程。
-6. 记录系统音频/锁屏验证，再推进未签名 IPA 打包和真实免费账户续签观察。
-   免费签名周期、覆盖安装与更换身份的数据限制继续按工作计划跟踪。
+### 1. 工具链与依赖
 
-完整范围与门槛见 [iOS 工作计划](IOS_WORK_PLAN.md)。
+安装完整 Xcode、Python 3.11+、Flutter 3.47.2、Rust/rustup、CocoaPods；选择所用
+Xcode 并完成其首次初始化。Rust 版本由 `rust/rust-toolchain.toml` 固定为 1.93.1，
+Cargo 必须在 `rust/` 工作目录执行，确保读取该 pin。记录以下输出：
+
+```bash
+python3 --version
+flutter --version
+(cd rust && rustc -V)
+xcode-select -p
+xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
+xcrun --sdk iphonesimulator --show-sdk-version
+pod --version
+```
+
+Xcode/SDK/CocoaPods 的项目实测版本尚待记录，不将 Windows 的工具版本作为替代。
+保持 pubspec.lock 和 Cargo.lock；移除本机 `pubspec_overrides.yaml` 后再构建。
+构建脚本对自定义 Rust/C/bindgen flags 显式报错，避免 Android/macOS 参数污染 Apple
+切片；保留 PATH 与 DEVELOPER_DIR，按每个 SDK 设置编译器、sysroot 和匹配的 libclang。
+
+### 2. 构建 Rust / XCFramework
+
+从仓库根目录执行：
+
+```bash
+# 默认必做：真机 arm64 + Apple Silicon 模拟器 arm64。
+bash scripts/build-ios.sh --rust-only
+
+# 需要 Intel 模拟器时显式加入；只合并两个模拟器架构。
+bash scripts/build-ios.sh --rust-only --include-intel-simulator
+```
+
+脚本安装所需 Rust targets，以 Release、`--locked`、`--no-default-features`、
+`--crate-type staticlib` 构建 `baka-ffi`；不改变 Android 的 cdylib/host lib 声明，
+不启用 `native-lyric-renderer`。**真机和模拟器的 arm64 库始终是独立切片**，
+只将可选的 arm64/x86_64 模拟器库用 lipo 合并，再调用 `xcodebuild -create-xcframework`。
+
+QuickJS 上游没有 iOS 预生成 bindings。iOS 专属 Cargo 依赖启用 `rquickjs/bindgen`，
+vendor build.rs 将 `cc` 给实际 C 编译选择的完整 target/部署版本/SDK 参数交给 bindgen，
+关闭主机头文件探测；不复制 Android/macOS 布局。Android/Windows 保持原 bindings。
+这项配置仍需 Apple 编译及 QuickJS 运行验收。
+
+生成目录均不进 Git：
+
+| 路径 | 内容 |
+| --- | --- |
+| `build/ios-rust/cargo/` | 固定位置的分 target Cargo 缓存/静态库 |
+| `build/ios-rust/logs/` | 各 target 的 Cargo 输出；失败输出保留供诊断 |
+| `ios/Rust/Frameworks/BakaFfi.xcframework/` | 通过结构/逐架构 ABI 检查后的静态库与头 |
+| `ios/Rust/Frameworks/build.json` | 来源 commit/dirty 标记、实际工具版本、库 SHA-256、头 SHA-256、ABI 清单、系统链接依赖 |
+
+系统库/框架来自 Rust 的 `--print native-static-libs` 实际输出，交由本地 pod 链接；
+出现新的未知链接参数时中止并要求审查。两类切片均通过后才发布到 Frameworks，失败
+保留此前生成物；仅覆盖带本脚本标记的目录。不要同时启动两个向该目录发布的构建。
+
+### 3. Runner 接线与未签名 Release
+
+```bash
+# 重建 Rust，获取固定 Dart 依赖，再调用 Flutter 的混合 SPM/CocoaPods 构建。
+bash scripts/build-ios.sh
+
+# 对已有设备 Release .app 单独复查活动 ABI。
+bash scripts/check-ios-ffi.sh app build/ios/iphoneos/Runner.app
+```
+
+- Rust **仅走** `ios/Rust/BakaFfi.podspec` 本地 pod；Podfile 显式引用。
+  Flutter 第三方插件继续使用模板 SPM/CocoaPods fallback，不再给 Rust 添加第二份 SPM
+  binary target，也不手工重复注册已有插件。
+- 首次 `pod install` 之前先生成 XCFramework；缺产物、ABI 清单或头文件 hash 不匹配
+  时 podspec 会提示重建。默认脚本先用 Flutter `--config-only` 准备配置，再显式执行
+  `pod install`，避免 Flutter 的增量指纹遗漏本地 podspec/链接依赖变化。修改 Rust
+  源码/依赖后，先重跑 `--rust-only` 并执行 `(cd ios && pod install)` 再直接用 Xcode。
+- 本地 pod 对 **22 个当前活动符号**逐个添加 `-u` 链接根；`BakaFfi.xcconfig` 在
+  Debug/Release（Profile 复用 Release）保留外部符号。没有全局 `-all_load`，也不设置
+  可能隐藏其他插件导出的全应用 exported-symbol whitelist。
+- 每个静态库架构独立执行 `nm -gUj` 检查；设备 Release 额外核对 Runner 的 arm64
+  架构、定义符号和 **dyld export trie**。仅在未链接 `.a` 中找到符号不算通过，合并
+  两个架构的符号集合也不算通过；归档 renderer 符号出现即报错。
+- `build-ios.sh` 默认产出并检查 `build/ios/iphoneos/Runner.app`，**没有打包 IPA**。
+  `package-ios-unsigned.sh` 和完整 IPA/entitlement/隐私审计属于后续发行工作。
+- Mac 首次解析后审查真实 Podfile.lock/Package.resolved 并提交，记录插件解析变化；
+  当前没有伪造这些锁文件。
+
+### 4. 模拟器与 XCTest 探针（待实际执行）
+
+```bash
+flutter pub get --enforce-lockfile
+flutter build ios --simulator --debug --config-only --no-pub
+(cd ios && pod install)
+flutter build ios --simulator --debug --no-pub
+xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -showdestinations
+# 在 Xcode 中选择已安装的模拟器，Product > Test；或使用其实际 destination：
+xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+  -configuration Debug -destination 'platform=iOS Simulator,name=SIMULATOR_NAME' test
+```
+
+RunnerTests 动态 `dlopen`/`dlsym` 核对全部活动符号、排除归档 renderer，再运行无网络
+QuickJS async/UTF-8 fixture、JSON 返回值、字符串释放及线程局部错误消费。测试刻意
+不直接导入 C 函数，避免测试自身的链接引用掩盖 Runner 丢失符号。Swift 测试代码
+已加入，但尚未 Apple 编译/执行。还需真实 Flutter 主 isolate/worker isolate 调用、
+歌词/文件/代理等业务探针；XCTest 不代替这些门槛。
+
+在本机选择自己的 Team 和可用 Bundle ID，安装 Release 并验证脱离调试启动。账户、
+证书、profile 和设备标识留在本机。免费账户签名周期、覆盖安装与更换身份的数据
+风险、真实 7 天到期/续签继续按 [工作计划](IOS_WORK_PLAN.md) 验收。
+
+## ABI 维护
+
+```bash
+python3 scripts/ios_ffi.py generate
+python3 scripts/ios_ffi.py check
+```
+
+从 `lib/main.dart` 的生产 import/export/part 图提取实际查找符号，对照带 unmangled
+标记的 Rust C 函数签名，生成 `ios/Rust/Headers/baka_ffi.h` 和 RunnerTests 的清单。
+新增 FFI 类型需显式补入映射并审查；新增符号后更新测试与 XCFramework。归档 renderer
+不是遍历根，若生产再次引入其入口，检查会报错而非悄悄把归档功能恢复到 iOS。
+
+## 保持的系统配置边界
+
+- 后台模式仅 `audio`；会话、中断、媒体控制、代理及锁屏换曲仍属 M2。
+- 不全局放开 ATS，不暴露整个 Documents；loopback/LAN/WebDAV 留待网络专项。
+- 仅保留现有用户主动选图的照片用途声明；不预先添加麦克风、相机、通讯录或照片写入权限。
+- 品牌资源继续由 `dart run scripts/generate_ios_branding.dart` 生成，AppIcon 为无 alpha RGB。
+- Generated.xcconfig、插件注册产物、Pods、SPM 临时目录、签名资料和构建产物不进仓库。
+
+M0/M1 尚未整体完成；主机检查、Apple 构建、模拟器、真机及签名续签分别记账。

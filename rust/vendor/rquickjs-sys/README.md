@@ -7,6 +7,17 @@
 
 This crate is a low level unsafe raw bindings for the [QuickJS](https://bellard.org/quickjs/) JavaScript engine.
 
+## BakaMusic local platform patches
+
+- Android keeps the previously checked, bundled bindings.
+- iOS enables `rquickjs/bindgen` only for that target. `build.rs` forwards the
+  QuickJS C compiler's target, deployment version and SDK arguments from `cc`
+  to bindgen and disables host include discovery. No Android/macOS binding
+  file is copied to an iOS target. `scripts/build-ios.sh` selects Xcode's
+  matching `clang`/`libclang` and builds device and simulator separately.
+- Host regression checks do not establish Apple ABI compatibility. Run the
+  Xcode smoke tests and Release symbol checks described in `docs/IOS_BUILD.md`.
+
 __NOTE:__ Usually you shouldn't use this crate directly, instead use [rquickjs](https://crates.io/crates/rquickjs) crate which provides high level safe bindings.
 
 ## Patches
