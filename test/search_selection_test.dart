@@ -13,6 +13,7 @@ import 'package:baka_music/features/search/search_page.dart';
 import 'package:baka_music/features/search/search_tabs.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/plugin_discovery.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/widgets/baka_menu.dart';
@@ -43,6 +44,7 @@ void main() {
       'Songs': ['music'],
       'Both': ['music', 'album'],
       'Albums': ['album'],
+      'Lyrics': ['lyric'],
     }.entries) {
       await bridge.importPlugin('${entry.key}.js', '''
 module.exports={platform:'${entry.key}',supportedSearchType:${jsonEncode(entry.value)},
@@ -50,17 +52,32 @@ search:async(q,p,type)=>({isEnd:true,data:[{id:q+type,title:q+':'+type+':${entry
 getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
 ''');
     }
+    await bridge.importPlugin('NoGetter.js', '''
+module.exports={platform:'NoGetter',supportedSearchType:['lyric'],
+search:async()=>({isEnd:true,data:[]})};
+''');
+    await bridge.importPlugin('NoSearch.js', '''
+module.exports={platform:'NoSearch',supportedSearchType:['lyric'],
+getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
+''');
+    await bridge.importPlugin('NoSearchTypes.js', '''
+module.exports={platform:'NoSearchTypes',supportedSearchType:[],
+search:async()=>({isEnd:true,data:[]}),
+getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
+''');
   });
-  Widget view({String? query, bool cover = false}) => MiuixSystemTheme(
-    child: MaterialApp(
-      home: SearchPage(
-        padding: EdgeInsets.zero,
-        snackbarHost: MiuixSnackbarHostState(),
-        initialQuery: query,
-        selectCover: cover,
-      ),
-    ),
-  );
+  Widget view({String? query, bool cover = false, bool lyrics = false}) =>
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: SearchPage(
+            padding: EdgeInsets.zero,
+            snackbarHost: MiuixSnackbarHostState(),
+            initialQuery: query,
+            selectCover: cover,
+            selectLyric: lyrics,
+          ),
+        ),
+      );
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
       await tester.runAsync(
@@ -75,6 +92,46 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
       .widgetList<SearchTabs>(find.byType(SearchTabs))
       .singleWhere((w) => w.secondary == secondary)
       .selected;
+
+  test(
+    'lyric providers are separate from ordinary search capabilities',
+    () async {
+      final discovery = PluginDiscovery(bridge);
+      expect(discovery.searchablePlatforms(SearchKind.music), [
+        'Songs',
+        'Both',
+      ]);
+      expect(discovery.searchablePlatforms(SearchKind.music, forLyrics: true), [
+        'Songs',
+        'Both',
+        'Lyrics',
+      ]);
+      final lyric = await discovery.search(
+        'Lyrics',
+        'fixture',
+        SearchKind.music,
+        1,
+        forLyrics: true,
+      );
+      expect(lyric.items.single['title'], 'fixture:lyric:Lyrics');
+      final song = await discovery.search(
+        'Songs',
+        'fixture',
+        SearchKind.music,
+        1,
+        forLyrics: true,
+      );
+      expect(song.items.single['title'], 'fixture:music:Songs');
+      final legacy = await discovery.search(
+        'Songs',
+        'fixture',
+        SearchKind.album,
+        1,
+        forLyrics: true,
+      );
+      expect(legacy.items.single['title'], 'fixture:music:Songs');
+    },
+  );
 
   test(
     'associated lyrics and LRC export restore to the default source',
@@ -173,6 +230,88 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
     expect(player.currentTrack.value, same(before));
     expect(find.text('Open lyrics'), findsOneWidget);
   });
+
+  testWidgets(
+    'lyric-only picker uses lyric requests and preserves ordinary search selection',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final prefs = await SharedPreferences.getInstance();
+      final ordinary = jsonEncode({
+        'kind': 'music',
+        'pluginId': bridge.pluginFor('Songs')!.id,
+      });
+      await prefs.setString('search.selection.v1', ordinary);
+      await prefs.setString(
+        'search.lyricSelection.v1',
+        jsonEncode({
+          'kind': 'music',
+          'pluginId': bridge.pluginFor('Lyrics')!.id,
+        }),
+      );
+      await tester.pumpWidget(view(query: 'Only lyrics', lyrics: true));
+      await settle(tester);
+      expect(find.byType(SearchTabs), findsOneWidget);
+      expect(selected(tester, true), 'Lyrics');
+      expect(find.text('Only lyrics:lyric:Lyrics'), findsOneWidget);
+      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+      expect(prefs.getString('search.selection.v1'), ordinary);
+
+      await tester.tap(find.byKey(const ValueKey('search-tab-Songs')));
+      await settle(tester);
+      expect(find.text('Only lyrics:music:Songs'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('search-tab-Lyrics')));
+      await settle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(view(query: 'Restored lyrics', lyrics: true));
+      await settle(tester);
+      expect(selected(tester, true), 'Lyrics');
+      expect(find.text('Restored lyrics:lyric:Lyrics'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(view(query: 'Ordinary'));
+      await settle(tester);
+      expect(selected(tester, true), 'Songs');
+      expect(find.byKey(const ValueKey('search-tab-Lyrics')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'landscape lyric menu includes lyric-only sources and uses their contract',
+    (tester) async {
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'search.lyricSelection.v1',
+        jsonEncode({
+          'kind': 'music',
+          'pluginId': bridge.pluginFor('Lyrics')!.id,
+        }),
+      );
+      await tester.pumpWidget(view(query: 'Wide lyrics', lyrics: true));
+      await settle(tester);
+      final menu = tester
+          .widgetList<BakaMenu<String>>(find.byType(BakaMenu<String>))
+          .singleWhere((menu) => menu.tooltip == '搜索筛选');
+      expect(menu.selected, 'platform:Lyrics');
+      expect(menu.items.map((item) => item.value), [
+        'platform:Songs',
+        'platform:Both',
+        'platform:Lyrics',
+      ]);
+      expect(find.text('Wide lyrics:lyric:Lyrics'), findsOneWidget);
+      await tester.tap(find.byTooltip('搜索筛选'));
+      await settle(tester);
+      await tester.tap(find.text('Songs').last);
+      await settle(tester);
+      expect(find.text('Wide lyrics:music:Songs'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'type wins over provider; last combination survives query and page changes',

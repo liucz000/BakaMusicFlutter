@@ -64,6 +64,12 @@ class _SearchPageState extends State<SearchPage> {
   bool _searchActive = false;
   bool _selectingCover = false;
   int _selectionRevision = 0;
+
+  String get _selectionKey =>
+      widget.selectLyric ? 'search.lyricSelection.v1' : 'search.selection.v1';
+
+  List<String> get _searchablePlatforms =>
+      _discovery.searchablePlatforms(_kind, forLyrics: widget.selectLyric);
   @override
   void initState() {
     super.initState();
@@ -97,8 +103,7 @@ class _SearchPageState extends State<SearchPage> {
     _history = prefs.getStringList('search.history.v1') ?? [];
     if (revision == _selectionRevision) {
       try {
-        final saved =
-            jsonDecode(prefs.getString('search.selection.v1') ?? '{}') as Map;
+        final saved = jsonDecode(prefs.getString(_selectionKey) ?? '{}') as Map;
         _kind =
             SearchKind.values
                 .where((k) => k.key == saved['kind'])
@@ -114,7 +119,9 @@ class _SearchPageState extends State<SearchPage> {
       }
     }
     _restored = true;
-    if (widget.initialQuery != null) _kind = SearchKind.music;
+    if (widget.initialQuery != null || widget.selectLyric) {
+      _kind = SearchKind.music;
+    }
     _pluginsChanged();
     if (widget.initialQuery != null) {
       _query.text = widget.initialQuery!;
@@ -129,7 +136,7 @@ class _SearchPageState extends State<SearchPage> {
       'pluginId': _bridge.pluginFor(_platform)?.id,
     });
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('search.selection.v1', value);
+    await prefs.setString(_selectionKey, value);
   }
 
   Future<void> _saveHistory() async {
@@ -140,7 +147,7 @@ class _SearchPageState extends State<SearchPage> {
 
   void _pluginsChanged() {
     if (!_restored) return;
-    final platforms = _discovery.searchablePlatforms(_kind);
+    final platforms = _searchablePlatforms;
     final previous = _platform;
     if (!platforms.contains(_platform)) {
       _platform = platforms.firstOrNull ?? '';
@@ -163,7 +170,7 @@ class _SearchPageState extends State<SearchPage> {
     final previous = _platform;
     setState(() {
       _kind = kind ?? _kind;
-      final platforms = _discovery.searchablePlatforms(_kind);
+      final platforms = _searchablePlatforms;
       final preferred = platform ?? _platform;
       _platform = platforms.contains(preferred)
           ? preferred
@@ -259,7 +266,13 @@ class _SearchPageState extends State<SearchPage> {
       _error = null;
     });
     try {
-      final result = await _discovery.search(platform, query, kind, _page + 1);
+      final result = await _discovery.search(
+        platform,
+        query,
+        kind,
+        _page + 1,
+        forLyrics: widget.selectLyric,
+      );
       if (!mounted || gen != _generation) return;
       var added = 0;
       for (final raw in result.items) {
@@ -693,7 +706,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     final colors = Theme.of(context).colorScheme;
-    final platforms = _discovery.searchablePlatforms(_kind);
+    final platforms = _searchablePlatforms;
     final layout = AdaptiveLayout.of(context);
     final compact = layout.compactHeader;
     final kinds = SearchTabs(

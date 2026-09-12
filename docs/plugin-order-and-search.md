@@ -29,6 +29,29 @@
   active results. Flutter owns tab gestures, presentation and preference storage;
   no additional JS application framework is introduced.
 
+### Lyrics-only providers (2026-09-13)
+
+- The lyric picker includes plugins exporting both `search` and `getLyric` and
+  declaring either `lyric` or music search. Explicit lyric support uses the
+  `lyric` search argument; legacy music providers continue to receive `music`.
+- A provider declaring only `lyric` stays out of ordinary music and cover search.
+- Lyric source selection uses `search.lyricSelection.v1`, independently of the
+  ordinary search selection. Selection validates lyrics and does not play audio.
+- Returned lyric documents continue through the existing Rust parser, including
+  TTML; this change adds source discovery/routing rather than a new lyric parser.
+
+#### Host validation for this change
+
+- Windows host: Flutter 3.47.2 / Dart 3.13.2.
+- `flutter analyze --no-pub lib/services/plugin_discovery.dart lib/features/search/search_page.dart test/search_selection_test.dart`: no issues.
+- `flutter test --no-pub --concurrency=1 test/search_selection_test.dart test/search_page_test.dart`: 12 passed, including lyric-only capability filtering, portrait/landscape routing, legacy music providers and independent selection persistence.
+- `flutter test --no-pub --concurrency=1 test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`: 23 passed.
+- Extended `test/search_landscape_test.dart`: 5 passed; the folding case fails at
+  line 249 because `navigation-rail-1` is absent. The same focused failure was
+  reproduced in a pristine `319bf10` source snapshot with the same SDK/native
+  library; it remains outside this lyric-search change.
+- These are host checks, not device or full application release validation.
+
 ## Verification
 
 - Rust registry permutation and invalid-input tests.

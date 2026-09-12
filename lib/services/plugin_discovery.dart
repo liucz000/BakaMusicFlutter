@@ -144,10 +144,24 @@ List<Map<String, dynamic>> parseDiscoveryCards(Object? value) {
 class PluginDiscovery {
   PluginDiscovery(this.bridge);
   final RustBridge bridge;
-  List<String> searchablePlatforms(SearchKind kind) => [
-    for (final platform in bridge.platforms)
-      if (supportedKinds(platform).contains(kind)) platform,
-  ];
+
+  bool _declaresLyricSearch(String platform) =>
+      bridge.pluginFor(platform)?.supportedSearchTypes.contains('lyric') ??
+      false;
+
+  // Lyric selection also accepts legacy music search + getLyric providers,
+  // while an explicit lyric-only provider stays out of ordinary song search.
+  List<String> searchablePlatforms(SearchKind kind, {bool forLyrics = false}) =>
+      [
+        for (final platform in bridge.platforms)
+          if (forLyrics
+              ? supports(platform, 'search') &&
+                    supports(platform, 'getLyric') &&
+                    (_declaresLyricSearch(platform) ||
+                        supportedKinds(platform).contains(SearchKind.music))
+              : supportedKinds(platform).contains(kind))
+            platform,
+      ];
   List<SearchKind> supportedKinds(String platform) {
     final plugin = bridge.pluginFor(platform);
     final kinds = plugin?.supportedSearchTypes ?? const <String>[];
@@ -166,22 +180,25 @@ class PluginDiscovery {
     String platform,
     String query,
     SearchKind kind,
-    int page,
-  ) async => DiscoveryResult.parse(
+    int page, {
+    bool forLyrics = false,
+  }) async => DiscoveryResult.parse(
     await bridge.callEntry(platform, 'search', [
       query,
       page,
-      kind == SearchKind.sheet &&
-              (bridge
-                      .pluginFor(platform)
-                      ?.supportedSearchTypes
-                      .contains('musicSheet') ??
-                  false) &&
-              !(bridge
-                      .pluginFor(platform)
-                      ?.supportedSearchTypes
-                      .contains('sheet') ??
-                  false)
+      forLyrics
+          ? (_declaresLyricSearch(platform) ? 'lyric' : 'music')
+          : kind == SearchKind.sheet &&
+                (bridge
+                        .pluginFor(platform)
+                        ?.supportedSearchTypes
+                        .contains('musicSheet') ??
+                    false) &&
+                !(bridge
+                        .pluginFor(platform)
+                        ?.supportedSearchTypes
+                        .contains('sheet') ??
+                    false)
           ? 'musicSheet'
           : kind.key,
     ]),
