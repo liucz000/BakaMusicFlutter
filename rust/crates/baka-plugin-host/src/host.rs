@@ -238,6 +238,40 @@ impl PluginHost {
         Ok(())
     }
 
+    /// MusicFree execution/exports ordering from the desktop plugin host.
+    /// Keep this separate from raw evaluation used by LX and shim fixtures.
+    pub async fn load_musicfree_script(&self, source: &str) -> Result<()> {
+        let wrapped = format!(
+            r#"(() => {{
+                const pluginModule = module;
+                pluginModule.loaded = false;
+                const pluginProcess = globalThis.process || {{}};
+                let initialized;
+                pluginProcess.ensurePluginInitialized = new Promise(resolve => {{ initialized = resolve; }});
+                let instance = (function(require, __musicfree_require, module, exports, console, env, URL, process) {{
+                    "use strict";
+                    {source}
+                }})(require, require, pluginModule, pluginModule.exports, console, globalThis.env, globalThis.URL, pluginProcess);
+                const exportedDefault = pluginModule.exports.default;
+                if (exportedDefault && typeof exportedDefault === 'object') {{
+                    instance = exportedDefault;
+                }} else if (pluginModule.exports && Object.keys(pluginModule.exports).length) {{
+                    instance = pluginModule.exports;
+                }}
+                initialized();
+                pluginModule.loaded = true;
+                if (!instance || typeof instance !== 'object') throw new Error('Plugin did not export an object');
+                if (typeof instance.platform !== 'string' || !instance.platform.trim()
+                    || instance.platform.length > 128
+                    || ['__proto__', 'prototype', 'constructor'].includes(instance.platform)) {{
+                    throw new Error('Plugin platform is not valid');
+                }}
+                pluginModule.exports = instance;
+            }})()"#,
+        );
+        self.load_script(&wrapped).await
+    }
+
     /// Load a script following the baka-plugins loader convention.
     ///
     /// The baka-plugins server prepends a "request handler" to every plugin
@@ -305,15 +339,29 @@ impl PluginHost {
         // free a Promise from another thread outside QuickJS's runtime lock.
         let invocation = async {
             loop {
-                if let Some((ok, value)) = outcome.lock().unwrap_or_else(|p| p.into_inner()).take() {
-                    return if ok { serde_json::from_str(&value).map_err(BakaError::from) }
-                    else { Err(BakaError::js(self.id.as_str(), format!("{name_for_err}: {value}"))) };
+                if let Some((ok, value)) = outcome.lock().unwrap_or_else(|p| p.into_inner()).take()
+                {
+                    return if ok {
+                        serde_json::from_str(&value).map_err(BakaError::from)
+                    } else {
+                        Err(BakaError::js(
+                            self.id.as_str(),
+                            format!("{name_for_err}: {value}"),
+                        ))
+                    };
                 }
                 match self.runtime.execute_pending_job().await {
                     Ok(true) | Err(_) => continue,
                     Ok(false) => {
                         let mut waiting = true;
-                        poll_fn(|_| if std::mem::take(&mut waiting) { Poll::Pending } else { Poll::Ready(()) }).await;
+                        poll_fn(|_| {
+                            if std::mem::take(&mut waiting) {
+                                Poll::Pending
+                            } else {
+                                Poll::Ready(())
+                            }
+                        })
+                        .await;
                     }
                 }
             }
@@ -454,7 +502,11 @@ mod tests {
         let counter = Arc::new(Counter(AtomicU64::new(0)));
         let waker = Waker::from(counter.clone());
         let mut call = std::pin::pin!(host.call_entry("pending", &[]));
-        assert!(call.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+        assert!(
+            call.as_mut()
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
         let before = counter.0.load(Ordering::SeqCst);
         host.eval("finish('ready')").await.unwrap();
         // Simulate another FFI caller driving the shared QuickJS job queue.

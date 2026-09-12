@@ -191,7 +191,7 @@ fn load_host_as_kind(
             .map_err(|e| e.to_string())?;
     } else {
         // A downloaded plugin is complete source, not a server template.
-        rt.block_on(host.load_script(source))
+        rt.block_on(host.load_musicfree_script(source))
             .map_err(|e| format!("load {id}: {e}"))?;
     }
     let valid = rt.block_on(host.eval_json("(() => { const p = module.exports; if (!p || (typeof p !== 'object' && typeof p !== 'function')) throw new Error('Plugin exports are missing'); if (typeof p.platform !== 'string' || !p.platform.trim()) throw new Error('Plugin platform is required'); return true; })()"))
