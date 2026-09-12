@@ -232,3 +232,11 @@
 - 收尾：iOS 工程骨架准备项完成，Apple 编译/插件解析/Swift 测试待验证；新增 IOS_BUILD.md 记录缺失静态链接和 Mac 接入顺序。下一步实现 XCFramework 构建、薄插件/pod 接线及 Release ABI 检查。M0/M1 整体未完成，无 IPA，无真机或免费签名/7 天续签实测。
 
 - Flutter 构建自动迁移 analysis_options.yaml，新增 ios/** 平台目录排除；已对照 SDK 的 AnalysisOptionsMigration 确认来源，纳入同一 shell 提交。iOS 配置由独立 Python 检查覆盖，Swift 编译仍待 Apple 环境。
+
+## 自定义壁纸体验重构（2026-09-12）
+
+- 已实现（本提交）：外观卡片内仅保留无图标/描述/额外分割线的壁纸入口；独立二级页沿用自适应路由和共享设置卡片。启用壁纸后，共享卡片、首页榜单、搜索框/历史条目使用 45% 不透明度，顶栏 22%；高对比度保持实心，底栏与弹窗不变。
+- 照片选择：Android Photo Picker（旧系统无提供者时由系统回退）/iOS 照片库，关闭完整元数据请求；iOS 新增照片用途声明；Android 启动恢复被系统回收的选择，失败保留原壁纸。图片校验、规范化、保存及清理继续使用 Rust。
+- 主机验证：Windows/PowerShell，Flutter 3.47.2、Dart 3.13.2；`flutter analyze --no-pub` 零问题；`flutter test --no-pub --concurrency=1` **540 项通过**；`python -m unittest discover -s scripts -p test_ios_shell.py -v` **5 项通过**（更新照片用途声明断言，仍禁止相机/麦克风/通讯录/照片写入权限）。
+- `flutter build apk --debug --target-platform android-arm64 --no-pub` 成功；保留既有 package_info_plus KGP 未来迁移警告。主壳层 8 张横竖屏截图以 Noto Sans SC/Material Icons 主机字体复核；二级页覆盖窄屏、短高和 2 倍文字，照片平台参数使用 mock 测试。均不作为设备证明。
+- Apple 编译、照片选择及真机视觉验证待执行；免费账户签名/续签限制及既有 parity 待办不变。

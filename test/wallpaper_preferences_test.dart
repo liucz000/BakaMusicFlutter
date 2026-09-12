@@ -106,7 +106,7 @@ void main() {
     expect(settings.value.active, isTrue);
     expect(store.imports, 1);
     expect(find.byType(WallpaperImage), findsOneWidget);
-    for (final title in ['自定义主题壁纸', '启用壁纸', '壁纸模糊', '壁纸遮罩', '壁纸适配', '移除壁纸']) {
+    for (final title in ['壁纸图片', '启用壁纸', '壁纸模糊', '壁纸遮罩', '壁纸适配', '移除壁纸']) {
       expect(
         find.ancestor(of: find.text(title), matching: find.byType(BakaCard)),
         findsOneWidget,

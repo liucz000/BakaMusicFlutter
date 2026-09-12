@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../ui/appearance.dart';
+import '../../ui/adaptive/adaptive_page_route.dart';
 import 'language_preference.dart';
-import 'wallpaper_preferences.dart';
+import 'wallpaper_settings_page.dart';
 
 /// All appearance controls live in the same settings card.
 class AppearancePreferences extends StatefulWidget {
@@ -181,11 +182,15 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                   ),
                 ],
               ],
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Divider(height: 1),
+              MiuixArrowPreference(
+                key: const ValueKey('wallpaper-entry'),
+                title: tr('自定义主题壁纸'),
+                onClick: () => Navigator.of(context).push(
+                  AdaptivePageRoute<void>(
+                    builder: (_) => const WallpaperSettingsPage(),
+                  ),
+                ),
               ),
-              const WallpaperPreferences(),
             ],
           ),
         );

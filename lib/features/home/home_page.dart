@@ -1,4 +1,5 @@
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
+import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -368,7 +369,10 @@ class _HomePageState extends State<HomePage> {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Material(
-                    color: colors.surfaceContainer,
+                    color: WallpaperScope.surface(
+                      context,
+                      colors.surfaceContainer,
+                    ),
                     borderRadius: BorderRadius.circular(22),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(

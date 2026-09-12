@@ -68,6 +68,7 @@ class _AppShellState extends State<AppShell> {
   );
 
   Widget _page(
+    BuildContext context,
     int index,
     EdgeInsets shellPadding,
     AdaptiveLayout layout,
@@ -82,14 +83,18 @@ class _AppShellState extends State<AppShell> {
           : layout.compactHeader
           ? MiuixSmallTopAppBar(
               title: tr(_titles[index]),
-              color: wallpaper ? surface.withValues(alpha: .86) : null,
+              color: wallpaper
+                  ? WallpaperScope.surface(context, surface, header: true)
+                  : null,
               navigationIcon: layout.showNavigationMenu
                   ? _navigationMenu()
                   : null,
             )
           : MiuixTopAppBar(
               title: tr(_titles[index]),
-              color: wallpaper ? surface.withValues(alpha: .72) : null,
+              color: wallpaper
+                  ? WallpaperScope.surface(context, surface, header: true)
+                  : null,
               subtitle: tr(_subtitles[index]),
               scrollBehavior: _behaviors[index],
               blurred: true,
@@ -271,7 +276,7 @@ class _AppShellState extends State<AppShell> {
                               index: _tab,
                               children: [
                                 for (var i = 0; i < 4; i++)
-                                  _page(i, padding, layout, wallpaper),
+                                  _page(context, i, padding, layout, wallpaper),
                               ],
                             ),
                           ),

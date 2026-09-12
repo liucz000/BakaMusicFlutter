@@ -1,4 +1,5 @@
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
+import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -347,21 +348,33 @@ class _SearchPageState extends State<SearchPage> {
                       constraints: BoxConstraints(
                         maxWidth: constraints.maxWidth - 44,
                       ),
-                      child: InputChip(
-                        label: Text(
-                          word,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      // RawChip paints its fill on a canvas Material. Keep
+                      // that backing transparent too, not just the chip fill.
+                      child: Theme(
+                        data: Theme.of(context).copyWith(
+                          canvasColor: WallpaperScope.activeOf(context)
+                              ? Colors.transparent
+                              : Theme.of(context).canvasColor,
                         ),
-                        onPressed: () => _search(word: word),
-                        onDeleted: () {
-                          setState(() => _history.remove(word));
-                          unawaited(_saveHistory());
-                        },
-                        deleteIcon: const Icon(Icons.close, size: 13),
-                        side: BorderSide.none,
-                        backgroundColor: colors.surfaceContainerLow,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: InputChip(
+                          label: Text(
+                            word,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () => _search(word: word),
+                          onDeleted: () {
+                            setState(() => _history.remove(word));
+                            unawaited(_saveHistory());
+                          },
+                          deleteIcon: const Icon(Icons.close, size: 13),
+                          side: BorderSide.none,
+                          backgroundColor: WallpaperScope.surface(
+                            context,
+                            colors.surfaceContainerLow,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
                       ),
                     ),
                 ],
@@ -762,7 +775,10 @@ class _SearchPageState extends State<SearchPage> {
                                       ),
                                     ),
                               filled: true,
-                              fillColor: colors.surfaceContainerLow,
+                              fillColor: WallpaperScope.surface(
+                                context,
+                                colors.surfaceContainerLow,
+                              ),
                               isDense: true,
                               contentPadding: EdgeInsets.symmetric(
                                 horizontal: 16,

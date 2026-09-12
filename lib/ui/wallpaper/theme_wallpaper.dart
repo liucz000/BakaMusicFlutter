@@ -7,8 +7,8 @@ import 'package:flutter_miuix/miuix.dart';
 
 import 'wallpaper_settings.dart';
 
-/// Only AppShell opts in. Pushed routes, player/lyrics, MV and popup surface
-/// colors are not globally made transparent, and original cards stay readable.
+/// AppShell and wallpaper settings opt in. Other routes, player/lyrics, MV
+/// and popup colors stay independent. Scoped surfaces retain contrast.
 class ThemeWallpaper extends StatelessWidget {
   const ThemeWallpaper({super.key, required this.child, this.settings});
   final Widget child;
@@ -54,6 +54,18 @@ class WallpaperScope extends InheritedWidget {
   static bool activeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<WallpaperScope>()?.active ??
       false;
+
+  /// One policy for cards, search fields/chips and headers; no global palette
+  /// mutation, so dialogs, player and the bottom dock keep their own colors.
+  static Color surface(
+    BuildContext context,
+    Color color, {
+    bool header = false,
+  }) {
+    if (!activeOf(context)) return color;
+    if (MediaQuery.highContrastOf(context)) return color;
+    return color.withValues(alpha: header ? .22 : .45);
+  }
 
   @override
   bool updateShouldNotify(WallpaperScope oldWidget) =>

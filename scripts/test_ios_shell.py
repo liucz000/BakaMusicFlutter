@@ -37,7 +37,8 @@ class IosShellTests(unittest.TestCase):
         self.assertFalse(info["UIApplicationSceneManifest"]["UIApplicationSupportsMultipleScenes"])
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertNotIn("UIFileSharingEnabled", info)
-        for key in ("NSMicrophoneUsageDescription", "NSContactsUsageDescription", "NSPhotoLibraryUsageDescription"):
+        self.assertEqual(info["NSPhotoLibraryUsageDescription"], "选择照片作为自定义壁纸")
+        for key in ("NSMicrophoneUsageDescription", "NSContactsUsageDescription", "NSCameraUsageDescription", "NSPhotoLibraryAddUsageDescription"):
             self.assertNotIn(key, info)
 
     def test_project_identity_and_deployment_target(self):

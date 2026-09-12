@@ -1,4 +1,5 @@
-import 'package:file_selector/file_selector.dart';
+import '../../ui/wallpaper/wallpaper_photo_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -8,8 +9,7 @@ import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../ui/wallpaper/wallpaper_settings.dart';
 import 'compact_dropdown_preference.dart';
 
-/// Kept inside AppearancePreferences' shared card, including preview, status
-/// and every action. The native system picker needs no broad photo permission.
+/// Controls hosted in the wallpaper page's shared settings card.
 class WallpaperPreferences extends StatefulWidget {
   const WallpaperPreferences({super.key, this.settings, this.pickImage});
 
@@ -27,21 +27,6 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
   String? _error;
   double? _blur;
   double? _scrim;
-
-  static Future<String?> _pickImage() async => (await openFile(
-    acceptedTypeGroups: [
-      XTypeGroup(
-        label: tr('壁纸图片'),
-        extensions: const ['jpg', 'jpeg', 'png', 'webp'],
-        mimeTypes: const ['image/jpeg', 'image/png', 'image/webp'],
-        uniformTypeIdentifiers: const [
-          'public.jpeg',
-          'public.png',
-          'org.webmproject.webp',
-        ],
-      ),
-    ],
-  ))?.path;
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -74,7 +59,7 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
   }
 
   Future<void> _choose() => _run(() async {
-    final path = await (widget.pickImage ?? _pickImage)();
+    final path = await (widget.pickImage ?? WallpaperPhotoPicker.pick)();
     if (path == null) return; // System cancellation leaves all state untouched.
     await _settings.importImage(path);
   });
@@ -99,24 +84,14 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
           children: [
             MiuixArrowPreference(
               key: const ValueKey('wallpaper-picker'),
-              title: tr('自定义主题壁纸'),
+              title: tr('壁纸图片'),
               summary: _busy
                   ? tr('正在处理壁纸…')
                   : options.asset == null
-                  ? tr('选择 JPG、PNG 或 WebP 图片')
-                  : tr('更换图片 · 已保存应用内副本'),
-              startAction: const Icon(Icons.wallpaper_rounded),
+                  ? tr('选择照片')
+                  : tr('更换照片'),
               enabled: !_busy,
               onClick: _choose,
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                tr('用于首页、搜索、音乐库和设置；播放、歌词及详情页保持原有背景。'),
-                style: theme.textStyles.footnote1.copyWith(
-                  color: theme.colors.onSurfaceVariantSummary,
-                ),
-              ),
             ),
             if (options.asset != null) ...[
               MiuixSwitchPreference(
@@ -177,7 +152,8 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                                   const SizedBox(height: 56),
                                   DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: theme.colors.surfaceContainer,
+                                      color: theme.colors.surfaceContainer
+                                          .withValues(alpha: .45),
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Padding(
@@ -215,7 +191,6 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                 MiuixSliderPreference(
                   key: const ValueKey('wallpaper-blur'),
                   title: tr('壁纸模糊'),
-                  summary: tr('预览随拖动更新，松手保存'),
                   value: preview.blur,
                   valueText: '${preview.blur.round()}',
                   max: WallpaperOptions.maxBlur,
@@ -227,7 +202,7 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                 MiuixSliderPreference(
                   key: const ValueKey('wallpaper-scrim-control'),
                   title: tr('壁纸遮罩'),
-                  summary: tr('跟随主题明暗，数值越大文字越清晰'),
+                  summary: tr('调高后文字更清晰'),
                   value: preview.scrim,
                   valueText: '${(preview.scrim * 100).round()}%',
                   min: WallpaperOptions.minScrim,

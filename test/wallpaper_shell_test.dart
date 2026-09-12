@@ -136,6 +136,32 @@ void main() {
         )) {
           expect(scaffold.containerColor, Colors.transparent);
         }
+        for (final bar in tester.widgetList<MiuixTopAppBar>(
+          find.byType(MiuixTopAppBar),
+        )) {
+          expect(bar.color!.a, closeTo(.22, .005));
+        }
+        for (final card in tester.widgetList<MiuixCard>(
+          find.byType(MiuixCard),
+        )) {
+          expect(card.colors!.color.a, closeTo(.45, .005));
+        }
+        if (index == 1) {
+          final field = tester.widget<TextField>(
+            find.byKey(const ValueKey('search-input')),
+          );
+          expect(field.decoration!.fillColor!.a, closeTo(.45, .005));
+          expect(find.byType(InputChip), findsWidgets);
+          expect(
+            Theme.of(tester.element(find.byType(InputChip).first)).canvasColor,
+            Colors.transparent,
+          );
+          for (final chip in tester.widgetList<InputChip>(
+            find.byType(InputChip),
+          )) {
+            expect(chip.backgroundColor!.a, closeTo(.45, .005));
+          }
+        }
         await screenshot('shell-portrait-$index');
         expect(tester.takeException(), isNull);
       }

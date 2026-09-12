@@ -20,6 +20,7 @@ import 'ui/app.dart';
 import 'ui/appearance.dart';
 import 'ui/system_bars.dart';
 import 'ui/wallpaper/wallpaper_settings.dart';
+import 'ui/wallpaper/wallpaper_photo_picker.dart';
 import 'core/frame_diagnostics.dart';
 import 'core/startup_trace.dart';
 import 'core/startup_tasks.dart';
@@ -108,6 +109,13 @@ Future<void> _startup() async {
   final handler = await audio;
   await library;
   await appearance;
+  // A failed recovered image must not prevent music playback or discard the
+  // previously persisted wallpaper. Avoid logging the selected photo path.
+  try {
+    await WallpaperPhotoPicker.recoverLostSelection();
+  } catch (_) {
+    debugPrint('Wallpaper photo recovery failed; previous settings retained.');
+  }
   failures.throwFirst();
 
   final resolver = QualityResolver(bridge!);
