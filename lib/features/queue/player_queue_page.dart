@@ -8,6 +8,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
 import '../../widgets/current_track_locator.dart';
+import 'queue_swipe_tile.dart';
 
 import '../../data/model/models.dart';
 import '../../widgets/music_video_badge.dart';
@@ -146,6 +147,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
               scrollController: _scroll,
               padding: EdgeInsets.fromLTRB(16, 0, 16, padding.bottom + 20),
               buildDefaultDragHandles: false,
+              proxyDecorator: queueDragProxy,
               itemCount: snapshot.tracks.length,
               onReorderItem: (oldIndex, newIndex) =>
                   unawaited(player.reorder(oldIndex, newIndex)),
@@ -158,8 +160,8 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                   ),
                   controller: _scroll,
                   index: index,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                  child: QueueSwipeTile(
+                    onRemove: () => unawaited(player.removeAt(index)),
                     child: BakaCard(
                       insideMargin: EdgeInsets.zero,
                       child: InkWell(

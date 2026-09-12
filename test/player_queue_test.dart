@@ -54,4 +54,36 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'native removal preserves selection and stops on the last entry',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final bridge = await RustBridge.ensure({});
+      Map<String, dynamic> command(String name, [int? index]) =>
+          bridge.playbackQueue({'command': name, 'index': ?index});
+      bridge.playbackQueue({
+        'command': 'replace',
+        'tracks': [
+          for (var i = 0; i < 3; i++)
+            {
+              'platform': 'test',
+              'raw': {'id': i, 'title': 'Song $i'},
+            },
+        ],
+        'index': 1,
+      });
+      final beforeCurrent = command('remove', 0);
+      expect(beforeCurrent['index'], 0);
+      expect(beforeCurrent['action'], 'none');
+      expect((beforeCurrent['tracks'] as List).first['raw']['id'], 1);
+      final current = command('remove', 0);
+      expect(current['index'], 0);
+      expect(current['action'], 'play');
+      expect((current['tracks'] as List).single['raw']['id'], 2);
+      final last = command('remove', 0);
+      expect(last['tracks'], isEmpty);
+      expect(last['action'], 'stop');
+    },
+  );
 }
