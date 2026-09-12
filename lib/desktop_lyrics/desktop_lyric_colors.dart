@@ -1,5 +1,4 @@
 import 'package:baka_music/l10n/app_locale.dart';
-import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -147,7 +146,6 @@ class _PresetEditorState extends State<_PresetEditor> {
   late final Map<String, dynamic> _draft = widget.preset.toMap();
   static const _fields = ['color', 'unsungColor', 'backgroundColor'];
   late int _selected = widget.selected;
-  late double _opacity = widget.opacity;
   late final _hex = TextEditingController(text: _hexValue());
   String? _hexError;
 
@@ -236,7 +234,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                       padding: const EdgeInsets.symmetric(vertical: 18),
                       decoration: BoxDecoration(
                         color: Color(_draft['backgroundColor'] as int)
-                            .withValues(alpha: _opacity),
+                            .withValues(alpha: widget.opacity),
                         // Same opacity source as the collapsed desktop overlay.
                         borderRadius: BorderRadius.circular(8),
                       ),
@@ -434,28 +432,6 @@ class _PresetEditorState extends State<_PresetEditor> {
                         ),
                       ),
                     ),
-                    if (_selected == 2) ...[
-                      const SizedBox(height: 12),
-                      BakaCard(
-                        insideMargin: const EdgeInsets.all(12),
-                        child: Column(
-                          children: [
-                            Text(
-                              tr("背景不透明度  {0}%", [(_opacity * 100).round()]),
-                            ),
-                            MiuixSlider(
-                              value: _opacity,
-                              min: 0,
-                              max: .85,
-                              onValueChanged: (value) => setState(() {
-                                _opacity = value;
-                                _draft['opacity'] = value;
-                              }),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
