@@ -33,16 +33,13 @@ void main() {
       final colors = MiuixTheme.of(tester.element(find.byType(LibraryStatCard)))
           .colors;
       final icon = tester.widget<Icon>(find.byIcon(Icons.favorite_rounded));
-      expect(icon.color, colors.onPrimaryContainer);
-      final container = tester.widget<Container>(
+      expect(icon.color, colors.primary);
+      expect(
         find.descendant(
           of: find.byType(LibraryIconBadge),
-          matching: find.byType(Container),
+          matching: find.byType(DecoratedBox),
         ),
-      );
-      expect(
-        (container.decoration! as BoxDecoration).color,
-        colors.primaryContainer,
+        findsNothing,
       );
       expect(
         tester.widget<Text>(find.text(label)).style!.color,

@@ -383,23 +383,6 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Widget _playlistIcon(BuildContext context) {
-    final theme = MiuixTheme.of(context);
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-        color: theme.colors.primaryContainer,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.queue_music_rounded,
-        color: theme.colors.onPrimaryContainer,
-      ),
-    );
-  }
-
   String _formatListenedTime(int milliseconds) {
     final minutes = Duration(milliseconds: milliseconds).inMinutes;
     if (minutes < 60) return tr("{0} 分钟", [minutes]);
@@ -418,7 +401,10 @@ class _LibraryPageState extends State<LibraryPage> {
           title: playlist.title,
           summary: tr("{0} 首歌曲", [playlist.trackCount]),
           startAction: playlist.artwork == null
-              ? _playlistIcon(context)
+              ? const LibraryIconBadge(
+                  icon: Icons.queue_music_rounded,
+                  size: 48,
+                )
               : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
           endActions: [
             MiuixOverlayIconDropdownMenu.entries(

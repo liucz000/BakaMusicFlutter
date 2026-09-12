@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
-/// Shared Monet color treatment for library summaries and the top track.
+/// Background-free Monet icon with a stable alignment slot.
 class LibraryIconBadge extends StatelessWidget {
   const LibraryIconBadge({super.key, required this.icon, this.size = 26});
 
@@ -11,19 +11,10 @@ class LibraryIconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(size * 14 / 48),
-      ),
-      alignment: Alignment.center,
-      child: Icon(
-        icon,
-        color: colors.onPrimaryContainer,
-        size: size <= 26 ? 18 : 24,
-      ),
+      child: Icon(icon, color: colors.primary, size: size <= 26 ? 18 : 24),
     );
   }
 }
