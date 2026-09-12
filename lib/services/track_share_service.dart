@@ -1,3 +1,5 @@
+import '../l10n/strings.dart';
+
 import 'package:flutter/services.dart';
 
 import '../data/model/models.dart';
@@ -37,6 +39,7 @@ class TrackShareService {
       if (await channel.invokeMethod<bool>('shareText', {
             'title': title,
             'message': message,
+            'chooserTitle': tr('分享歌曲'),
           }) ==
           true) {
         return TrackShareResult.opened;

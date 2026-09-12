@@ -1,8 +1,10 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../ui/appearance.dart';
+import 'language_preference.dart';
 
 /// All appearance controls live in the same settings card.
 class AppearancePreferences extends StatefulWidget {
@@ -29,148 +31,159 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
   }
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => ValueListenableBuilder<AppearanceOptions>(
-    valueListenable: AppearanceSettings.instance,
-    builder: (context, options, _) {
-      final seeds = appearanceSeedColors.values.toList();
-      final seedIndex = options.seed == null
-          ? 0
-          : seeds.indexOf(options.seed!) + 1;
-      return BakaCard(
-        insideMargin: EdgeInsets.zero,
-        child: Column(
-          children: [
-            MiuixOverlayDropdownPreference(
-              title: '主题模式',
-              items: const [
-                '跟随系统',
-                '浅色',
-                '深色',
-                '莫奈 · 跟随系统',
-                '莫奈 · 浅色',
-                '莫奈 · 深色',
-              ],
-              selectedIndex: MiuixColorSchemeMode.values.indexOf(options.mode),
-              onSelectedIndexChange: (index) => _save(
-                (old) => old.copyWith(mode: MiuixColorSchemeMode.values[index]),
-              ),
-            ),
-            if (options.monet) ...[
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return ValueListenableBuilder<AppearanceOptions>(
+      valueListenable: AppearanceSettings.instance,
+      builder: (context, options, _) {
+        final seeds = appearanceSeedColors.values.toList();
+        final seedIndex = options.seed == null
+            ? 0
+            : seeds.indexOf(options.seed!) + 1;
+        return BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              const LanguagePreference(),
               MiuixOverlayDropdownPreference(
-                title: '主题种子色',
-                summary: options.seed == null
-                    ? null
-                    : '#${options.seed!.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
-                items: ['系统取色', ...appearanceSeedColors.keys, '自定义颜色'],
-                selectedIndex: options.seed != null && seedIndex == 0
-                    ? seeds.length + 1
-                    : seedIndex,
-                onSelectedIndexChange: (index) {
-                  if (index == seeds.length + 1) {
-                    setState(
-                      () => _draft = options.seed ?? const Color(0xFF6750A4),
-                    );
-                  } else {
-                    setState(() => _draft = null);
-                    _save(
-                      (old) => old.copyWith(
-                        systemSeed: index == 0,
-                        seed: index == 0 ? null : seeds[index - 1],
-                      ),
-                    );
-                  }
-                },
-              ),
-              if (_draft != null)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      MiuixOverlayDropdownPreference(
-                        title: '取色空间',
-                        items: const ['HSV', 'OkHSV', 'OkLab', 'OkLCH'],
-                        selectedIndex: _space.index,
-                        onSelectedIndexChange: (index) => setState(
-                          () => _space = MiuixColorSpace.values[index],
-                        ),
-                      ),
-                      MiuixColorPicker(
-                        color: _draft!,
-                        colorSpace: _space,
-                        onColorChanged: (color) {
-                          if (!_saving) setState(() => _draft = color);
-                        },
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          MiuixTextButton(
-                            '取消',
-                            onPressed: _saving
-                                ? null
-                                : () => setState(() => _draft = null),
-                          ),
-                          MiuixButton(
-                            onPressed: _saving
-                                ? null
-                                : () async {
-                                    final color = _draft!;
-                                    setState(() => _saving = true);
-                                    try {
-                                      await AppearanceSettings.instance.update(
-                                        (old) => old.copyWith(seed: color),
-                                      );
-                                      if (mounted) {
-                                        setState(() => _draft = null);
-                                      }
-                                    } catch (_) {
-                                      if (mounted) widget.onError();
-                                    } finally {
-                                      if (mounted) {
-                                        setState(() => _saving = false);
-                                      }
-                                    }
-                                  },
-                            child: const Text('应用颜色'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                title: tr("主题模式"),
+                items: [
+                  tr("跟随系统"),
+                  tr("浅色"),
+                  tr("深色"),
+                  tr("莫奈 · 跟随系统"),
+                  tr("莫奈 · 浅色"),
+                  tr("莫奈 · 深色"),
+                ],
+                selectedIndex: MiuixColorSchemeMode.values.indexOf(
+                  options.mode,
                 ),
-              if (options.seed != null) ...[
+                onSelectedIndexChange: (index) => _save(
+                  (old) =>
+                      old.copyWith(mode: MiuixColorSchemeMode.values[index]),
+                ),
+              ),
+              if (options.monet) ...[
                 MiuixOverlayDropdownPreference(
-                  title: '调色板风格',
-                  items: const [
-                    '柔和 · Tonal Spot',
-                    '中性 · Neutral',
-                    '鲜艳 · Vibrant',
-                    '表现力 · Expressive',
-                    '彩虹 · Rainbow',
-                    '水果沙拉 · Fruit Salad',
-                    '单色 · Monochrome',
-                    '忠实 · Fidelity',
-                    '内容 · Content',
+                  title: tr("主题种子色"),
+                  summary: options.seed == null
+                      ? null
+                      : '#${options.seed!.toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+                  items: [
+                    tr("系统取色"),
+                    ...appearanceSeedColors.keys.map(tr),
+                    tr("自定义颜色"),
                   ],
-                  selectedIndex: options.palette.index,
-                  onSelectedIndexChange: (index) => _save(
-                    (old) => old.copyWith(
-                      palette: MiuixThemePaletteStyle.values[index],
+                  selectedIndex: options.seed != null && seedIndex == 0
+                      ? seeds.length + 1
+                      : seedIndex,
+                  onSelectedIndexChange: (index) {
+                    if (index == seeds.length + 1) {
+                      setState(
+                        () => _draft = options.seed ?? const Color(0xFF6750A4),
+                      );
+                    } else {
+                      setState(() => _draft = null);
+                      _save(
+                        (old) => old.copyWith(
+                          systemSeed: index == 0,
+                          seed: index == 0 ? null : seeds[index - 1],
+                        ),
+                      );
+                    }
+                  },
+                ),
+                if (_draft != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        MiuixOverlayDropdownPreference(
+                          title: tr("取色空间"),
+                          items: const ['HSV', 'OkHSV', 'OkLab', 'OkLCH'],
+                          selectedIndex: _space.index,
+                          onSelectedIndexChange: (index) => setState(
+                            () => _space = MiuixColorSpace.values[index],
+                          ),
+                        ),
+                        MiuixColorPicker(
+                          color: _draft!,
+                          colorSpace: _space,
+                          onColorChanged: (color) {
+                            if (!_saving) setState(() => _draft = color);
+                          },
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            MiuixTextButton(
+                              tr("取消"),
+                              onPressed: _saving
+                                  ? null
+                                  : () => setState(() => _draft = null),
+                            ),
+                            MiuixButton(
+                              onPressed: _saving
+                                  ? null
+                                  : () async {
+                                      final color = _draft!;
+                                      setState(() => _saving = true);
+                                      try {
+                                        await AppearanceSettings.instance
+                                            .update(
+                                              (old) =>
+                                                  old.copyWith(seed: color),
+                                            );
+                                        if (mounted) {
+                                          setState(() => _draft = null);
+                                        }
+                                      } catch (_) {
+                                        if (mounted) widget.onError();
+                                      } finally {
+                                        if (mounted) {
+                                          setState(() => _saving = false);
+                                        }
+                                      }
+                                    },
+                              child: Text(tr("应用颜色")),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const MiuixArrowPreference(
-                  title: '配色规范',
-                  summary: '2021',
-                  enabled: false,
-                ),
+                if (options.seed != null) ...[
+                  MiuixOverlayDropdownPreference(
+                    title: tr("调色板风格"),
+                    items: [
+                      tr("柔和 · Tonal Spot"),
+                      tr("中性 · Neutral"),
+                      tr("鲜艳 · Vibrant"),
+                      tr("表现力 · Expressive"),
+                      tr("彩虹 · Rainbow"),
+                      tr("水果沙拉 · Fruit Salad"),
+                      tr("单色 · Monochrome"),
+                      tr("忠实 · Fidelity"),
+                      tr("内容 · Content"),
+                    ],
+                    selectedIndex: options.palette.index,
+                    onSelectedIndexChange: (index) => _save(
+                      (old) => old.copyWith(
+                        palette: MiuixThemePaletteStyle.values[index],
+                      ),
+                    ),
+                  ),
+                  MiuixArrowPreference(
+                    title: tr("配色规范"),
+                    summary: '2021',
+                    enabled: false,
+                  ),
+                ],
               ],
             ],
-          ],
-        ),
-      );
-    },
-  );
+          ),
+        );
+      },
+    );
+  }
 }

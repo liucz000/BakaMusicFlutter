@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -80,6 +82,10 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
           _tick();
           _measure();
         case 'snapshot':
+          final language = m['language'] as String?;
+          if (language != null && language != activeLanguage) {
+            setState(() => activeLanguage = language);
+          }
           _lyricOffsetMs = (m['lyricOffsetMs'] as num?)?.toInt() ?? 0;
           _sample = (m['position'] as num).toDouble();
           _speed = (m['speed'] as num).toDouble();
@@ -301,6 +307,8 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final view = View.of(context);
     final screenWidth =
         _screenWidth ?? view.physicalSize.width / view.devicePixelRatio;
@@ -317,6 +325,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
       _expanded,
       _title,
       _status,
+      activeLanguage,
     );
     if (_layoutSignature != signature) {
       _layoutSignature = signature;
@@ -328,7 +337,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
         direction: TextDirection.ltr,
         expanded: _expanded,
         title: _title,
-        status: _status.isEmpty ? '前奏…' : _status,
+        status: _status.isEmpty ? tr("前奏…") : tr(_status),
       );
       _lyricHeight = _lines.isEmpty
           ? null
@@ -344,6 +353,12 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
     _measure();
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      locale: AppLocale.supportedLocales.firstWhere(
+        (locale) => locale.toLanguageTag() == activeLanguage,
+        orElse: () => const Locale('en'),
+      ),
+      supportedLocales: AppLocale.supportedLocales,
+      localizationsDelegates: AppLocale.delegates,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         colorScheme: ColorScheme.fromSeed(
           seedColor: Color(_settings.color),
@@ -414,7 +429,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                                     ),
                                   ),
                                   Text(
-                                    _status.isEmpty ? '前奏…' : _status,
+                                    _status.isEmpty ? tr("前奏…") : tr(_status),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       fontSize: 12,
@@ -442,59 +457,65 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                             children: [
                               _button(
                                 Icons.skip_previous_rounded,
-                                '上一首',
+                                tr("上一首"),
                                 () => _call('previous'),
                               ),
                               _button(
                                 _playing
                                     ? Icons.pause_rounded
                                     : Icons.play_arrow_rounded,
-                                _playing ? '暂停' : '播放',
+                                _playing ? tr("暂停") : tr("播放"),
                                 () => _call('playPause'),
                               ),
                               _button(
                                 Icons.skip_next_rounded,
-                                '下一首',
+                                tr("下一首"),
                                 () => _call('next'),
                               ),
                               _button(
                                 Icons.lock_outline,
-                                '锁定穿透（在设置页解锁）',
+                                tr("锁定穿透（在设置页解锁）"),
                                 () => _patch({'locked': true}),
                               ),
                               _button(
                                 Icons.close_rounded,
-                                '关闭桌面歌词',
+                                tr("关闭桌面歌词"),
                                 () => _patch({'enabled': false}),
                               ),
                             ],
                           ),
-                          _slider('字号', _settings.fontSize, 8, 44, 'fontSize'),
                           _slider(
-                            '背景透明度',
+                            tr("字号"),
+                            _settings.fontSize,
+                            8,
+                            44,
+                            'fontSize',
+                          ),
+                          _slider(
+                            tr("背景透明度"),
                             _settings.opacity,
                             0,
                             .85,
                             'opacity',
                           ),
-                          _slider('最大宽度', _settings.width, .25, 1, 'width'),
+                          _slider(tr("最大宽度"), _settings.width, .25, 1, 'width'),
                           Wrap(
                             spacing: 8,
                             runSpacing: 4,
                             alignment: WrapAlignment.center,
                             children: [
                               FilterChip(
-                                label: const Text('逐字'),
+                                label: Text(tr("逐字")),
                                 selected: _settings.wordByWord,
                                 onSelected: (v) => _patch({'wordByWord': v}),
                               ),
                               FilterChip(
-                                label: const Text('翻译'),
+                                label: Text(tr("翻译")),
                                 selected: _settings.translation,
                                 onSelected: (v) => _patch({'translation': v}),
                               ),
                               FilterChip(
-                                label: const Text('罗马音'),
+                                label: Text(tr("罗马音")),
                                 selected: _settings.romanization,
                                 onSelected: (v) => _patch({'romanization': v}),
                               ),
@@ -504,8 +525,8 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                             settings: _settings,
                             onChanged: _patch,
                           ),
-                          const Text(
-                            '拖动歌词移动 · 点击收起 · 8 秒后自动收起',
+                          Text(
+                            tr("拖动歌词移动 · 点击收起 · 8 秒后自动收起"),
                             style: TextStyle(
                               fontSize: 10,
                               color: Colors.white54,

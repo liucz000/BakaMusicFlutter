@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 // BakaMusic - 设置页（M3：miuix Preference 落地）。
 //
@@ -96,19 +97,19 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final opened = await BackgroundPlayback.openBatterySettings();
       if (!opened && mounted) {
-        widget.snackbarHost.showSnackbar('当前系统未提供电池设置入口');
+        widget.snackbarHost.showSnackbar(tr("当前系统未提供电池设置入口"));
       }
     } catch (_) {
-      if (mounted) widget.snackbarHost.showSnackbar('无法打开系统电池设置');
+      if (mounted) widget.snackbarHost.showSnackbar(tr("无法打开系统电池设置"));
     }
   }
 
   Future<void> _openNotificationSettings() async {
     try {
       final opened = await BackgroundPlayback.openNotificationSettings();
-      if (!opened && mounted) widget.snackbarHost.showSnackbar('无法打开通知设置');
+      if (!opened && mounted) widget.snackbarHost.showSnackbar(tr("无法打开通知设置"));
     } catch (_) {
-      if (mounted) widget.snackbarHost.showSnackbar('无法打开通知设置');
+      if (mounted) widget.snackbarHost.showSnackbar(tr("无法打开通知设置"));
     }
   }
 
@@ -126,7 +127,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted || path == null) return;
       _directoryController.text = path;
     } catch (error) {
-      if (mounted) widget.snackbarHost.showSnackbar('选择目录失败：$error');
+      if (mounted) widget.snackbarHost.showSnackbar(tr("选择目录失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _directoryBusy = false);
     }
@@ -141,9 +142,9 @@ class _SettingsPageState extends State<SettingsPage> {
           : _directoryController.text;
       await DownloadService.instance.setDirectory(path);
       if (mounted) setState(() => _showDirectoryDialog = false);
-      widget.snackbarHost.showSnackbar('下载路径已更新');
+      widget.snackbarHost.showSnackbar(tr("下载路径已更新"));
     } catch (error) {
-      widget.snackbarHost.showSnackbar('无法设置下载路径：$error');
+      widget.snackbarHost.showSnackbar(tr("无法设置下载路径：{0}", [error]));
     } finally {
       if (mounted) setState(() => _directoryBusy = false);
     }
@@ -153,14 +154,14 @@ class _SettingsPageState extends State<SettingsPage> {
     final template = _fileTemplateController.text.trim();
     final validation = validateDownloadFileTemplate(template);
     if (!validation.valid) {
-      widget.snackbarHost.showSnackbar(validation.error ?? '模板格式错误');
+      widget.snackbarHost.showSnackbar(validation.error ?? tr("模板格式错误"));
       return;
     }
     await DownloadService.instance.setFileNameTemplate(template);
     if (!mounted) return;
     setState(() => _showFileTemplateDialog = false);
     widget.snackbarHost.showSnackbar(
-      '文件名示例：${previewDownloadFileName(template)}',
+      tr("文件名示例：{0}", [previewDownloadFileName(template)]),
     );
   }
 
@@ -178,7 +179,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _webdavUsername.text = prefs.getString('backup.webdav.username') ?? '';
       _webdavPassword.text = prefs.getString('backup.webdav.password') ?? '';
     } catch (_) {
-      if (mounted) widget.snackbarHost.showSnackbar('WebDAV 配置读取失败');
+      if (mounted) widget.snackbarHost.showSnackbar(tr("WebDAV 配置读取失败"));
     } finally {
       if (mounted) setState(() => _webdavLoaded = true);
     }
@@ -188,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_webdavUrl.text.trim().isEmpty ||
         _webdavUsername.text.trim().isEmpty ||
         _webdavPassword.text.isEmpty) {
-      throw StateError('URL、账号、密码不可为空');
+      throw StateError(tr("URL、账号、密码不可为空"));
     }
     final prefs = await SharedPreferences.getInstance();
     for (final entry in {
@@ -197,7 +198,7 @@ class _SettingsPageState extends State<SettingsPage> {
       'backup.webdav.password': _webdavPassword.text,
     }.entries) {
       if (!await prefs.setString(entry.key, entry.value)) {
-        throw StateError('WebDAV 配置保存失败');
+        throw StateError(tr("WebDAV 配置保存失败"));
       }
     }
   }
@@ -214,9 +215,9 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _webdavSaving = true);
     try {
       await _saveWebdav();
-      if (mounted) widget.snackbarHost.showSnackbar('WebDAV 配置已保存');
+      if (mounted) widget.snackbarHost.showSnackbar(tr("WebDAV 配置已保存"));
     } catch (error) {
-      if (mounted) widget.snackbarHost.showSnackbar('保存失败：$error');
+      if (mounted) widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _webdavSaving = false);
     }
@@ -241,14 +242,14 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       if (webdav) {
         await _webdavTransfer(payload);
-        if (mounted) widget.snackbarHost.showSnackbar('WebDAV 备份成功');
+        if (mounted) widget.snackbarHost.showSnackbar(tr("WebDAV 备份成功"));
         return;
       }
       final fileName = createBackupFileName();
       final location = await BackupFileService.save(fileName, payload);
-      if (location != null) widget.snackbarHost.showSnackbar('备份已导出');
+      if (location != null) widget.snackbarHost.showSnackbar(tr("备份已导出"));
     } catch (error) {
-      widget.snackbarHost.showSnackbar('导出失败：$error');
+      widget.snackbarHost.showSnackbar(tr("导出失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _backupOperation = null);
     }
@@ -281,15 +282,15 @@ class _SettingsPageState extends State<SettingsPage> {
         restoredPlugins = restoredCatalog.length;
         if (reload.failures.isNotEmpty) {
           widget.snackbarHost.showSnackbar(
-            '${reload.failures.length} 个插件本次拉取失败',
+            tr("{0} 个插件本次拉取失败", [reload.failures.length]),
           );
         }
       }
       widget.snackbarHost.showSnackbar(
-        '已导入 ${result.playlistCount} 个歌单、恢复 $restoredPlugins 个插件',
+        tr("已导入 {0} 个歌单、恢复 {1} 个插件", [result.playlistCount, restoredPlugins]),
       );
     } catch (error) {
-      widget.snackbarHost.showSnackbar('导入失败：$error');
+      widget.snackbarHost.showSnackbar(tr("导入失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _backupOperation = null);
     }
@@ -297,6 +298,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final player = PlayerService.instance;
     final qualities = QualityResolver.qualityChoices;
     final pluginCatalog = RustBridge.instance.pluginCatalog;
@@ -309,33 +312,33 @@ class _SettingsPageState extends State<SettingsPage> {
         bottom: widget.padding.bottom + 32,
       ),
       children: [
-        const MiuixSmallTitle('外观'),
+        MiuixSmallTitle(tr("外观")),
         AppearancePreferences(
-          onError: () => widget.snackbarHost.showSnackbar('外观设置保存失败'),
+          onError: () => widget.snackbarHost.showSnackbar(tr("外观设置保存失败")),
         ),
-        const MiuixSmallTitle('播放'),
+        MiuixSmallTitle(tr("播放")),
         BakaCard(
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
               if (BackgroundPlayback.supported)
                 MiuixArrowPreference(
-                  title: '播放通知设置',
-                  summary: '通知权限与播放通知渠道',
+                  title: tr("播放通知设置"),
+                  summary: tr("通知权限与播放通知渠道"),
                   onClick: _openNotificationSettings,
                 ),
               if (BackgroundPlayback.supported)
                 MiuixArrowPreference(
-                  title: '后台播放电池设置',
-                  summary: '系统电池优化与后台运行权限',
+                  title: tr("后台播放电池设置"),
+                  summary: tr("系统电池优化与后台运行权限"),
                   onClick: _openBatterySettings,
                 ),
               ValueListenableBuilder(
                 valueListenable: player.preferredQualityNotifier,
                 builder: (context, quality, _) =>
                     MiuixOverlayDropdownPreference(
-                      title: '音质偏好',
-                      summary: '优先使用所选音质，播放失败时自动选择可用音质',
+                      title: tr("音质偏好"),
+                      summary: tr("优先使用所选音质，播放失败时自动选择可用音质"),
                       items: [for (final q in qualities.keys) qualities[q]!],
                       selectedIndex: qualities.keys
                           .toList()
@@ -351,15 +354,17 @@ class _SettingsPageState extends State<SettingsPage> {
               ValueListenableBuilder<bool>(
                 valueListenable: player.autoPlayOnStartupNotifier,
                 builder: (context, enabled, _) => MiuixSwitchPreference(
-                  title: '软件启动时自动播放歌曲',
-                  summary: '从退出前保存的播放进度继续播放',
+                  title: tr("软件启动时自动播放歌曲"),
+                  summary: tr("从退出前保存的播放进度继续播放"),
                   value: enabled,
                   onChanged: (value) async {
                     try {
                       await player.setAutoPlayOnStartup(value);
                     } catch (error) {
                       if (mounted) {
-                        widget.snackbarHost.showSnackbar('保存失败：$error');
+                        widget.snackbarHost.showSnackbar(
+                          tr("保存失败：{0}", [error]),
+                        );
                       }
                     }
                   },
@@ -368,16 +373,16 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
-        const MiuixSmallTitle('插件'),
+        MiuixSmallTitle(tr("插件")),
         BakaCard(
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
               MiuixArrowPreference(
-                title: '插件管理',
+                title: tr("插件管理"),
                 summary: pluginCatalog.isEmpty
-                    ? '管理搜索和播放音源'
-                    : '已启用 ${pluginCatalog.length} 个音源',
+                    ? tr("管理搜索和播放音源")
+                    : tr("已启用 {0} 个音源", [pluginCatalog.length]),
                 onClick: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -391,10 +396,10 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         if (DesktopLyricService.supported) ...[
-          const MiuixSmallTitle('桌面歌词'),
+          MiuixSmallTitle(tr("桌面歌词")),
           const DesktopLyricPreferences(),
         ],
-        const MiuixSmallTitle('下载'),
+        MiuixSmallTitle(tr("下载")),
         BakaCard(
           insideMargin: EdgeInsets.zero,
           child: Column(
@@ -402,7 +407,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ValueListenableBuilder<String>(
                 valueListenable: DownloadService.instance.directoryNotifier,
                 builder: (context, path, _) => MiuixArrowPreference(
-                  title: '下载路径',
+                  title: tr("下载路径"),
                   summary: path,
                   onClick: () {
                     _directoryController.text = path;
@@ -426,10 +431,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       )
                       .length;
                   return MiuixArrowPreference(
-                    title: '下载管理',
+                    title: tr("下载管理"),
                     summary: active == 0 && finished == 0
-                        ? '暂无下载任务'
-                        : '$active 个下载中 · $finished 个已完成',
+                        ? tr("暂无下载任务")
+                        : tr("{0} 个下载中 · {1} 个已完成", [active, finished]),
                     onClick: _openDownloads,
                   );
                 },
@@ -439,7 +444,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 builder: (context, settings, _) => Column(
                   children: [
                     MiuixOverlayDropdownPreference(
-                      title: '下载音质不可用时',
+                      title: tr("下载音质不可用时"),
                       items: [
                         for (final policy in DownloadQualityPolicy.values)
                           policy.label,
@@ -455,29 +460,31 @@ class _SettingsPageState extends State<SettingsPage> {
                           );
                         } catch (error) {
                           if (mounted) {
-                            widget.snackbarHost.showSnackbar('保存失败：$error');
+                            widget.snackbarHost.showSnackbar(
+                              tr("保存失败：{0}", [error]),
+                            );
                           }
                         }
                       },
                     ),
                     MiuixArrowPreference(
-                      title: '文件命名模板',
+                      title: tr("文件命名模板"),
                       summary:
                           '${settings.fileNameTemplate}\n'
-                          '示例：${previewDownloadFileName(settings.fileNameTemplate)}',
+                          '${tr("示例：{0}", [previewDownloadFileName(settings.fileNameTemplate)])}',
                       onClick: _openFileTemplate,
                     ),
                     MiuixSwitchPreference(
-                      title: '写入音乐标签',
-                      summary: '保存标题、歌手和专辑信息',
+                      title: tr("写入音乐标签"),
+                      summary: tr("保存标题、歌手和专辑信息"),
                       value: settings.postprocess.writeMetadata,
                       onChanged: (value) => _setPostprocessOptions(
                         settings.postprocess.copyWith(writeMetadata: value),
                       ),
                     ),
                     MiuixSwitchPreference(
-                      title: '嵌入封面',
-                      summary: '将专辑封面保存到音频文件',
+                      title: tr("嵌入封面"),
+                      summary: tr("将专辑封面保存到音频文件"),
                       value: settings.postprocess.writeCover,
                       enabled: settings.postprocess.writeMetadata,
                       onChanged: (value) => _setPostprocessOptions(
@@ -485,8 +492,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     MiuixSwitchPreference(
-                      title: '嵌入歌词',
-                      summary: '将歌词保存到音频文件',
+                      title: tr("嵌入歌词"),
+                      summary: tr("将歌词保存到音频文件"),
                       value: settings.postprocess.writeLyrics,
                       enabled: settings.postprocess.writeMetadata,
                       onChanged: (value) => _setPostprocessOptions(
@@ -494,8 +501,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     MiuixSwitchPreference(
-                      title: '保存 LRC 歌词文件',
-                      summary: '同时保存为独立歌词文件',
+                      title: tr("保存 LRC 歌词文件"),
+                      summary: tr("同时保存为独立歌词文件"),
                       value: settings.postprocess.writeLyricFile,
                       onChanged: (value) => _setPostprocessOptions(
                         settings.postprocess.copyWith(writeLyricFile: value),
@@ -507,24 +514,24 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
-        const MiuixSmallTitle('备份'),
+        MiuixSmallTitle(tr("备份")),
         BakaCard(
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
               MiuixArrowPreference(
-                title: '导出备份',
+                title: tr("导出备份"),
                 summary: _backupOperation == _BackupOperation.exporting
-                    ? '正在导出…'
-                    : '保存歌单、收藏和音源设置',
+                    ? tr("正在导出…")
+                    : tr("保存歌单、收藏和音源设置"),
                 enabled: !_backupBusy,
                 onClick: _exportBackup,
               ),
               MiuixArrowPreference(
-                title: '导入备份',
+                title: tr("导入备份"),
                 summary: _backupOperation == _BackupOperation.importing
-                    ? '正在导入…'
-                    : '从备份文件恢复歌单、收藏和音源设置',
+                    ? tr("正在导入…")
+                    : tr("从备份文件恢复歌单、收藏和音源设置"),
                 enabled: !_backupBusy,
                 onClick: _importBackup,
               ),
@@ -547,7 +554,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         vertical: 8,
                       ),
                       trailingIcon: const SizedBox(width: 48, height: 48),
-                      label: '服务器 URL',
+                      label: tr("服务器 URL"),
                       singleLine: true,
                       enabled: _webdavLoaded && !_backupBusy,
                       keyboardType: TextInputType.url,
@@ -560,7 +567,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         vertical: 8,
                       ),
                       trailingIcon: const SizedBox(width: 48, height: 48),
-                      label: '账号',
+                      label: tr("账号"),
                       singleLine: true,
                       enabled: _webdavLoaded && !_backupBusy,
                     ),
@@ -571,14 +578,16 @@ class _SettingsPageState extends State<SettingsPage> {
                         horizontal: 16,
                         vertical: 8,
                       ),
-                      label: '密码',
+                      label: tr("密码"),
                       singleLine: true,
                       enabled: _webdavLoaded && !_backupBusy,
                       obscureText: !_webdavPasswordVisible,
                       trailingIcon: SizedBox.square(
                         dimension: 48,
                         child: IconButton(
-                          tooltip: _webdavPasswordVisible ? '隐藏密码' : '显示密码',
+                          tooltip: _webdavPasswordVisible
+                              ? tr("隐藏密码")
+                              : tr("显示密码"),
                           onPressed: _webdavLoaded && !_backupBusy
                               ? () => setState(
                                   () => _webdavPasswordVisible =
@@ -597,37 +606,39 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               MiuixArrowPreference(
-                title: '备份到 WebDAV',
+                title: tr("备份到 WebDAV"),
                 summary: _backupOperation == _BackupOperation.exporting
-                    ? '正在备份…'
+                    ? tr("正在备份…")
                     : null,
                 enabled: _webdavLoaded && !_backupBusy,
                 onClick: () => _exportBackup(webdav: true),
               ),
               MiuixArrowPreference(
-                title: '从 WebDAV 恢复',
+                title: tr("从 WebDAV 恢复"),
                 summary: _backupOperation == _BackupOperation.importing
-                    ? '正在恢复…'
+                    ? tr("正在恢复…")
                     : null,
                 enabled: _webdavLoaded && !_backupBusy,
                 onClick: () => _importBackup(webdav: true),
               ),
               MiuixArrowPreference(
-                title: '保存连接配置',
+                title: tr("保存连接配置"),
                 enabled: _webdavLoaded && !_backupBusy,
                 onClick: _saveWebdavSettings,
               ),
             ],
           ),
         ),
-        const MiuixSmallTitle('关于'),
+        MiuixSmallTitle(tr("关于")),
         BakaCard(
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
               MiuixArrowPreference(
                 title: 'BakaMusic',
-                summary: _version.isEmpty ? '音乐播放器' : '版本 $_version',
+                summary: _version.isEmpty
+                    ? tr("音乐播放器")
+                    : tr("版本 {0}", [_version]),
                 enabled: false,
               ),
             ],
@@ -645,7 +656,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Positioned.fill(
             child: MiuixOverlayDialog(
               show: _showDirectoryDialog,
-              title: '下载路径',
+              title: tr("下载路径"),
               onDismissRequest: () {
                 if (!_directoryBusy) {
                   setState(() => _showDirectoryDialog = false);
@@ -656,7 +667,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: [
                   MiuixTextField(
                     controller: _directoryController,
-                    label: '文件夹绝对路径',
+                    label: tr("文件夹绝对路径"),
                     singleLine: true,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _saveDirectory(),
@@ -664,15 +675,15 @@ class _SettingsPageState extends State<SettingsPage> {
                         ? Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: Tooltip(
-                              message: '选择文件夹',
+                              message: tr("选择文件夹"),
                               child: MiuixIconButton(
                                 onPressed: _directoryBusy
                                     ? null
                                     : _pickDirectory,
-                                child: const MiuixIcon(
+                                child: MiuixIcon(
                                   icon: Icons.folder_open_rounded,
                                   size: 22,
-                                  contentDescription: '选择文件夹',
+                                  contentDescription: tr("选择文件夹"),
                                 ),
                               ),
                             ),
@@ -683,7 +694,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Row(
                     children: [
                       MiuixTextButton(
-                        '恢复默认',
+                        tr("恢复默认"),
                         onPressed: _directoryBusy
                             ? null
                             : () => _saveDirectory(reset: true),
@@ -694,7 +705,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       const Spacer(),
                       MiuixTextButton(
-                        '取消',
+                        tr("取消"),
                         onPressed: _directoryBusy
                             ? null
                             : () =>
@@ -706,7 +717,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         colors: MiuixButtonDefaults.buttonColorsPrimary(
                           context,
                         ),
-                        child: Text(_directoryBusy ? '正在保存' : '保存'),
+                        child: Text(_directoryBusy ? tr("正在保存") : tr("保存")),
                       ),
                     ],
                   ),
@@ -717,16 +728,18 @@ class _SettingsPageState extends State<SettingsPage> {
           Positioned.fill(
             child: MiuixOverlayDialog(
               show: _showFileTemplateDialog,
-              title: '文件命名模板',
-              summary: '变量：{title} {artist} {album} {quality} {platform} {id}',
+              title: tr("文件命名模板"),
+              summary: tr(
+                "变量：{title} {artist} {album} {quality} {platform} {id}",
+              ),
               onDismissRequest: () =>
                   setState(() => _showFileTemplateDialog = false),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   MiuixOverlayDropdownPreference(
-                    title: '常用模板',
-                    items: downloadFileTemplatePresets.keys.toList(),
+                    title: tr("常用模板"),
+                    items: downloadFileTemplatePresets.keys.map(tr).toList(),
                     selectedIndex: downloadFileTemplatePresets.values
                         .toList()
                         .indexOf(_fileTemplateController.text)
@@ -741,7 +754,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 8),
                   MiuixTextField(
                     controller: _fileTemplateController,
-                    label: '自定义模板',
+                    label: tr("自定义模板"),
                     singleLine: true,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _saveFileTemplate(),
@@ -751,7 +764,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       MiuixTextButton(
-                        '取消',
+                        tr("取消"),
                         onPressed: () =>
                             setState(() => _showFileTemplateDialog = false),
                       ),
@@ -761,7 +774,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         colors: MiuixButtonDefaults.buttonColorsPrimary(
                           context,
                         ),
-                        child: const Text('保存'),
+                        child: Text(tr("保存")),
                       ),
                     ],
                   ),

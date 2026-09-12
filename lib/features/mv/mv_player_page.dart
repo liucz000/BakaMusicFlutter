@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 
 import 'package:audio_session/audio_session.dart';
@@ -67,7 +69,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
       await _playback.load();
       _revealControls();
     } catch (_) {
-      if (mounted) setState(() => _startError = 'MV 播放器启动失败');
+      if (mounted) setState(() => _startError = tr("MV 播放器启动失败"));
     }
   }
 
@@ -245,92 +247,96 @@ class _MvPlayerPageState extends State<MvPlayerPage>
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _closing,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) unawaited(_back());
-    },
-    child: Scaffold(
-      backgroundColor: Colors.black,
-      body: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: bakaSystemBarStyle(Brightness.dark),
-        child: AnimatedBuilder(
-          animation: _playback,
-          builder: (context, _) {
-            final player = _playback.player;
-            final value = player?.value;
-            final buffered = value?.buffered;
-            return MvPlayerSurface(
-              video: Center(
-                child: player != null && value!.isInitialized
-                    ? AspectRatio(
-                        aspectRatio: value.aspectRatio,
-                        child: VideoPlayer(player),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              title: widget.track.title,
-              artist: widget.track.artists.join(' / '),
-              visible:
-                  _controls ||
-                  _playback.busy ||
-                  _playback.error != null ||
-                  (value?.isCompleted ?? false),
-              playing: value?.isPlaying ?? false,
-              loading: _playback.busy || (value?.isBuffering ?? false),
-              changingSource: _playback.busy,
-              ready: player != null && (value?.isInitialized ?? false),
-              fullscreen: _fullscreen,
-              muted: _playback.volume == 0,
-              position: Duration(
-                milliseconds:
-                    _dragPosition?.round() ??
-                    value?.position.inMilliseconds ??
-                    0,
-              ),
-              duration: value?.duration ?? Duration.zero,
-              buffered: buffered != null && buffered.isNotEmpty
-                  ? buffered.last.end
-                  : Duration.zero,
-              speed: _playback.speed,
-              quality: _playback.source?.quality,
-              error: _startError ?? _playback.error,
-              onBack: _back,
-              onToggleControls: () {
-                if (_controls) {
-                  _hideTimer?.cancel();
-                  setState(() => _controls = false);
-                } else {
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return PopScope(
+      canPop: _closing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_back());
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: bakaSystemBarStyle(Brightness.dark),
+          child: AnimatedBuilder(
+            animation: _playback,
+            builder: (context, _) {
+              final player = _playback.player;
+              final value = player?.value;
+              final buffered = value?.buffered;
+              return MvPlayerSurface(
+                video: Center(
+                  child: player != null && value!.isInitialized
+                      ? AspectRatio(
+                          aspectRatio: value.aspectRatio,
+                          child: VideoPlayer(player),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                title: widget.track.title,
+                artist: widget.track.artists.join(' / '),
+                visible:
+                    _controls ||
+                    _playback.busy ||
+                    _playback.error != null ||
+                    (value?.isCompleted ?? false),
+                playing: value?.isPlaying ?? false,
+                loading: _playback.busy || (value?.isBuffering ?? false),
+                changingSource: _playback.busy,
+                ready: player != null && (value?.isInitialized ?? false),
+                fullscreen: _fullscreen,
+                muted: _playback.volume == 0,
+                position: Duration(
+                  milliseconds:
+                      _dragPosition?.round() ??
+                      value?.position.inMilliseconds ??
+                      0,
+                ),
+                duration: value?.duration ?? Duration.zero,
+                buffered: buffered != null && buffered.isNotEmpty
+                    ? buffered.last.end
+                    : Duration.zero,
+                speed: _playback.speed,
+                quality: _playback.source?.quality,
+                error: _startError ?? _playback.error,
+                onBack: _back,
+                onToggleControls: () {
+                  if (_controls) {
+                    _hideTimer?.cancel();
+                    setState(() => _controls = false);
+                  } else {
+                    _revealControls();
+                  }
+                },
+                onTogglePlay: () {
+                  unawaited(_playback.toggle());
                   _revealControls();
-                }
-              },
-              onTogglePlay: () {
-                unawaited(_playback.toggle());
-                _revealControls();
-              },
-              onVolume: _chooseVolume,
-              onFullscreen: () => _setFullscreen(!_fullscreen),
-              onSpeed: _chooseSpeed,
-              onQuality: _playback.source == null ? null : _chooseQuality,
-              onRetry: _startError != null
-                  ? null
-                  : () => _playback.load(
-                      quality:
-                          _playback.failedQuality ?? _playback.source?.quality,
-                    ),
-              onSeekStart: () => _hideTimer?.cancel(),
-              onSeek: (v) => setState(() => _dragPosition = v),
-              onSeekEnd: (v) {
-                unawaited(_playback.seek(Duration(milliseconds: v.round())));
-                setState(() => _dragPosition = null);
-                _revealControls();
-              },
-            );
-          },
+                },
+                onVolume: _chooseVolume,
+                onFullscreen: () => _setFullscreen(!_fullscreen),
+                onSpeed: _chooseSpeed,
+                onQuality: _playback.source == null ? null : _chooseQuality,
+                onRetry: _startError != null
+                    ? null
+                    : () => _playback.load(
+                        quality:
+                            _playback.failedQuality ??
+                            _playback.source?.quality,
+                      ),
+                onSeekStart: () => _hideTimer?.cancel(),
+                onSeek: (v) => setState(() => _dragPosition = v),
+                onSeekEnd: (v) {
+                  unawaited(_playback.seek(Duration(milliseconds: v.round())));
+                  setState(() => _dragPosition = null);
+                  _revealControls();
+                },
+              );
+            },
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class MvQualitySheet extends StatefulWidget {
@@ -355,7 +361,7 @@ class _MvQualitySheetState extends State<MvQualitySheet> {
     for (final quality in widget.source.qualities) {
       if (!mounted) return;
       if (quality.sizeText.isNotEmpty) continue;
-      var text = '大小未知';
+      var text = tr("大小未知");
       try {
         final source = quality.key == widget.source.quality
             ? widget.source
@@ -376,20 +382,23 @@ class _MvQualitySheetState extends State<MvQualitySheet> {
   }
 
   @override
-  Widget build(BuildContext context) => _MvOptions(
-    title: '清晰度',
-    children: [
-      for (final quality in widget.source.qualities)
-        _MvOptionRow(
-          label: formatMvQualityLabel(quality.label, key: quality.key),
-          detail: quality.sizeText.isNotEmpty
-              ? quality.sizeText
-              : _sizes[quality.key] ?? '正在获取…',
-          selected: quality.key == widget.source.quality,
-          onTap: () => Navigator.pop(context, quality.key),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return _MvOptions(
+      title: tr("清晰度"),
+      children: [
+        for (final quality in widget.source.qualities)
+          _MvOptionRow(
+            label: formatMvQualityLabel(quality.label, key: quality.key),
+            detail: quality.sizeText.isNotEmpty
+                ? quality.sizeText
+                : _sizes[quality.key] ?? tr("正在获取…"),
+            selected: quality.key == widget.source.quality,
+            onTap: () => Navigator.pop(context, quality.key),
+          ),
+      ],
+    );
+  }
 }
 
 class MvSpeedSheet extends StatelessWidget {
@@ -397,17 +406,20 @@ class MvSpeedSheet extends StatelessWidget {
   final double speed;
 
   @override
-  Widget build(BuildContext context) => _MvOptions(
-    title: '播放速度',
-    children: [
-      for (final value in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-        _MvOptionRow(
-          label: formatMvSpeedLabel(value),
-          selected: value == speed,
-          onTap: () => Navigator.pop(context, value),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return _MvOptions(
+      title: tr("播放速度"),
+      children: [
+        for (final value in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+          _MvOptionRow(
+            label: formatMvSpeedLabel(value),
+            selected: value == speed,
+            onTap: () => Navigator.pop(context, value),
+          ),
+      ],
+    );
+  }
 }
 
 class MvVolumeSheet extends StatelessWidget {
@@ -415,71 +427,74 @@ class MvVolumeSheet extends StatelessWidget {
   final MvPlaybackController playback;
 
   @override
-  Widget build(BuildContext context) => _MvOptions(
-    title: '音量',
-    children: [
-      AnimatedBuilder(
-        animation: playback,
-        builder: (context, _) {
-          final colors = Theme.of(context).colorScheme;
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: playback.volume == 0 ? '取消静音' : '静音',
-                  onPressed: playback.toggleMute,
-                  icon: Icon(
-                    playback.volume == 0
-                        ? Icons.volume_off_rounded
-                        : Icons.volume_up_rounded,
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return _MvOptions(
+      title: tr("音量"),
+      children: [
+        AnimatedBuilder(
+          animation: playback,
+          builder: (context, _) {
+            final colors = Theme.of(context).colorScheme;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: playback.volume == 0 ? tr("取消静音") : tr("静音"),
+                    onPressed: playback.toggleMute,
+                    icon: Icon(
+                      playback.volume == 0
+                          ? Icons.volume_off_rounded
+                          : Icons.volume_up_rounded,
+                    ),
+                    color: colors.onSurface,
                   ),
-                  color: colors.onSurface,
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      activeTrackColor: colors.onSurface,
-                      inactiveTrackColor: colors.onSurface.withValues(
-                        alpha: .16,
+                  Expanded(
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3,
+                        activeTrackColor: colors.onSurface,
+                        inactiveTrackColor: colors.onSurface.withValues(
+                          alpha: .16,
+                        ),
+                        thumbColor: colors.onSurface,
+                        overlayColor: colors.onSurface.withValues(alpha: .08),
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 6,
+                        ),
                       ),
-                      thumbColor: colors.onSurface,
-                      overlayColor: colors.onSurface.withValues(alpha: .08),
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 6,
+                      child: Slider(
+                        key: const ValueKey('mv-volume-slider'),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        value: playback.volume,
+                        onChanged: (value) =>
+                            unawaited(playback.setVolume(value)),
+                        semanticFormatterCallback: (value) =>
+                            '${(value * 100).round()}%',
                       ),
                     ),
-                    child: Slider(
-                      key: const ValueKey('mv-volume-slider'),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      value: playback.volume,
-                      onChanged: (value) =>
-                          unawaited(playback.setVolume(value)),
-                      semanticFormatterCallback: (value) =>
-                          '${(value * 100).round()}%',
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      '${(playback.volume * 100).round()}%',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: 44,
-                  child: Text(
-                    '${(playback.volume * 100).round()}%',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colors.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    ],
-  );
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
 
 class _MvOptions extends StatelessWidget {
@@ -488,54 +503,57 @@ class _MvOptions extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .8,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onSurface,
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: '关闭',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ],
+                  IconButton(
+                    tooltip: tr("关闭"),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
             ),
-          ),
-          Divider(
-            height: 1,
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: .08),
-          ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-              children: children,
+            Divider(
+              height: 1,
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: .08),
             ),
-          ),
-        ],
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                children: children,
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _MvOptionRow extends StatelessWidget {
@@ -552,6 +570,8 @@ class _MvOptionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     return Semantics(
       selected: selected,

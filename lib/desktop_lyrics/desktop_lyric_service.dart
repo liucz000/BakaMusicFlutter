@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -73,7 +75,7 @@ class DesktopLyricService with WidgetsBindingObserver {
       try {
         await _updateFrom((current) => current.notificationTapChanges);
       } catch (e) {
-        error.value = '桌面歌词切换失败：$e';
+        error.value = tr("桌面歌词切换失败：{0}", [e]);
       }
     };
     _player.lyricOffsetMs.addListener(_snapshot);
@@ -104,7 +106,7 @@ class DesktopLyricService with WidgetsBindingObserver {
           !(await channel.invokeMethod<bool>('permission') ?? false)) {
         _pendingPermission = true;
         await channel.invokeMethod<void>('requestPermission');
-        error.value = '请在系统设置允许显示在其他应用上层，返回后自动开启';
+        error.value = tr("请在系统设置允许显示在其他应用上层，返回后自动开启");
         return;
       }
       final wasEnabled = settings.value.enabled;
@@ -118,12 +120,12 @@ class DesktopLyricService with WidgetsBindingObserver {
         settings.value = next;
         _timer?.cancel();
         await _prefs?.setString('desktopLyrics.v1', jsonEncode(next.toMap()));
-        error.value = '桌面歌词启动失败：$e';
+        error.value = tr("桌面歌词启动失败：{0}", [e]);
         rethrow;
       }
     });
     _writes = operation.catchError((Object e) {
-      error.value = '桌面歌词操作失败：$e';
+      error.value = tr("桌面歌词操作失败：{0}", [e]);
     });
     return operation;
   }
@@ -148,7 +150,7 @@ class DesktopLyricService with WidgetsBindingObserver {
         if (allowed) await update({'enabled': true});
       } else if (!allowed && settings.value.enabled) {
         await update({'enabled': false});
-        error.value = '悬浮窗权限已关闭';
+        error.value = tr("悬浮窗权限已关闭");
       }
     } catch (e) {
       error.value = '$e';
@@ -211,6 +213,7 @@ class DesktopLyricService with WidgetsBindingObserver {
     final p = _player.handler.player;
     unawaited(
       _send('snapshot', {
+        'language': activeLanguage,
         'lyricOffsetMs': _player.lyricOffsetMs.value,
         'position': p.position.inMicroseconds / 1000,
         'duration': (p.duration ?? Duration.zero).inMicroseconds / 1000,
@@ -226,7 +229,7 @@ class DesktopLyricService with WidgetsBindingObserver {
     try {
       await channel.invokeMethod<void>(method, data);
     } catch (e) {
-      error.value = '桌面歌词同步失败：$e';
+      error.value = tr("桌面歌词同步失败：{0}", [e]);
     }
   }
 }

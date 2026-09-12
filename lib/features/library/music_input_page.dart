@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -67,7 +68,8 @@ class _MusicInputPageState extends State<MusicInputPage> {
     final input = _input.text.trim();
     if (input.isEmpty) {
       setState(
-        () => _error = widget.importPlaylist ? '请输入歌单链接或 ID' : '请输入歌曲 ID',
+        () =>
+            _error = widget.importPlaylist ? tr("请输入歌单链接或 ID") : tr("请输入歌曲 ID"),
       );
       return;
     }
@@ -115,7 +117,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
       await LibraryService.instance.saveImportedPlaylist(_sheet!);
       if (mounted) setState(() => _saved = true);
     } catch (error) {
-      if (mounted) setState(() => _error = '保存失败：$error');
+      if (mounted) setState(() => _error = tr("保存失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -147,6 +149,8 @@ class _MusicInputPageState extends State<MusicInputPage> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final theme = MiuixTheme.of(context);
     final plugins = _plugins;
     final selected = plugins.where((p) => p.id == _selected).firstOrNull;
@@ -158,7 +162,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
     final sheet = _sheet;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: widget.importPlaylist ? '导入歌单' : '通过 ID 播放',
+        title: widget.importPlaylist ? tr("导入歌单") : tr("通过 ID 播放"),
         navigationIcon: MiuixIconButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Icon(Icons.arrow_back),
@@ -179,11 +183,11 @@ class _MusicInputPageState extends State<MusicInputPage> {
             if (!_ready)
               const Center(child: MiuixCircularProgressIndicator())
             else if (plugins.isEmpty)
-              const Text('暂无支持此功能的已启用插件')
+              Text(tr("暂无支持此功能的已启用插件"))
             else if (sheet == null) ...[
               BakaCard(
                 child: MiuixOverlayDropdownPreference(
-                  title: '来源插件',
+                  title: tr("来源插件"),
                   items: [for (final plugin in plugins) plugin.platform],
                   selectedIndex: plugins
                       .indexWhere((p) => p.id == _selected)
@@ -207,7 +211,9 @@ class _MusicInputPageState extends State<MusicInputPage> {
                     MiuixTextField(
                       controller: _input,
                       enabled: !_busy,
-                      label: widget.importPlaylist ? '歌单链接或 ID' : '歌曲 ID',
+                      label: widget.importPlaylist
+                          ? tr("歌单链接或 ID")
+                          : tr("歌曲 ID"),
                       singleLine: true,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _submit(),
@@ -218,10 +224,10 @@ class _MusicInputPageState extends State<MusicInputPage> {
                       colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                       child: Text(
                         _busy
-                            ? '正在处理…'
+                            ? tr("正在处理…")
                             : widget.importPlaylist
-                            ? '解析歌单'
-                            : '播放',
+                            ? tr("解析歌单")
+                            : tr("播放"),
                       ),
                     ),
                   ],
@@ -234,7 +240,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('插件说明', style: theme.textStyles.subtitle),
+                      Text(tr("插件说明"), style: theme.textStyles.subtitle),
                       for (final hint in hints) ...[
                         const SizedBox(height: 8),
                         SelectableText(hint, style: theme.textStyles.body2),

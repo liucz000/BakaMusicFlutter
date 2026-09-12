@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/model/models.dart';
@@ -77,170 +78,174 @@ class _MusicCommentsPageState extends State<MusicCommentsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    appBar: AppBar(
-      title: const Text('歌曲评论'),
-      centerTitle: true,
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
-      scrolledUnderElevation: 0,
-      actions: [
-        IconButton(
-          tooltip: '刷新评论',
-          onPressed: !_supported || _loading
-              ? null
-              : () => _load(refresh: true),
-          icon: const Icon(Icons.refresh_rounded),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      top: false,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: RefreshIndicator(
-            onRefresh: () => _load(refresh: true),
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-              itemCount: _items.length + 2,
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 28),
-                        child: Row(
-                          children: [
-                            TrackArtwork(
-                              url: widget.track.artwork,
-                              size: 80,
-                              radius: 16,
-                            ),
-                            const SizedBox(width: 18),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.track.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge
-                                        ?.copyWith(
-                                          fontSize: 21,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 0,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    widget.track.artists.isEmpty
-                                        ? '未知歌手'
-                                        : widget.track.artists.join(' / '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                        ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Divider(
-                        height: 1,
-                        color: Theme.of(context).colorScheme.outlineVariant
-                            .withValues(alpha: .5),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 24, bottom: 8),
-                        child: Text(
-                          '评论',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                if (index <= _items.length) {
-                  return _CommentTile(comment: _items[index - 1]);
-                }
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Center(
-                    child: !_supported
-                        ? const _CommentStatus(
-                            icon: Icons.speaker_notes_off_outlined,
-                            text: '当前歌曲的插件暂不支持评论',
-                          )
-                        : _loading
-                        ? const SizedBox.square(
-                            dimension: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : _error != null
-                        ? Column(
+      appBar: AppBar(
+        title: Text(tr("歌曲评论")),
+        centerTitle: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        scrolledUnderElevation: 0,
+        actions: [
+          IconButton(
+            tooltip: tr("刷新评论"),
+            onPressed: !_supported || _loading
+                ? null
+                : () => _load(refresh: true),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: RefreshIndicator(
+              onRefresh: () => _load(refresh: true),
+              child: ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                itemCount: _items.length + 2,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 28),
+                          child: Row(
                             children: [
-                              const _CommentStatus(
-                                icon: Icons.cloud_off_rounded,
-                                text: '评论加载失败',
+                              TrackArtwork(
+                                url: widget.track.artwork,
+                                size: 80,
+                                radius: 16,
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                '$_error',
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              TextButton.icon(
-                                onPressed: () => _load(refresh: _retryRefresh),
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: const Text('重试'),
+                              const SizedBox(width: 18),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      widget.track.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge
+                                          ?.copyWith(
+                                            fontSize: 21,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      widget.track.artists.isEmpty
+                                          ? tr("未知歌手")
+                                          : widget.track.artists.join(' / '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
-                          )
-                        : _items.isEmpty && _end
-                        ? const _CommentStatus(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            text: '暂无评论',
-                          )
-                        : _end
-                        ? Text(
-                            '没有更多评论了',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          )
-                        : TextButton.icon(
-                            onPressed: () => _load(),
-                            icon: const Icon(Icons.expand_more_rounded),
-                            label: const Text('加载更多'),
                           ),
-                  ),
-                );
-              },
+                        ),
+                        Divider(
+                          height: 1,
+                          color: Theme.of(context).colorScheme.outlineVariant
+                              .withValues(alpha: .5),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 24, bottom: 8),
+                          child: Text(
+                            tr("评论"),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  if (index <= _items.length) {
+                    return _CommentTile(comment: _items[index - 1]);
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: !_supported
+                          ? _CommentStatus(
+                              icon: Icons.speaker_notes_off_outlined,
+                              text: tr("当前歌曲的插件暂不支持评论"),
+                            )
+                          : _loading
+                          ? const SizedBox.square(
+                              dimension: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : _error != null
+                          ? Column(
+                              children: [
+                                _CommentStatus(
+                                  icon: Icons.cloud_off_rounded,
+                                  text: tr("评论加载失败"),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '$_error',
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _load(refresh: _retryRefresh),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: Text(tr("重试")),
+                                ),
+                              ],
+                            )
+                          : _items.isEmpty && _end
+                          ? _CommentStatus(
+                              icon: Icons.chat_bubble_outline_rounded,
+                              text: tr("暂无评论"),
+                            )
+                          : _end
+                          ? Text(
+                              tr("没有更多评论了"),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            )
+                          : TextButton.icon(
+                              onPressed: () => _load(),
+                              icon: const Icon(Icons.expand_more_rounded),
+                              label: Text(tr("加载更多")),
+                            ),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _CommentTile extends StatelessWidget {
@@ -250,6 +255,8 @@ class _CommentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final date = comment.createdAt == null
@@ -286,7 +293,7 @@ class _CommentTile extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  comment.author.isEmpty ? '匿名用户' : comment.author,
+                  comment.author.isEmpty ? tr("匿名用户") : comment.author,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: text.labelLarge?.copyWith(
@@ -354,7 +361,7 @@ class _CommentTile extends StatelessWidget {
                 tilePadding: const EdgeInsets.symmetric(horizontal: 12),
                 childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                 title: Text(
-                  '${comment.replies.length} 条回复',
+                  tr("{0} 条回复", [comment.replies.length]),
                   style: text.labelMedium?.copyWith(color: colors.primary),
                 ),
                 children: comment.replies
@@ -385,6 +392,8 @@ class _CommentStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 24),

@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -47,10 +48,10 @@ class _AppShellState extends State<AppShell> {
     return MiuixScaffold(
       containerColor: MiuixTheme.of(context).colors.surface,
       topBar: keyboard
-          ? MiuixSmallTopAppBar(title: _titles[index])
+          ? MiuixSmallTopAppBar(title: tr(_titles[index]))
           : MiuixTopAppBar(
-              title: _titles[index],
-              subtitle: _subtitles[index],
+              title: tr(_titles[index]),
+              subtitle: tr(_subtitles[index]),
               scrollBehavior: _behaviors[index],
               blurred: true,
             ),
@@ -76,6 +77,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bakaSystemBarStyle(MiuixTheme.of(context).brightness),

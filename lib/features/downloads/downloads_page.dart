@@ -1,4 +1,6 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -23,21 +25,21 @@ class DownloadsPage extends StatelessWidget {
   String _status(DownloadTask task) {
     switch (task.state) {
       case DownloadTaskState.queued:
-        return '等待中';
+        return tr("等待中");
       case DownloadTaskState.downloading:
         final received = _formatBytes(task.receivedBytes);
         return task.totalBytes > 0
             ? '$received / ${_formatBytes(task.totalBytes)}'
-            : '$received / 正在获取大小';
+            : tr("{0} / 正在获取大小", [received]);
       case DownloadTaskState.completed:
         if (task.warnings.isNotEmpty) {
-          return '已完成 · ${task.warnings.join('；')}';
+          return tr("已完成 · {0}", [task.warnings.join('；')]);
         }
-        return '已完成 · ${p.basename(task.filePath)}';
+        return tr("已完成 · {0}", [p.basename(task.filePath)]);
       case DownloadTaskState.failed:
-        return task.error ?? '下载失败';
+        return task.error ?? tr("下载失败");
       case DownloadTaskState.cancelled:
-        return '已取消 · 保留断点数据';
+        return tr("已取消 · 保留断点数据");
     }
   }
 
@@ -117,25 +119,25 @@ class DownloadsPage extends StatelessWidget {
                       items: [
                         if (active)
                           MiuixDropdownItem(
-                            text: '取消',
+                            text: tr("取消"),
                             icon: const Icon(Icons.close_rounded),
                             onClick: () => unawaited(service.cancel(task.id)),
                           ),
                         if (retryable)
                           MiuixDropdownItem(
-                            text: '继续下载',
+                            text: tr("继续下载"),
                             icon: const Icon(Icons.refresh_rounded),
                             onClick: () => service.retry(task.id),
                           ),
                         MiuixDropdownItem(
-                          text: '移除记录',
+                          text: tr("移除记录"),
                           icon: const Icon(Icons.delete_outline_rounded),
                           onClick: () => unawaited(service.remove(task.id)),
                         ),
                         if (task.state == DownloadTaskState.completed &&
                             File(task.filePath).existsSync())
                           MiuixDropdownItem(
-                            text: '删除文件',
+                            text: tr("删除文件"),
                             icon: const Icon(Icons.delete_forever_outlined),
                             onClick: () => unawaited(
                               service.remove(task.id, deleteFiles: true),
@@ -173,11 +175,13 @@ class DownloadsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final service = DownloadService.instance;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: '下载管理',
-        subtitle: '最多 ${DownloadService.maxConcurrent} 个任务同时下载',
+        title: tr("下载管理"),
+        subtitle: tr("最多 {0} 个任务同时下载", [DownloadService.maxConcurrent]),
         navigationIcon: MiuixIconButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Icon(Icons.arrow_back_rounded),
@@ -208,10 +212,10 @@ class DownloadsPage extends StatelessWidget {
                         color: theme.colors.onSurfaceVariantSummary,
                       ),
                       const SizedBox(height: 12),
-                      Text('下载列表为空', style: theme.textStyles.title3),
+                      Text(tr("下载列表为空"), style: theme.textStyles.title3),
                       const SizedBox(height: 6),
                       Text(
-                        '在搜索结果的更多菜单中选择“下载”',
+                        tr("在搜索结果的更多菜单中选择“下载”"),
                         style: theme.textStyles.body2.copyWith(
                           color: theme.colors.onSurfaceVariantSummary,
                         ),

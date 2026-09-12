@@ -1,9 +1,13 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 String lyricOffsetLabel(int milliseconds) => milliseconds == 0
-    ? '正常'
-    : '${milliseconds > 0 ? '提前' : '延后'} ${(milliseconds.abs() / 1000).toStringAsFixed(1)} 秒';
+    ? tr("正常")
+    : tr("{0} {1} 秒", [
+        milliseconds > 0 ? tr('提前') : tr('延后'),
+        (milliseconds.abs() / 1000).toStringAsFixed(1),
+      ]);
 
 Future<int?> showLyricOffsetSheet(
   BuildContext context, {
@@ -33,6 +37,8 @@ class _LyricOffsetSheetState extends State<LyricOffsetSheet> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = MiuixTheme.of(context).colors;
     return SafeArea(
       top: false,
@@ -42,7 +48,7 @@ class _LyricOffsetSheetState extends State<LyricOffsetSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '歌词偏移',
+              tr("歌词偏移"),
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
@@ -59,17 +65,17 @@ class _LyricOffsetSheetState extends State<LyricOffsetSheet> {
               children: [
                 for (final action in [
                   (
-                    '延后 0.2 秒',
+                    tr("延后 0.2 秒"),
                     Icons.remove_rounded,
                     () => setState(() => _offset -= 200),
                   ),
                   (
-                    '重置',
+                    tr("重置"),
                     Icons.restart_alt_rounded,
                     () => setState(() => _offset = 0),
                   ),
                   (
-                    '提前 0.2 秒',
+                    tr("提前 0.2 秒"),
                     Icons.add_rounded,
                     () => setState(() => _offset += 200),
                   ),
@@ -104,14 +110,14 @@ class _LyricOffsetSheetState extends State<LyricOffsetSheet> {
                 Expanded(
                   child: MiuixButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const MiuixText('取消'),
+                    child: MiuixText(tr("取消")),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: MiuixButton(
                     onPressed: () => Navigator.pop(context, _offset),
-                    child: const MiuixText('确定'),
+                    child: MiuixText(tr("确定")),
                   ),
                 ),
               ],

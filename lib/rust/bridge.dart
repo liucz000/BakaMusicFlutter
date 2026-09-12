@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import '../data/lyric/lyric_line.dart';
 // dart:ffi 绑定到 libbaka_ffi / baka_ffi.dll。
 //
@@ -279,7 +281,7 @@ class RustBridge {
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
   }) async {
-    if (_mutating) throw StateError('插件操作正在进行');
+    if (_mutating) throw StateError(tr("插件操作正在进行"));
     _mutating = true;
     final previous = _installed;
     try {
@@ -287,7 +289,7 @@ class RustBridge {
       final prefs = await SharedPreferences.getInstance();
       final persisted = _withPluginMetadata(plugins);
       if (!await prefs.setString('plugins.sources.v1', jsonEncode(persisted))) {
-        throw StateError('插件保存失败');
+        throw StateError(tr("插件保存失败"));
       }
       _installed = persisted;
       catalogRevision.value++;
@@ -306,7 +308,7 @@ class RustBridge {
     String kind = 'auto',
   }) async {
     if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024) {
-      throw const FormatException('插件为空或超过 5 MB');
+      throw FormatException(tr("插件为空或超过 5 MB"));
     }
     if (!const ['auto', 'native', 'lx'].contains(kind)) {
       throw ArgumentError.value(kind, 'kind');
@@ -433,9 +435,9 @@ class RustBridge {
     if (ids.length != byId.length ||
         ids.toSet().length != ids.length ||
         ids.any((id) => !byId.containsKey(id))) {
-      throw ArgumentError('插件排序列表已变化');
+      throw ArgumentError(tr("插件排序列表已变化"));
     }
-    if (_mutating) throw StateError('插件操作正在进行');
+    if (_mutating) throw StateError(tr("插件操作正在进行"));
     final previous = _installed;
     final previousCatalog = pluginCatalog;
     final previousPlatforms = platforms;
@@ -463,7 +465,7 @@ class RustBridge {
       );
       final prefs = await SharedPreferences.getInstance();
       if (!await prefs.setString('plugins.sources.v1', jsonEncode(next))) {
-        throw StateError('插件保存失败');
+        throw StateError(tr("插件保存失败"));
       }
     } catch (_) {
       _installed = previous;
@@ -644,9 +646,9 @@ class RustBridge {
       source.json,
     ]);
     final json = result as Map;
-    if (json['state'] == 'stream') return '流媒体';
+    if (json['state'] == 'stream') return tr("流媒体");
     return (json['sizeText'] as String).isEmpty
-        ? '大小未知'
+        ? tr("大小未知")
         : json['sizeText'] as String;
   }
 
@@ -1031,7 +1033,7 @@ class RustBridge {
       final json = jsonDecode(raw);
       if (json is Map<String, dynamic>) {
         if (json['parseError'] != null) {
-          throw RustBridgeException('歌词解析失败：${json['parseError']}');
+          throw RustBridgeException(tr("歌词解析失败：{0}", [json['parseError']]));
         }
         return LyricText(
           rawLrc: json['rawLrc']?.toString() ?? '',
@@ -1076,7 +1078,7 @@ class RustBridge {
       try {
         final uri = Uri.parse(url);
         if (!['http', 'https'].contains(uri.scheme)) {
-          throw const FormatException('请输入 HTTP(S) 插件地址');
+          throw FormatException(tr("请输入 HTTP(S) 插件地址"));
         }
         final download = await _downloadPlugin(url, '');
         if (download.error != null) throw RustBridgeException(download.error!);
@@ -1145,20 +1147,20 @@ class RustBridge {
       }
       if (response.contentLength > maxPluginBytes) {
         await response.drain<void>();
-        return _PluginDownload(error: '插件文件过大：$srcUrl');
+        return _PluginDownload(error: tr("插件文件过大：{0}", [srcUrl]));
       }
       final bytes = BytesBuilder(copy: false);
       var length = 0;
       await for (final chunk in response.timeout(const Duration(seconds: 20))) {
         length += chunk.length;
         if (length > maxPluginBytes) {
-          return _PluginDownload(error: '插件文件过大：$srcUrl');
+          return _PluginDownload(error: tr("插件文件过大：{0}", [srcUrl]));
         }
         bytes.add(chunk);
       }
       final source = utf8.decode(bytes.takeBytes());
       if (source.trim().isEmpty) {
-        return _PluginDownload(error: '插件内容为空：$srcUrl');
+        return _PluginDownload(error: tr("插件内容为空：{0}", [srcUrl]));
       }
       return _PluginDownload(
         payload: {'platform': platform, 'srcUrl': srcUrl, 'source': source},
@@ -1210,7 +1212,7 @@ class PluginKindDetectionException implements Exception {
   final String details;
 
   @override
-  String toString() => '插件类型自动识别失败，请选择普通插件或 LX 音源后重新导入。';
+  String toString() => tr("插件类型自动识别失败，请选择普通插件或 LX 音源后重新导入。");
 }
 
 /// 歌词原始文本（插件契约形状）。

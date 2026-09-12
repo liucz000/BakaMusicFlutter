@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -36,8 +37,8 @@ Future<void> showBatchDownloadSheet(
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(
-        '已加入 ${batch.queued} 首 · 跳过 ${batch.skipped} 首重复任务'
-        '${batch.failed == 0 ? '' : ' · ${batch.failed} 首入队失败'}',
+        '${tr("已加入 {0} 首 · 跳过 {1} 首重复任务", [batch.queued, batch.skipped])}'
+        '${batch.failed == 0 ? '' : tr(' · {0} 首入队失败', [batch.failed])}',
       ),
     ),
   );
@@ -80,182 +81,188 @@ class _BatchDownloadSheetState extends State<BatchDownloadSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: SizedBox(
-      height: MediaQuery.sizeOf(context).height * .8,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: MiuixTheme.of(context).colors.onSurfaceVariantSummary
-                      .withValues(alpha: .25),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: MiuixText(
-                    '批量下载',
-                    color: MiuixTheme.of(context).colors.onSurface,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Tooltip(
-                  message: '关闭',
-                  child: MiuixIconButton(
-                    onPressed: () => Navigator.pop(context),
-                    backgroundColor: MiuixTheme.of(context)
-                        .colors
-                        .surfaceContainer,
-                    child: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (_error != null)
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('歌单加载失败，尚未加入下载队列'),
-                      const SizedBox(height: 16),
-                      MiuixTextButton('重试', onPressed: _load),
-                    ],
-                  ),
-                ),
-              )
-            else if (_tracks == null)
-              const Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      MiuixCircularProgressIndicator(),
-                      SizedBox(height: 16),
-                      Text('正在加载完整歌单…'),
-                    ],
-                  ),
-                ),
-              )
-            else if (_tracks!.isEmpty)
-              const Expanded(child: Center(child: Text('暂无可下载歌曲（已跳过本地歌曲）')))
-            else ...[
-              BakaCard(
-                child: MiuixWindowDropdownPreference(
-                  title: '下载音质',
-                  items: QualityResolver.qualityChoices.values.toList(),
-                  selectedIndex: QualityResolver.qualityChoices.keys
-                      .toList()
-                      .indexOf(_quality),
-                  onSelectedIndexChange: (index) => setState(
-                    () => _quality = QualityResolver.qualityChoices.keys
-                        .elementAt(index),
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .8,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: MiuixTheme.of(context).colors.onSurfaceVariantSummary
+                        .withValues(alpha: .25),
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
-              MiuixBasicComponent(
-                insideMargin: const EdgeInsets.symmetric(vertical: 14),
-                title: '已选 ${_selected.length} / ${_tracks!.length} 首',
-                onClick: _toggleAll,
-                endActions: [
-                  MiuixText(
-                    '全选',
-                    color: MiuixTheme.of(context).colors.onSurface,
-                    fontSize: 14,
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: MiuixText(
+                      tr("批量下载"),
+                      color: MiuixTheme.of(context).colors.onSurface,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  const SizedBox(width: 10),
-                  MiuixCheckbox(
-                    value: _selected.isEmpty
-                        ? false
-                        : _selected.length == _tracks!.length
-                        ? true
-                        : null,
-                    onChanged: (_) => _toggleAll(),
+                  Tooltip(
+                    message: tr("关闭"),
+                    child: MiuixIconButton(
+                      onPressed: () => Navigator.pop(context),
+                      backgroundColor: MiuixTheme.of(context)
+                          .colors
+                          .surfaceContainer,
+                      child: const Icon(Icons.close_rounded, size: 20),
+                    ),
                   ),
                 ],
               ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  itemCount: _tracks!.length,
-                  itemBuilder: (context, i) => MiuixBasicComponent(
-                    insideMargin: const EdgeInsets.symmetric(vertical: 10),
-                    startAction: Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: TrackArtwork(
-                        url: _tracks![i].artwork,
-                        size: 44,
-                        radius: 8,
-                      ),
+              const SizedBox(height: 16),
+              if (_error != null)
+                Expanded(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(tr("歌单加载失败，尚未加入下载队列")),
+                        const SizedBox(height: 16),
+                        MiuixTextButton(tr("重试"), onPressed: _load),
+                      ],
                     ),
-                    content: [
-                      Text(
-                        _tracks![i].title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                          color: MiuixTheme.of(context).colors.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _tracks![i].artists.join(' / '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: MiuixTheme.of(context)
-                              .colors
-                              .onSurfaceVariantSummary,
-                        ),
-                      ),
-                    ],
-                    onClick: () => _toggleTrack(i),
-                    endActions: [
-                      MiuixCheckbox(
-                        value: _selected.contains(i),
-                        onChanged: (_) => _toggleTrack(i),
-                      ),
-                    ],
+                  ),
+                )
+              else if (_tracks == null)
+                Expanded(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        MiuixCircularProgressIndicator(),
+                        SizedBox(height: 16),
+                        Text(tr("正在加载完整歌单…")),
+                      ],
+                    ),
+                  ),
+                )
+              else if (_tracks!.isEmpty)
+                Expanded(child: Center(child: Text(tr("暂无可下载歌曲（已跳过本地歌曲）"))))
+              else ...[
+                BakaCard(
+                  child: MiuixWindowDropdownPreference(
+                    title: tr("下载音质"),
+                    items: QualityResolver.qualityChoices.values.toList(),
+                    selectedIndex: QualityResolver.qualityChoices.keys
+                        .toList()
+                        .indexOf(_quality),
+                    onSelectedIndexChange: (index) => setState(
+                      () => _quality = QualityResolver.qualityChoices.keys
+                          .elementAt(index),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              MiuixButton(
-                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                minHeight: 50,
-                onPressed: _selected.isEmpty
-                    ? null
-                    : () => Navigator.pop(context, (
-                        [
-                          for (var i = 0; i < _tracks!.length; i++)
-                            if (_selected.contains(i)) _tracks![i],
-                        ],
-                        _quality,
-                      )),
-                child: MiuixText('下载 ${_selected.length} 首'),
-              ),
+                MiuixBasicComponent(
+                  insideMargin: const EdgeInsets.symmetric(vertical: 14),
+                  title: tr("已选 {0} / {1} 首", [
+                    _selected.length,
+                    _tracks!.length,
+                  ]),
+                  onClick: _toggleAll,
+                  endActions: [
+                    MiuixText(
+                      tr("全选"),
+                      color: MiuixTheme.of(context).colors.onSurface,
+                      fontSize: 14,
+                    ),
+                    const SizedBox(width: 10),
+                    MiuixCheckbox(
+                      value: _selected.isEmpty
+                          ? false
+                          : _selected.length == _tracks!.length
+                          ? true
+                          : null,
+                      onChanged: (_) => _toggleAll(),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    itemCount: _tracks!.length,
+                    itemBuilder: (context, i) => MiuixBasicComponent(
+                      insideMargin: const EdgeInsets.symmetric(vertical: 10),
+                      startAction: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: TrackArtwork(
+                          url: _tracks![i].artwork,
+                          size: 44,
+                          radius: 8,
+                        ),
+                      ),
+                      content: [
+                        Text(
+                          _tracks![i].title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                            color: MiuixTheme.of(context).colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _tracks![i].artists.join(' / '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: MiuixTheme.of(context)
+                                .colors
+                                .onSurfaceVariantSummary,
+                          ),
+                        ),
+                      ],
+                      onClick: () => _toggleTrack(i),
+                      endActions: [
+                        MiuixCheckbox(
+                          value: _selected.contains(i),
+                          onChanged: (_) => _toggleTrack(i),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                MiuixButton(
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  minHeight: 50,
+                  onPressed: _selected.isEmpty
+                      ? null
+                      : () => Navigator.pop(context, (
+                          [
+                            for (var i = 0; i < _tracks!.length; i++)
+                              if (_selected.contains(i)) _tracks![i],
+                          ],
+                          _quality,
+                        )),
+                  child: MiuixText(tr("下载 {0} 首", [_selected.length])),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   void _toggleAll() => setState(() {
     final allSelected = _selected.length == _tracks!.length;

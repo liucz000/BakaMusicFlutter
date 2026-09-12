@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -34,31 +35,42 @@ class TrackIdentityMenu {
   List<Map<String, dynamic>> get artists =>
       (data['artist']['children'] as List).cast<Map<String, dynamic>>();
 
+  // Only the host-owned heading is localized. Rust-formatted identifiers,
+  // artist/album names, navigation entities and clipboard payloads stay intact.
+  String _heading(String kind, String message, String prefix) {
+    final title = data[kind]['title'] as String;
+    return title.startsWith(prefix)
+        ? tr(message, [title.substring(prefix.length)])
+        : title;
+  }
+
   List<BakaMenuItem<String>> get items => [
     BakaMenuItem(
       'identity:copy:song',
       data['song']['title'] as String,
       icon: Icons.badge_outlined,
-      summary: '单击或长按复制 ID',
+      summary: tr("单击或长按复制 ID"),
       copyValue: 'identity:copy:song',
     ),
     BakaMenuItem(
       'identity:artist',
-      data['artist']['title'] as String,
+      _heading('artist', '作者: {0}', '作者: '),
       icon: Icons.person_outline_rounded,
       summary: artists.isEmpty
-          ? '单击或长按复制作者名称'
-          : '单击${artists.length > 1 ? '选择作者' : '进入作者页面'} · 长按复制 ID',
+          ? tr("单击或长按复制作者名称")
+          : tr("单击{0} · 长按复制 ID", [
+              artists.length > 1 ? tr('选择作者') : tr('进入作者页面'),
+            ]),
       copyValue: 'identity:copy:artist',
     ),
     if (data['album']['visible'] == true)
       BakaMenuItem(
         'identity:album',
-        data['album']['title'] as String,
+        _heading('album', '专辑: {0}', '专辑: '),
         icon: Icons.album_outlined,
         summary: data['album']['entity'] == null
-            ? '单击或长按复制专辑名称'
-            : '单击进入专辑页面 · 长按复制 ID',
+            ? tr("单击或长按复制专辑名称")
+            : tr("单击进入专辑页面 · 长按复制 ID"),
         copyValue: 'identity:copy:album',
       ),
   ];
@@ -70,11 +82,11 @@ class TrackIdentityMenu {
       await Clipboard.setData(ClipboardData(text: payload));
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('已复制到剪贴板')));
+          .showSnackBar(SnackBar(content: Text(tr("已复制到剪贴板"))));
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('复制到剪贴板失败')));
+          .showSnackBar(SnackBar(content: Text(tr("复制到剪贴板失败"))));
     }
   }
 
@@ -116,14 +128,14 @@ class TrackIdentityMenu {
       } else {
         final selected = await showBakaChoices<String>(
           context,
-          title: data['artist']['title'] as String,
+          title: _heading('artist', '作者: {0}', '作者: '),
           items: [
             for (var i = 0; i < artists.length; i++)
               BakaMenuItem(
                 'open:$i',
                 artists[i]['title'] as String,
                 icon: Icons.person_outline_rounded,
-                summary: '单击进入作者页面 · 长按复制 ID',
+                summary: tr("单击进入作者页面 · 长按复制 ID"),
                 copyValue: 'copy:$i',
               ),
           ],

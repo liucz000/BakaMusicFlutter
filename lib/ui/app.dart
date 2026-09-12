@@ -12,6 +12,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import '../l10n/app_locale.dart';
 import 'shell/app_shell.dart';
 import 'appearance.dart';
 import 'system_bars.dart';
@@ -21,37 +22,44 @@ class BakaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BakaAppearance(
-      child: Builder(
-        builder: (context) {
-          final theme = MiuixTheme.of(context);
-          return MaterialApp(
-            title: 'BakaMusic',
-            builder: (context, child) =>
-                BakaSystemBars(brightness: theme.brightness, child: child!),
-            debugShowCheckedModeBanner: false,
-            theme: ThemeData(
-              useMaterial3: true,
-              colorScheme:
-                  ColorScheme.fromSeed(
-                    seedColor: theme.colors.primary,
-                    brightness: theme.brightness,
-                  ).copyWith(
-                    primary: theme.colors.primary,
-                    onPrimary: theme.colors.onPrimary,
-                    surface: theme.colors.surface,
-                    onSurface: theme.colors.onSurface,
-                    error: theme.colors.error,
-                  ),
-              brightness: theme.brightness,
-              // 不设 fontFamily。miuix 的 example 里写的是 'MiSans'，那是
-              // example 自己在 pubspec 里打包了字体；本项目没有打包，写上去
-              // 只会静默回落到系统字体，反而让人以为字体已经生效。
-              // 要用 MiSans 就先把字体文件加进 pubspec 的 fonts 段。
-            ),
-            home: const AppShell(),
-          );
-        },
+    return ListenableBuilder(
+      listenable: AppLocale.instance,
+      builder: (context, _) => BakaAppearance(
+        child: Builder(
+          builder: (context) {
+            final theme = MiuixTheme.of(context);
+            return MaterialApp(
+              title: 'BakaMusic',
+              locale: AppLocale.instance.locale,
+              supportedLocales: AppLocale.supportedLocales,
+              localizationsDelegates: AppLocale.delegates,
+              localeListResolutionCallback: AppLocale.resolve,
+              builder: (context, child) =>
+                  BakaSystemBars(brightness: theme.brightness, child: child!),
+              debugShowCheckedModeBanner: false,
+              theme: ThemeData(
+                useMaterial3: true,
+                colorScheme:
+                    ColorScheme.fromSeed(
+                      seedColor: theme.colors.primary,
+                      brightness: theme.brightness,
+                    ).copyWith(
+                      primary: theme.colors.primary,
+                      onPrimary: theme.colors.onPrimary,
+                      surface: theme.colors.surface,
+                      onSurface: theme.colors.onSurface,
+                      error: theme.colors.error,
+                    ),
+                brightness: theme.brightness,
+                // 不设 fontFamily。miuix 的 example 里写的是 'MiSans'，那是
+                // example 自己在 pubspec 里打包了字体；本项目没有打包，写上去
+                // 只会静默回落到系统字体，反而让人以为字体已经生效。
+                // 要用 MiSans 就先把字体文件加进 pubspec 的 fonts 段。
+              ),
+              home: const AppShell(),
+            );
+          },
+        ),
       ),
     );
   }

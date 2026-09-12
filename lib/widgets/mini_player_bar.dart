@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -13,6 +14,8 @@ class MiniPlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final player = PlayerService.instance;
     final colors = MiuixTheme.of(context).colors;
     return GlassDockSurface(
@@ -38,7 +41,7 @@ class MiniPlayerBar extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              current?.title ?? '让音乐开始',
+                              current?.title ?? tr("让音乐开始"),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -49,7 +52,8 @@ class MiniPlayerBar extends StatelessWidget {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              current?.artists.join(' / ') ?? '从搜索或音乐库选择一首歌',
+                              current?.artists.join(' / ') ??
+                                  tr("从搜索或音乐库选择一首歌"),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -66,7 +70,7 @@ class MiniPlayerBar extends StatelessWidget {
                         stream: player.playingStream,
                         initialData: player.isPlaying,
                         builder: (_, snapshot) => IconButton(
-                          tooltip: snapshot.data == true ? '暂停' : '播放',
+                          tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
                           onPressed: current == null
                               ? null
                               : player.togglePlayPause,
@@ -79,7 +83,7 @@ class MiniPlayerBar extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        tooltip: '播放队列',
+                        tooltip: tr("播放队列"),
                         icon: const Icon(Icons.queue_music_rounded),
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(

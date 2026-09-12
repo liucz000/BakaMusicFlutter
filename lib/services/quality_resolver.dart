@@ -1,3 +1,4 @@
+import '../l10n/strings.dart';
 // BakaMusic - 音质三级兜底（策略抄 MusicFree，见 docs/PLAN.md §M2）：
 //
 //   1. 智能选优：从用户偏好音质起播
@@ -25,7 +26,10 @@ class QualityResolver {
 
   static const defaultPreferredQuality = 'master';
 
-  static const qualityChoices = <String, String>{
+  static Map<String, String> get qualityChoices =>
+      _qualityChoices.map((key, value) => MapEntry(key, tr(value)));
+
+  static const _qualityChoices = <String, String>{
     'master': '无损音质 Master',
     'atmos_plus': '空间音频 Atmos 2.0',
     'atmos': '空间音频 Atmos',

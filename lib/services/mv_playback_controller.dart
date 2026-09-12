@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -97,8 +99,8 @@ class MvPlaybackController extends ChangeNotifier {
     } catch (_) {
       if (_closed) return;
       error = old != null && _player == old
-          ? '清晰度切换失败，已保留原画质'
-          : 'MV 播放失败，请重试或选择其他清晰度';
+          ? tr("清晰度切换失败，已保留原画质")
+          : tr("MV 播放失败，请重试或选择其他清晰度");
       if (_player == old &&
           old != null &&
           !old.value.hasError &&
@@ -117,7 +119,7 @@ class MvPlaybackController extends ChangeNotifier {
   void _changed() {
     if (_closed) return;
     if (_player?.value.hasError ?? false) {
-      error = 'MV 播放中断，请重试';
+      error = tr("MV 播放中断，请重试");
     }
     notifyListeners();
   }
@@ -128,7 +130,7 @@ class MvPlaybackController extends ChangeNotifier {
       await action();
     } catch (_) {
       if (!_closed) {
-        error = '播放操作失败，请重试';
+        error = tr("播放操作失败，请重试");
         notifyListeners();
       }
     }

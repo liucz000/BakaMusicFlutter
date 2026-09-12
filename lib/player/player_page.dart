@@ -7,6 +7,8 @@
 // slider 都没做的统一组件）。
 // 手动模式：拖歌词步进 + 时间胶囊（点按 seek 到该行），5 秒无操作自动回弹。
 
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 
 import '../ui/system_bars.dart';
@@ -80,7 +82,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     ) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('歌词设置保存失败')));
+            .showSnackBar(SnackBar(content: Text(tr("歌词设置保存失败"))));
       }
     });
   }
@@ -399,6 +401,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final track = _player.currentTrack.value;
     const palette = LyricPalette(
       current: Colors.white,
@@ -449,7 +453,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                         child: Row(
                           children: [
                             IconButton(
-                              tooltip: '收起播放器',
+                              tooltip: tr("收起播放器"),
                               icon: const Icon(
                                 Icons.keyboard_arrow_down_rounded,
                                 size: 32,
@@ -467,13 +471,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                   ),
                                   child: Semantics(
                                     button: true,
-                                    label: '歌词显示设置',
+                                    label: tr("歌词显示设置"),
                                     child: Column(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        const Text(
-                                          '正在播放',
+                                        Text(
+                                          tr("正在播放"),
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
@@ -498,7 +502,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               ),
                             ),
                             IconButton(
-                              tooltip: '歌曲选项',
+                              tooltip: tr("歌曲选项"),
                               icon: const Icon(Icons.more_vert_rounded),
                               onPressed: track == null
                                   ? null
@@ -581,7 +585,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('收藏失败：$error')));
+          .showSnackBar(SnackBar(content: Text(tr("收藏失败：{0}", [error]))));
     } finally {
       if (mounted) setState(() => _favoriteBusy = false);
     }
@@ -594,7 +598,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         children: [
           Expanded(
             child: Text(
-              track?.title ?? '未在播放',
+              track?.title ?? tr("未在播放"),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -607,7 +611,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
           const SizedBox(width: 12),
           IconButton(
-            tooltip: _favorite ? '取消收藏' : '收藏歌曲',
+            tooltip: _favorite ? tr("取消收藏") : tr("收藏歌曲"),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             onPressed: track == null || _favoriteBusy
                 ? null
@@ -628,7 +632,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             MusicVideoBadge(track: track, color: Colors.white60),
           Expanded(
             child: Text(
-              track?.artists.join(' / ') ?? '选择一首歌，开始聆听',
+              track?.artists.join(' / ') ?? tr("选择一首歌，开始聆听"),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 17, color: Colors.white60),
@@ -690,7 +694,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           IconButton(
-            tooltip: '上一首',
+            tooltip: tr("上一首"),
             iconSize: 42,
             icon: const Icon(Icons.skip_previous_rounded),
             onPressed: _player.currentTrack.value == null
@@ -701,7 +705,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             stream: _player.playingStream,
             initialData: _player.isPlaying,
             builder: (context, snapshot) => IconButton(
-              tooltip: snapshot.data == true ? '暂停' : '播放',
+              tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
               iconSize: 64,
               icon: Icon(
                 snapshot.data == true
@@ -714,7 +718,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             ),
           ),
           IconButton(
-            tooltip: '下一首',
+            tooltip: tr("下一首"),
             iconSize: 42,
             icon: const Icon(Icons.skip_next_rounded),
             onPressed: _player.currentTrack.value == null ? null : _player.next,
@@ -729,7 +733,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     builder: (context, actual, _) => ValueListenableBuilder<String>(
       valueListenable: _player.preferredQualityNotifier,
       builder: (context, preferred, _) => IconButton(
-        tooltip: '播放音质',
+        tooltip: tr("播放音质"),
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         onPressed: _player.currentTrack.value == null
             ? null
@@ -738,7 +742,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 final choice = await showTrackQualityPicker(
                   context,
                   track,
-                  title: '播放音质',
+                  title: tr("播放音质"),
                   selected: actual ?? preferred,
                 );
                 if (choice == null ||
@@ -756,8 +760,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                   }
                 } catch (error) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text('音质切换失败：$error')));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(tr("音质切换失败：{0}", [error]))),
+                    );
                   }
                 }
               },
@@ -799,7 +804,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       ValueListenableBuilder<bool>(
         valueListenable: _player.shuffleNotifier,
         builder: (_, active, _) => IconButton(
-          tooltip: active ? '关闭随机播放' : '随机播放',
+          tooltip: active ? tr("关闭随机播放") : tr("随机播放"),
           onPressed: _player.toggleShuffle,
           icon: Icon(
             Icons.shuffle_rounded,
@@ -808,7 +813,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         ),
       ),
       IconButton(
-        tooltip: '歌曲评论',
+        tooltip: tr("歌曲评论"),
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         color: _actionColor,
         disabledColor: _disabledActionColor,
@@ -819,9 +824,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         valueListenable: _player.loopModeNotifier,
         builder: (_, mode, _) => IconButton(
           tooltip: switch (mode) {
-            BakaLoopMode.off => '顺序播放',
-            BakaLoopMode.all => '列表循环',
-            BakaLoopMode.one => '单曲循环',
+            BakaLoopMode.off => tr("顺序播放"),
+            BakaLoopMode.all => tr("列表循环"),
+            BakaLoopMode.one => tr("单曲循环"),
           },
           onPressed: _player.cycleLoopMode,
           icon: Icon(
@@ -833,7 +838,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         ),
       ),
       IconButton(
-        tooltip: '播放队列',
+        tooltip: tr("播放队列"),
         onPressed: _openQueue,
         icon: const Icon(Icons.queue_music_rounded, color: _actionColor),
       ),
@@ -851,12 +856,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     }
     if (_lyricError != null) {
       return Center(
-        child: Text('歌词加载失败', style: TextStyle(color: palette.normal)),
+        child: Text(tr("歌词加载失败"), style: TextStyle(color: palette.normal)),
       );
     }
     if (_lines.isEmpty) {
       return Center(
-        child: Text('暂无歌词', style: TextStyle(color: palette.normal)),
+        child: Text(tr("暂无歌词"), style: TextStyle(color: palette.normal)),
       );
     }
 
@@ -1160,105 +1165,109 @@ class _LyricLineTileState extends State<LyricLineTile>
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _fade,
-    builder: (context, _) {
-      final line = widget.line;
-      final clock = widget.clock;
-      final palette = widget.palette;
-      final display = widget.display;
-      final originalSize = LyricFont.originalSize(
-        display.fontSize,
-        background: line.isBG,
-      );
-      final alignment =
-          display.alignment ?? (line.isDuet ? TextAlign.right : TextAlign.left);
-      final activity = MediaQuery.disableAnimationsOf(context)
-          ? (widget.isActive ? 1.0 : 0.0)
-          : NativeLyricMath.motion(_fade.value * 1000, 1000, 2);
-      final bright = Color.lerp(palette.normal, palette.current, activity)!;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (display.romaji && line.romanization?.isNotEmpty == true)
-              if (line.romanizationWords.isNotEmpty)
-                KaraokeText(
-                  line: LyricLine(
-                    startTime: line.startTime,
-                    text: line.romanization!,
-                    words: line.romanizationWords,
-                    lineDuration: line.lineDuration,
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return AnimatedBuilder(
+      animation: _fade,
+      builder: (context, _) {
+        final line = widget.line;
+        final clock = widget.clock;
+        final palette = widget.palette;
+        final display = widget.display;
+        final originalSize = LyricFont.originalSize(
+          display.fontSize,
+          background: line.isBG,
+        );
+        final alignment =
+            display.alignment ??
+            (line.isDuet ? TextAlign.right : TextAlign.left);
+        final activity = MediaQuery.disableAnimationsOf(context)
+            ? (widget.isActive ? 1.0 : 0.0)
+            : NativeLyricMath.motion(_fade.value * 1000, 1000, 2);
+        final bright = Color.lerp(palette.normal, palette.current, activity)!;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (display.romaji && line.romanization?.isNotEmpty == true)
+                if (line.romanizationWords.isNotEmpty)
+                  KaraokeText(
+                    line: LyricLine(
+                      startTime: line.startTime,
+                      text: line.romanization!,
+                      words: line.romanizationWords,
+                      lineDuration: line.lineDuration,
+                    ),
+                    position: clock.lyricPosition,
+                    frozenPosition: _releasePosition,
+                    textAlign: alignment,
+                    style: LyricFont.romanizationStyle(
+                      originalSize,
+                      palette.translation,
+                    ),
+                    dimColor: palette.translation,
+                    activity: activity,
+                    brightColor: Color.lerp(
+                      palette.translation,
+                      palette.current,
+                      activity,
+                    )!,
+                  )
+                else
+                  NativePlainLyric(
+                    line.romanization!,
+                    textAlign: alignment,
+                    style: LyricFont.romanizationStyle(
+                      originalSize,
+                      palette.translation,
+                    ),
                   ),
+              if (line.hasWordByWord)
+                KaraokeText(
+                  line: line,
                   position: clock.lyricPosition,
                   frozenPosition: _releasePosition,
-                  textAlign: alignment,
-                  style: LyricFont.romanizationStyle(
-                    originalSize,
-                    palette.translation,
-                  ),
-                  dimColor: palette.translation,
                   activity: activity,
-                  brightColor: Color.lerp(
-                    palette.translation,
-                    palette.current,
+                  style: LyricFont.lineStyle(originalSize, palette.current),
+                  textAlign: alignment,
+                  dimColor: Color.lerp(
+                    palette.normal,
+                    palette.current.withValues(alpha: .38),
                     activity,
                   )!,
+                  brightColor: bright,
                 )
               else
                 NativePlainLyric(
-                  line.romanization!,
+                  line.text,
                   textAlign: alignment,
-                  style: LyricFont.romanizationStyle(
-                    originalSize,
-                    palette.translation,
+                  style: LyricFont.lineStyle(originalSize, bright),
+                ),
+              if (display.translation && line.translation?.isNotEmpty == true)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: NativePlainLyric(
+                    line.translation!,
+                    textAlign: alignment,
+                    style: LyricFont.translationStyle(
+                      originalSize,
+                      Color.lerp(
+                        palette.translation,
+                        palette.current.withValues(
+                          alpha: palette.current.a * .618,
+                        ),
+                        activity,
+                      )!,
+                    ),
                   ),
                 ),
-            if (line.hasWordByWord)
-              KaraokeText(
-                line: line,
-                position: clock.lyricPosition,
-                frozenPosition: _releasePosition,
-                activity: activity,
-                style: LyricFont.lineStyle(originalSize, palette.current),
-                textAlign: alignment,
-                dimColor: Color.lerp(
-                  palette.normal,
-                  palette.current.withValues(alpha: .38),
-                  activity,
-                )!,
-                brightColor: bright,
-              )
-            else
-              NativePlainLyric(
-                line.text,
-                textAlign: alignment,
-                style: LyricFont.lineStyle(originalSize, bright),
-              ),
-            if (display.translation && line.translation?.isNotEmpty == true)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: NativePlainLyric(
-                  line.translation!,
-                  textAlign: alignment,
-                  style: LyricFont.translationStyle(
-                    originalSize,
-                    Color.lerp(
-                      palette.translation,
-                      palette.current.withValues(
-                        alpha: palette.current.a * .618,
-                      ),
-                      activity,
-                    )!,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    },
-  );
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _MeasureSize extends SingleChildRenderObjectWidget {

@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 
 import '../data/model/models.dart';
@@ -47,6 +48,8 @@ class MusicTrackTile extends StatelessWidget {
   final Color? surface;
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     final badge = trackQualityBadge(track);
     return Material(
@@ -124,7 +127,7 @@ class MusicTrackTile extends StatelessWidget {
               ),
               if (onMore != null)
                 IconButton(
-                  tooltip: '歌曲选项',
+                  tooltip: tr("歌曲选项"),
                   onPressed: onMore,
                   icon: const Icon(Icons.more_vert_rounded, size: 21),
                 ),

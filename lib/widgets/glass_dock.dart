@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 // Copyright 2026 compose-miuix-ui contributors. SPDX-License-Identifier: Apache-2.0
 // Interaction port: LiquidGlassNavigationBar.kt / DampedDragAnimation.kt, 91301e89.
 // Live compositor backdrop, not captured images: scrolling never waits on toImage.
@@ -14,6 +16,7 @@ class GlassDockSurface extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
     final theme = MiuixTheme.of(context);
     final dark = theme.brightness == Brightness.dark;
     const shape = RoundedRectangleBorder(
@@ -221,6 +224,7 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
     final colors = MiuixTheme.of(context).colors;
     final dark = MiuixTheme.of(context).brightness == Brightness.dark;
     return SizedBox(
@@ -307,10 +311,10 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                               child: Semantics(
                                 button: true,
                                 selected: widget.index == i,
-                                label: GlassNavigationBar.labels[i],
+                                label: tr(GlassNavigationBar.labels[i]),
                                 onTap: () => _activate(i),
                                 child: Tooltip(
-                                  message: GlassNavigationBar.labels[i],
+                                  message: tr(GlassNavigationBar.labels[i]),
                                   child: SizedBox(
                                     height: 56,
                                     child: Center(

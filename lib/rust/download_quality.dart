@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:convert';
 import 'dart:ffi';
 
@@ -10,8 +12,9 @@ enum DownloadQualityPolicy {
   higher('优先下载较高音质'),
   skip('标记下载失败');
 
-  const DownloadQualityPolicy(this.label);
-  final String label;
+  const DownloadQualityPolicy(this._label);
+  final String _label;
+  String get label => tr(_label);
 }
 
 class NativeDownloadQuality {

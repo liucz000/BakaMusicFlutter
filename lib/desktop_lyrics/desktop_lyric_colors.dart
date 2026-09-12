@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -59,63 +60,70 @@ class DesktopLyricColors extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 4,
-    alignment: WrapAlignment.center,
-    children: [
-      for (var index = 0; index < desktopLyricColorPresets.length; index++)
-        for (final preset in [
-          settings.customPresets['$index'] ?? desktopLyricColorPresets[index],
-        ])
-          Tooltip(
-            message: '已播放 / 未播放：${preset.name}',
-            child: Semantics(
-              label: '已播放 / 未播放：${preset.name}',
-              button: true,
-              selected:
-                  settings.color == preset.sung &&
-                  settings.unsungColor == preset.unsung &&
-                  settings.backgroundColor == preset.background,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => onChanged(preset.toMap()),
-                onLongPress: editable
-                    ? () => _edit(context, index, preset)
-                    : null,
-                child: SizedBox(
-                  width: 48,
-                  height: 44,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.circle,
-                            size: 22,
-                            color: Color(preset.sung),
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      alignment: WrapAlignment.center,
+      children: [
+        for (var index = 0; index < desktopLyricColorPresets.length; index++)
+          for (final preset in [
+            settings.customPresets['$index'] ?? desktopLyricColorPresets[index],
+          ])
+            Tooltip(
+              message: tr("已播放 / 未播放：{0}", [tr(preset.name)]),
+              child: Semantics(
+                label: tr("已播放 / 未播放：{0}", [tr(preset.name)]),
+                button: true,
+                selected:
+                    settings.color == preset.sung &&
+                    settings.unsungColor == preset.unsung &&
+                    settings.backgroundColor == preset.background,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => onChanged(preset.toMap()),
+                  onLongPress: editable
+                      ? () => _edit(context, index, preset)
+                      : null,
+                  child: SizedBox(
+                    width: 48,
+                    height: 44,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.circle,
+                              size: 22,
+                              color: Color(preset.sung),
+                            ),
+                            Icon(
+                              Icons.circle,
+                              size: 22,
+                              color: Color(preset.unsung),
+                            ),
+                          ],
+                        ),
+                        if (settings.color == preset.sung &&
+                            settings.unsungColor == preset.unsung &&
+                            settings.backgroundColor == preset.background)
+                          const Icon(
+                            Icons.check,
+                            size: 20,
+                            color: Colors.black,
                           ),
-                          Icon(
-                            Icons.circle,
-                            size: 22,
-                            color: Color(preset.unsung),
-                          ),
-                        ],
-                      ),
-                      if (settings.color == preset.sung &&
-                          settings.unsungColor == preset.unsung &&
-                          settings.backgroundColor == preset.background)
-                        const Icon(Icons.check, size: 20, color: Colors.black),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _PresetEditor extends StatefulWidget {
@@ -169,7 +177,7 @@ class _PresetEditorState extends State<_PresetEditor> {
     );
     final valid = RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(normalized);
     setState(() {
-      _hexError = valid ? null : '请输入 6 位十六进制颜色';
+      _hexError = valid ? null : tr("请输入 6 位十六进制颜色");
       if (valid) {
         final rgb = 0xFF000000 | int.parse(normalized, radix: 16);
         _draft[_fields[_selected]] = rgb;
@@ -197,11 +205,13 @@ class _PresetEditorState extends State<_PresetEditor> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final color = _colors[_selected];
     return MiuixOverlayDialog(
       show: true,
       largeScreen: false,
-      title: '自定义预设 ${widget.index + 1}',
+      title: tr("自定义预设 {0}", [widget.index + 1]),
       onDismissRequest: () => Navigator.pop(context),
       content: ConstrainedBox(
         constraints: BoxConstraints(
@@ -234,13 +244,13 @@ class _PresetEditorState extends State<_PresetEditor> {
                         TextSpan(
                           children: [
                             TextSpan(
-                              text: '已播放 ',
+                              text: tr("已播放 "),
                               style: TextStyle(
                                 color: Color(_draft['color'] as int),
                               ),
                             ),
                             TextSpan(
-                              text: '未播放',
+                              text: tr("未播放"),
                               style: TextStyle(
                                 color: Color(_draft['unsungColor'] as int),
                               ),
@@ -302,7 +312,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                                       ),
                                       const SizedBox(width: 6),
                                       Text(
-                                        const ['已播放', '未播放', '背景'][index],
+                                        [tr("已播放"), tr("未播放"), tr("背景")][index],
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 12,
@@ -329,7 +339,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                     const SizedBox(height: 16),
                     _ColorSurface(
                       key: const ValueKey('lyric-color-plane'),
-                      label: '饱和度与明度',
+                      label: tr("饱和度与明度"),
                       position: Offset(color.saturation, 1 - color.lightness),
                       onChanged: (point) => _change(
                         color
@@ -371,7 +381,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                     const SizedBox(height: 16),
                     _ColorSurface(
                       key: const ValueKey('lyric-color-hue'),
-                      label: '色相',
+                      label: tr("色相"),
                       height: 32,
                       position: Offset(color.hue / 360, .5),
                       onChanged: (point) =>
@@ -404,8 +414,8 @@ class _PresetEditorState extends State<_PresetEditor> {
                         textCapitalization: TextCapitalization.characters,
                         onChanged: _inputHex,
                         decoration: InputDecoration(
-                          labelText: '十六进制颜色',
-                          helperText: 'RRGGBB · 支持粘贴 # 或 0x 前缀',
+                          labelText: tr("十六进制颜色"),
+                          helperText: tr("RRGGBB · 支持粘贴 # 或 0x 前缀"),
                           errorText: _hexError,
                           prefixIcon: Icon(
                             Icons.circle,
@@ -430,7 +440,9 @@ class _PresetEditorState extends State<_PresetEditor> {
                         insideMargin: const EdgeInsets.all(12),
                         child: Column(
                           children: [
-                            Text('背景不透明度  ${(_opacity * 100).round()}%'),
+                            Text(
+                              tr("背景不透明度  {0}%", [(_opacity * 100).round()]),
+                            ),
                             MiuixSlider(
                               value: _opacity,
                               min: 0,
@@ -451,14 +463,14 @@ class _PresetEditorState extends State<_PresetEditor> {
               Row(
                 children: [
                   IconButton(
-                    tooltip: '恢复本组默认',
+                    tooltip: tr("恢复本组默认"),
                     onPressed: () => Navigator.pop(context, {'reset': true}),
                     icon: const Icon(Icons.restart_alt_rounded),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: MiuixTextButton(
-                      '取消',
+                      tr("取消"),
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
@@ -469,7 +481,7 @@ class _PresetEditorState extends State<_PresetEditor> {
                       onPressed: _hexError == null
                           ? () => Navigator.pop(context, _draft)
                           : null,
-                      child: const Text('保存并应用'),
+                      child: Text(tr("保存并应用")),
                     ),
                   ),
                 ],
@@ -499,61 +511,64 @@ class _ColorSurface extends StatelessWidget {
   final double height;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      void update(Offset offset) => onChanged(
-        Offset(
-          (offset.dx / width).clamp(0, 1),
-          (offset.dy / height).clamp(0, 1),
-        ),
-      );
-      return Semantics(
-        label: label,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.precise,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (details) => update(details.localPosition),
-            onPanStart: (details) => update(details.localPosition),
-            onPanUpdate: (details) => update(details.localPosition),
-            child: SizedBox(
-              height: height,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: child,
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        void update(Offset offset) => onChanged(
+          Offset(
+            (offset.dx / width).clamp(0, 1),
+            (offset.dy / height).clamp(0, 1),
+          ),
+        );
+        return Semantics(
+          label: label,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.precise,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (details) => update(details.localPosition),
+              onPanStart: (details) => update(details.localPosition),
+              onPanUpdate: (details) => update(details.localPosition),
+              child: SizedBox(
+                height: height,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: child,
+                      ),
                     ),
-                  ),
-                  Positioned(
-                    left: (position.dx * width - 9).clamp(0, width - 18),
-                    top: (position.dy * height - 9).clamp(0, height - 18),
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Colors.black54,
-                              blurRadius: 2,
-                              spreadRadius: 1,
-                            ),
-                          ],
+                    Positioned(
+                      left: (position.dx * width - 9).clamp(0, width - 18),
+                      top: (position.dy * height - 9).clamp(0, height - 18),
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black54,
+                                blurRadius: 2,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }

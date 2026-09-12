@@ -1,6 +1,8 @@
 // M6 download service: persistent queue, bounded concurrency, resumable .part
 // files, response/signature validation, atomic finalization and metadata.
 
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -47,7 +49,9 @@ Future<ResolvedMedia> resolveDownloadMedia({
       lastError = error;
     }
   }
-  throw StateError('所选音质及允许尝试的音质均不可用：${track.title}（$preferred） · $lastError');
+  throw StateError(
+    tr("所选音质及允许尝试的音质均不可用：{0}（{1}） · {2}", [track.title, preferred, lastError]),
+  );
 }
 
 @immutable
@@ -248,7 +252,7 @@ class DownloadService {
     final prepared = await DownloadDirectory.prepare(path.trim());
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setString(_directoryPrefsKey, prepared)) {
-      throw const FileSystemException('下载路径保存失败');
+      throw FileSystemException(tr("下载路径保存失败"));
     }
     musicDir = Directory(prepared);
     directoryNotifier.value = prepared;
@@ -367,7 +371,9 @@ class DownloadService {
     if (task == null) return;
     _pendingOrder.remove(taskId);
     _cancellations[taskId]?.cancel();
-    _update(task.copyWith(state: DownloadTaskState.cancelled, error: '已取消'));
+    _update(
+      task.copyWith(state: DownloadTaskState.cancelled, error: tr("已取消")),
+    );
     if (deletePartial) {
       final part = File(createDownloadPartPath(task.filePath, task.id));
       if (await part.exists()) await part.delete();
@@ -416,7 +422,7 @@ class DownloadService {
   Future<void> setQualityPolicy(DownloadQualityPolicy policy) async {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setString(_qualityPolicyPrefsKey, policy.name)) {
-      throw StateError('音质处理方式保存失败');
+      throw StateError(tr("音质处理方式保存失败"));
     }
     settingsNotifier.value = settingsNotifier.value.copyWith(
       qualityPolicy: policy,
@@ -609,7 +615,7 @@ class DownloadService {
             !File(task.filePath).existsSync()) {
           restored = task.copyWith(
             state: DownloadTaskState.failed,
-            error: '下载文件已被移动或删除',
+            error: tr("下载文件已被移动或删除"),
           );
         }
         _tasks[task.id] = restored;
@@ -634,7 +640,7 @@ class DownloadService {
 class DownloadCancelledException implements Exception {
   const DownloadCancelledException();
   @override
-  String toString() => '下载已取消';
+  String toString() => tr("下载已取消");
 }
 
 class DownloadCancellationToken {

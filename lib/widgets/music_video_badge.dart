@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 
 import '../data/model/models.dart';
@@ -10,6 +11,8 @@ class MusicVideoBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     if (!RustBridge.isReady) return const SizedBox.shrink();
     final tint = color ?? Theme.of(context).colorScheme.primary;
     return ValueListenableBuilder<int>(
@@ -19,7 +22,7 @@ class MusicVideoBadge extends StatelessWidget {
           return const SizedBox.shrink();
         }
         return Semantics(
-          label: '有 MV',
+          label: tr("有 MV"),
           child: Container(
             margin: const EdgeInsets.only(right: 6),
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),

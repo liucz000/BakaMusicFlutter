@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -44,7 +46,7 @@ class DownloadDirectory {
         ? Permission.manageExternalStorage
         : Permission.storage;
     if (!await permission.isGranted && !await permission.request().isGranted) {
-      throw const FileSystemException('请授予存储访问权限后重试');
+      throw FileSystemException(tr("请授予存储访问权限后重试"));
     }
   }
 

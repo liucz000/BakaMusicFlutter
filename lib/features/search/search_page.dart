@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -265,7 +267,7 @@ class _SearchPageState extends State<SearchPage> {
     try {
       await PlayerService.instance.playQueue(_tracks, startIndex: index);
     } catch (e) {
-      widget.snackbarHost.showSnackbar('播放失败：$e');
+      widget.snackbarHost.showSnackbar(tr("播放失败：{0}", [e]));
     }
   }
 
@@ -276,7 +278,7 @@ class _SearchPageState extends State<SearchPage> {
         Icon(
           icon,
           size: 21,
-          color: title == '热搜'
+          color: title == tr("热搜")
               ? Theme.of(context).colorScheme.error
               : Theme.of(context).colorScheme.primary,
         ),
@@ -298,10 +300,10 @@ class _SearchPageState extends State<SearchPage> {
         padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
         children: [
           _section(
-            '历史搜索',
+            tr("历史搜索"),
             Icons.history_rounded,
             action: IconButton(
-              tooltip: '清空历史',
+              tooltip: tr("清空历史"),
               onPressed: _history.isEmpty
                   ? null
                   : () {
@@ -313,7 +315,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
           if (_history.isEmpty)
             Text(
-              '暂无搜索历史',
+              tr("暂无搜索历史"),
               style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
             )
           else
@@ -346,7 +348,7 @@ class _SearchPageState extends State<SearchPage> {
               ],
             ),
           _section(
-            '热搜',
+            tr("热搜"),
             Icons.local_fire_department_rounded,
             action: _hotLoading
                 ? const Padding(
@@ -357,7 +359,7 @@ class _SearchPageState extends State<SearchPage> {
                     ),
                   )
                 : IconButton(
-                    tooltip: '刷新热搜',
+                    tooltip: tr("刷新热搜"),
                     onPressed: _platform.isEmpty ? null : _loadHot,
                     icon: const Icon(Icons.refresh_rounded, size: 19),
                   ),
@@ -366,21 +368,21 @@ class _SearchPageState extends State<SearchPage> {
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 10),
               child: Text(
-                '来自 $_platform',
+                tr("来自 {0}", [_platform]),
                 style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
               ),
             ),
           if (_hotError != null)
-            TextButton(onPressed: _loadHot, child: const Text('热搜加载失败，点击重试'))
+            TextButton(onPressed: _loadHot, child: Text(tr("热搜加载失败，点击重试")))
           else if (!_hotLoading && _hot.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 4),
               child: Text(
                 _platform.isEmpty
-                    ? '导入插件，开始发现音乐'
+                    ? tr("导入插件，开始发现音乐")
                     : _discovery.hotMethod(_platform) == null
-                    ? '此插件未提供热搜'
-                    : '暂无热搜词',
+                    ? tr("此插件未提供热搜")
+                    : tr("暂无热搜词"),
                 style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
               ),
             )
@@ -438,7 +440,7 @@ class _SearchPageState extends State<SearchPage> {
                   MaterialPageRoute<void>(builder: (_) => const PluginsPage()),
                 ),
                 icon: const Icon(Icons.add),
-                label: const Text('导入插件'),
+                label: Text(tr("导入插件")),
               ),
             ),
         ],
@@ -466,12 +468,14 @@ class _SearchPageState extends State<SearchPage> {
                 .timeout(const Duration(seconds: 30));
             if (!mounted) return;
             if (lyric.parsedLines?.isNotEmpty != true) {
-              widget.snackbarHost.showSnackbar('该结果没有可用歌词');
+              widget.snackbarHost.showSnackbar(tr("该结果没有可用歌词"));
               return;
             }
             Navigator.pop(context, track);
           } catch (error) {
-            if (mounted) widget.snackbarHost.showSnackbar('歌词获取失败：$error');
+            if (mounted) {
+              widget.snackbarHost.showSnackbar(tr("歌词获取失败：{0}", [error]));
+            }
           } finally {
             _selectingCover = false;
           }
@@ -498,12 +502,14 @@ class _SearchPageState extends State<SearchPage> {
             if (!mounted) return;
             final url = info.artwork;
             if (url == null || url.trim().isEmpty) {
-              widget.snackbarHost.showSnackbar('该结果没有可用封面');
+              widget.snackbarHost.showSnackbar(tr("该结果没有可用封面"));
               return;
             }
             Navigator.pop(context, url);
           } catch (error) {
-            if (mounted) widget.snackbarHost.showSnackbar('封面获取失败：$error');
+            if (mounted) {
+              widget.snackbarHost.showSnackbar(tr("封面获取失败：{0}", [error]));
+            }
           } finally {
             _selectingCover = false;
           }
@@ -569,7 +575,7 @@ class _SearchPageState extends State<SearchPage> {
                     ),
                     if (entity.trackCount != null)
                       Text(
-                        '${entity.trackCount} 首歌曲',
+                        tr("{0} 首歌曲", [entity.trackCount]),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                   ],
@@ -585,6 +591,8 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     final platforms = _discovery.searchablePlatforms(_kind);
     return Material(
@@ -599,7 +607,7 @@ class _SearchPageState extends State<SearchPage> {
                 children: [
                   if (_searchActive)
                     IconButton(
-                      tooltip: '返回搜索',
+                      tooltip: tr("返回搜索"),
                       onPressed: () => _home(),
                       icon: const Icon(Icons.arrow_back_rounded),
                     ),
@@ -621,12 +629,12 @@ class _SearchPageState extends State<SearchPage> {
                         }
                       },
                       decoration: InputDecoration(
-                        hintText: '搜索歌曲 / 专辑 / 作者 / 歌单',
+                        hintText: tr("搜索歌曲 / 专辑 / 作者 / 歌单"),
                         prefixIcon: const Icon(Icons.search_rounded, size: 22),
                         suffixIcon: _query.text.isEmpty
                             ? null
                             : IconButton(
-                                tooltip: '清除',
+                                tooltip: tr("清除"),
                                 onPressed: () {
                                   _home(leaveSearch: false);
                                   _focus.requestFocus();
@@ -653,7 +661,7 @@ class _SearchPageState extends State<SearchPage> {
                   if (_query.text.isNotEmpty)
                     TextButton(
                       onPressed: () => _search(),
-                      child: const Text('搜索'),
+                      child: Text(tr("搜索")),
                     ),
                 ],
               ),
@@ -690,7 +698,7 @@ class _SearchPageState extends State<SearchPage> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '暂无支持${_kind.label}搜索的平台',
+                      tr("暂无支持{0}搜索的平台", [_kind.label]),
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
                   ),
@@ -703,7 +711,7 @@ class _SearchPageState extends State<SearchPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        '“$_submitted” · ${_items.length} 个结果',
+                        tr("“{0}” · {1} 个结果", [_submitted, _items.length]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -713,7 +721,7 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                     ),
                     IconButton(
-                      tooltip: '刷新结果',
+                      tooltip: tr("刷新结果"),
                       onPressed: _loading || _platform.isEmpty
                           ? null
                           : () => _search(word: _submitted),
@@ -761,16 +769,16 @@ class _SearchPageState extends State<SearchPage> {
                                       TextButton(
                                         onPressed: () =>
                                             _search(more: _items.isNotEmpty),
-                                        child: const Text('重试'),
+                                        child: Text(tr("重试")),
                                       ),
                                     ],
                                   )
                                 : _items.isEmpty
-                                ? const Center(child: Text('没有找到结果，换个关键词试试'))
+                                ? Center(child: Text(tr("没有找到结果，换个关键词试试")))
                                 : _end
                                 ? Center(
                                     child: Text(
-                                      '已经到底了',
+                                      tr("已经到底了"),
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall,
@@ -778,7 +786,7 @@ class _SearchPageState extends State<SearchPage> {
                                   )
                                 : TextButton(
                                     onPressed: () => _search(more: true),
-                                    child: const Text('加载更多'),
+                                    child: Text(tr("加载更多")),
                                   ),
                           );
                         },

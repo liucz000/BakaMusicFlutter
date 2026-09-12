@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:isolate';
 // 本地库服务：歌单 / 收藏 / 播放历史 / 备份 v3 导入导出。
 //
@@ -300,7 +302,7 @@ class LibraryService {
           },
       ],
     );
-    if (rows.isEmpty) throw const FormatException('歌单为空');
+    if (rows.isEmpty) throw FormatException(tr("歌单为空"));
     await _database.transaction((txn) async {
       await txn.insert('playlists', {
         'id': id,

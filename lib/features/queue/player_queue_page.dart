@@ -1,4 +1,6 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -61,10 +63,10 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
               color: theme.colors.onSurfaceVariantSummary,
             ),
             const SizedBox(height: 12),
-            Text('播放队列为空', style: theme.textStyles.title3),
+            Text(tr("播放队列为空"), style: theme.textStyles.title3),
             const SizedBox(height: 6),
             Text(
-              '从搜索结果或音乐库选择歌曲开始播放',
+              tr("从搜索结果或音乐库选择歌曲开始播放"),
               textAlign: TextAlign.center,
               style: theme.textStyles.body2.copyWith(
                 color: theme.colors.onSurfaceVariantSummary,
@@ -109,7 +111,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${snapshot.tracks.length} 首 · 长按右侧把手调整顺序',
+                    tr("{0} 首 · 长按右侧把手调整顺序", [snapshot.tracks.length]),
                     style: theme.textStyles.body2.copyWith(
                       color: theme.colors.onSurfaceVariantSummary,
                     ),
@@ -221,7 +223,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                               ),
                               MusicVideoBadge(track: track),
                               IconButton(
-                                tooltip: '歌曲选项',
+                                tooltip: tr("歌曲选项"),
                                 onPressed: () => showTrackActions(
                                   context,
                                   track,
@@ -256,11 +258,13 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final player = PlayerService.instance;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: '播放队列',
-        subtitle: '点按切歌，拖动排序',
+        title: tr("播放队列"),
+        subtitle: tr("点按切歌，拖动排序"),
         navigationIcon: MiuixIconButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Icon(Icons.arrow_back_rounded),
@@ -287,15 +291,15 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
               Positioned.fill(
                 child: MiuixOverlayDialog(
                   show: _showClearDialog,
-                  title: '清空播放队列',
-                  summary: '当前播放也会停止。',
+                  title: tr("清空播放队列"),
+                  summary: tr("当前播放也会停止。"),
                   onDismissRequest: () =>
                       setState(() => _showClearDialog = false),
                   content: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       MiuixTextButton(
-                        '取消',
+                        tr("取消"),
                         onPressed: () =>
                             setState(() => _showClearDialog = false),
                       ),
@@ -305,7 +309,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                           setState(() => _showClearDialog = false);
                           unawaited(player.clearQueue());
                         },
-                        child: const Text('清空'),
+                        child: Text(tr("清空")),
                       ),
                     ],
                   ),

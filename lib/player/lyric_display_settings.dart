@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -87,83 +89,87 @@ class LyricDisplayPanel extends StatelessWidget {
   final bool hasRomaji;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    clipBehavior: Clip.antiAlias,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            '歌词显示',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              const Expanded(child: Text('字号')),
-              Text('${options.fontSize.round()}'),
-            ],
-          ),
-          Slider(
-            value: options.fontSize,
-            min: 18,
-            max: 40,
-            divisions: 22,
-            label: '${options.fontSize.round()}',
-            onChanged: (value) => onChanged(options.copyWith(fontSize: value)),
-          ),
-          const Divider(),
-          const SizedBox(height: 8),
-          SegmentedButton<TextAlign>(
-            showSelectedIcon: false,
-            emptySelectionAllowed: true,
-            segments: const [
-              ButtonSegment(
-                value: TextAlign.left,
-                icon: Icon(Icons.format_align_left),
-                tooltip: '左对齐',
-              ),
-              ButtonSegment(
-                value: TextAlign.center,
-                icon: Icon(Icons.format_align_center),
-                tooltip: '居中',
-              ),
-              ButtonSegment(
-                value: TextAlign.right,
-                icon: Icon(Icons.format_align_right),
-                tooltip: '右对齐',
-              ),
-            ],
-            selected: {if (options.alignment != null) options.alignment!},
-            onSelectionChanged: (values) {
-              if (values.isNotEmpty) {
-                onChanged(options.copyWith(alignment: values.first));
-              }
-            },
-          ),
-          const SizedBox(height: 8),
-          const Divider(),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('翻译'),
-            subtitle: hasTranslation ? null : const Text('本曲暂无'),
-            value: options.translation,
-            onChanged: (value) =>
-                onChanged(options.copyWith(translation: value)),
-          ),
-          const Divider(height: 1),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('罗马音'),
-            subtitle: hasRomaji ? null : const Text('本曲暂无'),
-            value: options.romaji,
-            onChanged: (value) => onChanged(options.copyWith(romaji: value)),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr("歌词显示"),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(child: Text(tr("字号"))),
+                Text('${options.fontSize.round()}'),
+              ],
+            ),
+            Slider(
+              value: options.fontSize,
+              min: 18,
+              max: 40,
+              divisions: 22,
+              label: '${options.fontSize.round()}',
+              onChanged: (value) =>
+                  onChanged(options.copyWith(fontSize: value)),
+            ),
+            const Divider(),
+            const SizedBox(height: 8),
+            SegmentedButton<TextAlign>(
+              showSelectedIcon: false,
+              emptySelectionAllowed: true,
+              segments: [
+                ButtonSegment(
+                  value: TextAlign.left,
+                  icon: Icon(Icons.format_align_left),
+                  tooltip: tr("左对齐"),
+                ),
+                ButtonSegment(
+                  value: TextAlign.center,
+                  icon: Icon(Icons.format_align_center),
+                  tooltip: tr("居中"),
+                ),
+                ButtonSegment(
+                  value: TextAlign.right,
+                  icon: Icon(Icons.format_align_right),
+                  tooltip: tr("右对齐"),
+                ),
+              ],
+              selected: {if (options.alignment != null) options.alignment!},
+              onSelectionChanged: (values) {
+                if (values.isNotEmpty) {
+                  onChanged(options.copyWith(alignment: values.first));
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            const Divider(),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr("翻译")),
+              subtitle: hasTranslation ? null : Text(tr("本曲暂无")),
+              value: options.translation,
+              onChanged: (value) =>
+                  onChanged(options.copyWith(translation: value)),
+            ),
+            const Divider(height: 1),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr("罗马音")),
+              subtitle: hasRomaji ? null : Text(tr("本曲暂无")),
+              value: options.romaji,
+              onChanged: (value) => onChanged(options.copyWith(romaji: value)),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

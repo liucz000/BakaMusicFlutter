@@ -32,6 +32,7 @@ class IosShellTests(unittest.TestCase):
         self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
         self.assertEqual(info["CFBundleShortVersionString"], "$(FLUTTER_BUILD_NAME)")
         self.assertEqual(info["CFBundleVersion"], "$(FLUTTER_BUILD_NUMBER)")
+        self.assertEqual(info["CFBundleLocalizations"], ["zh-Hans", "zh-Hant", "en"])
         self.assertEqual(info["UIBackgroundModes"], ["audio"])
         self.assertFalse(info["UIApplicationSceneManifest"]["UIApplicationSupportsMultipleScenes"])
         self.assertNotIn("NSAppTransportSecurity", info)

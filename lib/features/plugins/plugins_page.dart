@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:io';
 import 'dart:convert';
 
@@ -75,7 +77,7 @@ class _PluginsPageState extends State<PluginsPage> {
     } else {
       final file = File(input);
       if (await file.length() > 5 * 1024 * 1024) {
-        throw const FormatException('插件超过 5 MB');
+        throw FormatException(tr("插件超过 5 MB"));
       }
       await _bridge.importPlugin(
         file.uri.pathSegments.last,
@@ -100,7 +102,7 @@ class _PluginsPageState extends State<PluginsPage> {
     if ((info?['sdk'] as int? ?? 30) <= 29 &&
         !await Permission.storage.isGranted &&
         !await Permission.storage.request().isGranted) {
-      throw StateError('请授予存储访问权限后重试');
+      throw StateError(tr("请授予存储访问权限后重试"));
     }
     final result = await channel.invokeMapMethod<String, dynamic>('pickPlugin');
     if (result == null) return;
@@ -115,16 +117,16 @@ class _PluginsPageState extends State<PluginsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('删除 $name？'),
-        content: const Text('移除插件及其本地脚本，已收藏歌曲将保留。'),
+        title: Text(tr("删除 {0}？", [name])),
+        content: Text(tr("移除插件及其本地脚本，已收藏歌曲将保留。")),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(tr("取消")),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(tr("删除")),
           ),
         ],
       ),
@@ -143,8 +145,9 @@ class _PluginsPageState extends State<PluginsPage> {
         await _bridge.setPluginEnabled(id, enabled);
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('插件开关保存失败：$error')));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(tr("插件开关保存失败：{0}", [error]))));
         }
       } finally {
         if (mounted) {
@@ -163,19 +166,19 @@ class _PluginsPageState extends State<PluginsPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('插件日志'),
+        title: Text(tr("插件日志")),
         content: SizedBox(
           width: 600,
           child: SingleChildScrollView(
             child: SelectableText(
-              (logs as List).isEmpty ? '暂无日志' : logs.join('\n'),
+              (logs as List).isEmpty ? tr("暂无日志") : logs.join('\n'),
             ),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
+            child: Text(tr("关闭")),
           ),
         ],
       ),
@@ -200,7 +203,7 @@ class _PluginsPageState extends State<PluginsPage> {
       final values = await showDialog<Map<String, String>>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text('${plugin.platform} · 配置'),
+          title: Text(tr("{0} · 配置", [plugin.platform])),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -224,13 +227,13 @@ class _PluginsPageState extends State<PluginsPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
+              child: Text(tr("取消")),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, {
                 for (final e in controllers.entries) e.key: e.value.text,
               }),
-              child: const Text('保存'),
+              child: Text(tr("保存")),
             ),
           ],
         ),
@@ -268,20 +271,20 @@ class _PluginsPageState extends State<PluginsPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  '添加插件',
+                Text(
+                  tr("添加插件"),
                   style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '导入你信任的脚本，扩展音乐来源。',
+                  tr("导入你信任的脚本，扩展音乐来源。"),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 22),
                 SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('链接 / 订阅')),
-                    ButtonSegment(value: 1, label: Text('粘贴代码')),
+                  segments: [
+                    ButtonSegment(value: 0, label: Text(tr("链接 / 订阅"))),
+                    ButtonSegment(value: 1, label: Text(tr("粘贴代码"))),
                   ],
                   selected: {mode},
                   onSelectionChanged: working
@@ -293,7 +296,7 @@ class _PluginsPageState extends State<PluginsPage> {
                   controller: _input,
                   enabled: !working,
                   decoration: InputDecoration(
-                    labelText: mode == 0 ? '插件或订阅地址' : '脚本名称',
+                    labelText: mode == 0 ? tr("插件或订阅地址") : tr("脚本名称"),
                     hintText: mode == 0
                         ? 'https://…/plugin.js'
                         : 'my-source.js',
@@ -320,21 +323,25 @@ class _PluginsPageState extends State<PluginsPage> {
                 ],
                 const SizedBox(height: 16),
                 BakaMenu<String>(
-                  tooltip: '插件类型',
+                  tooltip: tr("插件类型"),
                   selected: _kind,
                   enabled: !working,
-                  items: const [
+                  items: [
                     BakaMenuItem(
                       'auto',
-                      '自动识别',
+                      tr("自动识别"),
                       icon: Icons.auto_awesome_outlined,
                     ),
                     BakaMenuItem(
                       'native',
-                      '普通插件',
+                      tr("普通插件"),
                       icon: Icons.extension_outlined,
                     ),
-                    BakaMenuItem('lx', 'LX 音源', icon: Icons.graphic_eq_rounded),
+                    BakaMenuItem(
+                      'lx',
+                      tr("LX 音源"),
+                      icon: Icons.graphic_eq_rounded,
+                    ),
                   ],
                   onSelected: (v) => update(() {
                     _kind = v;
@@ -347,12 +354,12 @@ class _PluginsPageState extends State<PluginsPage> {
                       children: [
                         const Icon(Icons.extension_outlined, size: 20),
                         const SizedBox(width: 12),
-                        const Expanded(child: Text('插件类型')),
+                        Expanded(child: Text(tr("插件类型"))),
                         Text(
-                          const {
-                            'auto': '自动识别',
-                            'native': '普通插件',
-                            'lx': 'LX 音源',
+                          {
+                            'auto': tr("自动识别"),
+                            'native': tr("普通插件"),
+                            'lx': tr("LX 音源"),
                           }[_kind]!,
                         ),
                         const SizedBox(width: 8),
@@ -373,7 +380,7 @@ class _PluginsPageState extends State<PluginsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('请选择插件类型后重新导入。'),
+                        Text(tr("请选择插件类型后重新导入。")),
                         const SizedBox(height: 10),
                         Row(
                           children: [
@@ -385,7 +392,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                   _message = null;
                                 }),
                                 icon: const Icon(Icons.extension_outlined),
-                                label: const Text('普通插件'),
+                                label: Text(tr("普通插件")),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -397,7 +404,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                   _message = null;
                                 }),
                                 icon: const Icon(Icons.graphic_eq_rounded),
-                                label: const Text('LX 音源'),
+                                label: Text(tr("LX 音源")),
                               ),
                             ),
                           ],
@@ -416,7 +423,9 @@ class _PluginsPageState extends State<PluginsPage> {
                           await _import();
                           if (!sheetContext.mounted) return;
                           update(() => working = false);
-                          if (_message == '操作完成') Navigator.pop(sheetContext);
+                          if (_message == '操作完成') {
+                            Navigator.pop(sheetContext);
+                          }
                         },
                   icon: working
                       ? const SizedBox.square(
@@ -424,7 +433,7 @@ class _PluginsPageState extends State<PluginsPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.add_rounded),
-                  label: Text(working ? '正在导入…' : '导入插件'),
+                  label: Text(working ? tr("正在导入…") : tr("导入插件")),
                 ),
                 if (Platform.isAndroid)
                   TextButton.icon(
@@ -435,16 +444,18 @@ class _PluginsPageState extends State<PluginsPage> {
                             await _pick();
                             if (!sheetContext.mounted) return;
                             update(() => working = false);
-                            if (_message == '操作完成') Navigator.pop(sheetContext);
+                            if (_message == '操作完成') {
+                              Navigator.pop(sheetContext);
+                            }
                           },
                     icon: const Icon(Icons.folder_open_rounded),
-                    label: const Text('从设备选择 JS 文件'),
+                    label: Text(tr("从设备选择 JS 文件")),
                   ),
                 if (_message != null && _message != '操作完成')
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(
-                      _message!,
+                      tr(_message!),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                       ),
@@ -477,7 +488,7 @@ class _PluginsPageState extends State<PluginsPage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('排序保存失败：$error')));
+            .showSnackBar(SnackBar(content: Text(tr("排序保存失败：{0}", [error]))));
       }
     } finally {
       if (mounted) setState(() => _reordering = false);
@@ -546,7 +557,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       [
                         if (p?.version.isNotEmpty ?? false) p!.version,
                         if (p?.author.isNotEmpty ?? false) p!.author,
-                        enabled ? '已启用' : '已停用',
+                        enabled ? tr("已启用") : tr("已停用"),
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -597,8 +608,8 @@ class _PluginsPageState extends State<PluginsPage> {
               ReorderableDragStartListener(
                 index: index,
                 enabled: !_busy && !_reordering,
-                child: const Tooltip(
-                  message: '拖动排序',
+                child: Tooltip(
+                  message: tr("拖动排序"),
                   child: Padding(
                     padding: EdgeInsets.only(right: 12, top: 12, bottom: 12),
                     child: Icon(Icons.drag_handle_rounded),
@@ -608,7 +619,8 @@ class _PluginsPageState extends State<PluginsPage> {
               Expanded(
                 child: isLx
                     ? Text(
-                        p?.sources.keys.join(' · ').toUpperCase() ?? 'LX 音源',
+                        p?.sources.keys.join(' · ').toUpperCase() ??
+                            tr("LX 音源"),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -627,15 +639,15 @@ class _PluginsPageState extends State<PluginsPage> {
                                   ].contains(m),
                                 )
                                 .map(
-                                  (m) => const {
-                                    'search': '搜索',
-                                    'getLyric': '歌词',
-                                    'getAlbumInfo': '专辑',
-                                    'getMusicSheetInfo': '歌单',
+                                  (m) => {
+                                    'search': tr("搜索"),
+                                    'getLyric': tr("歌词"),
+                                    'getAlbumInfo': tr("专辑"),
+                                    'getMusicSheetInfo': tr("歌单"),
                                   }[m],
                                 )
                                 .join(' · ') ??
-                            '普通插件',
+                            tr("普通插件"),
                         style: TextStyle(
                           fontSize: 12,
                           color: colors.onSurfaceVariant,
@@ -658,13 +670,13 @@ class _PluginsPageState extends State<PluginsPage> {
                       size: 16,
                     ),
                     label: Text(
-                      selected ? '使用中' : '使用',
+                      selected ? tr("使用中") : tr("使用"),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
                 ),
               BakaMenu<String>(
-                tooltip: '插件选项',
+                tooltip: tr("插件选项"),
                 enabled: !_busy,
                 onSelected: (value) {
                   switch (value) {
@@ -696,7 +708,7 @@ class _PluginsPageState extends State<PluginsPage> {
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.pop(context),
-                              child: const Text('关闭'),
+                              child: Text(tr("关闭")),
                             ),
                           ],
                         ),
@@ -704,28 +716,28 @@ class _PluginsPageState extends State<PluginsPage> {
                   }
                 },
                 items: [
-                  const BakaMenuItem('info', '插件信息', icon: Icons.info_outline),
+                  BakaMenuItem('info', tr("插件信息"), icon: Icons.info_outline),
                   if (item['srcUrl']!.isNotEmpty)
-                    const BakaMenuItem(
+                    BakaMenuItem(
                       'update',
-                      '检查更新',
+                      tr("检查更新"),
                       icon: Icons.update_rounded,
                     ),
                   if (p != null)
-                    const BakaMenuItem(
+                    BakaMenuItem(
                       'logs',
-                      '运行日志',
+                      tr("运行日志"),
                       icon: Icons.receipt_long_outlined,
                     ),
                   if (p != null && p.userVariables.isNotEmpty)
-                    const BakaMenuItem(
+                    BakaMenuItem(
                       'config',
-                      '插件配置',
+                      tr("插件配置"),
                       icon: Icons.tune_rounded,
                     ),
-                  const BakaMenuItem(
+                  BakaMenuItem(
                     'remove',
-                    '删除插件',
+                    tr("删除插件"),
                     icon: Icons.delete_outline,
                     destructive: true,
                   ),
@@ -740,14 +752,16 @@ class _PluginsPageState extends State<PluginsPage> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: colors.surface,
       appBar: AppBar(
-        title: const Text('插件管理'),
+        title: Text(tr("插件管理")),
         actions: [
           IconButton(
-            tooltip: '添加插件',
+            tooltip: tr("添加插件"),
             onPressed: _busy ? null : _showImport,
             icon: const Icon(Icons.add_rounded),
           ),
@@ -770,8 +784,8 @@ class _PluginsPageState extends State<PluginsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '你的音乐，更多来源',
+                      Text(
+                        tr("你的音乐，更多来源"),
                         style: TextStyle(
                           fontSize: 25,
                           fontWeight: FontWeight.w800,
@@ -780,7 +794,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       ),
                       const SizedBox(height: 9),
                       Text(
-                        '普通插件负责内容，LX 音源负责播放解析。',
+                        tr("普通插件负责内容，LX 音源负责播放解析。"),
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.5,
@@ -797,12 +811,12 @@ class _PluginsPageState extends State<PluginsPage> {
                             Icons.headphones_rounded,
                             color: colors.primary,
                           ),
-                          title: const Text(
-                            '播放解析',
+                          title: Text(
+                            tr("播放解析"),
                             style: TextStyle(fontSize: 13),
                           ),
                           subtitle: Text(
-                            active?.platform ?? '使用普通插件',
+                            active?.platform ?? tr("使用普通插件"),
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           trailing: active == null
@@ -812,7 +826,7 @@ class _PluginsPageState extends State<PluginsPage> {
                                       ? null
                                       : () =>
                                             _run(() => _bridge.selectLx(null)),
-                                  child: const Text('重置'),
+                                  child: Text(tr("重置")),
                                 ),
                         ),
                       ),
@@ -824,13 +838,21 @@ class _PluginsPageState extends State<PluginsPage> {
                             ButtonSegment(
                               value: 'native',
                               label: Text(
-                                '普通插件 ${installed.where((p) => p['kind'] != 'lx').length}',
+                                tr("普通插件 {0}", [
+                                  installed
+                                      .where((p) => p['kind'] != 'lx')
+                                      .length,
+                                ]),
                               ),
                             ),
                             ButtonSegment(
                               value: 'lx',
                               label: Text(
-                                'LX 音源 ${installed.where((p) => p['kind'] == 'lx').length}',
+                                tr("LX 音源 {0}", [
+                                  installed
+                                      .where((p) => p['kind'] == 'lx')
+                                      .length,
+                                ]),
                               ),
                             ),
                           ],
@@ -882,7 +904,9 @@ class _PluginsPageState extends State<PluginsPage> {
                         ),
                         const SizedBox(height: 18),
                         Text(
-                          _sectionKind == 'lx' ? '还没有 LX 音源' : '还没有普通插件',
+                          _sectionKind == 'lx'
+                              ? tr("还没有 LX 音源")
+                              : tr("还没有普通插件"),
                           style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w600,
@@ -891,8 +915,8 @@ class _PluginsPageState extends State<PluginsPage> {
                         const SizedBox(height: 8),
                         Text(
                           _sectionKind == 'lx'
-                              ? '为已有的内容来源添加播放解析'
-                              : '添加插件后，即可搜索音乐和浏览歌单',
+                              ? tr("为已有的内容来源添加播放解析")
+                              : tr("添加插件后，即可搜索音乐和浏览歌单"),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -903,7 +927,7 @@ class _PluginsPageState extends State<PluginsPage> {
                         FilledButton.icon(
                           onPressed: _showImport,
                           icon: const Icon(Icons.add_rounded),
-                          label: const Text('添加插件'),
+                          label: Text(tr("添加插件")),
                         ),
                       ],
                     ),

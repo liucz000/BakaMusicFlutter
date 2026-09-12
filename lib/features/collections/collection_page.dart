@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -207,7 +209,7 @@ class _CollectionPageState extends State<CollectionPage> {
       debugPrint('[Collection] save sort failed: $error');
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('排序方式保存失败，请重试')));
+            .showSnackBar(SnackBar(content: Text(tr("排序方式保存失败，请重试"))));
       }
     }
   }
@@ -355,7 +357,7 @@ class _CollectionPageState extends State<CollectionPage> {
       _orderSave = _orderSave.then((_) => _persistOrder(snapshot));
     } catch (error) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('歌曲排序失败：$error')));
+          .showSnackBar(SnackBar(content: Text(tr("歌曲排序失败：{0}", [error]))));
     }
   }
 
@@ -371,7 +373,7 @@ class _CollectionPageState extends State<CollectionPage> {
       debugPrint('[Collection] save custom order failed: $error');
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('自定义顺序保存失败，请重新拖拽重试')));
+            .showSnackBar(SnackBar(content: Text(tr("自定义顺序保存失败，请重新拖拽重试"))));
       }
     }
   }
@@ -400,9 +402,9 @@ class _CollectionPageState extends State<CollectionPage> {
         await LibraryService.instance.addTracksToPlaylist(id, _tracks);
       }
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('已保存 ${_tracks.length} 首已加载歌曲')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr("已保存 {0} 首已加载歌曲", [_tracks.length]))),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -415,173 +417,180 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Stack(
-      fit: StackFit.expand,
-      children: [
-        CollectionView(
-          bottomClearance: 80,
-          controller: _scroll,
-          title: _entity.title,
-          subtitle: '${_entity.subtitle} · ${_entity.kind.label}',
-          description: _entity.description,
-          artwork: _entity.artwork ?? _tracks.firstOrNull?.artwork,
-          count: _showAlbums
-              ? _albums.length
-              : _entity.trackCount ?? _tracks.length,
-          albumMode: _showAlbums,
-          sectionHeader:
-              _entity.kind == SearchKind.artist && widget.localLoader == null
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
-                  child: SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('歌曲')),
-                      ButtonSegment(value: true, label: Text('专辑')),
-                    ],
-                    selected: {_showAlbums},
-                    onSelectionChanged: (value) => _selectAlbums(value.single),
-                  ),
-                )
-              : null,
-          loadedCount: _tracks.length,
-          onBack: () => Navigator.pop(context),
-          onRefresh: () =>
-              _showAlbums ? _loadAlbums(reset: true) : _load(reset: true),
-          onSearch: _showAlbums
-              ? null
-              : () => setState(() => _search = !_search),
-          onPlay: _visible.isEmpty ? null : () => _play(0),
-          downloadLoader: _downloadTracks,
-          onSave:
-              !_showAlbums &&
-                  (widget.localLoader == null || widget.allowSave) &&
-                  !_saving &&
-                  _tracks.isNotEmpty
-              ? _save
-              : null,
-          sort: _sort,
-          onSort: _showAlbums ? null : _selectSort,
-          onReorder: !_showAlbums && _sort == 'custom' && _editingOrder
-              ? _reorder
-              : null,
-          onToggleOrderEditing: !_showAlbums && _sort == 'custom'
-              ? () => setState(() => _editingOrder = !_editingOrder)
-              : null,
-          filter: !_showAlbums && _search
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: TextField(
-                    controller: _filter,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: '在此列表中搜索',
-                      filled: true,
-                      border: OutlineInputBorder(
-                        borderSide: BorderSide.none,
-                        borderRadius: BorderRadius.all(Radius.circular(24)),
-                      ),
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          CollectionView(
+            bottomClearance: 80,
+            controller: _scroll,
+            title: _entity.title,
+            subtitle: '${_entity.subtitle} · ${_entity.kind.label}',
+            description: _entity.description,
+            artwork: _entity.artwork ?? _tracks.firstOrNull?.artwork,
+            count: _showAlbums
+                ? _albums.length
+                : _entity.trackCount ?? _tracks.length,
+            albumMode: _showAlbums,
+            sectionHeader:
+                _entity.kind == SearchKind.artist && widget.localLoader == null
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
                     ),
-                    onChanged: (_) {
-                      _debounce?.cancel();
-                      _debounce = Timer(const Duration(milliseconds: 180), () {
-                        if (mounted) setState(_reindex);
-                      });
-                    },
-                  ),
-                )
-              : null,
-          itemCount: _showAlbums ? _albums.length : _visible.length,
-          tracks: _showAlbums ? const [] : _visible,
-          currentTrack: PlayerService.instance.currentTrack,
-          itemBuilder: _showAlbums
-              ? _albumTile
-              : (context, i) => MusicTrackTile(
-                  key: ValueKey((_visible[i].platform, _visible[i].id)),
-                  track: _visible[i],
-                  onTap: () => _play(i),
-                  onMore: () => showTrackActions(
-                    context,
-                    _visible[i],
-                    onRemove: widget.removeTrack == null
-                        ? null
-                        : () async {
-                            await widget.removeTrack!(_visible[i]);
-                            await _load(reset: true);
+                    child: SegmentedButton<bool>(
+                      segments: [
+                        ButtonSegment(value: false, label: Text(tr("歌曲"))),
+                        ButtonSegment(value: true, label: Text(tr("专辑"))),
+                      ],
+                      selected: {_showAlbums},
+                      onSelectionChanged: (value) =>
+                          _selectAlbums(value.single),
+                    ),
+                  )
+                : null,
+            loadedCount: _tracks.length,
+            onBack: () => Navigator.pop(context),
+            onRefresh: () =>
+                _showAlbums ? _loadAlbums(reset: true) : _load(reset: true),
+            onSearch: _showAlbums
+                ? null
+                : () => setState(() => _search = !_search),
+            onPlay: _visible.isEmpty ? null : () => _play(0),
+            downloadLoader: _downloadTracks,
+            onSave:
+                !_showAlbums &&
+                    (widget.localLoader == null || widget.allowSave) &&
+                    !_saving &&
+                    _tracks.isNotEmpty
+                ? _save
+                : null,
+            sort: _sort,
+            onSort: _showAlbums ? null : _selectSort,
+            onReorder: !_showAlbums && _sort == 'custom' && _editingOrder
+                ? _reorder
+                : null,
+            onToggleOrderEditing: !_showAlbums && _sort == 'custom'
+                ? () => setState(() => _editingOrder = !_editingOrder)
+                : null,
+            filter: !_showAlbums && _search
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: TextField(
+                      controller: _filter,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: tr("在此列表中搜索"),
+                        filled: true,
+                        border: OutlineInputBorder(
+                          borderSide: BorderSide.none,
+                          borderRadius: BorderRadius.all(Radius.circular(24)),
+                        ),
+                      ),
+                      onChanged: (_) {
+                        _debounce?.cancel();
+                        _debounce = Timer(
+                          const Duration(milliseconds: 180),
+                          () {
+                            if (mounted) setState(_reindex);
                           },
+                        );
+                      },
+                    ),
+                  )
+                : null,
+            itemCount: _showAlbums ? _albums.length : _visible.length,
+            tracks: _showAlbums ? const [] : _visible,
+            currentTrack: PlayerService.instance.currentTrack,
+            itemBuilder: _showAlbums
+                ? _albumTile
+                : (context, i) => MusicTrackTile(
+                    key: ValueKey((_visible[i].platform, _visible[i].id)),
+                    track: _visible[i],
+                    onTap: () => _play(i),
+                    onMore: () => showTrackActions(
+                      context,
+                      _visible[i],
+                      onRemove: widget.removeTrack == null
+                          ? null
+                          : () async {
+                              await widget.removeTrack!(_visible[i]);
+                              await _load(reset: true);
+                            },
+                    ),
                   ),
-                ),
-          footer: _showAlbums
-              ? Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: _albumsLoading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _albumError != null
-                      ? Column(
-                          children: [
-                            Text(
-                              _albumError!,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            TextButton(
-                              onPressed: () => _loadAlbums(),
-                              child: const Text('重试'),
-                            ),
-                          ],
-                        )
-                      : !_albumsEnd
-                      ? TextButton(
-                          onPressed: () => _loadAlbums(),
-                          child: const Text('加载更多'),
-                        )
-                      : Text(
-                          _albums.isEmpty
-                              ? '这里还没有专辑'
-                              : '共 ${_albums.length} 张专辑 · 已加载全部',
-                          textAlign: TextAlign.center,
-                        ),
-                )
-              : Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: _loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : _error != null
-                      ? Column(
-                          children: [
-                            Text(
-                              _error!,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            TextButton(
-                              onPressed: () => _load(),
-                              child: const Text('重试'),
-                            ),
-                          ],
-                        )
-                      : !_end
-                      ? TextButton(
-                          onPressed: () => _load(),
-                          child: const Text('加载更多'),
-                        )
-                      : Text(
-                          _tracks.isEmpty
-                              ? '这里还没有歌曲'
-                              : '共 ${_tracks.length} 首 · 已加载全部',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                ),
-        ),
-        const Positioned.fill(child: FloatingPlayer()),
-      ],
-    ),
-  );
+            footer: _showAlbums
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: _albumsLoading
+                        ? const Center(child: CircularProgressIndicator())
+                        : _albumError != null
+                        ? Column(
+                            children: [
+                              Text(
+                                _albumError!,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              TextButton(
+                                onPressed: () => _loadAlbums(),
+                                child: Text(tr("重试")),
+                              ),
+                            ],
+                          )
+                        : !_albumsEnd
+                        ? TextButton(
+                            onPressed: () => _loadAlbums(),
+                            child: Text(tr("加载更多")),
+                          )
+                        : Text(
+                            _albums.isEmpty
+                                ? tr("这里还没有专辑")
+                                : tr("共 {0} 张专辑 · 已加载全部", [_albums.length]),
+                            textAlign: TextAlign.center,
+                          ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : _error != null
+                        ? Column(
+                            children: [
+                              Text(
+                                _error!,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              TextButton(
+                                onPressed: () => _load(),
+                                child: Text(tr("重试")),
+                              ),
+                            ],
+                          )
+                        : !_end
+                        ? TextButton(
+                            onPressed: () => _load(),
+                            child: Text(tr("加载更多")),
+                          )
+                        : Text(
+                            _tracks.isEmpty
+                                ? tr("这里还没有歌曲")
+                                : tr("共 {0} 首 · 已加载全部", [_tracks.length]),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                  ),
+          ),
+          const Positioned.fill(child: FloatingPlayer()),
+        ],
+      ),
+    );
+  }
 }
 
 /// A single lazy viewport; no shrink-wrapped song column, even for 10k tracks.
@@ -697,6 +706,8 @@ class _CollectionViewState extends State<CollectionView> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tint = Color.lerp(
@@ -786,14 +797,14 @@ class _CollectionViewState extends State<CollectionView> {
                                 (_) async => List.of(widget.tracks),
                           ),
                     colors,
-                    tooltip: '批量下载',
+                    tooltip: tr("批量下载"),
                   ),
                 if (widget.onSave != null)
                   _roundIcon(
                     Icons.playlist_add_rounded,
                     widget.onSave!,
                     colors,
-                    tooltip: '保存到我的歌单',
+                    tooltip: tr("保存到我的歌单"),
                   ),
                 _roundIcon(Icons.refresh_rounded, widget.onRefresh, colors),
                 if (widget.onSearch != null)
@@ -883,7 +894,7 @@ class _CollectionViewState extends State<CollectionView> {
                                 ),
                                 icon: const Icon(Icons.play_arrow_rounded),
                                 label: Text(
-                                  '播放全部 (${widget.loadedCount})',
+                                  tr("播放全部 ({0})", [widget.loadedCount]),
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
@@ -919,36 +930,36 @@ class _CollectionViewState extends State<CollectionView> {
                         TextButton.icon(
                           onPressed: widget.onToggleOrderEditing,
                           icon: const Icon(Icons.check_rounded, size: 18),
-                          label: const Text('完成'),
+                          label: Text(tr("完成")),
                         )
                       else
                         IconButton(
-                          tooltip: '调整顺序',
+                          tooltip: tr("调整顺序"),
                           onPressed: widget.onToggleOrderEditing,
                           icon: const Icon(Icons.edit_rounded, size: 20),
                         ),
                     if (widget.onSort != null && widget.onReorder == null)
                       BakaMenu<String>(
-                        tooltip: '排序',
+                        tooltip: tr("排序"),
                         selected: widget.sort,
                         onSelected: widget.onSort,
                         items: [
-                          for (final e in const {
-                            'default': '默认排序',
-                            'title': '按歌曲名称',
-                            'artist': '按作者',
-                            'reverse': '倒序',
-                            'custom': '自定义',
+                          for (final e in {
+                            'default': tr("默认排序"),
+                            'title': tr("按歌曲名称"),
+                            'artist': tr("按作者"),
+                            'reverse': tr("倒序"),
+                            'custom': tr("自定义"),
                           }.entries)
                             BakaMenuItem(e.key, e.value),
                         ],
-                        child: const Padding(
+                        child: Padding(
                           padding: EdgeInsets.all(10),
                           child: Row(
                             children: [
                               Icon(Icons.sort_rounded, size: 18),
                               SizedBox(width: 4),
-                              Text('排序'),
+                              Text(tr("排序")),
                             ],
                           ),
                         ),
@@ -980,8 +991,8 @@ class _CollectionViewState extends State<CollectionView> {
                               Expanded(child: widget.itemBuilder(context, i)),
                               ReorderableDragStartListener(
                                 index: i,
-                                child: const Tooltip(
-                                  message: '拖动排序',
+                                child: Tooltip(
+                                  message: tr("拖动排序"),
                                   child: SizedBox(
                                     width: 44,
                                     height: 56,

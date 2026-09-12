@@ -1,6 +1,8 @@
 String formatMvQualityLabel(String label, {String? key}) {
   final value = '${key ?? ''} $label'.toLowerCase();
-  if (value.contains('自动') || RegExp(r'\b(auto|automatic)\b').hasMatch(value)) {
+  if (value.contains('自动') ||
+      value.contains('自動') ||
+      RegExp(r'\b(auto|automatic)\b').hasMatch(value)) {
     return 'AUTO';
   }
   if (RegExp(r'\b(4k|uhd|2160p)\b').hasMatch(value)) {

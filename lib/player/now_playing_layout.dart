@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -25,98 +27,101 @@ class NowPlayingLayout extends StatelessWidget {
   final ValueChanged<bool>? onPageChanged;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) {
-      final wide = bounds.maxWidth >= 760;
-      final needsScroll =
-          bounds.maxHeight < 460 ||
-          MediaQuery.textScalerOf(context).scale(1) > 1.4;
-      final controls = CollapsingPlayerControls(
-        visible: controlsVisible,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 12),
-            songInfo,
-            transport,
-            actions,
-            const SizedBox(height: 12),
-          ],
-        ),
-      );
-      Widget album(double width, double height) => SingleChildScrollView(
-        primary: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: math.max(0, height)),
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = bounds.maxWidth >= 760;
+        final needsScroll =
+            bounds.maxHeight < 460 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.4;
+        final controls = CollapsingPlayerControls(
+          visible: controlsVisible,
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(height: 12),
-              coverBuilder(
-                math
-                    .min(
-                      width,
-                      math.max(120.0, height - (controlsVisible ? 300 : 40)),
-                    )
-                    .clamp(80.0, 440.0),
-              ),
-              controls,
-            ],
-          ),
-        ),
-      );
-      if (wide) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(40, 8, 40, 24),
-          child: Row(
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (_, area) => album(area.maxWidth, area.maxHeight),
-                ),
-              ),
-              if (showLyrics) ...[
-                const SizedBox(width: 48),
-                Expanded(child: lyrics),
-              ],
+              songInfo,
+              transport,
+              actions,
+              const SizedBox(height: 12),
             ],
           ),
         );
-      }
-      final pager = _CoverLyricPager(
-        showLyrics: showLyrics,
-        onPageChanged: onPageChanged,
-        cover: LayoutBuilder(
-          builder: (_, area) => Center(
-            child: coverBuilder(
-              math.min(area.maxWidth, area.maxHeight - 24).clamp(48.0, 440.0),
+        Widget album(double width, double height) => SingleChildScrollView(
+          primary: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: math.max(0, height)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const SizedBox(height: 12),
+                coverBuilder(
+                  math
+                      .min(
+                        width,
+                        math.max(120.0, height - (controlsVisible ? 300 : 40)),
+                      )
+                      .clamp(80.0, 440.0),
+                ),
+                controls,
+              ],
             ),
           ),
-        ),
-        lyrics: lyrics,
-      );
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: needsScroll && controlsVisible
-            ? ListView(
-                primary: false,
-                children: [
-                  SizedBox(
-                    height: math.max(200, bounds.maxHeight * .65),
-                    child: pager,
+        );
+        if (wide) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(40, 8, 40, 24),
+            child: Row(
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (_, area) => album(area.maxWidth, area.maxHeight),
                   ),
-                  controls,
+                ),
+                if (showLyrics) ...[
+                  const SizedBox(width: 48),
+                  Expanded(child: lyrics),
                 ],
-              )
-            : Column(
-                children: [
-                  Expanded(child: pager),
-                  controls,
-                ],
+              ],
+            ),
+          );
+        }
+        final pager = _CoverLyricPager(
+          showLyrics: showLyrics,
+          onPageChanged: onPageChanged,
+          cover: LayoutBuilder(
+            builder: (_, area) => Center(
+              child: coverBuilder(
+                math.min(area.maxWidth, area.maxHeight - 24).clamp(48.0, 440.0),
               ),
-      );
-    },
-  );
+            ),
+          ),
+          lyrics: lyrics,
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: needsScroll && controlsVisible
+              ? ListView(
+                  primary: false,
+                  children: [
+                    SizedBox(
+                      height: math.max(200, bounds.maxHeight * .65),
+                      child: pager,
+                    ),
+                    controls,
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(child: pager),
+                    controls,
+                  ],
+                ),
+        );
+      },
+    );
+  }
 }
 
 /// Hidden controls release their layout space and are absent from hit testing
@@ -130,24 +135,27 @@ class CollapsingPlayerControls extends StatelessWidget {
   final bool visible;
   final Widget child;
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(end: visible ? 1 : 0),
-    duration: MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 380),
-    curve: Curves.easeInOutCubic,
-    child: IgnorePointer(
-      ignoring: !visible,
-      child: ExcludeSemantics(excluding: !visible, child: child),
-    ),
-    builder: (context, value, child) => ClipRect(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        heightFactor: value,
-        child: Opacity(opacity: value, child: child),
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: visible ? 1 : 0),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 380),
+      curve: Curves.easeInOutCubic,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: ExcludeSemantics(excluding: !visible, child: child),
       ),
-    ),
-  );
+      builder: (context, value, child) => ClipRect(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          heightFactor: value,
+          child: Opacity(opacity: value, child: child),
+        ),
+      ),
+    );
+  }
 }
 
 /// Explicit cover/lyrics switch used by the transport action row. Keeping the
@@ -162,20 +170,23 @@ class LyricsToggleButton extends StatelessWidget {
   final bool value;
   final VoidCallback onPressed;
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    toggled: value,
-    label: value ? '显示封面' : '显示歌词',
-    child: IconButton(
-      key: const ValueKey('lyrics-toggle'),
-      tooltip: value ? '显示封面' : '显示歌词',
-      onPressed: onPressed,
-      icon: Icon(
-        Icons.lyrics_outlined,
-        color: value ? Colors.white : Colors.white38,
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return Semantics(
+      button: true,
+      toggled: value,
+      label: value ? tr("显示封面") : tr("显示歌词"),
+      child: IconButton(
+        key: const ValueKey('lyrics-toggle'),
+        tooltip: value ? tr("显示封面") : tr("显示歌词"),
+        onPressed: onPressed,
+        icon: Icon(
+          Icons.lyrics_outlined,
+          color: value ? Colors.white : Colors.white38,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Both pages retain their scroll positions and lyric layout caches.
@@ -225,17 +236,20 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
   }
 
   @override
-  Widget build(BuildContext context) => PageView(
-    controller: controller,
-    onPageChanged: (page) {
-      _reportedPage = page;
-      widget.onPageChanged?.call(page == 1);
-    },
-    children: [
-      _RetainedPage(child: widget.cover),
-      _RetainedPage(child: widget.lyrics),
-    ],
-  );
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return PageView(
+      controller: controller,
+      onPageChanged: (page) {
+        _reportedPage = page;
+        widget.onPageChanged?.call(page == 1);
+      },
+      children: [
+        _RetainedPage(child: widget.cover),
+        _RetainedPage(child: widget.lyrics),
+      ],
+    );
+  }
 }
 
 class _RetainedPage extends StatefulWidget {
@@ -251,6 +265,8 @@ class _RetainedPageState extends State<_RetainedPage>
   bool get wantKeepAlive => true;
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     super.build(context);
     return widget.child;
   }

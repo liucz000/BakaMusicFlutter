@@ -8,6 +8,8 @@
 //   不用 MusicFree 往队列塞假轨的 hack。
 // - 队列/模式/进度经 SharedPreferences 持久化，重启恢复（默认不自动出声）。
 
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -107,6 +109,8 @@ class BakaAudioHandler extends BaseAudioHandler {
       }
     });
   }
+
+  void refreshLocalizedControls() => _broadcastState(player.playerState);
 
   void _broadcastState(PlayerState state) {
     playbackState.add(
@@ -304,7 +308,7 @@ class PlayerService {
     try {
       await LibraryService.instance.toggleFavorite(track);
     } catch (error) {
-      playbackError.value = '收藏失败：$error';
+      playbackError.value = tr("收藏失败：{0}", [error]);
     } finally {
       _favoriteBusy = false;
     }
@@ -404,6 +408,7 @@ class PlayerService {
   }) {
     if (_instance != null) return;
     _instance = PlayerService._(handler, resolver ?? QualityResolver(bridge));
+    AppLocale.instance.addListener(handler.refreshLocalizedControls);
   }
 
   static PlayerService get instance {
@@ -568,7 +573,7 @@ class PlayerService {
   Future<void> setAutoPlayOnStartup(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setBool(autoPlayOnStartupKey, enabled)) {
-      throw StateError('启动播放设置保存失败');
+      throw StateError(tr("启动播放设置保存失败"));
     }
     autoPlayOnStartupNotifier.value = enabled;
   }

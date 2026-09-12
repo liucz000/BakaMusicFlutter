@@ -3,6 +3,8 @@
 // Independent services initialize concurrently; playback waits for its engine,
 // audio session and library. Optional desktop lyrics report their own errors.
 
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -33,6 +35,7 @@ Future<void> main() async {
   StartupTrace.begin();
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
+  await AppLocale.instance.restore();
   // Configure system bars before attaching the bootstrap UI.
   await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
   startFrameDiagnostics();
@@ -134,9 +137,9 @@ Future<void> _startup() async {
 Future<BakaAudioHandler> _openAudioService() async {
   final handler = await AudioService.init(
     builder: BakaAudioHandler.new,
-    config: const AudioServiceConfig(
+    config: AudioServiceConfig(
       androidNotificationChannelId: 'cc.baka.music.playback',
-      androidNotificationChannelName: 'BakaMusic 播放',
+      androidNotificationChannelName: tr("BakaMusic 播放"),
       // Keep the service foreground through transient audio-focus pauses.
       // An explicit stop still releases the service and its notification.
       androidStopForegroundOnPause: false,
@@ -156,24 +159,33 @@ class BootstrapApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(scaffoldBackgroundColor: Colors.white),
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF121212),
-      ),
-      home: Builder(
-        builder: (context) => BakaSystemBars(
-          brightness: Theme.of(context).brightness,
-          child: Scaffold(
-            body: Center(
-              child: Image.asset(
-                'assets/branding/logo.png',
-                width: 192,
-                height: 192,
-                fit: BoxFit.contain,
-                semanticLabel: 'BakaMusic',
+    AppLocale.watch(context);
+
+    return ListenableBuilder(
+      listenable: AppLocale.instance,
+      builder: (context, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        locale: AppLocale.instance.locale,
+        supportedLocales: AppLocale.supportedLocales,
+        localizationsDelegates: AppLocale.delegates,
+        localeListResolutionCallback: AppLocale.resolve,
+        theme: ThemeData(scaffoldBackgroundColor: Colors.white),
+        darkTheme: ThemeData(
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor: const Color(0xFF121212),
+        ),
+        home: Builder(
+          builder: (context) => BakaSystemBars(
+            brightness: Theme.of(context).brightness,
+            child: Scaffold(
+              body: Center(
+                child: Image.asset(
+                  'assets/branding/logo.png',
+                  width: 192,
+                  height: 192,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'BakaMusic',
+                ),
               ),
             ),
           ),
@@ -191,16 +203,25 @@ class BootstrapErrorApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: Scaffold(
-        body: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: SingleChildScrollView(
-              child: SelectableText(
-                'BakaMusic 启动失败\n\n$error',
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+    AppLocale.watch(context);
+
+    return ListenableBuilder(
+      listenable: AppLocale.instance,
+      builder: (context, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        locale: AppLocale.instance.locale,
+        supportedLocales: AppLocale.supportedLocales,
+        localizationsDelegates: AppLocale.delegates,
+        localeListResolutionCallback: AppLocale.resolve,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  tr("BakaMusic 启动失败\n\n{0}", [error]),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
               ),
             ),
           ),

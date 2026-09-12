@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:isolate';
 
 import '../data/model/models.dart';
@@ -9,8 +11,9 @@ enum SearchKind {
   artist('artist', '作者'),
   sheet('sheet', '歌单');
 
-  const SearchKind(this.key, this.label);
-  final String key, label;
+  const SearchKind(this.key, this._label);
+  final String key, _label;
+  String get label => tr(_label);
 }
 
 // Search providers may highlight matches; strip only the known highlight tag,
@@ -31,7 +34,7 @@ class MusicEntity {
   final Map<String, dynamic> raw;
   Object? get id => raw['id'];
   String get title =>
-      (raw['title'] ?? raw['name'] ?? raw['albumName'] ?? '未命名').toString();
+      (raw['title'] ?? raw['name'] ?? raw['albumName'] ?? tr("未命名")).toString();
   String? get artwork =>
       (raw['artwork'] ??
               raw['coverImgUrl'] ??
@@ -253,7 +256,7 @@ class PluginDiscovery {
       page,
       'album',
     ]);
-    if (result is! Map) throw const FormatException('插件未返回专辑数据');
+    if (result is! Map) throw FormatException(tr("插件未返回专辑数据"));
     final parsed = DiscoveryResult.parse(result);
     return (
       [
@@ -287,7 +290,7 @@ class PluginDiscovery {
       if (method != 'getTopListDetail') page,
       if (entity.kind == SearchKind.artist) 'music',
     ]);
-    if (result is! Map) throw const FormatException('插件未返回详情数据');
+    if (result is! Map) throw FormatException(tr("插件未返回详情数据"));
     final metadata = result['albumItem'] ?? result['sheetItem'];
     final updated = metadata is Map
         ? entity.merged(metadata.cast<String, dynamic>())

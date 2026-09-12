@@ -112,7 +112,7 @@ class MainActivity : AudioServiceActivity() {
                     putExtra(Intent.EXTRA_SUBJECT, call.argument<String>("title").orEmpty())
                 }
                 try {
-                    startActivity(Intent.createChooser(send, "分享歌曲"))
+                    startActivity(Intent.createChooser(send, call.argument<String>("chooserTitle")))
                     // Launch success is not delivery confirmation. Dismissing
                     // the chooser must not trigger a clipboard fallback.
                     result.success(true)

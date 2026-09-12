@@ -1,3 +1,5 @@
+import 'package:baka_music/l10n/app_locale.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -159,20 +161,22 @@ class _HomePageState extends State<HomePage> {
       children: [
         Text(
           error != null
-              ? '加载暂未完成，请重试'
+              ? tr("加载暂未完成，请重试")
               : _loading
-              ? '正在寻找好音乐…'
+              ? tr("正在寻找好音乐…")
               : _discovery.supports(_platform, method)
-              ? '这个平台暂时没有内容'
-              : '这个插件尚未开放此栏目',
+              ? tr("这个平台暂时没有内容")
+              : tr("这个插件尚未开放此栏目"),
         ),
         if (error != null)
-          TextButton(onPressed: _load, child: const Text('重新加载')),
+          TextButton(onPressed: _load, child: Text(tr("重新加载"))),
       ],
     ),
   );
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final colors = MiuixTheme.of(context).colors;
     return RefreshIndicator(
       onRefresh: _load,
@@ -185,7 +189,7 @@ class _HomePageState extends State<HomePage> {
             children: [
               Expanded(
                 child: Text(
-                  '为今天，找到一段旋律。',
+                  tr("为今天，找到一段旋律。"),
                   style: TextStyle(
                     color: colors.onSurfaceVariantSummary,
                     fontSize: 14,
@@ -194,7 +198,7 @@ class _HomePageState extends State<HomePage> {
               ),
               if (_bridge.platforms.isNotEmpty)
                 BakaMenu<String>(
-                  tooltip: '切换推荐平台',
+                  tooltip: tr("切换推荐平台"),
                   selected: _platform,
                   enabled: _restored,
                   onSelected: _selectPlatform,
@@ -231,16 +235,16 @@ class _HomePageState extends State<HomePage> {
           if (_platform.isEmpty) ...[
             const SizedBox(height: 40),
             const Icon(Icons.explore_outlined, size: 56),
-            _heading('音乐世界，从这里开始', '安装音乐插件，发现推荐歌单与各平台排行榜。'),
+            _heading(tr("音乐世界，从这里开始"), tr("安装音乐插件，发现推荐歌单与各平台排行榜。")),
             MiuixButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const PluginsPage()),
               ),
-              child: const Text('管理音乐插件'),
+              child: Text(tr("管理音乐插件")),
             ),
           ] else ...[
             if (_loading) const LinearProgressIndicator(minHeight: 2),
-            _heading('精选歌单', '换一种心情，听见新的喜欢'),
+            _heading(tr("精选歌单"), tr("换一种心情，听见新的喜欢")),
             if (_sheets.isEmpty)
               _empty(_sheetError, 'getRecommendSheetsByTag')
             else
@@ -285,7 +289,7 @@ class _HomePageState extends State<HomePage> {
                   },
                 ),
               ),
-            _heading('此刻热榜', '正在被反复播放的好音乐'),
+            _heading(tr("此刻热榜"), tr("正在被反复播放的好音乐")),
             if (_charts.isEmpty)
               _empty(_chartError, 'getTopLists')
             else

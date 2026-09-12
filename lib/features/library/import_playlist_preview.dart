@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -22,6 +23,8 @@ class ImportPlaylistPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final theme = MiuixTheme.of(context);
     final count = (sheet['musicList'] as List).length;
     final total = (sheet['worksNum'] as num?)?.toInt() ?? count;
@@ -33,7 +36,7 @@ class ImportPlaylistPreview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('歌单已解析', style: theme.textStyles.title3),
+        Text(tr("歌单已解析"), style: theme.textStyles.title3),
         const SizedBox(height: 20),
         BakaCard(
           insideMargin: const EdgeInsets.all(20),
@@ -58,7 +61,10 @@ class ImportPlaylistPreview extends StatelessWidget {
                           style: theme.textStyles.title4,
                         ),
                         const SizedBox(height: 8),
-                        Text('$count 首歌曲', style: theme.textStyles.body2),
+                        Text(
+                          tr("{0} 首歌曲", [count]),
+                          style: theme.textStyles.body2,
+                        ),
                         if (artist.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(artist, style: summary),
@@ -71,7 +77,7 @@ class ImportPlaylistPreview extends StatelessWidget {
               if (total > count) ...[
                 const SizedBox(height: 16),
                 Text(
-                  '来源标注 $total 首，本次取得 $count 首。部分歌曲可能未返回或已去重。',
+                  tr("来源标注 {0} 首，本次取得 {1} 首。部分歌曲可能未返回或已去重。", [total, count]),
                   style: summary,
                 ),
               ],
@@ -94,23 +100,23 @@ class ImportPlaylistPreview extends StatelessWidget {
                 colors: MiuixButtonDefaults.buttonColorsPrimary(context),
                 child: Text(
                   saved
-                      ? '已保存到音乐库'
+                      ? tr("已保存到音乐库")
                       : busy
-                      ? '正在保存…'
-                      : '保存到音乐库',
+                      ? tr("正在保存…")
+                      : tr("保存到音乐库"),
                 ),
               ),
               const SizedBox(height: 12),
               MiuixButton(
                 key: const ValueKey('import-open'),
                 onPressed: busy ? null : onOpen,
-                child: const Text('打开歌单'),
+                child: Text(tr("打开歌单")),
               ),
               const SizedBox(height: 12),
               MiuixButton(
                 key: const ValueKey('import-continue'),
                 onPressed: busy ? null : onContinue,
-                child: const Text('继续导入'),
+                child: Text(tr("继续导入")),
               ),
             ],
           ),

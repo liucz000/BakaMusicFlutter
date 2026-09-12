@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -18,6 +19,8 @@ class _DesktopLyricPreferencesState extends State<DesktopLyricPreferences> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final service = DesktopLyricService.instance;
     Future<void> patch(Map<String, dynamic> values) async {
       try {
@@ -36,41 +39,41 @@ class _DesktopLyricPreferencesState extends State<DesktopLyricPreferences> {
             child: Column(
               children: [
                 MiuixSwitchPreference(
-                  title: '桌面歌词',
-                  summary: '显示在其他应用上层 · 点击歌词调节，拖动移动',
+                  title: tr("桌面歌词"),
+                  summary: tr("显示在其他应用上层 · 点击歌词调节，拖动移动"),
                   value: settings.enabled,
                   onChanged: (v) => patch({'enabled': v}),
                 ),
                 MiuixSwitchPreference(
-                  title: '逐字歌词',
+                  title: tr("逐字歌词"),
                   value: settings.wordByWord,
                   onChanged: (v) => patch({'wordByWord': v}),
                 ),
                 MiuixSwitchPreference(
-                  title: '锁定并穿透触摸',
-                  summary: '锁定后在这里关闭开关即可解锁',
+                  title: tr("锁定并穿透触摸"),
+                  summary: tr("锁定后在这里关闭开关即可解锁"),
                   value: settings.locked,
                   enabled: settings.enabled,
                   onChanged: (v) => patch({'locked': v}),
                 ),
                 MiuixSwitchPreference(
-                  title: '暂停时隐藏',
+                  title: tr("暂停时隐藏"),
                   value: settings.hideWhenPaused,
                   onChanged: (v) => patch({'hideWhenPaused': v}),
                 ),
                 MiuixSwitchPreference(
-                  title: '显示翻译',
+                  title: tr("显示翻译"),
                   value: settings.translation,
                   onChanged: (v) => patch({'translation': v}),
                 ),
                 MiuixSwitchPreference(
-                  title: '显示罗马音',
+                  title: tr("显示罗马音"),
                   value: settings.romanization,
                   onChanged: (v) => patch({'romanization': v}),
                 ),
                 MiuixArrowPreference(
-                  title: '重置歌词位置',
-                  summary: '移回屏幕上方并解除锁定',
+                  title: tr("重置歌词位置"),
+                  summary: tr("移回屏幕上方并解除锁定"),
                   onClick: () async {
                     try {
                       await DesktopLyricService.channel.invokeMethod<void>(
@@ -78,12 +81,12 @@ class _DesktopLyricPreferencesState extends State<DesktopLyricPreferences> {
                       );
                       await patch({'locked': false});
                     } catch (e) {
-                      service.error.value = '位置重置失败：$e';
+                      service.error.value = tr("位置重置失败：{0}", [e]);
                     }
                   },
                 ),
                 MiuixBasicComponent(
-                  title: '歌词配色',
+                  title: tr("歌词配色"),
                   bottomAction: DesktopLyricColors(
                     settings: settings,
                     onChanged: patch,
@@ -91,8 +94,8 @@ class _DesktopLyricPreferencesState extends State<DesktopLyricPreferences> {
                   ),
                 ),
                 MiuixArrowPreference(
-                  title: '恢复默认样式',
-                  summary: '字号 24 · 冰蓝色 · 90% 宽度',
+                  title: tr("恢复默认样式"),
+                  summary: tr("字号 24 · 冰蓝色 · 90% 宽度"),
                   onClick: () => setState(() => _showResetConfirmation = true),
                 ),
                 ValueListenableBuilder(
@@ -115,15 +118,15 @@ class _DesktopLyricPreferencesState extends State<DesktopLyricPreferences> {
         ),
         MiuixOverlayDialog(
           show: _showResetConfirmation,
-          title: '恢复默认样式？',
-          summary: '将重置字号、歌词配色、背景颜色与透明度，并恢复为 90% 宽度。当前自定义样式将被覆盖。',
+          title: tr("恢复默认样式？"),
+          summary: tr("将重置字号、歌词配色、背景颜色与透明度，并恢复为 90% 宽度。当前自定义样式将被覆盖。"),
           onDismissRequest: () =>
               setState(() => _showResetConfirmation = false),
           content: Row(
             children: [
               Expanded(
                 child: MiuixTextButton(
-                  '取消',
+                  tr("取消"),
                   onPressed: () =>
                       setState(() => _showResetConfirmation = false),
                 ),
@@ -143,7 +146,7 @@ class _DesktopLyricPreferencesState extends State<DesktopLyricPreferences> {
                       'backgroundColor': 0xFF000000,
                     });
                   },
-                  child: const Text('恢复默认'),
+                  child: Text(tr("恢复默认")),
                 ),
               ),
             ],

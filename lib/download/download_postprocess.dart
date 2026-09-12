@@ -1,5 +1,7 @@
 // Download post-processing: sidecar lyrics plus embedded tags, cover and lyric.
 
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -63,7 +65,7 @@ String combineDownloadedLyrics(LyricText text) {
     return '';
   }
   // Never persist a plugin payload (ciphertext, QRC, YRC or TTML) as an LRC.
-  throw StateError('缺少 Rust 增强 LRC 导出结果，请更新原生库后重试');
+  throw StateError(tr("缺少 Rust 增强 LRC 导出结果，请更新原生库后重试"));
 }
 
 Future<DownloadCover?> fetchDownloadCover(
@@ -96,23 +98,23 @@ Future<DownloadCover?> fetchDownloadCover(
     }
     final declaredLength = response.contentLength;
     if (declaredLength > maxBytes) {
-      throw StateError('封面超过 ${maxBytes ~/ (1024 * 1024)}MB');
+      throw StateError(tr("封面超过 {0}MB", [maxBytes ~/ (1024 * 1024)]));
     }
     final builder = BytesBuilder(copy: false);
     var length = 0;
     await for (final chunk in response) {
       length += chunk.length;
       if (length > maxBytes) {
-        throw StateError('封面超过 ${maxBytes ~/ (1024 * 1024)}MB');
+        throw StateError(tr("封面超过 {0}MB", [maxBytes ~/ (1024 * 1024)]));
       }
       builder.add(chunk);
     }
     final bytes = builder.takeBytes();
     final detected = _detectImageMime(bytes);
-    if (detected == null) throw StateError('封面内容不是受支持的图片');
+    if (detected == null) throw StateError(tr("封面内容不是受支持的图片"));
     final declared = response.headers.contentType?.mimeType.toLowerCase();
     if (declared != null && !declared.startsWith('image/')) {
-      throw StateError('封面 MIME 类型异常：$declared');
+      throw StateError(tr("封面 MIME 类型异常：{0}", [declared]));
     }
     return DownloadCover(bytes, detected);
   } finally {
@@ -162,7 +164,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
           await bridge.getLyric(track).timeout(const Duration(seconds: 20)),
         );
       } catch (error) {
-        warnings.add('歌词获取失败：$error');
+        warnings.add(tr("歌词获取失败：{0}", [error]));
       }
     }());
   }
@@ -174,7 +176,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
           headers: requestHeaders,
         );
       } catch (error) {
-        warnings.add('封面获取失败：$error');
+        warnings.add(tr("封面获取失败：{0}", [error]));
       }
     }());
   }
@@ -187,7 +189,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
       await File(destination).writeAsString(lyrics, flush: true);
       lyricFilePath = destination;
     } catch (error) {
-      warnings.add('歌词文件写入失败：$error');
+      warnings.add(tr("歌词文件写入失败：{0}", [error]));
     }
   }
 
@@ -200,7 +202,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
         cover: cover,
       );
     } catch (error) {
-      warnings.add('音乐标签写入失败：$error');
+      warnings.add(tr("音乐标签写入失败：{0}", [error]));
     }
   }
 
@@ -222,7 +224,7 @@ Future<void> _writeEmbeddedMetadata({
       cover.mimeType != 'image/png' &&
       cover.mimeType != 'image/gif') {
     final decoded = img.decodeImage(cover.bytes);
-    if (decoded == null) throw StateError('封面转码失败');
+    if (decoded == null) throw StateError(tr("封面转码失败"));
     bytes = Uint8List.fromList(img.encodeJpg(decoded, quality: 90));
   }
   await writeDownloadTags(

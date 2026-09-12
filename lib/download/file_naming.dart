@@ -1,6 +1,8 @@
 // Download filename templates. Ported from the Electron implementation named
 // in PLAN M6, with the same variables, separator cleanup and UTF-8 byte cap.
 
+import 'package:baka_music/l10n/strings.dart';
+
 import 'dart:convert';
 
 import 'package:characters/characters.dart';
@@ -34,17 +36,17 @@ class FileTemplateValidation {
 FileTemplateValidation validateDownloadFileTemplate(String template) {
   final value = template.trim();
   if (value.isEmpty) {
-    return const FileTemplateValidation(valid: false, error: '模板不能为空');
+    return FileTemplateValidation(valid: false, error: tr("模板不能为空"));
   }
   if (!downloadFileTemplateVariables.any((name) => value.contains('{$name}'))) {
-    return const FileTemplateValidation(
+    return FileTemplateValidation(
       valid: false,
-      error: '模板至少需要一个变量，例如 {title}',
+      error: tr("模板至少需要一个变量，例如 {title}"),
     );
   }
   final literal = value.replaceAll(RegExp(r'\{[a-zA-Z]+\}'), '');
   if (RegExp(r'[/|\\?*"<>:]').hasMatch(literal)) {
-    return const FileTemplateValidation(valid: false, error: '模板固定文字含文件名保留字符');
+    return FileTemplateValidation(valid: false, error: tr("模板固定文字含文件名保留字符"));
   }
   return const FileTemplateValidation(valid: true);
 }

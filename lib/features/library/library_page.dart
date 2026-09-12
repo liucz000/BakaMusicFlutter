@@ -1,3 +1,4 @@
+import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 // BakaMusic - 音乐库（M5）：我喜欢 / 自建歌单 / 播放历史。
 
@@ -147,7 +148,7 @@ class _LibraryPageState extends State<LibraryPage> {
         _loading = false;
         _refreshing = false;
       });
-      widget.snackbarHost.showSnackbar('音乐库刷新失败：$error');
+      widget.snackbarHost.showSnackbar(tr("音乐库刷新失败：{0}", [error]));
     }
   }
 
@@ -179,7 +180,7 @@ class _LibraryPageState extends State<LibraryPage> {
               'artwork': playlist.artwork,
               'trackCount': playlist.trackCount,
               'worksNum': playlist.trackCount,
-              'artist': playlist.metadata['artist'] ?? '我的歌单',
+              'artist': playlist.metadata['artist'] ?? tr("我的歌单"),
             },
           ),
           localLoader: () =>
@@ -202,8 +203,8 @@ class _LibraryPageState extends State<LibraryPage> {
             kind: SearchKind.sheet,
             raw: {
               'id': favorite ? 'favorite' : 'history',
-              'title': favorite ? '我喜欢' : '最近播放',
-              'artist': '我的音乐库',
+              'title': favorite ? tr("我喜欢") : tr("最近播放"),
+              'artist': tr("我的音乐库"),
               'artwork':
                   (favorite ? _favorites : _history).firstOrNull?.artwork,
             },
@@ -236,10 +237,10 @@ class _LibraryPageState extends State<LibraryPage> {
   };
 
   String get _detailTitle => switch (_view) {
-    _LibraryView.favorites => '我喜欢',
-    _LibraryView.history => '最近播放',
-    _LibraryView.playlist => _selectedPlaylist?.title ?? '歌单',
-    _LibraryView.overview => '音乐库',
+    _LibraryView.favorites => tr("我喜欢"),
+    _LibraryView.history => tr("最近播放"),
+    _LibraryView.playlist => _selectedPlaylist?.title ?? tr("歌单"),
+    _LibraryView.overview => tr("音乐库"),
   };
 
   bool _sameTrack(Track a, Track b) => a.platform == b.platform && a.id == b.id;
@@ -251,10 +252,12 @@ class _LibraryPageState extends State<LibraryPage> {
     try {
       await PlayerService.instance.playQueue(tracks, startIndex: index);
       final error = PlayerService.instance.playbackError.value;
-      if (error != null) widget.snackbarHost.showSnackbar('播放失败：$error');
+      if (error != null) {
+        widget.snackbarHost.showSnackbar(tr("播放失败：{0}", [error]));
+      }
       if (mounted) await _reload();
     } catch (error) {
-      widget.snackbarHost.showSnackbar('播放失败：$error');
+      widget.snackbarHost.showSnackbar(tr("播放失败：{0}", [error]));
     }
   }
 
@@ -268,9 +271,9 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _insertNext(Track track) async {
     try {
       await PlayerService.instance.insertNext(track);
-      widget.snackbarHost.showSnackbar('已插播：${track.title}');
+      widget.snackbarHost.showSnackbar(tr("已插播：{0}", [track.title]));
     } catch (error) {
-      widget.snackbarHost.showSnackbar('插播失败：$error');
+      widget.snackbarHost.showSnackbar(tr("插播失败：{0}", [error]));
     }
   }
 
@@ -284,10 +287,10 @@ class _LibraryPageState extends State<LibraryPage> {
       }
       await _reload();
       widget.snackbarHost.showSnackbar(
-        wasFavorite ? '已取消收藏' : '已收藏：${track.title}',
+        wasFavorite ? tr("已取消收藏") : tr("已收藏：{0}", [track.title]),
       );
     } catch (error) {
-      widget.snackbarHost.showSnackbar('收藏操作失败：$error');
+      widget.snackbarHost.showSnackbar(tr("收藏操作失败：{0}", [error]));
     }
   }
 
@@ -307,9 +310,9 @@ class _LibraryPageState extends State<LibraryPage> {
           return;
       }
       await _reload();
-      widget.snackbarHost.showSnackbar('已移除：${track.title}');
+      widget.snackbarHost.showSnackbar(tr("已移除：{0}", [track.title]));
     } catch (error) {
-      widget.snackbarHost.showSnackbar('移除失败：$error');
+      widget.snackbarHost.showSnackbar(tr("移除失败：{0}", [error]));
     }
   }
 
@@ -325,7 +328,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _savePlaylist() async {
     final title = _playlistTitleController.text.trim();
     if (title.isEmpty) {
-      widget.snackbarHost.showSnackbar('请输入歌单名称');
+      widget.snackbarHost.showSnackbar(tr("请输入歌单名称"));
       return;
     }
     try {
@@ -338,9 +341,11 @@ class _LibraryPageState extends State<LibraryPage> {
       if (!mounted) return;
       setState(() => _showPlaylistEditor = false);
       await _reload();
-      widget.snackbarHost.showSnackbar(editing == null ? '歌单已创建' : '歌单已重命名');
+      widget.snackbarHost.showSnackbar(
+        editing == null ? tr("歌单已创建") : tr("歌单已重命名"),
+      );
     } catch (error) {
-      widget.snackbarHost.showSnackbar('保存歌单失败：$error');
+      widget.snackbarHost.showSnackbar(tr("保存歌单失败：{0}", [error]));
     }
   }
 
@@ -358,9 +363,9 @@ class _LibraryPageState extends State<LibraryPage> {
       if (_selectedPlaylist?.id == playlist.id) _backToOverview();
       setState(() => _showDeleteDialog = false);
       await _reload();
-      widget.snackbarHost.showSnackbar('已删除歌单：${playlist.title}');
+      widget.snackbarHost.showSnackbar(tr("已删除歌单：{0}", [playlist.title]));
     } catch (error) {
-      widget.snackbarHost.showSnackbar('删除歌单失败：$error');
+      widget.snackbarHost.showSnackbar(tr("删除歌单失败：{0}", [error]));
     }
   }
 
@@ -370,9 +375,9 @@ class _LibraryPageState extends State<LibraryPage> {
       if (!mounted) return;
       setState(() => _showClearHistoryDialog = false);
       await _reload();
-      widget.snackbarHost.showSnackbar('播放历史已清空');
+      widget.snackbarHost.showSnackbar(tr("播放历史已清空"));
     } catch (error) {
-      widget.snackbarHost.showSnackbar('清空失败：$error');
+      widget.snackbarHost.showSnackbar(tr("清空失败：{0}", [error]));
     }
   }
 
@@ -437,12 +442,12 @@ class _LibraryPageState extends State<LibraryPage> {
 
   String _formatListenedTime(int milliseconds) {
     final minutes = Duration(milliseconds: milliseconds).inMinutes;
-    if (minutes < 60) return '$minutes 分钟';
+    if (minutes < 60) return tr("{0} 分钟", [minutes]);
     final hours = minutes ~/ 60;
     final remainingMinutes = minutes % 60;
     return remainingMinutes == 0
-        ? '$hours 小时'
-        : '$hours 小时 $remainingMinutes 分';
+        ? tr("{0} 小时", [hours])
+        : tr("{0} 小时 {1} 分", [hours, remainingMinutes]);
   }
 
   Widget _statCard({
@@ -501,7 +506,7 @@ class _LibraryPageState extends State<LibraryPage> {
       child: BakaCard(
         child: MiuixBasicComponent(
           title: playlist.title,
-          summary: '${playlist.trackCount} 首歌曲',
+          summary: tr("{0} 首歌曲", [playlist.trackCount]),
           startAction: playlist.artwork == null
               ? _playlistIcon(context)
               : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
@@ -511,12 +516,12 @@ class _LibraryPageState extends State<LibraryPage> {
                 MiuixDropdownEntry(
                   items: [
                     MiuixDropdownItem(
-                      text: '重命名',
+                      text: tr("重命名"),
                       icon: const Icon(Icons.edit_outlined),
                       onClick: () => _openPlaylistEditor(playlist),
                     ),
                     MiuixDropdownItem(
-                      text: '删除',
+                      text: tr("删除"),
                       icon: const Icon(Icons.delete_outline),
                       onClick: () => _askDeletePlaylist(playlist),
                     ),
@@ -550,8 +555,8 @@ class _LibraryPageState extends State<LibraryPage> {
             Expanded(
               child: _collectionCard(
                 context: context,
-                title: '我喜欢',
-                count: '${_favorites.length} 首',
+                title: tr("我喜欢"),
+                count: tr("{0} 首", [_favorites.length]),
                 icon: Icons.favorite_rounded,
                 onPressed: () => _openCollection(_LibraryView.favorites),
               ),
@@ -560,8 +565,8 @@ class _LibraryPageState extends State<LibraryPage> {
             Expanded(
               child: _collectionCard(
                 context: context,
-                title: '最近播放',
-                count: '${_history.length} 首',
+                title: tr("最近播放"),
+                count: tr("{0} 首", [_history.length]),
                 icon: Icons.history_rounded,
                 onPressed: () => _openCollection(_LibraryView.history),
               ),
@@ -570,7 +575,7 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
-          child: Text('听歌统计', style: theme.textStyles.title3),
+          child: Text(tr("听歌统计"), style: theme.textStyles.title3),
         ),
         Row(
           children: [
@@ -578,8 +583,8 @@ class _LibraryPageState extends State<LibraryPage> {
               child: _statCard(
                 context: context,
                 icon: Icons.play_circle_outline_rounded,
-                value: '${_stats.totalPlayCount} 次',
-                label: '累计播放',
+                value: tr("{0} 次", [_stats.totalPlayCount]),
+                label: tr("累计播放"),
               ),
             ),
             const SizedBox(width: 12),
@@ -588,7 +593,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 context: context,
                 icon: Icons.timer_outlined,
                 value: _formatListenedTime(_stats.totalListenedMs),
-                label: '累计聆听',
+                label: tr("累计聆听"),
               ),
             ),
           ],
@@ -596,12 +601,12 @@ class _LibraryPageState extends State<LibraryPage> {
         const SizedBox(height: 10),
         BakaCard(
           child: MiuixBasicComponent(
-            title: _stats.topTrack?.title ?? '还没有最常播放的歌曲',
+            title: _stats.topTrack?.title ?? tr("还没有最常播放的歌曲"),
             summary: _stats.topTrack == null
-                ? '开始播放后，这里会显示真实统计'
+                ? tr("开始播放后，这里会显示真实统计")
                 : '${_stats.topTrack!.artists.join(' / ')} · '
-                      '播放 ${_stats.topTrackPlayCount} 次 · '
-                      '共 ${_stats.uniqueTrackCount} 首',
+                      '${tr("播放 {0} 次 · ", [_stats.topTrackPlayCount])}'
+                      '${tr("共 {0} 首", [_stats.uniqueTrackCount])}',
             startAction: Container(
               width: 48,
               height: 48,
@@ -621,10 +626,10 @@ class _LibraryPageState extends State<LibraryPage> {
           padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
           child: Row(
             children: [
-              Expanded(child: Text('我的歌单', style: theme.textStyles.title3)),
+              Expanded(child: Text(tr("我的歌单"), style: theme.textStyles.title3)),
               for (final importing in [true, false]) ...[
                 Tooltip(
-                  message: importing ? '导入歌单' : '通过 ID 播放',
+                  message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
                   child: MiuixIconButton(
                     backgroundColor: theme.colors.secondaryContainer,
                     onPressed: () async {
@@ -663,7 +668,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    '创建歌单后，可从搜索结果把歌曲加入这里',
+                    tr("创建歌单后，可从搜索结果把歌曲加入这里"),
                     style: theme.textStyles.body2.copyWith(
                       color: theme.colors.onSurfaceVariantSummary,
                     ),
@@ -733,14 +738,14 @@ class _LibraryPageState extends State<LibraryPage> {
             MiuixDropdownEntry(
               items: [
                 MiuixDropdownItem(
-                  text: '插播',
+                  text: tr("插播"),
                   icon: const Icon(Icons.queue_play_next_rounded),
                   onClick: () => _insertNext(track),
                 ),
                 if (RustBridge.isReady &&
                     RustBridge.instance.canPlayMusicVideo(track))
                   MiuixDropdownItem(
-                    text: '播放 MV',
+                    text: tr("播放 MV"),
                     icon: const Icon(Icons.music_video_rounded),
                     onClick: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
@@ -749,7 +754,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     ),
                   ),
                 MiuixDropdownItem(
-                  text: _isFavorite(track) ? '取消收藏' : '收藏',
+                  text: _isFavorite(track) ? tr("取消收藏") : tr("收藏"),
                   icon: Icon(
                     _isFavorite(track)
                         ? Icons.favorite_rounded
@@ -758,7 +763,9 @@ class _LibraryPageState extends State<LibraryPage> {
                   onClick: () => _toggleFavorite(track),
                 ),
                 MiuixDropdownItem(
-                  text: _view == _LibraryView.history ? '从历史移除' : '从列表移除',
+                  text: _view == _LibraryView.history
+                      ? tr("从历史移除")
+                      : tr("从列表移除"),
                   icon: const Icon(Icons.remove_circle_outline_rounded),
                   onClick: () => _removeFromCurrentCollection(track),
                 ),
@@ -774,7 +781,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _detail(BuildContext context) => CollectionView(
     title: _detailTitle,
-    subtitle: '我的音乐库',
+    subtitle: tr("我的音乐库"),
     artwork: _visibleTracks.firstOrNull?.artwork,
     count: _visibleTracks.length,
     loadedCount: _visibleTracks.length,
@@ -793,14 +800,14 @@ class _LibraryPageState extends State<LibraryPage> {
       children: [
         MiuixOverlayDialog(
           show: _showPlaylistEditor,
-          title: _editingPlaylist == null ? '新建歌单' : '重命名歌单',
+          title: _editingPlaylist == null ? tr("新建歌单") : tr("重命名歌单"),
           onDismissRequest: () => setState(() => _showPlaylistEditor = false),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               MiuixTextField(
                 controller: _playlistTitleController,
-                label: '歌单名称',
+                label: tr("歌单名称"),
                 singleLine: true,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _savePlaylist(),
@@ -810,7 +817,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   MiuixTextButton(
-                    '取消',
+                    tr("取消"),
                     onPressed: () =>
                         setState(() => _showPlaylistEditor = false),
                   ),
@@ -818,7 +825,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   MiuixButton(
                     onPressed: _savePlaylist,
                     colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: const Text('保存'),
+                    child: Text(tr("保存")),
                   ),
                 ],
               ),
@@ -827,39 +834,41 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
         MiuixOverlayDialog(
           show: _showDeleteDialog,
-          title: '删除歌单',
+          title: tr("删除歌单"),
           summary: _pendingDeletePlaylist == null
               ? null
-              : '“${_pendingDeletePlaylist!.title}”及其本地列表将被删除，歌曲文件不会受影响。',
+              : tr("“{0}”及其本地列表将被删除，歌曲文件不会受影响。", [
+                  _pendingDeletePlaylist!.title,
+                ]),
           onDismissRequest: () => setState(() => _showDeleteDialog = false),
           content: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               MiuixTextButton(
-                '取消',
+                tr("取消"),
                 onPressed: () => setState(() => _showDeleteDialog = false),
               ),
               const SizedBox(width: 8),
-              MiuixButton(onPressed: _deletePlaylist, child: const Text('删除')),
+              MiuixButton(onPressed: _deletePlaylist, child: Text(tr("删除"))),
             ],
           ),
         ),
         MiuixOverlayDialog(
           show: _showClearHistoryDialog,
-          title: '清空播放历史',
-          summary: '将移除全部本地播放记录。',
+          title: tr("清空播放历史"),
+          summary: tr("将移除全部本地播放记录。"),
           onDismissRequest: () =>
               setState(() => _showClearHistoryDialog = false),
           content: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               MiuixTextButton(
-                '取消',
+                tr("取消"),
                 onPressed: () =>
                     setState(() => _showClearHistoryDialog = false),
               ),
               const SizedBox(width: 8),
-              MiuixButton(onPressed: _clearHistory, child: const Text('清空')),
+              MiuixButton(onPressed: _clearHistory, child: Text(tr("清空"))),
             ],
           ),
         ),
@@ -869,6 +878,8 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    AppLocale.watch(context);
+
     final content = (_loading || _refreshing)
         ? Padding(
             padding: widget.padding,

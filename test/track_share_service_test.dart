@@ -32,6 +32,7 @@ void main() {
       expect(result, TrackShareResult.opened);
       expect(sent, {
         'title': 'Song',
+        'chooserTitle': '分享歌曲',
         'message': 'Song - A\nhttps://music.163.com/#/song?id=42',
       });
     },
