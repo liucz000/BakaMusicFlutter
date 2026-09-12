@@ -10,6 +10,7 @@ import '../../widgets/baka_menu.dart';
 
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
 import '../../widgets/track_artwork.dart';
 import '../collections/collection_page.dart';
 import '../plugins/plugins_page.dart';
@@ -22,6 +23,9 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final _sheetScroll = ScrollController();
+  double? _cardExtent;
+  int _carouselRevision = 0;
   final _bridge = RustBridge.instance;
   late final _discovery = PluginDiscovery(_bridge);
   String _platform = '';
@@ -41,6 +45,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _generation++;
+    _sheetScroll.dispose();
     _bridge.catalogRevision.removeListener(_pluginsChanged);
     super.dispose();
   }
@@ -130,30 +135,98 @@ class _HomePageState extends State<HomePage> {
   void _open(MusicEntity entity) => Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
   );
-  Widget _heading(String title, String subtitle) => Padding(
-    padding: const EdgeInsets.fromLTRB(0, 26, 0, 16),
+  Widget _heading(
+    String title,
+    String subtitle, {
+    bool compact = false,
+    Widget? trailing,
+  }) => Padding(
+    padding: EdgeInsets.fromLTRB(0, compact ? 12 : 26, 0, compact ? 8 : 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 23,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -.5,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: compact ? 20 : 23,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.5,
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
         ),
-        const SizedBox(height: 5),
-        Text(
-          subtitle,
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+        if (!compact) ...[
+          const SizedBox(height: 5),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
-        ),
+        ],
       ],
     ),
   );
+
+  Widget _platformMenu() => BakaMenu<String>(
+    tooltip: tr('切换推荐平台'),
+    selected: _platform,
+    enabled: _restored,
+    onSelected: _selectPlatform,
+    items: [for (final p in _bridge.platforms) BakaMenuItem(p, p)],
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 112),
+              child: Text(
+                _platform,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: MiuixTheme.of(context).colors.primary,
+                ),
+              ),
+            ),
+            const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  void _resizeCarousel(double extent) {
+    final previous = _cardExtent;
+    if (previous == extent) return;
+    _cardExtent = extent;
+    final revision = ++_carouselRevision;
+    if (previous == null || !_sheetScroll.hasClients) return;
+    final anchor = _sheetScroll.offset / previous;
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          revision != _carouselRevision ||
+          generation != _generation ||
+          !_sheetScroll.hasClients) {
+        return;
+      }
+      _sheetScroll.jumpTo(
+        (anchor * extent).clamp(0.0, _sheetScroll.position.maxScrollExtent),
+      );
+    });
+  }
+
   Widget _empty(String? error, String method) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 20),
     child: Column(
@@ -176,8 +249,20 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    return LayoutBuilder(
+      builder: (context, bounds) => _content(
+        context,
+        compact:
+            AdaptiveLayout.of(context).compactHeight || bounds.maxHeight < 480,
+      ),
+    );
+  }
 
+  Widget _content(BuildContext context, {required bool compact}) {
     final colors = MiuixTheme.of(context).colors;
+    final artworkSize = compact ? 112.0 : 164.0;
+    final titleGap = compact ? 8.0 : 10.0;
+    _resizeCarousel(artworkSize + 14);
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -185,57 +270,29 @@ class _HomePageState extends State<HomePage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: widget.padding + const EdgeInsets.fromLTRB(22, 8, 22, 28),
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  tr("为今天，找到一段旋律。"),
-                  style: TextStyle(
-                    color: colors.onSurfaceVariantSummary,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-              if (_bridge.platforms.isNotEmpty)
-                BakaMenu<String>(
-                  tooltip: tr("切换推荐平台"),
-                  selected: _platform,
-                  enabled: _restored,
-                  onSelected: _selectPlatform,
-                  items: [
-                    for (final p in _bridge.platforms) BakaMenuItem(p, p),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 8,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 112),
-                          child: Text(
-                            _platform,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.primary,
-                            ),
-                          ),
-                        ),
-                        const Icon(Icons.expand_more, size: 16),
-                      ],
+          if (!compact)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr("为今天，找到一段旋律。"),
+                    style: TextStyle(
+                      color: colors.onSurfaceVariantSummary,
+                      fontSize: 14,
                     ),
                   ),
                 ),
-            ],
-          ),
+                if (_bridge.platforms.isNotEmpty) _platformMenu(),
+              ],
+            ),
           if (_platform.isEmpty) ...[
-            const SizedBox(height: 40),
-            const Icon(Icons.explore_outlined, size: 56),
-            _heading(tr("音乐世界，从这里开始"), tr("安装音乐插件，发现推荐歌单与各平台排行榜。")),
+            SizedBox(height: compact ? 12 : 40),
+            Icon(Icons.explore_outlined, size: compact ? 40 : 56),
+            _heading(
+              tr('音乐世界，从这里开始'),
+              tr('安装音乐插件，发现推荐歌单与各平台排行榜。'),
+              compact: compact,
+            ),
             MiuixButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const PluginsPage()),
@@ -244,20 +301,31 @@ class _HomePageState extends State<HomePage> {
             ),
           ] else ...[
             if (_loading) const LinearProgressIndicator(minHeight: 2),
-            _heading(tr("精选歌单"), tr("换一种心情，听见新的喜欢")),
+            _heading(
+              tr('精选歌单'),
+              tr('换一种心情，听见新的喜欢'),
+              compact: compact,
+              trailing: compact ? _platformMenu() : null,
+            ),
             if (_sheets.isEmpty)
               _empty(_sheetError, 'getRecommendSheetsByTag')
             else
-              SizedBox(
-                height: 174 + MediaQuery.textScalerOf(context).scale(56),
+              _RetainedShelf(
+                key: const ValueKey('home-recommendation-shelf'),
+                height:
+                    artworkSize +
+                    titleGap +
+                    MediaQuery.textScalerOf(context).scale(compact ? 40 : 56),
                 child: ListView.separated(
+                  key: const PageStorageKey('home-recommendations'),
+                  controller: _sheetScroll,
                   scrollDirection: Axis.horizontal,
                   itemCount: _sheets.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 14),
                   itemBuilder: (_, i) {
                     final item = _sheets[i];
                     return SizedBox(
-                      width: 164,
+                      width: artworkSize,
                       child: GestureDetector(
                         onTap: () => _open(item),
                         child: Semantics(
@@ -268,10 +336,10 @@ class _HomePageState extends State<HomePage> {
                             children: [
                               TrackArtwork(
                                 url: item.artwork,
-                                size: 164,
-                                radius: 22,
+                                size: artworkSize,
+                                radius: compact ? 16 : 22,
                               ),
-                              const SizedBox(height: 10),
+                              SizedBox(height: titleGap),
                               Text(
                                 item.title,
                                 maxLines: 2,
@@ -279,6 +347,7 @@ class _HomePageState extends State<HomePage> {
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
                                   fontSize: 14,
+                                  height: 1.3,
                                 ),
                               ),
                             ],
@@ -289,7 +358,7 @@ class _HomePageState extends State<HomePage> {
                   },
                 ),
               ),
-            _heading(tr("此刻热榜"), tr("正在被反复播放的好音乐")),
+            _heading(tr('此刻热榜'), tr('正在被反复播放的好音乐'), compact: compact),
             if (_charts.isEmpty)
               _empty(_chartError, 'getTopLists')
             else
@@ -309,8 +378,8 @@ class _HomePageState extends State<HomePage> {
                           children: [
                             TrackArtwork(
                               url: item.artwork,
-                              size: 64,
-                              radius: 14,
+                              size: compact ? 48 : 64,
+                              radius: compact ? 12 : 14,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -357,5 +426,30 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
     );
+  }
+}
+
+/// Retain just the carousel's lazy viewport when it scrolls out of the feed.
+/// Its controller can then translate card-relative offsets during rotation,
+/// even while the user is reading a chart further down the page.
+class _RetainedShelf extends StatefulWidget {
+  const _RetainedShelf({super.key, required this.height, required this.child});
+
+  final double height;
+  final Widget child;
+
+  @override
+  State<_RetainedShelf> createState() => _RetainedShelfState();
+}
+
+class _RetainedShelfState extends State<_RetainedShelf>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return SizedBox(height: widget.height, child: widget.child);
   }
 }

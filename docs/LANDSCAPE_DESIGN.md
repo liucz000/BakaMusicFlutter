@@ -1,6 +1,6 @@
 # 全方位横屏与自适应布局方案
 
-日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情已实现，主机验证通过，首页等页面专项继续进行，设备验收待执行**。
+日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情和首页已实现，主机验证通过，其余页面专项继续进行，设备验收待执行**。
 
 入口：[交互预览](design/landscape/index.html) · [视觉依据](design/landscape/DESIGN_CONTEXT.md) · [iOS 实时状态](IOS_STATUS.md)。
 
@@ -297,7 +297,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
-### P1-C：歌单 / 专辑 / 作者详情（本提交）
+### P1-C：歌单 / 专辑 / 作者详情（`6ad1336`）
 
 - 按局部安全视口决策；低于 480 dp 可用高度取消至少 300 dp 的 hero，改为 56 dp 工具栏 + 可滚 96 dp 封面摘要。播放全部直接可点，搜索保留工具栏入口，下载/保存/刷新归入更多；普通竖屏保留原头图。
 - 新详情面板提供完整标题/作者/介绍，长文本与关闭一起滚动，不因摘要省略而丢失内容；新宿主标签补齐简中/繁中/英文。左右安全区单次消费，正文/列表限制到 1060 dp，拖排手柄扩到 48 dp。
@@ -310,9 +310,21 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
+### P1-C：首页推荐（本提交）
+
+- 短高推荐封面降到 112 dp、榜单封面 48 dp；平台选择放进栏目标题，收起重复问候与装饰性副标题，缩小栏目间距；字体仍正常随系统缩放，竖屏保留原 164 dp 封面。
+- 首页纵向 feed 与推荐横向列表分开响应手势；仅保留推荐懒视口，宽度变化按“卡片 + 卡片内比例”恢复横向偏移。覆盖推荐已滚出主视口后旋转再返回，避免丢失位置；平台/异步 generation 合同保持，旋转不重新拉取推荐。
+- 新增本地 Rust 插件 fixture，提供真实推荐/榜单与调用计数；568×320/667×375/844×390、1–2 倍文字、左右滚动不带动主 feed、最后榜单可达、错误重试与切平台通过。相关 4 文件 **19 项通过**，`flutter analyze --no-pub` 零问题。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter test --no-pub --concurrency=1 test/home_landscape_test.dart test/home_platform_test.dart test/home_discovery_dock_test.dart test/search_landscape_test.dart
+  flutter analyze --no-pub
+  ```
+
 ### 设计预览与后续
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**P1-C 首页及其余页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
+- 下一步：**P1-C 队列/下载/插件/音乐输入等页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。
