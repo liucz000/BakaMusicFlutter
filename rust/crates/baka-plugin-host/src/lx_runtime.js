@@ -10,13 +10,17 @@
   const api = {
     version: '2.0.0', env: 'desktop',
     currentScriptInfo: Object.freeze({...info, rawScript: __pluginCode}),
-    EVENT_NAMES: Object.freeze({request:'request', inited:'inited', updateAlert:'updateAlert'}),
+    EVENT_NAMES: Object.freeze({request:'request', inited:'inited', updateAlert:'updateAlert', showConfigView:'showConfigView'}),
     on(event, fn) {
-      if (event !== 'request' || typeof fn !== 'function') throw new Error('Invalid LX handler');
-      handler = fn;
+      if (!['request', 'showConfigView'].includes(event) || typeof fn !== 'function') throw new Error('Invalid LX handler');
+      // Configuration views are an optional extension. There is no host UI to
+      // invoke them yet; accepting registration must not replace the URL handler.
+      if (event === 'request') handler = fn;
       return Promise.resolve();
     },
     send(event, data) {
+      // Do not log view data: it can contain API keys and other user settings.
+      if (event === 'showConfigView') return Promise.resolve();
       if (event === 'updateAlert') { console.info('LX update:', JSON.stringify(data)); return Promise.resolve(); }
       if (event !== 'inited' || initialized) throw new Error('Invalid LX initialization event');
       for (const source of ['kw','kg','tx','wy','mg']) {
