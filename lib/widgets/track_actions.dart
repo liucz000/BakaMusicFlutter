@@ -6,6 +6,7 @@ import '../features/search/search_page.dart';
 import '../services/backup_file_service.dart';
 import '../download/download_postprocess.dart';
 import 'track_artwork.dart';
+import 'track_download_icon.dart';
 import 'lyric_offset_sheet.dart';
 
 import 'baka_menu.dart';
@@ -107,11 +108,15 @@ Future<void> showTrackActions(
       if (fromPlayer) ...[
         BakaMenuItem('search', tr("搜索歌词"), icon: Icons.lyrics_outlined),
         BakaMenuItem('cover', tr("搜索封面"), icon: Icons.image_search_rounded),
-        BakaMenuItem('lrc', tr("下载歌词 LRC"), icon: Icons.lyrics_outlined),
+        BakaMenuItem(
+          'lrc',
+          tr("下载歌词 LRC"),
+          iconWidget: const TrackDownloadIcon(TrackDownloadIconKind.lyrics),
+        ),
         BakaMenuItem(
           'downloadCover',
           tr("下载封面"),
-          icon: Icons.save_alt_rounded,
+          iconWidget: const TrackDownloadIcon(TrackDownloadIconKind.cover),
         ),
         BakaMenuItem(
           'lyricOffset',

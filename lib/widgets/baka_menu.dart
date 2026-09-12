@@ -9,6 +9,7 @@ class BakaMenuItem<T> {
     this.value,
     this.label, {
     this.icon,
+    this.iconWidget,
     this.summary,
     this.enabled = true,
     this.destructive = false,
@@ -20,8 +21,22 @@ class BakaMenuItem<T> {
   final T? copyValue;
   final String label;
   final IconData? icon;
+
+  /// Custom vector artwork; takes precedence over [icon].
+  final Widget? iconWidget;
   final String? summary;
   final bool enabled, destructive;
+
+  Widget? buildIcon(BuildContext context, {double? size}) {
+    if (iconWidget == null && icon == null) return null;
+    return IconTheme.merge(
+      data: IconThemeData(
+        size: size,
+        color: destructive ? Theme.of(context).colorScheme.error : null,
+      ),
+      child: iconWidget ?? Icon(icon),
+    );
+  }
 }
 
 /// Shared window-level menu, including routes without a MiuixScaffold.
@@ -60,15 +75,7 @@ class BakaMenu<T> extends StatelessWidget {
               summary: item.summary,
               selected: selected != null && selected == item.value,
               enabled: item.enabled,
-              icon: item.icon == null
-                  ? null
-                  : Icon(
-                      item.icon,
-                      size: 20,
-                      color: item.destructive
-                          ? Theme.of(context).colorScheme.error
-                          : null,
-                    ),
+              icon: item.buildIcon(context, size: 20),
               onClick: () => onSelected?.call(item.value),
             ),
         ],
@@ -147,7 +154,9 @@ Future<T?> showBakaChoices<T>(
                                   ? () =>
                                         Navigator.pop(sheetContext, item.value)
                                   : null,
-                              child: Icon(item.icon, size: 26),
+                              child:
+                                  item.buildIcon(context, size: 26) ??
+                                  const SizedBox.square(dimension: 26),
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -174,16 +183,11 @@ Future<T?> showBakaChoices<T>(
                 title: item.label,
                 summary: item.summary,
                 enabled: item.enabled,
-                startAction: item.icon == null
+                startAction: item.icon == null && item.iconWidget == null
                     ? null
                     : Padding(
                         padding: const EdgeInsets.only(right: 16),
-                        child: Icon(
-                          item.icon,
-                          color: item.destructive
-                              ? Theme.of(context).colorScheme.error
-                              : null,
-                        ),
+                        child: item.buildIcon(context),
                       ),
                 endActions: [
                   if (selected == item.value) const Icon(Icons.check_rounded),
