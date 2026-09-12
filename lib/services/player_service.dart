@@ -526,7 +526,7 @@ class PlayerService {
     );
   }
 
-  /// 插播：把单曲插到当前曲目之后，立即播放它。
+  /// 下一首播放：排到当前曲目之后，不打断播放；空队列则直接开始播放。
   Future<void> insertNext(Track track) async {
     await _applyQueueAction(
       _queueCommand('insert', {'track': _nativeTrack(track)}),

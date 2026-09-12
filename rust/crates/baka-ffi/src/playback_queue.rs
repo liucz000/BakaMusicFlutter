@@ -172,9 +172,22 @@ impl Queue {
                     self.index.map(|i| i + 1).unwrap_or(0)
                 };
                 self.tracks.insert(at, track);
-                self.index = Some(at);
-                self.rebuild()?;
-                action = "play";
+                if input["command"] == "appendPlay" || self.index.is_none() {
+                    self.index = Some(at);
+                    self.rebuild()?;
+                    action = "play";
+                } else {
+                    // Queue only: preserve the current track and existing shuffle
+                    // order, placing the new entry immediately after the current.
+                    for entry in &mut self.order {
+                        if *entry >= at {
+                            *entry += 1;
+                        }
+                    }
+                    let pos = self.order.iter().position(|i| Some(*i) == self.index)
+                        .expect("current track must be in playback order");
+                    self.order.insert(pos + 1, at);
+                }
             }
             "remove" => {
                 if index < self.tracks.len() {
@@ -286,6 +299,57 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn insert_waits_for_completion_and_preserves_playback_order() {
+        for shuffle in [false, true] {
+            for current in [0, 1, 3] {
+                let mut q = queue();
+                q.command(&json!({"command":"play","index":current})).unwrap();
+                if shuffle {
+                    q.command(&json!({"command":"shuffle"})).unwrap();
+                }
+                let original_order = q.order.clone();
+                let at = current + 1;
+                let inserted = q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":99}}})).unwrap();
+                assert_eq!(inserted["action"], "none");
+                assert_eq!(inserted["index"], current);
+                assert_eq!(inserted["nextIndex"], at);
+                assert_eq!(inserted["tracks"][current]["raw"]["id"], current);
+                assert_eq!(q.next_track().unwrap()["raw"]["id"], 99);
+                let remaining: Vec<_> = q.order.iter().copied().filter(|i| *i != at)
+                    .map(|i| if i > at { i - 1 } else { i }).collect();
+                assert_eq!(remaining, original_order);
+                let ended = q.command(&json!({"command":"ended"})).unwrap();
+                assert_eq!(ended["action"], "play");
+                assert_eq!(ended["index"], at);
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_insert_plays_latest_request_next() {
+        let mut q = queue();
+        for id in [98, 99] {
+            assert_eq!(q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":id}}})).unwrap()["action"], "none");
+        }
+        for id in [99, 98, 2] {
+            q.command(&json!({"command":"ended"})).unwrap();
+            assert_eq!(q.tracks[q.index.unwrap()]["raw"]["id"], id);
+        }
+    }
+
+    #[test]
+    fn empty_insert_and_append_play_still_start_playback() {
+        let mut q = Queue::default();
+        let first = q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":98}}})).unwrap();
+        assert_eq!(first["action"], "play");
+        assert_eq!(first["index"], 0);
+        let appended = q.command(&json!({"command":"appendPlay","track":{"platform":"test","raw":{"id":99}}})).unwrap();
+        assert_eq!(appended["action"], "play");
+        assert_eq!(appended["index"], 1);
+        assert_eq!(appended["tracks"][1]["raw"]["id"], 99);
+    }
+
     #[test]
     fn lyric_source_survives_restore_and_resets_without_playback_changes() {
         let mut q = queue();
