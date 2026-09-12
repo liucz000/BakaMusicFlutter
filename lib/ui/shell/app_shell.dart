@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -148,36 +150,85 @@ class _AppShellState extends State<AppShell> {
     bottom: false,
     left: false,
     right: false,
-    child: MiuixNavigationRail(
-      key: const ValueKey('app-navigation-rail'),
-      colors: wallpaper
-          ? MiuixNavigationRailColors(
-              background: MiuixTheme.of(context).colors.surface
-                  .withValues(alpha: .86),
-              content: MiuixTheme.of(context).colors.onSurfaceContainer,
-              indicator: MiuixTheme.of(context).colors.surfaceContainerHigh,
-              divider: MiuixTheme.of(context).colors.dividerLine,
-            )
-          : null,
-      state: layout.navigation == AppNavigationLayout.expandedRail
-          ? _railState
-          : null,
-      defaultWindowInsetsPadding: false,
-      showDivider: false,
-      iconSize: 24,
-      itemVerticalPadding: layout.compactHeight ? 4 : 12,
-      expandContentDescription: tr('展开导航'),
-      collapseContentDescription: tr('收起导航'),
-      children: [
-        for (var i = 0; i < _titles.length; i++)
-          MiuixNavigationRailItem(
-            key: ValueKey('navigation-rail-$i'),
-            selected: _tab == i,
-            onPressed: () => _switchTab(i),
-            icon: Icon(GlassNavigationBar.icons[i]),
-            label: tr(_titles[i]),
+    child: LayoutBuilder(
+      builder: (context, bounds) {
+        final expandable =
+            layout.navigation == AppNavigationLayout.expandedRail;
+        final colors = MiuixTheme.of(context).colors;
+        final indicator = WallpaperScope.surface(
+          context,
+          colors.surfaceContainerHigh,
+        );
+        // The pinned rail owns its outer padding and optional toggle/header
+        // gap. Fill the remaining viewport, but allow large labels to scroll
+        // at their natural height rather than squeezing four fixed slots.
+        const toggleHeight =
+            MiuixNavigationRailDefaults.iconSize +
+            MiuixNavigationRailDefaults.expandedItemContentHorizontalPadding *
+                2;
+        final contentHeight = math.max(
+          0.0,
+          bounds.maxHeight -
+              MiuixNavigationRailDefaults.verticalPadding * 2 -
+              (expandable
+                  ? toggleHeight + MiuixNavigationRailDefaults.headerSpacing
+                  : 0),
+        );
+        return MiuixNavigationRail(
+          key: const ValueKey('app-navigation-rail'),
+          colors: MiuixNavigationRailColors(
+            // Share the shell wallpaper without an opaque full-height slab.
+            background: wallpaper ? Colors.transparent : colors.surface,
+            content: colors.onSurfaceContainer,
+            indicator: indicator,
+            divider: colors.dividerLine,
           ),
-      ],
+          state: expandable ? _railState : null,
+          defaultWindowInsetsPadding: false,
+          showDivider: false,
+          iconSize: 24,
+          itemVerticalPadding: layout.compactHeight ? 4 : 12,
+          expandContentDescription: tr('展开导航'),
+          collapseContentDescription: tr('收起导航'),
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: contentHeight),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _titles.length; i++)
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: expandable ? 0 : 8,
+                      ),
+                      child: DecoratedBox(
+                        // The classic (controller-free) Miuix rail supplies
+                        // semantics but no selected indicator of its own.
+                        decoration: ShapeDecoration(
+                          color: !expandable && _tab == i
+                              ? indicator
+                              : Colors.transparent,
+                          shape: const MiuixSquircleBorder(cornerRadius: 20),
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: MiuixNavigationRailItem(
+                            key: ValueKey('navigation-rail-$i'),
+                            selected: _tab == i,
+                            onPressed: () => _switchTab(i),
+                            icon: Icon(GlassNavigationBar.icons[i]),
+                            label: tr(_titles[i]),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     ),
   );
 

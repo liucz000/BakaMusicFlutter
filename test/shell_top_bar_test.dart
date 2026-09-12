@@ -72,6 +72,7 @@ void main() {
     Size size, {
     EdgeInsets safe = EdgeInsets.zero,
     double keyboard = 0,
+    double scale = 1,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -84,6 +85,7 @@ void main() {
               viewPadding: safe,
               padding: safe.copyWith(bottom: keyboard > 0 ? 0 : safe.bottom),
               viewInsets: EdgeInsets.only(bottom: keyboard),
+              textScaler: TextScaler.linear(scale),
             ),
             child: const AppShell(),
           ),
@@ -122,6 +124,36 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  void expectRailDistribution(WidgetTester tester, {bool expandable = false}) {
+    final rail = tester.getRect(
+      find.byKey(const ValueKey('app-navigation-rail')),
+    );
+    final items = [
+      for (var index = 0; index < titles.length; index++)
+        tester.getRect(find.byKey(ValueKey('navigation-rail-$index'))),
+    ];
+    // The rail owns 24 dp at each edge; wide windows also have a 56 dp
+    // collapse control and its 24 dp gap above the four destinations.
+    expect(
+      items.first.top,
+      closeTo(rail.top + 24 + (expandable ? 80 : 0), .01),
+    );
+    expect(items.last.bottom, closeTo(rail.bottom - 24, .01));
+    final gap = items[1].top - items[0].bottom;
+    expect(gap, greaterThan(0));
+    for (var index = 0; index < items.length; index++) {
+      expect(items[index].height, greaterThanOrEqualTo(48));
+      expect(items[index].center.dx, closeTo(rail.center.dx, .01));
+      expect(
+        find.byKey(ValueKey('navigation-rail-$index')).hitTestable(),
+        findsOneWidget,
+      );
+      if (index > 0) {
+        expect(items[index].top - items[index - 1].bottom, closeTo(gap, .01));
+      }
+    }
+  }
+
   for (final size in [
     const Size(568, 320),
     const Size(844, 390),
@@ -133,6 +165,7 @@ void main() {
       addTearDown(tester.view.reset);
       const safe = EdgeInsets.fromLTRB(24, 12, 24, 16);
       await mount(tester, size, safe: safe);
+      expectRailDistribution(tester, expandable: size.width >= 1200);
       for (var index = 0; index < titles.length; index++) {
         await selectTab(tester, index);
         expectNoTopBar(tester, index, safeTop: safe.top);
@@ -156,6 +189,7 @@ void main() {
     }
 
     await mount(tester, const Size(844, 390), safe: safe);
+    expectRailDistribution(tester);
     for (var index = 0; index < titles.length; index++) {
       await selectTab(tester, index);
       expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
@@ -164,6 +198,7 @@ void main() {
 
     // A portrait tablet uses a rail too; that alone must not hide its headers.
     await mount(tester, const Size(768, 1024), safe: safe);
+    expectRailDistribution(tester);
     for (var index = 0; index < titles.length; index++) {
       await selectTab(tester, index);
       expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
@@ -179,6 +214,66 @@ void main() {
       expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
       expect(find.byType(MiuixTopAppBar), findsOneWidget);
       expect(pagePadding(tester, index).top, greaterThan(safe.top));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('wide rail stays distributed when collapsed and expanded', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await mount(tester, const Size(1280, 800));
+    await selectTab(tester, 1);
+    final searchState = tester.state(find.byType(SearchPage));
+    final rail = tester.widget<MiuixNavigationRail>(
+      find.byKey(const ValueKey('app-navigation-rail')),
+    );
+    for (final expanded in [false, true]) {
+      await tester.tap(find.bySemanticsLabel(expanded ? '展开导航' : '收起导航'));
+      await tester.pumpAndSettle();
+      expect(rail.state!.isExpanded, expanded);
+      expectRailDistribution(tester, expandable: true);
+      expect(tester.state(find.byType(SearchPage)), same(searchState));
+      expect(
+        tester
+            .widget<MiuixNavigationRailItem>(
+              find.byKey(const ValueKey('navigation-rail-1')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('short rail scrolls large labels instead of shrinking targets', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    activeLanguage = 'en';
+    addTearDown(() => activeLanguage = 'zh-Hans');
+    await mount(
+      tester,
+      const Size(568, 320),
+      safe: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+      scale: 2,
+    );
+    final rail = find.byKey(const ValueKey('app-navigation-rail'));
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(of: rail, matching: find.byType(Scrollable)),
+    );
+    expect(scroll.position.maxScrollExtent, greaterThan(0));
+    for (final index in [3, 2, 1, 0]) {
+      final item = find.byKey(ValueKey('navigation-rail-$index'));
+      await tester.ensureVisible(item);
+      await tester.pumpAndSettle();
+      expect(item.hitTestable(), findsOneWidget);
+      expect(tester.getSize(item).height, greaterThanOrEqualTo(48));
+      await tester.tap(item);
+      await settle(tester);
+      expect(tester.widget<MiuixNavigationRailItem>(item).selected, isTrue);
       expect(tester.takeException(), isNull);
     }
     await tester.pumpWidget(const SizedBox());

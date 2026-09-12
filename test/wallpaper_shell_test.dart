@@ -70,6 +70,37 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<Uint8List> renderBytes(
+    WidgetTester tester,
+    Finder finder, {
+    ui.ImageByteFormat format = ui.ImageByteFormat.rawRgba,
+  }) async => (await tester.runAsync(() async {
+    final render = tester.renderObject<RenderRepaintBoundary>(finder);
+    final image = await render.toImage();
+    final bytes = await image.toByteData(format: format);
+    image.dispose();
+    return Uint8List.fromList(bytes!.buffer.asUint8List());
+  }))!;
+
+  Future<void> screenshot(
+    WidgetTester tester,
+    GlobalKey boundary,
+    String name,
+  ) async {
+    const target = String.fromEnvironment('wallpaper.screenshotDirectory');
+    if (target.isEmpty) return;
+    final bytes = await renderBytes(
+      tester,
+      find.byKey(boundary),
+      format: ui.ImageByteFormat.png,
+    );
+    await tester.runAsync(() async {
+      final file = File('$target/$name.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(bytes);
+    });
+  }
+
   testWidgets(
     'actual four-tab shell shares one wallpaper and retains search through toggles and rotation',
     (tester) async {
@@ -106,22 +137,6 @@ void main() {
               : find.byTooltip(['首页', '搜索', '音乐库', '设置'][index]),
         );
         await settle(tester);
-      }
-
-      Future<void> screenshot(String name) async {
-        const target = String.fromEnvironment('wallpaper.screenshotDirectory');
-        if (target.isEmpty) return;
-        await tester.runAsync(() async {
-          final render =
-              boundary.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary;
-          final image = await render.toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          image.dispose();
-          final file = File('$target/$name.png');
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(bytes!.buffer.asUint8List());
-        });
       }
 
       await mount(const Size(390, 844));
@@ -162,7 +177,7 @@ void main() {
             expect(chip.backgroundColor!.a, closeTo(.45, .005));
           }
         }
-        await screenshot('shell-portrait-$index');
+        await screenshot(tester, boundary, 'shell-portrait-$index');
         expect(tester.takeException(), isNull);
       }
 
@@ -211,14 +226,146 @@ void main() {
           tester
               .widget<MiuixNavigationRail>(find.byType(MiuixNavigationRail))
               .colors!
-              .background
-              .a,
-          lessThan(1),
+              .background,
+          Colors.transparent,
         );
-        await screenshot('shell-landscape-$index');
+        await screenshot(tester, boundary, 'shell-landscape-$index');
         expect(tester.takeException(), isNull);
       }
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final dark in [false, true]) {
+    for (final highContrast in [false, true]) {
+      testWidgets(
+        'rail has rounded selection and no wallpaper slab: dark=$dark, contrast=$highContrast',
+        (tester) async {
+          addTearDown(tester.view.reset);
+          final boundary = GlobalKey();
+          WallpaperSettings.instance.value = WallpaperState(
+            options: WallpaperOptions(
+              asset: assetA,
+              enabled: true,
+              blur: 4,
+              scrim: .45,
+            ),
+            imagePath: File('assets/branding/logo.png').absolute.path,
+          );
+          for (final size in [
+            const Size(568, 320),
+            const Size(844, 390),
+            const Size(1280, 800),
+          ]) {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            const safe = EdgeInsets.fromLTRB(24, 12, 24, 16);
+            await tester.pumpWidget(
+              MiuixTheme(
+                data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
+                child: MaterialApp(
+                  theme: ThemeData(
+                    brightness: dark ? Brightness.dark : Brightness.light,
+                    fontFamily: wallpaperQaFontFamily,
+                  ),
+                  home: MediaQuery(
+                    data: MediaQueryData(
+                      size: size,
+                      padding: safe,
+                      viewPadding: safe,
+                      highContrast: highContrast,
+                    ),
+                    child: RepaintBoundary(
+                      key: boundary,
+                      child: const AppShell(),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await settle(tester);
+
+            final rail = find.byKey(const ValueKey('app-navigation-rail'));
+            final widget = tester.widget<MiuixNavigationRail>(rail);
+            expect(widget.colors!.background, Colors.transparent);
+            expect(widget.colors!.indicator.a, highContrast ? 1 : .45);
+            final indicators = tester
+                .widgetList<DecoratedBox>(
+                  find.descendant(
+                    of: rail,
+                    matching: find.byType(DecoratedBox),
+                  ),
+                )
+                .map((box) => box.decoration)
+                .whereType<ShapeDecoration>()
+                .where(
+                  (decoration) =>
+                      decoration.shape is MiuixSquircleBorder &&
+                      (decoration.color?.a ?? 0) > 0,
+                );
+            expect(indicators, hasLength(1));
+            expect(indicators.single.color, widget.colors!.indicator);
+
+            // Compare actual composition, not merely a translucent color
+            // property: both rail edges and all gaps must be bare wallpaper.
+            final backdrop = find.byKey(
+              const ValueKey('theme-wallpaper-layer'),
+            );
+            expect(
+              tester.getRect(backdrop),
+              tester.getRect(find.byKey(boundary)),
+            );
+            final actual = await renderBytes(tester, find.byKey(boundary));
+            final wallpaper = await renderBytes(tester, backdrop);
+            final rect = tester.getRect(rail);
+            final items = [
+              for (var i = 0; i < 4; i++)
+                tester.getRect(find.byKey(ValueKey('navigation-rail-$i'))),
+            ];
+            final probes = [
+              for (final fraction in [.1, .5, .9])
+                for (final x in [rect.left + 2, rect.right - 2])
+                  Offset(x, rect.top + rect.height * fraction),
+              for (var i = 1; i < items.length; i++)
+                Offset(
+                  rect.center.dx,
+                  (items[i - 1].bottom + items[i].top) / 2,
+                ),
+              items.first.topLeft + const Offset(1, 1),
+            ];
+            for (final point in probes) {
+              final offset =
+                  (point.dy.floor() * size.width.toInt() + point.dx.floor()) *
+                  4;
+              expect(
+                actual.sublist(offset, offset + 4),
+                wallpaper.sublist(offset, offset + 4),
+                reason:
+                    'Rail painted over the shared wallpaper at $point ($size)',
+              );
+            }
+            await screenshot(
+              tester,
+              boundary,
+              'rail-${dark ? 'dark' : 'light'}-${highContrast ? 'contrast' : 'normal'}-${size.width.toInt()}',
+            );
+            expect(tester.takeException(), isNull);
+          }
+
+          final current = WallpaperSettings.instance.value;
+          WallpaperSettings.instance.value = WallpaperState(
+            options: current.options.copyWith(enabled: false),
+            imagePath: current.imagePath,
+          );
+          await settle(tester);
+          final rail = find.byKey(const ValueKey('app-navigation-rail'));
+          final colors = MiuixTheme.of(tester.element(rail)).colors;
+          final widget = tester.widget<MiuixNavigationRail>(rail);
+          expect(widget.colors!.background, colors.surface);
+          expect(widget.colors!.indicator, colors.surfaceContainerHigh);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
 }

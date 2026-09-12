@@ -99,6 +99,8 @@
 ### 4.3 侧栏和播放条
 
 - 紧凑侧栏 80 dp；四入口以图标+短标签呈现，单项至少 48 dp 命中区。低高度取消 logo/额外留白；导航区自己可滚，大字不挤成截断按钮。
+- 四入口在可用导航高度内上下对齐、等距铺开，首尾保留 24 dp 内边距；宽窗扣除展开/收起控件的占高。只设内容最小高度，不强制压缩或拉伸按钮；短高/大字超出时保留自然高度并纵向滚动。
+- 自定义壁纸下侧栏通栏透明，不再叠加整块矩形底板；紧凑模式仅当前入口使用局部超椭圆选中底色，宽窗保留 Miuix 的选中形状。选中表面遵循壁纸的 45% 不透明度与高对比度实心策略，普通主题保留原表面底色。
 - 使用依赖现有 `MiuixNavigationRail`/item；实装前核对固定 SHA 的 `scrollController`、item padding 和安全区参数。需要玻璃质感时复用局部 surface，不写一套与现有组件脱节的导航手势。
 - 横屏播放条内容区全宽、内部限宽 960 dp，基准 56 dp；保留封面、曲名、播放/暂停、队列，空间足够增加下一首。长曲名省略但语义标签完整。
 - 不播放且没有当前/可恢复歌曲时不放“让音乐开始”占位条；暂停的已有歌曲保留操作。
@@ -430,6 +432,21 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   ```powershell
   flutter test --no-pub --concurrency=1 test/shell_top_bar_test.dart test/adaptive_layout_test.dart test/search_landscape_test.dart test/home_landscape_test.dart test/wallpaper_shell_test.dart test/foldable_layout_test.dart test/retained_tab_view_test.dart test/settings_keyboard_layout_test.dart
   flutter analyze --no-pub lib/ui/adaptive/adaptive_layout.dart lib/ui/shell/app_shell.dart test/adaptive_layout_test.dart test/shell_top_bar_test.dart
+  ```
+
+### 横屏侧栏收尾（本提交）
+
+- 四入口按实际可用高度上下对齐、等距分布；宽窗保留展开/收起按钮，短高/大字采用可滚内容及至少 48 dp 点击区。壁纸下移除通栏矩形底色，仅选中入口使用局部圆角表面；普通主题与高对比度策略保持一致。
+- Windows / Flutter 3.47.2 / Dart 3.13.2：专项 **12 项通过**，全量 **606 项通过**（2 分 51 秒），静态分析零问题。专项首轮 6 项失败准确复现旧版的贴顶堆叠和 86% 通栏底色，修复后覆盖旋转/页面状态、展开/收起、安全区、两倍英文字号及深浅色/高对比度；像素逐点验证侧栏边缘和按钮间隙与共用壁纸一致。
+- 20 张 Noto Sans SC / Material Icons 主机截图已复核，包括横竖屏四页、568/844/1280 dp、深浅色及高对比度；日志与图片保留在忽略目录 `artifacts/sidebar-polish/`。主机证据不代表 Apple 编译、真机触摸/读屏/性能或免费账户签名/续签验收。
+- Android ARM64 debug APK 构建成功（`build/app/outputs/flutter-apk/app-debug.apk`），保留既有 package_info_plus KGP 迁移提示；iOS 工程静态检查 5 项通过，3 个 Dart 文件格式与 diff 检查通过。Rust 与平台代码未调整。
+
+  ```powershell
+  flutter test --no-pub --concurrency=1 test/shell_top_bar_test.dart test/wallpaper_shell_test.dart --dart-define=wallpaper.font=C:/Windows/Fonts/NotoSansSC-VF.ttf --dart-define=wallpaper.icons=D:/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf --dart-define=wallpaper.screenshotDirectory=artifacts/sidebar-polish/after
+  flutter analyze --no-pub
+  flutter test --no-pub --concurrency=1
+  python -m unittest discover -s scripts -p test_ios_shell.py -v
+  flutter build apk --debug --target-platform android-arm64 --no-pub
   ```
 
 ### P2 全量集成验证（功能基线 `7fe44ac`）
