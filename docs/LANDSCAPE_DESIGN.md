@@ -1,6 +1,6 @@
 # 全方位横屏与自适应布局方案
 
-日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情、首页和次级页面适配已实现，定向主机验证通过，全量回归/构建接续执行，设备验收待执行**。
+日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情、首页、次级页面及 MV 适配已实现；Flutter 507 项、Rust 165 项通过（2 项既有忽略），Android ARM64 debug 包构建成功；设备验收与后续大屏功能仍待办**。
 
 入口：[交互预览](design/landscape/index.html) · [视觉依据](design/landscape/DESIGN_CONTEXT.md) · [iOS 实时状态](IOS_STATUS.md)。
 
@@ -337,13 +337,13 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter test --no-pub --concurrency=1 --reporter expanded test/secondary_landscape_test.dart test/music_input_test.dart test/plugins_page_test.dart test/plugin_sort_page_test.dart test/music_comments_page_test.dart test/queue_swipe_tile_test.dart test/player_queue_test.dart test/import_playlist_preview_test.dart test/current_track_locator_test.dart
   ```
 
-- 日志位于已忽略的 `artifacts/landscape-secondary-tests.log` 与 `artifacts/landscape-secondary-analyze.log`，不随源码提交。全量 Flutter 回归和 Android ARM64 debug 构建接续执行；本节不是 Apple/设备验证记录。
+- 日志位于已忽略的 `artifacts/landscape-secondary-tests.log` 与 `artifacts/landscape-secondary-analyze.log`，不随源码提交。最终集成结果见下方汇总；本节不是 Apple/设备验证记录。
 
 ### 汇总回归：歌单编码 isolate 修复（`ce86399`）
 
 - 首轮全量 `flutter test --no-pub --concurrency=1 --reporter expanded`：**467 项通过、1 项失败**。`collection_sort_test.dart` 导入快照保存定向复现，错误为 `Illegal argument in isolate message`；同方法的事务闭包间接让编码闭包捕获 LibraryService 及播放器 listener 的 Future。
 - 导入保存、批量添加改为顶层 worker + `compute` 的显式参数，继续后台编码；原去重、前插顺序、原始 ID/JSON、事务写入合同保持。未新增业务或启动 Rust 迁移。页面测试新增成功反馈断言，独立两条回归挂接不可发送的 ReceivePort listener，确保服务对象不进入消息。
-- **24 项定向测试通过**；改动 Dart 文件静态分析零问题。全量复跑与 Android 构建随后记录；首轮日志保留为 `artifacts/landscape-full-tests.log`。
+- **24 项定向测试通过**；改动 Dart 文件静态分析零问题。全量复跑已通过，最终集成结果见下方汇总；首轮日志保留为 `artifacts/landscape-full-tests.log`。
 
   ```powershell
   flutter analyze --no-pub lib/services/library_service.dart test/playlist_isolate_test.dart test/collection_sort_test.dart
@@ -351,7 +351,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter test --no-pub --concurrency=1 --reporter expanded test/playlist_isolate_test.dart test/collection_sort_test.dart test/playlist_order_test.dart test/music_input_test.dart test/playlist_import_storage_test.dart test/library_playlist_actions_test.dart
   ```
 
-### P1-C：MV 控件与长错误（本提交）
+### P1-C：MV 控件与长错误（`2b9f705`）
 
 - 新用例实际复现 568×320 / 2 倍字下控制条右侧溢出 193 dp，以及长启动错误纵向溢出。MV 自身头尾控制层改为安全区域内有界 Column，中间播放提示/错误由剩余高度约束；视频仍独立占满原视口，控件显隐和旋转不改变 video Element。
 - 播放与全屏固定在底栏两端，音量/清晰度/倍速在宽度不足时横滚；时间根据安全宽度及字号单独显示，字号不缩小。图标按钮与进度拖动区至少 48 dp；中间空间不足时仅保留底部播放，不叠加大播放按钮。
@@ -366,9 +366,46 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 
 - 主机视觉复核：`artifacts/landscape-ui-review/` 内 3 张 Flutter fixture PNG（568/844 控件、568 错误末项）逐张检查；测试加载 Windows 微软雅黑及 MaterialIcons 字体，使用占位渐变而非真实视频。生成用例 3 项通过；素材/工具保持在忽略目录，不纳入功能代码或设备证据。MV 系统方向恢复、真机视频与媒体互斥仍按设备矩阵验收。
 
+### 最终集成验证（本提交）
+
+- 环境：Windows / PowerShell，Flutter **3.47.2**、Dart **3.13.2**、Rust/Cargo **1.93.1**、Android NDK **29.0.14206865**。执行时横屏功能最新提交为 `2b9f705`；测试及 APK 构建使用当前共享工作区，包含独立进行中的主题壁纸变更，不代表仅检出横屏提交的洁净产物。壁纸源码与本轮提交隔离。
+- 下列日志及视觉 PNG 均留在忽略的 `artifacts/` 中，构建输出、缓存和设备诊断不随源码提交。早先全量失败记录保留为 `landscape-full-tests.log`，修复 `ce86399` 后另存最终回归日志，保留失败与成功的区分。
+
+| 检查 | 结果 | 本地证据（`artifacts/`） |
+| --- | --- | --- |
+| Windows host `baka-ffi` 构建 | 通过，供真实 FFI Widget 测试使用 | `landscape-final-native-build.log` |
+| 全项目 `flutter analyze --no-pub` | **零问题**，23.7 秒 | `landscape-final-analyze.log` |
+| 全量 Flutter 测试 | **507 项全部通过**，2 分 14 秒 | `landscape-final-tests.log` |
+| iOS 工程静态脚本 | **5 项通过**，仅结构/脚本校验，非 Apple 编译 | `landscape-final-ios-shell-tests.log` |
+| Rust workspace 测试 | **165 项通过、2 项既有在线服务测试保持 ignored**；默认配置两次编译因 LLVM 内存不足 / OS 1455 终止，独立目录低内存复核成功（编译 5 分 59 秒、退出码 0），测试范围保持 | `landscape-final-rust-tests.log`、`landscape-final-rust-tests-retry.log`、`landscape-final-rust-tests-low-memory.log`、`landscape-final-rust-summary.json` |
+| Android ARM64 debug 包 | **构建成功**，Rust release 3 分 04 秒、Gradle 70.6 秒，退出码 0；包内 FFI 为 AArch64 | `landscape-final-android-build.log`、`landscape-final-apk.json` |
+| MV Flutter 主机视觉复核 | **3 项 fixture 通过，3 张截图已检查**；真实字体、占位视频背景 | `landscape-ui-review/` |
+
+```powershell
+$env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+cargo build --manifest-path rust/Cargo.toml -p baka-ffi --locked -j 1
+flutter analyze --no-pub
+flutter test --no-pub --concurrency=1 --reporter expanded
+python -m unittest discover -s scripts -p test_ios_shell.py -v
+$env:CARGO_BUILD_JOBS = '1'
+scripts/build-arm64-v8a.bat debug
+# 默认配置重试仍受主机虚拟内存限制，另开低内存测试构建。
+cargo test --manifest-path rust/Cargo.toml --workspace --locked -j 1
+$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'artifacts\landscape-rust-target'
+$env:CARGO_PROFILE_TEST_DEBUG = '0'
+$env:CARGO_PROFILE_TEST_INCREMENTAL = 'false'
+$env:CARGO_INCREMENTAL = '0'
+cargo test --manifest-path rust/Cargo.toml --workspace --locked -j 1
+```
+
+- APK 输出：`build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk`。验证时 ZIP 仅有 `arm64-v8a` 原生库，`libbaka_ffi.so` 的 ELF 头为 64 位小端 AArch64；校验快照在 `landscape-final-apk.json`。共享输出可能被其他构建更新，该文件是本机调试集成包，不作为正式发行或设备运行证明。当前构建有 `package_info_plus` 的 Kotlin Gradle Plugin 迁移提示，未阻断构建；后续依赖兼容升级另行处理。
+- 低内存变量仅用于本次临时 PowerShell 测试进程：测试调试信息和增量构建关闭，目录独立；生产 Cargo profile、features 和测试断言保持原样。默认配置的两次失败都发生在测试编译阶段，保留原日志，分别记录 LLVM allocation failure 与 Windows OS 1455，避免误报为测试断言失败或通过。
+- Rust 现有忽略项为 `music_input::tests::live_qq_large_import_uses_plugin_only` 和 `qq_live_lyrics_decode_and_parse`，均为在线 QQ provider smoke test；本次没有启用 `--ignored`，不将其计入 165 项已通过用例。
+- 以上均为主机自动化/构建证据。真实 Android/iOS 键盘、物理旋转、MV 方向恢复、视频解码与播放互斥、读屏和帧时间仍按设备矩阵验收；Apple 构建/签名/续签保持独立待办，`native-lyric-renderer` 仍是非默认归档功能。
+
 ### 设计预览与后续
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**汇总 P0/P1 全量回归及 Android 构建**；MV 系统方向恢复、折叠铰链、宽屏 master-detail、宽窗尾侧队列、读屏及性能/真实键盘继续为待验收范围。尚未把所有设计项标为交付完成。
+- 下一步：**设备专项验收**，包括 MV 系统方向恢复、真实视频/媒体互斥、系统键盘、读屏及性能。折叠铰链适配细化、宽屏 master-detail 和宽窗尾侧队列属于**后续待实施功能**，与已落地的共用页面分开记录；尚未把所有设计项标为交付完成。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。
