@@ -27,6 +27,10 @@ void main() {
                   child: TrackTapPreference(
                     behavior: behavior,
                     onChanged: (value) async {
+                      // Real persistence spans frames while the row is disabled.
+                      await Future<void>.delayed(
+                        const Duration(milliseconds: 100),
+                      );
                       if (fail) throw StateError('fixture save failure');
                       behavior.value = value;
                     },
@@ -45,6 +49,8 @@ void main() {
       await tester.tap(find.text('点击歌曲时'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('仅加入并播放该歌曲').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
       expect(
         behavior.value,
@@ -58,6 +64,33 @@ void main() {
         find.byType(CompactDropdownPreference),
       );
       expect(preference.enabled, isTrue);
+      expect(
+        tester
+            .widget<MiuixBasicComponent>(find.byType(MiuixBasicComponent))
+            .holdDownState,
+        isFalse,
+        reason: 'Closing the menu must release the row highlight',
+      );
+      expect(tester.takeException(), isNull);
+      // Reopening and dismissing without selection must also release the row.
+      await tester.tap(find.text('点击歌曲时'));
+      await tester.pumpAndSettle();
+      expect(find.text('仅加入并播放该歌曲'), findsOneWidget);
+      expect(
+        tester
+            .widget<MiuixBasicComponent>(find.byType(MiuixBasicComponent))
+            .holdDownState,
+        isTrue,
+      );
+      await tester.tapAt(const Offset(380, 800));
+      await tester.pumpAndSettle();
+      expect(find.text('仅加入并播放该歌曲'), findsNothing);
+      expect(
+        tester
+            .widget<MiuixBasicComponent>(find.byType(MiuixBasicComponent))
+            .holdDownState,
+        isFalse,
+      );
       expect(tester.takeException(), isNull);
     });
   }

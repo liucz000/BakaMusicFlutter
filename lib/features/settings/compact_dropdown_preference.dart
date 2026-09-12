@@ -48,27 +48,33 @@ class _CompactDropdownPreferenceState extends State<CompactDropdownPreference> {
     final color = widget.enabled
         ? theme.colors.onSurfaceVariantActions
         : theme.colors.disabledOnSecondaryVariant;
-    return MiuixBasicComponent(
-      key: _anchor,
-      title: widget.title,
-      summary: widget.summary,
-      enabled: widget.enabled,
-      role: MiuixBasicComponentRole.dropdownList,
-      holdDownState: _holdDown,
-      onClick: widget.enabled ? _open : null,
-      endActions: [
-        Flexible(
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(end: 8),
-            child: Text(
-              widget.valueLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textStyles.body2.copyWith(color: color),
+    // Keep the popup outside the row: its hold-down/disabled visuals change
+    // the internal subtree and would dispose an animating popup during saves.
+    return Stack(
+      children: [
+        MiuixBasicComponent(
+          key: _anchor,
+          title: widget.title,
+          summary: widget.summary,
+          enabled: widget.enabled,
+          role: MiuixBasicComponentRole.dropdownList,
+          holdDownState: _holdDown,
+          onClick: widget.enabled ? _open : null,
+          endActions: [
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: Text(
+                  widget.valueLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textStyles.body2.copyWith(color: color),
+                ),
+              ),
             ),
-          ),
+            MiuixDropdownArrowEndAction(actionColor: color),
+          ],
         ),
-        MiuixDropdownArrowEndAction(actionColor: color),
         MiuixOverlayDropdownPopup.entries(
           dropdownColors: MiuixDropdownDefaults.dropdownColors(context),
           show: _expanded,
