@@ -21,6 +21,8 @@ import '../../services/player_service.dart';
 import '../../services/plugin_discovery.dart';
 import '../../rust/bridge.dart';
 import '../../rust/collection_order.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
+import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
 import '../../widgets/track_actions.dart';
@@ -645,6 +647,9 @@ class CollectionView extends StatefulWidget {
 }
 
 class _CollectionViewState extends State<CollectionView> {
+  final _viewportKey = GlobalKey();
+  (Size, double, double)? _lastLayout;
+  int _layoutRevision = 0;
   late final _ownedScroll = AutoScrollController(
     suggestedRowHeight: 80,
     viewportBoundaryGetter: () => Rect.fromLTRB(
@@ -715,8 +720,35 @@ class _CollectionViewState extends State<CollectionView> {
       _accent ?? colors.primary,
       dark ? .24 : .18,
     )!;
-    final viewport = MediaQuery.sizeOf(context);
+    return ColoredBox(
+      color: tint,
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, bounds) => _buildViewport(context, bounds, tint),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildViewport(
+    BuildContext context,
+    BoxConstraints bounds,
+    Color tint,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final viewport = bounds.biggest;
+    final safe = MediaQuery.paddingOf(context);
+    final compact = viewport.height - safe.vertical < 480;
+    final overflowActions = compact || viewport.width < 400;
+    final contentPadding = boundedContentPadding(
+      viewport.width,
+      EdgeInsets.zero,
+      maxWidth: 1060,
+    );
     final textScaler = MediaQuery.textScalerOf(context);
+    _preserveReadingPosition(viewport, textScaler.scale(20), safe.top);
     const titleStyle = TextStyle(
       fontSize: 24,
       height: 1.2,
@@ -726,13 +758,19 @@ class _CollectionViewState extends State<CollectionView> {
     const countStyle = TextStyle(fontSize: 14, height: 1.3);
     const descriptionStyle = TextStyle(fontSize: 13, height: 1.4);
     double textHeight(String text, TextStyle style, int maxLines) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: textScaler,
-        maxLines: maxLines,
-        ellipsis: '…',
-      )..layout(maxWidth: (viewport.width - 40).clamp(1.0, double.infinity));
+      final painter =
+          TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: textScaler,
+            maxLines: maxLines,
+            ellipsis: '…',
+          )..layout(
+            maxWidth: (viewport.width - contentPadding.horizontal - 8).clamp(
+              1.0,
+              double.infinity,
+            ),
+          );
       final height = painter.height;
       painter.dispose();
       return height;
@@ -744,58 +782,97 @@ class _CollectionViewState extends State<CollectionView> {
     );
     // Keep the hero near 42% of the screen instead of width + 80. Reserve
     // measured text space so long titles / accessibility fonts clear the toolbar.
-    final contentHeight =
-        textHeight(widget.subtitle, subtitleStyle, 1) +
-        8 +
-        textHeight(widget.title, titleStyle, 2) +
-        8 +
-        textHeight(
-          '${widget.count} ${widget.albumMode ? '张专辑' : '首歌曲'}',
-          countStyle,
-          1,
-        ) +
-        (widget.description.isEmpty
-            ? 0
-            : 8 + textHeight(widget.description, descriptionStyle, 2)) +
-        16 +
-        playHeight +
-        12;
+    final contentHeight = compact
+        ? 0.0
+        : textHeight(widget.subtitle, subtitleStyle, 1) +
+              8 +
+              textHeight(widget.title, titleStyle, 2) +
+              8 +
+              textHeight(_countLabel, countStyle, 1) +
+              (widget.description.isEmpty
+                  ? 0
+                  : 8 + textHeight(widget.description, descriptionStyle, 2)) +
+              16 +
+              playHeight +
+              12;
     final minimumHeight = kToolbarHeight + 16 + contentHeight;
     final height = (viewport.height * .42)
         .clamp(300.0, 380.0)
         .clamp(minimumHeight, double.infinity);
-    return ColoredBox(
-      color: tint,
-      child: CurrentTrackLocator(
+    return CurrentTrackLocator(
+      controller: _scroll,
+      tracks: widget.tracks,
+      currentTrack: widget.currentTrack,
+      bottom: 16 + widget.bottomClearance,
+      child: CustomScrollView(
+        key: _viewportKey,
         controller: _scroll,
-        tracks: widget.tracks,
-        currentTrack: widget.currentTrack,
-        child: CustomScrollView(
-          controller: _scroll,
 
-          slivers: [
-            SliverAppBar(
-              pinned: true,
-              expandedHeight: height,
-              backgroundColor: tint,
-              surfaceTintColor: Colors.transparent,
-              leading: _roundIcon(
-                Icons.arrow_back_rounded,
-                widget.onBack,
-                colors,
-              ),
-              actions: [
+        slivers: [
+          SliverAppBar(
+            key: const ValueKey('collection-toolbar'),
+            pinned: true,
+            expandedHeight: compact ? kToolbarHeight : height,
+            title: compact
+                ? Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 18),
+                  )
+                : null,
+            backgroundColor: tint,
+            surfaceTintColor: Colors.transparent,
+            leading: _roundIcon(
+              Icons.arrow_back_rounded,
+              widget.onBack,
+              colors,
+              tooltip: tr('返回'),
+            ),
+            actions: [
+              if (overflowActions) ...[
+                if (widget.onSearch != null)
+                  _roundIcon(
+                    Icons.search_rounded,
+                    widget.onSearch,
+                    colors,
+                    tooltip: tr('搜索'),
+                  ),
+                BakaMenu<String>(
+                  tooltip: tr('更多操作'),
+                  onSelected: _selectAction,
+                  items: [
+                    BakaMenuItem('details', tr('详情')),
+                    if (!widget.albumMode)
+                      BakaMenuItem(
+                        'download',
+                        tr('批量下载'),
+                        enabled:
+                            widget.downloadLoader != null ||
+                            widget.tracks.isNotEmpty,
+                      ),
+                    if (widget.onSave != null)
+                      BakaMenuItem('save', tr('保存到我的歌单')),
+                    BakaMenuItem('refresh', tr('刷新')),
+                  ],
+                  child: const SizedBox.square(
+                    dimension: 48,
+                    child: Icon(Icons.more_vert_rounded),
+                  ),
+                ),
+              ] else ...[
+                _roundIcon(
+                  Icons.info_outline_rounded,
+                  _showDetails,
+                  colors,
+                  tooltip: tr('详情'),
+                ),
                 if (!widget.albumMode)
                   _roundIcon(
                     Icons.file_download_outlined,
                     widget.downloadLoader == null && widget.tracks.isEmpty
                         ? null
-                        : () => showBatchDownloadSheet(
-                            context,
-                            load:
-                                widget.downloadLoader ??
-                                (_) async => List.of(widget.tracks),
-                          ),
+                        : _download,
                     colors,
                     tooltip: tr("批量下载"),
                   ),
@@ -806,231 +883,479 @@ class _CollectionViewState extends State<CollectionView> {
                     colors,
                     tooltip: tr("保存到我的歌单"),
                   ),
-                _roundIcon(Icons.refresh_rounded, widget.onRefresh, colors),
+                _roundIcon(
+                  Icons.refresh_rounded,
+                  widget.onRefresh,
+                  colors,
+                  tooltip: tr('刷新'),
+                ),
                 if (widget.onSearch != null)
-                  _roundIcon(Icons.search_rounded, widget.onSearch!, colors),
-                const SizedBox(width: 8),
+                  _roundIcon(
+                    Icons.search_rounded,
+                    widget.onSearch!,
+                    colors,
+                    tooltip: tr('搜索'),
+                  ),
               ],
-              flexibleSpace: FlexibleSpaceBar(
-                background: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (_bytes != null)
-                      Image.memory(
-                        _bytes!,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.topCenter,
-                        cacheWidth: 900,
-                        gaplessPlayback: true,
-                      ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            tint.withValues(alpha: .04),
-                            tint.withValues(alpha: .25),
-                            tint.withValues(alpha: .92),
-                            tint,
-                          ],
-                          stops: const [0, .36, .78, 1],
+              const SizedBox(width: 8),
+            ],
+            flexibleSpace: compact
+                ? null
+                : FlexibleSpaceBar(
+                    background: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_bytes != null)
+                          Image.memory(
+                            _bytes!,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
+                            cacheWidth: 900,
+                            gaplessPlayback: true,
+                          ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                tint.withValues(alpha: .04),
+                                tint.withValues(alpha: .25),
+                                tint.withValues(alpha: .92),
+                                tint,
+                              ],
+                              stops: const [0, .36, .78, 1],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 20,
-                      right: 20,
-                      bottom: 12,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: subtitleStyle.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            widget.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: titleStyle.copyWith(color: colors.onSurface),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${widget.count} ${widget.albumMode ? '张专辑' : '首歌曲'}',
-                            style: countStyle.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          if (widget.description.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Text(
-                                widget.description,
-                                maxLines: 2,
+                        Positioned(
+                          left: contentPadding.left + 4,
+                          right: contentPadding.right + 4,
+                          bottom: 12,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.subtitle,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: descriptionStyle.copyWith(
+                                style: subtitleStyle.copyWith(
                                   color: colors.onSurfaceVariant,
                                 ),
                               ),
-                            ),
-                          const SizedBox(height: 16),
-                          if (!widget.albumMode)
-                            SizedBox(
-                              width: double.infinity,
-                              height: playHeight,
-                              child: FilledButton.icon(
-                                onPressed: widget.onPlay,
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: colors.onSurface.withValues(
-                                    alpha: .72,
-                                  ),
-                                  foregroundColor: colors.surface,
-                                ),
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                label: Text(
-                                  tr("播放全部 ({0})", [widget.loadedCount]),
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              const SizedBox(height: 8),
+                              Text(
+                                widget.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: titleStyle.copyWith(
+                                  color: colors.onSurface,
                                 ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (widget.sectionHeader != null)
-              SliverToBoxAdapter(child: widget.sectionHeader),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${widget.albumMode ? '专辑列表' : '歌曲列表'} (${widget.itemCount})',
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (widget.onToggleOrderEditing != null)
-                      if (widget.onReorder != null)
-                        TextButton.icon(
-                          onPressed: widget.onToggleOrderEditing,
-                          icon: const Icon(Icons.check_rounded, size: 18),
-                          label: Text(tr("完成")),
-                        )
-                      else
-                        IconButton(
-                          tooltip: tr("调整顺序"),
-                          onPressed: widget.onToggleOrderEditing,
-                          icon: const Icon(Icons.edit_rounded, size: 20),
-                        ),
-                    if (widget.onSort != null && widget.onReorder == null)
-                      BakaMenu<String>(
-                        tooltip: tr("排序"),
-                        selected: widget.sort,
-                        onSelected: widget.onSort,
-                        items: [
-                          for (final e in {
-                            'default': tr("默认排序"),
-                            'title': tr("按歌曲名称"),
-                            'artist': tr("按作者"),
-                            'reverse': tr("倒序"),
-                            'custom': tr("自定义"),
-                          }.entries)
-                            BakaMenuItem(e.key, e.value),
-                        ],
-                        child: Padding(
-                          padding: EdgeInsets.all(10),
-                          child: Row(
-                            children: [
-                              Icon(Icons.sort_rounded, size: 18),
-                              SizedBox(width: 4),
-                              Text(tr("排序")),
+                              const SizedBox(height: 8),
+                              Text(
+                                _countLabel,
+                                style: countStyle.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                              if (widget.description.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text(
+                                    widget.description,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: descriptionStyle.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 16),
+                              if (!widget.albumMode)
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: playHeight,
+                                  child: FilledButton.icon(
+                                    onPressed: widget.onPlay,
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: colors.onSurface
+                                          .withValues(alpha: .72),
+                                      foregroundColor: colors.surface,
+                                    ),
+                                    icon: const Icon(Icons.play_arrow_rounded),
+                                    label: Text(
+                                      tr("播放全部 ({0})", [widget.loadedCount]),
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
+                      ],
+                    ),
+                  ),
+          ),
+          // Keep sibling identities stable when the hero changes form.
+          SliverToBoxAdapter(
+            key: const ValueKey('collection-summary'),
+            child: compact
+                ? _compactSummary(contentPadding, viewport.width)
+                : const SizedBox.shrink(),
+          ),
+          if (widget.sectionHeader != null)
+            SliverToBoxAdapter(
+              key: const ValueKey('collection-section'),
+              child: widget.sectionHeader,
             ),
-            if (widget.filter != null) SliverToBoxAdapter(child: widget.filter),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: widget.onReorder != null
-                  ? SliverReorderableList(
-                      itemCount: widget.itemCount,
-                      onReorderItem: (oldIndex, newIndex) => widget.onReorder!(
-                        oldIndex,
-                        newIndex > oldIndex ? newIndex + 1 : newIndex,
+          SliverToBoxAdapter(
+            key: const ValueKey('collection-list-heading'),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                contentPadding.left + 4,
+                compact ? 0 : 10,
+                contentPadding.right,
+                compact ? 4 : 10,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.albumMode
+                          ? tr('专辑列表 ({0})', [widget.itemCount])
+                          : tr('歌曲列表 ({0})', [widget.itemCount]),
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
                       ),
-                      itemBuilder: (context, i) => AutoScrollTag(
-                        key: ValueKey(
-                          NativeCollectionOrder.identity(widget.tracks[i]),
-                        ),
-                        controller: _scroll,
-                        index: i,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Expanded(child: widget.itemBuilder(context, i)),
-                              ReorderableDragStartListener(
-                                index: i,
-                                child: Tooltip(
-                                  message: tr("拖动排序"),
-                                  child: SizedBox(
-                                    width: 44,
-                                    height: 56,
-                                    child: Icon(Icons.drag_handle_rounded),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                    ),
+                  ),
+                  if (widget.onToggleOrderEditing != null)
+                    if (widget.onReorder != null)
+                      TextButton.icon(
+                        onPressed: widget.onToggleOrderEditing,
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: Text(tr("完成")),
+                      )
+                    else
+                      IconButton(
+                        tooltip: tr("调整顺序"),
+                        onPressed: widget.onToggleOrderEditing,
+                        icon: const Icon(Icons.edit_rounded, size: 20),
                       ),
-                    )
-                  : SliverList.builder(
-                      itemCount: widget.itemCount,
-                      itemBuilder: (context, i) => AutoScrollTag(
-                        key: ValueKey(i),
-                        controller: _scroll,
-                        index: i,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: widget.itemBuilder(context, i),
+                  if (widget.onSort != null && widget.onReorder == null)
+                    BakaMenu<String>(
+                      tooltip: tr("排序"),
+                      selected: widget.sort,
+                      onSelected: widget.onSort,
+                      items: [
+                        for (final e in {
+                          'default': tr("默认排序"),
+                          'title': tr("按歌曲名称"),
+                          'artist': tr("按作者"),
+                          'reverse': tr("倒序"),
+                          'custom': tr("自定义"),
+                        }.entries)
+                          BakaMenuItem(e.key, e.value),
+                      ],
+                      child: Padding(
+                        padding: EdgeInsets.all(10),
+                        child: Row(
+                          children: [
+                            Icon(Icons.sort_rounded, size: 18),
+                            SizedBox(width: 4),
+                            Text(tr("排序")),
+                          ],
                         ),
                       ),
                     ),
-            ),
-            if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height:
-                    MediaQuery.paddingOf(context).bottom +
-                    24 +
-                    widget.bottomClearance,
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+          if (widget.filter != null)
+            SliverToBoxAdapter(
+              key: const ValueKey('collection-filter'),
+              child: widget.filter,
+            ),
+          SliverPadding(
+            key: const ValueKey('collection-tracks'),
+            padding: contentPadding,
+            sliver: widget.onReorder != null
+                ? SliverReorderableList(
+                    itemCount: widget.itemCount,
+                    onReorderItem: (oldIndex, newIndex) => widget.onReorder!(
+                      oldIndex,
+                      newIndex > oldIndex ? newIndex + 1 : newIndex,
+                    ),
+                    itemBuilder: (context, i) => AutoScrollTag(
+                      key: ValueKey(
+                        NativeCollectionOrder.identity(widget.tracks[i]),
+                      ),
+                      controller: _scroll,
+                      index: i,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Expanded(child: widget.itemBuilder(context, i)),
+                            ReorderableDragStartListener(
+                              index: i,
+                              child: Tooltip(
+                                message: tr("拖动排序"),
+                                child: SizedBox(
+                                  width: 48,
+                                  height: 56,
+                                  child: Icon(Icons.drag_handle_rounded),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : SliverList.builder(
+                    itemCount: widget.itemCount,
+                    itemBuilder: (context, i) => AutoScrollTag(
+                      key: ValueKey(i),
+                      controller: _scroll,
+                      index: i,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: widget.itemBuilder(context, i),
+                      ),
+                    ),
+                  ),
+          ),
+          if (widget.footer != null)
+            SliverToBoxAdapter(
+              key: const ValueKey('collection-footer'),
+              child: widget.footer,
+            ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height:
+                  MediaQuery.paddingOf(context).bottom +
+                  24 +
+                  widget.bottomClearance,
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  String get _countLabel => widget.albumMode
+      ? tr('{0} 张专辑', [widget.count])
+      : tr('{0} 首歌曲', [widget.count]);
+
+  Widget _compactSummary(EdgeInsets padding, double width) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: padding + const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          if (width >= 360) ...[
+            TrackArtwork(url: widget.artwork, size: 96, radius: 18),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (widget.subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  _countLabel,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            children: [
+              if (!widget.albumMode)
+                IconButton.filled(
+                  tooltip: tr('播放全部 ({0})', [widget.loadedCount]),
+                  onPressed: widget.onPlay,
+                  style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                ),
+              IconButton(
+                tooltip: tr('详情'),
+                onPressed: _showDetails,
+                style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.info_outline_rounded),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _download() => unawaited(
+    showBatchDownloadSheet(
+      context,
+      load: widget.downloadLoader ?? (_) async => List.of(widget.tracks),
+    ),
+  );
+
+  void _selectAction(String action) {
+    switch (action) {
+      case 'details':
+        _showDetails();
+      case 'download':
+        _download();
+      case 'save':
+        widget.onSave?.call();
+      case 'refresh':
+        widget.onRefresh();
+    }
+  }
+
+  void _showDetails() => unawaited(
+    showAdaptiveSheet<void>(
+      context,
+      builder: (context) => AdaptiveSheetBody(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              Text(widget.subtitle),
+              const SizedBox(height: 8),
+              Text(_countLabel),
+              if (widget.description.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                SelectableText(widget.description),
+              ],
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(tr('关闭')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Rect? _renderRect(BuildContext? context) {
+    final render = context?.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    final offset = render.localToGlobal(Offset.zero);
+    return offset.isFinite ? offset & render.size : null;
+  }
+
+  /// Preserve the first visible row and the fraction hidden by the pinned bar,
+  /// not a pixel offset that includes the old hero height. Only inspect mounted
+  /// tags; a resize must never eagerly build the entire collection.
+  void _preserveReadingPosition(Size size, double fontSize, double topInset) {
+    final previous = _lastLayout;
+    final next = (size, fontSize, topInset);
+    if (previous == next) return;
+    _lastLayout = next;
+    final revision = ++_layoutRevision;
+    if (previous == null ||
+        !_scroll.hasClients ||
+        _scroll.offset <= 0 ||
+        _scroll.position.isScrollingNotifier.value) {
+      return;
+    }
+    final viewport = _renderRect(_viewportKey.currentContext);
+    if (viewport == null) return;
+    final top = viewport.top + previous.$3 + kToolbarHeight;
+    for (final entry in _scroll.tagMap.entries) {
+      final row = _renderRect(entry.value.context);
+      if (row == null ||
+          row.height <= 0 ||
+          row.top > top ||
+          row.bottom <= top) {
+        continue;
+      }
+      final index = entry.key;
+      final fraction = ((top - row.top) / row.height).clamp(0.0, 1.0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_restoreReadingPosition(index, fraction, topInset, revision));
+      });
+      break;
+    }
+  }
+
+  Future<void> _restoreReadingPosition(
+    int index,
+    double fraction,
+    double topInset,
+    int revision,
+  ) async {
+    bool valid() =>
+        mounted &&
+        revision == _layoutRevision &&
+        _scroll.hasClients &&
+        index < widget.itemCount;
+    if (!valid()) return;
+    // Large text/hero changes can move the anchor beyond the cache extent.
+    if (!_scroll.tagMap.containsKey(index)) {
+      await _scroll.scrollToIndex(
+        index,
+        preferPosition: AutoScrollPosition.begin,
+        duration: const Duration(milliseconds: 40),
+      );
+    }
+    if (!valid()) return;
+    final viewport = _renderRect(_viewportKey.currentContext);
+    final row = _tagRect(index);
+    if (viewport == null || row == null) return;
+    final delta =
+        row.top +
+        row.height * fraction -
+        (viewport.top + topInset + kToolbarHeight);
+    if (delta.abs() > .5) {
+      _scroll.jumpTo(
+        (_scroll.offset + delta).clamp(0.0, _scroll.position.maxScrollExtent),
+      );
+    }
+  }
+
+  Rect? _tagRect(int index) {
+    final tag = _scroll.tagMap[index];
+    return tag?.mounted == true ? _renderRect(tag!.context) : null;
   }
 
   Widget _roundIcon(
@@ -1039,11 +1364,12 @@ class _CollectionViewState extends State<CollectionView> {
     ColorScheme colors, {
     String? tooltip,
   }) => Padding(
-    padding: const EdgeInsets.all(5),
+    padding: const EdgeInsets.all(4),
     child: IconButton.filledTonal(
       tooltip: tooltip,
       onPressed: action,
       style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
         backgroundColor: colors.surface.withValues(alpha: .72),
       ),
       icon: Icon(icon, size: 22),

@@ -1,6 +1,6 @@
 # 全方位横屏与自适应布局方案
 
-日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层已实现，主机验证通过，设备验收待执行**。
+日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情已实现，主机验证通过，首页等页面专项继续进行，设备验收待执行**。
 
 入口：[交互预览](design/landscape/index.html) · [视觉依据](design/landscape/DESIGN_CONTEXT.md) · [iOS 实时状态](IOS_STATUS.md)。
 
@@ -284,7 +284,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 - 顶栏接入显式封面/歌词切换；修复 pager 初次点击被 lazy 字段初始化吞掉的问题，并将跳页移至帧末，覆盖减少动态效果及动画未结束再次切换。
 - 6 文件定向回归 **37 项通过**；`flutter analyze --no-pub` 零问题；`flutter test --no-pub --concurrency=1` **409 项全部通过**。未改歌词解析/时间轴/数值运动合同，未启用归档 renderer。
 
-### P1-B：共享浮层和输入（本提交）
+### P1-B：共享浮层和输入（`b34ca1e`）
 
 - 选择列表、音质、歌词偏移、批量下载、插件导入接入统一限宽面板。短高使用剩余高度而非整屏百分比；底部安全区/IME 取最大值，只避让一次，旋转不新建路由或加载任务。
 - 长标题/曲目信息与选项共享滚动体，批量列表仍是懒 sliver，音质/全选控件可随列表滚走，提交留在可见底部；3000 首用例保持选择且只构建可见附近行。
@@ -297,9 +297,22 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
+### P1-C：歌单 / 专辑 / 作者详情（本提交）
+
+- 按局部安全视口决策；低于 480 dp 可用高度取消至少 300 dp 的 hero，改为 56 dp 工具栏 + 可滚 96 dp 封面摘要。播放全部直接可点，搜索保留工具栏入口，下载/保存/刷新归入更多；普通竖屏保留原头图。
+- 新详情面板提供完整标题/作者/介绍，长文本与关闭一起滚动，不因摘要省略而丢失内容；新宿主标签补齐简中/繁中/英文。左右安全区单次消费，正文/列表限制到 1060 dp，拖排手柄扩到 48 dp。
+- 同一 `CollectionView`、`AutoScrollController` 和带稳定 key 的 sliver 树；旋转恢复首个可见行及行内比例，而非含旧 hero 高度的像素偏移；只检查已挂载 tag，超出缓存才定位锚点，3000 首不整体展开。
+- 6 文件相关套件 **43 项通过**，`flutter analyze --no-pub` 零问题。新增覆盖左右刘海、568×320/667×375/844×390、2 倍字体、完整详情关闭/播放/更多刷新可达、局部短视口、同一行比例恢复、IME/旋转保留筛选与拖排模式及加载次数；原排序持久化、作者专辑、当前播放定位、750/3000 首懒构建回归通过。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter test --no-pub --concurrency=1 test/collection_header_layout_test.dart test/collection_sort_test.dart test/artist_albums_test.dart test/current_track_locator_test.dart test/discovery_and_large_collection_test.dart test/localization_test.dart
+  flutter analyze --no-pub
+  ```
+
 ### 设计预览与后续
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**P1-C 歌单/首页页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
+- 下一步：**P1-C 首页及其余页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。

@@ -189,6 +189,75 @@ void main() {
     },
   );
   testWidgets(
+    'landscape collection keeps filtering, order editing and one load',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(568, 320);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var loads = 0;
+      final tracks = List.generate(
+        100,
+        (i) => Track(platform: 'baka', id: i, title: 'Song $i'),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CollectionPage(
+            entity: const MusicEntity(
+              platform: 'baka',
+              kind: SearchKind.sheet,
+              raw: {'id': 'landscape-retention', 'title': 'Playlist'},
+            ),
+            localLoader: () async {
+              loads++;
+              return tracks;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      CollectionView view() =>
+          tester.widget<CollectionView>(find.byType(CollectionView));
+      final state = tester.state(find.byType(CollectionPage));
+      final scroll = view().controller;
+      expect(loads, 1);
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('批量下载').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('刷新'));
+      await tester.pumpAndSettle();
+      expect(loads, 2);
+      await tester.tap(find.byTooltip('搜索'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'Song 1');
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+      final field = tester.widget<TextField>(find.byType(TextField)).controller;
+      view().onSort!('custom');
+      await tester.pumpAndSettle();
+      final ids = view().tracks.map((t) => t.id).toList();
+      expect(ids, hasLength(11));
+      expect(view().onReorder, isNotNull);
+      for (final size in [
+        const Size(844, 390),
+        const Size(390, 844),
+        const Size(568, 320),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+        await tester.pumpAndSettle();
+        expect(tester.state(find.byType(CollectionPage)), same(state));
+        expect(view().controller, same(scroll));
+        expect(field!.text, 'Song 1');
+        expect(view().tracks.map((t) => t.id).toList(), ids);
+        expect(view().onReorder, isNotNull);
+        expect(loads, 2, reason: 'Only the initial load and explicit refresh');
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
     'collection sort survives reopening and is isolated by identity',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
