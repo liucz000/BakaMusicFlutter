@@ -384,6 +384,7 @@ const english = <String, String>{
   "仅加入并播放该歌曲": "Add and play only this song",
   "单曲模式保留已有队列；全部播放按钮不受影响":
       "Single-song mode keeps the existing queue; Play all is unchanged",
+  "不可用时自动降级": "Auto-downgrade if unavailable",
   "音质偏好": "Preferred audio quality",
   "优先使用所选音质，播放失败时自动选择可用音质": "Prefer the selected quality; automatically use an available quality if playback fails",
   "软件启动时自动播放歌曲": "Play music automatically on startup",
@@ -968,6 +969,7 @@ const traditionalChinese = <String, String>{
   "播放整个列表": "播放整個列表",
   "仅加入并播放该歌曲": "僅加入並播放該歌曲",
   "单曲模式保留已有队列；全部播放按钮不受影响": "單曲模式保留已有佇列；全部播放按鈕不受影響",
+  "不可用时自动降级": "不可用時自動降級",
   "音质偏好": "音質偏好",
   "优先使用所选音质，播放失败时自动选择可用音质": "優先使用所選音質，播放失敗時自動選擇可用音質",
   "软件启动时自动播放歌曲": "軟體啟動時自動播放歌曲",

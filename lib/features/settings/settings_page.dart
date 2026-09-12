@@ -27,9 +27,9 @@ import '../../services/backup_file_service.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import '../../services/background_playback.dart';
-import '../../services/quality_resolver.dart';
 import 'appearance_preferences.dart';
 import 'track_tap_preference.dart';
+import 'quality_preference.dart';
 import '../../desktop_lyrics/desktop_lyric_preferences.dart';
 import '../../desktop_lyrics/desktop_lyric_service.dart';
 
@@ -303,7 +303,6 @@ class _SettingsPageState extends State<SettingsPage> {
     AppLocale.watch(context);
 
     final player = PlayerService.instance;
-    final qualities = QualityResolver.qualityChoices;
     final pluginCatalog = RustBridge.instance.pluginCatalog;
 
     final list = ListView(
@@ -337,21 +336,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ValueListenableBuilder(
                 valueListenable: player.preferredQualityNotifier,
-                builder: (context, quality, _) =>
-                    MiuixOverlayDropdownPreference(
-                      title: tr("音质偏好"),
-                      summary: tr("优先使用所选音质，播放失败时自动选择可用音质"),
-                      items: [for (final q in qualities.keys) qualities[q]!],
-                      selectedIndex: qualities.keys
-                          .toList()
-                          .indexOf(quality)
-                          .clamp(0, qualities.length - 1),
-                      onSelectedIndexChange: (index) {
-                        player.setPreferredQuality(
-                          qualities.keys.elementAt(index),
-                        );
-                      },
-                    ),
+                builder: (context, quality, _) => QualityPreference(
+                  quality: quality,
+                  onChanged: player.setPreferredQuality,
+                ),
               ),
               TrackTapPreference(
                 behavior: player.trackTapBehaviorNotifier,
