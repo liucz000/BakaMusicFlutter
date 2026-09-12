@@ -26,7 +26,7 @@ import 'immersive_controls_controller.dart';
 import '../lyric/lyric_clock.dart';
 import '../lyric/lyric_viewport.dart';
 import '../data/model/models.dart';
-import '../features/queue/player_queue_page.dart';
+import '../features/queue/player_queue_presenter.dart';
 import '../features/comments/music_comments_page.dart';
 import '../widgets/quality_abbreviation.dart';
 import '../rust/bridge.dart';
@@ -557,8 +557,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     );
   }
 
-  void _openQueue() => Navigator.of(context)
-      .push(AdaptivePageRoute<void>(builder: (_) => const PlayerQueuePage()));
+  void _openQueue() => unawaited(openPlayerQueue(context));
 
   Widget _lyrics(LyricPalette palette) => ShaderMask(
     blendMode: BlendMode.dstIn,

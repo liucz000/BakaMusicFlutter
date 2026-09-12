@@ -20,7 +20,9 @@ import '../../widgets/track_artwork.dart';
 import '../../services/player_service.dart';
 
 class PlayerQueuePage extends StatefulWidget {
-  const PlayerQueuePage({super.key});
+  const PlayerQueuePage({super.key, this.sidePanel = false});
+
+  final bool sidePanel;
 
   @override
   State<PlayerQueuePage> createState() => _PlayerQueuePageState();
@@ -28,6 +30,10 @@ class PlayerQueuePage extends StatefulWidget {
 
 class _PlayerQueuePageState extends State<PlayerQueuePage> {
   final _scroll = AutoScrollController(suggestedRowHeight: 80);
+  final _viewportKey = GlobalKey();
+  (Size, double, EdgeInsets)? _lastViewport;
+  int _layoutRevision = 0;
+  (int, double, PlayerQueueSnapshot)? _pendingAnchor;
 
   @override
   void dispose() {
@@ -93,10 +99,36 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     BuildContext context,
     EdgeInsets padding,
     PlayerQueueSnapshot snapshot,
+  ) => LayoutBuilder(
+    builder: (context, bounds) {
+      _preserveAnchor(
+        bounds.biggest,
+        MediaQuery.textScalerOf(context).scale(20),
+        padding,
+        snapshot,
+      );
+      return NotificationListener<ScrollStartNotification>(
+        onNotification: (notification) {
+          if (notification.dragDetails != null) {
+            _pendingAnchor = null;
+            _layoutRevision++;
+          }
+          return false;
+        },
+        child: _queueViewport(context, padding, snapshot),
+      );
+    },
+  );
+
+  Widget _queueViewport(
+    BuildContext context,
+    EdgeInsets padding,
+    PlayerQueueSnapshot snapshot,
   ) {
     final player = PlayerService.instance;
     final theme = MiuixTheme.of(context);
     return CurrentTrackLocator(
+      key: _viewportKey,
       currentTrack: player.currentTrack,
       controller: _scroll,
       tracks: snapshot.tracks,
@@ -270,76 +302,238 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     );
   }
 
+  Rect? _rect(BuildContext? context) {
+    final box = context?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final offset = box.localToGlobal(Offset.zero);
+    return offset.isFinite ? offset & box.size : null;
+  }
+
+  /// Resizing changes summary/row heights, so retain a mounted row and its
+  /// intra-row position, not pixels measured with the previous font/viewport.
+  void _preserveAnchor(
+    Size size,
+    double fontSize,
+    EdgeInsets padding,
+    PlayerQueueSnapshot snapshot,
+  ) {
+    final previous = _lastViewport;
+    final next = (size, fontSize, padding);
+    if (next == previous) return;
+    _lastViewport = next;
+    final revision = ++_layoutRevision;
+    final pending = _pendingAnchor;
+    if (pending != null && identical(pending.$3, snapshot)) {
+      _scheduleAnchor(pending.$1, pending.$2, revision, snapshot);
+      return;
+    }
+    _pendingAnchor = null;
+    if (previous == null ||
+        !_scroll.hasClients ||
+        _scroll.offset <= 0 ||
+        _scroll.position.isScrollingNotifier.value) {
+      return;
+    }
+    final viewport = _rect(_viewportKey.currentContext);
+    if (viewport == null) return;
+    for (final entry in _scroll.tagMap.entries) {
+      final row = _rect(entry.value.context);
+      if (row == null || row.top > viewport.top || row.bottom <= viewport.top) {
+        continue;
+      }
+      final fraction = ((viewport.top - row.top) / row.height).clamp(0.0, 1.0);
+      _scheduleAnchor(entry.key, fraction, revision, snapshot);
+      break;
+    }
+  }
+
+  void _scheduleAnchor(
+    int index,
+    double fraction,
+    int revision,
+    PlayerQueueSnapshot snapshot,
+  ) {
+    // Miuix measures its header after layout. Carry the original anchor through
+    // that second pass instead of reading row geometry before a jump is laid out.
+    _pendingAnchor = (index, fraction, snapshot);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_restoreAnchor(index, fraction, revision, snapshot));
+    });
+  }
+
+  Future<void> _restoreAnchor(
+    int index,
+    double fraction,
+    int revision,
+    PlayerQueueSnapshot snapshot,
+  ) async {
+    bool valid() =>
+        mounted &&
+        revision == _layoutRevision &&
+        _scroll.hasClients &&
+        // A simultaneous native reorder/removal takes priority over restoring
+        // an obsolete index. Queue identity/order remain service-owned.
+        identical(PlayerService.instance.queueNotifier.value, snapshot);
+    if (!valid()) return;
+    if (!_scroll.tagMap.containsKey(index)) {
+      await _scroll.scrollToIndex(
+        index,
+        preferPosition: AutoScrollPosition.begin,
+        duration: const Duration(milliseconds: 40),
+      );
+    }
+    if (!mounted || !valid()) return;
+    final viewport = _rect(_viewportKey.currentContext);
+    final row = _rect(_scroll.tagMap[index]?.context);
+    if (viewport == null || row == null) return;
+    final delta = row.top + row.height * fraction - viewport.top;
+    if (delta.abs() > .5) {
+      _scroll.jumpTo(
+        (_scroll.offset + delta).clamp(0.0, _scroll.position.maxScrollExtent),
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && revision == _layoutRevision) _pendingAnchor = null;
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Widget _header(BuildContext context, bool compact) {
+    final theme = MiuixTheme.of(context);
+    return Material(
+      color: theme.colors.surface,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: widget.sidePanel ? tr('关闭') : tr('返回'),
+                      child: MiuixIconButton(
+                        minWidth: 48,
+                        minHeight: 48,
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        child: Icon(
+                          widget.sidePanel
+                              ? Icons.close_rounded
+                              : Icons.arrow_back_rounded,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          tr('播放队列'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: theme.textStyles.title3.copyWith(
+                            color: theme.colors.onSurface,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder<PlayerQueueSnapshot>(
+                      valueListenable: PlayerService.instance.queueNotifier,
+                      builder: (context, snapshot, _) => Tooltip(
+                        message: tr('清空播放队列'),
+                        child: MiuixIconButton(
+                          minWidth: 48,
+                          minHeight: 48,
+                          onPressed: snapshot.tracks.isEmpty
+                              ? null
+                              : () => setState(() => _showClearDialog = true),
+                          child: const Icon(Icons.delete_sweep_outlined),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (!compact)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    tr('点按切歌，拖动排序'),
+                    textAlign: TextAlign.center,
+                    style: theme.textStyles.body2.copyWith(
+                      color: theme.colors.onSurfaceVariantSummary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
 
     final player = PlayerService.instance;
-    final compact = AdaptiveLayout.of(context).compactHeight;
-    return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: tr("播放队列"),
-        subtitle: compact ? '' : tr("点按切歌，拖动排序"),
-        navigationIcon: MiuixIconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Icon(Icons.arrow_back_rounded),
-        ),
-        actions: [
-          ValueListenableBuilder<PlayerQueueSnapshot>(
-            valueListenable: player.queueNotifier,
-            builder: (context, snapshot, _) => Tooltip(
-              message: tr('清空播放队列'),
-              child: MiuixIconButton(
-                onPressed: snapshot.tracks.isEmpty
-                    ? null
-                    : () => setState(() => _showClearDialog = true),
-                child: const Icon(Icons.delete_sweep_outlined),
-              ),
-            ),
-          ),
-        ],
-      ),
-      content: (padding) => AdaptivePageBody(
-        padding: padding,
-        builder: (context, padding) => Material(
-          type: MaterialType.transparency,
-          child: ValueListenableBuilder<PlayerQueueSnapshot>(
-            valueListenable: player.queueNotifier,
-            builder: (context, snapshot, _) => Stack(
-              fit: StackFit.expand,
-              children: [
-                snapshot.tracks.isEmpty
-                    ? _empty(context, padding)
-                    : _queueList(context, padding, snapshot),
-                Positioned.fill(
-                  child: AdaptiveOverlayDialog(
-                    show: _showClearDialog,
-                    title: tr("清空播放队列"),
-                    summary: tr("当前播放也会停止。"),
-                    onDismissRequest: () =>
-                        setState(() => _showClearDialog = false),
-                    content: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        MiuixTextButton(
-                          tr("取消"),
-                          onPressed: () =>
-                              setState(() => _showClearDialog = false),
-                        ),
-                        MiuixButton(
-                          onPressed: () {
-                            setState(() => _showClearDialog = false);
-                            unawaited(player.clearQueue());
-                          },
-                          child: Text(tr("清空")),
-                        ),
-                      ],
+    final compact =
+        AdaptiveLayout.of(context).compactHeight || widget.sidePanel;
+    return PopScope<void>(
+      canPop: !_showClearDialog,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showClearDialog) {
+          setState(() => _showClearDialog = false);
+        }
+      },
+      child: MiuixScaffold(
+        topBar: _header(context, compact),
+        content: (padding) => AdaptivePageBody(
+          padding: padding,
+          builder: (context, padding) => Material(
+            type: MaterialType.transparency,
+            child: ValueListenableBuilder<PlayerQueueSnapshot>(
+              valueListenable: player.queueNotifier,
+              builder: (context, snapshot, _) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  snapshot.tracks.isEmpty
+                      ? _empty(context, padding)
+                      : _queueList(context, padding, snapshot),
+                  Positioned.fill(
+                    child: AdaptiveOverlayDialog(
+                      show: _showClearDialog,
+                      title: tr("清空播放队列"),
+                      summary: tr("当前播放也会停止。"),
+                      onDismissRequest: () =>
+                          setState(() => _showClearDialog = false),
+                      content: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          MiuixTextButton(
+                            tr("取消"),
+                            onPressed: () =>
+                                setState(() => _showClearDialog = false),
+                          ),
+                          MiuixButton(
+                            onPressed: () {
+                              setState(() => _showClearDialog = false);
+                              unawaited(player.clearQueue());
+                            },
+                            child: Text(tr("清空")),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

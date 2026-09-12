@@ -1,0 +1,571 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show DisplayFeature, DisplayFeatureType, DisplayFeatureState;
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/features/queue/player_queue_page.dart';
+import 'package:baka_music/features/queue/player_queue_presenter.dart';
+import 'package:baka_music/features/queue/queue_swipe_tile.dart';
+import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/ui/adaptive/adaptive_display_region.dart';
+import 'package:baka_music/ui/shell/app_shell.dart';
+import 'package:baka_music/widgets/mini_player_bar.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:scroll_to_index/scroll_to_index.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+DisplayFeature hinge(Rect rect) => DisplayFeature(
+  bounds: rect,
+  type: DisplayFeatureType.hinge,
+  state: DisplayFeatureState.unknown,
+);
+
+void queueWidgetTest(String description, WidgetTesterCallback body) {
+  testWidgets(description, (tester) async {
+    // Keep the singleton's serialized persistence futures on the real I/O
+    // scheduler across fixtures; tester.pump still drives animation frames.
+    await tester.runAsync(() => body(tester));
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ControlledAudioPlayer audio;
+  late LibraryDb db;
+  late Directory directory;
+  setUpAll(() async {
+    WidgetController.hitTestWarningShouldBeFatal = true;
+    activeLanguage = 'zh-Hans';
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    directory = await Directory.systemTemp.createTemp('baka-side-queue-');
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    db = await LibraryDb.open();
+    final bridge = await RustBridge.ensure({});
+    audio = ControlledAudioPlayer();
+    audio.loaded.complete(const Duration(minutes: 3));
+    PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
+  });
+  tearDownAll(() async {
+    await audio.dispose();
+    await db.database.close();
+    await databaseFactory.deleteDatabase(db.database.path);
+    await directory.delete();
+  });
+  tearDown(() => activeLanguage = 'zh-Hans');
+
+  Future<void> queue(WidgetTester tester, int count) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'player.state.v1',
+      jsonEncode({
+        'index': 0,
+        'queue': List.generate(
+          count,
+          (i) => {
+            'platform': 'fixture',
+            'raw': {'id': i, 'title': 'Queue $i', 'artist': 'Fixture artist'},
+          },
+        ),
+      }),
+    );
+    await PlayerService.instance.restoreFromPrefs();
+  }
+
+  Future<void> waitForQueueStop(WidgetTester tester, int previousStops) async {
+    final player = PlayerService.instance;
+    // Native queue publication precedes async stop/persistence. Wait for both
+    // before checking the empty state and moving on to the next fixture.
+    for (var i = 0; i < 80 && player.currentTrack.value != null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await tester.pump();
+    }
+    expect(player.currentTrack.value, isNull);
+    expect(audio.stops, greaterThan(previousStops));
+  }
+
+  Future<void> mount(
+    WidgetTester tester,
+    Size size, {
+    double scale = 1,
+    double keyboard = 0,
+    bool reduced = false,
+    EdgeInsets safe = EdgeInsets.zero,
+    TextDirection direction = TextDirection.ltr,
+    List<DisplayFeature> features = const [],
+    FocusNode? origin,
+    bool nested = false,
+    bool shell = false,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              padding: safe.copyWith(bottom: keyboard > 0 ? 0 : safe.bottom),
+              viewPadding: safe,
+              viewInsets: EdgeInsets.only(bottom: keyboard),
+              textScaler: TextScaler.linear(scale),
+              displayFeatures: features,
+              disableAnimations: reduced,
+            ),
+            child: Directionality(textDirection: direction, child: child!),
+          ),
+          home: shell
+              ? const AppShell()
+              : _Opener(focus: origin, nested: nested),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    await tester.tap(find.text('Open queue'));
+    await tester.pumpAndSettle();
+  }
+
+  final scroll = find.byKey(const PageStorageKey('queue-scroll'));
+  AutoScrollController controller(WidgetTester tester) =>
+      tester.widget<CustomScrollView>(scroll).controller!
+          as AutoScrollController;
+  (int, double) anchor(WidgetTester tester) {
+    final top = tester.getTopLeft(scroll).dy;
+    for (final entry in controller(tester).tagMap.entries) {
+      final box = entry.value.context.findRenderObject()! as RenderBox;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (rect.top <= top && rect.bottom > top) {
+        return (entry.key, (top - rect.top) / rect.height);
+      }
+    }
+    throw StateError('No row at viewport start');
+  }
+
+  for (final entry in <Size, bool>{
+    const Size(839, 800): false,
+    const Size(840, 800): true,
+    const Size(1280, 800): true,
+    const Size(840, 279): false,
+    const Size(390, 844): false,
+  }.entries) {
+    test('queue panel breakpoint ${entry.key}', () {
+      final layout = QueuePanelLayout(
+        AdaptiveDisplayRegions(MediaQueryData(size: entry.key)),
+        TextDirection.ltr,
+      );
+      expect(layout.sidePanel, entry.value);
+      expect(layout.region.right, entry.key.width);
+      if (layout.sidePanel) {
+        expect(layout.region.width, inInclusiveRange(360, 420));
+      } else {
+        expect(layout.region.size, entry.key);
+      }
+    });
+  }
+  test(
+    'panel owns trailing cutout, mirrors RTL and budgets real safe width',
+    () {
+      final display = AdaptiveDisplayRegions(
+        const MediaQueryData(
+          size: Size(1280, 800),
+          viewPadding: EdgeInsets.fromLTRB(32, 24, 40, 20),
+        ),
+      );
+      final ltr = QueuePanelLayout(display, TextDirection.ltr);
+      final rtl = QueuePanelLayout(display, TextDirection.rtl);
+      expect(ltr.region.width, 460);
+      expect(rtl.region.width, 452);
+      expect(display.mediaFor(ltr.region).viewPadding.left, 0);
+      expect(display.mediaFor(rtl.region).viewPadding.right, 0);
+      final phone = QueuePanelLayout(
+        AdaptiveDisplayRegions(
+          const MediaQueryData(
+            size: Size(844, 390),
+            viewPadding: EdgeInsets.symmetric(horizontal: 44),
+          ),
+        ),
+        TextDirection.ltr,
+      );
+      expect(phone.sidePanel, isFalse);
+    },
+  );
+  test(
+    'book/tabletop queue and IME stay inside physical continuous regions',
+    () {
+      for (final entry in [
+        (const Size(1440, 900), const Rect.fromLTWH(700, 0, 40, 900)),
+        (const Size(900, 900), const Rect.fromLTWH(0, 430, 900, 40)),
+      ]) {
+        final display = AdaptiveDisplayRegions(
+          MediaQueryData(size: entry.$1, displayFeatures: [hinge(entry.$2)]),
+        );
+        final layout = QueuePanelLayout(display, TextDirection.ltr);
+        expect(layout.sidePanel, isTrue);
+        expect(layout.region.overlaps(entry.$2), isFalse);
+        expect(layout.region.bottom, entry.$1.height);
+        final keyboard = QueuePanelLayout(
+          AdaptiveDisplayRegions(
+            display.media.copyWith(
+              viewInsets: const EdgeInsets.only(bottom: 300),
+            ),
+          ),
+          TextDirection.ltr,
+        );
+        expect(keyboard.region.overlaps(entry.$2), isFalse);
+        if (entry.$1.width == 900) expect(keyboard.region.bottom, 430);
+      }
+    },
+  );
+
+  queueWidgetTest(
+    'one lazy queue retains state and reading anchor through all postures',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await queue(tester, 3000);
+      await mount(tester, const Size(1280, 800));
+      await open(tester);
+      final state = tester.state(find.byType(PlayerQueuePage));
+      final savedController = controller(tester);
+      expect(
+        tester.getSize(find.byType(PlayerQueuePage)),
+        const Size(420, 800),
+      );
+      expect(find.byType(QueueSwipeTile).evaluate().length, lessThan(30));
+      await tester.drag(scroll, const Offset(0, -1400));
+      await tester.pumpAndSettle();
+      final before = anchor(tester);
+      for (final entry in [
+        (const Size(390, 844), <DisplayFeature>[], 2.0),
+        (
+          const Size(1440, 900),
+          [hinge(const Rect.fromLTWH(700, 0, 40, 900))],
+          2.0,
+        ),
+        (
+          const Size(900, 900),
+          [hinge(const Rect.fromLTWH(0, 430, 900, 40))],
+          1.0,
+        ),
+        (const Size(1280, 800), <DisplayFeature>[], 1.0),
+      ]) {
+        await mount(tester, entry.$1, features: entry.$2, scale: entry.$3);
+        expect(tester.state(find.byType(PlayerQueuePage)), same(state));
+        expect(controller(tester), same(savedController));
+        expect(anchor(tester).$1, before.$1);
+        expect(anchor(tester).$2, closeTo(before.$2, .03));
+        expect(PlayerService.instance.queueLength, 3000);
+        for (final feature in entry.$2) {
+          expect(
+            tester
+                .getRect(find.byType(PlayerQueuePage))
+                .overlaps(feature.bounds),
+            isFalse,
+          );
+        }
+      }
+      await tester.tap(find.byTooltip('定位当前播放歌曲'));
+      await tester.pumpAndSettle();
+      expect(find.text('Queue 0').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerQueuePage), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  queueWidgetTest(
+    'modal is rooted above nested content, traps focus and restores it on Esc/back/barrier',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final origin = FocusNode();
+      addTearDown(origin.dispose);
+      await queue(tester, 8);
+      await mount(tester, const Size(1280, 800), nested: true, origin: origin);
+      expect(origin.hasFocus, isTrue);
+      for (final dismissal in ['escape', 'back', 'barrier']) {
+        await open(tester);
+        expect(tester.getRect(find.byType(PlayerQueuePage)).right, 1280);
+        expect(origin.hasFocus, isFalse);
+        for (var i = 0; i < 12; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(origin.hasFocus, isFalse);
+        }
+        if (dismissal == 'escape') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else if (dismissal == 'back') {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tapAt(const Offset(60, 60));
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayerQueuePage), findsNothing);
+        expect(origin.hasFocus, isTrue);
+        expect(PlayerService.instance.queueLength, 8);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final language in ['en', 'zh-Hant']) {
+    queueWidgetTest(
+      'large text clear confirmation survives tabletop IME ($language)',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        activeLanguage = language;
+        await queue(tester, 20);
+        final features = [hinge(const Rect.fromLTWH(0, 430, 900, 40))];
+        const safe = EdgeInsets.fromLTRB(24, 24, 32, 20);
+        await mount(
+          tester,
+          const Size(900, 900),
+          features: features,
+          scale: 2,
+          safe: safe,
+        );
+        await open(tester);
+        final state = tester.state(find.byType(PlayerQueuePage));
+        await tester.tap(find.byTooltip(tr('清空播放队列')));
+        await tester.pumpAndSettle();
+        await mount(
+          tester,
+          const Size(900, 900),
+          features: features,
+          scale: 2,
+          keyboard: 300,
+          safe: safe,
+        );
+        expect(tester.state(find.byType(PlayerQueuePage)), same(state));
+        expect(tester.getRect(find.byType(PlayerQueuePage)).bottom, 430);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayerQueuePage), findsOneWidget);
+        expect(PlayerService.instance.queueLength, 20);
+        await tester.tap(find.byTooltip(tr('清空播放队列')));
+        await tester.pumpAndSettle();
+        final clear = find.widgetWithText(MiuixButton, tr('清空'));
+        await tester.ensureVisible(clear);
+        expect(tester.getRect(clear).bottom, lessThanOrEqualTo(430));
+        final stops = audio.stops;
+        await tester.tap(clear);
+        await tester.pumpAndSettle();
+        expect(PlayerService.instance.queueLength, 0);
+        await waitForQueueStop(tester, stops);
+        expect(find.text(tr('播放队列为空')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final direction in TextDirection.values) {
+    queueWidgetTest(
+      'side queue keeps native drag, edge scroll, swipe and last removal ($direction)',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await queue(tester, 20);
+        await mount(tester, const Size(1280, 800), direction: direction);
+        await open(tester);
+        final player = PlayerService.instance;
+        final offset = controller(tester);
+        Finder row(String title) => find.ancestor(
+          of: find.text(title),
+          matching: find.byType(QueueSwipeTile),
+        );
+        offset.jumpTo(
+          tester.getTopLeft(row('Queue 0')).dy - tester.getTopLeft(scroll).dy,
+        );
+        await tester.pumpAndSettle();
+        final handle = find.descendant(
+          of: row('Queue 0'),
+          matching: find.byType(ReorderableDragStartListener),
+        );
+        expect(tester.getSize(handle).shortestSide, greaterThanOrEqualTo(48));
+        final from = tester.getCenter(handle);
+        final rowHeight = tester.getSize(row('Queue 0')).height;
+        final gesture = await tester.startGesture(from);
+        await tester.pump(const Duration(milliseconds: 600));
+        for (var step = 1; step <= 8; step++) {
+          await gesture.moveTo(from + Offset(0, (rowHeight + 24) * step / 8));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(
+          player.queueNotifier.value.tracks.take(3).map((track) => track.id),
+          [1, 0, 2],
+        );
+        expect(player.currentTrack.value?.id, 0);
+        await tester.drag(row('Queue 1'), const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        expect(player.queueLength, 19);
+        expect(
+          player.queueNotifier.value.tracks.any((track) => track.id == 1),
+          isFalse,
+        );
+        final edgeFrom = tester.getCenter(handle);
+        final edge = await tester.startGesture(edgeFrom);
+        await tester.pump(const Duration(milliseconds: 600));
+        final before = offset.offset;
+        await edge.moveTo(
+          Offset(edgeFrom.dx, tester.getRect(scroll).bottom - 8),
+        );
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(offset.offset, greaterThan(before));
+        await edge.up();
+        await tester.pumpAndSettle();
+        expect(player.queueLength, 19);
+        await queue(tester, 1);
+        await tester.pumpAndSettle();
+        final stops = audio.stops;
+        await tester.drag(row('Queue 0'), const Offset(300, 0));
+        await tester.pumpAndSettle();
+        expect(player.queueLength, 0);
+        await waitForQueueStop(tester, stops);
+        final clear = tester.widget<MiuixIconButton>(
+          find.descendant(
+            of: find.byTooltip('清空播放队列'),
+            matching: find.byType(MiuixIconButton),
+          ),
+        );
+        expect(clear.onPressed, isNull);
+        expect(find.byType(PlayerQueuePage), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  queueWidgetTest('reduced motion and RTL keep title away from 48 dp actions', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await queue(tester, 4);
+    await mount(
+      tester,
+      const Size(1280, 800),
+      direction: TextDirection.rtl,
+      reduced: true,
+      scale: 2,
+    );
+    await tester.tap(find.text('Open queue'));
+    await tester.pump();
+    await tester.pump();
+    final page = find.byType(PlayerQueuePage);
+    expect(
+      ModalRoute.of(tester.element(page))!.transitionDuration,
+      Duration.zero,
+    );
+    expect(tester.getRect(page).left, 0);
+    final close = find.byTooltip('关闭');
+    final clear = find.byTooltip('清空播放队列');
+    expect(
+      tester.getRect(close).left,
+      greaterThan(tester.getRect(clear).right),
+    );
+    expect(tester.getSize(close).shortestSide, greaterThanOrEqualTo(48));
+    expect(tester.getSize(clear).shortestSide, greaterThanOrEqualTo(48));
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(page, findsOneWidget);
+    expect(PlayerService.instance.queueLength, 4);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(page, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  queueWidgetTest(
+    'both mini player and full player open the same wide queue route',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await queue(tester, 20);
+      await mount(tester, const Size(1280, 800), shell: true);
+      await tester.tap(find.byKey(const ValueKey('navigation-rail-2')));
+      for (var i = 0; i < 15; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('播放队列'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(PlayerQueuePage)).width, 420);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MiniPlayerBar),
+          matching: find.text('Queue 0'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final player = tester.state(find.byType(PlayerPage));
+      await tester.tap(find.byTooltip('播放队列').hitTestable());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.getSize(find.byType(PlayerQueuePage)).width, 420);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.state(find.byType(PlayerPage)), same(player));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+class _Opener extends StatelessWidget {
+  const _Opener({this.focus, required this.nested});
+  final FocusNode? focus;
+  final bool nested;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: nested
+        ? Row(
+            children: [
+              SizedBox(
+                width: 320,
+                child: Navigator(
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => _Opener(focus: focus, nested: false),
+                  ),
+                ),
+              ),
+              const Expanded(child: Text('Other pane')),
+            ],
+          )
+        : Builder(
+            builder: (context) => Center(
+              child: OutlinedButton(
+                autofocus: true,
+                focusNode: focus,
+                onPressed: () => openPlayerQueue(context),
+                child: const Text('Open queue'),
+              ),
+            ),
+          ),
+  );
+}

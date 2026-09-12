@@ -1,9 +1,8 @@
-import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
-import '../features/queue/player_queue_page.dart';
+import '../features/queue/player_queue_presenter.dart';
 import '../player/player_navigation.dart';
 import '../services/player_service.dart';
 import 'track_artwork.dart';
@@ -103,11 +102,7 @@ class MiniPlayerBar extends StatelessWidget {
                       IconButton(
                         tooltip: tr("播放队列"),
                         icon: const Icon(Icons.queue_music_rounded),
-                        onPressed: () => Navigator.of(context).push(
-                          AdaptivePageRoute<void>(
-                            builder: (_) => const PlayerQueuePage(),
-                          ),
-                        ),
+                        onPressed: () => openPlayerQueue(context),
                       ),
                     ],
                   ),

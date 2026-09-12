@@ -149,7 +149,7 @@ AdaptivePageScaffold
 | 设置 | 默认单列整卡、最大宽 960；标题与操作合理换行 | 每列至少 360 dp 时可双列**完整 section 卡片**，不是把行随意拆开 | 外观、语言、播放、下载路径、命名、后台、备份、插件、关于均留在对应共享容器；顺序/焦点可预测 |
 | 插件 / 订阅 | 紧凑工具栏；导入/更新主动作保留；次要操作进更多 | 信息列表可增列，但导入表单仍限宽 | URL/JSON 长文本、键盘、错误、禁用/重排和确认弹窗 |
 | 下载 | 汇总/筛选不长期叠多排；任务列表占主体；批量模式只保留一条操作栏 | 可增加状态/速度列；任务详情后续可侧开 | 暂停/取消/重试可达，路径和错误可展开；状态不因旋转丢失 |
-| 播放队列 | 默认路由/全高面板；标题+清空保留，曲目列表独立可滚 | 从内容尾侧开约 360–420 dp 面板，列表仍稳定 | 拖排手柄命中区、边缘自动滚动、当前曲目定位、删除末项、空队列 |
+| 播放队列 | 同一 modal 路由的连续区全高面板；标题+清空保留，曲目列表独立可滚 | 安全宽度至少 840 dp 时从尾侧开 360–420 dp 内容面板；折叠屏按物理屏区选择，列表 State 稳定（P2-C） | 拖排手柄命中区、边缘自动滚动、当前曲目定位、删除末项、空队列、Esc/焦点恢复 |
 | 评论 | 标题简化，正文最大 760 dp，元信息合理折行 | 居中阅读列，不强行铺满窗口 | 长评论、长作者名、分页/重试、选择文字及返回 |
 | 导入预览 / 音乐输入 | 表单和预览主滚动；确认操作在可用视口内 | 表单限宽，可旁置预览说明 | 多行输入、IME、选歌/全选及最后一项可达；导入中旋转不重复提交 |
 | MV | 画面适配实际剩余区域；非全屏仍可返回；全屏隐藏 App 导航 | 控件保持可达，尊重视频长宽比，不裁掉字幕/进度 | 横竖屏、全屏退出、系统返回、方向策略恢复、音乐/MV 互斥和播放意图保持 |
@@ -380,9 +380,9 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter test --no-pub --concurrency=1 --reporter expanded test/foldable_layout_test.dart test/search_landscape_test.dart test/adaptive_layout_test.dart test/landscape_overlay_test.dart test/library_playlist_actions_test.dart test/track_identity_navigation_test.dart
   ```
 
-- 日志在忽略目录 `artifacts/adaptive-workspace/`。音乐库双屏主从与尾侧队列接续实施；Apple/Android 真机姿态、OEM 铰链报告、键盘及读屏/性能仍待设备验证。
+- 日志在忽略目录 `artifacts/adaptive-workspace/`。音乐库双屏主从与尾侧队列见 P2-B/C；Apple/Android 真机姿态、OEM 铰链报告、键盘及读屏/性能仍待设备验证。
 
-### P2-B：宽屏音乐库主从工作区（本提交）
+### P2-B：宽屏音乐库主从工作区（`e6af84e`）
 
 - 平放窗口的安全宽度至少 1000 dp、安全高度至少 600 dp、IME 后至少 280 dp 时，音乐库显示主从双栏。主栏预算为 360 dp 内容加 80/240 dp 导航，详情使用余下空间；保留整窗导航/顶栏策略，但左右安全区只由实际所属窗格消费。RTL 镜像。
 - 书本/桌面姿态有两个至少 360×320 dp 的可用物理屏区时，按阅读顺序放置音乐库和详情，铰链直接作为分隔；空间不足时显示单个连续屏区。主栏编辑器打开 IME 时优先保持编辑器可见。
@@ -390,7 +390,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 - 隐藏窗格与退场/隐藏一级页冻结之前的 viewport、MediaQuery 和页面配置，避免不可见的重排把滚动位置夹到新列表末端；隐藏页排除焦点与语义。可见页面继续响应实际窗口约束。
 - 主栏重命名更新同一详情 State 的元信息；删除选中歌单关闭详情；详情移除曲目后同步主栏数量。嵌入详情不重复显示浮动播放器，主栏保留唯一 mini player。播放器及 MV 从根 Navigator 打开，不被嵌套详情裁切。
 - 新增 12 项布局测试与 5 项真实音乐库测试，覆盖断点、双轴铰链、RTL、局部刘海/IME、返回顺序、3000 首懒列表、三语/两倍字体、过滤、切页/旋转锚点、重命名删除和真实媒体入口。SQLite/FFI 测试交替等待真实 I/O 与 fake-clock 帧，避免固定 90 ms 等待后在加载动画中空转。
-- Windows / Flutter 3.47.2 / Dart 3.13.2：11 文件定向 **79 项通过**，全项目分析零问题。初次集成首页独立 fixture 的末项定位出现一次失败，单独重跑通过，完整 11 文件重跑亦通过；非主从页面修改，原日志保留。日志位于 `artifacts/adaptive-workspace/`。Apple/设备姿态与键盘、读屏、触摸和性能验证继续待办，侧队列接续实施。
+- Windows / Flutter 3.47.2 / Dart 3.13.2：11 文件定向 **79 项通过**，全项目分析零问题。初次集成首页独立 fixture 的末项定位出现一次失败，单独重跑通过，完整 11 文件重跑亦通过；非主从页面修改，原日志保留。日志位于 `artifacts/adaptive-workspace/`。Apple/设备姿态与键盘、读屏、触摸和性能验证继续待办，侧队列见 P2-C。
 
   ```powershell
   $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
@@ -400,7 +400,28 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
-### 一级页面横屏顶栏（本提交）
+### P2-C：连续屏区尾侧队列（本提交）
+
+- mini player 与全屏播放器统一调用 `openPlayerQueue`，始终使用根 Navigator 的同一 `PopupRoute`。安全可用宽度至少 840 dp、高度至少 280 dp 时尾侧展示 360–420 dp 内容面板，另计其所属安全 inset；较窄/较矮窗口使用完整连续屏区，RTL 镜像。
+- 存在多个至少 320×280 dp 的可用物理屏区时，队列选择阅读顺序的尾区：书本尾屏、桌面下屏。IME 占用下屏后转入可用上屏；滑入动画在所属屏区内裁切，标题、列表和确认操作均避开铰链。
+- 保留同一 `PlayerQueuePage` State 与 `AutoScrollController`，旋转/折叠/字体变化按已挂载行及行内比例恢复阅读锚点；跨 Miuix 顶栏的二次测量保留原锚点，原生队列变化或用户拖动优先。3000 首队列继续懒构建，播放、拖排、滑删、清空均调用既有 Rust/服务合同。
+- 标题改为 Miuix 主题下的有界 Row：关闭/返回及清空固定 48 dp，长标题在两者之间省略，修复英语两倍字体覆盖清空按钮的命中区。保留蒙层、根级焦点闭环/恢复及 Esc/返回；显示清空确认时先关闭确认，随后才退出队列。系统减少动态效果时取消入退场动画。
+- 主机验证：Windows / Flutter 3.47.2 / Dart 3.13.2，7 文件 **45 项通过**（含 15 项新模型/实际页面测试），全项目分析零问题。覆盖断点/安全区、RTL、书本/桌面/IME、3000 首及多姿态阅读锚点、两入口、根级焦点、真实拖排与边缘自动滚动、双向滑删、删除末项停止/清空和两倍字体确认。
+- 测试修正：服务单例的持久化 Future 链跨 Widget fixture 时留在上一 fake-async 调度器；新增用例在 real-I/O zone 内驱动 UI，并等待异步停止完成，生产服务保持原样。初轮还包含一个不存在的测试文件路径；最终命令使用实际的 `floating_player_test.dart`。失败与最终通过日志分别保留于 `artifacts/adaptive-workspace/`。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  $env:TEMP = Join-Path (Get-Location) 'artifacts\adaptive-workspace\temp'
+  $env:TMP = $env:TEMP
+  flutter test --no-pub --concurrency=1 --reporter expanded test/queue_panel_test.dart test/secondary_landscape_test.dart test/player_queue_test.dart test/queue_swipe_tile_test.dart test/player_landscape_test.dart test/floating_player_test.dart test/landscape_overlay_test.dart
+  flutter analyze --no-pub
+  flutter test --no-pub --concurrency=1 --update-goldens --reporter expanded artifacts/adaptive-workspace/workspace_review_test.dart
+  ```
+
+- Flutter 真实字体视觉复核 **8 项通过、8 张 PNG 已检查**：宽屏/书本/桌面主从，宽窗侧队列、英语两倍字书本队列、桌面 IME 确认、568×320 紧凑队列及 RTL。使用真实 SQLite/FFI 页面，微软雅黑/MaterialIcons 主机字体与占位曲目、模拟铰链/键盘；截图及临时 fixture 留在忽略目录。初轮截图工具的嵌套 `runAsync`、滚动后尚未布局的点击已修正，最终日志为 `workspace-review-validated.log`。
+- 以上为主机证据；Apple 编译、物理姿态/OEM 报告、真实系统键盘、读屏、触摸与帧时间仍按设备矩阵验收。完整集成结果另记，既有 iOS parity 和免费签名/续签限制保持可见。
+
+### 一级页面横屏顶栏（`3f8fa29`）
 
 - 首页、搜索、音乐库、设置在横屏直接从正文开始，移除独立顶栏和其高度；保留安全区、页面间距及侧栏。竖屏大/小顶栏、搜索输入行和二级返回栏保持原有行为。
 - 新增主壳层回归覆盖 568/844/1280 dp 横屏、四页切换、旋转后的 State 保留与竖屏恢复、竖屏平板、菜单/IME 回退；直接断言顶栏组件消失且页面顶部 padding 仅含系统安全区。
@@ -452,5 +473,5 @@ cargo test --manifest-path rust/Cargo.toml --workspace --locked -j 1
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**设备专项验收**，包括 MV 系统方向恢复、真实视频/媒体互斥、系统键盘、读屏及性能。折叠连续区与音乐库 master-detail 已按 P2-A/B 实施，宽窗尾侧队列仍在实施，与已落地的共用页面分开记录；尚未把所有设计项标为交付完成。
+- 下一步：**设备专项验收**，包括 MV 系统方向恢复、真实视频/媒体互斥、系统键盘、读屏及性能。折叠连续区、音乐库 master-detail 和宽窗尾侧队列已按 P2-A/B/C 实施并通过主机专项；设备与平台验收继续单独跟踪，尚未把所有设计项标为交付完成。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。
