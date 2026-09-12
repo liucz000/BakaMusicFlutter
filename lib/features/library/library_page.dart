@@ -528,25 +528,27 @@ class _LibraryPageState extends State<LibraryPage> {
           padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
           child: Text(tr("听歌统计"), style: theme.textStyles.title3),
         ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: LibraryStatCard(
-                icon: Icons.play_circle_outline_rounded,
-                value: tr("{0} 次", [_stats.totalPlayCount]),
-                label: tr("累计播放"),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: LibraryStatCard(
+                  icon: Icons.play_circle_outline_rounded,
+                  value: tr("{0} 次", [_stats.totalPlayCount]),
+                  label: tr("累计播放"),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: LibraryStatCard(
-                icon: Icons.timer_outlined,
-                value: _formatListenedTime(_stats.totalListenedMs),
-                label: tr("累计聆听"),
+              const SizedBox(width: 12),
+              Expanded(
+                child: LibraryStatCard(
+                  icon: Icons.timer_outlined,
+                  value: _formatListenedTime(_stats.totalListenedMs),
+                  label: tr("累计聆听"),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         BakaCard(

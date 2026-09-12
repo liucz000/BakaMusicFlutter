@@ -25,22 +25,26 @@ class LibraryStatCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: theme.colors.secondaryContainer,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, color: theme.colors.primary, size: 22),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(icon, color: theme.colors.onSurfaceVariantSummary, size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textStyles.body2.copyWith(
+                    color: theme.colors.onSurfaceVariantSummary,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Text(value, style: theme.textStyles.subtitle),
+          const SizedBox(height: 8),
           Text(
-            label,
-            style: theme.textStyles.body2.copyWith(
-              color: theme.colors.onSurfaceVariantSummary,
+            value,
+            style: theme.textStyles.title3.copyWith(
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
