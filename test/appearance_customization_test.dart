@@ -203,6 +203,10 @@ void main() {
       await tap(tester, 'desktop-icon-picker');
       expect(find.text('自选图片'), findsOneWidget);
       expect(find.text('图片已选好，请继续添加或更新桌面图标'), findsOneWidget);
+      expect(
+        find.text('选中的照片会成为新的桌面图标，原来的应用图标仍会保留'),
+        findsOneWidget,
+      );
       expect(desktop.value.asset, iconAssetB);
       expect(startup.value.asset, isNull);
       expect(

@@ -258,7 +258,7 @@ class _AppIconPreferencesState extends State<AppIconPreferences> {
                     ? tr('正在处理图标…')
                     : _desktop.isIOS
                     ? tr('保存到“文件”，再通过快捷指令添加到主屏幕')
-                    : tr('用所选图片创建快捷方式，原应用图标保留'),
+                    : tr('选中的照片会成为新的桌面图标，原来的应用图标仍会保留'),
                 enabled:
                     !_busy &&
                     !state.missing &&
@@ -270,7 +270,7 @@ class _AppIconPreferencesState extends State<AppIconPreferences> {
                   '1. 导出图标到“文件”。\n2. 打开“快捷指令”，新建“打开 App”操作并选择 BakaMusic。\n3. 选择“添加到主屏幕”，点图标 → 选取文件，使用刚导出的 PNG。\n4. 再次更换图片时，重复上述步骤；旧入口在主屏幕中手动移除。',
                 )
               else if (_desktop.isAndroid)
-                _note('首次添加时请在系统提示中确认。更换图片后，再点一次即可更新快捷方式。')
+                _note('首次添加时请按系统提示确认。更换照片后，再点一次即可更新桌面图标。')
               else
                 _note('添加桌面图标适用于 Android 和 iOS。你仍可在这里更换启动图案与壁纸。'),
             ],
