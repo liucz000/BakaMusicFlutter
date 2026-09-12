@@ -745,7 +745,12 @@ class _CollectionViewState extends State<CollectionView> {
     final colors = Theme.of(context).colorScheme;
     final viewport = bounds.biggest;
     final safe = MediaQuery.paddingOf(context);
-    final compact = viewport.height - safe.vertical < 480;
+    // The Scaffold viewport shrinks for the IME; it is not orientation.
+    final layout = AdaptiveLayout.of(context);
+    final landscape = layout.safeSize.width > layout.safeSize.height;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final compact =
+        landscape && viewport.height + keyboard - safe.vertical < 480;
     final overflowActions = compact || viewport.width < 400;
     final contentPadding = boundedContentPadding(
       viewport.width,
@@ -801,7 +806,7 @@ class _CollectionViewState extends State<CollectionView> {
               playHeight +
               12;
     final minimumHeight = kToolbarHeight + 16 + contentHeight;
-    final height = (viewport.height * .42)
+    final height = (layout.safeSize.height * .42)
         .clamp(300.0, 380.0)
         .clamp(minimumHeight, double.infinity);
     return CurrentTrackLocator(
@@ -847,7 +852,7 @@ class _CollectionViewState extends State<CollectionView> {
                   tooltip: tr('更多操作'),
                   onSelected: _selectAction,
                   items: [
-                    BakaMenuItem('details', tr('详情')),
+                    if (landscape) BakaMenuItem('details', tr('详情')),
                     if (!widget.albumMode)
                       BakaMenuItem(
                         'download',
@@ -860,18 +865,31 @@ class _CollectionViewState extends State<CollectionView> {
                       BakaMenuItem('save', tr('保存到我的歌单')),
                     BakaMenuItem('refresh', tr('刷新')),
                   ],
-                  child: const SizedBox.square(
-                    dimension: 48,
-                    child: Icon(Icons.more_vert_rounded),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.surface.withValues(alpha: .72),
+                      ),
+                      child: Icon(
+                        Icons.more_vert_rounded,
+                        size: 22,
+                        color: colors.onSecondaryContainer,
+                      ),
+                    ),
                   ),
                 ),
               ] else ...[
-                _roundIcon(
-                  Icons.info_outline_rounded,
-                  _showDetails,
-                  colors,
-                  tooltip: tr('详情'),
-                ),
+                if (landscape)
+                  _roundIcon(
+                    Icons.info_outline_rounded,
+                    _showDetails,
+                    colors,
+                    tooltip: tr('详情'),
+                  ),
                 if (!widget.albumMode)
                   _roundIcon(
                     Icons.file_download_outlined,
