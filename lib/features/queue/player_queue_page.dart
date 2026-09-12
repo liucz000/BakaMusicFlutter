@@ -9,6 +9,9 @@ import 'package:scroll_to_index/scroll_to_index.dart';
 
 import '../../widgets/current_track_locator.dart';
 import 'queue_swipe_tile.dart';
+import '../../ui/adaptive/adaptive_dialog.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
+import '../../ui/adaptive/adaptive_page_body.dart';
 
 import '../../data/model/models.dart';
 import '../../widgets/music_video_badge.dart';
@@ -52,30 +55,37 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
 
   Widget _empty(BuildContext context, EdgeInsets padding) {
     final theme = MiuixTheme.of(context);
-    return Padding(
-      padding: padding,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.queue_music_rounded,
-              size: 52,
-              color: theme.colors.onSurfaceVariantSummary,
-            ),
-            const SizedBox(height: 12),
-            Text(tr("播放队列为空"), style: theme.textStyles.title3),
-            const SizedBox(height: 6),
-            Text(
-              tr("从搜索结果或音乐库选择歌曲开始播放"),
-              textAlign: TextAlign.center,
-              style: theme.textStyles.body2.copyWith(
-                color: theme.colors.onSurfaceVariantSummary,
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: padding + const EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.queue_music_rounded,
+                    size: 52,
+                    color: theme.colors.onSurfaceVariantSummary,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(tr("播放队列为空"), style: theme.textStyles.title3),
+                  const SizedBox(height: 6),
+                  Text(
+                    tr("从搜索结果或音乐库选择歌曲开始播放"),
+                    textAlign: TextAlign.center,
+                    style: theme.textStyles.body2.copyWith(
+                      color: theme.colors.onSurfaceVariantSummary,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -86,67 +96,69 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   ) {
     final player = PlayerService.instance;
     final theme = MiuixTheme.of(context);
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, padding.top + 8, 16, 8),
-          child: BakaCard(
-            insideMargin: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 10,
-            ),
-            child: Row(
-              children: [
-                ValueListenableBuilder<bool>(
-                  valueListenable: player.shuffleNotifier,
-                  builder: (context, enabled, _) => MiuixIconButton(
-                    onPressed: () => unawaited(player.toggleShuffle()),
-                    child: Icon(
-                      Icons.shuffle_rounded,
-                      color: enabled
-                          ? theme.colors.primary
-                          : theme.colors.onSurfaceVariantSummary,
-                    ),
-                  ),
+    return CurrentTrackLocator(
+      currentTrack: player.currentTrack,
+      controller: _scroll,
+      tracks: snapshot.tracks,
+      currentIndex: snapshot.currentIndex,
+      child: CustomScrollView(
+        key: const PageStorageKey('queue-scroll'),
+        controller: _scroll,
+        slivers: [
+          SliverPadding(
+            padding: padding + const EdgeInsets.symmetric(vertical: 8),
+            sliver: SliverToBoxAdapter(
+              child: BakaCard(
+                insideMargin: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    tr("{0} 首 · 长按右侧把手调整顺序", [snapshot.tracks.length]),
-                    style: theme.textStyles.body2.copyWith(
-                      color: theme.colors.onSurfaceVariantSummary,
+                child: Row(
+                  children: [
+                    ValueListenableBuilder<bool>(
+                      valueListenable: player.shuffleNotifier,
+                      builder: (context, enabled, _) => IconButton(
+                        tooltip: tr('随机播放'),
+                        onPressed: () => unawaited(player.toggleShuffle()),
+                        icon: Icon(
+                          Icons.shuffle_rounded,
+                          color: enabled
+                              ? theme.colors.primary
+                              : theme.colors.onSurfaceVariantSummary,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                ValueListenableBuilder<BakaLoopMode>(
-                  valueListenable: player.loopModeNotifier,
-                  builder: (context, mode, _) => MiuixIconButton(
-                    onPressed: () => unawaited(player.cycleLoopMode()),
-                    child: Icon(
-                      mode == BakaLoopMode.one
-                          ? Icons.repeat_one_rounded
-                          : Icons.repeat_rounded,
-                      color: mode == BakaLoopMode.off
-                          ? theme.colors.onSurfaceVariantSummary
-                          : theme.colors.primary,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        tr("{0} 首 · 长按右侧把手调整顺序", [snapshot.tracks.length]),
+                        style: theme.textStyles.body2.copyWith(
+                          color: theme.colors.onSurfaceVariantSummary,
+                        ),
+                      ),
                     ),
-                  ),
+                    ValueListenableBuilder<BakaLoopMode>(
+                      valueListenable: player.loopModeNotifier,
+                      builder: (context, mode, _) => MiuixIconButton(
+                        onPressed: () => unawaited(player.cycleLoopMode()),
+                        child: Icon(
+                          mode == BakaLoopMode.one
+                              ? Icons.repeat_one_rounded
+                              : Icons.repeat_rounded,
+                          color: mode == BakaLoopMode.off
+                              ? theme.colors.onSurfaceVariantSummary
+                              : theme.colors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-        Expanded(
-          child: CurrentTrackLocator(
-            currentTrack: player.currentTrack,
-            controller: _scroll,
-            tracks: snapshot.tracks,
-            currentIndex: snapshot.currentIndex,
-            bottom: padding.bottom + 16,
-            child: ReorderableListView.builder(
-              scrollController: _scroll,
-              padding: EdgeInsets.fromLTRB(16, 0, 16, padding.bottom + 20),
-              buildDefaultDragHandles: false,
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 20),
+            sliver: SliverReorderableList(
               proxyDecorator: queueDragProxy,
               itemCount: snapshot.tracks.length,
               onReorderItem: (oldIndex, newIndex) =>
@@ -253,8 +265,8 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
               },
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -263,61 +275,72 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     AppLocale.watch(context);
 
     final player = PlayerService.instance;
+    final compact = AdaptiveLayout.of(context).compactHeight;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
         title: tr("播放队列"),
-        subtitle: tr("点按切歌，拖动排序"),
+        subtitle: compact ? '' : tr("点按切歌，拖动排序"),
         navigationIcon: MiuixIconButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Icon(Icons.arrow_back_rounded),
         ),
         actions: [
-          MiuixIconButton(
-            onPressed: player.queueLength == 0
-                ? null
-                : () => setState(() => _showClearDialog = true),
-            child: const Icon(Icons.delete_sweep_outlined),
+          ValueListenableBuilder<PlayerQueueSnapshot>(
+            valueListenable: player.queueNotifier,
+            builder: (context, snapshot, _) => Tooltip(
+              message: tr('清空播放队列'),
+              child: MiuixIconButton(
+                onPressed: snapshot.tracks.isEmpty
+                    ? null
+                    : () => setState(() => _showClearDialog = true),
+                child: const Icon(Icons.delete_sweep_outlined),
+              ),
+            ),
           ),
         ],
       ),
-      content: (padding) => Material(
-        type: MaterialType.transparency,
-        child: ValueListenableBuilder<PlayerQueueSnapshot>(
-          valueListenable: player.queueNotifier,
-          builder: (context, snapshot, _) => Stack(
-            fit: StackFit.expand,
-            children: [
-              snapshot.tracks.isEmpty
-                  ? _empty(context, padding)
-                  : _queueList(context, padding, snapshot),
-              Positioned.fill(
-                child: MiuixOverlayDialog(
-                  show: _showClearDialog,
-                  title: tr("清空播放队列"),
-                  summary: tr("当前播放也会停止。"),
-                  onDismissRequest: () =>
-                      setState(() => _showClearDialog = false),
-                  content: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      MiuixTextButton(
-                        tr("取消"),
-                        onPressed: () =>
-                            setState(() => _showClearDialog = false),
-                      ),
-                      const SizedBox(width: 8),
-                      MiuixButton(
-                        onPressed: () {
-                          setState(() => _showClearDialog = false);
-                          unawaited(player.clearQueue());
-                        },
-                        child: Text(tr("清空")),
-                      ),
-                    ],
+      content: (padding) => AdaptivePageBody(
+        padding: padding,
+        builder: (context, padding) => Material(
+          type: MaterialType.transparency,
+          child: ValueListenableBuilder<PlayerQueueSnapshot>(
+            valueListenable: player.queueNotifier,
+            builder: (context, snapshot, _) => Stack(
+              fit: StackFit.expand,
+              children: [
+                snapshot.tracks.isEmpty
+                    ? _empty(context, padding)
+                    : _queueList(context, padding, snapshot),
+                Positioned.fill(
+                  child: AdaptiveOverlayDialog(
+                    show: _showClearDialog,
+                    title: tr("清空播放队列"),
+                    summary: tr("当前播放也会停止。"),
+                    onDismissRequest: () =>
+                        setState(() => _showClearDialog = false),
+                    content: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        MiuixTextButton(
+                          tr("取消"),
+                          onPressed: () =>
+                              setState(() => _showClearDialog = false),
+                        ),
+                        MiuixButton(
+                          onPressed: () {
+                            setState(() => _showClearDialog = false);
+                            unawaited(player.clearQueue());
+                          },
+                          child: Text(tr("清空")),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

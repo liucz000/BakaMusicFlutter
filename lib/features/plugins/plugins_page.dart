@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../rust/bridge.dart';
 import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
 
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key});
@@ -118,6 +119,7 @@ class _PluginsPageState extends State<PluginsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(tr("删除 {0}？", [name])),
         content: Text(tr("移除插件及其本地脚本，已收藏歌曲将保留。")),
         actions: [
@@ -167,6 +169,7 @@ class _PluginsPageState extends State<PluginsPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(tr("插件日志")),
         content: SizedBox(
           width: 600,
@@ -204,6 +207,7 @@ class _PluginsPageState extends State<PluginsPage> {
       final values = await showDialog<Map<String, String>>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: Text(tr("{0} · 配置", [plugin.platform])),
           content: SingleChildScrollView(
             child: Column(
@@ -692,6 +696,7 @@ class _PluginsPageState extends State<PluginsPage> {
                       showDialog<void>(
                         context: context,
                         builder: (context) => AlertDialog(
+                          scrollable: true,
                           title: Text(name),
                           content: SingleChildScrollView(
                             child: SelectableText(
@@ -748,6 +753,7 @@ class _PluginsPageState extends State<PluginsPage> {
     AppLocale.watch(context);
 
     final colors = Theme.of(context).colorScheme;
+    final compact = AdaptiveLayout.of(context).compactHeight;
     return Scaffold(
       backgroundColor: colors.surface,
       appBar: AppBar(
@@ -761,190 +767,211 @@ class _PluginsPageState extends State<PluginsPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: ValueListenableBuilder<int>(
-        valueListenable: _bridge.catalogRevision,
-        builder: (context, _, child) {
-          final installed = _bridge.installedPlugins;
-          final visible = installed
-              .where((p) => p['kind'] == _sectionKind)
-              .toList();
-          final active = _bridge.pluginFor(_bridge.selectedLxId ?? '');
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr("你的音乐，更多来源"),
-                        style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.5,
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _bridge.catalogRevision,
+              builder: (context, _, child) {
+                final installed = _bridge.installedPlugins;
+                final visible = installed
+                    .where((p) => p['kind'] == _sectionKind)
+                    .toList();
+                final active = _bridge.pluginFor(_bridge.selectedLxId ?? '');
+                return CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          24,
+                          10,
+                          24,
+                          compact ? 12 : 22,
                         ),
-                      ),
-                      const SizedBox(height: 9),
-                      Text(
-                        tr("普通插件负责内容，LX 音源负责播放解析。"),
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.5,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      Material(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(18),
-                        clipBehavior: Clip.antiAlias,
-                        child: ListTile(
-                          leading: Icon(
-                            Icons.headphones_rounded,
-                            color: colors.primary,
-                          ),
-                          title: Text(
-                            tr("播放解析"),
-                            style: TextStyle(fontSize: 13),
-                          ),
-                          subtitle: Text(
-                            active?.platform ?? tr("使用普通插件"),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          trailing: active == null
-                              ? null
-                              : TextButton(
-                                  onPressed: _busy
-                                      ? null
-                                      : () =>
-                                            _run(() => _bridge.selectLx(null)),
-                                  child: Text(tr("重置")),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!compact) ...[
+                              Text(
+                                tr("你的音乐，更多来源"),
+                                style: TextStyle(
+                                  fontSize: 25,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.5,
                                 ),
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<String>(
-                          segments: [
-                            ButtonSegment(
-                              value: 'native',
-                              label: Text(
-                                tr("普通插件 {0}", [
-                                  installed
-                                      .where((p) => p['kind'] != 'lx')
-                                      .length,
-                                ]),
+                              ),
+                              const SizedBox(height: 9),
+                            ],
+                            Text(
+                              tr("普通插件负责内容，LX 音源负责播放解析。"),
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.5,
+                                color: colors.onSurfaceVariant,
                               ),
                             ),
-                            ButtonSegment(
-                              value: 'lx',
-                              label: Text(
-                                tr("LX 音源 {0}", [
-                                  installed
-                                      .where((p) => p['kind'] == 'lx')
-                                      .length,
-                                ]),
+                            SizedBox(height: compact ? 10 : 22),
+                            Material(
+                              color: colors.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(18),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                leading: Icon(
+                                  Icons.headphones_rounded,
+                                  color: colors.primary,
+                                ),
+                                title: Text(
+                                  tr("播放解析"),
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                                subtitle: Text(
+                                  active?.platform ?? tr("使用普通插件"),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                trailing: active == null
+                                    ? null
+                                    : TextButton(
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _run(
+                                                () => _bridge.selectLx(null),
+                                              ),
+                                        child: Text(tr("重置")),
+                                      ),
+                              ),
+                            ),
+                            SizedBox(height: compact ? 12 : 22),
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<String>(
+                                segments: [
+                                  ButtonSegment(
+                                    value: 'native',
+                                    label: Text(
+                                      tr("普通插件 {0}", [
+                                        installed
+                                            .where((p) => p['kind'] != 'lx')
+                                            .length,
+                                      ]),
+                                    ),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'lx',
+                                    label: Text(
+                                      tr("LX 音源 {0}", [
+                                        installed
+                                            .where((p) => p['kind'] == 'lx')
+                                            .length,
+                                      ]),
+                                    ),
+                                  ),
+                                ],
+                                selected: {_sectionKind},
+                                onSelectionChanged: (v) =>
+                                    setState(() => _sectionKind = v.first),
                               ),
                             ),
                           ],
-                          selected: {_sectionKind},
-                          onSelectionChanged: (v) =>
-                              setState(() => _sectionKind = v.first),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_busy)
-                const SliverToBoxAdapter(
-                  child: LinearProgressIndicator(minHeight: 2),
-                ),
-              if (_message != null && _message != '操作完成')
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: SelectableText(
-                      _message!,
-                      style: TextStyle(color: colors.error),
                     ),
-                  ),
-                ),
-              if (_bridge.startupPluginError != null)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _bridge.startupPluginError!,
-                      style: TextStyle(color: colors.error),
-                    ),
-                  ),
-                ),
-              if (visible.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(36, 46, 36, 24),
-                    child: Column(
-                      children: [
-                        Icon(
-                          _sectionKind == 'lx'
-                              ? Icons.graphic_eq_rounded
-                              : Icons.extension_outlined,
-                          size: 44,
-                          color: colors.outline,
-                        ),
-                        const SizedBox(height: 18),
-                        Text(
-                          _sectionKind == 'lx'
-                              ? tr("还没有 LX 音源")
-                              : tr("还没有普通插件"),
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
+                    if (_busy)
+                      const SliverToBoxAdapter(
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                    if (_message != null && _message != '操作完成')
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: SelectableText(
+                            _message!,
+                            style: TextStyle(color: colors.error),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _sectionKind == 'lx'
-                              ? tr("为已有的内容来源添加播放解析")
-                              : tr("添加插件后，即可搜索音乐和浏览歌单"),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colors.onSurfaceVariant,
+                      ),
+                    if (_bridge.startupPluginError != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            _bridge.startupPluginError!,
+                            style: TextStyle(color: colors.error),
                           ),
                         ),
-                        const SizedBox(height: 22),
-                        FilledButton.icon(
-                          onPressed: _showImport,
-                          icon: const Icon(Icons.add_rounded),
-                          label: Text(tr("添加插件")),
+                      ),
+                    if (visible.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(36, 46, 36, 24),
+                          child: Column(
+                            children: [
+                              Icon(
+                                _sectionKind == 'lx'
+                                    ? Icons.graphic_eq_rounded
+                                    : Icons.extension_outlined,
+                                size: 44,
+                                color: colors.outline,
+                              ),
+                              const SizedBox(height: 18),
+                              Text(
+                                _sectionKind == 'lx'
+                                    ? tr("还没有 LX 音源")
+                                    : tr("还没有普通插件"),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _sectionKind == 'lx'
+                                    ? tr("为已有的内容来源添加播放解析")
+                                    : tr("添加插件后，即可搜索音乐和浏览歌单"),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+                              FilledButton.icon(
+                                onPressed: _showImport,
+                                icon: const Icon(Icons.add_rounded),
+                                label: Text(tr("添加插件")),
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
+                      ),
+                    SliverReorderableList(
+                      itemCount: visible.length,
+                      proxyDecorator: (child, index, animation) => Material(
+                        type: MaterialType.transparency,
+                        child: child,
+                      ),
+                      onReorderItem: (oldIndex, newIndex) =>
+                          _reorder(visible, oldIndex, newIndex),
+                      itemBuilder: (context, i) => KeyedSubtree(
+                        key: ValueKey(visible[i]['platform']),
+                        child: _pluginCard(visible[i], i),
+                      ),
                     ),
-                  ),
-                ),
-              SliverReorderableList(
-                itemCount: visible.length,
-                proxyDecorator: (child, index, animation) =>
-                    Material(type: MaterialType.transparency, child: child),
-                onReorderItem: (oldIndex, newIndex) =>
-                    _reorder(visible, oldIndex, newIndex),
-                itemBuilder: (context, i) => KeyedSubtree(
-                  key: ValueKey(visible[i]['platform']),
-                  child: _pluginCard(visible[i], i),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: MediaQuery.paddingOf(context).bottom + 24,
-                ),
-              ),
-            ],
-          );
-        },
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: MediaQuery.paddingOf(context).bottom + 24,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

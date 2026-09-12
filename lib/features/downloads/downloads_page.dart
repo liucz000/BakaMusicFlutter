@@ -9,6 +9,10 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:path/path.dart' as p;
 
 import '../../download/download_service.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
+import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/adaptive/adaptive_sheet.dart';
+import '../../widgets/baka_menu.dart';
 
 class DownloadsPage extends StatelessWidget {
   const DownloadsPage({super.key});
@@ -64,6 +68,7 @@ class DownloadsPage extends StatelessWidget {
         task.state == DownloadTaskState.cancelled;
 
     return Padding(
+      key: ValueKey(task.id),
       padding: const EdgeInsets.only(bottom: 10),
       child: BakaCard(
         insideMargin: const EdgeInsets.fromLTRB(16, 14, 10, 12),
@@ -113,40 +118,58 @@ class DownloadsPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                MiuixOverlayIconDropdownMenu.entries(
-                  entries: [
-                    MiuixDropdownEntry(
-                      items: [
-                        if (active)
-                          MiuixDropdownItem(
-                            text: tr("取消"),
-                            icon: const Icon(Icons.close_rounded),
-                            onClick: () => unawaited(service.cancel(task.id)),
-                          ),
-                        if (retryable)
-                          MiuixDropdownItem(
-                            text: tr("继续下载"),
-                            icon: const Icon(Icons.refresh_rounded),
-                            onClick: () => service.retry(task.id),
-                          ),
-                        MiuixDropdownItem(
-                          text: tr("移除记录"),
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          onClick: () => unawaited(service.remove(task.id)),
-                        ),
-                        if (task.state == DownloadTaskState.completed &&
-                            File(task.filePath).existsSync())
-                          MiuixDropdownItem(
-                            text: tr("删除文件"),
-                            icon: const Icon(Icons.delete_forever_outlined),
-                            onClick: () => unawaited(
-                              service.remove(task.id, deleteFiles: true),
-                            ),
-                          ),
-                      ],
+                BakaMenu<String>(
+                  tooltip: tr('更多操作'),
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'details':
+                        _showDetails(context, task);
+                      case 'cancel':
+                        unawaited(service.cancel(task.id));
+                      case 'retry':
+                        service.retry(task.id);
+                      case 'remove':
+                        unawaited(service.remove(task.id));
+                      case 'delete':
+                        unawaited(service.remove(task.id, deleteFiles: true));
+                    }
+                  },
+                  items: [
+                    BakaMenuItem(
+                      'details',
+                      tr('详情'),
+                      icon: Icons.info_outline_rounded,
                     ),
+                    if (active)
+                      BakaMenuItem(
+                        'cancel',
+                        tr('取消'),
+                        icon: Icons.close_rounded,
+                      ),
+                    if (retryable)
+                      BakaMenuItem(
+                        'retry',
+                        tr('继续下载'),
+                        icon: Icons.refresh_rounded,
+                      ),
+                    BakaMenuItem(
+                      'remove',
+                      tr('移除记录'),
+                      icon: Icons.delete_outline_rounded,
+                    ),
+                    if (task.state == DownloadTaskState.completed &&
+                        File(task.filePath).existsSync())
+                      BakaMenuItem(
+                        'delete',
+                        tr('删除文件'),
+                        icon: Icons.delete_forever_outlined,
+                        destructive: true,
+                      ),
                   ],
-                  child: const Icon(Icons.more_vert),
+                  child: const SizedBox.square(
+                    dimension: 48,
+                    child: Icon(Icons.more_vert),
+                  ),
                 ),
               ],
             ),
@@ -173,15 +196,49 @@ class DownloadsPage extends StatelessWidget {
     );
   }
 
+  void _showDetails(BuildContext context, DownloadTask task) => unawaited(
+    showAdaptiveSheet<void>(
+      context,
+      builder: (context) => AdaptiveSheetBody(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                task.track.title,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+              SelectableText(_status(task)),
+              if (task.filePath.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                SelectableText(task.filePath),
+              ],
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(tr('关闭')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
 
     final service = DownloadService.instance;
+    final compact = AdaptiveLayout.of(context).compactHeight;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
         title: tr("下载管理"),
-        subtitle: tr("最多 {0} 个任务同时下载", [DownloadService.maxConcurrent]),
+        subtitle: compact
+            ? ''
+            : tr("最多 {0} 个任务同时下载", [DownloadService.maxConcurrent]),
         navigationIcon: MiuixIconButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Icon(Icons.arrow_back_rounded),
@@ -193,46 +250,61 @@ class DownloadsPage extends StatelessWidget {
           ),
         ],
       ),
-      content: (padding) => Material(
-        type: MaterialType.transparency,
-        child: ValueListenableBuilder<List<DownloadTask>>(
-          valueListenable: service.tasksNotifier,
-          builder: (context, tasks, _) {
-            if (tasks.isEmpty) {
-              final theme = MiuixTheme.of(context);
-              return Padding(
-                padding: padding,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.download_for_offline_outlined,
-                        size: 48,
-                        color: theme.colors.onSurfaceVariantSummary,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(tr("下载列表为空"), style: theme.textStyles.title3),
-                      const SizedBox(height: 6),
-                      Text(
-                        tr("在搜索结果的更多菜单中选择“下载”"),
-                        style: theme.textStyles.body2.copyWith(
-                          color: theme.colors.onSurfaceVariantSummary,
+      content: (padding) => AdaptivePageBody(
+        padding: padding,
+        builder: (context, padding) => Material(
+          type: MaterialType.transparency,
+          child: ValueListenableBuilder<List<DownloadTask>>(
+            valueListenable: service.tasksNotifier,
+            builder: (context, tasks, _) {
+              if (tasks.isEmpty) {
+                final theme = MiuixTheme.of(context);
+                return CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding:
+                            padding + const EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.download_for_offline_outlined,
+                                size: 48,
+                                color: theme.colors.onSurfaceVariantSummary,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                tr("下载列表为空"),
+                                style: theme.textStyles.title3,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                tr("在搜索结果的更多菜单中选择“下载”"),
+                                textAlign: TextAlign.center,
+                                style: theme.textStyles.body2.copyWith(
+                                  color: theme.colors.onSurfaceVariantSummary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                  ],
+                );
+              }
+              return ListView.builder(
+                key: const PageStorageKey('downloads-scroll'),
+                padding: padding + const EdgeInsets.only(top: 12, bottom: 24),
+                itemCount: tasks.length,
+                itemBuilder: (context, index) =>
+                    _taskCard(context, tasks[index]),
               );
-            }
-            return ListView(
-              padding: padding.copyWith(left: 16, right: 16, bottom: 24),
-              children: [
-                const SizedBox(height: 12),
-                for (final task in tasks) _taskCard(context, task),
-              ],
-            );
-          },
+            },
+          ),
         ),
       ),
     );

@@ -138,4 +138,102 @@ void main() {
     expect(find.text('A reply'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in [const Size(568, 320), const Size(844, 390)]) {
+    testWidgets(
+      'landscape comments preserve replies and reach pagination at $size',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final calls = <int>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(2),
+                padding: const EdgeInsets.fromLTRB(44, 0, 0, 21),
+                viewPadding: const EdgeInsets.fromLTRB(44, 0, 0, 21),
+              ),
+              child: child!,
+            ),
+            home: MusicCommentsPage(
+              track: Track(
+                platform: 'fixture',
+                id: 43,
+                title: 'Long song title / 很长的歌曲名称',
+                artists: ['A long artist name'],
+              ),
+              loader: (_, page) async {
+                calls.add(page);
+                return page == 1
+                    ? MusicCommentPage([
+                        comment(
+                          'landscape-1',
+                          List.filled(6, 'A long comment / 评论正文').join('\n'),
+                          replies: [
+                            {
+                              'id': 'landscape-reply',
+                              'nickName': 'Reply author',
+                              'avatar': '',
+                              'comment': 'Retained reply',
+                              'like': null,
+                              'createAt': null,
+                              'location': '',
+                              'replies': [],
+                            },
+                          ],
+                        ),
+                      ], false)
+                    : MusicCommentPage([
+                        comment('landscape-2', 'Last comment'),
+                      ], true);
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('评论加载失败'), findsNothing);
+        final state = tester.state(find.byType(MusicCommentsPage));
+        final scroll = find
+            .descendant(
+              of: find.byKey(const PageStorageKey('music-comments-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('1 条回复'),
+          180,
+          scrollable: scroll,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1 条回复'));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        expect(tester.state(find.byType(MusicCommentsPage)), same(state));
+        expect(find.text('Retained reply'), findsOneWidget);
+        expect(calls, [1]);
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('加载更多'),
+          180,
+          scrollable: scroll,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('加载更多'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('没有更多评论了'),
+          160,
+          scrollable: scroll,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('没有更多评论了').hitTestable(), findsOneWidget);
+        expect(calls, [1, 2]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

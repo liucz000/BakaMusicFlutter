@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../ui/adaptive/adaptive_layout.dart';
+import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
 import '../../services/library_service.dart';
@@ -168,106 +170,108 @@ class _MusicInputPageState extends State<MusicInputPage> {
           child: const Icon(Icons.arrow_back),
         ),
       ),
-      content: (padding) => Material(
-        color: theme.colors.background,
-        child: ListView(
-          padding: padding.add(
-            EdgeInsets.fromLTRB(
-              16,
-              20,
-              16,
-              MediaQuery.viewInsetsOf(context).bottom + 24,
-            ),
-          ),
-          children: [
-            if (!_ready)
-              const Center(child: MiuixCircularProgressIndicator())
-            else if (plugins.isEmpty)
-              Text(tr("暂无支持此功能的已启用插件"))
-            else if (sheet == null) ...[
-              BakaCard(
-                child: MiuixOverlayDropdownPreference(
-                  title: tr("来源插件"),
-                  items: [for (final plugin in plugins) plugin.platform],
-                  selectedIndex: plugins
-                      .indexWhere((p) => p.id == _selected)
-                      .clamp(0, plugins.length - 1),
-                  onSelectedIndexChange: (index) {
-                    if (!_busy) {
-                      setState(() {
-                        _selected = plugins[index].id;
-                        _error = null;
-                      });
-                    }
-                  },
+      content: (padding) => AdaptivePageBody(
+        padding: padding,
+        maxWidth: 720,
+        builder: (context, padding) => Material(
+          color: theme.colors.background,
+          child: ListView(
+            key: const PageStorageKey('music-input-scroll'),
+            padding: padding + const EdgeInsets.only(top: 20, bottom: 24),
+            children: [
+              if (!_ready)
+                const Center(child: MiuixCircularProgressIndicator())
+              else if (plugins.isEmpty)
+                Text(tr("暂无支持此功能的已启用插件"))
+              else if (sheet == null) ...[
+                BakaCard(
+                  child: MiuixWindowDropdownPreference(
+                    maxHeight: (AdaptiveLayout.of(context).visibleHeight - 16)
+                        .clamp(0, 600),
+                    title: tr("来源插件"),
+                    items: [for (final plugin in plugins) plugin.platform],
+                    selectedIndex: plugins
+                        .indexWhere((p) => p.id == _selected)
+                        .clamp(0, plugins.length - 1),
+                    onSelectedIndexChange: (index) {
+                      if (!_busy) {
+                        setState(() {
+                          _selected = plugins[index].id;
+                          _error = null;
+                        });
+                      }
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              BakaCard(
-                insideMargin: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    MiuixTextField(
-                      controller: _input,
-                      enabled: !_busy,
-                      label: widget.importPlaylist
-                          ? tr("歌单链接或 ID")
-                          : tr("歌曲 ID"),
-                      singleLine: true,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _submit(),
-                    ),
-                    const SizedBox(height: 20),
-                    MiuixButton(
-                      onPressed: _busy ? null : _submit,
-                      colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                      child: Text(
-                        _busy
-                            ? tr("正在处理…")
-                            : widget.importPlaylist
-                            ? tr("解析歌单")
-                            : tr("播放"),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (hints.isNotEmpty) ...[
                 const SizedBox(height: 20),
                 BakaCard(
                   insideMargin: const EdgeInsets.all(16),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(tr("插件说明"), style: theme.textStyles.subtitle),
-                      for (final hint in hints) ...[
-                        const SizedBox(height: 8),
-                        SelectableText(hint, style: theme.textStyles.body2),
-                      ],
+                      MiuixTextField(
+                        controller: _input,
+                        enabled: !_busy,
+                        label: widget.importPlaylist
+                            ? tr("歌单链接或 ID")
+                            : tr("歌曲 ID"),
+                        singleLine: true,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _submit(),
+                      ),
+                      const SizedBox(height: 20),
+                      MiuixButton(
+                        onPressed: _busy ? null : _submit,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(
+                          context,
+                        ),
+                        child: Text(
+                          _busy
+                              ? tr("正在处理…")
+                              : widget.importPlaylist
+                              ? tr("解析歌单")
+                              : tr("播放"),
+                        ),
+                      ),
                     ],
                   ),
                 ),
+                if (hints.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  BakaCard(
+                    insideMargin: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(tr("插件说明"), style: theme.textStyles.subtitle),
+                        for (final hint in hints) ...[
+                          const SizedBox(height: 8),
+                          SelectableText(hint, style: theme.textStyles.body2),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ] else
+                ImportPlaylistPreview(
+                  sheet: sheet,
+                  busy: _busy,
+                  saved: _saved,
+                  onSave: _save,
+                  onOpen: _open,
+                  onContinue: () => setState(() {
+                    _sheet = null;
+                    _input.clear();
+                    _error = null;
+                    _saved = false;
+                  }),
+                ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Text(_error!, style: TextStyle(color: theme.colors.error)),
               ],
-            ] else
-              ImportPlaylistPreview(
-                sheet: sheet,
-                busy: _busy,
-                saved: _saved,
-                onSave: _save,
-                onOpen: _open,
-                onContinue: () => setState(() {
-                  _sheet = null;
-                  _input.clear();
-                  _error = null;
-                  _saved = false;
-                }),
-              ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: theme.colors.error)),
             ],
-          ],
+          ),
         ),
       ),
     );

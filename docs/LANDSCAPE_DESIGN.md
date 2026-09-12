@@ -1,6 +1,6 @@
 # 全方位横屏与自适应布局方案
 
-日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情和首页已实现，主机验证通过，其余页面专项继续进行，设备验收待执行**。
+日期：2026-09-12。状态：**推荐方案已采用；导航/搜索、播放器、共享浮层、歌单详情、首页和次级页面适配已实现，定向主机验证通过，全量回归/构建接续执行，设备验收待执行**。
 
 入口：[交互预览](design/landscape/index.html) · [视觉依据](design/landscape/DESIGN_CONTEXT.md) · [iOS 实时状态](IOS_STATUS.md)。
 
@@ -8,7 +8,7 @@
 
 推荐 **B：紧凑侧栏** 作为手机横屏默认布局；在真正宽裕的平板/桌面窗口使用 **C：展开侧栏**。竖屏手机保留现有玻璃底栏。判断依据是**可用窗口宽高、键盘、安全区和内容最小尺寸**，而非简单的 `orientation == landscape`。
 
-交付包含设计规范、源码审计、交互预览、实施顺序及验收矩阵。用户已选择推荐方案：`78c9c44` 落地 Flutter 自适应壳层和搜索主滚动结构；本提交补齐低高度播放器和旋转保留。浮层及页面专项继续按第 10 节推进。预览是独立离线 HTML，不接入 App/WebView，不新增生产 JS 业务逻辑；Rust 业务合同保持不变。
+交付包含设计规范、源码审计、交互预览、实施顺序及验收矩阵。用户已选择推荐方案：`78c9c44` 落地 Flutter 自适应壳层和搜索主滚动结构；`531e491` 补齐低高度播放器和旋转保留；后续浮层及页面实施证据见第 12 节。预览是独立离线 HTML，不接入 App/WebView，不新增生产 JS 业务逻辑；Rust 业务合同保持不变。
 
 | 方向 | 导航 / 播放控制 | 优点 | 代价与决策 |
 | --- | --- | --- | --- |
@@ -310,7 +310,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
-### P1-C：首页推荐（本提交）
+### P1-C：首页推荐（`faf8d0f`）
 
 - 短高推荐封面降到 112 dp、榜单封面 48 dp；平台选择放进栏目标题，收起重复问候与装饰性副标题，缩小栏目间距；字体仍正常随系统缩放，竖屏保留原 164 dp 封面。
 - 首页纵向 feed 与推荐横向列表分开响应手势；仅保留推荐懒视口，宽度变化按“卡片 + 卡片内比例”恢复横向偏移。覆盖推荐已滚出主视口后旋转再返回，避免丢失位置；平台/异步 generation 合同保持，旋转不重新拉取推荐。
@@ -322,9 +322,26 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
+### P1-C：队列 / 下载 / 输入 / 插件 / 评论（本提交）
+
+- 新增 `AdaptivePageBody`，仅供独立小顶栏 Miuix 页面：滚动视口在顶栏下、IME/底部安全区上，避免聚焦/程序滚动把控件送到顶栏后；消费过的垂直 inset 从子树移除，原窗口指标留在 `AdaptiveLayoutScope`，全窗 popup host 不缩小。左右安全区不被 gutter 覆盖，普通内容限宽 960 dp、音乐输入 720 dp。
+- 队列改为单个 `CustomScrollView`：控制摘要可滚走，`SliverReorderableList` 保持懒构建和原拖排透明代理、双向滑删；保留同一 AutoScrollController、定位和当前歌曲。右侧刘海加入定位按钮避让；删至空队列同步禁用清空按钮；清空确认使用全内容可滚弹层。
+- 下载使用带任务 key 的 `ListView.builder`，3000 条不提前生成整列表；短高空态可滚动。菜单限高，详情面板展示完整标题、错误/状态和路径，确认/关闭位于键盘上方；任务和下载服务不因旋转重建。
+- 音乐输入移除重复键盘空白，表单/预览仍在共享卡片中。来源选择器改用窗口级 Miuix 控件，修复原局部 popup controller 随懒内容销毁后的回调异常。插件主页面增加水平 SafeArea、960 dp 上限和短高紧凑标题；四类 Material 对话框允许标题/内容整体滚动。
+- 评论使用 760 dp 阅读列、短高 56 dp 缩略封面；主列表、回复展开和可选择正文使用独立 PageStorageKey，避免展开布尔值与内部滚动偏移的类型冲突。旋转不重复加载，展开回复和分页行为保留。
+- Windows / Flutter **3.47.2** / Dart **3.13.2**：分析零问题；9 文件 **50 项通过**。新增回归验证真实 Rust 队列/插件合同、568×320/844×390、160 dp IME、1.6–2 倍文字、左右刘海、3000 条懒构建、拖排手柄 48 dp / 边缘自动滚动 / 滑删 / 删除末项、导入草稿/预览/回复旋转保留和分页末项。首轮评论测试的回复 fixture 缺少协议必填字段，补齐后复跑通过；未放宽生产解析合同。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter analyze --no-pub
+  flutter test --no-pub --concurrency=1 --reporter expanded test/secondary_landscape_test.dart test/music_input_test.dart test/plugins_page_test.dart test/plugin_sort_page_test.dart test/music_comments_page_test.dart test/queue_swipe_tile_test.dart test/player_queue_test.dart test/import_playlist_preview_test.dart test/current_track_locator_test.dart
+  ```
+
+- 日志位于已忽略的 `artifacts/landscape-secondary-tests.log` 与 `artifacts/landscape-secondary-analyze.log`，不随源码提交。全量 Flutter 回归和 Android ARM64 debug 构建接续执行；本节不是 Apple/设备验证记录。
+
 ### 设计预览与后续
 
 - 已完成源码审计、方案及离线交互预览；覆盖 A/B/C 导航比较、窗口预设/旋转、搜索/滚动、键盘占位、播放/队列、设置 section 卡片。
 - Chrome **152.0.7977.83**：36 项浏览器检查通过，控制台与资源加载无错误；验证命令和边界见 [预览说明](design/landscape/DESIGN_CONTEXT.md)。HTML 检查不替代 Flutter 或设备结果。
-- 下一步：**P1-C 队列/下载/插件/音乐输入等页面专项**。折叠铰链、宽屏 master-detail、读屏及性能/真实键盘继续为待验收范围。
+- 下一步：**汇总 P0/P1 全量回归及 Android 构建**；MV 系统方向恢复、折叠铰链、宽屏 master-detail、宽窗尾侧队列、读屏及性能/真实键盘继续为待验收范围。尚未把所有设计项标为交付完成。
 - 本轮未执行 Android/iOS 真机、Apple 编译、签名或续签测试；不把共用 UI 主机测试标成 iOS 完成。

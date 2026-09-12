@@ -147,4 +147,112 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     expect(find.text('请选择插件类型后重新导入。'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'short plugin import retains code through IME rotation and submits once',
+    (tester) async {
+      tester.view.physicalSize = const Size(568, 320);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const platform = 'Landscape imported with a long name for rotations';
+      const code =
+          "module.exports={platform:'$platform',description:'Fixture details',search:async()=>({data:[]})};";
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(1.6),
+                padding: EdgeInsets.fromLTRB(
+                  44,
+                  0,
+                  0,
+                  MediaQuery.viewInsetsOf(context).bottom > 0 ? 0 : 21,
+                ),
+                viewPadding: const EdgeInsets.fromLTRB(44, 0, 0, 21),
+              ),
+              child: child!,
+            ),
+            home: const PluginsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state(find.byType(PluginsPage));
+      await tester.tap(find.byTooltip('添加插件'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('粘贴代码'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('粘贴代码'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).first,
+        'landscape-import.js',
+      );
+      await tester.enterText(find.byType(TextField).last, code);
+      final input = tester
+          .widget<TextField>(find.byType(TextField).first)
+          .controller;
+      final script = tester
+          .widget<TextField>(find.byType(TextField).last)
+          .controller;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+      for (final size in [const Size(390, 844), const Size(844, 390)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.state(find.byType(PluginsPage)), same(state));
+        expect(input!.text, 'landscape-import.js');
+        expect(script!.text, code);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.ensureVisible(find.text('导入插件'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.text('导入插件')).dy,
+        lessThanOrEqualTo(230),
+      );
+      await tester.tap(find.text('导入插件'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      final bridge = RustBridge.instance;
+      final plugin = bridge.pluginCatalog.singleWhere(
+        (p) => p.platform == platform,
+      );
+      addTearDown(() => bridge.removePlugin(plugin.id));
+      expect(find.byType(TextField), findsNothing);
+      final scroll = find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text(platform),
+        140,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text(platform)).dx,
+        greaterThanOrEqualTo(44),
+      );
+      final card = find
+          .ancestor(of: find.text(platform), matching: find.byType(Container))
+          .first;
+      final menu = find.descendant(of: card, matching: find.byTooltip('插件选项'));
+      await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('插件信息'));
+      await tester.pumpAndSettle();
+      expect(find.text('关闭').hitTestable(), findsOneWidget);
+      expect(tester.getBottomLeft(find.text('关闭')).dy, lessThanOrEqualTo(230));
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

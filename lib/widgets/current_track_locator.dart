@@ -144,7 +144,7 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
                       widget.child,
                       if (_visible && _index(current) >= 0)
                         Positioned(
-                          right: 16,
+                          right: 16 + MediaQuery.paddingOf(context).right,
                           bottom:
                               widget.bottom +
                               MediaQuery.paddingOf(context).bottom,

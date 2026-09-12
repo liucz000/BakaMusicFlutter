@@ -111,8 +111,8 @@ module.exports={platform:'Second',version:'1',hints:{getMusicInfo:'Second ID ins
     expect(find.text('Song ID instructions'), findsOneWidget);
     expect(find.text('Playlist link instructions'), findsNothing);
     tester
-        .widget<MiuixOverlayDropdownPreference>(
-          find.byType(MiuixOverlayDropdownPreference),
+        .widget<MiuixWindowDropdownPreference>(
+          find.byType(MiuixWindowDropdownPreference),
         )
         .onSelectedIndexChange!(1);
     await tester.pumpAndSettle();
@@ -120,4 +120,79 @@ module.exports={platform:'Second',version:'1',hints:{getMusicInfo:'Second ID ins
     expect(find.text('Song ID instructions'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in [const Size(568, 320), const Size(844, 390)]) {
+    testWidgets('input and preview actions stay above IME at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: const MiuixSystemTheme(
+            child: MusicInputPage(importPlaylist: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state(find.byType(MusicInputPage));
+      final scroll = find
+          .descendant(
+            of: find.byKey(const PageStorageKey('music-input-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        120,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'url');
+      final controller = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller;
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(MusicInputPage)), same(state));
+      expect(controller!.text, 'url');
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      tester.state<ScrollableState>(scroll).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('解析歌单'),
+        120,
+        scrollable: scroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.text('解析歌单')).dy,
+        lessThanOrEqualTo(size.height - 160),
+      );
+      await tester.tap(find.text('解析歌单'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Imported playlist'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('import-continue')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey('import-continue'))).dy,
+        lessThanOrEqualTo(size.height - 160),
+      );
+      await tester.tap(find.byKey(const ValueKey('import-continue')));
+      await tester.pumpAndSettle();
+      expect(controller.text, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
