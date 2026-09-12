@@ -9,6 +9,12 @@
 - Android now reads the Xiaomi shortcut app-op before requesting a pin and returns
   `permission_denied` for explicit ignore/error. Other manufacturers and unknown
   reflection results retain the standard ShortcutManager flow.
+- The Android manifest now declares `com.android.launcher.permission.INSTALL_SHORTCUT`,
+  which is required for the Xiaomi/HyperOS home-screen shortcut switch to apply
+  to this package. Existing pinned entries use `updateShortcuts` as the complete
+  operation; a second pin request is no longer sent after a successful update.
+- When a launcher reports `requestPinShortcut` as unsupported, Android also sends
+  the legacy install broadcast used by several OEM launchers and ADB containers.
 - The OEM operation follows the same convention documented in
   [Telegram XiaomiUtilities](https://github.com/DrKLO/Telegram/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/XiaomiUtilities.java).
   This is an OEM extension, not a portable Android permission API.

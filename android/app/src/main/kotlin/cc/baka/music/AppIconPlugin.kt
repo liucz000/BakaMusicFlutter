@@ -79,18 +79,40 @@ class AppIconPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     .setIntent(Intent.makeMainActivity(ComponentName(context, MainActivity::class.java)))
                     .build()
                 val pinned = manager.pinnedShortcuts.any { it.id == SHORTCUT_ID }
-                if (pinned && !manager.updateShortcuts(listOf(shortcut))) {
-                    result.success("rate_limited")
+                if (pinned) {
+                    // Updating an existing pinned shortcut is a complete
+                    // operation. A second pin request can make HyperOS drop
+                    // the icon refresh after updateShortcuts succeeds.
+                    result.success(
+                        if (manager.updateShortcuts(listOf(shortcut))) "updated"
+                        else "rate_limited",
+                    )
                     return
                 }
-                // Request the same stable ID even when another launcher has it
-                // pinned. The active launcher owns confirmation/deduplication.
+
                 val requested = manager.requestPinShortcut(shortcut, null)
-                result.success(when {
-                    pinned -> "updated"
-                    requested -> "requested"
-                    else -> "unavailable"
-                })
+                if (requested) {
+                    result.success("requested")
+                    return
+                }
+
+                // A few OEM launchers report that pinning is unsupported while
+                // still handling the legacy install broadcast. This is also a
+                // useful compatibility path for Android containers used by ADB.
+                context.sendBroadcast(
+                    Intent("com.android.launcher.action.INSTALL_SHORTCUT").apply {
+                        putExtra(Intent.EXTRA_SHORTCUT_NAME, "BakaMusic")
+                        putExtra(
+                            Intent.EXTRA_SHORTCUT_INTENT,
+                            Intent.makeMainActivity(
+                                ComponentName(context, MainActivity::class.java),
+                            ),
+                        )
+                        putExtra(Intent.EXTRA_SHORTCUT_ICON, bitmap)
+                        putExtra("duplicate", false)
+                    },
+                )
+                result.success("requested")
             } finally {
                 if (bitmap !== decoded) bitmap.recycle()
                 decoded.recycle()
