@@ -9,12 +9,14 @@ class SearchTabs extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.secondary = false,
+    this.scrollable = false,
   });
 
   final Map<String, String> labels;
   final String selected;
   final ValueChanged<String> onSelected;
   final bool secondary;
+  final bool scrollable;
 
   Widget _button(BuildContext context, MapEntry<String, String> entry) {
     final theme = MiuixTheme.of(context);
@@ -34,10 +36,10 @@ class SearchTabs extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: foreground,
           backgroundColor: background,
-          minimumSize: Size(secondary ? 56 : 0, secondary ? 30 : 32),
+          minimumSize: Size(secondary || scrollable ? 64 : 0, 48),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           padding: EdgeInsets.symmetric(
-            horizontal: secondary ? 12 : 4,
+            horizontal: secondary || scrollable ? 12 : 4,
             vertical: 6,
           ),
           shape: RoundedRectangleBorder(
@@ -60,7 +62,10 @@ class SearchTabs extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(18, secondary ? 0 : 4, 18, 4),
       child: SizedBox(
         width: double.infinity,
-        child: secondary
+        child:
+            secondary ||
+                scrollable ||
+                MediaQuery.textScalerOf(context).scale(1) > 1.3
             ? SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(

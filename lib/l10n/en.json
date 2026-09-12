@@ -1,4 +1,8 @@
 {
+  "导航": "Navigation",
+  "展开导航": "Expand navigation",
+  "收起导航": "Collapse navigation",
+  "搜索筛选": "Search filters",
   "本地": "Local",
   "YRC解析失败: {0}, 错误: {1}": "YRC parsing failed: {0}, error: {1}",
   "QRC解析失败: {0}, 错误: {1}": "QRC parsing failed: {0}, error: {1}",

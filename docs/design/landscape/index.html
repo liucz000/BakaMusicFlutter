@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>BakaMusic · 横屏布局设计</title>
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Visual system: Miuix semantic surface #F7F7F7 / #FFFFFF; primary #3482FF.
+       Platform fonts (the app does not bundle MiSans), 4/8/12/16/24 rhythm.
+       Body 15–16, section 18, compact title 20; 48 px minimum action targets.
+       All music, lyrics and settings below are explicitly local design samples. -->
+  <svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H15v-6H9v6H3Z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16m5-16 6 15M3 20h18"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9 3-1 3-3 1-2 4 2 2v4l4 3 3-1 3 1 4-3v-4l2-2-2-4-3-1-1-3Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M7 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4v16M16 4v16"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m5 5 10 7-10 7ZM19 5v14"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M3 5h14M3 10h14M3 15h9m6-2 5 4-5 4Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h9m5 0h2M4 12h3m5 0h8M4 18h11m5 0h0"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><rect x="8" y="3" width="9" height="17" rx="2"/><path d="M5 7H2V4M2 7a9 9 0 0 1 8-6m9 16h3v3m0-3a9 9 0 0 1-8 6"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M10 17V5l10-2v12M10 8l10-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L20 5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20 3 11C-2 3 8 0 12 7c4-7 14-4 9 4Z"/></symbol>
+  </svg>
+
+  <main class="design-board">
+    <header class="board-header">
+      <div class="brand"><img src="logo.png" alt="BakaMusic 标志" width="48" height="48"><div><strong>BakaMusic</strong><span>横屏与自适应布局 / 2026.09</span></div></div>
+      <a href="../../LANDSCAPE_DESIGN.md" class="document-link">完整实施方案 ↗</a>
+    </header>
+    <section class="intro">
+      <div><p class="eyebrow">LAYOUT STUDY</p><h1>让横屏，真正好用。</h1><p>把空间还给音乐。侧边导航、紧凑顶栏，以及真正滚得动的搜索。</p></div>
+      <span class="status-label">设计预览 · 尚未接入应用</span>
+    </section>
+
+    <section class="directions" aria-label="三种导航方案比较">
+      <button class="direction" data-variant="bottom" aria-pressed="false"><span class="diagram d-bottom" aria-hidden="true"><i></i><b></b><em></em></span><span><strong>A · 保留底栏</strong><small>熟悉，但依然占用两层高度</small></span></button>
+      <button class="direction selected" data-variant="rail" aria-pressed="true"><span class="diagram d-rail" aria-hidden="true"><i></i><b></b><em></em></span><span><strong>B · 紧凑侧栏 <mark>推荐</mark></strong><small>手机横屏，优先释放纵向空间</small></span></button>
+      <button class="direction" data-variant="expanded" aria-pressed="false"><span class="diagram d-expanded" aria-hidden="true"><i></i><b></b><em></em></span><span><strong>C · 宽屏工作台</strong><small>展开导航，仅在宽裕窗口启用</small></span></button>
+    </section>
+
+    <section class="preview-tools" aria-label="预览控制">
+      <label class="preset-label">窗口<select id="preset"><option value="844,390">844 × 390 · 手机横屏</option><option value="667,375">667 × 375 · 紧凑横屏</option><option value="568,320">568 × 320 · 极短横屏</option><option value="1024,600">1024 × 600 · 中等窗口</option><option value="1280,800">1280 × 800 · 宽屏</option><option value="390,844">390 × 844 · 竖屏回归</option></select></label>
+      <button id="rotate" class="tool-button"><svg class="icon"><use href="#i-rotate"/></svg>旋转</button>
+      <button id="tweaks-toggle" class="tool-button" aria-expanded="true" aria-controls="tweaks">显示选项</button>
+      <div class="tweaks" id="tweaks">
+        <label><input id="ime-toggle" type="checkbox">键盘占位</label>
+        <label><input id="cutout-toggle" type="checkbox">安全区</label>
+        <label><input id="dark-toggle" type="checkbox">深色</label>
+        <label><input id="large-toggle" type="checkbox">大字号</label>
+      </div>
+    </section>
+    <div class="viewport-caption"><strong id="layout-label">紧凑侧栏</strong><span id="metrics-label">844 × 390</span><span id="mode-note">实际窗口按可用宽度排版</span></div>
+
+    <section class="preview-stage" aria-label="可交互应用预览">
+      <div class="app-window" id="app-window" data-nav="rail" data-page="search" data-focus="false" data-player="false">
+        <div class="app-safe" id="app-safe">
+          <aside class="app-rail" aria-label="侧边导航">
+            <div class="rail-brand"><img src="logo.png" width="32" height="32" alt=""><strong>BakaMusic</strong></div>
+            <nav id="rail-nav" aria-label="主要页面"></nav>
+            <div class="rail-footnote">让音乐更合心意</div>
+          </aside>
+          <div class="workspace">
+            <section class="app-page" data-page="search" aria-label="搜索页">
+              <form class="search-toolbar" id="search-form">
+                <button type="button" class="icon-button nav-menu" data-action="navigation" aria-label="打开导航"><svg class="icon"><use href="#i-menu"/></svg></button>
+                <div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="query">搜索歌曲、专辑、作者或歌单</label><input id="query" type="search" value="夜航" placeholder="搜索歌曲 / 专辑 / 作者 / 歌单" autocomplete="off"><button type="button" class="icon-button" id="clear-query" aria-label="清空搜索"><svg class="icon"><use href="#i-close"/></svg></button></div>
+                <button type="button" class="icon-button" data-action="filters" aria-label="搜索筛选"><svg class="icon"><use href="#i-filter"/></svg></button>
+                <button type="submit" class="text-button search-submit">搜索</button>
+              </form>
+              <div class="scroll-region search-scroll" id="search-scroll" tabindex="0" aria-label="搜索内容，可上下滚动">
+                <div class="filter-row"><div class="kind-tabs" id="kind-tabs" aria-label="搜索类型"></div><button class="source-button" data-action="filters"><span id="provider-label">演示音源</span><svg class="icon"><use href="#i-down"/></svg></button></div>
+                <div id="search-discovery" hidden><div class="section-heading"><h2>历史搜索</h2><span>演示历史</span></div><div class="history-chips" id="history-chips"></div><div class="section-heading"><h2>热搜区域</h2></div><div class="empty-note">真实应用从当前插件获取热搜。此处只展示排版，不制造推荐数据。</div></div>
+                <div id="search-results"><div class="results-meta"><span id="results-label">“夜航” · 30 个排版样本</span><span class="sample-label">示例数据</span></div><div id="track-list"></div><p class="list-end">已到最后一个排版样本</p></div>
+              </div>
+            </section>
+
+            <section class="app-page" data-page="home" aria-label="首页" hidden>
+              <header class="page-toolbar"><button class="icon-button nav-menu" data-action="navigation" aria-label="打开导航"><svg class="icon"><use href="#i-menu"/></svg></button><h2>首页</h2><button class="text-button" data-action="filters">演示音源 <svg class="icon"><use href="#i-down"/></svg></button></header>
+              <div class="scroll-region content-scroll" tabindex="0" aria-label="首页内容"><div class="section-heading"><h2>精选歌单</h2><span>网格随内容宽度重排</span></div><div class="cover-grid" id="home-grid"></div><div class="section-heading"><h2>榜单区域</h2></div><div class="empty-note">此模型不接音乐服务。真实推荐、榜单和错误提示都置于同一主滚动区域。</div></div>
+            </section>
+
+            <section class="app-page" data-page="library" aria-label="音乐库" hidden>
+              <header class="page-toolbar"><button class="icon-button nav-menu" data-action="navigation" aria-label="打开导航"><svg class="icon"><use href="#i-menu"/></svg></button><h2>音乐库</h2><button class="text-button" data-action="import">导入</button></header>
+              <div class="scroll-region content-scroll" tabindex="0" aria-label="音乐库内容"><div class="quick-links"><button data-action="queue"><svg class="icon"><use href="#i-heart"/></svg>喜欢的音乐</button><button data-action="downloads"><svg class="icon"><use href="#i-library"/></svg>下载管理</button><button data-action="queue"><svg class="icon"><use href="#i-queue"/></svg>播放队列</button></div><div class="section-heading"><h2>我的歌单</h2><span>本地排版示意</span></div><div class="cover-grid" id="library-grid"></div></div>
+            </section>
+
+            <section class="app-page" data-page="settings" aria-label="设置页" hidden>
+              <header class="page-toolbar"><button class="icon-button nav-menu" data-action="navigation" aria-label="打开导航"><svg class="icon"><use href="#i-menu"/></svg></button><h2>设置</h2><span class="sample-label">仅影响此预览</span></header>
+              <div class="scroll-region content-scroll" tabindex="0" aria-label="设置内容"><div class="settings-sections">
+                <section class="setting-section"><h3>外观</h3><div class="setting-card"><label class="setting-row"><span><strong>深色模式</strong><small>沿用 Miuix 语义配色</small></span><input id="setting-dark" class="switch" type="checkbox"></label><label class="setting-row"><span><strong>大字号预览</strong><small>保留文字大小，用排版适应空间</small></span><input id="setting-large" class="switch" type="checkbox"></label><div class="setting-row"><span><strong>导航布局</strong><small>由窗口约束自动选择</small></span><span class="value-text" id="setting-nav">紧凑侧栏</span></div></div></section>
+                <section class="setting-section"><h3>播放与后台</h3><div class="setting-card"><label class="setting-row"><span><strong>显示翻译歌词</strong><small>布局演示，不更改应用偏好</small></span><input id="translation-toggle" class="switch" type="checkbox" checked></label><div class="setting-row"><span><strong>后台播放</strong><small>系统能力另行进行设备验收</small></span><span class="value-text">待实装验证</span></div></div></section>
+                <section class="setting-section"><h3>下载与文件</h3><div class="setting-card"><button class="setting-row" data-action="path"><span><strong>下载路径</strong><small>Music / BakaMusic（示意）</small></span><svg class="icon"><use href="#i-down"/></svg></button><button class="setting-row" data-action="naming"><span><strong>文件命名</strong><small>作者 - 歌曲名</small></span><svg class="icon"><use href="#i-down"/></svg></button></div></section>
+                <section class="setting-section"><h3>插件与备份</h3><div class="setting-card"><button class="setting-row" data-action="import"><span><strong>插件导入</strong><small>检查短高窗口中的输入与确认</small></span><svg class="icon"><use href="#i-down"/></svg></button><div class="setting-row"><span><strong>备份与迁移</strong><small>本设计稿不读写用户资料</small></span><span class="value-text">布局示意</span></div></div></section>
+              </div></div>
+            </section>
+
+            <footer class="mini-player" id="mini-player"><button class="now-track" data-action="player"><span class="mini-cover" aria-hidden="true"><svg class="icon"><use href="#i-music"/></svg></span><span class="now-meta"><strong id="mini-title">夜航 · 排版样本 01</strong><small>演示曲目 · 不播放音频</small></span></button><button class="icon-button play-toggle" aria-label="播放演示状态"><svg class="icon"><use href="#i-play"/></svg></button><button class="icon-button mini-next" data-action="next" aria-label="下一首演示曲目"><svg class="icon"><use href="#i-next"/></svg></button><button class="icon-button" data-action="queue" aria-label="打开播放队列"><svg class="icon"><use href="#i-queue"/></svg></button><div class="mini-progress" aria-hidden="true"></div></footer>
+            <nav class="bottom-nav" id="bottom-nav" aria-label="底部导航"></nav>
+          </div>
+
+          <section class="player-view" aria-label="全屏播放器预览">
+            <header class="page-toolbar"><button class="icon-button" data-action="close-player" aria-label="返回原页面"><svg class="icon"><use href="#i-back"/></svg></button><h2>正在播放 <span class="sample-label">交互示意</span></h2><button class="text-button" id="player-page-toggle">封面 / 歌词</button><button class="icon-button" data-action="queue" aria-label="打开播放队列"><svg class="icon"><use href="#i-queue"/></svg></button></header>
+            <div class="player-stage"><div class="album-side"><div class="art-wrap"><div class="album-cover"><svg class="icon"><use href="#i-music"/></svg><span>封面占位</span></div></div><div class="player-info"><strong id="player-title">夜航 · 排版样本 01</strong><small>演示曲目 · 无音频输出</small></div><label class="seek-control"><span class="sr-only">演示播放进度</span><input id="seek" type="range" min="0" max="100" value="34"><span><small id="elapsed">01:12</small><small>03:32</small></span></label><div class="transport"><button class="icon-button" data-action="previous" aria-label="上一首演示曲目"><svg class="icon previous-icon"><use href="#i-next"/></svg></button><button class="icon-button play-toggle primary-play" aria-label="播放演示状态"><svg class="icon"><use href="#i-play"/></svg></button><button class="icon-button" data-action="next" aria-label="下一首演示曲目"><svg class="icon"><use href="#i-next"/></svg></button></div></div><div class="lyrics-side" tabindex="0" aria-label="歌词排版示例，可滚动"><p class="lyric-note">歌词排版示例 / 非真实播放</p><p>让每一行歌词</p><p class="current-line">都找到自己的位置</p><small class="translation">Let every line find its place.</small><p>横屏，也有呼吸的空间</p><p>向下滚动，继续阅读</p><small class="translation">Scroll to keep reading.</small><p>保留你刚才的停留</p><p>音乐不因旋转而中断</p></div></div>
+          </section>
+        </div>
+
+        <div class="mock-keyboard" id="mock-keyboard" hidden><div><span>键盘占位 · 非系统输入法</span><button id="dismiss-ime" class="text-button">收起键盘</button></div><div class="keyboard-keys" aria-hidden="true"><span>Q W E R T Y U I O P</span><span>A S D F G H J K L</span><span>⇧　 Z X C V B N M　 ⌫</span><span>123　　　空格　　　搜索</span></div></div>
+        <div class="app-overlay" id="app-overlay" hidden><button class="overlay-backdrop" aria-label="关闭浮层"></button><section class="overlay-panel" role="dialog" aria-modal="true" aria-labelledby="overlay-title"><header><h2 id="overlay-title">播放队列</h2><button id="overlay-close" class="icon-button" aria-label="关闭浮层"><svg class="icon"><use href="#i-close"/></svg></button></header><div class="overlay-body" id="overlay-body"></div><footer class="overlay-footer" id="overlay-footer" hidden></footer></section></div>
+        <div class="feedback" id="feedback" role="status" hidden></div>
+      </div>
+    </section>
+    <div class="preview-footnote"><span>试一试：输入搜索 → 滚动结果 → 打开队列 → 旋转窗口 → 回到原位置。</span><span>数据、键盘和安全区均为示意。</span></div>
+    <section class="design-notes"><article><span>01 / 空间</span><h2>把垂直空间还给内容</h2><p>手机横屏不再堆叠大标题、两排筛选和双胶囊。80 dp 侧栏 + 单层播放条，搜索直接成为顶栏。</p></article><article><span>02 / 滚动</span><h2>只固定真正必要的控件</h2><p>筛选、结果统计和结果共享一条滚动链。键盘弹出时收起外围导航，输入与列表继续可用。</p></article><article><span>03 / 连续性</span><h2>旋转，只改变排版</h2><p>页面、输入、选中曲目、滚动位置都保留。真实播放、歌词时钟和分页仍沿用现有业务服务。</p></article></section>
+    <footer class="board-footer"><a href="DESIGN_CONTEXT.md">设计依据与验证范围</a><span>下一步：自适应壳层 → 搜索重排 → 播放器与浮层 → 全页面验收</span></footer>
+  </main>
+  <script>
+    window.LANDSCAPE_DEFAULTS = /*EDITMODE-BEGIN*/{"variant":"rail","width":844,"height":390,"keyboard":false,"cutout":false,"dark":false,"large":false}/*EDITMODE-END*/;
+  </script>
+  <script src="prototype.js"></script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
+import 'package:baka_music/widgets/baka_menu.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -117,6 +118,9 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
   testWidgets('cover search submits song query and restricts search to music', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(view(query: 'Cover song', cover: true));
     await settle(tester);
     expect(find.byType(SearchTabs), findsOneWidget);
@@ -130,6 +134,9 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
     tester,
   ) async {
     Track? selectedTrack;
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final player = PlayerService.instance;
     final before = player.currentTrack.value;
     await tester.pumpWidget(
@@ -221,8 +228,45 @@ getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
   );
 
   testWidgets(
+    'landscape source menu preserves the provider and music search contract',
+    (tester) async {
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'search.selection.v1',
+        jsonEncode({
+          'kind': 'music',
+          'pluginId': bridge.pluginFor('Songs')!.id,
+        }),
+      );
+      await tester.pumpWidget(view(query: 'Wide song', cover: true));
+      await settle(tester);
+      expect(find.byType(SearchTabs), findsNothing);
+      BakaMenu<String> menu() => tester
+          .widgetList<BakaMenu<String>>(find.byType(BakaMenu<String>))
+          .singleWhere((menu) => menu.tooltip == '搜索筛选');
+      expect(menu().selected, 'platform:Songs');
+      expect(menu().items.map((item) => item.value), [
+        'platform:Songs',
+        'platform:Both',
+      ]);
+      await tester.tap(find.byTooltip('搜索筛选'));
+      await settle(tester);
+      await tester.tap(find.text('Both').last);
+      await settle(tester);
+      expect(menu().selected, 'platform:Both');
+      expect(find.text('Wide song:music:Both'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'selected provider survives global reorder and falls back on removal',
     (tester) async {
+      tester.view.physicalSize = const Size(390, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         'search.selection.v1',

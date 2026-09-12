@@ -10,7 +10,9 @@ import 'glass_dock.dart';
 import 'playback_progress.dart';
 
 class MiniPlayerBar extends StatelessWidget {
-  const MiniPlayerBar({super.key});
+  const MiniPlayerBar({super.key, this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -31,10 +33,19 @@ class MiniPlayerBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+                  padding: EdgeInsets.fromLTRB(
+                    10,
+                    compact ? 4 : 7,
+                    6,
+                    compact ? 4 : 7,
+                  ),
                   child: Row(
                     children: [
-                      TrackArtwork(url: current?.artwork, size: 48, radius: 24),
+                      TrackArtwork(
+                        url: current?.artwork,
+                        size: compact ? 40 : 48,
+                        radius: compact ? 14 : 24,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -50,7 +61,7 @@ class MiniPlayerBar extends StatelessWidget {
                                 color: colors.onSurface,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            SizedBox(height: compact ? 1 : 3),
                             Text(
                               current?.artists.join(' / ') ??
                                   tr("从搜索或音乐库选择一首歌"),
@@ -61,7 +72,7 @@ class MiniPlayerBar extends StatelessWidget {
                                 color: colors.onSurfaceVariantSummary,
                               ),
                             ),
-                            const SizedBox(height: 5),
+                            SizedBox(height: compact ? 2 : 5),
                             const PlaybackProgress(),
                           ],
                         ),
@@ -82,6 +93,12 @@ class MiniPlayerBar extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (compact)
+                        IconButton(
+                          tooltip: tr('下一首'),
+                          onPressed: current == null ? null : player.next,
+                          icon: const Icon(Icons.skip_next_rounded),
+                        ),
                       IconButton(
                         tooltip: tr("播放队列"),
                         icon: const Icon(Icons.queue_music_rounded),

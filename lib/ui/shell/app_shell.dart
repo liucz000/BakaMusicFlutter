@@ -7,8 +7,11 @@ import '../../features/home/home_page.dart';
 import '../../features/library/library_page.dart';
 import '../../features/search/search_page.dart';
 import '../../features/settings/settings_page.dart';
+import '../../services/player_service.dart';
+import '../../widgets/baka_menu.dart';
 import '../../widgets/glass_dock.dart';
 import '../../widgets/mini_player_bar.dart';
+import '../adaptive/adaptive_layout.dart';
 import 'retained_tab_view.dart';
 import '../system_bars.dart';
 
@@ -22,6 +25,9 @@ class _AppShellState extends State<AppShell> {
   int _tab = 0;
   final _tabNotifier = ValueNotifier(0);
   final _snackbarHost = MiuixSnackbarHostState();
+  final _railState = MiuixNavigationRailState(
+    initialValue: MiuixNavigationRailValue.expanded,
+  );
   final _behaviors = List.generate(
     4,
     (_) => MiuixExitUntilCollapsedScrollBehavior(),
@@ -31,6 +37,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _tabNotifier.dispose();
+    _railState.dispose();
     for (final behavior in _behaviors) {
       behavior.state.dispose();
     }
@@ -44,11 +51,33 @@ class _AppShellState extends State<AppShell> {
     _tabNotifier.value = index;
   }
 
-  Widget _page(int index, EdgeInsets shellPadding, bool keyboard) {
+  Widget _navigationMenu() => BakaMenu<int>(
+    tooltip: tr('导航'),
+    selected: _tab,
+    items: [
+      for (var i = 0; i < _titles.length; i++)
+        BakaMenuItem(i, tr(_titles[i]), icon: GlassNavigationBar.icons[i]),
+    ],
+    onSelected: _switchTab,
+    child: const SizedBox.square(
+      dimension: 48,
+      child: Icon(Icons.menu_rounded),
+    ),
+  );
+
+  Widget _page(int index, EdgeInsets shellPadding, AdaptiveLayout layout) {
+    final searchToolbar = index == 1 && layout.compactHeader;
     return MiuixScaffold(
       containerColor: MiuixTheme.of(context).colors.surface,
-      topBar: keyboard
-          ? MiuixSmallTopAppBar(title: tr(_titles[index]))
+      topBar: searchToolbar
+          ? null
+          : layout.compactHeader
+          ? MiuixSmallTopAppBar(
+              title: tr(_titles[index]),
+              navigationIcon: layout.showNavigationMenu
+                  ? _navigationMenu()
+                  : null,
+            )
           : MiuixTopAppBar(
               title: tr(_titles[index]),
               subtitle: tr(_subtitles[index]),
@@ -59,7 +88,13 @@ class _AppShellState extends State<AppShell> {
         final insets = padding.copyWith(bottom: shellPadding.bottom);
         final page = switch (index) {
           0 => HomePage(padding: insets),
-          1 => SearchPage(padding: insets, snackbarHost: _snackbarHost),
+          1 => SearchPage(
+            padding: insets,
+            snackbarHost: _snackbarHost,
+            navigationAction: layout.showNavigationMenu
+                ? _navigationMenu()
+                : null,
+          ),
           2 => LibraryPage(
             padding: insets,
             tabNotifier: _tabNotifier,
@@ -68,8 +103,95 @@ class _AppShellState extends State<AppShell> {
           _ => SettingsPage(padding: insets, snackbarHost: _snackbarHost),
         };
         return MiuixScrollBehaviorListener(
-          behavior: _behaviors[index],
-          child: page,
+          // A small/search toolbar must not continue snapping the list using
+          // the old large-title expansion after rotation or an IME change.
+          behavior: layout.compactHeader
+              ? MiuixExitUntilCollapsedScrollBehavior(
+                  state: _behaviors[index].state,
+                  canScroll: () => false,
+                )
+              : _behaviors[index],
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: index == 0
+                    ? 1440
+                    : index == 1
+                    ? 1060
+                    : 960,
+              ),
+              child: page,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _rail(AdaptiveLayout layout) => SafeArea(
+    bottom: false,
+    left: false,
+    right: false,
+    child: MiuixNavigationRail(
+      key: const ValueKey('app-navigation-rail'),
+      state: layout.navigation == AppNavigationLayout.expandedRail
+          ? _railState
+          : null,
+      defaultWindowInsetsPadding: false,
+      showDivider: false,
+      iconSize: 24,
+      itemVerticalPadding: layout.compactHeight ? 4 : 12,
+      expandContentDescription: tr('展开导航'),
+      collapseContentDescription: tr('收起导航'),
+      children: [
+        for (var i = 0; i < _titles.length; i++)
+          MiuixNavigationRailItem(
+            key: ValueKey('navigation-rail-$i'),
+            selected: _tab == i,
+            onPressed: () => _switchTab(i),
+            icon: Icon(GlassNavigationBar.icons[i]),
+            label: tr(_titles[i]),
+          ),
+      ],
+    ),
+  );
+
+  Widget _dock(AdaptiveLayout layout) {
+    if (layout.keyboardVisible) return const SizedBox.shrink();
+    return ValueListenableBuilder(
+      valueListenable: PlayerService.instance.currentTrack,
+      builder: (context, track, _) {
+        if (track == null && !layout.showBottomNavigation) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            layout.showBottomNavigation ? 8 : 4,
+            16,
+            layout.showBottomNavigation ? 12 : 8,
+          ),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: layout.showBottomNavigation ? 520 : 960,
+              ),
+              child: BackdropGroup(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (track != null)
+                      MiniPlayerBar(compact: !layout.showBottomNavigation),
+                    if (track != null && layout.showBottomNavigation)
+                      const SizedBox(height: 8),
+                    if (layout.showBottomNavigation)
+                      GlassNavigationBar(index: _tab, onSelected: _switchTab),
+                  ],
+                ),
+              ),
+            ),
+          ),
         );
       },
     );
@@ -78,54 +200,59 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bakaSystemBarStyle(MiuixTheme.of(context).brightness),
       child: Material(
         color: MiuixTheme.of(context).colors.surface,
-        child: MiuixScaffold(
-          containerColor: MiuixTheme.of(context).colors.surface,
-          snackbarHost: MiuixSnackbarHost(state: _snackbarHost),
-          bottomBar: keyboard > 0
-              ? null
-              : Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    8,
-                    16,
-                    MediaQuery.viewPaddingOf(context).bottom + 12,
-                  ),
-                  child: Center(
-                    heightFactor: 1,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 520),
-                      child: BackdropGroup(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const MiniPlayerBar(),
-                            const SizedBox(height: 8),
-                            GlassNavigationBar(
-                              index: _tab,
-                              onSelected: _switchTab,
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final layout = AdaptiveLayout.from(
+              MediaQuery.of(context),
+              windowSize: bounds.biggest,
+            );
+            return AdaptiveLayoutScope(
+              layout: layout,
+              // Root popup host stays full-window; only ordinary content is
+              // resized. Keep the Row/Expanded/RetainedTabView ancestry stable.
+              child: MiuixScaffold(
+                content: (_) => Padding(
+                  padding: layout.bodyInsets,
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeLeft: true,
+                    removeRight: true,
+                    removeBottom: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (layout.showRail)
+                          _rail(layout)
+                        else
+                          const SizedBox.shrink(),
+                        Expanded(
+                          child: MiuixScaffold(
+                            contentWindowInsets: EdgeInsets.zero,
+                            snackbarHost: MiuixSnackbarHost(
+                              state: _snackbarHost,
                             ),
-                          ],
+                            bottomBar: _dock(layout),
+                            content: (padding) => RetainedTabView(
+                              key: const ValueKey('app-retained-pages'),
+                              index: _tab,
+                              children: [
+                                for (var i = 0; i < 4; i++)
+                                  _page(i, padding, layout),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
-          // Keep the root popup host full-height. Miuix dialogs consume IME
-          // insets themselves; only ordinary page content is resized here.
-          content: (padding) => Padding(
-            padding: EdgeInsets.only(bottom: keyboard),
-            child: RetainedTabView(
-              index: _tab,
-              children: [
-                for (var i = 0; i < 4; i++) _page(i, padding, keyboard > 0),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
