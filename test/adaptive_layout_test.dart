@@ -12,7 +12,12 @@ void main() {
     const Size(600, 480): AppNavigationLayout.rail,
     const Size(667, 375): AppNavigationLayout.rail,
     const Size(844, 390): AppNavigationLayout.rail,
-    const Size(768, 1024): AppNavigationLayout.rail,
+    const Size(600, 1000): AppNavigationLayout.bottom,
+    const Size(768, 1024): AppNavigationLayout.bottom,
+    const Size(1200, 2000): AppNavigationLayout.bottom,
+    const Size(1200, 1200): AppNavigationLayout.bottom,
+    const Size(2000, 1200): AppNavigationLayout.expandedRail,
+    const Size(1000, 600): AppNavigationLayout.rail,
     const Size(1199, 800): AppNavigationLayout.rail,
     const Size(1200, 599): AppNavigationLayout.rail,
     const Size(1200, 600): AppNavigationLayout.expandedRail,
@@ -88,6 +93,8 @@ void main() {
     );
     expect(portrait.visibleHeight, lessThan(portrait.safeSize.width));
     expect(portrait.isLandscape, isFalse);
+    expect(portrait.navigation, AppNavigationLayout.bottom);
+    expect(portrait.showRail, isFalse);
     final cutout = AdaptiveLayout.from(
       const MediaQueryData(
         size: Size(640, 600),
@@ -95,6 +102,7 @@ void main() {
       ),
     );
     expect(cutout.isLandscape, isFalse);
+    expect(cutout.navigation, AppNavigationLayout.bottom);
     final square = AdaptiveLayout.from(
       const MediaQueryData(size: Size(600, 600)),
     );

@@ -32,7 +32,7 @@ void main() {
     expect(right.padding, const EdgeInsets.fromLTRB(0, 28, 44, 21));
     expect(right.systemGestureInsets, const EdgeInsets.fromLTRB(0, 0, 12, 21));
     expect(right.displayFeatures, isEmpty);
-    expect(AdaptiveLayout.from(right).navigation, AppNavigationLayout.rail);
+    expect(AdaptiveLayout.from(right).navigation, AppNavigationLayout.bottom);
   });
 
   for (final state in [

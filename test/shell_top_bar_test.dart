@@ -196,16 +196,15 @@ void main() {
       expectNoTopBar(tester, index, safeTop: safe.top);
     }
 
-    // A portrait tablet uses a rail too; that alone must not hide its headers.
-    await mount(tester, const Size(768, 1024), safe: safe);
-    expectRailDistribution(tester);
+    // Rotation to a wide portrait tablet restores the bottom dock and headers.
+    await mount(tester, const Size(1200, 2000), safe: safe);
+    expect(find.byKey(const ValueKey('app-navigation-rail')), findsNothing);
     for (var index = 0; index < titles.length; index++) {
       await selectTab(tester, index);
       expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
-      expect(
-        find.byType(MiuixSmallTopAppBar),
-        index == 1 ? findsNothing : findsOneWidget,
-      );
+      expect(find.byTooltip(titles[index]), findsOneWidget);
+      expect(find.byType(MiuixTopAppBar), findsOneWidget);
+      expect(tester.takeException(), isNull);
     }
 
     await mount(tester, const Size(390, 844), safe: safe);

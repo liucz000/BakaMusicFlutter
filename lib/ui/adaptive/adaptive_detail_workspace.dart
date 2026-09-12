@@ -41,7 +41,8 @@ class AdaptiveWorkspaceLayout {
       );
     }
     final available = display.usableSize(primary);
-    if (navigation.safeSize.width < 1000 ||
+    if (!navigation.isLandscape ||
+        navigation.safeSize.width < 1000 ||
         navigation.safeSize.height < 600 ||
         available.height < 280) {
       return AdaptiveWorkspaceLayout._(

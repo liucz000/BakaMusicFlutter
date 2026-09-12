@@ -36,7 +36,11 @@ class AdaptiveLayout {
         math.max(safe.bottom, ime.bottom),
       ),
       keyboardVisible: ime.bottom > 0,
-      navigation: width >= 1200 && height >= 600
+      // A wide portrait tablet still uses the bottom dock. Evaluate orientation
+      // before width breakpoints, using the safe window before IME resizing.
+      navigation: width <= height
+          ? AppNavigationLayout.bottom
+          : width >= 1200 && height >= 600
           ? AppNavigationLayout.expandedRail
           : width >= 600 || (width >= 520 && height < 480)
           ? AppNavigationLayout.rail

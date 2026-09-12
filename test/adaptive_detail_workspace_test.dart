@@ -18,6 +18,9 @@ void main() {
     const Size(1000, 599): false,
     const Size(1000, 600): true,
     const Size(1280, 800): true,
+    const Size(1200, 2000): false,
+    const Size(1200, 1200): false,
+    const Size(2000, 1200): true,
     const Size(390, 844): false,
     const Size(844, 390): false,
   }.entries) {
