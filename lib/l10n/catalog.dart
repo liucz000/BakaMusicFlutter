@@ -691,6 +691,9 @@ const english = <String, String>{
   "已恢复默认图片，请重新导出桌面图标":
       "Default image restored. Export your home screen icon again.",
   "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试": "Home screen shortcut permission is off. In system Settings → Apps → BakaMusic → Other permissions, allow home screen shortcuts, then retry.",
+  "颜色值（#RRGGBB）": "Color value (#RRGGBB)",
+  "请输入 6 位十六进制颜色值，例如 #6750A4":
+      "Enter a 6-digit hexadecimal color, e.g. #6750A4",
 };
 const traditionalChinese = <String, String>{
   "选择一个项目查看详情": "選擇一個項目查看詳情",
@@ -1360,4 +1363,6 @@ const traditionalChinese = <String, String>{
   "已恢复默认图片，请重新导出桌面图标": "已恢復預設圖片，請重新匯出主畫面圖示",
   "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试":
       "桌面捷徑權限已關閉，請在系統設定 → 應用程式管理 → BakaMusic → 其他權限中允許建立桌面捷徑，然後重試",
+  "颜色值（#RRGGBB）": "顏色值（#RRGGBB）",
+  "请输入 6 位十六进制颜色值，例如 #6750A4": "請輸入 6 位十六進位顏色值，例如 #6750A4",
 };

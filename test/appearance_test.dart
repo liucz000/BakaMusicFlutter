@@ -114,6 +114,88 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('custom seed hex input validates, syncs, saves and cancels', (
+    tester,
+  ) async {
+    const original = Color(0xFF3482FF);
+    AppearanceSettings.instance.value = const AppearanceOptions(
+      mode: MiuixColorSchemeMode.monetLight,
+      seed: original,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MiuixSystemTheme(
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: AppearancePreferences(onError: () => fail('Save failed')),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> openEditor() async {
+      final dropdown = tester
+          .widgetList<MiuixOverlayDropdownPreference>(
+            find.byType(MiuixOverlayDropdownPreference),
+          )
+          .firstWhere((widget) => widget.title == '主题种子色');
+      dropdown.onSelectedIndexChange!(appearanceSeedColors.length + 1);
+      await tester.pumpAndSettle();
+    }
+
+    final input = find.byKey(const ValueKey('seed-color-hex-input'));
+    MiuixButton apply() => tester.widget<MiuixButton>(
+      find.ancestor(of: find.text('应用颜色'), matching: find.byType(MiuixButton)),
+    );
+    await openEditor();
+    expect(tester.widget<MiuixTextField>(input).controller!.text, '#3482FF');
+    expect(
+      find.ancestor(of: input, matching: find.byType(MiuixCard)),
+      findsOneWidget,
+    );
+    for (final value in ['', '#123', '#GG0000', '#FF123456']) {
+      await tester.enterText(input, value);
+      await tester.pump();
+      expect(apply().onPressed, isNull);
+      expect(find.text('请输入 6 位十六进制颜色值，例如 #6750A4'), findsOneWidget);
+      expect(AppearanceSettings.instance.value.seed, original);
+    }
+    for (final value in ['a1b2c3', ' #a1B2c3 ']) {
+      await tester.enterText(input, value);
+      await tester.pump();
+      expect(apply().onPressed, isNotNull);
+      expect(
+        tester.widget<MiuixColorPicker>(find.byType(MiuixColorPicker)).color,
+        const Color(0xFFA1B2C3),
+      );
+    }
+    tester
+        .widget<MiuixColorPicker>(find.byType(MiuixColorPicker))
+        .onColorChanged(const Color(0xFF112233));
+    await tester.pump();
+    expect(tester.widget<MiuixTextField>(input).controller!.text, '#112233');
+    await tester.enterText(input, '#a1b2c3');
+    await tester.pump();
+    await tester.runAsync(() async {
+      await (apply().onPressed! as Future<void> Function())();
+    });
+    await tester.pumpAndSettle();
+    expect(input, findsNothing);
+    final restored = AppearanceSettings();
+    await restored.restore();
+    expect(restored.value.seed, const Color(0xFFA1B2C3));
+    restored.dispose();
+    await openEditor();
+    await tester.enterText(input, 'invalid');
+    await tester.pump();
+    tester.widget<MiuixTextButton>(find.byType(MiuixTextButton)).onPressed!();
+    await tester.pumpAndSettle();
+    await openEditor();
+    expect(tester.widget<MiuixTextField>(input).controller!.text, '#A1B2C3');
+    expect(apply().onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Monet fallback follows brightness and can be disabled', (
     tester,
   ) async {

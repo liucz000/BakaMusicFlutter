@@ -21,6 +21,21 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
   Color? _draft;
   MiuixColorSpace _space = MiuixColorSpace.hsv;
   bool _saving = false;
+  final _hexController = TextEditingController();
+  bool _invalidHex = false;
+
+  void _setDraft(Color color) {
+    _draft = color;
+    _invalidHex = false;
+    _hexController.text =
+        '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+  }
+
+  @override
+  void dispose() {
+    _hexController.dispose();
+    super.dispose();
+  }
 
   Future<void> _save(
     AppearanceOptions Function(AppearanceOptions) change,
@@ -82,7 +97,8 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                   onSelectedIndexChange: (index) {
                     if (index == seeds.length + 1) {
                       setState(
-                        () => _draft = options.seed ?? const Color(0xFF6750A4),
+                        () =>
+                            _setDraft(options.seed ?? const Color(0xFF6750A4)),
                       );
                     } else {
                       setState(() => _draft = null);
@@ -112,9 +128,46 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                           color: _draft!,
                           colorSpace: _space,
                           onColorChanged: (color) {
-                            if (!_saving) setState(() => _draft = color);
+                            if (!_saving) setState(() => _setDraft(color));
                           },
                         ),
+                        const SizedBox(height: 12),
+                        MiuixTextField(
+                          key: const ValueKey('seed-color-hex-input'),
+                          controller: _hexController,
+                          label: tr('颜色值（#RRGGBB）'),
+                          singleLine: true,
+                          enabled: !_saving,
+                          keyboardType: TextInputType.text,
+                          onChanged: (value) {
+                            final hex = value.trim();
+                            final valid = RegExp(r'^#?[0-9a-fA-F]{6}$')
+                                .hasMatch(hex);
+                            setState(() {
+                              _invalidHex = !valid;
+                              if (valid) {
+                                _draft = Color(
+                                  0xFF000000 |
+                                      int.parse(
+                                        hex.replaceFirst('#', ''),
+                                        radix: 16,
+                                      ),
+                                );
+                              }
+                            });
+                          },
+                        ),
+                        if (_invalidHex)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              tr('请输入 6 位十六进制颜色值，例如 #6750A4'),
+                              style: TextStyle(
+                                color: MiuixTheme.of(context).colors.error,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 12),
                         Wrap(
                           spacing: 8,
                           children: [
@@ -125,7 +178,7 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                                   : () => setState(() => _draft = null),
                             ),
                             MiuixButton(
-                              onPressed: _saving
+                              onPressed: _saving || _invalidHex
                                   ? null
                                   : () async {
                                       final color = _draft!;
