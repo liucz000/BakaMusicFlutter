@@ -1,0 +1,76 @@
+import 'package:baka_music/features/library/library_stat_card.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  for (final width in [320.0, 390.0, 844.0]) {
+    for (final scale in [1.0, 2.0]) {
+      for (final value in ['13 小时 2 分', '123456 小时 59 分', '123456 hr 59 min']) {
+        testWidgets('listening statistic $width/$scale/$value stays complete', (
+          tester,
+        ) async {
+          tester.view.physicalSize = Size(width, 1200);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await tester.pumpWidget(
+            MiuixSystemTheme(
+              child: MaterialApp(
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: Scaffold(
+                  body: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Expanded(
+                          child: LibraryStatCard(
+                            icon: Icons.play_circle_outline_rounded,
+                            value: '123456 次',
+                            label: '累计播放',
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: LibraryStatCard(
+                            icon: Icons.timer_outlined,
+                            value: value,
+                            label: '累计聆听',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          for (final text in [value, '累计聆听', '123456 次', '累计播放']) {
+            final finder = find.text(text);
+            final paragraph = tester.renderObject<RenderParagraph>(finder);
+            expect(paragraph.didExceedMaxLines, isFalse);
+            expect(paragraph.maxLines, isNull);
+            expect(paragraph.overflow, isNot(TextOverflow.ellipsis));
+            final card = find.ancestor(
+              of: finder,
+              matching: find.byType(LibraryStatCard),
+            );
+            final bounds = tester.getRect(card);
+            final textBounds = tester.getRect(finder);
+            expect(bounds.contains(textBounds.topLeft), isTrue);
+            expect(
+              bounds.contains(textBounds.bottomRight - const Offset(.01, .01)),
+              isTrue,
+            );
+          }
+        });
+      }
+    }
+  }
+}

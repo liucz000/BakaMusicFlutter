@@ -19,6 +19,7 @@ import '../../services/plugin_discovery.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'music_input_page.dart';
+import 'library_stat_card.dart';
 
 enum _LibraryView { overview, favorites, history, playlist }
 
@@ -450,56 +451,6 @@ class _LibraryPageState extends State<LibraryPage> {
         : tr("{0} 小时 {1} 分", [hours, remainingMinutes]);
   }
 
-  Widget _statCard({
-    required BuildContext context,
-    required IconData icon,
-    required String value,
-    required String label,
-  }) {
-    final theme = MiuixTheme.of(context);
-    return BakaCard(
-      insideMargin: const EdgeInsets.all(16),
-      child: SizedBox(
-        height: 62,
-        child: Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: theme.colors.secondaryContainer,
-                borderRadius: BorderRadius.circular(13),
-              ),
-              alignment: Alignment.center,
-              child: Icon(icon, color: theme.colors.primary, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textStyles.subtitle,
-                  ),
-                  Text(
-                    label,
-                    style: theme.textStyles.body2.copyWith(
-                      color: theme.colors.onSurfaceVariantSummary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _playlistCard(BuildContext context, PlaylistSummary playlist) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -578,10 +529,10 @@ class _LibraryPageState extends State<LibraryPage> {
           child: Text(tr("听歌统计"), style: theme.textStyles.title3),
         ),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _statCard(
-                context: context,
+              child: LibraryStatCard(
                 icon: Icons.play_circle_outline_rounded,
                 value: tr("{0} 次", [_stats.totalPlayCount]),
                 label: tr("累计播放"),
@@ -589,8 +540,7 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _statCard(
-                context: context,
+              child: LibraryStatCard(
                 icon: Icons.timer_outlined,
                 value: _formatListenedTime(_stats.totalListenedMs),
                 label: tr("累计聆听"),
