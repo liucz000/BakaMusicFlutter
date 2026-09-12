@@ -4,6 +4,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../features/search/search_page.dart';
 import '../services/backup_file_service.dart';
+import '../download/download_postprocess.dart';
 import 'track_artwork.dart';
 import 'lyric_offset_sheet.dart';
 
@@ -108,6 +109,11 @@ Future<void> showTrackActions(
         BakaMenuItem('cover', tr("搜索封面"), icon: Icons.image_search_rounded),
         BakaMenuItem('lrc', tr("下载歌词 LRC"), icon: Icons.lyrics_outlined),
         BakaMenuItem(
+          'downloadCover',
+          tr("下载封面"),
+          icon: Icons.save_alt_rounded,
+        ),
+        BakaMenuItem(
           'lyricOffset',
           tr("歌词偏移"),
           icon: Icons.sync_alt_rounded,
@@ -187,6 +193,32 @@ Future<void> showTrackActions(
             ScaffoldMessenger.of(context)
                 .showSnackBar(SnackBar(content: Text(tr("歌词已更新"))));
           }
+        }
+        return;
+      case 'downloadCover':
+        final player = PlayerService.instance;
+        final current = player.currentTrack.value;
+        final source =
+            current?.platform == track.platform && current?.id == track.id
+            ? current ?? track
+            : track;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(tr("正在获取封面…"))));
+        final cover = await fetchDownloadCover(source.artwork);
+        if (!context.mounted) return;
+        if (cover == null) throw StateError(tr("暂无可下载的封面"));
+        final name = '${track.title} - ${track.artists.join(', ')}'.replaceAll(
+          RegExp(r'[<>:"/\\|?*\x00-\x1f]'),
+          '_',
+        );
+        final path = await BackupFileService.saveBytes(
+          '$name.${cover.fileExtension}',
+          cover.bytes,
+          mimeType: cover.mimeType,
+        );
+        if (path != null && context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(tr("封面已保存：{0}", [path]))));
         }
         return;
       case 'lrc':

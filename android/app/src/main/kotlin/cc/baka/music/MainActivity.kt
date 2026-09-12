@@ -29,7 +29,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private var pendingResult: MethodChannel.Result? = null
-    private var pendingPayload: String? = null
+    private var pendingPayload: ByteArray? = null
 
     // Use the window's texture composition path for Android containers where
     // a separate SurfaceView can remain black after returning from Home.
@@ -150,17 +150,30 @@ class MainActivity : AudioServiceActivity() {
                     result.error("directory_picker", error.message, null)
                 }
             }
-            "saveBackup" -> {
+            "saveBackup", "saveBytes" -> {
                 val fileName =
                     call.argument<String>("fileName") ?: "MusicFreeBackup.json"
-                pendingPayload = call.argument<String>("payload") ?: ""
+                pendingPayload = if (call.method == "saveBytes") {
+                    call.argument<ByteArray>("bytes") ?: run {
+                        result.error("document_io", "Missing binary data", null)
+                        return
+                    }
+                } else {
+                    (call.argument<String>("payload") ?: "").toByteArray(Charsets.UTF_8)
+                }
                 pendingResult = result
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = call.argument<String>("mimeType") ?: "application/json"
                     putExtra(Intent.EXTRA_TITLE, fileName)
                 }
-                startActivityForResult(intent, REQUEST_SAVE_BACKUP)
+                try {
+                    startActivityForResult(intent, REQUEST_SAVE_BACKUP)
+                } catch (error: Exception) {
+                    pendingPayload = null
+                    pendingResult = null
+                    result.error("document_io", error.message, null)
+                }
             }
 
             "pickBackup", "pickPlugin" -> {
@@ -205,10 +218,10 @@ class MainActivity : AudioServiceActivity() {
                 // A content URI is not a filesystem path; accept local volumes only.
                 result.success(localDirectoryPath(uri))
             } else if (requestCode == REQUEST_SAVE_BACKUP) {
-                val payload = pendingPayload ?: ""
+                val payload = pendingPayload ?: byteArrayOf()
                 pendingPayload = null
                 contentResolver.openOutputStream(uri, "wt")!!
-                    .bufferedWriter(Charsets.UTF_8).use { it.write(payload) }
+                    .use { it.write(payload) }
                 result.success(uri.toString())
             } else {
                 val grantFlags = data.flags and

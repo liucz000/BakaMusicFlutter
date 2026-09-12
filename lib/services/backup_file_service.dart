@@ -14,6 +14,25 @@ class BackupFileService {
 
   static const _channel = MethodChannel('cc.baka.music/documents');
 
+  /// Saves original binary data; cancellation returns null, as with [save].
+  static Future<String?> saveBytes(
+    String fileName,
+    Uint8List bytes, {
+    required String mimeType,
+  }) async {
+    if (Platform.isAndroid) {
+      return _channel.invokeMethod<String>('saveBytes', {
+        'fileName': fileName,
+        'bytes': bytes,
+        'mimeType': mimeType,
+      });
+    }
+    final directory = await getApplicationDocumentsDirectory();
+    final file = File('${directory.path}${Platform.pathSeparator}$fileName');
+    await file.writeAsBytes(bytes, flush: true);
+    return file.path;
+  }
+
   /// 返回保存位置；用户关闭系统选择器时返回 null。
   static Future<String?> save(
     String fileName,

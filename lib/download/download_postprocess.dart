@@ -53,6 +53,14 @@ class DownloadCover {
   const DownloadCover(this.bytes, this.mimeType);
   final Uint8List bytes;
   final String mimeType;
+
+  String get fileExtension => switch (mimeType) {
+    'image/jpeg' => 'jpg',
+    'image/png' => 'png',
+    'image/gif' => 'gif',
+    'image/webp' => 'webp',
+    _ => throw StateError(tr("封面内容不是受支持的图片")),
+  };
 }
 
 String combineDownloadedLyrics(LyricText text) {
@@ -102,7 +110,7 @@ Future<DownloadCover?> fetchDownloadCover(
     }
     final builder = BytesBuilder(copy: false);
     var length = 0;
-    await for (final chunk in response) {
+    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
       length += chunk.length;
       if (length > maxBytes) {
         throw StateError(tr("封面超过 {0}MB", [maxBytes ~/ (1024 * 1024)]));

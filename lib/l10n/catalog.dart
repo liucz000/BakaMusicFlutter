@@ -580,6 +580,10 @@ const english = <String, String>{
   "延后": "Delay",
   "作者: {0}": "Artist: {0}",
   "专辑: {0}": "Album: {0}",
+  "下载封面": "Download cover",
+  "正在获取封面…": "Fetching cover…",
+  "暂无可下载的封面": "No cover available to download",
+  "封面已保存：{0}": "Cover saved: {0}",
 };
 const traditionalChinese = <String, String>{
   "导航": "導覽",
@@ -1154,4 +1158,8 @@ const traditionalChinese = <String, String>{
   "延后": "延後",
   "作者: {0}": "作者: {0}",
   "专辑: {0}": "專輯: {0}",
+  "下载封面": "下載封面",
+  "正在获取封面…": "正在取得封面…",
+  "暂无可下载的封面": "暫無可下載的封面",
+  "封面已保存：{0}": "封面已儲存：{0}",
 };
