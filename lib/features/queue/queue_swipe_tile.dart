@@ -10,7 +10,7 @@ Widget queueDragProxy(Widget child, int index, Animation<double> animation) =>
     Material(type: MaterialType.transparency, child: child);
 
 /// Gestures only: the caller removes the entry through the native queue service.
-class QueueSwipeTile extends StatelessWidget {
+class QueueSwipeTile extends StatefulWidget {
   const QueueSwipeTile({
     super.key,
     required this.onRemove,
@@ -21,23 +21,43 @@ class QueueSwipeTile extends StatelessWidget {
   final Widget child;
 
   @override
+  State<QueueSwipeTile> createState() => _QueueSwipeTileState();
+}
+
+class _QueueSwipeTileState extends State<QueueSwipeTile> {
+  double _swipeProgress = 0;
+
+  @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
-    Widget background(Alignment alignment) => BakaCard(
-      insideMargin: EdgeInsets.zero,
-      child: ColoredBox(
-        color: colors.error,
-        child: Align(
-          alignment: alignment,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.delete_outline_rounded, color: colors.onError),
-                const SizedBox(width: 8),
-                Text(tr('从列表移除'), style: TextStyle(color: colors.onError)),
-              ],
+    Widget background(AlignmentDirectional alignment) => Align(
+      alignment: alignment,
+      child: FractionallySizedBox(
+        widthFactor: _swipeProgress,
+        heightFactor: 1,
+        // Round the revealed width itself. Dismissible clips a full-width
+        // background with a rectangle, cutting off its two inner corners.
+        child: BakaCard(
+          insideMargin: EdgeInsets.zero,
+          child: ColoredBox(
+            color: colors.error,
+            // Keep the label at its natural width during tiny reveals; the
+            // card clips it without squeezing the Row into a layout overflow.
+            child: OverflowBox(
+              alignment: alignment,
+              minWidth: 0,
+              maxWidth: double.infinity,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.delete_outline_rounded, color: colors.onError),
+                    const SizedBox(width: 8),
+                    Text(tr('从列表移除'), style: TextStyle(color: colors.onError)),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -63,10 +83,12 @@ class QueueSwipeTile extends StatelessWidget {
             DismissDirection.startToEnd: 0.45,
             DismissDirection.endToStart: 0.45,
           },
-          background: background(Alignment.centerLeft),
-          secondaryBackground: background(Alignment.centerRight),
-          onDismissed: (_) => onRemove(),
-          child: child,
+          background: background(AlignmentDirectional.centerStart),
+          secondaryBackground: background(AlignmentDirectional.centerEnd),
+          onUpdate: (details) =>
+              setState(() => _swipeProgress = details.progress),
+          onDismissed: (_) => widget.onRemove(),
+          child: widget.child,
         ),
       ),
     );

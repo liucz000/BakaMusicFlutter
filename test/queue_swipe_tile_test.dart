@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:baka_music/features/queue/queue_swipe_tile.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,7 +86,11 @@ void main() {
                           },
                           child: const BakaCard(
                             insideMargin: EdgeInsets.zero,
-                            child: SizedBox(height: 80, child: Text('Track')),
+                            child: SizedBox(
+                              width: double.infinity,
+                              height: 80,
+                              child: Text('Track'),
+                            ),
                           ),
                         )
                       : const SizedBox.shrink(),
@@ -148,6 +156,154 @@ void main() {
       expect(find.text('Track'), findsNothing);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  for (final brightness in Brightness.values) {
+    for (final textDirection in TextDirection.values) {
+      for (final direction in [-1.0, 1.0]) {
+        testWidgets('swipe $direction paints rounded reveal and foreground '
+            '($brightness, $textDirection)', (tester) async {
+          const pageColor = Colors.pink;
+          final theme = brightness == Brightness.dark
+              ? MiuixThemeData.dark()
+              : MiuixThemeData.light();
+          final cardColor = brightness == Brightness.dark
+              ? Colors.black
+              : Colors.white;
+          final boundaryKey = GlobalKey();
+          var removed = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              builder: (context, child) => MiuixTheme(
+                data: theme,
+                child: Directionality(
+                  textDirection: textDirection,
+                  child: child!,
+                ),
+              ),
+              home: Scaffold(
+                body: Center(
+                  child: RepaintBoundary(
+                    key: boundaryKey,
+                    child: ColoredBox(
+                      color: pageColor,
+                      child: SizedBox(
+                        width: 320,
+                        child: QueueSwipeTile(
+                          onRemove: () => removed++,
+                          child: BakaCard(
+                            key: const ValueKey('foreground-card'),
+                            colors: MiuixCardColors(
+                              color: cardColor,
+                              contentColor: theme.colors.onSurfaceContainer,
+                            ),
+                            child: const SizedBox(
+                              width: double.infinity,
+                              height: 80,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          Future<Uint8List> pixels() async {
+            final boundary =
+                boundaryKey.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            return (await tester.runAsync(() async {
+              final image = await boundary.toImage(pixelRatio: 1);
+              final data = await image.toByteData(
+                format: ui.ImageByteFormat.rawRgba,
+              );
+              image.dispose();
+              return Uint8List.fromList(data!.buffer.asUint8List());
+            }))!;
+          }
+
+          void expectColor(Uint8List data, int x, int y, Color color) {
+            final offset = (y * 320 + x) * 4;
+            final argb = color.toARGB32();
+            expect(data.sublist(offset, offset + 4), [
+              (argb >> 16) & 0xff,
+              (argb >> 8) & 0xff,
+              argb & 0xff,
+              (argb >> 24) & 0xff,
+            ], reason: 'Pixel ($x, $y)');
+          }
+
+          final before = await pixels();
+          final tile = find.byType(Dismissible);
+          final origin = tester.getTopLeft(tile);
+          final card = find.byKey(const ValueKey('foreground-card'));
+          Future<void> expectRoundedFrame(double sign, int revealWidth) async {
+            final during = await pixels();
+            final foreground = tester.getRect(card).shift(-origin);
+            final seam = sign > 0
+                ? foreground.left.round()
+                : foreground.right.round();
+            expect(seam, sign > 0 ? revealWidth : 320 - revealWidth);
+            final revealLeft = sign > 0 ? 0 : seam;
+            final revealRight = sign > 0 ? seam - 1 : 319;
+            final foregroundLeft = sign > 0 ? seam : 0;
+            final foregroundRight = sign > 0 ? 319 : seam - 1;
+
+            // Sample actual painted pixels, including the newly exposed inner
+            // corners that a stationary outer ClipPath alone does not protect.
+            for (final y in [1, 78]) {
+              for (final x in [
+                revealLeft + 1,
+                revealRight - 1,
+                foregroundLeft + 1,
+                foregroundRight - 1,
+              ]) {
+                expectColor(during, x, y, pageColor);
+              }
+            }
+            expectColor(
+              during,
+              (revealLeft + revealRight) ~/ 2,
+              6,
+              theme.colors.error,
+            );
+            expectColor(
+              during,
+              (foregroundLeft + foregroundRight) ~/ 2,
+              6,
+              cardColor,
+            );
+            // The row's 8 dp spacing is never painted by either swipe layer.
+            for (final x in [1, 160, 318]) {
+              expectColor(during, x, 84, pageColor);
+            }
+          }
+
+          final gesture = await tester.startGesture(tester.getCenter(tile));
+          // With no competing tap handler, both moves contribute to the
+          // 124 dp reveal, still below the 45% removal threshold.
+          await gesture.moveBy(Offset(24 * direction, 0));
+          await tester.pump();
+          await expectRoundedFrame(direction, 24);
+          await gesture.moveBy(Offset(100 * direction, 0));
+          await tester.pump();
+          await expectRoundedFrame(direction, 124);
+          // Crossing the origin switches backgrounds without a stale clip.
+          await gesture.moveBy(Offset(-248 * direction, 0));
+          await tester.pump();
+          await expectRoundedFrame(-direction, 124);
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(await pixels(), orderedEquals(before));
+          expect(removed, 0);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
   }
 
   testWidgets('short horizontal and vertical drags keep the entry', (
