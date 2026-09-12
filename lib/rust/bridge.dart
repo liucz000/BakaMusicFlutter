@@ -98,10 +98,13 @@ class _BakaFfi {
     int engineAddress,
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
+    Map<String, Object?> activation = const {},
   }) {
     final pluginsPtr = _toNative(
       jsonEncode(
-        reorderOnly ? plugins.map((p) => p['platform']).toList() : plugins,
+        reorderOnly
+            ? plugins.map((p) => p['platform']).toList()
+            : {'plugins': plugins, 'activation': activation},
       ),
     );
     final result = (reorderOnly ? _reorderPlugins : _restorePlugins)(
@@ -182,10 +185,10 @@ typedef LastErrorDart = Pointer<Utf8> Function();
 
 /// Worker result; the notifier-owning facade stays on the UI isolate.
 class _WarmedEngine {
-  const _WarmedEngine(this.address, this.catalogJson);
+  const _WarmedEngine(this.address, this.registryJson);
   final int address;
-  // Null means bulk restore failed; an empty successful catalog is "[]".
-  final String? catalogJson;
+  // Null means bulk restore failed; success includes registry and catalog.
+  final String? registryJson;
 }
 
 /// 插件引擎的 Dart 侧门面。在主 isolate 持有引擎地址，所有调用下沉到
@@ -206,12 +209,14 @@ class RustBridge {
   bool _mutating = false;
   List<Map<String, String>> get installedPlugins =>
       _installed.map((p) => Map<String, String>.unmodifiable(p)).toList();
-  String? selectedLxId;
+
+  /// Enabled LX is the playback source; there is no separate selection state.
+  String? get selectedLxId =>
+      pluginCatalog.where((plugin) => plugin.kind == 'lx').firstOrNull?.id;
   String? startupPluginError;
 
   Future<void> restorePlugins() async {
     final prefs = await SharedPreferences.getInstance();
-    selectedLxId = prefs.getString('plugins.selectedLx');
     final raw = prefs.getString('plugins.sources.v1');
     if (raw == null) return;
     try {
@@ -219,8 +224,11 @@ class RustBridge {
       _installed = list;
       _restorePluginMetadata(list);
       try {
-        await _activate(list);
-        await _persistRestoredSnapshots(prefs);
+        final restored = await _activate(
+          list,
+          activation: _legacyLxActivation(prefs),
+        );
+        await _persistRestoredSnapshots(prefs, restored);
         startupPluginError = null;
         return;
       } catch (_) {
@@ -241,12 +249,14 @@ class RustBridge {
     List<Map<String, String>> list,
     SharedPreferences prefs,
   ) async {
-    final accepted = <Map<String, String>>[];
+    var accepted = <Map<String, String>>[];
     final errors = <String>[];
     for (final plugin in list) {
       try {
-        await _activate([...accepted, plugin]);
-        accepted.add(plugin);
+        accepted = await _activate([
+          ...accepted,
+          plugin,
+        ], activation: _legacyLxActivation(prefs));
       } catch (e) {
         plugin['enabled'] = 'false';
         plugin['error'] = e.toString();
@@ -255,42 +265,54 @@ class RustBridge {
       }
     }
     _installed = _withPluginMetadata(accepted);
-    await prefs.setString('plugins.sources.v1', jsonEncode(_installed));
+    if (await prefs.setString('plugins.sources.v1', jsonEncode(_installed))) {
+      await prefs.remove('plugins.selectedLx');
+    }
     startupPluginError = errors.isEmpty ? null : errors.join('\n');
   }
 
-  Future<void> _activate(
+  Future<List<Map<String, String>>> _activate(
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
     bool notify = true,
+    Map<String, Object?> activation = const {},
   }) async {
-    final payload = plugins.where((p) => p['enabled'] != 'false').toList();
+    final payload = reorderOnly
+        ? plugins.where((p) => p['enabled'] != 'false').toList()
+        : plugins;
     final engine = _engineAddress;
     final catalogJson = await Isolate.run(
       () => _BakaFfi.instance.reloadPlugins(
         engine,
         payload,
         reorderOnly: reorderOnly,
+        activation: activation,
       ),
     );
-    _adoptCatalog(catalogJson);
+    final restored = reorderOnly ? plugins : _adoptRegistry(catalogJson);
+    if (reorderOnly) _adoptCatalog(catalogJson);
     if (notify) catalogRevision.value++;
+    return restored;
   }
 
   Future<void> _commit(
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
+    Map<String, Object?> activation = const {},
   }) async {
     if (_mutating) throw StateError(tr("插件操作正在进行"));
     _mutating = true;
     final previous = _installed;
     try {
-      await _activate(plugins, reorderOnly: reorderOnly, notify: false);
+      final restored = await _activate(
+        plugins,
+        reorderOnly: reorderOnly,
+        notify: false,
+        activation: activation,
+      );
       final prefs = await SharedPreferences.getInstance();
-      final persisted = _withPluginMetadata(plugins);
-      if (!await prefs.setString('plugins.sources.v1', jsonEncode(persisted))) {
-        throw StateError(tr("插件保存失败"));
-      }
+      final persisted = _withPluginMetadata(restored);
+      await _saveRegistry(prefs, persisted);
       _installed = persisted;
       catalogRevision.value++;
     } catch (_) {
@@ -298,6 +320,22 @@ class RustBridge {
       rethrow;
     } finally {
       _mutating = false;
+    }
+  }
+
+  Future<void> _saveRegistry(
+    SharedPreferences prefs,
+    List<Map<String, String>> plugins,
+  ) async {
+    try {
+      if (!await prefs.setString('plugins.sources.v1', jsonEncode(plugins))) {
+        throw StateError(tr("插件保存失败"));
+      }
+    } catch (_) {
+      // SharedPreferences updates its cache before the platform write. Reload
+      // the durable value so a later restore cannot apply the failed switch.
+      await prefs.reload();
+      rethrow;
     }
   }
 
@@ -343,15 +381,21 @@ class RustBridge {
         'srcUrl': srcUrl,
         'kind': kind,
         'enabled': existing?['enabled'] ?? 'true',
+        'error': '',
       };
       // Explicit re-import/update validates a fresh runtime even when the
       // downloaded bytes match. Other plugins retain their lazy snapshots.
       plugin.remove('lazySnapshot');
-      return _commit([
-        for (final p in _installed)
-          if (p['platform'] == id) plugin else p,
-        if (existing == null) plugin,
-      ]);
+      return _commit(
+        [
+          for (final p in _installed)
+            if (p['platform'] == id) plugin else p,
+          if (existing == null) plugin,
+        ],
+        activation: {
+          'import': {'id': id, 'isNew': existing == null},
+        },
+      );
     }
 
     try {
@@ -464,9 +508,7 @@ class RustBridge {
             _BakaFfi.instance.reloadPlugins(engine, payload, reorderOnly: true),
       );
       final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setString('plugins.sources.v1', jsonEncode(next))) {
-        throw StateError(tr("插件保存失败"));
-      }
+      await _saveRegistry(prefs, next);
     } catch (_) {
       _installed = previous;
       pluginCatalog = previousCatalog;
@@ -483,26 +525,16 @@ class RustBridge {
     }
   }
 
-  Future<void> setPluginEnabled(String id, bool enabled) => _commit([
-    for (final p in _installed)
-      p['platform'] == id ? {...p, 'enabled': '$enabled', 'error': ''} : p,
-  ]);
+  Future<void> setPluginEnabled(String id, bool enabled) => _commit(
+    _installed,
+    activation: {
+      'toggle': {'id': id, 'enabled': enabled},
+    },
+  );
   Future<void> removePlugin(String id) async {
     await _commit(_installed.where((p) => p['platform'] != id).toList());
     _pluginMetadata.remove(id);
     _lazySnapshots.remove(id);
-    if (selectedLxId == id) await selectLx(null);
-  }
-
-  Future<void> selectLx(String? id) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (id == null) {
-      await prefs.remove('plugins.selectedLx');
-    } else {
-      await prefs.setString('plugins.selectedLx', id);
-    }
-    selectedLxId = id;
-    catalogRevision.value++;
   }
 
   PluginCatalogItem? pluginFor(String id) {
@@ -532,6 +564,9 @@ class RustBridge {
 
   void _restorePluginMetadata(List<Map<String, String>> plugins) {
     for (final plugin in plugins) {
+      if (plugin['lazySnapshot'] case final snapshot?) {
+        _lazySnapshots[plugin['platform']!] = snapshot;
+      }
       final raw = plugin['metadata'];
       if (raw == null || raw.isEmpty) continue;
       try {
@@ -705,7 +740,7 @@ class RustBridge {
 
   static Future<RustBridge> _initialize(Map<String, String> sources) async {
     final prefs = await SharedPreferences.getInstance();
-    final selectedLxId = prefs.getString('plugins.selectedLx');
+    final activation = _legacyLxActivation(prefs);
     final raw = prefs.getString('plugins.sources.v1');
 
     // prefs 里的注册表可能损坏。原 restorePlugins 把它记进 startupPluginError
@@ -720,7 +755,7 @@ class RustBridge {
         decodeError = error.toString();
       }
     }
-    final payload = installed.where((p) => p['enabled'] != 'false').toList();
+    final payload = installed;
 
     final warmed = await Isolate.run(() {
       final address = _BakaFfi.instance.engineNew(sources);
@@ -728,8 +763,17 @@ class RustBridge {
         return _WarmedEngine(
           address,
           raw == null || decodeError != null
-              ? _BakaFfi.instance.pluginCatalog(address)
-              : _BakaFfi.instance.reloadPlugins(address, payload),
+              ? jsonEncode({
+                  'plugins': const [],
+                  'catalog': jsonDecode(
+                    _BakaFfi.instance.pluginCatalog(address),
+                  ),
+                })
+              : _BakaFfi.instance.reloadPlugins(
+                  address,
+                  payload,
+                  activation: activation,
+                ),
         );
       } catch (error) {
         if (raw == null || decodeError != null) {
@@ -744,10 +788,9 @@ class RustBridge {
 
     final bridge = RustBridge._(warmed.address);
     try {
-      bridge.selectedLxId = selectedLxId;
       if (decodeError != null) {
         bridge.startupPluginError = decodeError;
-        bridge._adoptCatalog(warmed.catalogJson!);
+        bridge._adoptRegistry(warmed.registryJson!);
       } else {
         await bridge._adoptWarmed(installed, warmed);
       }
@@ -778,9 +821,12 @@ class RustBridge {
   ) async {
     _installed = installed;
     _restorePluginMetadata(installed);
-    if (warmed.catalogJson != null) {
-      _adoptCatalog(warmed.catalogJson!);
-      await _persistRestoredSnapshots(await SharedPreferences.getInstance());
+    if (warmed.registryJson != null) {
+      final restored = _adoptRegistry(warmed.registryJson!);
+      await _persistRestoredSnapshots(
+        await SharedPreferences.getInstance(),
+        restored,
+      );
       startupPluginError = null;
       return;
     }
@@ -790,12 +836,31 @@ class RustBridge {
   }
 
   // Persist upgraded snapshots once, serialized with bootstrap/user mutations.
-  Future<void> _persistRestoredSnapshots(SharedPreferences prefs) async {
-    final next = _withPluginMetadata(_installed);
-    if (jsonEncode(next) == jsonEncode(_installed)) return;
-    if (await prefs.setString('plugins.sources.v1', jsonEncode(next))) {
-      _installed = next;
+  Future<void> _persistRestoredSnapshots(
+    SharedPreferences prefs,
+    List<Map<String, String>> plugins,
+  ) async {
+    final next = _withPluginMetadata(plugins);
+    final saved =
+        jsonEncode(next) == jsonEncode(_installed) ||
+        await prefs.setString('plugins.sources.v1', jsonEncode(next));
+    _installed = next;
+    if (saved && prefs.containsKey('plugins.selectedLx')) {
+      await prefs.remove('plugins.selectedLx');
     }
+  }
+
+  static Map<String, Object?> _legacyLxActivation(SharedPreferences prefs) => {
+    if (prefs.containsKey('plugins.selectedLx'))
+      'legacySelectedLx': prefs.getString('plugins.selectedLx'),
+  };
+
+  List<Map<String, String>> _adoptRegistry(String registryJson) {
+    final result = jsonDecode(registryJson) as Map<String, dynamic>;
+    final plugins = _decodeInstalled(jsonEncode(result['plugins']));
+    _restorePluginMetadata(plugins);
+    _adoptCatalog(jsonEncode(result['catalog']));
+    return plugins;
   }
 
   /// 用已解析好的目录 JSON 更新本实例的目录视图。

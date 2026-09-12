@@ -63,15 +63,20 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
       native = bridge.pluginCatalog.singleWhere(
         (plugin) => plugin.platform == 'Metadata Native',
       );
-      lx = bridge.pluginCatalog.singleWhere(
-        (plugin) => plugin.platform == 'Metadata LX',
-      );
+      lx = bridge.installedPluginInfo(
+        bridge.installedPlugins.singleWhere(
+          (plugin) => plugin['kind'] == 'lx',
+        )['platform']!,
+      )!;
       other = bridge.pluginCatalog.singleWhere(
         (plugin) => plugin.platform == 'Metadata Other',
       );
       await bridge.setPluginEnabled(native.id, false);
-      await bridge.setPluginEnabled(lx.id, false);
-      await bridge.selectLx(lx.id);
+    });
+    addTearDown(() async {
+      for (final plugin in [native, lx, other]) {
+        await bridge.removePlugin(plugin.id);
+      }
     });
 
     tester.view.physicalSize = const Size(430, 1000);
@@ -110,6 +115,86 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     expect(tester.getTopLeft(find.text('3.4 · LX Author · 已启用')), titleBefore);
     expect(tester.takeException(), isNull);
   });
+
+  for (final width in [320.0, 900.0]) {
+    testWidgets(
+      'LX switches are exclusive without a separate use action at $width',
+      (tester) async {
+        final bridge = RustBridge.instance;
+        final ids = <String>[];
+        await tester.runAsync(() async {
+          for (final name in ['First LX', 'Second LX']) {
+            await bridge.importPlugin('$name.js', '''
+/**
+ * @name $name
+ */
+lx.on(lx.EVENT_NAMES.request, async()=> 'https://example.test/audio');
+lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
+''');
+            ids.add(bridge.installedPlugins.last['platform']!);
+          }
+        });
+        addTearDown(() async {
+          for (final id in ids) {
+            await bridge.removePlugin(id);
+          }
+        });
+        tester.view.physicalSize = Size(width, 1100);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('LX 音源 2'));
+        await tester.pumpAndSettle();
+        Switch switchFor(String id) =>
+            tester.widget<Switch>(find.byKey(ValueKey('plugin-switch-$id')));
+        void expectNoUseAction() {
+          expect(find.text('使用'), findsNothing);
+          expect(find.text('使用中'), findsNothing);
+          expect(find.text('重置'), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+
+        Future<void> settleToggle(String id, String? selected) async {
+          await tester.tap(find.byKey(ValueKey('plugin-switch-$id')));
+          await tester.pump();
+          // The optimistic preview also stays exclusive while saving.
+          expect(
+            ids.where((id) => switchFor(id).value),
+            selected == null ? isEmpty : [selected],
+          );
+          expect(ids.every((id) => switchFor(id).onChanged == null), isTrue);
+          for (var i = 0; i < 100; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump(const Duration(milliseconds: 30));
+            if (switchFor(id).onChanged != null) break;
+          }
+          await tester.pumpAndSettle();
+          expect(bridge.selectedLxId, selected);
+          expect(
+            ids.where((id) => switchFor(id).value),
+            selected == null ? isEmpty : [selected],
+          );
+          expectNoUseAction();
+        }
+
+        expect(ids.every((id) => !switchFor(id).value), isTrue);
+        expect(find.text('使用普通插件'), findsOneWidget);
+        expectNoUseAction();
+        await settleToggle(ids.first, ids.first);
+        expect(find.text('First LX'), findsNWidgets(2));
+        await settleToggle(ids.last, ids.last);
+        expect(find.text('Second LX'), findsNWidgets(2));
+        expect(find.text('First LX'), findsOneWidget);
+        await settleToggle(ids.last, null);
+        expect(find.text('使用普通插件'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('ambiguous automatic import offers explicit plugin types', (
     tester,

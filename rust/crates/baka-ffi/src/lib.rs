@@ -19,8 +19,9 @@
 //!
 //! # Loader contract
 //! Start with an empty engine. Dart persists user-imported sources and passes
-//! the entire enabled registry to `baka_restore_plugins`. Every replacement is
-//! validated (using a matching snapshot or fresh load) before registry swap. No bundled sources,
+//! the installed registry and activation intent to `baka_restore_plugins`.
+//! Every replacement is validated (using a matching snapshot or fresh load)
+//! before the enabled registry swap. No bundled sources,
 //! provider URLs, or requestMusicUrl handlers are injected.
 
 use std::cell::RefCell;
@@ -45,6 +46,7 @@ mod lyric_surface;
 mod music_input;
 mod playback;
 mod playback_queue;
+mod plugin_activation;
 mod quality_request;
 mod video_request;
 mod webdav;
@@ -584,8 +586,11 @@ unsafe fn baka_reload_plugins(
 
 /// Restore validated catalog snapshots without executing matching scripts.
 /// Missing, stale or corrupt snapshots use the normal validated loader.
+/// `{plugins:[...], activation:{import?, toggle?, legacySelectedLx?}}` accepts
+/// the complete installed registry and returns `{plugins, catalog}` with LX
+/// activation normalized. Legacy array input still returns an enabled catalog.
 /// # Safety
-/// `engine` must be live; `plugins_json` must be a NUL-terminated UTF-8 array.
+/// `engine` must be live; `plugins_json` must be NUL-terminated UTF-8 JSON.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn baka_restore_plugins(
     engine: *mut BakaEngine,
@@ -621,11 +626,21 @@ unsafe fn reload_plugins_impl(
     let raw = unsafe { read_str(plugins_json, "plugins_json")? };
     let plugins = serde_json::from_str::<serde_json::Value>(&raw)
         .map_err(|e| format!("bad plugins_json: {e}"))?;
-    let plugins = plugins
-        .as_array()
-        .ok_or_else(|| "plugins_json must be an array".to_string())?;
+    // Array input retains the enabled-registry ABI. Production sends the full
+    // persisted registry plus an activation intent; Rust owns LX exclusivity.
+    let mut update = if plugins.is_object() {
+        Some(plugin_activation::RegistryUpdate::new(&plugins)?)
+    } else {
+        None
+    };
+    let entries = update.as_ref().map(|update| update.load_entries());
+    let plugins = entries
+        .as_ref()
+        .or_else(|| plugins.as_array())
+        .ok_or_else(|| "plugins_json must be an array or registry update".to_string())?;
 
-    if plugins.len() > 64 {
+    // A disabled import is validated too, but never occupies an enabled slot.
+    if plugins.len() > if update.is_some() { 65 } else { 64 } {
         return Err("At most 64 enabled plugins are supported".into());
     }
 
@@ -693,33 +708,56 @@ unsafe fn reload_plugins_impl(
     }
 
     let stage = load_all(&engine.rt, pending, lazy);
-    let mut replacements = Vec::with_capacity(stage.results.len());
+    let mut loaded = Vec::with_capacity(stage.results.len());
     let mut native_names = std::collections::HashSet::new();
-    let mut timings = Vec::with_capacity(stage.results.len());
-    let mut plugin_sum_ms = 0.0;
-    let mut catalog = Vec::with_capacity(stage.results.len());
-    // Consumed in input order, so the first failure and the first duplicate
-    // platform are the ones the former sequential loop would have reported.
+    // Preserve input-order error precedence, including duplicate platforms.
     for outcome in stage.results {
+        let plugin = outcome?;
+        if let Some(update) = &mut update {
+            update.remember_metadata(&plugin.id, &plugin.metadata);
+        }
+        if update
+            .as_ref()
+            .is_none_or(|update| update.is_enabled(&plugin.id))
+        {
+            if let Some(name) = &plugin.native_name {
+                if !native_names.insert(name.to_string()) {
+                    return Err(format!("Duplicate native plugin platform: {name}"));
+                }
+            }
+        }
+        loaded.push(plugin);
+    }
+    if let Some(update) = &mut update {
+        // Runtime kind detection is authoritative, including minified scripts.
+        update.normalize();
+        loaded.retain(|plugin| update.is_enabled(&plugin.id));
+    }
+    if loaded.len() > 64 {
+        return Err("At most 64 enabled plugins are supported".into());
+    }
+    let mut replacements = Vec::with_capacity(loaded.len());
+    let mut timings = Vec::with_capacity(loaded.len());
+    let mut plugin_sum_ms = 0.0;
+    let mut catalog = Vec::with_capacity(loaded.len());
+    for plugin in loaded {
         let LoadedPlugin {
             id,
             host,
-            native_name,
             metadata,
             elapsed_ms,
-        } = outcome?;
-        if let Some(name) = native_name {
-            if !native_names.insert(name.to_string()) {
-                return Err(format!("Duplicate native plugin platform: {name}"));
-            }
-        }
+            ..
+        } = plugin;
         catalog.push(metadata);
         plugin_sum_ms += elapsed_ms;
         timings.push((id.clone(), elapsed_ms));
         replacements.push((id, host));
     }
 
-    let catalog_json = serde_json::to_string(&catalog).map_err(|e| e.to_string())?;
+    let catalog_json = match update {
+        Some(update) => serde_json::json!({"plugins":update.plugins,"catalog":catalog}).to_string(),
+        None => serde_json::to_string(&catalog).map_err(|e| e.to_string())?,
+    };
     let result = to_c_string(catalog_json)?;
     let order = replacements
         .iter()

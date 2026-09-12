@@ -139,9 +139,22 @@ class _PluginsPageState extends State<PluginsPage> {
 
   void _togglePlugin(String id, bool enabled) {
     if (_toggling.contains(id)) return;
+    final installed = _bridge.installedPlugins;
+    final isLx = installed.any(
+      (plugin) => plugin['platform'] == id && plugin['kind'] == 'lx',
+    );
+    final affected = isLx
+        ? installed
+              .where((plugin) => plugin['kind'] == 'lx')
+              .map((plugin) => plugin['platform']!)
+              .toSet()
+        : {id};
     setState(() {
-      _toggling.add(id);
-      _optimisticEnabled[id] = enabled;
+      // LX switches are one exclusive group, including the in-flight preview.
+      _toggling.addAll(affected);
+      for (final pluginId in affected) {
+        _optimisticEnabled[pluginId] = pluginId == id && enabled;
+      }
     });
     _toggleQueue = _toggleQueue.then((_) async {
       try {
@@ -155,8 +168,10 @@ class _PluginsPageState extends State<PluginsPage> {
       } finally {
         if (mounted) {
           setState(() {
-            _toggling.remove(id);
-            _optimisticEnabled.remove(id);
+            _toggling.removeAll(affected);
+            for (final pluginId in affected) {
+              _optimisticEnabled.remove(pluginId);
+            }
           });
         }
       }
@@ -498,7 +513,6 @@ class _PluginsPageState extends State<PluginsPage> {
     final p = _bridge.installedPluginInfo(id);
     final enabled = _optimisticEnabled[id] ?? (item['enabled'] != 'false');
     final isLx = item['kind'] == 'lx';
-    final selected = _bridge.selectedLxId == id;
     final name = p?.platform ?? item['name']!;
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -508,7 +522,7 @@ class _PluginsPageState extends State<PluginsPage> {
         borderRadius: BorderRadius.circular(24),
         // Keep decoration padding stable while the selected source is toggled.
         border: Border.all(
-          color: selected && enabled
+          color: isLx && enabled
               ? colors.primary.withValues(alpha: .45)
               : Colors.transparent,
         ),
@@ -651,27 +665,6 @@ class _PluginsPageState extends State<PluginsPage> {
                         ),
                       ),
               ),
-              if (isLx && enabled)
-                SizedBox(
-                  width: 84,
-                  child: TextButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(
-                            () => _bridge.selectLx(selected ? null : id),
-                          ),
-                    icon: Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 16,
-                    ),
-                    label: Text(
-                      selected ? tr("使用中") : tr("使用"),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
               BakaMenu<String>(
                 tooltip: tr("插件选项"),
                 enabled: !_busy,
@@ -806,7 +799,7 @@ class _PluginsPageState extends State<PluginsPage> {
                               const SizedBox(height: 9),
                             ],
                             Text(
-                              tr("普通插件负责内容，LX 音源负责播放解析。"),
+                              tr("LX 音源开启即使用，仅可开启一个；全部关闭时使用普通插件。"),
                               style: TextStyle(
                                 fontSize: 13,
                                 height: 1.5,
@@ -833,16 +826,6 @@ class _PluginsPageState extends State<PluginsPage> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                trailing: active == null
-                                    ? null
-                                    : TextButton(
-                                        onPressed: _busy
-                                            ? null
-                                            : () => _run(
-                                                () => _bridge.selectLx(null),
-                                              ),
-                                        child: Text(tr("重置")),
-                                      ),
                               ),
                             ),
                             SizedBox(height: compact ? 12 : 22),

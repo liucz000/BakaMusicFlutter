@@ -36,8 +36,10 @@ lx.on(lx.EVENT_NAMES.request, async ({source, action, info}) => {
 });
 lx.send(lx.EVENT_NAMES.inited, {sources: {tx: {actions: ['musicUrl'], qualitys: ['128k', 'master']}}});
 """);
-      final lx = bridge.pluginCatalog.singleWhere((p) => p.kind == 'lx');
-      await bridge.selectLx(lx.id);
+      final lxId = bridge.installedPlugins.singleWhere(
+        (p) => p['kind'] == 'lx',
+      )['platform']!;
+      await bridge.setPluginEnabled(lxId, true);
       final track = Track(
         platform: 'QQ音乐',
         id: 42,
@@ -76,7 +78,7 @@ lx.send(lx.EVENT_NAMES.inited, {sources: {tx: {actions: ['musicUrl'], qualitys: 
       expect(result['platform'], 'QQ音乐');
       expect(await bridge.callEntry('QQ音乐', 'lyricCalls', []), 1);
 
-      await bridge.selectLx(null);
+      await bridge.setPluginEnabled(lxId, false);
       expect(bridge.qualitiesFor(track), ['128k']);
       final (_, restored) = await bridge.qualityChoicesFor(track);
       expect(restored.map((c) => c.value), ['128k']);

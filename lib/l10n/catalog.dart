@@ -328,6 +328,7 @@ const english = <String, String>{
   "你的音乐，更多来源": "Your music, more sources",
   "普通插件负责内容，LX 音源负责播放解析。":
       "Standard plugins provide content; LX sources resolve playback.",
+  "LX 音源开启即使用，仅可开启一个；全部关闭时使用普通插件。": "Enable one LX source to use it for playback. With all LX sources off, standard plugins are used.",
   "播放解析": "Playback resolution",
   "使用普通插件": "Use standard plugins",
   "重置": "Reset",
@@ -948,6 +949,7 @@ const traditionalChinese = <String, String>{
   "插件管理": "外掛管理",
   "你的音乐，更多来源": "你的音樂，更多來源",
   "普通插件负责内容，LX 音源负责播放解析。": "普通外掛負責內容，LX 音源負責播放解析。",
+  "LX 音源开启即使用，仅可开启一个；全部关闭时使用普通插件。": "LX 音源開啟即使用，僅可開啟一個；全部關閉時使用普通外掛。",
   "播放解析": "播放解析",
   "使用普通插件": "使用普通外掛",
   "重置": "重置",

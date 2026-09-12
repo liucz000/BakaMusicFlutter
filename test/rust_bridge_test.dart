@@ -48,7 +48,13 @@ lx.on(lx.EVENT_NAMES.request,async({source,info})=>{
 });
 lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k','master']}}});
 ''');
-    final lx = bridge.pluginCatalog.singleWhere((p) => p.kind == 'lx');
+    final lx = bridge.installedPluginInfo(
+      bridge.installedPlugins.singleWhere(
+        (p) => p['kind'] == 'lx',
+      )['platform']!,
+    )!;
+    expect(bridge.selectedLxId, isNull);
+    expect(bridge.pluginCatalog, hasLength(1));
     final prefs = await SharedPreferences.getInstance();
     final persistedAfterLx =
         jsonDecode(prefs.getString('plugins.sources.v1')!) as List;
@@ -60,7 +66,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
       reason: 'Rust runtime detection is persisted for the next startup',
     );
     expect(bridge.platforms, [id], reason: 'LX is not a search provider');
-    await bridge.selectLx(lx.id);
+    await bridge.setPluginEnabled(lx.id, true);
     expect(bridge.qualitiesFor(tracks.single), isEmpty);
     expect(
       (await bridge.getMediaSource(tracks.single, quality: 'master')).url,
@@ -73,6 +79,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
     );
     expect(bridge.pluginCatalog, hasLength(2));
     await bridge.setPluginEnabled(lx.id, false);
+    expect(bridge.selectedLxId, isNull);
     expect(bridge.installedPluginInfo(lx.id)?.platform, 'Test LX');
     expect(bridge.installedPluginInfo(lx.id)?.version, '2.0');
     final disabledRegistry =
@@ -152,8 +159,8 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['320k
 lx.on(lx.EVENT_NAMES.request,async()=> 'https://example.test/v1');
 lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
 ''');
-    final lxReplaceId = bridge.pluginCatalog.single.id;
-    await bridge.selectLx(lxReplaceId);
+    final lxReplaceId = bridge.installedPlugins.single['platform']!;
+    await bridge.setPluginEnabled(lxReplaceId, true);
     await bridge.importPlugin('renamed-lx-v2.js', '''
 /**
  * @name Replace LX

@@ -316,6 +316,7 @@
   "插件管理": "Plugin manager",
   "你的音乐，更多来源": "Your music, more sources",
   "普通插件负责内容，LX 音源负责播放解析。": "Standard plugins provide content; LX sources resolve playback.",
+  "LX 音源开启即使用，仅可开启一个；全部关闭时使用普通插件。": "Enable one LX source to use it for playback. With all LX sources off, standard plugins are used.",
   "播放解析": "Playback resolution",
   "使用普通插件": "Use standard plugins",
   "重置": "Reset",
