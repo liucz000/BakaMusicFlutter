@@ -96,6 +96,47 @@ void main() {
   }
 
   for (final direction in [-1.0, 1.0]) {
+    testWidgets('swipe $direction retains the stationary rounded clip', (
+      tester,
+    ) async {
+      var removed = 0;
+      await mount(tester, () => removed++);
+      final tile = find.byType(Dismissible);
+      final boundary = find.ancestor(of: tile, matching: find.byType(ClipPath));
+      expect(boundary, findsOneWidget);
+      final clip = tester.widget<ClipPath>(boundary);
+      expect(clip.clipBehavior, Clip.antiAlias);
+      final clipper = clip.clipper! as ShapeBorderClipper;
+      expect(clipper.shape, isA<MiuixSquircleBorder>());
+      final size = tester.getSize(boundary);
+      expect(size, const Size(320, 80)); // Excludes bottom row spacing.
+      final path = clipper.getClip(size);
+      for (final corner in [
+        const Offset(1, 1),
+        const Offset(319, 1),
+        const Offset(1, 79),
+        const Offset(319, 79),
+      ]) {
+        expect(path.contains(corner), isFalse);
+      }
+      expect(path.contains(size.center(Offset.zero)), isTrue);
+      final rect = tester.getRect(boundary);
+      final gesture = await tester.startGesture(tester.getCenter(tile));
+      await gesture.moveBy(Offset(80 * direction, 0));
+      await tester.pump();
+      await gesture.moveBy(Offset(20 * direction, 0));
+      await tester.pump();
+      expect(tester.getRect(boundary), rect);
+      expect(
+        tester.getTopLeft(find.text('Track')).dx,
+        direction > 0 ? greaterThan(rect.left) : lessThan(rect.left),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(removed, 0);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('swipe $direction removes once after animation', (
       tester,
     ) async {

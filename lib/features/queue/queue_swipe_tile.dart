@@ -46,17 +46,28 @@ class QueueSwipeTile extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Dismissible(
-        key: const ValueKey('queue-swipe'),
-        direction: DismissDirection.horizontal,
-        dismissThresholds: const {
-          DismissDirection.startToEnd: 0.45,
-          DismissDirection.endToStart: 0.45,
-        },
-        background: background(Alignment.centerLeft),
-        secondaryBackground: background(Alignment.centerRight),
-        onDismissed: (_) => onRemove(),
-        child: child,
+      // Clip the moving stack at the stationary card boundary as well.
+      // Dismissible's rectangular viewport otherwise exposes square corners.
+      child: ClipPath(
+        clipBehavior: Clip.antiAlias,
+        clipper: ShapeBorderClipper(
+          shape: const MiuixSquircleBorder(
+            cornerRadius: MiuixCardDefaults.cornerRadius,
+          ),
+          textDirection: Directionality.maybeOf(context),
+        ),
+        child: Dismissible(
+          key: const ValueKey('queue-swipe'),
+          direction: DismissDirection.horizontal,
+          dismissThresholds: const {
+            DismissDirection.startToEnd: 0.45,
+            DismissDirection.endToStart: 0.45,
+          },
+          background: background(Alignment.centerLeft),
+          secondaryBackground: background(Alignment.centerRight),
+          onDismissed: (_) => onRemove(),
+          child: child,
+        ),
       ),
     );
   }
