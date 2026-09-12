@@ -8,6 +8,7 @@ import '../services/backup_file_service.dart';
 import '../download/download_postprocess.dart';
 import 'track_artwork.dart';
 import 'track_download_icon.dart';
+import 'track_action_icon.dart';
 import 'lyric_offset_sheet.dart';
 
 import 'baka_menu.dart';
@@ -97,7 +98,11 @@ Future<void> showTrackActions(
         icon: favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
       ),
       BakaMenuItem('playlist', tr("加入歌单"), icon: Icons.playlist_add_rounded),
-      BakaMenuItem('next', tr("下一首播放"), icon: Icons.playlist_play_rounded),
+      BakaMenuItem(
+        'next',
+        tr("下一首播放"),
+        iconWidget: const TrackActionIcon(TrackActionIconKind.playNext),
+      ),
       BakaMenuItem('download', tr("下载"), icon: Icons.download_rounded),
     ],
     items: [
@@ -107,7 +112,11 @@ Future<void> showTrackActions(
       if (RustBridge.isReady && RustBridge.instance.canPlayMusicVideo(track))
         BakaMenuItem('mv', tr("播放 MV"), icon: Icons.music_video_rounded),
       if (fromPlayer) ...[
-        BakaMenuItem('search', tr("搜索歌词"), icon: Icons.lyrics_outlined),
+        BakaMenuItem(
+          'search',
+          tr("搜索歌词"),
+          iconWidget: const TrackActionIcon(TrackActionIconKind.searchLyrics),
+        ),
         BakaMenuItem('cover', tr("搜索封面"), icon: Icons.image_search_rounded),
         BakaMenuItem(
           'lrc',
