@@ -152,6 +152,37 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     });
   }
 
+  for (final size in [const Size(600, 1000), const Size(1200, 2000)]) {
+    testWidgets('real portrait tablet $size defaults to cover and can page', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      await mount(tester, size);
+      expect(find.byType(PageView), findsOneWidget);
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller!.page,
+        0,
+      );
+      expect(
+        tester
+            .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+            .showLyrics,
+        isFalse,
+      );
+      await tester.drag(find.byType(PageView), Offset(-size.width * .8, 0));
+      // The playback clock never settles; advance just the pager's spring.
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller!.page,
+        1,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final size in [
     const Size(568, 320),
     const Size(667, 375),

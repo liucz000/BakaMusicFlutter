@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/adaptive/adaptive_layout.dart';
+
 /// Responsive composition only; playback and lyric timing stay in PlayerPage.
 class NowPlayingLayout extends StatefulWidget {
   const NowPlayingLayout({
@@ -34,6 +36,18 @@ class NowPlayingLayout extends StatefulWidget {
 
   // 240 dp controls + 16 dp gap + 272 dp lyrics + 32 dp gutters.
   static const splitMinWidth = 560.0;
+
+  /// Width is a space budget, not an orientation signal. Use the safe window
+  /// before keyboard resizing; a wide portrait tablet still uses the pager.
+  static bool usesSplit(MediaQueryData media, {double? availableWidth}) {
+    final layout = AdaptiveLayout.from(media);
+    return layout.isLandscape &&
+        math.min(
+              availableWidth ?? layout.safeSize.width,
+              layout.safeSize.width,
+            ) >=
+            splitMinWidth;
+  }
 
   @override
   State<NowPlayingLayout> createState() => _NowPlayingLayoutState();
@@ -167,7 +181,10 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     AppLocale.watch(context);
     return LayoutBuilder(
       builder: (context, bounds) {
-        final wide = bounds.maxWidth >= NowPlayingLayout.splitMinWidth;
+        final wide = NowPlayingLayout.usesSplit(
+          MediaQuery.of(context),
+          availableWidth: bounds.maxWidth,
+        );
         final needsScroll =
             bounds.maxHeight < 460 ||
             MediaQuery.textScalerOf(context).scale(1) > 1.4;

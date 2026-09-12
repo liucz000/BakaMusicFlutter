@@ -167,13 +167,25 @@ void main() {
           (const Size(844, 390), false),
           (const Size(390, 320), false),
           (const Size(390, 844), true),
+          (const Size(1200, 2000), false),
+          (const Size(2000, 1200), false),
+          (const Size(1200, 2000), true),
+          (const Size(1200, 1200), true),
         ]) {
           await mount(entry.$1, entry.$2);
           expect(tester.state(probe), same(state));
           expect(state.scroll.hasClients, isTrue);
           expect(state.scroll.offset, 1200);
-          if (entry.$1.width >= NowPlayingLayout.splitMinWidth) {
+          if (entry.$1.width > entry.$1.height &&
+              entry.$1.width >= NowPlayingLayout.splitMinWidth) {
+            expect(find.byType(PageView), findsNothing);
             expect(find.byType(ListView).hitTestable(), findsOneWidget);
+          } else {
+            expect(find.byType(PageView), findsOneWidget);
+            expect(
+              tester.widget<PageView>(find.byType(PageView)).controller!.page,
+              entry.$2 ? 1 : 0,
+            );
           }
         }
       }

@@ -186,10 +186,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   int _lyricRequest = 0;
   bool? _lyricsOverride;
   bool get _showLyrics =>
-      _lyricsOverride ??
-      MediaQuery.sizeOf(context).width -
-              MediaQuery.viewPaddingOf(context).horizontal >=
-          NowPlayingLayout.splitMinWidth;
+      _lyricsOverride ?? NowPlayingLayout.usesSplit(MediaQuery.of(context));
   set _showLyrics(bool value) => _lyricsOverride = value;
   bool _favorite = false;
   bool _favoriteBusy = false;

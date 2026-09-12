@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_display_region.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
 import 'player_queue_page.dart';
 
 /// One modal route at every size, including calls from a nested detail pane.
@@ -42,10 +43,13 @@ class QueuePanelLayout {
     final separatePane = candidates.length >= 2;
     final region = separatePane ? candidates.last : display.primary(direction);
     final usable = display.usableSize(region);
-    if (!separatePane && (usable.width < 840 || usable.height < 280)) {
+    final media = display.mediaFor(region);
+    if (!separatePane &&
+        (!AdaptiveLayout.from(media).isLandscape ||
+            usable.width < 840 ||
+            usable.height < 280)) {
       return QueuePanelLayout._(region, false);
     }
-    final media = display.mediaFor(region);
     final trailing = direction == TextDirection.ltr
         ? math.max(media.viewPadding.right, media.viewInsets.right)
         : math.max(media.viewPadding.left, media.viewInsets.left);

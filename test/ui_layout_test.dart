@@ -5,6 +5,65 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('player split uses pre-IME safe window and local width budget', () {
+    const portrait = MediaQueryData(
+      size: Size(1200, 2000),
+      viewInsets: EdgeInsets.only(bottom: 1000),
+    );
+    expect(NowPlayingLayout.usesSplit(portrait), isFalse);
+    const landscape = MediaQueryData(size: Size(2000, 1200));
+    expect(NowPlayingLayout.usesSplit(landscape), isTrue);
+    expect(NowPlayingLayout.usesSplit(landscape, availableWidth: 500), isFalse);
+    expect(
+      NowPlayingLayout.usesSplit(
+        const MediaQueryData(
+          size: Size(640, 600),
+          viewPadding: EdgeInsets.symmetric(horizontal: 40),
+        ),
+      ),
+      isFalse,
+    );
+  });
+
+  for (final ratio in [1.0, 1.5, 2.0]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        '1200x2000 tablet DPR=$ratio $brightness keeps portrait pager',
+        (tester) async {
+          tester.view.physicalSize = const Size(1200, 2000);
+          tester.view.devicePixelRatio = ratio;
+          addTearDown(tester.view.reset);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(brightness: brightness),
+              home: Scaffold(
+                body: NowPlayingLayout(
+                  coverBuilder: (_) => const Text('cover'),
+                  songInfo: const Text('song'),
+                  transport: const SizedBox(height: 100),
+                  actions: const SizedBox(height: 48),
+                  lyrics: const Text('lyrics'),
+                  showLyrics: false,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(PageView), findsOneWidget);
+          expect(
+            tester.widget<PageView>(find.byType(PageView)).controller!.page,
+            0,
+          );
+          // Keyboard resizing must not turn a portrait window into split mode.
+          tester.view.viewInsets = FakeViewPadding(bottom: 1000);
+          await tester.pumpAndSettle();
+          expect(find.byType(PageView), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   for (final size in [
     const Size(320, 320),
     const Size(320, 480),
@@ -13,6 +72,11 @@ void main() {
     const Size(667, 375),
     const Size(844, 390),
     const Size(900, 600),
+    const Size(600, 1000),
+    const Size(800, 1280),
+    const Size(1200, 2000),
+    const Size(2000, 1200),
+    const Size(1200, 1200),
   ]) {
     for (final lyrics in [false, true]) {
       testWidgets(
@@ -53,6 +117,12 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
+          expect(
+            find.byType(PageView),
+            size.width > size.height && size.width >= 560
+                ? findsNothing
+                : findsOneWidget,
+          );
           if (size.height < 460) {
             expect(find.text('Play').hitTestable(), findsOneWidget);
           }

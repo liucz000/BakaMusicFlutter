@@ -167,6 +167,10 @@ void main() {
     const Size(1280, 800): true,
     const Size(840, 279): false,
     const Size(390, 844): false,
+    const Size(600, 1000): false,
+    const Size(1200, 2000): false,
+    const Size(1200, 1200): false,
+    const Size(2000, 1200): true,
   }.entries) {
     test('queue panel breakpoint ${entry.key}', () {
       final layout = QueuePanelLayout(
@@ -182,6 +186,19 @@ void main() {
       }
     });
   }
+  test('portrait queue stays full-width when the keyboard shortens it', () {
+    final layout = QueuePanelLayout(
+      AdaptiveDisplayRegions(
+        const MediaQueryData(
+          size: Size(1200, 2000),
+          viewInsets: EdgeInsets.only(bottom: 1000),
+        ),
+      ),
+      TextDirection.ltr,
+    );
+    expect(layout.sidePanel, isFalse);
+    expect(layout.region.size, const Size(1200, 2000));
+  });
   test(
     'panel owns trailing cutout, mirrors RTL and budgets real safe width',
     () {
@@ -256,6 +273,8 @@ void main() {
       final before = anchor(tester);
       for (final entry in [
         (const Size(390, 844), <DisplayFeature>[], 2.0),
+        (const Size(1200, 2000), <DisplayFeature>[], 1.0),
+        (const Size(2000, 1200), <DisplayFeature>[], 1.0),
         (
           const Size(1440, 900),
           [hinge(const Rect.fromLTWH(700, 0, 40, 900))],
