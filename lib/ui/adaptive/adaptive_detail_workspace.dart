@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'adaptive_display_region.dart';
 import 'adaptive_layout.dart';
@@ -148,6 +149,8 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
   final _navigator = GlobalKey<NavigatorState>();
   final _masterFocus = FocusScopeNode(debugLabel: 'workspace-master');
   final _detailFocus = FocusScopeNode(debugLabel: 'workspace-detail');
+  late final _transitions = _DetailTransitionObserver(_transitionChanged);
+  bool _transitionRebuildPending = false;
   Object? _selection;
   WidgetBuilder? _detail;
   Completer<void>? _closed;
@@ -185,31 +188,68 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
       _closed?.complete();
       _closed = null;
     });
+    _restoreMasterFocus();
+  }
+
+  void _restoreMasterFocus() {
     // The origin button/list remains mounted, including its focus history.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.active) _masterFocus.requestFocus();
+      if (mounted &&
+          widget.active &&
+          _selection == null &&
+          !_transitions.hasVisibleRoute) {
+        _masterFocus.requestFocus();
+      }
     });
+  }
+
+  void _transitionChanged() {
+    if (!mounted) return;
+    // Navigator can install/remove pages while its ancestor is building.
+    // Gesture/animation callbacks outside build should update the underlay in
+    // the very next frame, including a cancelled interactive back gesture.
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_transitionRebuildPending) return;
+      _transitionRebuildPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _transitionRebuildPending = false;
+        if (mounted) _transitionChanged();
+      });
+      return;
+    }
+    setState(() {});
+    if (_selection == null && !_transitions.hasVisibleRoute) {
+      _restoreMasterFocus();
+    }
   }
 
   @override
   void dispose() {
+    _transitions.dispose();
     _closed?.complete();
     _masterFocus.dispose();
     _detailFocus.dispose();
     super.dispose();
   }
 
-  Widget _visibility({required bool visible, required Widget child}) =>
-      Offstage(
-        offstage: !visible,
-        child: TickerMode(
-          enabled: visible,
-          child: ExcludeFocus(
-            excluding: !visible,
-            child: ExcludeSemantics(excluding: !visible, child: child),
-          ),
+  Widget _visibility({
+    required bool visible,
+    bool keepPainted = false,
+    required Widget child,
+  }) => Offstage(
+    offstage: !visible && !keepPainted,
+    child: TickerMode(
+      enabled: visible,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: ExcludeFocus(
+          excluding: !visible,
+          child: ExcludeSemantics(excluding: !visible, child: child),
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -228,14 +268,21 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
           display.media.viewInsets.bottom > 0 && _masterFocus.hasFocus;
       final split = widget.active && layout.split;
       final showDetail =
-          widget.active && (split || (_selection != null && !editingMaster));
+          widget.active &&
+          (split ||
+              ((_selection != null || _transitions.hasVisibleRoute) &&
+                  !editingMaster));
       final showMaster = !showDetail || split;
+      // The compact detail animates above the retained library, just like a
+      // normal route. Hiding it at selection time exposes the empty pane for
+      // the first frame; hiding it only after the route is opaque avoids that.
+      final paintMaster = showDetail && !split && !_transitions.coversMaster;
       final masterRect = split ? layout.master : layout.primary;
       final detailRect = split ? layout.detail : layout.primary;
       // Offstage still lays out its child. Freeze hidden panes' media/bounds so
       // rotation or a tab switch does not clamp a retained scroll position to
       // an invisible, temporarily smaller list extent.
-      if (showMaster || _masterFrame == null) {
+      if (showMaster || paintMaster || _masterFrame == null) {
         _masterFrame = (
           display: display,
           rect: masterRect,
@@ -262,6 +309,7 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
               rect: master.rect,
               child: _visibility(
                 visible: showMaster,
+                keepPainted: paintMaster,
                 child: AdaptivePane(
                   display: master.display,
                   region: master.rect,
@@ -301,10 +349,13 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
                         child: Navigator(
                           key: _navigator,
                           requestFocus: showDetail,
+                          observers: [_transitions],
                           pages: [
-                            MaterialPage<void>(
+                            _WorkspaceBackgroundPage(
                               key: const ValueKey('workspace-empty'),
-                              child: Builder(builder: widget.emptyBuilder),
+                              child: split
+                                  ? Builder(builder: widget.emptyBuilder)
+                                  : const SizedBox.shrink(),
                             ),
                             if (_detail != null)
                               MaterialPage<void>(
@@ -325,4 +376,96 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
       );
     },
   );
+}
+
+/// The real master lives outside the nested Navigator. Its base route must be
+/// transparent in compact mode, including Android's delegated transition fill.
+class _WorkspaceBackgroundPage extends Page<void> {
+  const _WorkspaceBackgroundPage({required super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Route<void> createRoute(BuildContext context) =>
+      _WorkspaceBackgroundRoute(this);
+}
+
+class _WorkspaceBackgroundRoute extends PageRoute<void> {
+  _WorkspaceBackgroundRoute(_WorkspaceBackgroundPage page)
+    : super(settings: page, allowSnapshotting: false);
+
+  @override
+  bool get opaque => false;
+  @override
+  bool get maintainState => true;
+  @override
+  Duration get transitionDuration => Duration.zero;
+  @override
+  Color? get barrierColor => null;
+  @override
+  String? get barrierLabel => null;
+  @override
+  bool canTransitionTo(TransitionRoute<dynamic> nextRoute) => false;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => (settings as _WorkspaceBackgroundPage).child;
+}
+
+/// Only the declarative selection page covers the master. Imperative nested
+/// routes must not expose it while the selected collection is still mounted.
+class _DetailTransitionObserver extends NavigatorObserver {
+  _DetailTransitionObserver(this.onChanged);
+
+  final VoidCallback onChanged;
+  TransitionRoute<dynamic>? _route;
+
+  bool get coversMaster => _route?.animation?.isCompleted ?? false;
+  bool get hasVisibleRoute =>
+      _route != null && _route!.animation?.status != AnimationStatus.dismissed;
+
+  void _track(Route<dynamic>? route) {
+    if (route is! TransitionRoute ||
+        route.isFirst ||
+        route.settings is! Page ||
+        identical(route, _route)) {
+      return;
+    }
+    _route?.animation?.removeStatusListener(_statusChanged);
+    _route = route;
+    route.animation?.addStatusListener(_statusChanged);
+    unawaited(route.completed.then((_) => _clear(route)));
+    onChanged();
+  }
+
+  void _statusChanged(AnimationStatus status) => onChanged();
+
+  void _clear(Route<dynamic> route) {
+    if (!identical(route, _route)) return;
+    _route?.animation?.removeStatusListener(_statusChanged);
+    _route = null;
+    onChanged();
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _track(route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) _clear(oldRoute);
+    _track(newRoute);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _clear(route);
+
+  void dispose() {
+    _route?.animation?.removeStatusListener(_statusChanged);
+    _route = null;
+  }
 }

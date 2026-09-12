@@ -2,6 +2,13 @@
 
 最后更新：2026-09-12（Asia/Shanghai）。
 
+## 本次本地歌单进入闪屏修复（2026-09-12）
+
+- 已实现（本提交），主机验证通过：本地详情进入/返回期间保留音乐库作为绘制底层，完全覆盖后才隐藏；过渡底层禁用点击、焦点及语义访问。窄窗使用透明 Navigator 基页，避免 Android 默认过渡重新填充浅色背景；宽窗空详情提示保留，远程歌单路由保持原样。
+- 已复现并修复：纯色 fixture 排除封面/数据库因素，原 Android/iOS 两项测试均在进入第 0 帧失败。新增 8 项覆盖 Android/iOS/Windows、横竖屏逐帧像素、返回手势取消/完成、嵌套路由、快速替换和销毁；3 文件定向 **25 项通过**，含真实音乐库/3000 首/状态保留/重命名删除。`dart analyze` 零问题。
+- 全量首轮 **576 项通过、1 项失败**：`home_landscape_test.dart` 首项异步首页内容断言失败（用例仅挂载 `HomePage`，未创建详情容器）；该文件保持原样，单独复跑 **8 项通过**，随后 `flutter test --no-pub --concurrency=1` 全量复跑 **577 项通过**（3 分 01 秒）。首次失败与复跑日志分别保留；2 个改动 Dart 文件格式、diff 检查通过。
+- 验证环境：Windows / Flutter 3.47.2 / Dart 3.13.2；共享工作区的 SQLite DLL 被其他测试占用，使用 `e6af84e` 加本次修复的独立快照验证。专项命令：`flutter test --no-pub --concurrency=1 test/adaptive_detail_workspace_transition_test.dart test/adaptive_detail_workspace_test.dart test/library_workspace_test.dart`；日志在忽略目录 `artifacts/local-playlist-entry/`。Apple 构建、模拟器和真机进出/返回手势验收待执行，既有 parity 和免费账户签名/续签限制保持待办。
+
 ## 本次横屏播放页重排（2026-09-12）
 
 - 已实现，主机验证通过（本提交）：左侧顶栏/播放控制/底部工具栏、右侧安全区全高歌词；歌词设置卡片内提供显示开关，保留竖屏分页及歌词状态。空闲沉浸时左侧控制区整体退场，封面以 380ms 缓动扩大为左区最大正方形，点击反向恢复，减少动态效果直接切换。设计与验证入口见 [横屏播放页](PLAYER_LANDSCAPE.md)。
