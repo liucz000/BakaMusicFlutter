@@ -16,6 +16,29 @@ import '../data/backup/backup_v3.dart';
 import '../data/db/library_db.dart';
 import '../data/model/models.dart';
 
+// Explicit worker entry points keep database/notifier/PlayerService listeners
+// out of the isolate message. A closure in a service method can capture the
+// shared context of a later transaction closure, including `this`.
+List<Map<String, Object?>> _encodeImportedPlaylistRows(
+  Map<String, dynamic> sheet,
+) => [
+  for (final item in (sheet['musicList'] as List).cast<Map>())
+    {
+      'platform': sheet['platform'] as String,
+      'track_key': item['id'].toString(),
+      'track_json': jsonEncode(item),
+    },
+];
+
+List<Map<String, Object?>> _encodePlaylistTrackRows(List<Track> tracks) => [
+  for (final track in tracks)
+    {
+      'platform': track.platform,
+      'track_key': track.id.toString(),
+      'track_json': jsonEncode(track.toPluginJson()),
+    },
+];
+
 class PlaylistSummary {
   PlaylistSummary({
     required this.id,
@@ -300,16 +323,7 @@ class LibraryService {
     final platform = sheet['platform'] as String;
     final id = 'import:${jsonEncode([platform, sheet['id']])}';
     final metadata = Map<String, dynamic>.of(sheet)..remove('musicList');
-    final rows = await Isolate.run(
-      () => [
-        for (final item in (sheet['musicList'] as List).cast<Map>())
-          {
-            'platform': platform,
-            'track_key': item['id'].toString(),
-            'track_json': jsonEncode(item),
-          },
-      ],
-    );
+    final rows = await compute(_encodeImportedPlaylistRows, sheet);
     if (rows.isEmpty) throw FormatException(tr("歌单为空"));
     await _database.transaction((txn) async {
       await txn.insert('playlists', {
@@ -453,17 +467,7 @@ class LibraryService {
     String playlistId,
     List<Track> tracks,
   ) async {
-    final payload = await Isolate.run(
-      () => tracks
-          .map(
-            (t) => <String, Object?>{
-              'platform': t.platform,
-              'track_key': t.id.toString(),
-              'track_json': jsonEncode(t.toPluginJson()),
-            },
-          )
-          .toList(),
-    );
+    final payload = await compute(_encodePlaylistTrackRows, tracks);
     await _database.transaction((txn) async {
       await _prependPlaylistRows(txn, playlistId, payload);
     });

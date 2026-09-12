@@ -322,7 +322,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
-### P1-C：队列 / 下载 / 输入 / 插件 / 评论（本提交）
+### P1-C：队列 / 下载 / 输入 / 插件 / 评论（`616c726`）
 
 - 新增 `AdaptivePageBody`，仅供独立小顶栏 Miuix 页面：滚动视口在顶栏下、IME/底部安全区上，避免聚焦/程序滚动把控件送到顶栏后；消费过的垂直 inset 从子树移除，原窗口指标留在 `AdaptiveLayoutScope`，全窗 popup host 不缩小。左右安全区不被 gutter 覆盖，普通内容限宽 960 dp、音乐输入 720 dp。
 - 队列改为单个 `CustomScrollView`：控制摘要可滚走，`SliverReorderableList` 保持懒构建和原拖排透明代理、双向滑删；保留同一 AutoScrollController、定位和当前歌曲。右侧刘海加入定位按钮避让；删至空队列同步禁用清空按钮；清空确认使用全内容可滚弹层。
@@ -338,6 +338,18 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   ```
 
 - 日志位于已忽略的 `artifacts/landscape-secondary-tests.log` 与 `artifacts/landscape-secondary-analyze.log`，不随源码提交。全量 Flutter 回归和 Android ARM64 debug 构建接续执行；本节不是 Apple/设备验证记录。
+
+### 汇总回归：歌单编码 isolate 修复（本提交）
+
+- 首轮全量 `flutter test --no-pub --concurrency=1 --reporter expanded`：**467 项通过、1 项失败**。`collection_sort_test.dart` 导入快照保存定向复现，错误为 `Illegal argument in isolate message`；同方法的事务闭包间接让编码闭包捕获 LibraryService 及播放器 listener 的 Future。
+- 导入保存、批量添加改为顶层 worker + `compute` 的显式参数，继续后台编码；原去重、前插顺序、原始 ID/JSON、事务写入合同保持。未新增业务或启动 Rust 迁移。页面测试新增成功反馈断言，独立两条回归挂接不可发送的 ReceivePort listener，确保服务对象不进入消息。
+- **24 项定向测试通过**；改动 Dart 文件静态分析零问题。全量复跑与 Android 构建随后记录；首轮日志保留为 `artifacts/landscape-full-tests.log`。
+
+  ```powershell
+  flutter analyze --no-pub lib/services/library_service.dart test/playlist_isolate_test.dart test/collection_sort_test.dart
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter test --no-pub --concurrency=1 --reporter expanded test/playlist_isolate_test.dart test/collection_sort_test.dart test/playlist_order_test.dart test/music_input_test.dart test/playlist_import_storage_test.dart test/library_playlist_actions_test.dart
+  ```
 
 ### 设计预览与后续
 

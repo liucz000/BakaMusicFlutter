@@ -78,6 +78,19 @@ void main() {
         await tester.runAsync(() => (action as dynamic)() as Future<void>);
         await tester.pumpAndSettle();
         expect(find.byTooltip('保存到我的歌单'), findsOneWidget);
+        expect(
+          find.text('已保存 1201 首已加载歌曲'),
+          findsOneWidget,
+          reason: tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: find.byType(SnackBar),
+                  matching: find.byType(Text),
+                ),
+              )
+              .map((text) => text.data)
+              .join('\n'),
+        );
       }
       await tester.runAsync(() async {
         final playlists = (await LibraryService.instance.playlists())
