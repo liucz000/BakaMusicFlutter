@@ -10,6 +10,12 @@
 - 验证历史：隔离快照全量 **663 项通过 / 1 个测试文件加载失败**；`track_action_icon_test.dart` 的 Flutter 进程明确报 `Exhausted heap space` / `Out of memory`，同期 PowerShell 启动也报页面文件不足。未改该文件，随后该文件 8 项加上述导航专项一起复跑 **31 项通过**；未将隔离首轮标成全绿。真实入口 fixture 初次因顶栏吸附导致 ensureVisible 后点击越界，改为中部对齐后通过。日志及隔离源码在忽略目录 `artifacts/route-transitions/`，TEMP/TMP 也在 D 盘；快照排除同期外观、布局和无关 Rust 变更。
 - 复跑命令：`flutter test --no-pub --concurrency=1 test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。设备边界：以上均为主机证据；Android 真机动画/predictive-back、Apple 构建、模拟器及 iPhone/iPad 进出/返回手势仍待验收；既有 parity 和免费账户签名/续签待办保持不变。
 
+## 本次外观卡片顺序调整（2026-09-12）
+
+- 已实现（本提交），主机验证通过：页面从上到下依次为“自定义壁纸 → 桌面图标 → 启动图案”；各设置仍在原共享卡片内，卡片之间保留 16 dp 间距，内部操作和独立设置逻辑保持原样；入口文档同步更新。
+- 已复现并回归：新顺序断言在旧布局下因首张卡片缺少 `wallpaper-picker` 失败，调整后四文件专项 **41 项通过**，覆盖三语、横竖屏、两倍字号、选图及设置独立性。命令：`flutter test --no-pub --concurrency=1 --dart-define=appIcon.screenshots=true --dart-define=wallpaper.font=C:/Windows/Fonts/NotoSansSC-VF.ttf --dart-define=wallpaper.icons=D:/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf test/appearance_customization_test.dart test/wallpaper_redesign_test.dart test/wallpaper_preferences_test.dart test/appearance_test.dart`。
+- 验证环境：Windows / Flutter 3.47.2 / Dart 3.13.2；`flutter analyze --no-pub lib/features/settings/appearance_customization_page.dart test/appearance_customization_test.dart` 零问题；`dart format --output=none --set-exit-if-changed lib/features/settings/appearance_customization_page.dart test/appearance_customization_test.dart` 通过。首屏真实字体截图 `artifacts/appearance-order/normal-order.png` 已复核，失败/通过日志保留在同一忽略目录；TEMP/TMP 使用该目录下的 D 盘临时目录。
+- 验证边界/下一步：以上为主机证据，本轮仅调整卡片顺序，未执行 Rust、Android APK 或 Apple 构建。Apple 编译、模拟器/真机界面与系统选图、既有 parity 和免费账户签名/续签待办保持原状态。
 
 ## 本次图标与壁纸界面优化（2026-09-12）
 

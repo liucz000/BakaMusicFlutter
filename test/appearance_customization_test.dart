@@ -184,19 +184,22 @@ void main() {
       expect(find.textContaining('Flutter'), findsNothing);
       expect(find.textContaining('Logo'), findsNothing);
       expect(find.textContaining('独立保存'), findsNothing);
-      for (final key in [
+      for (final (index, key) in [
+        'wallpaper-picker',
         'desktop-icon-picker',
         'startup-icon-picker',
-        'wallpaper-picker',
-      ]) {
+      ].indexed) {
         expect(
-          find.ancestor(
-            of: find.byKey(ValueKey(key)),
-            matching: find.byType(BakaCard),
+          find.descendant(
+            of: find.byType(BakaCard).at(index),
+            matching: find.byKey(ValueKey(key)),
           ),
           findsOneWidget,
+          reason:
+              'Cards must be ordered wallpaper, desktop icon, startup image',
         );
       }
+      await capture(tester, 'wallpaper-picker', 'normal-order');
       await tap(tester, 'desktop-icon-picker');
       expect(find.text('自选图片'), findsOneWidget);
       expect(find.text('图片已选好，请继续添加或更新桌面图标'), findsOneWidget);

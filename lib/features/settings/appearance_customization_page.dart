@@ -68,21 +68,6 @@ class AppearanceCustomizationPage extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Column(
                   children: [
-                    for (final pair in [
-                      (homeIcon, startup),
-                      (startup, homeIcon),
-                    ]) ...[
-                      BakaCard(
-                        insideMargin: EdgeInsets.zero,
-                        child: AppIconPreferences(
-                          settings: pair.$1,
-                          otherSettings: pair.$2,
-                          pickImage: pickIcon,
-                          desktop: desktop,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
                     BakaCard(
                       insideMargin: EdgeInsets.zero,
                       child: Column(
@@ -104,6 +89,21 @@ class AppearanceCustomizationPage extends StatelessWidget {
                         ],
                       ),
                     ),
+                    for (final pair in [
+                      (homeIcon, startup),
+                      (startup, homeIcon),
+                    ]) ...[
+                      const SizedBox(height: 16),
+                      BakaCard(
+                        insideMargin: EdgeInsets.zero,
+                        child: AppIconPreferences(
+                          settings: pair.$1,
+                          otherSettings: pair.$2,
+                          pickImage: pickIcon,
+                          desktop: desktop,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
