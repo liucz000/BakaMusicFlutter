@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../ui/adaptive/adaptive_display_region.dart';
 import 'player_page.dart';
 
 Future<void> openPlayerPage(BuildContext context) => Navigator.of(context).push(
   PageRouteBuilder<void>(
-    pageBuilder: (_, _, _) => const PlayerPage(),
+    pageBuilder: (_, _, _) =>
+        AdaptiveDisplayRegion(builder: (_) => const PlayerPage()),
     transitionDuration: const Duration(milliseconds: 420),
     reverseTransitionDuration: const Duration(milliseconds: 320),
     transitionsBuilder: (_, animation, _, child) => SlideTransition(

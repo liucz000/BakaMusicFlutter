@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
@@ -129,7 +130,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
     final sheet = _sheet!;
     final platform = sheet['platform'] as String;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      AdaptivePageRoute<void>(
         builder: (_) => CollectionPage(
           entity: MusicEntity(
             platform: platform,

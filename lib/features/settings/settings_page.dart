@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 // BakaMusic - 设置页（M3：miuix Preference 落地）。
@@ -92,7 +93,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _openDownloads() {
     Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage()));
+        .push(AdaptivePageRoute<void>(builder: (_) => const DownloadsPage()));
   }
 
   Future<void> _openBatterySettings() async {
@@ -381,7 +382,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     : tr("已启用 {0} 个音源", [pluginCatalog.length]),
                 onClick: () async {
                   await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
+                    AdaptivePageRoute<void>(
                       builder: (_) => const PluginsPage(),
                     ),
                   );

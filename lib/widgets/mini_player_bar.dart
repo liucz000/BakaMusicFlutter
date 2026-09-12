@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -103,7 +104,7 @@ class MiniPlayerBar extends StatelessWidget {
                         tooltip: tr("播放队列"),
                         icon: const Icon(Icons.queue_music_rounded),
                         onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
+                          AdaptivePageRoute<void>(
                             builder: (_) => const PlayerQueuePage(),
                           ),
                         ),

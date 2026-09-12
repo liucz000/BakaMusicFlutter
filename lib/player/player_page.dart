@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 // BakaMusic - 播放页（M4）。
 //
 // 歌词管线：Rust getLyric → 原生解析结果 → LyricViewport（真滚动，
@@ -557,7 +558,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   }
 
   void _openQueue() => Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => const PlayerQueuePage()));
+      .push(AdaptivePageRoute<void>(builder: (_) => const PlayerQueuePage()));
 
   Widget _lyrics(LyricPalette palette) => ShaderMask(
     blendMode: BlendMode.dstIn,
@@ -812,7 +813,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     final track = _player.currentTrack.value;
     if (track == null) return;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => MusicCommentsPage(track: track)),
+      AdaptivePageRoute<void>(builder: (_) => MusicCommentsPage(track: track)),
     );
   }
 

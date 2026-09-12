@@ -366,7 +366,21 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 
 - 主机视觉复核：`artifacts/landscape-ui-review/` 内 3 张 Flutter fixture PNG（568/844 控件、568 错误末项）逐张检查；测试加载 Windows 微软雅黑及 MaterialIcons 字体，使用占位渐变而非真实视频。生成用例 3 项通过；素材/工具保持在忽略目录，不纳入功能代码或设备证据。MV 系统方向恢复、真机视频与媒体互斥仍按设备矩阵验收。
 
-### 最终集成验证（本提交）
+### P2-A：连续屏区与折叠路由（本提交）
+
+- 新增 `AdaptiveDisplayRegions` / `AdaptivePane`：按真实遮挡或半开折痕拆分连续屏区，多铰链逐区求交，平放零宽折痕保留完整窗口；优先最大可用区域，同面积遵循阅读方向。横向铰链配合 IME 只扣除实际相交屏区的键盘高度。
+- 每个屏区获得局部 `MediaQuery.size`、安全区/键盘/系统手势 inset 和平移后的 display feature；导航、输入、进度条、浮动播放器与页面 popup host 位于同一连续区。保持稳定的 Stack / Positioned / MediaQuery 祖先，姿态变化不重建页面 State 或控制器。
+- 壳层及普通 `AdaptivePageRoute`、全屏播放器入口接线，覆盖搜索/首页/音乐库详情、输入、插件、设置、队列、评论、MV 等现有导航。这里只收敛布局，Rust 业务/歌词及播放服务保持原合同。
+- 6 文件定向 **45 项通过**，含 7 项新折叠模型/路由回归、完整壳层搜索草稿/当前歌曲保留、书本/桌面姿态、双铰链、IME 分区、方向及既有路由/浮层操作。全项目分析首轮遇到共享工作区中壁纸新页面尚在创建的 4 项引用错误，相关日志单独保留；16 个相关文件定向分析零问题，最终全量集成另记。
+
+  ```powershell
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter test --no-pub --concurrency=1 --reporter expanded test/foldable_layout_test.dart test/search_landscape_test.dart test/adaptive_layout_test.dart test/landscape_overlay_test.dart test/library_playlist_actions_test.dart test/track_identity_navigation_test.dart
+  ```
+
+- 日志在忽略目录 `artifacts/adaptive-workspace/`。音乐库双屏主从与尾侧队列接续实施；Apple/Android 真机姿态、OEM 铰链报告、键盘及读屏/性能仍待设备验证。
+
+### 上轮集成验证（`6155465`）
 
 - 环境：Windows / PowerShell，Flutter **3.47.2**、Dart **3.13.2**、Rust/Cargo **1.93.1**、Android NDK **29.0.14206865**。执行时横屏功能最新提交为 `2b9f705`；测试及 APK 构建使用当前共享工作区，包含独立进行中的主题壁纸变更，不代表仅检出横屏提交的洁净产物。壁纸源码与本轮提交隔离。
 - 下列日志及视觉 PNG 均留在忽略的 `artifacts/` 中，构建输出、缓存和设备诊断不随源码提交。早先全量失败记录保留为 `landscape-full-tests.log`，修复 `ce86399` 后另存最终回归日志，保留失败与成功的区分。

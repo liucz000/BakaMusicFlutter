@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -95,7 +96,7 @@ class TrackIdentityMenu {
     Map<String, dynamic> raw,
     SearchKind kind,
   ) => Navigator.of(context).push<void>(
-    MaterialPageRoute(
+    AdaptivePageRoute(
       builder: (_) => CollectionPage(
         entity: MusicEntity(platform: platform, kind: kind, raw: raw),
       ),

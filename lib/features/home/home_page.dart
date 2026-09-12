@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -133,7 +134,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _open(MusicEntity entity) => Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
+    AdaptivePageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
   );
   Widget _heading(
     String title,
@@ -295,7 +296,7 @@ class _HomePageState extends State<HomePage> {
             ),
             MiuixButton(
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const PluginsPage()),
+                AdaptivePageRoute<void>(builder: (_) => const PluginsPage()),
               ),
               child: Text(tr("管理音乐插件")),
             ),

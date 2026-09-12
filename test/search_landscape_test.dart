@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -66,6 +67,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
     double keyboard = 0,
     double scale = 1,
     EdgeInsets safe = EdgeInsets.zero,
+    List<DisplayFeature> features = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -79,6 +81,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
               padding: safe.copyWith(bottom: keyboard > 0 ? 0 : safe.bottom),
               viewInsets: EdgeInsets.only(bottom: keyboard),
               textScaler: TextScaler.linear(scale),
+              displayFeatures: features,
             ),
             child: const AppShell(),
           ),
@@ -222,6 +225,67 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
     await mount(tester, const Size(390, 844));
     expect(find.byType(GlassNavigationBar), findsOneWidget);
     expect(tester.state(find.byType(SearchPage)), same(search));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('folding preserves shell search and keeps chrome off the hinge', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    PlayerService.instance.currentTrack.value = Track(
+      platform: 'Landscape fixture',
+      id: 100,
+      title: 'Folded playback',
+    );
+    addTearDown(() => PlayerService.instance.currentTrack.value = null);
+    DisplayFeature hinge(Rect rect) => DisplayFeature(
+      bounds: rect,
+      type: DisplayFeatureType.hinge,
+      state: DisplayFeatureState.unknown,
+    );
+    const book = Rect.fromLTWH(700, 0, 40, 840);
+    await mount(tester, const Size(1440, 840), features: [hinge(book)]);
+    await tester.tap(find.byKey(const ValueKey('navigation-rail-1')));
+    await settle(tester);
+    final state = tester.state(find.byType(SearchPage));
+    await tester.enterText(
+      find.byKey(const ValueKey('search-input')),
+      'fold draft',
+    );
+    for (final finder in [
+      find.byType(MiniPlayerBar),
+      find.byType(MiuixNavigationRail),
+      find.byKey(const ValueKey('search-input')),
+    ]) {
+      expect(tester.getRect(finder).right, lessThanOrEqualTo(book.left));
+    }
+    const tabletop = Rect.fromLTWH(0, 420, 900, 40);
+    await mount(
+      tester,
+      const Size(900, 880),
+      keyboard: 250,
+      features: [hinge(tabletop)],
+    );
+    expect(tester.state(find.byType(SearchPage)), same(state));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('search-input')))
+          .controller!
+          .text,
+      'fold draft',
+    );
+    expect(
+      tester.getRect(find.byType(MiniPlayerBar)).bottom,
+      lessThanOrEqualTo(tabletop.top),
+    );
+    expect(
+      tester.getRect(find.byKey(const ValueKey('search-input'))).bottom,
+      lessThan(tabletop.top),
+    );
+    await mount(tester, const Size(390, 844));
+    expect(tester.state(find.byType(SearchPage)), same(state));
+    expect(PlayerService.instance.currentTrack.value!.id, 100);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -464,7 +465,7 @@ class _SearchPageState extends State<SearchPage> {
                 child: TextButton.icon(
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute<void>(
+                    AdaptivePageRoute<void>(
                       builder: (_) => const PluginsPage(),
                     ),
                   ),
@@ -566,7 +567,7 @@ class _SearchPageState extends State<SearchPage> {
         borderRadius: BorderRadius.circular(18),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute<void>(
+          AdaptivePageRoute<void>(
             builder: (_) => CollectionPage(entity: entity),
           ),
         ),

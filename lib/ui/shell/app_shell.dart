@@ -12,6 +12,7 @@ import '../../widgets/baka_menu.dart';
 import '../../widgets/glass_dock.dart';
 import '../../widgets/mini_player_bar.dart';
 import '../adaptive/adaptive_layout.dart';
+import '../adaptive/adaptive_display_region.dart';
 import 'retained_tab_view.dart';
 import '../system_bars.dart';
 import '../wallpaper/theme_wallpaper.dart';
@@ -218,7 +219,7 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    return ThemeWallpaper(child: Builder(builder: _buildShell));
+    return ThemeWallpaper(child: AdaptiveDisplayRegion(builder: _buildShell));
   }
 
   Widget _buildShell(BuildContext context) {

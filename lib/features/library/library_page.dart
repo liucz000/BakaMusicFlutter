@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 // BakaMusic - 音乐库（M5）：我喜欢 / 自建歌单 / 播放历史。
@@ -171,7 +172,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _openPlaylist(PlaylistSummary playlist) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      AdaptivePageRoute<void>(
         builder: (_) => CollectionPage(
           entity: MusicEntity(
             platform: playlist.platform,
@@ -199,7 +200,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _openCollection(_LibraryView view) async {
     final favorite = view == _LibraryView.favorites;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      AdaptivePageRoute<void>(
         builder: (_) => CollectionPage(
           entity: MusicEntity(
             platform: 'baka',
@@ -531,7 +532,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   child: MiuixIconButton(
                     onPressed: () async {
                       await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
+                        AdaptivePageRoute<void>(
                           builder: (_) =>
                               MusicInputPage(importPlaylist: importing),
                         ),
@@ -645,7 +646,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     text: tr("播放 MV"),
                     icon: const Icon(Icons.music_video_rounded),
                     onClick: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
+                      AdaptivePageRoute(
                         builder: (_) => MvPlayerPage(track: track),
                       ),
                     ),

@@ -1,3 +1,4 @@
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -180,7 +181,7 @@ Future<void> showTrackActions(
       case 'search':
       case 'cover':
         final result = await Navigator.of(context).push<Object>(
-          MaterialPageRoute(
+          AdaptivePageRoute(
             builder: (_) =>
                 _TrackSearchPage(track: track, selectCover: action == 'cover'),
           ),
@@ -272,7 +273,7 @@ Future<void> showTrackActions(
         return;
       case 'mv':
         await Navigator.of(context).push<void>(
-          MaterialPageRoute(builder: (_) => MvPlayerPage(track: track)),
+          AdaptivePageRoute(builder: (_) => MvPlayerPage(track: track)),
         );
         return;
       case 'next':
