@@ -48,6 +48,7 @@ mod playback_queue;
 mod quality_request;
 mod video_request;
 mod webdav;
+mod wallpaper;
 
 /// MusicFree convention: positive offset advances lyrics. Keep negative lyric
 /// positions before the first line; only audio seek destinations are clamped.

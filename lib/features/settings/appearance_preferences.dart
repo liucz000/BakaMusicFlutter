@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../ui/appearance.dart';
 import 'language_preference.dart';
+import 'wallpaper_preferences.dart';
 
 /// All appearance controls live in the same settings card.
 class AppearancePreferences extends StatefulWidget {
@@ -180,6 +181,11 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                   ),
                 ],
               ],
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider(height: 1),
+              ),
+              const WallpaperPreferences(),
             ],
           ),
         );

@@ -14,6 +14,7 @@ import '../../widgets/mini_player_bar.dart';
 import '../adaptive/adaptive_layout.dart';
 import 'retained_tab_view.dart';
 import '../system_bars.dart';
+import '../wallpaper/theme_wallpaper.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -65,21 +66,29 @@ class _AppShellState extends State<AppShell> {
     ),
   );
 
-  Widget _page(int index, EdgeInsets shellPadding, AdaptiveLayout layout) {
+  Widget _page(
+    int index,
+    EdgeInsets shellPadding,
+    AdaptiveLayout layout,
+    bool wallpaper,
+  ) {
     final searchToolbar = index == 1 && layout.compactHeader;
+    final surface = MiuixTheme.of(context).colors.surface;
     return MiuixScaffold(
-      containerColor: MiuixTheme.of(context).colors.surface,
+      containerColor: wallpaper ? Colors.transparent : surface,
       topBar: searchToolbar
           ? null
           : layout.compactHeader
           ? MiuixSmallTopAppBar(
               title: tr(_titles[index]),
+              color: wallpaper ? surface.withValues(alpha: .86) : null,
               navigationIcon: layout.showNavigationMenu
                   ? _navigationMenu()
                   : null,
             )
           : MiuixTopAppBar(
               title: tr(_titles[index]),
+              color: wallpaper ? surface.withValues(alpha: .72) : null,
               subtitle: tr(_subtitles[index]),
               scrollBehavior: _behaviors[index],
               blurred: true,
@@ -128,12 +137,21 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _rail(AdaptiveLayout layout) => SafeArea(
+  Widget _rail(AdaptiveLayout layout, bool wallpaper) => SafeArea(
     bottom: false,
     left: false,
     right: false,
     child: MiuixNavigationRail(
       key: const ValueKey('app-navigation-rail'),
+      colors: wallpaper
+          ? MiuixNavigationRailColors(
+              background: MiuixTheme.of(context).colors.surface
+                  .withValues(alpha: .86),
+              content: MiuixTheme.of(context).colors.onSurfaceContainer,
+              indicator: MiuixTheme.of(context).colors.surfaceContainerHigh,
+              divider: MiuixTheme.of(context).colors.dividerLine,
+            )
+          : null,
       state: layout.navigation == AppNavigationLayout.expandedRail
           ? _railState
           : null,
@@ -200,10 +218,17 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    return ThemeWallpaper(child: Builder(builder: _buildShell));
+  }
+
+  Widget _buildShell(BuildContext context) {
+    final wallpaper = WallpaperScope.activeOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bakaSystemBarStyle(MiuixTheme.of(context).brightness),
       child: Material(
-        color: MiuixTheme.of(context).colors.surface,
+        color: wallpaper
+            ? Colors.transparent
+            : MiuixTheme.of(context).colors.surface,
         child: LayoutBuilder(
           builder: (context, bounds) {
             final layout = AdaptiveLayout.from(
@@ -215,6 +240,7 @@ class _AppShellState extends State<AppShell> {
               // Root popup host stays full-window; only ordinary content is
               // resized. Keep the Row/Expanded/RetainedTabView ancestry stable.
               child: MiuixScaffold(
+                containerColor: wallpaper ? Colors.transparent : null,
                 content: (_) => Padding(
                   padding: layout.bodyInsets,
                   child: MediaQuery.removePadding(
@@ -226,11 +252,14 @@ class _AppShellState extends State<AppShell> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (layout.showRail)
-                          _rail(layout)
+                          _rail(layout, wallpaper)
                         else
                           const SizedBox.shrink(),
                         Expanded(
                           child: MiuixScaffold(
+                            containerColor: wallpaper
+                                ? Colors.transparent
+                                : null,
                             contentWindowInsets: EdgeInsets.zero,
                             snackbarHost: MiuixSnackbarHost(
                               state: _snackbarHost,
@@ -241,7 +270,7 @@ class _AppShellState extends State<AppShell> {
                               index: _tab,
                               children: [
                                 for (var i = 0; i < 4; i++)
-                                  _page(i, padding, layout),
+                                  _page(i, padding, layout, wallpaper),
                               ],
                             ),
                           ),

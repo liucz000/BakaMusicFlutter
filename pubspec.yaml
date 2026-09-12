@@ -34,6 +34,8 @@ dependencies:
 
   # ---- images / covers ----
   cached_network_image: ^3.4.1
+  # Native system file picker; wallpaper processing stays in Rust.
+  file_selector: ^1.1.0
   # Pure-Dart decode so cover color extraction can run in a real isolate.
   # (dart:ui decode cannot cross an isolate boundary.)
   image: ^4.3.0

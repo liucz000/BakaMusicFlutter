@@ -1,0 +1,141 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import 'wallpaper_settings.dart';
+
+/// Only AppShell opts in. Pushed routes, player/lyrics, MV and popup surface
+/// colors are not globally made transparent, and original cards stay readable.
+class ThemeWallpaper extends StatelessWidget {
+  const ThemeWallpaper({super.key, required this.child, this.settings});
+  final Widget child;
+  final WallpaperSettings? settings;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<WallpaperState>(
+    valueListenable: settings ?? WallpaperSettings.instance,
+    child: child,
+    builder: (context, state, child) => WallpaperScope(
+      active: state.active,
+      // Always preserve the child slot and its ancestry: toggling a cosmetic
+      // setting must not discard searches, scroll offsets or retained tabs.
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: RepaintBoundary(
+                  key: const ValueKey('theme-wallpaper-layer'),
+                  child: WallpaperImage(
+                    imagePath: state.active ? state.imagePath : null,
+                    options: state.options,
+                    imageRevision: state.imageRevision,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          child!,
+        ],
+      ),
+    ),
+  );
+}
+
+class WallpaperScope extends InheritedWidget {
+  const WallpaperScope({super.key, required this.active, required super.child});
+
+  final bool active;
+
+  static bool activeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WallpaperScope>()?.active ??
+      false;
+
+  @override
+  bool updateShouldNotify(WallpaperScope oldWidget) =>
+      active != oldWidget.active;
+}
+
+/// Shares FileImage's cache between the fixed background and settings preview.
+/// Rust caps the long edge at 2048, so neither decodes the original huge photo.
+/// Blur applies to the image only, never text/list content; there is no ticker.
+class WallpaperImage extends StatelessWidget {
+  const WallpaperImage({
+    super.key,
+    required this.imagePath,
+    required this.options,
+    this.imageRevision = 0,
+  });
+
+  final String? imagePath;
+  final WallpaperOptions options;
+  final int imageRevision;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    final base = theme.colors.surface;
+    final path = imagePath;
+    // Respect high contrast even when a user has chosen a light scrim.
+    final scrim = MediaQuery.highContrastOf(context)
+        ? math.max(.9, options.scrim)
+        : options.scrim;
+    return ColoredBox(
+      color: base,
+      child: path == null
+          ? null
+          : ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ImageFiltered(
+                    enabled: options.blur > 0,
+                    imageFilter: ui.ImageFilter.blur(
+                      sigmaX: options.blur,
+                      sigmaY: options.blur,
+                      tileMode: TileMode.clamp,
+                    ),
+                    child: Image(
+                      image: _WallpaperFileImage(File(path), imageRevision),
+                      key: ValueKey((path, imageRevision)),
+                      fit: options.fit == WallpaperFit.cover
+                          ? BoxFit.cover
+                          : BoxFit.contain,
+                      alignment: Alignment.center,
+                      filterQuality: FilterQuality.medium,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, _, _) => ColoredBox(color: base),
+                    ),
+                  ),
+                  ColoredBox(
+                    key: const ValueKey('wallpaper-scrim'),
+                    color: base.withValues(alpha: scrim),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+/// FileImage otherwise reuses a live failed completer for the same pathname.
+/// A successful reimport gets a new cache key, while background and preview
+/// still share one decode for that revision.
+class _WallpaperFileImage extends FileImage {
+  const _WallpaperFileImage(super.file, this.revision);
+  final int revision;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _WallpaperFileImage &&
+      other.file.path == file.path &&
+      other.scale == scale &&
+      other.revision == revision;
+
+  @override
+  int get hashCode => Object.hash(file.path, scale, revision);
+}

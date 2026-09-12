@@ -19,6 +19,7 @@ import 'services/quality_resolver.dart';
 import 'ui/app.dart';
 import 'ui/appearance.dart';
 import 'ui/system_bars.dart';
+import 'ui/wallpaper/wallpaper_settings.dart';
 import 'core/frame_diagnostics.dart';
 import 'core/startup_trace.dart';
 import 'core/startup_tasks.dart';
@@ -87,10 +88,12 @@ Future<void> _startup() async {
   final failures = StartupTasks();
 
   // 四组互不依赖的工作立刻起飞。
-  final appearance = failures.guard(
-    'appearanceRestore',
-    AppearanceSettings.instance.restore,
-  );
+  final appearance = failures.guard('appearanceRestore', () async {
+    await Future.wait([
+      AppearanceSettings.instance.restore(),
+      WallpaperSettings.instance.restore(),
+    ]);
+  });
   final engine = failures.guard('engineAndPlugins', () async {
     final sources = await loadScriptSources();
     final bridge = await RustBridge.ensure(sources);

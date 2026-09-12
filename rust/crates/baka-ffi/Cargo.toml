@@ -16,6 +16,8 @@ lofty = "0.25.1"
 tempfile = "3"
 sha2 = "0.11"
 base64 = "0.22"
+# Wallpaper decoding/resizing is native; Flutter only composites the result.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 serde = { version = "1", features = ["derive"] }
 baka-core = { workspace = true }
 baka-plugin-host = { workspace = true }
