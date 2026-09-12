@@ -339,7 +339,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
 
 - 日志位于已忽略的 `artifacts/landscape-secondary-tests.log` 与 `artifacts/landscape-secondary-analyze.log`，不随源码提交。全量 Flutter 回归和 Android ARM64 debug 构建接续执行；本节不是 Apple/设备验证记录。
 
-### 汇总回归：歌单编码 isolate 修复（本提交）
+### 汇总回归：歌单编码 isolate 修复（`ce86399`）
 
 - 首轮全量 `flutter test --no-pub --concurrency=1 --reporter expanded`：**467 项通过、1 项失败**。`collection_sort_test.dart` 导入快照保存定向复现，错误为 `Illegal argument in isolate message`；同方法的事务闭包间接让编码闭包捕获 LibraryService 及播放器 listener 的 Future。
 - 导入保存、批量添加改为顶层 worker + `compute` 的显式参数，继续后台编码；原去重、前插顺序、原始 ID/JSON、事务写入合同保持。未新增业务或启动 Rust 迁移。页面测试新增成功反馈断言，独立两条回归挂接不可发送的 ReceivePort listener，确保服务对象不进入消息。
@@ -350,6 +350,21 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
   flutter test --no-pub --concurrency=1 --reporter expanded test/playlist_isolate_test.dart test/collection_sort_test.dart test/playlist_order_test.dart test/music_input_test.dart test/playlist_import_storage_test.dart test/library_playlist_actions_test.dart
   ```
+
+### P1-C：MV 控件与长错误（本提交）
+
+- 新用例实际复现 568×320 / 2 倍字下控制条右侧溢出 193 dp，以及长启动错误纵向溢出。MV 自身头尾控制层改为安全区域内有界 Column，中间播放提示/错误由剩余高度约束；视频仍独立占满原视口，控件显隐和旋转不改变 video Element。
+- 播放与全屏固定在底栏两端，音量/清晰度/倍速在宽度不足时横滚；时间根据安全宽度及字号单独显示，字号不缩小。图标按钮与进度拖动区至少 48 dp；中间空间不足时仅保留底部播放，不叠加大播放按钮。
+- 完整错误和重试在头尾之间滚动，失败时收起无效时间轴、仍保留可用清晰度/全屏入口；返回/全屏不被错误挡住。未改 MV 解析、播放互斥、控制器、系统方向设置或选项路由。
+- 定向分析零问题，4 文件 **21 项通过**：视频尺寸/显隐、320×320/568×320/844×390、2 倍字体与左右刘海、实际点击、横滚不触发 seek、旋转保持 video Element、长错误重试，以及原清晰度/音量/播放控制器/Rust FFI 回归。
+
+  ```powershell
+  flutter analyze --no-pub lib/features/mv/mv_player_surface.dart test/mv_player_surface_test.dart
+  $env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+  flutter test --no-pub --concurrency=1 --reporter expanded test/mv_player_surface_test.dart test/mv_options_test.dart test/mv_playback_controller_test.dart test/mv_ffi_test.dart
+  ```
+
+- 主机视觉复核：`artifacts/landscape-ui-review/` 内 3 张 Flutter fixture PNG（568/844 控件、568 错误末项）逐张检查；测试加载 Windows 微软雅黑及 MaterialIcons 字体，使用占位渐变而非真实视频。生成用例 3 项通过；素材/工具保持在忽略目录，不纳入功能代码或设备证据。MV 系统方向恢复、真机视频与媒体互斥仍按设备矩阵验收。
 
 ### 设计预览与后续
 

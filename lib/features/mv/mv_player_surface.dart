@@ -67,8 +67,8 @@ class MvPlayerSurface extends StatelessWidget {
         color: Colors.white,
         disabledColor: Colors.white30,
         style: IconButton.styleFrom(
-          minimumSize: const Size(44, 44),
-          maximumSize: const Size(44, 44),
+          minimumSize: const Size(48, 48),
+          maximumSize: const Size(48, 48),
           padding: EdgeInsets.zero,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           hoverColor: Colors.white12,
@@ -87,7 +87,7 @@ class MvPlayerSurface extends StatelessWidget {
       style: TextButton.styleFrom(
         foregroundColor: Colors.white,
         disabledForegroundColor: Colors.white30,
-        minimumSize: const Size(44, 44),
+        minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
@@ -124,20 +124,230 @@ class MvPlayerSurface extends StatelessWidget {
     ),
   );
 
+  Widget _header(double horizontal) => Padding(
+    padding: EdgeInsets.only(left: horizontal - 8, right: horizontal),
+    child: Row(
+      children: [
+        _icon(
+          fullscreen ? tr("退出全屏") : tr("返回"),
+          Icons.arrow_back_rounded,
+          onBack,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+              if (artist.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _timeline(BuildContext context) {
+    final max = duration.inMilliseconds.clamp(1, 1 << 53).toDouble();
+    final progress = position.inMilliseconds.toDouble().clamp(0.0, max);
+    final buffer = buffered.inMilliseconds.toDouble().clamp(progress, max);
+    return SizedBox(
+      height: 48,
+      child: SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          trackHeight: 2,
+          activeTrackColor: Colors.white,
+          inactiveTrackColor: Colors.white24,
+          secondaryActiveTrackColor: Colors.white38,
+          thumbColor: Colors.white,
+          overlayColor: Colors.white12,
+          disabledActiveTrackColor: Colors.white38,
+          disabledInactiveTrackColor: Colors.white24,
+          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        ),
+        child: Slider(
+          key: const ValueKey('mv-progress'),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          value: progress,
+          max: max,
+          secondaryTrackValue: buffer,
+          semanticFormatterCallback: (v) =>
+              time(Duration(milliseconds: v.round())),
+          onChanged: ready && !changingSource ? onSeek : null,
+          onChangeStart: (_) => onSeekStart(),
+          onChangeEnd: onSeekEnd,
+        ),
+      ),
+    );
+  }
+
+  Widget _transport({
+    required bool compact,
+    required double scale,
+    Widget? timeText,
+  }) => Row(
+    children: [
+      _icon(
+        playing ? tr("暂停") : tr("播放"),
+        playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+        ready && !changingSource ? onTogglePlay : null,
+      ),
+      // Playback and fullscreen stay pinned. Secondary actions can scroll at
+      // large text sizes without shrinking touch targets or the video itself.
+      Expanded(
+        child: LayoutBuilder(
+          builder: (context, bounds) => SingleChildScrollView(
+            key: const PageStorageKey('mv-secondary-controls'),
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: bounds.maxWidth),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _icon(
+                        tr("音量"),
+                        muted
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_up_rounded,
+                        ready ? onVolume : null,
+                      ),
+                      if (timeText != null) ...[
+                        const SizedBox(width: 10),
+                        timeText,
+                      ],
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: (compact ? 94 : 140) * scale,
+                        ),
+                        child: _label(
+                          quality == null
+                              ? tr("清晰度")
+                              : formatMvQualityLabel(quality!),
+                          tr("选择清晰度"),
+                          changingSource ? null : onQuality,
+                          dropdown: true,
+                        ),
+                      ),
+                      _label(
+                        formatMvSpeedLabel(speed),
+                        tr("播放速度"),
+                        ready && !changingSource ? onSpeed : null,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      _icon(
+        fullscreen ? tr("退出全屏") : tr("全屏"),
+        fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+        onFullscreen,
+      ),
+    ],
+  );
+
+  Widget _middle() {
+    if (error != null) {
+      return LayoutBuilder(
+        builder: (context, bounds) => SingleChildScrollView(
+          key: const PageStorageKey('mv-error-scroll'),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: bounds.maxHeight),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: Colors.white54,
+                    size: 30,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                  if (onRetry != null) ...[
+                    const SizedBox(height: 10),
+                    _label(tr("重试"), tr("重新加载 MV"), onRetry),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (!ready || playing || loading) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, bounds) => bounds.maxHeight < 80
+          ? const SizedBox.shrink()
+          : Center(
+              child: IconButton(
+                tooltip: tr("播放 MV"),
+                onPressed: onTogglePlay,
+                icon: const Icon(Icons.play_arrow_rounded, size: 38),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(64, 64),
+                  foregroundColor: Colors.white,
+                  backgroundColor: const Color(0x66000000),
+                  side: const BorderSide(color: Colors.white24, width: .5),
+                ),
+              ),
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     return LayoutBuilder(
       builder: (context, bounds) {
-        final compact = bounds.maxWidth < 420;
-        final horizontal = compact ? 12.0 : 24.0;
         final inset = MediaQuery.paddingOf(context);
-        final max = duration.inMilliseconds.clamp(1, 1 << 53).toDouble();
-        final progress = position.inMilliseconds.toDouble().clamp(0.0, max);
-        final buffer = buffered.inMilliseconds.toDouble().clamp(progress, max);
+        final scale = (MediaQuery.textScalerOf(context).scale(13) / 13).clamp(
+          1.0,
+          2.0,
+        );
+        final compact = bounds.maxWidth - inset.horizontal < 420 * scale;
+        final horizontal = compact ? 12.0 : 24.0;
+        final failed = error != null && !ready;
         final timeText = Text(
           '${time(position)} / ${time(duration)}',
           maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: 12,
             color: Colors.white70,
@@ -176,189 +386,42 @@ class MvPlayerSurface extends StatelessWidget {
                       height: 144 + inset.bottom,
                       child: _scrim(top: false),
                     ),
-                    Positioned(
-                      top: 8 + inset.top,
-                      left: horizontal + inset.left - 8,
-                      right: horizontal + inset.right,
-                      child: Row(
-                        children: [
-                          _icon(
-                            fullscreen ? tr("退出全屏") : tr("返回"),
-                            Icons.arrow_back_rounded,
-                            onBack,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                if (artist.isNotEmpty) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white60,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (ready && !playing && !loading && error == null)
-                      Center(
-                        child: IconButton(
-                          tooltip: tr("播放 MV"),
-                          onPressed: onTogglePlay,
-                          icon: const Icon(Icons.play_arrow_rounded, size: 38),
-                          style: IconButton.styleFrom(
-                            fixedSize: const Size(64, 64),
-                            foregroundColor: Colors.white,
-                            backgroundColor: const Color(0x66000000),
-                            side: const BorderSide(
-                              color: Colors.white24,
-                              width: .5,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Positioned(
-                      bottom: 8 + inset.bottom,
-                      left: horizontal + inset.left,
-                      right: horizontal + inset.right,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (error != null && ready)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      error!,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  _icon(
-                                    tr("重试"),
-                                    Icons.refresh_rounded,
-                                    onRetry,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (compact)
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: timeText,
-                            ),
-                          SizedBox(
-                            height: 28,
-                            child: SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                trackHeight: 2,
-                                activeTrackColor: Colors.white,
-                                inactiveTrackColor: Colors.white24,
-                                secondaryActiveTrackColor: Colors.white38,
-                                thumbColor: Colors.white,
-                                overlayColor: Colors.white12,
-                                disabledActiveTrackColor: Colors.white38,
-                                disabledInactiveTrackColor: Colors.white24,
-                                thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 4,
-                                ),
-                                overlayShape: const RoundSliderOverlayShape(
-                                  overlayRadius: 14,
-                                ),
-                              ),
-                              child: Slider(
-                                key: const ValueKey('mv-progress'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                value: progress,
-                                max: max,
-                                secondaryTrackValue: buffer,
-                                semanticFormatterCallback: (v) =>
-                                    time(Duration(milliseconds: v.round())),
-                                onChanged: ready && !changingSource
-                                    ? onSeek
-                                    : null,
-                                onChangeStart: (_) => onSeekStart(),
-                                onChangeEnd: onSeekEnd,
-                              ),
-                            ),
-                          ),
-                          Row(
+                    Positioned.fill(
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
                             children: [
-                              _icon(
-                                playing ? tr("暂停") : tr("播放"),
-                                playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                ready && !changingSource ? onTogglePlay : null,
-                              ),
-                              _icon(
-                                tr("音量"),
-                                muted
-                                    ? Icons.volume_off_rounded
-                                    : Icons.volume_up_rounded,
-                                ready ? onVolume : null,
-                              ),
-                              if (!compact) ...[
-                                const SizedBox(width: 10),
-                                timeText,
-                              ],
-                              const Spacer(),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: compact ? 94 : 140,
+                              _header(horizontal),
+                              Expanded(child: _middle()),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: horizontal,
                                 ),
-                                child: _label(
-                                  quality == null
-                                      ? tr("清晰度")
-                                      : formatMvQualityLabel(quality!),
-                                  tr("选择清晰度"),
-                                  changingSource ? null : onQuality,
-                                  dropdown: true,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (!failed) ...[
+                                      if (compact)
+                                        Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: timeText,
+                                        ),
+                                      _timeline(context),
+                                    ],
+                                    _transport(
+                                      compact: compact,
+                                      scale: scale,
+                                      timeText: !failed && !compact
+                                          ? timeText
+                                          : null,
+                                    ),
+                                  ],
                                 ),
-                              ),
-                              _label(
-                                formatMvSpeedLabel(speed),
-                                tr("播放速度"),
-                                ready && !changingSource ? onSpeed : null,
-                              ),
-                              _icon(
-                                fullscreen ? tr("退出全屏") : tr("全屏"),
-                                fullscreen
-                                    ? Icons.fullscreen_exit_rounded
-                                    : Icons.fullscreen_rounded,
-                                onFullscreen,
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -372,35 +435,6 @@ class MvPlayerSurface extends StatelessWidget {
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     color: Colors.white,
-                  ),
-                ),
-              ),
-            if (error != null && !ready)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        color: Colors.white54,
-                        size: 30,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        error!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 14,
-                        ),
-                      ),
-                      if (onRetry != null) ...[
-                        const SizedBox(height: 10),
-                        _label(tr("重试"), tr("重新加载 MV"), onRetry),
-                      ],
-                    ],
                   ),
                 ),
               ),
