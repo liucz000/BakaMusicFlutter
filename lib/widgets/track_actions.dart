@@ -243,7 +243,9 @@ Future<void> showTrackActions(
         final path = await BackupFileService.save(
           '$name.lrc',
           lrc,
-          mimeType: 'text/plain',
+          // Android's document picker appends .txt for text/plain because
+          // .lrc is not a registered plain-text extension. Keep the given name.
+          mimeType: 'application/octet-stream',
         );
         if (path != null && context.mounted) {
           ScaffoldMessenger.of(context)
