@@ -8,6 +8,7 @@ import 'dart:isolate';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sqflite/sqflite.dart'
     show ConflictAlgorithm, Database, Transaction;
@@ -15,6 +16,7 @@ import 'package:sqflite/sqflite.dart'
 import '../data/backup/backup_v3.dart';
 import '../data/db/library_db.dart';
 import '../data/model/models.dart';
+import 'collection_sort_preferences.dart';
 
 // Explicit worker entry points keep database/notifier/PlayerService listeners
 // out of the isolate message. A closure in a service method can capture the
@@ -331,7 +333,7 @@ class LibraryService {
         'platform': platform,
         'title': sheet['title'],
         'created_at': DateTime.now().millisecondsSinceEpoch,
-        'sort': 0,
+        'sort': await _nextPlaylistSort(txn, prepend: true),
         'metadata_json': jsonEncode(metadata),
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
       await _prependPlaylistRows(txn, id, rows);
@@ -339,20 +341,33 @@ class LibraryService {
     return id;
   }
 
-  Future<String> createPlaylist(String title) async {
+  Future<String> createPlaylist(String title) =>
+      _createPlaylist(title, prepend: true);
+
+  Future<String> _createPlaylist(String title, {required bool prepend}) async {
     final normalizedTitle = title.trim();
     if (normalizedTitle.isEmpty) {
       throw ArgumentError.value(title, 'title', 'Playlist title is empty');
     }
     final id = 'pl-${DateTime.now().microsecondsSinceEpoch}';
-    await _database.insert('playlists', {
-      'id': id,
-      'platform': 'baka',
-      'title': normalizedTitle,
-      'created_at': DateTime.now().millisecondsSinceEpoch,
-      'sort': 0,
-    });
+    await _database.transaction(
+      (txn) async => txn.insert('playlists', {
+        'id': id,
+        'platform': 'baka',
+        'title': normalizedTitle,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'sort': await _nextPlaylistSort(txn, prepend: prepend),
+      }),
+    );
     return id;
+  }
+
+  Future<int> _nextPlaylistSort(Transaction txn, {bool prepend = false}) async {
+    final rows = await txn.rawQuery(
+      'SELECT ${prepend ? 'MIN' : 'MAX'}(sort) AS rank FROM playlists',
+    );
+    final rank = rows.single['rank'] as int?;
+    return rank == null ? 0 : rank + (prepend ? -1 : 1);
   }
 
   Future<List<PlaylistSummary>> playlists() async {
@@ -362,7 +377,7 @@ class LibraryService {
       FROM playlists p
       LEFT JOIN playlist_tracks t ON t.playlist_id = p.id
       GROUP BY p.id
-      ORDER BY p.created_at DESC
+      ORDER BY p.sort, p.rowid_index
     ''');
     final artworks = <String, String?>{};
     for (final row in rows) {
@@ -561,14 +576,20 @@ class LibraryService {
 
   /// 导出：歌单（含曲目完整 JSON）+ 注册表中的 srcUrl/version。
   Future<String> exportBackup({List<BackupPlugin>? plugins}) async {
+    final preferences = await SharedPreferences.getInstance();
     final playlistRows = await _database.query(
       'playlists',
-      orderBy: 'created_at DESC',
+      orderBy: 'sort, rowid_index',
     );
     final sheets = <Map<String, dynamic>>[];
     for (final p in playlistRows) {
       final id = p['id'] as String;
-      final tracks = await playlistTracks(id);
+      final tracks = backupCustomOrder(
+        preferences,
+        await playlistTracks(id),
+        platform: p['platform'] as String,
+        id: id,
+      );
       sheets.add({
         if (p['metadata_json'] != null)
           ...(jsonDecode(p['metadata_json'] as String) as Map)
@@ -576,6 +597,8 @@ class LibraryService {
         'id': id,
         'platform': 'baka',
         'title': p['title'],
+        // Exported array is authoritative, not stale desktop display metadata.
+        'sortType': 'None',
         'musicList': [
           for (final t in tracks)
             {...t.raw, 'id': t.id, 'platform': t.platform},
@@ -583,12 +606,18 @@ class LibraryService {
       });
     }
     // 收藏作为独立歌单导出（与 MusicFree 的「我喜欢」互通）。
-    final favs = await favorites();
+    final favs = backupCustomOrder(
+      preferences,
+      await favorites(),
+      platform: 'baka',
+      id: favoritePlaylistId,
+    );
     if (favs.isNotEmpty) {
       sheets.add({
         'id': favoritePlaylistId,
         'platform': 'baka',
         'title': '我喜欢',
+        'sortType': 'None',
         'musicList': [
           for (final t in favs) {...t.raw, 'id': t.id, 'platform': t.platform},
         ],
@@ -633,10 +662,12 @@ class LibraryService {
         imported += 1;
         continue;
       }
-      final newId = await createPlaylist(
+      // Desktop merge restore appends the batch in its source array order.
+      final newId = await _createPlaylist(
         (sheet['title'] as String?)?.trim().isNotEmpty == true
             ? sheet['title'] as String
             : '导入的歌单',
+        prepend: false,
       );
       final metadata = Map<String, dynamic>.of(sheet)..remove('musicList');
       await _database.update(

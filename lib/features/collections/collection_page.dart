@@ -2,7 +2,6 @@ import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -18,6 +17,7 @@ import '../../data/model/models.dart';
 import '../../player/artwork_network.dart';
 import '../../player/collection_cover.dart';
 import '../../services/library_service.dart';
+import '../../services/collection_sort_preferences.dart';
 import '../../services/player_service.dart';
 import '../../services/plugin_discovery.dart';
 import '../../rust/bridge.dart';
@@ -76,7 +76,12 @@ class _CollectionPageState extends State<CollectionPage> {
   SharedPreferences? _preferences;
   late final String? _sortKey = widget.entity.id == null
       ? null
-      : 'collection.sort.v1.${jsonEncode([widget.localLoader == null ? 'remote' : 'local', widget.entity.platform, widget.entity.kind.key, widget.entity.id.toString()])}';
+      : collectionSortKey(
+          local: widget.localLoader != null,
+          platform: widget.entity.platform,
+          kind: widget.entity.kind,
+          id: widget.entity.id!,
+        );
   Timer? _debounce;
   bool _showAlbums = false, _albumsLoading = false, _albumsEnd = false;
   int _albumPage = 0, _albumGeneration = 0;

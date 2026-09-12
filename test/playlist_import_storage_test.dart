@@ -4,10 +4,12 @@ import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   test('library queries do not require SQLite JSON1', () {
     final source = File('lib/services/library_service.dart').readAsStringSync();
     expect(source, isNot(matches(r'\bjson_(extract|type)\s*\(')));

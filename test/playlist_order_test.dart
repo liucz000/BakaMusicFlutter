@@ -1,9 +1,13 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:baka_music/data/backup/backup_v3.dart';
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/collection_sort_preferences.dart';
+import 'package:baka_music/services/plugin_discovery.dart' show SearchKind;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -11,6 +15,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late LibraryService library;
   setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
     final directory = await Directory.systemTemp.createTemp('baka-order-');
@@ -29,6 +34,131 @@ void main() {
       (await library.playlistTracks(playlist))
           .map((t) => t.id.toString())
           .toList();
+
+  test(
+    'favorite custom export shares UI keys and ignores inactive saved order',
+    () async {
+      await library.toggleFavorite(song('first'));
+      await library.toggleFavorite(song('second'));
+      final prefs = await SharedPreferences.getInstance();
+      final key = collectionSortKey(
+        local: true,
+        platform: 'baka',
+        kind: SearchKind.sheet,
+        id: LibraryService.favoritePlaylistId,
+      );
+      expect(key, 'collection.sort.v1.["local","baka","sheet","favorite"]');
+      await prefs.setStringList('$key.custom', [
+        jsonEncode(['test', 'first']),
+      ]);
+      await prefs.setString(key, 'default');
+      Future<List<Object?>> exportedIds() async =>
+          (parseBackupPayload(await library.exportBackup())
+                      .musicSheets
+                      .single['musicList']
+                  as List)
+              .map((t) => t['id'])
+              .toList();
+      expect(await exportedIds(), ['second', 'first']);
+      await prefs.setString(key, 'custom');
+      expect(await exportedIds(), ['first', 'second']);
+      final backup = await library.exportBackup();
+      for (final track in await library.favorites()) {
+        await library.removeFavorite(track);
+      }
+      await prefs.clear();
+      await library.importBackup(backup);
+      expect((await library.favorites()).map((t) => t.id), ['first', 'second']);
+      for (final track in await library.favorites()) {
+        await library.removeFavorite(track);
+      }
+    },
+  );
+
+  test(
+    'restore appends sheets in source order and round trips custom tracks',
+    () async {
+      final old = await library.createPlaylist('old');
+      final recent = await library.createPlaylist('recent');
+      final payload = createBackupPayload([
+        for (final title in ['source-first', 'source-second'])
+          {
+            'id': title,
+            'platform': 'baka',
+            'title': title,
+            'sortType': 'None',
+            'musicList': [
+              for (final id in ['new', 'old', 'middle', 'new'])
+                {'id': id, 'platform': 'test'},
+              {'id': 'new', 'platform': 'other'},
+            ],
+          },
+      ]);
+      await library.importBackup(payload);
+      final playlists = await library.playlists();
+      expect(playlists.map((p) => p.title), [
+        'recent',
+        'old',
+        'source-first',
+        'source-second',
+      ]);
+      expect(playlists.take(2).map((p) => p.id), [recent, old]);
+      final target = playlists[2];
+      expect(await ids(target.id), ['new', 'old', 'middle', 'new']);
+      final preferences = await SharedPreferences.getInstance();
+      final key = collectionSortKey(
+        local: true,
+        platform: target.platform,
+        kind: SearchKind.sheet,
+        id: target.id,
+      );
+      await preferences.setString(key, 'custom');
+      await preferences.setStringList('$key.custom', [
+        for (final id in ['middle', 'missing', 'old', 'new'])
+          jsonEncode(['test', id]),
+      ]);
+      // A desktop sort flag retained on import must not re-sort the exported array.
+      final db = await LibraryDb.open();
+      await db.database.update(
+        'playlists',
+        {
+          'metadata_json': jsonEncode({'sortType': 'time-rev'}),
+        },
+        where: 'id = ?',
+        whereArgs: [target.id],
+      );
+      final backup = await library.exportBackup();
+      final sheet = parseBackupPayload(backup).musicSheets[2];
+      expect(sheet['sortType'], 'None');
+      expect((sheet['musicList'] as List).map((t) => t['id']), [
+        'middle',
+        'old',
+        'new',
+        'new',
+      ]);
+      expect((sheet['musicList'] as List).last['platform'], 'other');
+      for (final p in playlists) {
+        await library.deletePlaylist(p.id);
+      }
+      await library.importBackup(backup);
+      final restored = await library.playlists();
+      expect(restored.map((p) => p.title), [
+        'recent',
+        'old',
+        'source-first',
+        'source-second',
+      ]);
+      expect(await ids(restored[2].id), ['middle', 'old', 'new', 'new']);
+      expect(
+        parseBackupPayload(await library.exportBackup())
+            .musicSheets[2]['musicList'],
+        sheet['musicList'],
+      );
+      for (final p in restored) {
+        await library.deletePlaylist(p.id);
+      }
+    },
+  );
 
   test('single and batch additions prepend, preserving source order and duplicates', () async {
     final id = await library.createPlaylist('Ordering');

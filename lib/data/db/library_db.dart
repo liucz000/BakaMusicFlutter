@@ -18,7 +18,7 @@ class LibraryDb {
     if (_instance != null) return _instance!;
     final db = await openDatabase(
       'baka_library.db',
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await _createLibraryTables(db);
         await _createStatsAndPluginTables(db);
@@ -31,6 +31,25 @@ class LibraryDb {
           await db.execute(
             'ALTER TABLE playlists ADD COLUMN metadata_json TEXT',
           );
+        }
+        if (oldVersion < 4) {
+          // Preserve the existing visible order once, then use explicit ranks.
+          // Restore time is not a playlist's custom position.
+          final rows = await db.query(
+            'playlists',
+            columns: ['id'],
+            orderBy: 'created_at DESC, rowid_index DESC',
+          );
+          final batch = db.batch();
+          for (var i = 0; i < rows.length; i++) {
+            batch.update(
+              'playlists',
+              {'sort': i},
+              where: 'id = ?',
+              whereArgs: [rows[i]['id']],
+            );
+          }
+          await batch.commit(noResult: true);
         }
       },
     );
