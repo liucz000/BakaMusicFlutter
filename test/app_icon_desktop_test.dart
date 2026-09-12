@@ -30,6 +30,8 @@ void main() {
       expect(await desktop.apply(png), DesktopIconResult.updated);
       response = 'rate_limited';
       expect(await desktop.apply(png), DesktopIconResult.rateLimited);
+      response = 'permission_denied';
+      expect(await desktop.apply(png), DesktopIconResult.permissionDenied);
       response = 'unavailable';
       expect(await desktop.apply(png), DesktopIconResult.unavailable);
     },

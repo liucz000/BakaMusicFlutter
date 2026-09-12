@@ -690,6 +690,7 @@ const english = <String, String>{
   "图片已选好，请继续导出桌面图标": "Image selected. Export your home screen icon below.",
   "已恢复默认图片，请重新导出桌面图标":
       "Default image restored. Export your home screen icon again.",
+  "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试": "Home screen shortcut permission is off. In system Settings → Apps → BakaMusic → Other permissions, allow home screen shortcuts, then retry.",
 };
 const traditionalChinese = <String, String>{
   "选择一个项目查看详情": "選擇一個項目查看詳情",
@@ -1357,4 +1358,6 @@ const traditionalChinese = <String, String>{
   "为首页、搜索、音乐库和设置换上喜欢的背景。": "為首頁、搜尋、音樂庫和設定換上喜歡的背景。",
   "图片已选好，请继续导出桌面图标": "圖片已選好，請繼續匯出主畫面圖示",
   "已恢复默认图片，请重新导出桌面图标": "已恢復預設圖片，請重新匯出主畫面圖示",
+  "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试":
+      "桌面捷徑權限已關閉，請在系統設定 → 應用程式管理 → BakaMusic → 其他權限中允許建立桌面捷徑，然後重試",
 };

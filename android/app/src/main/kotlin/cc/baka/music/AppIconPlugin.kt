@@ -1,5 +1,7 @@
 package cc.baka.music
 
+import android.app.AppOpsManager
+import android.os.Process
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -47,6 +49,12 @@ class AppIconPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 result.success("unavailable")
                 return
             }
+            // MIUI/HyperOS can accept a pin request while silently blocking it.
+            // Read only: never change the user's permission choice.
+            if (isShortcutPermissionDenied()) {
+                result.success("permission_denied")
+                return
+            }
             val bytes = call.argument<ByteArray>("png")
             require(bytes != null && bytes.isNotEmpty() && bytes.size <= 2 * 1024 * 1024)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -90,6 +98,23 @@ class AppIconPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         } catch (_: Exception) {
             // No photo paths, payloads or system diagnostics cross this channel.
             result.error("app_icon_shortcut", "Desktop icon operation failed", null)
+        }
+    }
+
+    private fun isShortcutPermissionDenied(): Boolean {
+        if (!Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) return false
+        return try {
+            val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            // OEM extension also used by Telegram's XiaomiUtilities.
+            // Hidden API access may be restricted; unknown means use the normal API.
+            val check = AppOpsManager::class.java.getMethod(
+                "checkOpNoThrow", Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, String::class.java,
+            )
+            val mode = check.invoke(ops, 10017, Process.myUid(), context.packageName) as Int
+            mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED
+        } catch (_: Exception) {
+            false
         }
     }
 

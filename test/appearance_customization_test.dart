@@ -223,7 +223,7 @@ void main() {
           () => File(desktopStore.imagePath!).readAsBytes(),
         ),
       );
-      expect(find.textContaining('已发送添加请求'), findsOneWidget);
+      expect(find.textContaining('已发送添加请求'), findsWidgets);
       await tap(tester, 'startup-icon-reset');
       expect(startup.value.asset, isNull);
       expect(desktop.value.asset, iconAssetB);
@@ -238,6 +238,27 @@ void main() {
       await tap(tester, 'desktop-icon-reset');
       expect(desktop.value.asset, isNull);
       expect(wallpaper.value.active, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Android permission denial is visible in the snackbar and keeps the image',
+    (tester) async {
+      await mount(tester);
+      final before = desktop.value;
+      system.result = DesktopIconResult.permissionDenied;
+      await tap(tester, 'app-icon-desktop');
+      expect(system.calls, 1);
+      expect(desktop.value, same(before));
+      expect(
+        find.descendant(
+          of: find.byType(MiuixSnackbarHost),
+          matching: find.textContaining('桌面快捷方式权限已关闭'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('已发送添加请求'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -281,7 +302,7 @@ void main() {
       system.error = StateError('export failed');
       await tap(tester, 'app-icon-desktop');
       expect(desktop.value, same(desktopBefore));
-      expect(find.text('桌面图标操作未完成，已选图片保持不变，请重试'), findsOneWidget);
+      expect(find.text('桌面图标操作未完成，已选图片保持不变，请重试'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );

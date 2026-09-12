@@ -659,5 +659,6 @@
   "图片会居中裁剪为正方形，原照片保持不变": "Images are cropped to a square from the center. Your original photo stays unchanged.",
   "为首页、搜索、音乐库和设置换上喜欢的背景。": "Choose a background for Home, Search, Library and Settings.",
   "图片已选好，请继续导出桌面图标": "Image selected. Export your home screen icon below.",
-  "已恢复默认图片，请重新导出桌面图标": "Default image restored. Export your home screen icon again."
+  "已恢复默认图片，请重新导出桌面图标": "Default image restored. Export your home screen icon again.",
+  "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试": "Home screen shortcut permission is off. In system Settings → Apps → BakaMusic → Other permissions, allow home screen shortcuts, then retry."
 }

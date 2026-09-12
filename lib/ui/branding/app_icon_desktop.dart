@@ -8,6 +8,7 @@ enum DesktopIconResult {
   cancelled,
   unavailable,
   rateLimited,
+  permissionDenied,
 }
 
 /// Android owns pinned shortcuts; iOS exports a PNG to Files for the user's
@@ -37,6 +38,7 @@ class AppIconDesktop {
         'cancelled' => DesktopIconResult.cancelled,
         'unavailable' => DesktopIconResult.unavailable,
         'rate_limited' => DesktopIconResult.rateLimited,
+        'permission_denied' => DesktopIconResult.permissionDenied,
         _ => throw PlatformException(code: 'app_icon_result'),
       };
     } on MissingPluginException {

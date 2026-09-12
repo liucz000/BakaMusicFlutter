@@ -17,12 +17,14 @@ class AppIconPreferences extends StatefulWidget {
     required this.otherSettings,
     this.pickImage,
     this.desktop,
+    this.onSystemFeedback,
   });
 
   final AppIconSettings settings;
   final AppIconSettings otherSettings;
   final Future<String?> Function(AppIconTarget)? pickImage;
   final AppIconDesktop? desktop;
+  final ValueChanged<String>? onSystemFeedback;
 
   @override
   State<AppIconPreferences> createState() => _AppIconPreferencesState();
@@ -76,6 +78,9 @@ class _AppIconPreferencesState extends State<AppIconPreferences> {
           _busy = false;
           _feedback = feedback;
         });
+        if (systemAction && _desktop.isAndroid && feedback != null) {
+          widget.onSystemFeedback?.call(tr(feedback.$1));
+        }
       }
     }
   }
@@ -124,6 +129,8 @@ class _AppIconPreferencesState extends State<AppIconPreferences> {
       DesktopIconResult.cancelled => null,
       DesktopIconResult.unavailable => '当前系统或桌面未开放此操作，已选图片保持不变',
       DesktopIconResult.rateLimited => '桌面更新频率受系统限制，请稍后重试',
+      DesktopIconResult.permissionDenied =>
+        '桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试',
     };
   }, systemAction: true);
 
@@ -247,7 +254,9 @@ class _AppIconPreferencesState extends State<AppIconPreferences> {
               MiuixArrowPreference(
                 key: const ValueKey('app-icon-desktop'),
                 title: _desktop.isIOS ? tr('导出桌面图标') : tr('添加或更新桌面图标'),
-                summary: _desktop.isIOS
+                summary: _busy
+                    ? tr('正在处理图标…')
+                    : _desktop.isIOS
                     ? tr('保存到“文件”，再通过快捷指令添加到主屏幕')
                     : tr('用所选图片创建快捷方式，原应用图标保留'),
                 enabled:

@@ -13,7 +13,7 @@ import 'wallpaper_preferences.dart';
 
 /// One secondary page, three independent settings cards. Selecting/copying an
 /// image changes only that card's destination, never the other two features.
-class AppearanceCustomizationPage extends StatelessWidget {
+class AppearanceCustomizationPage extends StatefulWidget {
   const AppearanceCustomizationPage({
     super.key,
     this.startupSettings,
@@ -32,16 +32,32 @@ class AppearanceCustomizationPage extends StatelessWidget {
   final AppIconDesktop? desktop;
 
   @override
+  State<AppearanceCustomizationPage> createState() =>
+      _AppearanceCustomizationPageState();
+}
+
+class _AppearanceCustomizationPageState
+    extends State<AppearanceCustomizationPage> {
+  final _snackbar = MiuixSnackbarHostState();
+
+  @override
+  void dispose() {
+    _snackbar.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    final startup = startupSettings ?? AppIconSettings.instance;
-    final homeIcon = desktopSettings ?? AppIconSettings.desktopInstance;
+    final startup = widget.startupSettings ?? AppIconSettings.instance;
+    final homeIcon = widget.desktopSettings ?? AppIconSettings.desktopInstance;
     return ThemeWallpaper(
-      settings: wallpaperSettings,
+      settings: widget.wallpaperSettings,
       child: Builder(
         builder: (context) {
           final theme = MiuixTheme.of(context);
           return MiuixScaffold(
+            snackbarHost: MiuixSnackbarHost(state: _snackbar),
             containerColor: Colors.transparent,
             topBar: MiuixSmallTopAppBar(
               title: tr('图标与壁纸'),
@@ -83,8 +99,8 @@ class AppearanceCustomizationPage extends StatelessWidget {
                             ),
                           ),
                           WallpaperPreferences(
-                            settings: wallpaperSettings,
-                            pickImage: pickWallpaper,
+                            settings: widget.wallpaperSettings,
+                            pickImage: widget.pickWallpaper,
                           ),
                         ],
                       ),
@@ -99,8 +115,14 @@ class AppearanceCustomizationPage extends StatelessWidget {
                         child: AppIconPreferences(
                           settings: pair.$1,
                           otherSettings: pair.$2,
-                          pickImage: pickIcon,
-                          desktop: desktop,
+                          pickImage: widget.pickIcon,
+                          desktop: widget.desktop,
+                          onSystemFeedback: (message) {
+                            _snackbar.showSnackbar(
+                              message,
+                              duration: MiuixSnackbarDuration.long,
+                            );
+                          },
                         ),
                       ),
                     ],
