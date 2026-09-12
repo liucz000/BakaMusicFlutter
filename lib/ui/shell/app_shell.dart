@@ -74,11 +74,12 @@ class _AppShellState extends State<AppShell> {
     AdaptiveLayout layout,
     bool wallpaper,
   ) {
-    final searchToolbar = index == 1 && layout.compactHeader;
+    final hideTopBar =
+        layout.isLandscape || (index == 1 && layout.compactHeader);
     final surface = MiuixTheme.of(context).colors.surface;
     return MiuixScaffold(
       containerColor: wallpaper ? Colors.transparent : surface,
-      topBar: searchToolbar
+      topBar: hideTopBar
           ? null
           : layout.compactHeader
           ? MiuixSmallTopAppBar(
@@ -118,7 +119,7 @@ class _AppShellState extends State<AppShell> {
           _ => SettingsPage(padding: insets, snackbarHost: _snackbarHost),
         };
         return MiuixScrollBehaviorListener(
-          // A small/search toolbar must not continue snapping the list using
+          // A small/absent toolbar must not continue snapping the list using
           // the old large-title expansion after rotation or an IME change.
           behavior: layout.compactHeader
               ? MiuixExitUntilCollapsedScrollBehavior(
@@ -259,6 +260,21 @@ class _AppShellState extends State<AppShell> {
                       children: [
                         if (layout.showRail)
                           _rail(layout, wallpaper)
+                        else if (layout.isLandscape &&
+                            layout.showNavigationMenu &&
+                            _tab != 1)
+                          // Keep navigation beside the page without reserving
+                          // a header row. Search embeds this in its input row.
+                          SafeArea(
+                            bottom: false,
+                            left: false,
+                            right: false,
+                            child: Align(
+                              alignment: AlignmentDirectional.topStart,
+                              widthFactor: 1,
+                              child: _navigationMenu(),
+                            ),
+                          )
                         else
                           const SizedBox.shrink(),
                         Expanded(

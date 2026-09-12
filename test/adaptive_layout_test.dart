@@ -20,6 +20,7 @@ void main() {
     test('window ${entry.key} selects ${entry.value}', () {
       final layout = AdaptiveLayout.from(MediaQueryData(size: entry.key));
       expect(layout.navigation, entry.value);
+      expect(layout.isLandscape, entry.key.width > entry.key.height);
     });
   }
 
@@ -34,6 +35,7 @@ void main() {
     expect(layout.visibleHeight, 210);
     expect(layout.bodyInsets, const EdgeInsets.fromLTRB(44, 0, 44, 180));
     expect(layout.navigation, AppNavigationLayout.rail);
+    expect(layout.isLandscape, isTrue);
     expect(layout.inputFocused, isTrue);
     expect(layout.showRail, isFalse);
     expect(layout.showBottomNavigation, isFalse);
@@ -52,6 +54,7 @@ void main() {
       windowSize: const Size(390, 700),
     );
     expect(layout.navigation, AppNavigationLayout.bottom);
+    expect(layout.isLandscape, isFalse);
   });
 
   test(
@@ -72,8 +75,31 @@ void main() {
       );
       expect(portrait.inputFocused, isFalse);
       expect(portrait.showBottomNavigation, isFalse);
+      expect(portrait.isLandscape, isFalse);
     },
   );
+
+  test('landscape detection uses the safe window, not the IME viewport', () {
+    final portrait = AdaptiveLayout.from(
+      const MediaQueryData(
+        size: Size(600, 640),
+        viewInsets: EdgeInsets.only(bottom: 400),
+      ),
+    );
+    expect(portrait.visibleHeight, lessThan(portrait.safeSize.width));
+    expect(portrait.isLandscape, isFalse);
+    final cutout = AdaptiveLayout.from(
+      const MediaQueryData(
+        size: Size(640, 600),
+        viewPadding: EdgeInsets.symmetric(horizontal: 40),
+      ),
+    );
+    expect(cutout.isLandscape, isFalse);
+    final square = AdaptiveLayout.from(
+      const MediaQueryData(size: Size(600, 600)),
+    );
+    expect(square.isLandscape, isFalse);
+  });
 
   test('bounded padding adds gutters without overwriting cutouts', () {
     const safe = EdgeInsets.fromLTRB(44, 56, 22, 80);

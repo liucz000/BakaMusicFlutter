@@ -1,0 +1,215 @@
+import 'dart:io';
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/download/download_service.dart';
+import 'package:baka_music/features/home/home_page.dart';
+import 'package:baka_music/features/library/library_page.dart';
+import 'package:baka_music/features/search/search_page.dart';
+import 'package:baka_music/features/settings/settings_page.dart';
+import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/quality_resolver.dart';
+import 'package:baka_music/ui/shell/app_shell.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const titles = ['首页', '搜索', '音乐库', '设置'];
+  const pageTypes = [HomePage, SearchPage, LibraryPage, SettingsPage];
+  late Directory directory;
+  late ControlledAudioPlayer audio;
+
+  setUpAll(() async {
+    activeLanguage = 'zh-Hans';
+    directory = await Directory.systemTemp.createTemp('baka-shell-top-bar-');
+    SharedPreferences.setMockInitialValues({
+      'download.directory': '${directory.path}/downloads',
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    final bridge = await RustBridge.ensure({});
+    audio = ControlledAudioPlayer()
+      ..loaded.complete(const Duration(minutes: 3));
+    PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
+    await DownloadService.open(QualityResolver(bridge), bridge);
+  });
+
+  tearDownAll(() async {
+    await audio.dispose();
+    await (await LibraryDb.open()).database.close();
+    await directory.delete(recursive: true);
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    // Tab mounting schedules database work across several frame callbacks.
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> mount(
+    WidgetTester tester,
+    Size size, {
+    EdgeInsets safe = EdgeInsets.zero,
+    double keyboard = 0,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              viewPadding: safe,
+              padding: safe.copyWith(bottom: keyboard > 0 ? 0 : safe.bottom),
+              viewInsets: EdgeInsets.only(bottom: keyboard),
+            ),
+            child: const AppShell(),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Future<void> selectTab(WidgetTester tester, int index) async {
+    final railItem = find.byKey(ValueKey('navigation-rail-$index'));
+    final menu = find.byTooltip('导航');
+    if (railItem.evaluate().isNotEmpty) {
+      await tester.tap(railItem);
+    } else if (menu.evaluate().isNotEmpty) {
+      await tester.tap(menu);
+      await settle(tester);
+      await tester.tap(find.text(titles[index]).last);
+    } else {
+      await tester.tap(find.byTooltip(titles[index]));
+    }
+    await settle(tester);
+  }
+
+  EdgeInsets pagePadding(WidgetTester tester, int index) => switch (index) {
+    0 => tester.widget<HomePage>(find.byType(HomePage)).padding,
+    1 => tester.widget<SearchPage>(find.byType(SearchPage)).padding,
+    2 => tester.widget<LibraryPage>(find.byType(LibraryPage)).padding,
+    _ => tester.widget<SettingsPage>(find.byType(SettingsPage)).padding,
+  };
+
+  void expectNoTopBar(WidgetTester tester, int index, {double safeTop = 0}) {
+    expect(find.byType(MiuixTopAppBar), findsNothing);
+    expect(find.byType(MiuixSmallTopAppBar), findsNothing);
+    expect(pagePadding(tester, index).top, safeTop);
+    expect(tester.takeException(), isNull);
+  }
+
+  for (final size in [
+    const Size(568, 320),
+    const Size(844, 390),
+    const Size(1280, 800),
+  ]) {
+    testWidgets('landscape tabs remove the whole top bar and inset at $size', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      const safe = EdgeInsets.fromLTRB(24, 12, 24, 16);
+      await mount(tester, size, safe: safe);
+      for (var index = 0; index < titles.length; index++) {
+        await selectTab(tester, index);
+        expectNoTopBar(tester, index, safeTop: safe.top);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('rotation restores portrait headers without recreating tabs', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    const safe = EdgeInsets.only(top: 24, bottom: 16);
+    await mount(tester, const Size(390, 844), safe: safe);
+    final states = <State>[];
+    for (var index = 0; index < titles.length; index++) {
+      await selectTab(tester, index);
+      states.add(tester.state(find.byType(pageTypes[index])));
+      expect(find.byType(MiuixTopAppBar), findsOneWidget);
+      expect(pagePadding(tester, index).top, greaterThan(safe.top));
+    }
+
+    await mount(tester, const Size(844, 390), safe: safe);
+    for (var index = 0; index < titles.length; index++) {
+      await selectTab(tester, index);
+      expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
+      expectNoTopBar(tester, index, safeTop: safe.top);
+    }
+
+    // A portrait tablet uses a rail too; that alone must not hide its headers.
+    await mount(tester, const Size(768, 1024), safe: safe);
+    for (var index = 0; index < titles.length; index++) {
+      await selectTab(tester, index);
+      expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
+      expect(
+        find.byType(MiuixSmallTopAppBar),
+        index == 1 ? findsNothing : findsOneWidget,
+      );
+    }
+
+    await mount(tester, const Size(390, 844), safe: safe);
+    for (var index = 0; index < titles.length; index++) {
+      await selectTab(tester, index);
+      expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
+      expect(find.byType(MiuixTopAppBar), findsOneWidget);
+      expect(pagePadding(tester, index).top, greaterThan(safe.top));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('narrow and IME landscape keep navigation without a top bar', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    for (final keyboard in [false, true]) {
+      await mount(
+        tester,
+        keyboard ? const Size(844, 390) : const Size(519, 360),
+        keyboard: keyboard ? 180 : 0,
+      );
+      expect(find.byType(MiuixNavigationRail), findsNothing);
+      for (var index = 0; index < titles.length; index++) {
+        expect(find.byTooltip('导航'), findsOneWidget);
+        await selectTab(tester, index);
+        expectNoTopBar(tester, index);
+        if (index != 1) {
+          // The fallback menu sits beside content, not over its first row.
+          expect(
+            tester.getRect(find.byTooltip('导航')).right,
+            lessThanOrEqualTo(
+              tester.getRect(find.byType(pageTypes[index])).left,
+            ),
+          );
+        }
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+}

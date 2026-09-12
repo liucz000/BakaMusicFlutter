@@ -28,7 +28,7 @@ class AdaptiveLayout {
         0.0,
         size.height - safe.top - math.max(safe.bottom, ime.bottom),
       ),
-      // Top belongs to each page's app bar (and the rail's SafeArea).
+      // Top belongs to each page's scaffold (and the rail's SafeArea).
       bodyInsets: EdgeInsets.fromLTRB(
         math.max(safe.left, ime.left),
         0,
@@ -52,6 +52,8 @@ class AdaptiveLayout {
   final bool keyboardVisible;
   final AppNavigationLayout navigation;
 
+  // Use the safe window before IME resizing, not the page's remaining height.
+  bool get isLandscape => safeSize.width > safeSize.height;
   bool get compactHeight => safeSize.height < 480;
   bool get inputFocused =>
       keyboardVisible && (compactHeight || visibleHeight < 280);
