@@ -176,6 +176,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   final LyricViewportMetrics _viewportMetrics = LyricViewportMetrics();
   double _lyricViewportHeight = 0;
   double _lyricTopPadding = 0;
+  int _viewportRevision = 0;
 
   List<LyricLine> _lines = const [];
   bool _loadingLyric = true;
@@ -184,7 +185,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   int _lyricRequest = 0;
   bool? _lyricsOverride;
   bool get _showLyrics =>
-      _lyricsOverride ?? MediaQuery.sizeOf(context).width >= 760;
+      _lyricsOverride ??
+      MediaQuery.sizeOf(context).width -
+              MediaQuery.viewPaddingOf(context).horizontal >=
+          NowPlayingLayout.splitMinWidth;
   set _showLyrics(bool value) => _lyricsOverride = value;
   bool _favorite = false;
   bool _favoriteBusy = false;
@@ -454,6 +458,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                           children: [
                             IconButton(
                               tooltip: tr("收起播放器"),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
                               icon: const Icon(
                                 Icons.keyboard_arrow_down_rounded,
                                 size: 32,
@@ -467,7 +475,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 onTap: _openLyricDisplay,
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
-                                    minHeight: 44,
+                                    minHeight: 48,
                                   ),
                                   child: Semantics(
                                     button: true,
@@ -501,8 +509,17 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 ),
                               ),
                             ),
+                            LyricsToggleButton(
+                              value: _showLyrics,
+                              onPressed: () =>
+                                  setState(() => _showLyrics = !_showLyrics),
+                            ),
                             IconButton(
                               tooltip: tr("歌曲选项"),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
                               icon: const Icon(Icons.more_vert_rounded),
                               onPressed: track == null
                                   ? null
@@ -523,6 +540,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               coverBuilder: (size) => _largeCover(track, size),
                               songInfo: _songInfo(track),
                               transport: _transport(),
+                              compactSongInfo: _songInfo(track, compact: true),
+                              compactTransport: _transport(compact: true),
                               actions: _bottomActions(),
                               lyrics: _lyrics(palette),
                               showLyrics: _showLyrics,
@@ -591,7 +610,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     }
   }
 
-  Widget _songInfo(Track? track) => Column(
+  Widget _songInfo(Track? track, {bool compact = false}) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Row(
@@ -599,17 +618,17 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           Expanded(
             child: Text(
               track?.title ?? tr("未在播放"),
-              maxLines: 2,
+              maxLines: compact ? 1 : 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 24,
+              style: TextStyle(
+                fontSize: compact ? 18 : 24,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
                 height: 1.2,
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: compact ? 4 : 12),
           IconButton(
             tooltip: _favorite ? tr("取消收藏") : tr("收藏歌曲"),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -635,7 +654,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               track?.artists.join(' / ') ?? tr("选择一首歌，开始聆听"),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 17, color: Colors.white60),
+              style: TextStyle(
+                fontSize: compact ? 14 : 17,
+                color: Colors.white60,
+              ),
             ),
           ),
         ],
@@ -643,9 +665,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     ],
   );
 
-  Widget _transport() => Column(
+  Widget _transport({bool compact = false}) => Column(
+    mainAxisSize: MainAxisSize.min,
     children: [
-      const SizedBox(height: 12),
+      SizedBox(height: compact ? 0 : 12),
       ValueListenableBuilder<Duration>(
         valueListenable: _clock.position,
         builder: (context, position, _) {
@@ -689,13 +712,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           );
         },
       ),
-      const SizedBox(height: 8),
+      SizedBox(height: compact ? 4 : 8),
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           IconButton(
             tooltip: tr("上一首"),
-            iconSize: 42,
+            iconSize: compact ? 30 : 42,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.skip_previous_rounded),
             onPressed: _player.currentTrack.value == null
                 ? null
@@ -706,7 +730,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             initialData: _player.isPlaying,
             builder: (context, snapshot) => IconButton(
               tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
-              iconSize: 64,
+              iconSize: compact ? 40 : 64,
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(
                 snapshot.data == true
                     ? Icons.pause_rounded
@@ -719,7 +744,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
           IconButton(
             tooltip: tr("下一首"),
-            iconSize: 42,
+            iconSize: compact ? 30 : 42,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.skip_next_rounded),
             onPressed: _player.currentTrack.value == null ? null : _player.next,
           ),
@@ -875,20 +901,18 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         }
         return LayoutBuilder(
           builder: (context, constraints) {
+            // Capture the reader's visual line before invalidating old heights.
+            // This is Flutter typography geometry, not lyric timeline logic.
+            final manualAnchor = _manualMode && _scrollController.hasClients
+                ? _viewportMetrics.anchorAt(
+                    offset: _scrollController.offset,
+                    viewportHeight: _lyricViewportHeight,
+                    topPadding: _lyricTopPadding,
+                  )
+                : null;
             final resized =
                 (_lyricViewportHeight - constraints.maxHeight).abs() > .5;
             _lyricViewportHeight = constraints.maxHeight;
-            if (resized && !_manualMode) {
-              _measurementCorrection?.cancel();
-              _measurementCorrection = Timer(
-                const Duration(milliseconds: 32),
-                () {
-                  if (mounted && !_manualMode) {
-                    _scrollToLine(_activeLine.value);
-                  }
-                },
-              );
-            }
             final scale = MediaQuery.textScalerOf(context).scale(1);
             final layoutChanged = _viewportMetrics.updateLayoutSignature(
               '${constraints.maxWidth.toStringAsFixed(1)}@'
@@ -960,6 +984,35 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             final bottomPadding = _viewportMetrics.bottomPaddingFor(
               _lyricViewportHeight,
             );
+            if (resized || layoutChanged) {
+              _measurementCorrection?.cancel();
+              _lyricSpring.stop();
+              final revision = ++_viewportRevision;
+              final lines = _lines;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted ||
+                    revision != _viewportRevision ||
+                    lines != _lines ||
+                    !_scrollController.hasClients) {
+                  return;
+                }
+                if (_manualMode && manualAnchor != null) {
+                  final target = _viewportMetrics.offsetForAnchor(
+                    anchor: manualAnchor,
+                    viewportHeight: _lyricViewportHeight,
+                    topPadding: _lyricTopPadding,
+                  );
+                  _scrollController.jumpTo(
+                    target.clamp(
+                      0.0,
+                      _scrollController.position.maxScrollExtent,
+                    ),
+                  );
+                } else if (!_manualMode) {
+                  _scrollToLine(_activeLine.value, animate: false);
+                }
+              });
+            }
             return NotificationListener<ScrollNotification>(
               onNotification: (notification) {
                 if (notification is ScrollUpdateNotification &&
@@ -972,6 +1025,11 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 children: [
                   ListView.builder(
                     controller: _scrollController,
+                    // All line heights were measured above. Reusing them for
+                    // lazy layout avoids stale prefix offsets after rewrapping
+                    // rows that are currently outside the viewport.
+                    itemExtentBuilder: (index, _) =>
+                        _viewportMetrics.heightAt(index),
                     padding: EdgeInsets.only(
                       top: _lyricTopPadding,
                       bottom: bottomPadding,

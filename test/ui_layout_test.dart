@@ -9,6 +9,9 @@ void main() {
     const Size(320, 320),
     const Size(320, 480),
     const Size(390, 760),
+    const Size(568, 320),
+    const Size(667, 375),
+    const Size(844, 390),
     const Size(900, 600),
   ]) {
     for (final lyrics in [false, true]) {
@@ -50,6 +53,9 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
+          if (size.height < 460) {
+            expect(find.text('Play').hitTestable(), findsOneWidget);
+          }
           await tester.ensureVisible(find.text('Play'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Play'));

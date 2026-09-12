@@ -39,4 +39,68 @@ void main() {
     expect(metrics.heightAt(0), 64);
     expect(metrics.debugHeights, [null, null]);
   });
+
+  test(
+    'visual anchor survives changed wrapping, scale and viewport height',
+    () {
+      final metrics = LyricViewportMetrics()..reset(20);
+      metrics.updateLayoutSignature('390@1.0');
+      for (var i = 0; i < 20; i++) {
+        metrics.recordHeight(i, 50 + i * 4);
+      }
+      const original = LyricViewportAnchor(12, .3);
+      final oldTop = metrics.topPaddingFor(650);
+      final oldOffset = metrics.offsetForAnchor(
+        anchor: original,
+        viewportHeight: 650,
+        topPadding: oldTop,
+      );
+      final anchor = metrics.anchorAt(
+        offset: oldOffset,
+        viewportHeight: 650,
+        topPadding: oldTop,
+      )!;
+      expect(anchor.index, 12);
+      expect(anchor.fraction, closeTo(.3, 1e-9));
+      metrics.updateLayoutSignature('320@1.6');
+      for (var i = 0; i < 20; i++) {
+        metrics.recordHeight(i, 96 + i * 8);
+      }
+      final newTop = metrics.topPaddingFor(260);
+      final newOffset = metrics.offsetForAnchor(
+        anchor: anchor,
+        viewportHeight: 260,
+        topPadding: newTop,
+      );
+      final restored = metrics.anchorAt(
+        offset: newOffset,
+        viewportHeight: 260,
+        topPadding: newTop,
+      )!;
+      expect(newOffset, isNot(closeTo(oldOffset, 1)));
+      expect(restored.index, 12);
+      expect(restored.fraction, closeTo(.3, 1e-9));
+    },
+  );
+
+  test('empty and overscrolled anchor geometry remains bounded', () {
+    final metrics = LyricViewportMetrics();
+    expect(
+      metrics.anchorAt(offset: 0, viewportHeight: 260, topPadding: 0),
+      isNull,
+    );
+    metrics.reset(2);
+    final before = metrics.anchorAt(
+      offset: -1000,
+      viewportHeight: 260,
+      topPadding: 0,
+    )!;
+    final after = metrics.anchorAt(
+      offset: 10000,
+      viewportHeight: 260,
+      topPadding: 0,
+    )!;
+    expect((before.index, before.fraction), (0, 0));
+    expect((after.index, after.fraction), (1, 1));
+  });
 }

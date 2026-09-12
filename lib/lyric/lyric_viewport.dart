@@ -1,5 +1,14 @@
 import 'package:flutter/foundation.dart';
 
+/// A visual position within a laid-out line, independent of wrapping/height.
+@immutable
+class LyricViewportAnchor {
+  const LyricViewportAnchor(this.index, this.fraction);
+
+  final int index;
+  final double fraction;
+}
+
 /// Variable-height lyric positioning independent from widget build state.
 ///
 /// A lazy ListView does not build distant rows, so GlobalKey/ensureVisible
@@ -80,6 +89,37 @@ class LyricViewportMetrics {
     if (_heights.isEmpty || viewportHeight <= 0) return 0;
     return (topPadding +
             centerBeforePadding(index) -
+            viewportHeight * anchorFraction)
+        .clamp(0.0, double.infinity);
+  }
+
+  LyricViewportAnchor? anchorAt({
+    required double offset,
+    required double viewportHeight,
+    required double topPadding,
+  }) {
+    if (_heights.isEmpty || viewportHeight <= 0) return null;
+    var remaining = offset + viewportHeight * anchorFraction - topPadding;
+    for (var i = 0; i < _heights.length; i++) {
+      final height = heightAt(i);
+      if (remaining < height || i == _heights.length - 1) {
+        return LyricViewportAnchor(i, (remaining / height).clamp(0.0, 1.0));
+      }
+      remaining -= height;
+    }
+    return null;
+  }
+
+  double offsetForAnchor({
+    required LyricViewportAnchor anchor,
+    required double viewportHeight,
+    required double topPadding,
+  }) {
+    if (_heights.isEmpty || viewportHeight <= 0) return 0;
+    final index = anchor.index.clamp(0, _heights.length - 1);
+    return (topPadding +
+            centerBeforePadding(index) +
+            heightAt(index) * (anchor.fraction - .5) -
             viewportHeight * anchorFraction)
         .clamp(0.0, double.infinity);
   }

@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Responsive composition only; playback and lyric timing stay in PlayerPage.
-class NowPlayingLayout extends StatelessWidget {
+class NowPlayingLayout extends StatefulWidget {
   const NowPlayingLayout({
     super.key,
     required this.coverBuilder,
@@ -14,36 +14,100 @@ class NowPlayingLayout extends StatelessWidget {
     required this.actions,
     required this.lyrics,
     required this.showLyrics,
+    this.compactSongInfo,
+    this.compactTransport,
     this.controlsVisible = true,
     this.onPageChanged,
   });
   final Widget Function(double size) coverBuilder;
   final Widget songInfo;
   final Widget transport;
+  final Widget? compactSongInfo;
+  final Widget? compactTransport;
   final Widget actions;
   final Widget lyrics;
   final bool showLyrics;
   final bool controlsVisible;
   final ValueChanged<bool>? onPageChanged;
 
+  // 224 dp controls + 16 dp gap + 288 dp lyrics + 32 dp gutters.
+  static const splitMinWidth = 560.0;
+
+  @override
+  State<NowPlayingLayout> createState() => _NowPlayingLayoutState();
+}
+
+class _NowPlayingLayoutState extends State<NowPlayingLayout> {
+  final _lyricsKey = GlobalKey(debugLabel: 'retained-player-lyrics');
+  final _pagerKey = GlobalKey(debugLabel: 'retained-cover-lyric-pager');
+
+  Widget _controls(Widget child) =>
+      CollapsingPlayerControls(visible: widget.controlsVisible, child: child);
+
+  Widget _actions() => LayoutBuilder(
+    builder: (context, bounds) => SingleChildScrollView(
+      primary: false,
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(
+        width: math.max(240, bounds.maxWidth),
+        child: widget.actions,
+      ),
+    ),
+  );
+
+  /// Primary transport stays in view; only metadata/secondary actions scroll.
+  Widget _compactAlbum() => LayoutBuilder(
+    builder: (context, bounds) => Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            primary: false,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    widget.coverBuilder(48),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _controls(
+                        widget.compactSongInfo ?? widget.songInfo,
+                      ),
+                    ),
+                  ],
+                ),
+                _controls(_actions()),
+              ],
+            ),
+          ),
+        ),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: bounds.maxHeight),
+          child: SingleChildScrollView(
+            primary: false,
+            child: _controls(widget.compactTransport ?? widget.transport),
+          ),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     return LayoutBuilder(
       builder: (context, bounds) {
-        final wide = bounds.maxWidth >= 760;
+        final wide = bounds.maxWidth >= NowPlayingLayout.splitMinWidth;
         final needsScroll =
             bounds.maxHeight < 460 ||
             MediaQuery.textScalerOf(context).scale(1) > 1.4;
-        final controls = CollapsingPlayerControls(
-          visible: controlsVisible,
-          child: Column(
+        final controls = _controls(
+          Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(height: 12),
-              songInfo,
-              transport,
-              actions,
+              widget.songInfo,
+              widget.transport,
+              _actions(),
               const SizedBox(height: 12),
             ],
           ),
@@ -56,11 +120,14 @@ class NowPlayingLayout extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const SizedBox(height: 12),
-                coverBuilder(
+                widget.coverBuilder(
                   math
                       .min(
                         width,
-                        math.max(120.0, height - (controlsVisible ? 300 : 40)),
+                        math.max(
+                          120.0,
+                          height - (widget.controlsVisible ? 300 : 40),
+                        ),
                       )
                       .clamp(80.0, 440.0),
                 ),
@@ -69,30 +136,48 @@ class NowPlayingLayout extends StatelessWidget {
             ),
           ),
         );
+        final lyrics = KeyedSubtree(key: _lyricsKey, child: widget.lyrics);
         if (wide) {
+          final available = math.max(0.0, bounds.maxWidth - 48);
+          final controlWidth = (available * .42).clamp(224.0, 440.0);
+          final lyricWidth = available - controlWidth;
           return Padding(
-            padding: const EdgeInsets.fromLTRB(40, 8, 40, 24),
+            padding: EdgeInsets.fromLTRB(16, 4, 16, needsScroll ? 8 : 24),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: LayoutBuilder(
-                    builder: (_, area) => album(area.maxWidth, area.maxHeight),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: needsScroll
+                          ? _compactAlbum()
+                          : LayoutBuilder(
+                              builder: (_, area) =>
+                                  album(area.maxWidth, area.maxHeight),
+                            ),
+                    ),
                   ),
                 ),
-                if (showLyrics) ...[
-                  const SizedBox(width: 48),
-                  Expanded(child: lyrics),
-                ],
+                SizedBox(width: widget.showLyrics ? 16 : 0),
+                // Hidden lyrics keep their viewport, but lose hit testing and
+                // accessibility. Bounded width also makes Offstage measurable.
+                Visibility(
+                  visible: widget.showLyrics,
+                  maintainState: true,
+                  child: SizedBox(width: lyricWidth, child: lyrics),
+                ),
               ],
             ),
           );
         }
         final pager = _CoverLyricPager(
-          showLyrics: showLyrics,
-          onPageChanged: onPageChanged,
+          key: _pagerKey,
+          showLyrics: widget.showLyrics,
+          onPageChanged: widget.onPageChanged,
           cover: LayoutBuilder(
             builder: (_, area) => Center(
-              child: coverBuilder(
+              child: widget.coverBuilder(
                 math.min(area.maxWidth, area.maxHeight - 24).clamp(48.0, 440.0),
               ),
             ),
@@ -100,16 +185,42 @@ class NowPlayingLayout extends StatelessWidget {
           lyrics: lyrics,
         );
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: needsScroll && controlsVisible
-              ? ListView(
-                  primary: false,
+          padding: EdgeInsets.symmetric(
+            horizontal: bounds.maxWidth < 360 ? 16 : 28,
+          ),
+          child: needsScroll
+              ? Column(
                   children: [
-                    SizedBox(
-                      height: math.max(200, bounds.maxHeight * .65),
-                      child: pager,
+                    Expanded(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: Column(
+                          children: [
+                            SizedBox(
+                              height: math.max(
+                                160,
+                                bounds.maxHeight *
+                                    (widget.controlsVisible ? .65 : 1),
+                              ),
+                              child: pager,
+                            ),
+                            _controls(
+                              widget.compactSongInfo ?? widget.songInfo,
+                            ),
+                            _controls(_actions()),
+                          ],
+                        ),
+                      ),
                     ),
-                    controls,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: bounds.maxHeight),
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: _controls(
+                          widget.compactTransport ?? widget.transport,
+                        ),
+                      ),
+                    ),
                   ],
                 )
               : Column(
@@ -158,7 +269,7 @@ class CollapsingPlayerControls extends StatelessWidget {
   }
 }
 
-/// Explicit cover/lyrics switch used by the transport action row. Keeping the
+/// Explicit cover/lyrics switch used by the player toolbar. Keeping the
 /// route callback outside PageView makes the button work on either page and
 /// while a swipe animation is still settling.
 class LyricsToggleButton extends StatelessWidget {
@@ -178,6 +289,7 @@ class LyricsToggleButton extends StatelessWidget {
       label: value ? tr("显示封面") : tr("显示歌词"),
       child: IconButton(
         key: const ValueKey('lyrics-toggle'),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
         tooltip: value ? tr("显示封面") : tr("显示歌词"),
         onPressed: onPressed,
         icon: Icon(
@@ -192,6 +304,7 @@ class LyricsToggleButton extends StatelessWidget {
 /// Both pages retain their scroll positions and lyric layout caches.
 class _CoverLyricPager extends StatefulWidget {
   const _CoverLyricPager({
+    super.key,
     required this.showLyrics,
     required this.cover,
     required this.lyrics,
@@ -206,27 +319,49 @@ class _CoverLyricPager extends StatefulWidget {
 }
 
 class _CoverLyricPagerState extends State<_CoverLyricPager> {
-  late int _reportedPage = widget.showLyrics ? 1 : 0;
-  late final PageController controller = PageController(
-    initialPage: widget.showLyrics ? 1 : 0,
-  );
+  late int _reportedPage;
+  late final PageController controller;
+  int _pageRevision = 0;
+  bool _movingToPage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Eager initialization matters: a lazy field first read in didUpdateWidget
+    // would read the *new* target and discard the first explicit toggle.
+    _reportedPage = widget.showLyrics ? 1 : 0;
+    controller = PageController(initialPage: _reportedPage);
+  }
+
   @override
   void didUpdateWidget(covariant _CoverLyricPager oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.showLyrics == widget.showLyrics) return;
     final target = widget.showLyrics ? 1 : 0;
-    if (oldWidget.showLyrics != widget.showLyrics &&
-        controller.hasClients &&
-        _reportedPage != target) {
+    final revision = ++_pageRevision;
+    if (_reportedPage == target && !_movingToPage) return;
+    _movingToPage = true;
+    // A reduced-motion jump also emits a page notification; wait until build
+    // has finished before notifying any ancestor or changing scroll geometry.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || revision != _pageRevision || !controller.hasClients) {
+        return;
+      }
       if (MediaQuery.disableAnimationsOf(context)) {
         controller.jumpToPage(target);
+        _movingToPage = false;
       } else {
-        controller.animateToPage(
-          target,
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic,
-        );
+        controller
+            .animateToPage(
+              target,
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              if (mounted && revision == _pageRevision) _movingToPage = false;
+            });
       }
-    }
+    });
   }
 
   @override
@@ -240,9 +375,14 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
     AppLocale.watch(context);
     return PageView(
       controller: controller,
+      // Prebuild the adjacent page too, so a rotation into a hidden cover page
+      // can reparent the existing lyric subtree in the same frame.
+      allowImplicitScrolling: true,
       onPageChanged: (page) {
         _reportedPage = page;
-        widget.onPageChanged?.call(page == 1);
+        if (!_movingToPage && widget.showLyrics != (page == 1)) {
+          widget.onPageChanged?.call(page == 1);
+        }
       },
       children: [
         _RetainedPage(child: widget.cover),
