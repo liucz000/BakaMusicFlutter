@@ -15,6 +15,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../l10n/app_locale.dart';
 import 'shell/app_shell.dart';
 import 'appearance.dart';
+import 'adaptive/app_page_transitions.dart';
 import 'system_bars.dart';
 
 class BakaApp extends StatelessWidget {
@@ -39,6 +40,7 @@ class BakaApp extends StatelessWidget {
               debugShowCheckedModeBanner: false,
               theme: ThemeData(
                 useMaterial3: true,
+                pageTransitionsTheme: appPageTransitionsTheme,
                 colorScheme:
                     ColorScheme.fromSeed(
                       seedColor: theme.colors.primary,

@@ -1,0 +1,135 @@
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/rendering.dart';
+import 'package:baka_music/ui/app.dart';
+import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/download/download_service.dart';
+import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/quality_resolver.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory directory;
+  late ControlledAudioPlayer audio;
+
+  setUpAll(() async {
+    activeLanguage = 'zh-Hans';
+    directory = await Directory.systemTemp.createTemp('baka-shell-top-bar-');
+    SharedPreferences.setMockInitialValues({
+      'download.directory': '${directory.path}/downloads',
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    final bridge = await RustBridge.ensure({});
+    audio = ControlledAudioPlayer()
+      ..loaded.complete(const Duration(minutes: 3));
+    PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
+    await DownloadService.open(QualityResolver(bridge), bridge);
+  });
+
+  tearDownAll(() async {
+    await audio.dispose();
+    await (await LibraryDb.open()).database.close();
+    await directory.delete(recursive: true);
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    // Tab mounting schedules database work across several frame callbacks.
+    for (var i = 0; i < 12; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'production shell uses retained transitions for secondary entries',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const capture = ValueKey('production-route-frame');
+      await tester.pumpWidget(
+        const RepaintBoundary(key: capture, child: BakaApp()),
+      );
+      await settle(tester);
+      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.theme!.pageTransitionsTheme, appPageTransitionsTheme);
+
+      Future<List<int>> sample() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(capture),
+        );
+        return (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = (await image.toByteData(
+            format: ImageByteFormat.rawRgba,
+          ))!;
+          final result = <int>[];
+          // Exclude toolbar taps, ripples and scrollbars; sample actual content.
+          for (final y in [300, 420, 550]) {
+            for (final x in [2, 190, 380]) {
+              final offset = (y * image.width + x) * 4;
+              result.addAll(
+                List.generate(4, (i) => bytes.getUint8(offset + i)),
+              );
+            }
+          }
+          image.dispose();
+          return result;
+        }))!;
+      }
+
+      for (final (tab, entry) in [
+        ('设置', find.byKey(const ValueKey('appearance-customization-entry'))),
+        ('设置', find.text('插件管理')),
+        ('设置', find.text('下载管理')),
+        ('音乐库', find.byTooltip('导入歌单')),
+        ('音乐库', find.byTooltip('通过 ID 播放')),
+      ]) {
+        await tester.tap(find.byTooltip(tab));
+        await settle(tester);
+        await Scrollable.ensureVisible(tester.element(entry), alignment: 0.5);
+        await settle(tester);
+        final origin = tester.element(entry);
+        final before = await sample();
+        await tester.tap(entry);
+        await tester.pump();
+        expect(
+          await sample(),
+          before,
+          reason: '$tab entry first frame retains origin',
+        );
+        final navigator = Navigator.of(origin);
+        expect(navigator.canPop(), isTrue);
+        await settle(tester);
+        navigator.pop();
+        await settle(tester);
+        expect(tester.element(entry), same(origin));
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+}

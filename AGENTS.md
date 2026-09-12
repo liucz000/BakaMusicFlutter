@@ -13,6 +13,19 @@
 ## Code context
 Prefer `mcp__fast-context__fast_context_search` for exploratory code search when available.
 
+## Navigation transition regression guard (2026-09-12)
+- Ordinary secondary pages must use `AdaptivePageRoute` and the shared
+  `appPageTransitionsTheme` on the root MaterialApp (including its home route).
+  Keep outgoing content/wallpaper painted until the incoming route covers it;
+  never fade both routes through a solid theme surface or hide the origin at push.
+- Preserve the library workspace's transparent base route and transition-aware
+  underlay. Retaining State alone does not guarantee a painted frame.
+- Navigation/theme changes must run `app_page_transitions_test.dart`,
+  `secondary_navigation_test.dart` and `adaptive_detail_workspace_transition_test.dart`.
+  Check frame zero AND intermediate push/pop frames, nested routes, Android
+  predictive-back and iOS cancelled/completed gestures; settled-only tests miss
+  flashes. Cover light/dark and portrait/landscape; keep device proof separate.
+
 ## iOS progress tracking preference (2026-09-12)
 - Treat `docs/IOS_STATUS.md` as the living source of truth for iOS progress and
   `docs/IOS_WORK_PLAN.md` as the implementation plan. Read both before iOS work.

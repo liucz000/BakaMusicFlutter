@@ -2,6 +2,15 @@
 
 最后更新：2026-09-12（Asia/Shanghai）。
 
+## 本次二级页面过渡修复（2026-09-12）
+
+- 已实现（本提交），主机验证通过：根 MaterialApp 接共用过渡主题，覆盖首页/设置/音乐库等所有普通二级路由及继续下钻。Android 保留 SDK predictive-back 检测与前景动画，冻结旧页 secondaryAnimation，避免两页同时淡出到主题底色；Windows/Linux/Fuchsia 使用保留底层的 FadeUpwards，iOS/macOS 保留 Cupertino。原音乐库透明基页及主从状态逻辑不变，未修改业务/Rust 或扩大壁纸页面范围。
+- 已复现并回归：旧默认策略在 Android/Fuchsia/Linux/Windows 明暗两组共 **8 项逐帧像素断言失败**，iOS/macOS 4 项通过；修复后 12 项通过。新增 Android predictive-back 与 iOS 返回手势取消/完成、双层 push/pop、横竖屏及原 State 保留验证。真实 BakaApp 覆盖图标与壁纸、插件管理、下载管理、导入歌单、通过 ID 播放的首帧像素与返回 State；共 **23 项导航专项通过**，防复发约束已写入 `AGENTS.md`。
+- 验证环境：Windows / Flutter 3.47.2 / Dart 3.13.2；工作区 `flutter test --no-pub --concurrency=1` 首轮 **671 项通过**（3 分 21 秒），分析零问题。并行任务正在修改外观顺序/布局，另以 `43ac95c` 加本次变更建立隔离快照；快照分析零问题、5 个 Dart 文件格式检查通过，`python -m unittest discover -s scripts -p test_ios_shell.py -v` **6 项主机静态检查通过**。
+- 验证历史：隔离快照全量 **663 项通过 / 1 个测试文件加载失败**；`track_action_icon_test.dart` 的 Flutter 进程明确报 `Exhausted heap space` / `Out of memory`，同期 PowerShell 启动也报页面文件不足。未改该文件，随后该文件 8 项加上述导航专项一起复跑 **31 项通过**；未将隔离首轮标成全绿。真实入口 fixture 初次因顶栏吸附导致 ensureVisible 后点击越界，改为中部对齐后通过。日志及隔离源码在忽略目录 `artifacts/route-transitions/`，TEMP/TMP 也在 D 盘；快照排除同期外观、布局和无关 Rust 变更。
+- 复跑命令：`flutter test --no-pub --concurrency=1 test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。设备边界：以上均为主机证据；Android 真机动画/predictive-back、Apple 构建、模拟器及 iPhone/iPad 进出/返回手势仍待验收；既有 parity 和免费账户签名/续签待办保持不变。
+
+
 ## 本次图标与壁纸界面优化（2026-09-12）
 
 - 已实现（本提交；主机验证通过，Apple/设备待验证）：桌面图标、启动图案、壁纸继续各占共享卡片；80 dp 紧凑预览与用途说明并排，窄屏大字号自动上下排列，顶栏标题避让返回按钮。简繁中文/英文统一为用户文案，iOS 选图与恢复默认提示后续导出，Android 提示添加或更新；清理 20 条已停用的翻译键。检查了设置主页面各分组，下载路径、播放/后台选项和 WebDAV 表单仍在对应卡片内。

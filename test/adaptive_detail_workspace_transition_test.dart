@@ -2,6 +2,7 @@ import 'dart:ui' show ImageByteFormat;
 
 import 'package:baka_music/ui/adaptive/adaptive_detail_workspace.dart';
 import 'package:flutter/material.dart';
+import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -49,7 +50,10 @@ Future<void> _mount(
     RepaintBoundary(
       key: _captureKey,
       child: MaterialApp(
-        theme: ThemeData(platform: platform),
+        theme: ThemeData(
+          platform: platform,
+          pageTransitionsTheme: appPageTransitionsTheme,
+        ),
         home: ColoredBox(
           color: Colors.yellow,
           child: AdaptiveDetailWorkspace(
