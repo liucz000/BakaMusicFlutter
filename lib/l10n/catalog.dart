@@ -694,6 +694,8 @@ const english = <String, String>{
   "颜色值（#RRGGBB）": "Color value (#RRGGBB)",
   "请输入 6 位十六进制颜色值，例如 #6750A4":
       "Enter a 6-digit hexadecimal color, e.g. #6750A4",
+  "从设备选择 JS 文件（可多选）": "Choose JS files from device (multiple allowed)",
+  "已导入 {0} 个插件，失败 {1} 个": "Imported {0} plugins; {1} failed",
 };
 const traditionalChinese = <String, String>{
   "选择一个项目查看详情": "選擇一個項目查看詳情",
@@ -1365,4 +1367,6 @@ const traditionalChinese = <String, String>{
       "桌面捷徑權限已關閉，請在系統設定 → 應用程式管理 → BakaMusic → 其他權限中允許建立桌面捷徑，然後重試",
   "颜色值（#RRGGBB）": "顏色值（#RRGGBB）",
   "请输入 6 位十六进制颜色值，例如 #6750A4": "請輸入 6 位十六進位顏色值，例如 #6750A4",
+  "从设备选择 JS 文件（可多选）": "從裝置選擇 JS 檔案（可多選）",
+  "已导入 {0} 个插件，失败 {1} 个": "已匯入 {0} 個外掛，失敗 {1} 個",
 };

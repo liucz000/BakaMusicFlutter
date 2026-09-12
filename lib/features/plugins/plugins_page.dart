@@ -11,6 +11,7 @@ import '../../rust/bridge.dart';
 import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
+import 'local_plugin_import.dart';
 
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key});
@@ -52,7 +53,9 @@ class _PluginsPageState extends State<PluginsPage> {
       if (mounted) {
         setState(() {
           _message = e.toString();
-          _kindDetectionFailed = e is PluginKindDetectionException;
+          _kindDetectionFailed =
+              e is PluginKindDetectionException ||
+              (e is LocalPluginImportException && e.kindDetectionFailed);
         });
       }
     } finally {
@@ -106,12 +109,10 @@ class _PluginsPageState extends State<PluginsPage> {
         !await Permission.storage.request().isGranted) {
       throw StateError(tr("请授予存储访问权限后重试"));
     }
-    final result = await channel.invokeMapMethod<String, dynamic>('pickPlugin');
-    if (result == null) return;
-    await _bridge.importPlugin(
-      result['name'] as String,
-      result['payload'] as String,
-      kind: _kind,
+    await importLocalPlugins(
+      channel: channel,
+      importPlugin: (name, source) =>
+          _bridge.importPlugin(name, source, kind: _kind),
     );
   });
 
@@ -461,7 +462,7 @@ class _PluginsPageState extends State<PluginsPage> {
                             }
                           },
                     icon: const Icon(Icons.folder_open_rounded),
-                    label: Text(tr("从设备选择 JS 文件")),
+                    label: Text(tr("从设备选择 JS 文件（可多选）")),
                   ),
                 if (_message != null && _message != '操作完成')
                   Padding(

@@ -26,6 +26,7 @@ class MainActivity : AudioServiceActivity() {
         const val REQUEST_SAVE_BACKUP = 4101
         const val REQUEST_PICK_BACKUP = 4102
         const val REQUEST_PICK_DIRECTORY = 4103
+        const val REQUEST_PICK_PLUGINS = 4104
     }
 
     private var pendingResult: MethodChannel.Result? = null
@@ -186,12 +187,18 @@ class MainActivity : AudioServiceActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                     type = if (call.method == "pickPlugin") "*/*" else "application/json"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, call.method == "pickPlugin")
                     putExtra(
                         Intent.EXTRA_MIME_TYPES,
                         if (call.method == "pickPlugin") arrayOf("application/javascript", "text/javascript", "text/plain", "application/octet-stream") else arrayOf("application/json", "text/json", "text/plain"),
                     )
                 }
-                startActivityForResult(intent, REQUEST_PICK_BACKUP)
+                try {
+                    startActivityForResult(intent, if (call.method == "pickPlugin") REQUEST_PICK_PLUGINS else REQUEST_PICK_BACKUP)
+                } catch (error: Exception) {
+                    pendingResult = null
+                    result.error("document_io", error.message, null)
+                }
             }
 
             else -> result.notImplemented()
@@ -202,13 +209,39 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_SAVE_BACKUP && requestCode != REQUEST_PICK_BACKUP &&
-            requestCode != REQUEST_PICK_DIRECTORY) {
+            requestCode != REQUEST_PICK_DIRECTORY && requestCode != REQUEST_PICK_PLUGINS) {
             return
         }
 
         val result = pendingResult ?: return
         pendingResult = null
         val uri = data?.data
+        if (requestCode == REQUEST_PICK_PLUGINS) {
+            if (resultCode != Activity.RESULT_OK) {
+                result.success(null)
+                return
+            }
+            val uris = linkedSetOf<Uri>()
+            data?.clipData?.let { clip ->
+                for (index in 0 until clip.itemCount) uris.add(clip.getItemAt(index).uri)
+            }
+            if (uri != null) uris.add(uri)
+            // One unreadable/oversized file must not discard the other selections.
+            val files = uris.map { selected ->
+                var name = selected.lastPathSegment ?: "plugin.js"
+                try {
+                    name = displayName(selected)
+                    val bytes = contentResolver.openInputStream(selected)!!.use {
+                        it.readBytesWithLimit(5 * 1024 * 1024)
+                    }
+                    mapOf("name" to name, "payload" to bytes.toString(Charsets.UTF_8))
+                } catch (error: Exception) {
+                    mapOf("name" to name, "error" to (error.message ?: "File read failed"))
+                }
+            }
+            result.success(files)
+            return
+        }
         if (resultCode != Activity.RESULT_OK || uri == null) {
             pendingPayload = null
             result.success(null)
@@ -245,6 +278,18 @@ class MainActivity : AudioServiceActivity() {
             pendingPayload = null
             result.error("document_io", error.message, null)
         }
+    }
+
+    private fun java.io.InputStream.readBytesWithLimit(limit: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
+            if (count == -1) break
+            output.write(buffer, 0, count)
+            require(output.size() <= limit) { "插件超过 5 MB" }
+        }
+        return output.toByteArray()
     }
 
     private fun localDirectoryPath(uri: Uri): String {
