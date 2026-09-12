@@ -400,7 +400,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter analyze --no-pub
   ```
 
-### P2-C：连续屏区尾侧队列（本提交）
+### P2-C：连续屏区尾侧队列（`7fe44ac`）
 
 - mini player 与全屏播放器统一调用 `openPlayerQueue`，始终使用根 Navigator 的同一 `PopupRoute`。安全可用宽度至少 840 dp、高度至少 280 dp 时尾侧展示 360–420 dp 内容面板，另计其所属安全 inset；较窄/较矮窗口使用完整连续屏区，RTL 镜像。
 - 存在多个至少 320×280 dp 的可用物理屏区时，队列选择阅读顺序的尾区：书本尾屏、桌面下屏。IME 占用下屏后转入可用上屏；滑入动画在所属屏区内裁切，标题、列表和确认操作均避开铰链。
@@ -419,7 +419,7 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   ```
 
 - Flutter 真实字体视觉复核 **8 项通过、8 张 PNG 已检查**：宽屏/书本/桌面主从，宽窗侧队列、英语两倍字书本队列、桌面 IME 确认、568×320 紧凑队列及 RTL。使用真实 SQLite/FFI 页面，微软雅黑/MaterialIcons 主机字体与占位曲目、模拟铰链/键盘；截图及临时 fixture 留在忽略目录。初轮截图工具的嵌套 `runAsync`、滚动后尚未布局的点击已修正，最终日志为 `workspace-review-validated.log`。
-- 以上为主机证据；Apple 编译、物理姿态/OEM 报告、真实系统键盘、读屏、触摸与帧时间仍按设备矩阵验收。完整集成结果另记，既有 iOS parity 和免费签名/续签限制保持可见。
+- 以上为主机证据；Apple 编译、物理姿态/OEM 报告、真实系统键盘、读屏、触摸与帧时间仍按设备矩阵验收。完整集成结果见下节，既有 iOS parity 和免费签名/续签限制保持可见。
 
 ### 一级页面横屏顶栏（`3f8fa29`）
 
@@ -431,6 +431,46 @@ iOS 共用 UI 变更每个原子提交同步 `IOS_STATUS.md`。Apple 编译、iP
   flutter test --no-pub --concurrency=1 test/shell_top_bar_test.dart test/adaptive_layout_test.dart test/search_landscape_test.dart test/home_landscape_test.dart test/wallpaper_shell_test.dart test/foldable_layout_test.dart test/retained_tab_view_test.dart test/settings_keyboard_layout_test.dart
   flutter analyze --no-pub lib/ui/adaptive/adaptive_layout.dart lib/ui/shell/app_shell.dart test/adaptive_layout_test.dart test/shell_top_bar_test.dart
   ```
+
+### P2 全量集成验证（功能基线 `7fe44ac`）
+
+- Windows / PowerShell，Flutter **3.47.2**、Dart **3.13.2**、Rust/Cargo **1.93.1**、NDK **29.0.14206865**。对应 P2-A `f48d345`、P2-B `e6af84e`、P2-C `7fe44ac`，亦包含已独立提交的顶栏、壁纸、播放器重排及本地详情过渡修复。
+- 此轮全量结束后，共享工作区又出现独立队列滑动视觉测试/绘制更新；这些后续编辑保持原样，与以下 **592 项**基线结果、APK 快照和本次文档提交分开。
+
+| 检查 | 本轮结果 | 本地证据（`artifacts/adaptive-workspace/`） |
+| --- | --- | --- |
+| 全量 Flutter | **592 项全部通过**，2 分 55 秒，退出码 0 | `p2-full-tests.log` |
+| 全项目分析 | **零问题**，11.2 秒 | `side-queue-analyze-final.log` |
+| 5 个侧队列相关 Dart 文件格式 | 通过，0 个文件变化 | `p2-format.log` |
+| Rust workspace | **165 项通过、2 项既有在线测试 ignored**；23 组结果均为 ok | `p2-rust-tests.log`、`p2-rust-summary.json` |
+| iOS 工程静态检查 | **5 项通过**，仅工程结构与配置脚本 | `p2-ios-shell-tests.log` |
+| Android ARM64 debug | **构建成功**，Rust release 复用编译 0.35 秒、Gradle 56.0 秒；ZIP 仅包含 `arm64-v8a`，FFI ELF 为 64 位小端 AArch64 | `p2-android-build.log`、`p2-apk.json` |
+| 实际 Flutter 布局视觉复核 | **8 项通过、8 张截图已检查**，范围见 P2-C | `workspace-review-validated.log`、`*.png` |
+
+```powershell
+$env:PATH = (Join-Path (Get-Location) 'rust\target\debug') + ';' + $env:PATH
+$env:TEMP = Join-Path (Get-Location) 'artifacts\adaptive-workspace\temp'
+$env:TMP = $env:TEMP
+flutter test --no-pub --concurrency=1 --reporter expanded
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib/features/queue/player_queue_page.dart lib/features/queue/player_queue_presenter.dart lib/player/player_page.dart lib/widgets/mini_player_bar.dart test/queue_panel_test.dart
+python -m unittest discover -s scripts -p test_ios_shell.py -v
+
+# Rust 测试复用前轮低内存目录；生产配置保持原样。
+$env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'artifacts\landscape-rust-target'
+$env:CARGO_PROFILE_TEST_DEBUG = '0'
+$env:CARGO_PROFILE_TEST_INCREMENTAL = 'false'
+$env:CARGO_INCREMENTAL = '0'
+cargo test --manifest-path rust/Cargo.toml --workspace --locked -j 1
+
+# 还原临时测试变量，Android 使用默认生产 target 目录。
+Remove-Item Env:CARGO_TARGET_DIR, Env:CARGO_PROFILE_TEST_DEBUG, Env:CARGO_PROFILE_TEST_INCREMENTAL, Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
+$env:CARGO_BUILD_JOBS = '1'
+scripts/build-arm64-v8a.bat debug
+```
+
+- 为避免共享构建目录随后覆盖，APK 已另存 `artifacts/adaptive-workspace/app-arm64-v8a-p2-debug.apk`（73,959,878 bytes）；SHA-256 为 `059c282a03f10c0138c102a5c5343f8abef38e20cbd670c35d7ccfe82578dc8d`，校验元数据见 `p2-apk.json`。此为本机调试包，非发行产物或设备运行证明。依赖锁文件保持原样，仍有既有 `package_info_plus` KGP 迁移提示。
+- Rust 在线忽略项仍为 `music_input::tests::live_qq_large_import_uses_plugin_only` 与 `qq_live_lyrics_decode_and_parse`，没有计入通过数量。以上主机结果均不等同 Apple 编译/模拟器/真机；姿态、系统键盘、返回手势、读屏和性能，以及既有 iOS parity/免费账户签名续签继续待验收。
 
 ### 上轮集成验证（`6155465`）
 
