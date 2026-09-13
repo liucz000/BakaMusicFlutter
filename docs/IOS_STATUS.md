@@ -2,6 +2,13 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次蓝牙歌词句间保持（2026-09-13）
+
+- 已实现（本提交；主机专项通过，设备待验证）：标题发布层去掉“行仍处于演唱区间”的额外限制，直接使用已有 Rust 时间轴保留的行锚点；句间空档/尾奏保持上一句，拖动/偏移按新位置重新选句，前奏/切歌/关闭/无歌词仍清理标题。Rust 解析、时间轴实现与 ABI 保持原样。
+- 新增回归先在旧发布逻辑上复现 **6 项失败、9 项通过**，含实际 MediaItem 标题在句间变回歌名；原 Rust 锚点/active 标记测试通过，确认问题位于发布层。修复后 8 文件专项 **53 项通过**，覆盖句间边界、直接定位空档/尾奏、前后拖动、正负偏移、去重、无歌词/失效请求清理、主唱优先及媒体身份/封面保留。
+- 验证环境：Windows / Flutter 3.47.2 / Dart 3.13.2；`flutter analyze --no-pub` 零问题，3 文件格式检查与本项 diff 检查通过。专项命令：`flutter test --no-pub --concurrency=1 test/bluetooth_lyrics_test.dart test/native_lyric_math_test.dart test/playback_settings_test.dart test/bluetooth_lyric_preference_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/lyric_offset_test.dart test/localization_test.dart`。PATH 前置既有 `rust/target/debug`，检查子进程排除 loopback 代理影响；修复前后日志保留于忽略目录 `artifacts/bluetooth-lyric-hold/`。
+- 本轮只处理歌词标题发布策略，不调整设置布局或导航，未执行应用打包、Rust 重编译或 Apple/真机验证。后续检查真实锁屏/车机句间刷新与尾奏/停止；既有 parity 与免费账户签名/续签继续待验证，同期 IPA 构建准备记录与播放器修改保持独立。
+
 ## 本次播放设置顺序与默认值（2026-09-13）
 
 - 已实现（本提交；主机专项通过，设备待验证）：将“与其他应用同时播放”移至共享播放卡片末尾；蓝牙歌词在未保存偏好时默认开启，保留已有开关选择。两项共用 Android/iOS 设置接线，音频会话、Rust 歌词处理和导航主题保持原样；已逐段复核设置容器，选项继续留在对应卡片内。

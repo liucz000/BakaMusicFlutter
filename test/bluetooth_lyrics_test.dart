@@ -50,10 +50,49 @@ void main() {
     }
     expect(sent, ['完整第一行']);
     publisher.update(const Duration(seconds: 3), 0, ready: true);
+    publisher.update(const Duration(milliseconds: 3999), 0, ready: true);
+    expect(sent, ['完整第一行']);
     publisher.update(const Duration(seconds: 4), 0, ready: true);
     publisher.update(const Duration(seconds: 6), 0, ready: true);
-    expect(sent, ['完整第一行', null, '第二行', null]);
+    expect(sent, ['完整第一行', '第二行']);
   });
+
+  for (final (position, expected) in [
+    (const Duration(milliseconds: 3500), '完整第一行'),
+    (const Duration(seconds: 10), '第二行'),
+  ]) {
+    test(
+      'first snapshot at $position selects the held line without history',
+      () async {
+        await publisher.load(() async => lines);
+        publisher.update(position, 0, ready: true);
+        expect(sent, [expected]);
+      },
+    );
+  }
+
+  test(
+    'seeks and offsets recompute the held line instead of caching stale text',
+    () async {
+      await publisher.load(() async => lines);
+      publisher.update(const Duration(seconds: 4), 0, ready: true);
+      publisher.update(const Duration(milliseconds: 3500), 0, ready: true);
+      expect(sent, ['第二行', '完整第一行']);
+      // A paused snapshot/offset change in the same gap does not republish.
+      publisher.update(const Duration(milliseconds: 3500), 0, ready: true);
+      publisher.update(const Duration(milliseconds: 2500), 1000, ready: true);
+      publisher.update(const Duration(milliseconds: 4500), -1000, ready: true);
+      expect(sent, ['第二行', '完整第一行']);
+      publisher.update(const Duration(milliseconds: 3500), 1000, ready: true);
+      expect(sent, ['第二行', '完整第一行', '第二行']);
+      // Seeking before the first line restores the title, even after the outro.
+      publisher.update(const Duration(seconds: 10), 0, ready: true);
+      publisher.update(Duration.zero, 0, ready: true);
+      expect(sent, ['第二行', '完整第一行', '第二行', null]);
+      publisher.update(const Duration(milliseconds: 3500), 0, ready: true);
+      expect(sent.last, '完整第一行');
+    },
+  );
 
   test(
     'seeks, negative/positive offsets and paused snapshots select full rows',
@@ -98,6 +137,23 @@ void main() {
       await publisher.load(() async => throw StateError('offline'));
       publisher.update(const Duration(seconds: 4), 0, ready: true);
       expect(sent, ['第二行', null]);
+    },
+  );
+
+  test(
+    'empty replacement and reset clear lyrics held through an interlude',
+    () async {
+      await publisher.load(() async => lines);
+      publisher.update(const Duration(milliseconds: 3500), 0, ready: true);
+      expect(sent, ['完整第一行']);
+      await publisher.load(() async => []);
+      publisher.update(const Duration(seconds: 5), 0, ready: true);
+      expect(sent, ['完整第一行', null]);
+      await publisher.load(() async => lines);
+      publisher.update(const Duration(seconds: 10), 0, ready: true);
+      publisher.reset();
+      publisher.update(const Duration(seconds: 10), 0, ready: true);
+      expect(sent, ['完整第一行', null, '第二行', null]);
     },
   );
 
@@ -149,6 +205,23 @@ void main() {
       audio.loaded.complete(const Duration(minutes: 2));
       await loading;
       final original = handler.mediaItem.value!;
+      final metadataPublisher = BluetoothLyricPublisher(
+        handler.setBluetoothLyric,
+      );
+      try {
+        await metadataPublisher.load(() async => lines);
+        metadataPublisher.update(const Duration(seconds: 1), 0, ready: true);
+        expect(handler.mediaItem.value!.title, '完整第一行');
+        metadataPublisher.update(const Duration(seconds: 3), 0, ready: true);
+        expect(handler.mediaItem.value!.title, '完整第一行');
+        metadataPublisher.update(const Duration(seconds: 4), 0, ready: true);
+        expect(handler.mediaItem.value!.title, '第二行');
+        metadataPublisher.update(const Duration(seconds: 6), 0, ready: true);
+        expect(handler.mediaItem.value!.title, '第二行');
+      } finally {
+        metadataPublisher.dispose();
+      }
+      expect(handler.mediaItem.value!.title, '歌曲');
       handler.setBluetoothLyric('整行歌词');
       handler.setBluetoothLyric('整行歌词');
       final item = handler.mediaItem.value!;

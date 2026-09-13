@@ -29,6 +29,37 @@ void main() {
       timeline.dispose();
     },
   );
+  test('native anchors hold through gaps while active flags stay empty', () {
+    final timeline = NativeLyricTimeline();
+    addTearDown(timeline.dispose);
+    timeline.setLines([
+      LyricLine(
+        startTime: const Duration(seconds: 1),
+        lineDuration: const Duration(seconds: 2),
+        text: 'first',
+      ),
+      LyricLine(
+        startTime: const Duration(seconds: 4),
+        lineDuration: const Duration(seconds: 2),
+        text: 'second',
+      ),
+    ]);
+    for (final (time, anchor, active) in [
+      (0, -1, <int>{}),
+      (1000, 0, {0}),
+      (3000, 0, <int>{}),
+      (3999, 0, <int>{}),
+      (4000, 1, {1}),
+      (6000, 1, <int>{}),
+      (20000, 1, <int>{}),
+      (3500, 0, <int>{}),
+      (-500, -1, <int>{}),
+    ]) {
+      final frame = timeline.at(Duration(milliseconds: time));
+      expect(frame.anchor, anchor, reason: 'anchor at $time ms');
+      expect(frame.active, active, reason: 'active at $time ms');
+    }
+  });
   test('native motion is deterministic at timing boundaries', () {
     expect(NativeLyricMath.motion(-1, 1000, 0), closeTo(0, .00001));
     expect(NativeLyricMath.motion(1000, 1000, 0), closeTo(1, .00001));

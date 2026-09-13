@@ -51,14 +51,10 @@ class BluetoothLyricPublisher {
         false,
       ),
     );
-    final frame = _timeline.at(time);
-    // Gaps/prelude/outro restore the title rather than holding stale lyrics.
-    final index = frame.anchor;
-    _emit(
-      index >= 0 && frame.active.contains(index)
-          ? _lines[index].text.trim()
-          : null,
-    );
+    // The Rust anchor survives gaps/outro; active flags only describe singing.
+    // Re-evaluate it on every snapshot so seeks/offsets do not retain stale text.
+    final index = _timeline.at(time).anchor;
+    _emit(index >= 0 ? _lines[index].text.trim() : null);
   }
 
   void _emit(String? line) {
