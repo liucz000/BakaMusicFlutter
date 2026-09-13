@@ -117,6 +117,12 @@ class IosShellTests(unittest.TestCase):
         self.assertEqual(project.count("DocumentsPlugin.swift in Sources"), 2)
         self.assertEqual(project.count("SharePlugin.swift in Sources"), 2)
 
+    def test_ios_backup_exports_use_the_files_picker(self):
+        service = (ROOT / "lib/services/backup_file_service.dart").read_text(encoding="utf-8")
+        self.assertEqual(service.count("Platform.isAndroid || Platform.isIOS"), 3)
+        for method in ("saveBytes", "saveBackup", "pickBackup"):
+            self.assertIn(f"'{method}'", service)
+
     def test_keychain_plugin_is_registered_without_shared_preferences_secret(self):
         delegate = (IOS / "Runner/AppDelegate.swift").read_text()
         project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()

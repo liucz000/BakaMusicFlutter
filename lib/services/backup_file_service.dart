@@ -20,7 +20,7 @@ class BackupFileService {
     Uint8List bytes, {
     required String mimeType,
   }) async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       return _channel.invokeMethod<String>('saveBytes', {
         'fileName': fileName,
         'bytes': bytes,
@@ -39,7 +39,7 @@ class BackupFileService {
     String payload, {
     String mimeType = 'application/json',
   }) async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       return _channel.invokeMethod<String>('saveBackup', {
         'fileName': fileName,
         'payload': payload,
@@ -54,7 +54,7 @@ class BackupFileService {
 
   /// 返回 (显示名称, JSON 内容)；用户关闭系统选择器时返回 null。
   static Future<({String name, String payload})?> pick() async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       final result = await _channel.invokeMapMethod<String, dynamic>(
         'pickBackup',
       );

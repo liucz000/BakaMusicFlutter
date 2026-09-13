@@ -23,6 +23,10 @@ Keychain 生命周期仍待第 6 节验收。
 2026-09-13 M3 页面消费：设置页和插件页已按 JSON/JS 扩展名消费 Inbox，显示导入确认，
 成功后清理沙盒副本，失败保留源文件；未知扩展名与真机回调时序继续留待验收。
 
+2026-09-14 M3 文件导出：备份、封面和歌词的 `BackupFileService` 在 iOS/Android 共用
+`DocumentsPlugin` 系统 Files 通道；桌面平台保留本地 Documents 兜底。主机契约和 Flutter
+回归通过，Apple `UIDocumentPicker` UI、真机导入导出及外部文件提供器生命周期仍待验收。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

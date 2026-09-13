@@ -2,6 +2,20 @@
 
 最后更新：2026-09-14（Asia/Shanghai）。
 
+## 本次 iOS Files 导入导出统一接线（2026-09-14）
+
+- 已实现（本提交；主机契约通过，Apple/设备待验证）：将备份、封面和歌词的 iOS 文件操作统一切换到已有 `DocumentsPlugin`，保持系统 Files
+  选择器、取消结果和安全作用域策略；桌面平台继续使用本地 Documents 兜底，Android 行为保持不变。
+- `BackupFileService.saveBytes`、`save` 和 `pick` 在 iOS/Android 共用 `cc.baka.music/documents`
+  通道；iOS 导出由 `UIDocumentPickerViewController` 处理，导入继续使用安全作用域读取，取消不会写入
+  本地 Documents。新增 shell 契约检查，避免后续回归到桌面兜底。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：`flutter test --no-pub --concurrency=1`
+  备份/Inbox/插件专项 **15 项通过**，`flutter analyze --no-pub` 零问题，`python -m unittest
+  scripts.test_ios_shell -v` **10 项通过**。未执行 Apple 编译、UIDocumentPicker UI、真机导出或
+  外部文件提供器生命周期验证。
+- 下一步：在首轮 GitHub macOS 构建后验证 iPhone/iPad Files 导入导出、取消/失败清理及外部提供器
+  的冷/热启动时序；后台下载和任务后处理继续按 M4 推进。
+
 ## 本次 iOS 下载索引相对化（2026-09-14）
 
 - 进行中：完成 Rust `download.storage.ios.v1` 索引迁移与 Flutter 接线。默认目录保存为
