@@ -142,6 +142,7 @@ class IosShellTests(unittest.TestCase):
             "enqueueExternalURLs",
             "applicationSupportDirectory",
             "startAccessingSecurityScopedResource",
+            "cleanupInbox",
         ):
             self.assertIn(contract, scene + documents)
         inbox = (ROOT / "lib/services/external_document_inbox.dart").read_text(encoding="utf-8")

@@ -105,6 +105,8 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       beginImport(types: [.json, .plainText], multiple: false, operation: .backup, result: result)
     case "pickPlugin":
       beginImport(types: [.javaScript, .plainText, .data], multiple: true, operation: .plugins, result: result)
+    case "cleanupInbox":
+      result(cleanupInbox())
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -197,6 +199,26 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       return
     }
     for file in files { eventSink(file) }
+  }
+
+  private func cleanupInbox() -> Int {
+    let inbox = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Inbox", isDirectory: true)
+    let cutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60)
+    guard let entries = try? FileManager.default.contentsOfDirectory(
+      at: inbox,
+      includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+      options: [.skipsHiddenFiles]
+    ) else { return 0 }
+    var removed = 0
+    for url in entries {
+      guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+        values.isRegularFile == true,
+        let modified = values.contentModificationDate,
+        modified < cutoff else { continue }
+      if (try? FileManager.default.removeItem(at: url)) != nil { removed += 1 }
+    }
+    return removed
   }
 
   private func readBackup(_ url: URL) -> [String: String]? {

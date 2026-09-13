@@ -17,6 +17,7 @@ class ExternalDocumentInbox {
 
   final TargetPlatform _platform;
   final EventChannel _channel;
+  static const _documentsChannel = MethodChannel('cc.baka.music/documents');
   final _pending = <ExternalDocument>[];
   StreamSubscription<dynamic>? _subscription;
   final revision = ValueNotifier<int>(0);
@@ -25,6 +26,11 @@ class ExternalDocumentInbox {
 
   Future<void> initialize() async {
     if (!isSupported || _subscription != null) return;
+    try {
+      await _documentsChannel.invokeMethod<int>('cleanupInbox');
+    } catch (_) {
+      // Maintenance must never block startup or file delivery.
+    }
     _subscription = _channel.receiveBroadcastStream().listen((event) {
       final map = Map<String, dynamic>.from(event as Map);
       _pending.add(ExternalDocument.fromMap(map));
