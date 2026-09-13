@@ -52,7 +52,7 @@ class SourceInventoryTests(unittest.TestCase):
 
     def test_real_production_inventory_matches_rust_types_and_swift(self):
         symbols = ffi.check_sources()
-        self.assertEqual(len(symbols), 23)
+        self.assertEqual(len(symbols), 24)
         self.assertIn("baka_wallpaper", symbols)
         self.assertIn("baka_lyric_word_frames", symbols)
         self.assertFalse(any(s.startswith(ffi.ARCHIVED_PREFIXES) for s in symbols))

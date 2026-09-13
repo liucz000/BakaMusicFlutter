@@ -11,6 +11,7 @@ class RunnerTests: XCTestCase {
     "baka_collection_order",
     "baka_desktop_lyric_clock",
     "baka_download_quality_order",
+    "baka_download_state_transition",
     "baka_engine_free",
     "baka_engine_new",
     "baka_ios_download_paths",
@@ -82,6 +83,28 @@ class RunnerTests: XCTestCase {
     let consumed = try XCTUnwrap(lastError())
     XCTAssertEqual(String(cString: consumed), "")
     free(consumed)
+  }
+
+  func testRustDownloadStateTransitionJsonContract() throws {
+    typealias Transition = @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    typealias StringFree = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
+    let process = try XCTUnwrap(dlopen(nil, RTLD_NOW))
+    defer { dlclose(process) }
+    let transition = unsafeBitCast(
+      try XCTUnwrap(dlsym(process, "baka_download_state_transition")),
+      to: Transition.self
+    )
+    let free = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_string_free")), to: StringFree.self)
+    let input = #"{"phase":"queued","generation":2,"event":"start_resolve"}"#
+    let output = input.withCString { transition($0) }
+    let result = try XCTUnwrap(output)
+    defer { free(result) }
+    let value = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(String(cString: result).utf8)) as? [String: Any]
+    )
+    XCTAssertEqual(value["phase"] as? String, "resolving")
+    XCTAssertEqual(value["generation"] as? Int, 2)
+    XCTAssertEqual(value["accepted"] as? Bool, true)
   }
 
   func testAppDeclaresOnlyAudioBackgroundMode() {

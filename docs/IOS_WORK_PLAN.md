@@ -41,6 +41,10 @@ Application Support/Documents 范围并拒绝符号链接越界；下载页仅�
 2026-09-14 M4 任务代际：Flutter `DownloadTask` 持久化 generation，重试/替换失败任务递增，旧账本
 按 0 兼容；主机回归通过。Rust 状态快照、URLSession 回调映射和后台恢复另行实施。
 
+2026-09-14 M4 状态 FFI：Rust 下载状态机新增 `baka_download_state_transition` JSON C ABI，Flutter
+ 提供 worker-isolate 薄封装，iOS 头文件和 Runner 符号清单同步为 24 个活动 ABI。未知字段/事件、旧
+ generation 和字符串所有权均有主机测试；账本映射、URLSession 后台回调、Apple/设备验证待后续实施。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

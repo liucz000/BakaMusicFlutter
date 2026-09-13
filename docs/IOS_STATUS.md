@@ -2,6 +2,22 @@
 
 最后更新：2026-09-14（Asia/Shanghai）。
 
+## 本次 M4 下载状态 FFI 契约（2026-09-14）
+
+- 已实现（本提交；Rust/Flutter 主机验证通过，Apple/设备待接入）：新增
+  `baka_download_state_transition` JSON C ABI。输入包含 `phase`、`generation`、`event`，可选
+  `eventGeneration` 与失败 `error`；输出包含新 phase、generation、error、`accepted` 和拒绝 reason。
+  旧 generation 回调保持无副作用，未知事件或字段返回 `baka_last_error`。
+- Flutter 新增 `NativeDownloadState` 薄封装和 `DownloadService.transitionNativeState`，在 worker isolate
+  调用并沿用 `baka_string_free` 所有权规则；后续账本与 iOS `URLSession` 可复用同一事件格式。
+- 本轮范围仍不接后台传输、不改变现有前台下载流程、不执行 IPA/Xcode 构建；状态机桥接、Apple 回调和设备
+  生命周期属于后续工作。
+- 验证（Windows / Rust 1.93.1 / Flutter 3.47.2 / Dart 3.13.2）：Rust `download_state` **10 项通过**，
+  `rustfmt --check`、`flutter analyze --no-pub`、`python scripts/ios_ffi.py check`（**24 个活动符号**）通过。
+  iOS XCTest 仅新增契约覆盖，尚未在 Apple runner 执行。
+- 下一步：把 `DownloadTask` 五态映射到该契约并接入 URLSession 回调，覆盖重启重入、取消后完成和乱序事件；
+  保持 Apple 编译、签名和真机验证状态分开记录。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

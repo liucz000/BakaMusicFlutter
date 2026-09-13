@@ -19,6 +19,7 @@ import '../services/quality_resolver.dart';
 import 'download_integrity.dart';
 import 'download_directory.dart';
 import 'download_postprocess.dart';
+import 'download_state_ffi.dart';
 import 'file_naming.dart';
 import 'ios_download_storage.dart';
 
@@ -213,6 +214,22 @@ class DownloadService {
       _startQueue = startQueue;
 
   static const maxConcurrent = 2;
+
+  /// Submit a lifecycle event to the Rust contract. URLSession integration
+  /// will use the same method once background callbacks are wired.
+  static Future<Map<String, dynamic>> transitionNativeState({
+    required String phase,
+    required int generation,
+    required String event,
+    int? eventGeneration,
+    String? error,
+  }) => NativeDownloadState.transition(
+    phase: phase,
+    generation: generation,
+    event: event,
+    eventGeneration: eventGeneration,
+    error: error,
+  );
   static const _tasksPrefsKey = 'download.tasks.v1';
   static const _templatePrefsKey = 'download.fileNameTemplate';
   static const _qualityPolicyPrefsKey = 'download.whenQualityMissing';

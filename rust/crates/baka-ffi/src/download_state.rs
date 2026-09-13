@@ -6,6 +6,8 @@
 //! decides whether an event belongs to the current task generation.
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::ffi::c_char;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +53,87 @@ pub(crate) struct Outcome {
     pub snapshot: Snapshot,
     pub accepted: bool,
     pub reason: Option<&'static str>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TransitionRequest {
+    phase: Phase,
+    generation: u64,
+    event: String,
+    #[serde(default, alias = "eventGeneration")]
+    event_generation: Option<u64>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+fn parse_event(name: &str, error: Option<String>) -> Result<Event, String> {
+    match name {
+        "start_resolve" => Ok(Event::StartResolve),
+        "transfer_started" => Ok(Event::TransferStarted),
+        "needs_foreground" => Ok(Event::NeedsForeground),
+        "foreground_resumed" => Ok(Event::ForegroundResumed),
+        "transfer_finished" => Ok(Event::TransferFinished),
+        "postprocess_finished" => Ok(Event::PostprocessFinished),
+        "failed" => Ok(Event::Failed(
+            error.unwrap_or_else(|| "download_failed".to_string()),
+        )),
+        "cancelled" => Ok(Event::Cancelled),
+        "retry" => Ok(Event::Retry),
+        other => Err(format!("unknown download state event: {other}")),
+    }
+}
+
+fn response_json(outcome: Outcome) -> serde_json::Value {
+    json!({
+        "phase": outcome.snapshot.phase,
+        "generation": outcome.snapshot.generation,
+        "error": outcome.snapshot.error,
+        "accepted": outcome.accepted,
+        "reason": outcome.reason,
+    })
+}
+
+/// Apply one download lifecycle event through the stable JSON C ABI.
+///
+/// The input and output are UTF-8 JSON strings. Returned memory belongs to the
+/// caller and must be released with `baka_string_free`; failures return null
+/// and set the calling thread's `baka_last_error` value.
+///
+/// # Safety
+/// `input` must be a valid NUL-terminated UTF-8 string, or null to report an
+/// error through `baka_last_error`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_download_state_transition(input: *const c_char) -> *mut c_char {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        let text = crate::read_str(input, "input")?;
+        let request: TransitionRequest = serde_json::from_str(&text)
+            .map_err(|error| format!("invalid state request: {error}"))?;
+        let event = parse_event(&request.event, request.error)?;
+        let event_generation = request.event_generation.unwrap_or(request.generation);
+        let outcome = transition(
+            Snapshot {
+                phase: request.phase,
+                generation: request.generation,
+                error: None,
+            },
+            event,
+            event_generation,
+        );
+        let response =
+            serde_json::to_string(&response_json(outcome)).map_err(|error| error.to_string())?;
+        crate::to_c_string(response)
+    })) {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => {
+            crate::set_last_error(error);
+            std::ptr::null_mut()
+        }
+        Err(panic) => {
+            crate::set_last_error(format!("download state panic: {panic:?}"));
+            std::ptr::null_mut()
+        }
+    }
 }
 
 fn accepted(snapshot: Snapshot) -> Outcome {
@@ -209,5 +292,67 @@ mod tests {
         let result = transition(cancelled.clone(), Event::TransferFinished, 4);
         assert!(!result.accepted);
         assert_eq!(result.snapshot, cancelled);
+    }
+
+    fn ffi_json(input: &str) -> serde_json::Value {
+        let input = std::ffi::CString::new(input).unwrap();
+        let output = unsafe { baka_download_state_transition(input.as_ptr()) };
+        assert!(!output.is_null());
+        let value = unsafe { std::ffi::CStr::from_ptr(output) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        unsafe { crate::baka_string_free(output) };
+        serde_json::from_str(&value).unwrap()
+    }
+
+    #[test]
+    fn ffi_json_returns_snapshot_and_acceptance() {
+        let value = ffi_json(r#"{"phase":"queued","generation":2,"event":"start_resolve"}"#);
+        assert_eq!(value["phase"], "resolving");
+        assert_eq!(value["generation"], 2);
+        assert_eq!(value["accepted"], true);
+        assert!(value["reason"].is_null());
+    }
+
+    #[test]
+    fn ffi_json_rejects_stale_generation_without_mutation() {
+        let value = ffi_json(
+            r#"{"phase":"resolving","generation":4,"event":"transfer_started","eventGeneration":3}"#,
+        );
+        assert_eq!(value["phase"], "resolving");
+        assert_eq!(value["generation"], 4);
+        assert_eq!(value["accepted"], false);
+        assert_eq!(value["reason"], "stale_generation");
+    }
+
+    #[test]
+    fn ffi_json_validates_unknown_event_and_fields() {
+        let unknown =
+            std::ffi::CString::new(r#"{"phase":"queued","generation":0,"event":"mystery"}"#)
+                .unwrap();
+        let output = unsafe { baka_download_state_transition(unknown.as_ptr()) };
+        assert!(output.is_null());
+        let error = crate::baka_last_error();
+        let message = unsafe { std::ffi::CStr::from_ptr(error) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        unsafe { crate::baka_string_free(error) };
+        assert!(message.contains("unknown download state event"));
+
+        let fields = std::ffi::CString::new(
+            r#"{"phase":"queued","generation":0,"event":"start_resolve","extra":true}"#,
+        )
+        .unwrap();
+        let output = unsafe { baka_download_state_transition(fields.as_ptr()) };
+        assert!(output.is_null());
+        let error = crate::baka_last_error();
+        let message = unsafe { std::ffi::CStr::from_ptr(error) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        unsafe { crate::baka_string_free(error) };
+        assert!(message.contains("unknown field"));
     }
 }
