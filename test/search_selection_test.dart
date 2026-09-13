@@ -93,6 +93,10 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
       .singleWhere((w) => w.secondary == secondary)
       .selected;
 
+  BakaMenu<String> filterMenu(WidgetTester tester) => tester
+      .widgetList<BakaMenu<String>>(find.byType(BakaMenu<String>))
+      .singleWhere((menu) => menu.tooltip == '搜索筛选');
+
   test(
     'lyric providers are separate from ordinary search capabilities',
     () async {
@@ -399,6 +403,131 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
       expect(find.text('Wide song:music:Both'), findsOneWidget);
     },
   );
+
+  for (final size in [
+    const Size(568, 320),
+    const Size(844, 390),
+    const Size(1280, 800),
+  ]) {
+    testWidgets(
+      'visible type tabs keep the source menu platform-only at $size',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'search.selection.v1',
+          jsonEncode({
+            'kind': 'music',
+            'pluginId': bridge.pluginFor('Songs')!.id,
+          }),
+        );
+        await tester.pumpWidget(view(query: 'Wide filters'));
+        await settle(tester);
+        expect(find.byType(SearchTabs), findsOneWidget);
+        expect(selected(tester, false), 'music');
+        expect(filterMenu(tester).selected, 'platform:Songs');
+        expect(filterMenu(tester).items.map((item) => item.value), [
+          'platform:Songs',
+          'platform:Both',
+        ]);
+
+        await tester.tap(find.byTooltip('搜索筛选'));
+        await settle(tester);
+        for (final kind in SearchKind.values) {
+          expect(find.text(kind.label), findsOneWidget);
+        }
+        await tester.tap(find.text('Both').last);
+        await settle(tester);
+        expect(selected(tester, false), 'music');
+        expect(filterMenu(tester).selected, 'platform:Both');
+        expect(find.text('Wide filters:music:Both'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('search-tab-album')));
+        await settle(tester);
+        expect(selected(tester, false), 'album');
+        expect(filterMenu(tester).items.map((item) => item.value), [
+          'platform:Both',
+          'platform:Albums',
+        ]);
+        await tester.tap(find.byTooltip('搜索筛选'));
+        await settle(tester);
+        await tester.tap(find.text('Albums').last);
+        await settle(tester);
+        expect(selected(tester, false), 'album');
+        expect(filterMenu(tester).selected, 'platform:Albums');
+        expect(find.text('Wide filters:album:Albums'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('search-tab-artist')));
+        await settle(tester);
+        expect(selected(tester, false), 'artist');
+        expect(filterMenu(tester).items, isEmpty);
+        expect(find.text('暂无支持作者搜索的平台'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets('source menu exposes types only while the keyboard hides tabs', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'search.selection.v1',
+      jsonEncode({'kind': 'music', 'pluginId': bridge.pluginFor('Songs')!.id}),
+    );
+    await tester.pumpWidget(view(query: 'Keyboard filters'));
+    await settle(tester);
+    final search = tester.state(find.byType(SearchPage));
+    await tester.tap(find.byKey(const ValueKey('search-input')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    await settle(tester);
+    expect(find.byType(SearchTabs), findsNothing);
+    expect(filterMenu(tester).items.map((item) => item.value), [
+      for (final kind in SearchKind.values) 'kind:${kind.key}',
+      'platform:Songs',
+      'platform:Both',
+    ]);
+    await tester.tap(find.byTooltip('搜索筛选'));
+    await settle(tester);
+    await tester.tap(find.text(SearchKind.album.label));
+    await settle(tester);
+    expect(filterMenu(tester).selected, 'platform:Both');
+    expect(find.text('Keyboard filters:album:Both'), findsOneWidget);
+
+    // A taller viewport restores the type tabs even with the keyboard open.
+    tester.view.physicalSize = const Size(390, 844);
+    await settle(tester);
+    expect(tester.state(find.byType(SearchPage)), same(search));
+    expect(find.byType(SearchTabs), findsOneWidget);
+    expect(selected(tester, false), 'album');
+    expect(filterMenu(tester).items.map((item) => item.value), [
+      'platform:Both',
+      'platform:Albums',
+    ]);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await settle(tester);
+    expect(find.byType(SearchTabs), findsNWidgets(2));
+    expect(selected(tester, false), 'album');
+    expect(selected(tester, true), 'Both');
+    expect(find.byTooltip('搜索筛选'), findsNothing);
+
+    tester.view.physicalSize = const Size(844, 390);
+    await settle(tester);
+    expect(tester.state(find.byType(SearchPage)), same(search));
+    expect(find.byType(SearchTabs), findsOneWidget);
+    expect(selected(tester, false), 'album');
+    expect(filterMenu(tester).selected, 'platform:Both');
+    expect(filterMenu(tester).items.map((item) => item.value), [
+      'platform:Both',
+      'platform:Albums',
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'selected provider survives global reorder and falls back on removal',

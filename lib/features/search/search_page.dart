@@ -646,32 +646,33 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _filterMenu(List<String> platforms) => BakaMenu<String>(
-    tooltip: tr('搜索筛选'),
-    selected: 'platform:$_platform',
-    items: [
-      if (!widget.selectCover && !widget.selectLyric)
-        for (final kind in SearchKind.values)
-          BakaMenuItem('kind:${kind.key}', kind.label),
-      for (final platform in platforms)
-        BakaMenuItem('platform:$platform', platform),
-    ],
-    onSelected: (value) {
-      if (value.startsWith('kind:')) {
-        final kind = SearchKind.values.firstWhere(
-          (kind) => kind.key == value.substring(5),
-        );
-        if (kind != _kind) _select(kind: kind);
-      } else {
-        final platform = value.substring(9);
-        if (platform != _platform) _select(platform: platform);
-      }
-    },
-    child: const SizedBox.square(
-      dimension: 48,
-      child: Icon(Icons.tune_rounded),
-    ),
-  );
+  Widget _filterMenu(List<String> platforms, {required bool includeKinds}) =>
+      BakaMenu<String>(
+        tooltip: tr('搜索筛选'),
+        selected: 'platform:$_platform',
+        items: [
+          if (includeKinds && !widget.selectCover && !widget.selectLyric)
+            for (final kind in SearchKind.values)
+              BakaMenuItem('kind:${kind.key}', kind.label),
+          for (final platform in platforms)
+            BakaMenuItem('platform:$platform', platform),
+        ],
+        onSelected: (value) {
+          if (value.startsWith('kind:')) {
+            final kind = SearchKind.values.firstWhere(
+              (kind) => kind.key == value.substring(5),
+            );
+            if (kind != _kind) _select(kind: kind);
+          } else {
+            final platform = value.substring(9);
+            if (platform != _platform) _select(platform: platform);
+          }
+        },
+        child: const SizedBox.square(
+          dimension: 48,
+          child: Icon(Icons.tune_rounded),
+        ),
+      );
 
   Widget _resultFooter() => Padding(
     padding: const EdgeInsets.all(24),
@@ -709,6 +710,8 @@ class _SearchPageState extends State<SearchPage> {
     final platforms = _searchablePlatforms;
     final layout = AdaptiveLayout.of(context);
     final compact = layout.compactHeader;
+    // The menu takes over type selection only when the tab row is hidden.
+    final showSearchTabs = _searchActive && !layout.inputFocused;
     final kinds = SearchTabs(
       scrollable: compact,
       labels: {for (final kind in SearchKind.values) kind.key: kind.label},
@@ -809,7 +812,7 @@ class _SearchPageState extends State<SearchPage> {
                           ),
                         ),
                         if (_searchActive && compact)
-                          _filterMenu(platforms)
+                          _filterMenu(platforms, includeKinds: !showSearchTabs)
                         else
                           const SizedBox.shrink(),
                         if (_query.text.isNotEmpty)
@@ -845,7 +848,7 @@ class _SearchPageState extends State<SearchPage> {
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
                     slivers: [
-                      if (_searchActive && !layout.inputFocused)
+                      if (showSearchTabs)
                         SliverToBoxAdapter(
                           child: Column(
                             children: [

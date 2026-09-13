@@ -19,6 +19,9 @@
 
 - The primary tab is media type; the secondary scrolling tab lists only the
   platforms supporting that type, in registry order.
+- Compact headers use a platform-only menu whenever the media-type tabs are
+  visible. The menu also offers types when the keyboard hides the tab row;
+  cover and lyric pickers remain platform-only in both layouts.
 - Preserve the current platform when supported. Otherwise use the first matching
   platform; an empty match leaves the type selected and shows an empty state.
 - Missing `supportedSearchType` means unrestricted types; an explicit empty list
@@ -28,6 +31,15 @@
 - Request generations prevent an old type/platform response from replacing the
   active results. Flutter owns tab gestures, presentation and preference storage;
   no additional JS application framework is introduced.
+
+### Compact-menu validation (2026-09-13)
+
+- Windows host: Flutter 3.47.2 / Dart 3.13.2.
+- `flutter analyze --no-pub lib/features/search/search_page.dart test/search_selection_test.dart`: no issues.
+- `flutter test --no-pub --concurrency=1 test/search_selection_test.dart test/search_page_test.dart`: 16 passed. New regressions cover platform-only menus at 568x320, 844x390 and 1280x800, type/provider changes, empty providers, keyboard layout and rotation with retained selection. The three size cases reproduced duplicate type entries before this fix.
+- `flutter test --no-pub --concurrency=1 test/search_landscape_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`: 27 passed, 2 failed. The folding case is missing `navigation-rail-1` at `search_landscape_test.dart:249`; the secondary-navigation case finds no entry at `secondary_navigation_test.dart:114`.
+- Both failures also reproduce in an isolated, unmodified `8bbcbf6` source snapshot using the same SDK/native library, with `flutter test --no-pub --concurrency=1 test/search_landscape_test.dart test/secondary_navigation_test.dart --name 'folding preserves shell search|production shell uses retained transitions'`. They remain outside this menu fix.
+- These are host checks, not device validation.
 
 ### Lyrics-only providers (2026-09-13)
 
