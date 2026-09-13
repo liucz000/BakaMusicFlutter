@@ -15,7 +15,9 @@ import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../widgets/baka_menu.dart';
 
 class DownloadsPage extends StatelessWidget {
-  const DownloadsPage({super.key});
+  const DownloadsPage({super.key, this.service});
+
+  final DownloadService? service;
 
   String _formatBytes(int value) {
     if (value < 1024) return '$value B';
@@ -57,15 +59,16 @@ class DownloadsPage extends StatelessWidget {
     };
   }
 
-  Widget _taskCard(BuildContext context, DownloadTask task) {
+  Widget _taskCard(
+    BuildContext context,
+    DownloadTask task,
+    DownloadService service,
+  ) {
     final theme = MiuixTheme.of(context);
-    final service = DownloadService.instance;
     final active =
         task.state == DownloadTaskState.queued ||
         task.state == DownloadTaskState.downloading;
-    final retryable =
-        task.state == DownloadTaskState.failed ||
-        task.state == DownloadTaskState.cancelled;
+    final retryable = task.canRetry;
 
     return Padding(
       key: ValueKey(task.id),
@@ -158,6 +161,7 @@ class DownloadsPage extends StatelessWidget {
                       icon: Icons.delete_outline_rounded,
                     ),
                     if (task.state == DownloadTaskState.completed &&
+                        task.filePath.isNotEmpty &&
                         File(task.filePath).existsSync())
                       BakaMenuItem(
                         'delete',
@@ -227,11 +231,24 @@ class DownloadsPage extends StatelessWidget {
     ),
   );
 
+  Widget _storageWarning(BuildContext context, String message) => Padding(
+    key: const ValueKey('download-storage-warning'),
+    padding: const EdgeInsets.only(bottom: 12),
+    child: BakaCard(
+      insideMargin: const EdgeInsets.all(16),
+      child: Text(
+        message,
+        style: MiuixTheme.of(context).textStyles.body2
+            .copyWith(color: MiuixTheme.of(context).colors.error),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
 
-    final service = DownloadService.instance;
+    final service = this.service ?? DownloadService.instance;
     final compact = AdaptiveLayout.of(context).compactHeight;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
@@ -254,9 +271,14 @@ class DownloadsPage extends StatelessWidget {
         padding: padding,
         builder: (context, padding) => Material(
           type: MaterialType.transparency,
-          child: ValueListenableBuilder<List<DownloadTask>>(
-            valueListenable: service.tasksNotifier,
-            builder: (context, tasks, _) {
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              service.tasksNotifier,
+              service.storageErrorNotifier,
+            ]),
+            builder: (context, _) {
+              final tasks = service.tasksNotifier.value;
+              final warning = service.storageErrorNotifier.value;
               if (tasks.isEmpty) {
                 final theme = MiuixTheme.of(context);
                 return CustomScrollView(
@@ -270,6 +292,8 @@ class DownloadsPage extends StatelessWidget {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (warning != null)
+                                _storageWarning(context, warning),
                               Icon(
                                 Icons.download_for_offline_outlined,
                                 size: 48,
@@ -299,9 +323,17 @@ class DownloadsPage extends StatelessWidget {
               return ListView.builder(
                 key: const PageStorageKey('downloads-scroll'),
                 padding: padding + const EdgeInsets.only(top: 12, bottom: 24),
-                itemCount: tasks.length,
-                itemBuilder: (context, index) =>
-                    _taskCard(context, tasks[index]),
+                itemCount: tasks.length + (warning == null ? 0 : 1),
+                itemBuilder: (context, index) {
+                  if (warning != null && index == 0) {
+                    return _storageWarning(context, warning);
+                  }
+                  return _taskCard(
+                    context,
+                    tasks[index - (warning == null ? 0 : 1)],
+                    service,
+                  );
+                },
               );
             },
           ),

@@ -20,6 +20,7 @@ import 'download_integrity.dart';
 import 'download_directory.dart';
 import 'download_postprocess.dart';
 import 'file_naming.dart';
+import 'ios_download_storage.dart';
 
 enum DownloadTaskState { queued, downloading, completed, failed, cancelled }
 
@@ -87,6 +88,11 @@ class DownloadTask {
 
   double get progress =>
       totalBytes <= 0 ? 0 : (receivedBytes / totalBytes).clamp(0.0, 1.0);
+
+  bool get canRetry =>
+      filePath.isNotEmpty &&
+      (state == DownloadTaskState.failed ||
+          state == DownloadTaskState.cancelled);
 
   DownloadTask copyWith({
     DownloadTaskState? state,
@@ -190,7 +196,14 @@ class DownloadSettings {
 }
 
 class DownloadService {
-  DownloadService._(this._resolver, this._bridge, this.musicDir);
+  DownloadService._(
+    this._resolver,
+    this._bridge,
+    this.musicDir,
+    IosDownloadStorage? iosStorage,
+    bool startQueue,
+  ) : _iosStorage = iosStorage,
+      _startQueue = startQueue;
 
   static const maxConcurrent = 2;
   static const _tasksPrefsKey = 'download.tasks.v1';
@@ -203,8 +216,11 @@ class DownloadService {
 
   final QualityResolver _resolver;
   final RustBridge _bridge;
+  final IosDownloadStorage? _iosStorage;
+  final bool _startQueue;
   Directory musicDir;
   final ValueNotifier<String> directoryNotifier = ValueNotifier('');
+  final ValueNotifier<String?> storageErrorNotifier = ValueNotifier(null);
   static const _directoryPrefsKey = 'download.directory';
   final Map<String, DownloadTask> _tasks = {};
   final List<String> _taskOrder = [];
@@ -219,6 +235,7 @@ class DownloadService {
     const DownloadSettings(),
   );
   Timer? _persistTimer;
+  Future<void> _pendingPersistence = Future.value();
 
   static DownloadService? _instance;
 
@@ -227,17 +244,77 @@ class DownloadService {
     RustBridge bridge,
   ) async {
     if (_instance != null) return _instance!;
-    final service = DownloadService._(
+    final service = await _open(
       resolver,
       bridge,
-      await _resolveMusicDir(),
+      iosStorage: Platform.isIOS ? await IosDownloadStorage.load() : null,
     );
-    service.directoryNotifier.value = service.musicDir.path;
-    await service._restore();
     _instance = service;
     service._pump();
     return service;
   }
+
+  static Future<DownloadService> _open(
+    QualityResolver resolver,
+    RustBridge bridge, {
+    IosDownloadStorage? iosStorage,
+    bool startQueue = true,
+  }) async {
+    final service = DownloadService._(
+      resolver,
+      bridge,
+      iosStorage == null
+          ? await _resolveMusicDir()
+          : Directory(iosStorage.directory),
+      iosStorage,
+      startQueue,
+    );
+    service.directoryNotifier.value = service.musicDir.path;
+    await service._restore();
+    if (iosStorage != null) {
+      // Validate every model before committing. No old preference is removed,
+      // and a failed first save leaves the legacy index authoritative.
+      try {
+        await iosStorage.saveTasks(service._taskEntries());
+        service.storageErrorNotifier.value = service._directoryWarning;
+      } catch (_) {
+        // Startup keeps the restored in-memory queue usable. A later mutation
+        // retries the new index while the legacy preferences remain intact.
+        service.storageErrorNotifier.value =
+            service._directoryWarning ?? tr('下载记录保存失败，请检查可用空间后重试');
+      }
+    }
+    service._notify(persist: iosStorage == null);
+    return service;
+  }
+
+  @visibleForTesting
+  static Future<DownloadService> openForTesting(
+    QualityResolver resolver,
+    RustBridge bridge, {
+    required IosDownloadStorage iosStorage,
+  }) => _open(resolver, bridge, iosStorage: iosStorage, startQueue: false);
+
+  @visibleForTesting
+  Future<void> persistForTesting() {
+    _persistTimer?.cancel();
+    return _persist();
+  }
+
+  @visibleForTesting
+  Future<void> closeForTesting() async {
+    if (_running.isNotEmpty) throw StateError('Downloads are still active');
+    _persistTimer?.cancel();
+    await _pendingPersistence;
+    await _iosStorage?.flush();
+    tasksNotifier.dispose();
+    directoryNotifier.dispose();
+    settingsNotifier.dispose();
+    storageErrorNotifier.dispose();
+  }
+
+  String? get _directoryWarning =>
+      _iosStorage?.directoryReset == true ? tr('旧下载目录已失效，新下载将使用应用默认目录') : null;
 
   static Future<Directory> _resolveMusicDir() async {
     final prefs = await SharedPreferences.getInstance();
@@ -248,6 +325,13 @@ class DownloadService {
   }
 
   Future<void> setDirectory(String path) async {
+    if (_iosStorage != null) {
+      final prepared = await _iosStorage.setDirectory(path);
+      musicDir = Directory(prepared);
+      directoryNotifier.value = prepared;
+      storageErrorNotifier.value = _directoryWarning;
+      return;
+    }
     await DownloadDirectory.requestAccess();
     final prepared = await DownloadDirectory.prepare(path.trim());
     final prefs = await SharedPreferences.getInstance();
@@ -278,7 +362,8 @@ class DownloadService {
   bool isDownloaded(Track track) {
     final task = _tasks[_taskKey(track)];
     if (task?.state == DownloadTaskState.completed &&
-        File(task!.filePath).existsSync()) {
+        task!.filePath.isNotEmpty &&
+        File(task.filePath).existsSync()) {
       return true;
     }
     final baseName = p.basename(_basePathFor(track));
@@ -350,9 +435,7 @@ class DownloadService {
 
   void retry(String taskId) {
     final task = _tasks[taskId];
-    if (task == null ||
-        (task.state != DownloadTaskState.failed &&
-            task.state != DownloadTaskState.cancelled)) {
+    if (task == null || !task.canRetry) {
       return;
     }
     _update(
@@ -374,7 +457,7 @@ class DownloadService {
     _update(
       task.copyWith(state: DownloadTaskState.cancelled, error: tr("已取消")),
     );
-    if (deletePartial) {
+    if (deletePartial && task.filePath.isNotEmpty) {
       final part = File(createDownloadPartPath(task.filePath, task.id));
       if (await part.exists()) await part.delete();
     }
@@ -442,15 +525,16 @@ class DownloadService {
     ]);
   }
 
-  void _notify() {
+  void _notify({bool persist = true}) {
     tasksNotifier.value = [
       for (final id in _taskOrder)
         if (_tasks[id] != null) _tasks[id]!,
     ];
-    _schedulePersist();
+    if (persist) _schedulePersist();
   }
 
   void _pump() {
+    if (!_startQueue) return;
     while (_running.length < maxConcurrent && _pendingOrder.isNotEmpty) {
       final key = _pendingOrder.removeAt(0);
       final task = _tasks[key];
@@ -495,6 +579,9 @@ class DownloadService {
     DownloadCancellationToken cancellation,
   ) async {
     var task = _tasks[taskId]!;
+    if (task.filePath.isEmpty) {
+      throw const IosDownloadStorageException('download_path_unavailable');
+    }
     await DownloadDirectory.requestAccess();
     await DownloadDirectory.prepare(p.dirname(task.filePath));
     cancellation.throwIfCancelled();
@@ -598,43 +685,79 @@ class DownloadService {
       ),
     );
 
+    if (_iosStorage != null) {
+      _restoreTasks(_iosStorage.restoredTasks);
+      return;
+    }
     final raw = prefs.getString(_tasksPrefsKey);
     if (raw == null || raw.isEmpty) return;
     try {
       final entries = jsonDecode(raw) as List<dynamic>;
-      for (final value in entries) {
-        final task = DownloadTask.fromJson(
-          Map<String, dynamic>.from(value as Map),
-        );
-        var restored = task;
-        if (task.state == DownloadTaskState.downloading ||
-            task.state == DownloadTaskState.queued) {
-          restored = task.copyWith(state: DownloadTaskState.queued);
-          _pendingOrder.add(task.id);
-        } else if (task.state == DownloadTaskState.completed &&
-            !File(task.filePath).existsSync()) {
-          restored = task.copyWith(
-            state: DownloadTaskState.failed,
-            error: tr("下载文件已被移动或删除"),
-          );
-        }
-        _tasks[task.id] = restored;
-        _taskOrder.add(task.id);
-      }
-      _notify();
+      _restoreTasks(entries);
     } catch (_) {
       await prefs.remove(_tasksPrefsKey);
     }
   }
 
+  void _restoreTasks(List<dynamic> entries) {
+    for (final value in entries) {
+      final raw = Map<String, dynamic>.from(value as Map);
+      final task = DownloadTask.fromJson(raw);
+      var restored = task;
+      if (_iosStorage != null && raw['pathUnavailable'] == true) {
+        restored = task.copyWith(
+          state: DownloadTaskState.failed,
+          filePath: '',
+          error: tr('旧下载路径未识别，原文件已保留；请重新下载'),
+        );
+      } else if (task.state == DownloadTaskState.downloading ||
+          task.state == DownloadTaskState.queued) {
+        restored = task.copyWith(state: DownloadTaskState.queued);
+        _pendingOrder.add(task.id);
+      } else if (task.state == DownloadTaskState.completed &&
+          !File(task.filePath).existsSync()) {
+        restored = task.copyWith(
+          state: DownloadTaskState.failed,
+          error: tr("下载文件已被移动或删除"),
+        );
+      }
+      _tasks[task.id] = restored;
+      _taskOrder.add(task.id);
+    }
+  }
+
   void _schedulePersist() {
     _persistTimer?.cancel();
-    _persistTimer = Timer(const Duration(milliseconds: 120), () async {
-      final prefs = await SharedPreferences.getInstance();
-      final entries = [for (final id in _taskOrder) _tasks[id]!.toJson()];
-      await prefs.setString(_tasksPrefsKey, jsonEncode(entries));
-    });
+    _persistTimer = Timer(
+      const Duration(milliseconds: 120),
+      () => unawaited(_persist()),
+    );
   }
+
+  List<Map<String, dynamic>> _taskEntries() => [
+    for (final id in _taskOrder) _tasks[id]!.toJson(),
+  ];
+
+  Future<void> _persist() => _pendingPersistence = _pendingPersistence.then((
+    _,
+  ) async {
+    try {
+      final entries = _taskEntries();
+      if (_iosStorage != null) {
+        await _iosStorage.saveTasks(entries);
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        if (!await prefs.setString(_tasksPrefsKey, jsonEncode(entries))) {
+          throw const IosDownloadStorageException('download_storage_write');
+        }
+      }
+      storageErrorNotifier.value = _directoryWarning;
+    } catch (_) {
+      // Keep the in-memory queue and previous saved snapshot. A later update
+      // retries persistence; failure must not become an unhandled timer error.
+      storageErrorNotifier.value = tr('下载记录保存失败，请检查可用空间后重试');
+    }
+  });
 }
 
 class DownloadCancelledException implements Exception {

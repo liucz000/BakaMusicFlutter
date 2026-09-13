@@ -13,6 +13,7 @@ class RunnerTests: XCTestCase {
     "baka_download_quality_order",
     "baka_engine_free",
     "baka_engine_new",
+    "baka_ios_download_paths",
     "baka_last_error",
     "baka_lyric_glyph_plan",
     "baka_lyric_masks",

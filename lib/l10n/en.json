@@ -1,4 +1,9 @@
 {
+  "旧下载路径未识别，原文件已保留；请重新下载": "The old download path was not recognized. Existing files are retained; download the track again.",
+  "下载记录保存失败，请检查可用空间后重试": "Download records were not saved. Check available space and try again.",
+  "旧下载目录已失效，新下载将使用应用默认目录": "The old download directory is unavailable. New downloads will use the app's default directory.",
+  "下载目录须位于应用的 Application Support 或 Documents 内": "Choose a download directory inside the app's Application Support or Documents folder.",
+  "下载记录读取失败，原始数据已保留": "Download records could not be read. The original data is retained.",
   "选择一个项目查看详情": "Select an item to view details",
   "选择照片": "Choose photo",
   "更换照片": "Change photo",

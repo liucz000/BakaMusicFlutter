@@ -21,6 +21,7 @@ double baka_desktop_lyric_clock(double position, double age, double speed, doubl
 char * baka_download_quality_order(const char * input);
 void baka_engine_free(BakaEngine * engine);
 BakaEngine * baka_engine_new(const char * sources_json);
+char * baka_ios_download_paths(const char * input);
 char * baka_last_error(void);
 char * baka_lyric_glyph_plan(const char * input);
 void baka_lyric_masks(const double * input, size_t count, double time, double * output);

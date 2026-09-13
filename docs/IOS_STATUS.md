@@ -1,6 +1,28 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-09-13（Asia/Shanghai）。
+最后更新：2026-09-14（Asia/Shanghai）。
+
+## 本次 iOS 下载索引相对化（2026-09-14）
+
+- 进行中：完成 Rust `download.storage.ios.v1` 索引迁移与 Flutter 接线。默认目录保存为
+  `ApplicationSupport/Music/BakaMusic` 相对标识；任务记录使用 `application_support`、
+  `documents`、`legacy_music` 或 `unresolved` 相对位置，容器 UUID 变化时按当前根目录重新解析。
+- 已实现：旧 `download.directory` / `download.tasks.v1` 作为兼容来源保留；已存在的音频、歌词和
+  `.part` 文件不搬移不删除；陌生路径、越界路径、符号链接越界和非法快照隔离为失败记录，不自动重试。
+  新索引写入失败时保留内存队列并显示提示，不阻塞应用启动。
+- 验证（Windows / Rust 1.93.1 / Flutter 3.47.2 / Dart 3.13.2）：Rust `download_paths`
+  **13 项通过**，下载目录/选择器/服务专项 **19 项通过**，`flutter analyze --no-pub` 零问题，
+  `python scripts/ios_ffi.py check` **23 个活动符号通过**。Apple 编译、真实沙盒写入、覆盖安装恢复、
+  签名和真机续签仍待 GitHub macOS runner 与用户设备验证。
+- 范围决策：本轮只迁移索引和路径解析，不实现物理目录搬移、URLSession 后台下载或完整跨签名身份迁移；
+  相关 M3/M4 待办继续保留。
+
+## 本次 iOS 下载路径恢复（2026-09-13）
+
+- 进行中：在 `1c4f14d` 默认沙盒目录修复之上，核对目录偏好与已保存任务的绝对路径，优先将路径识别、相对标识和旧记录兼容策略放入 Rust，Flutter 负责系统目录定位和已有偏好接线。
+- 本轮先处理容器路径变化后的定位与旧记录保护，明确现有文件/临时文件的迁移边界，补容器变化、非法路径与保存失败测试；不把记录重定位当作已实现后台下载或跨签名身份完整迁移。
+- 范围决策：实施不搬文件的索引迁移；旧根目录 Music 下的已知任务继续引用该容器内原位置，新默认目录保持 Application Support。新 iOS 账本独立版本化、单次写入，旧偏好原样保留；陌生路径隔离为待处理记录，不按文件名猜测位置、不自动读写或重试。物理目录合并/搬移和完整迁移包继续独立待办。
+- 当前 Windows 主机；`0fd9a9a` 已准备 GitHub 未签名 IPA 工作流，仓库地址/首次 Apple 构建及用户自签设备结果仍待提供。保留未跟踪对话文件，继续分别记录主机、Apple、真机与真实 7 天续签验证。
 
 ## 本次蓝牙歌词句间保持（2026-09-13）
 
@@ -264,7 +286,7 @@
 | M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；`28a3997`：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
 | M3 文件、插件与迁移 | 进行中 | `a9a9065`：Files/分享桥接；`4a328a4`：iOS Keychain 凭据桥接及迁移逻辑；Android SAF/SharedPreferences 保持原实现 | Apple 编译/真机 Files 生命周期、改 Bundle ID 覆盖安装、Keychain 行为、兼容备份和完整迁移 |
-| M4 下载生命周期 | 进行中（默认目录准备） | `1c4f14d`：iOS 默认路径接入 Application Support/Music/BakaMusic；其余下载生命周期仍待实施 | 旧路径迁移/相对标识、URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
+| M4 下载生命周期 | 进行中（索引迁移已接线） | `1c4f14d`：默认路径；this commit：相对索引与旧记录隔离恢复 | URLSession 接入、后台资格分级、物理目录搬移、任务恢复/后处理、损坏/取消/空间不足测试 |
 | M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
 | M6 自签发行验收 | 进行中（构建/手册准备） | 本提交：GitHub 手动工作流、未签名 IPA 封装/来源校验、自签测试手册；仅主机验证 | 首轮真实 IPA、完整发行审计、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
 

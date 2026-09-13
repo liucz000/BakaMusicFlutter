@@ -149,7 +149,7 @@ bash scripts/package-ios-unsigned.sh
   时 podspec 会提示重建。默认脚本先用 Flutter `--config-only` 准备配置，再显式执行
   `pod install`，避免 Flutter 的增量指纹遗漏本地 podspec/链接依赖变化。修改 Rust
   源码/依赖后，先重跑 `--rust-only` 并执行 `(cd ios && pod install)` 再直接用 Xcode。
-- 本地 pod 对 **22 个当前活动符号**逐个添加 `-u` 链接根；`BakaFfi.xcconfig` 在
+- 本地 pod 对 **23 个当前活动符号**逐个添加 `-u` 链接根；`BakaFfi.xcconfig` 在
   Debug/Release（Profile 复用 Release）保留外部符号。没有全局 `-all_load`，也不设置
   可能隐藏其他插件导出的全应用 exported-symbol whitelist。
 - 每个静态库架构独立执行 `nm -gUj` 检查；设备 Release 额外核对 Runner 的 arm64
