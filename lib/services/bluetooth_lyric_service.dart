@@ -79,7 +79,7 @@ class BluetoothLyricService {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
   static const preferenceKey = 'bluetoothLyrics.enabled';
-  final enabled = ValueNotifier(false);
+  final enabled = ValueNotifier(true);
   SharedPreferences? _prefs;
   Future<void>? _initialization;
   Future<void> _writes = Future.value();
@@ -100,7 +100,7 @@ class BluetoothLyricService {
     _player.lyricSourceRevision.addListener(_load);
     _player.lyricOffsetMs.addListener(_snapshot);
     _player.handler.player.playbackEventStream.listen((_) => _snapshot());
-    enabled.value = _prefs!.get(preferenceKey) == true;
+    enabled.value = _prefs!.getBool(preferenceKey) ?? true;
     _apply();
   }
 

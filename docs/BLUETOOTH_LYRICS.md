@@ -1,7 +1,7 @@
 # 蓝牙歌词
 
-在 **设置 → 播放 → 蓝牙歌词** 开启，默认关闭并记住选择。连接支持媒体信息
-刷新的车机后，在车机的蓝牙音乐页面查看歌词。
+**设置 → 播放 → 蓝牙歌词** 默认开启并记住选择；已有手动关闭的设置保持关闭。
+连接支持媒体信息刷新的车机后，在车机的蓝牙音乐页面查看歌词。
 
 - 始终显示当前完整原文行；应用内或桌面歌词开启逐字显示不影响车机。
 - 无歌词、加载失败、前奏、行间空白和结束后显示歌曲名；关闭立即恢复歌名。
@@ -25,7 +25,7 @@ Android AVRCP 标题映射依据：[AOSP AddressedMediaPlayer](https://android.g
 
 ```sh
 flutter analyze --no-pub
-flutter test --no-pub --concurrency=1 test/bluetooth_lyric_preference_test.dart test/bluetooth_lyrics_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/lyric_offset_test.dart test/localization_test.dart
+flutter test --no-pub --concurrency=1 test/playback_settings_test.dart test/bluetooth_lyric_preference_test.dart test/bluetooth_lyrics_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/lyric_offset_test.dart test/localization_test.dart
 ```
 
 设备验收清单（尚未执行）：记录手机 OS/应用版本、车机型号/固件，不记录设备标识；

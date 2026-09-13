@@ -456,13 +456,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 onError: (error) =>
                     widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error])),
               ),
-              if (AudioMixingSettings.supported)
-                AudioMixingPreference(
-                  enabled: AudioMixingSettings.instance.enabled,
-                  onChanged: AudioMixingSettings.instance.setEnabled,
-                  onError: () =>
-                      widget.snackbarHost.showSnackbar(tr('设置未保存，请重试')),
-                ),
               if (BluetoothLyricService.supported)
                 BluetoothLyricPreference(
                   enabled: BluetoothLyricService.instance.enabled,
@@ -489,6 +482,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                 ),
               ),
+              if (AudioMixingSettings.supported)
+                AudioMixingPreference(
+                  enabled: AudioMixingSettings.instance.enabled,
+                  onChanged: AudioMixingSettings.instance.setEnabled,
+                  onError: () =>
+                      widget.snackbarHost.showSnackbar(tr('设置未保存，请重试')),
+                ),
             ],
           ),
         ),

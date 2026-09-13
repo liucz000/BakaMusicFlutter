@@ -14,7 +14,7 @@ void main() {
         addTearDown(() => activeLanguage = previous);
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        final enabled = ValueNotifier(false);
+        final enabled = ValueNotifier(true);
         addTearDown(enabled.dispose);
         final errors = <Object>[];
         var fail = false;
@@ -59,15 +59,16 @@ void main() {
         final row = tester.widget<MiuixSwitchPreference>(
           find.byType(MiuixSwitchPreference),
         );
-        row.onChanged(true);
+        expect(row.value, isTrue);
+        row.onChanged(false);
         await tester.pumpAndSettle();
-        expect(enabled.value, isTrue);
+        expect(enabled.value, isFalse);
         fail = true;
         tester
             .widget<MiuixSwitchPreference>(find.byType(MiuixSwitchPreference))
-            .onChanged(false);
+            .onChanged(true);
         await tester.pumpAndSettle();
-        expect(enabled.value, isTrue);
+        expect(enabled.value, isFalse);
         expect(errors, hasLength(1));
         expect(tester.takeException(), isNull);
       });

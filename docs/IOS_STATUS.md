@@ -2,6 +2,14 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次播放设置顺序与默认值（2026-09-13）
+
+- 已实现（本提交；主机专项通过，设备待验证）：将“与其他应用同时播放”移至共享播放卡片末尾；蓝牙歌词在未保存偏好时默认开启，保留已有开关选择。两项共用 Android/iOS 设置接线，音频会话、Rust 歌词处理和导航主题保持原样；已逐段复核设置容器，选项继续留在对应卡片内。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：9 文件专项 **68 项通过**，包含真实设置页 Android/iOS 平台分支、深浅主题、320/840 宽及 2 倍字号下的末行顺序/共享容器，蓝牙歌词初始开启与保存选择、三语开关、媒体标题/偏移及混音回归；`flutter analyze --no-pub` 零问题。
+- 专项命令：`flutter test --no-pub --concurrency=1 test/playback_settings_test.dart test/bluetooth_lyric_preference_test.dart test/bluetooth_lyrics_test.dart test/audio_mixing_preference_test.dart test/audio_mixing_settings_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/lyric_offset_test.dart test/localization_test.dart`。PATH 前置既有 `rust/target/debug`，检查子进程排除主机代理对 loopback 的影响。
+- 初次新增页面 fixture 的平台覆盖变量在框架检查后才回收，8 项触发测试隔离断言；改用 `TargetPlatformVariant` 后上述专项全部通过。初次与复跑日志留在忽略目录 `artifacts/playback-settings/`，不混同产品缺陷或设备证据。
+- 未改原生 ABI、导航或主题，未执行应用打包、Apple 编译或真机测试。后续仍需验证真实蓝牙/锁屏和已保存选择的跨版本设备行为；既有 parity、免费账户签名/续签限制保持待办。本提交只收录本项设置、测试与文档，保留既有播放器修改和对话记录。
+
 ## 本次 iOS 下载沙盒路径（2026-09-13）
 
 - 已实现（本提交；主机专项和 Android 构建通过，Apple/设备待验证）：iOS 默认目录改为系统 Application Support 下的 `Music/BakaMusic`，不再从 Documents 父目录推导，每次默认值查询重新获取当前容器。Android 公共音乐目录和 Windows/macOS/Linux 的 Documents 同级 Music 策略保持原样。
