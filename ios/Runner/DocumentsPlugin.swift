@@ -101,6 +101,15 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
         data = (args["payload"] as? String ?? "").data(using: .utf8) ?? Data()
       }
       beginExport(data: data, fileName: name, result: result)
+    case "saveFile":
+      guard let args = call.arguments as? [String: Any],
+        let source = args["path"] as? String,
+        let sourceURL = containedReadableFile(at: source) else {
+        result(FlutterError(code: "document_scope", message: "File is outside the app sandbox", details: nil))
+        return
+      }
+      let name = sanitizedName(args["fileName"] as? String ?? sourceURL.lastPathComponent)
+      beginExportFile(sourceURL: sourceURL, fileName: name, result: result)
     case "pickBackup":
       beginImport(types: [.json, .plainText], multiple: false, operation: .backup, result: result)
     case "pickPlugin":
@@ -148,6 +157,46 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
     picker.modalPresentationStyle = .formSheet
     picker.presentationController?.delegate = self
     presenter.present(picker, animated: true)
+  }
+
+  private func beginExportFile(sourceURL: URL, fileName: String, result: @escaping FlutterResult) {
+    guard let presenter = presenter() else {
+      result(FlutterError(code: "document_presenter", message: "Try again", details: nil))
+      return
+    }
+    do {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("baka-document-export", isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let url = folder.appendingPathComponent(fileName)
+      try? FileManager.default.removeItem(at: url)
+      try FileManager.default.copyItem(at: sourceURL, to: url)
+      exportURL = url
+      pendingResult = result
+      operation = .export
+      let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+      picker.delegate = self
+      picker.modalPresentationStyle = .formSheet
+      picker.presentationController?.delegate = self
+      presenter.present(picker, animated: true)
+    } catch {
+      result(FlutterError(code: "document_io", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  private func containedReadableFile(at path: String) -> URL? {
+    let candidate = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+    let roots = [
+      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
+      FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+    ].map { $0.resolvingSymlinksInPath().standardizedFileURL }
+    guard roots.contains(where: { root in
+      candidate.path == root.path || candidate.path.hasPrefix(root.path + "/")
+    }) else { return nil }
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+      return nil
+    }
+    return candidate
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {

@@ -120,8 +120,11 @@ class IosShellTests(unittest.TestCase):
     def test_ios_backup_exports_use_the_files_picker(self):
         service = (ROOT / "lib/services/backup_file_service.dart").read_text(encoding="utf-8")
         self.assertEqual(service.count("Platform.isAndroid || Platform.isIOS"), 3)
-        for method in ("saveBytes", "saveBackup", "pickBackup"):
+        for method in ("saveBytes", "saveBackup", "pickBackup", "saveFile"):
             self.assertIn(f"'{method}'", service)
+        documents = (IOS / "Runner/DocumentsPlugin.swift").read_text(encoding="utf-8")
+        for contract in ("case \"saveFile\":", "containedReadableFile", "resolvingSymlinksInPath", "copyItem"):
+            self.assertIn(contract, documents)
 
     def test_keychain_plugin_is_registered_without_shared_preferences_secret(self):
         delegate = (IOS / "Runner/AppDelegate.swift").read_text()

@@ -52,6 +52,25 @@ class BackupFileService {
     return file.path;
   }
 
+  /// Exports an existing sandbox file without loading its bytes into Dart.
+  /// iOS uses the Files picker; other platforms retain a local copy fallback.
+  static Future<String?> saveFile(
+    String path, {
+    String? fileName,
+    String mimeType = 'application/octet-stream',
+  }) async {
+    final name = fileName ?? path.split(Platform.pathSeparator).last;
+    if (Platform.isIOS) {
+      return _channel.invokeMethod<String>('saveFile', {
+        'path': path,
+        'fileName': name,
+        'mimeType': mimeType,
+      });
+    }
+    final bytes = await File(path).readAsBytes();
+    return saveBytes(name, bytes, mimeType: mimeType);
+  }
+
   /// 返回 (显示名称, JSON 内容)；用户关闭系统选择器时返回 null。
   static Future<({String name, String payload})?> pick() async {
     if (Platform.isAndroid || Platform.isIOS) {

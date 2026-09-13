@@ -27,6 +27,10 @@ Keychain 生命周期仍待第 6 节验收。
 `DocumentsPlugin` 系统 Files 通道；桌面平台保留本地 Documents 兜底。主机契约和 Flutter
 回归通过，Apple `UIDocumentPicker` UI、真机导入导出及外部文件提供器生命周期仍待验收。
 
+2026-09-14 M3 下载导出：已完成任务通过 `saveFile` 直接复制到 Files 临时导出目录，原生校验
+Application Support/Documents 范围并拒绝符号链接越界；下载页仅在 iOS 显示导出入口，主机
+专项通过，真实大文件和系统选择器行为待 Apple/设备验收。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

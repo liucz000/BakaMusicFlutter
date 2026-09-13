@@ -2,6 +2,18 @@
 
 最后更新：2026-09-14（Asia/Shanghai）。
 
+## 本次 iOS 下载文件导出（2026-09-14）
+
+- 已实现（本提交；主机契约通过，Apple/设备待验证）：为已完成下载增加受控 Files 导出入口。原生层直接复制应用沙盒内文件到临时导出目录，避免
+  Dart 将整段音频载入内存；路径限定在 Application Support/Documents，导出取消或失败清理临时文件。
+- 新增 `saveFile` 通道和下载页 iOS 菜单，桌面/Android 保持既有行为；原生层解析符号链接并拒绝越界
+  路径、目录和不存在文件，沿用 UIDocumentPicker 的取消/关闭清理。新增导出文案三语支持。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：备份/横屏下载页专项 **12 项通过**，
+  `flutter analyze --no-pub` 零问题，`python -m unittest scripts.test_ios_shell -v` **10 项通过**。
+  未执行 Apple 编译、UIDocumentPicker UI、真机大文件导出和外部文件提供器验证。
+- 下一步：在首轮 GitHub macOS 构建后验证 iPhone/iPad 大文件导出、取消/失败清理和越界路径错误提示；
+  后台下载和任务后处理继续按 M4 推进。
+
 ## 本次 iOS Files 导入导出统一接线（2026-09-14）
 
 - 已实现（本提交；主机契约通过，Apple/设备待验证）：将备份、封面和歌词的 iOS 文件操作统一切换到已有 `DocumentsPlugin`，保持系统 Files

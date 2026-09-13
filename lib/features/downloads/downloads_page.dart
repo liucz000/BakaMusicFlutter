@@ -9,6 +9,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:path/path.dart' as p;
 
 import '../../download/download_service.dart';
+import '../../services/backup_file_service.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
@@ -135,6 +136,8 @@ class DownloadsPage extends StatelessWidget {
                         unawaited(service.remove(task.id));
                       case 'delete':
                         unawaited(service.remove(task.id, deleteFiles: true));
+                      case 'export':
+                        unawaited(_exportTask(context, task));
                     }
                   },
                   items: [
@@ -169,6 +172,15 @@ class DownloadsPage extends StatelessWidget {
                         icon: Icons.delete_forever_outlined,
                         destructive: true,
                       ),
+                    if (Platform.isIOS &&
+                        task.state == DownloadTaskState.completed &&
+                        task.filePath.isNotEmpty &&
+                        File(task.filePath).existsSync())
+                      BakaMenuItem(
+                        'export',
+                        tr('导出到文件'),
+                        icon: Icons.ios_share_rounded,
+                      ),
                   ],
                   child: const SizedBox.square(
                     dimension: 48,
@@ -198,6 +210,24 @@ class DownloadsPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _exportTask(BuildContext context, DownloadTask task) async {
+    try {
+      final location = await BackupFileService.saveFile(
+        task.filePath,
+        fileName: p.basename(task.filePath),
+      );
+      if (location != null && context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(tr('文件已导出：{0}', [location]))));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(tr('导出失败：{0}', [error]))));
+      }
+    }
   }
 
   void _showDetails(BuildContext context, DownloadTask task) => unawaited(
