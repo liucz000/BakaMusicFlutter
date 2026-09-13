@@ -2,6 +2,16 @@
 
 最后更新：2026-09-14（Asia/Shanghai）。
 
+## 本次 M4 下载状态规则基础（2026-09-14）
+
+- 已实现（本提交；Rust 主机规则通过，Flutter/Apple/设备待接入验证）：在 Rust 增加可恢复下载状态机规则，明确解析、传输、等待前台、后处理、完成、失败、取消
+  和重试的合法转换，并用 generation 拒绝旧回调覆盖新一代任务。
+- 本轮范围：只实现 Rust 纯规则和单元测试，不接 URLSession、不改变现有 Flutter 下载状态或执行构建。
+  已覆盖直连完成、等待前台恢复、失败原因、取消终态、重试 generation 和旧回调隔离。
+- 验证（Windows / Rust 1.93.1）：`rustfmt --check crates/baka-ffi/src/download_state.rs` 通过，
+  `cargo test -p baka-ffi download_state --locked -j 1 -- --test-threads=1` **7 项通过**。
+- 下一步：将状态快照接入下载账本，再实现 URLSession 后台桥接；Apple/设备生命周期仍待验证。
+
 ## 本次 iOS 下载文件导出（2026-09-14）
 
 - 已实现（本提交；主机契约通过，Apple/设备待验证）：为已完成下载增加受控 Files 导出入口。原生层直接复制应用沙盒内文件到临时导出目录，避免

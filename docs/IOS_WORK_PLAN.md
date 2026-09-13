@@ -31,6 +31,10 @@ Keychain 生命周期仍待第 6 节验收。
 Application Support/Documents 范围并拒绝符号链接越界；下载页仅在 iOS 显示导出入口，主机
 专项通过，真实大文件和系统选择器行为待 Apple/设备验收。
 
+2026-09-14 M4 状态规则：Rust 新增无副作用下载状态机，覆盖前台/后台传输阶段、generation
+和终态规则；7 项单元测试通过。当前 Flutter 账本仍使用既有五态，URLSession 桥接与账本接入
+另行实施，避免把规则基础误标为后台下载完成。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。
