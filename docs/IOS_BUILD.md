@@ -181,6 +181,30 @@ Inbox 复制限制单文件 20 MiB，原始 URL 不会越过原生回调生命�
 证书、profile 和设备标识留在本机。免费账户签名周期、覆盖安装与更换身份的数据
 风险、真实 7 天到期/续签继续按 [工作计划](IOS_WORK_PLAN.md) 验收。
 
+### 8. 下载沙盒目录
+
+iOS 默认下载位置为系统 `getApplicationSupportDirectory()` 返回目录下的
+`Music/BakaMusic/`，即当前容器的 `Library/Application Support/Music/BakaMusic/`。
+每次查询默认值都重新定位系统目录，只固定子目录名称，不从 Documents 向上推导容器，
+也不把容器绝对路径缓存为默认值。系统目录查询失败会向调用方报错，不转用其他根目录。
+
+Android 保持原生 `downloadStorageInfo.music/BakaMusic`，Windows/macOS/Linux 保持
+Documents 同级的 `Music/BakaMusic`。路径单测在 Windows 上模拟各平台的目录提供者，
+使用对应平台的分隔符；目录创建和可写性探测仍由已有 Rust
+`baka_prepare_download_directory` 执行。iOS 默认路径不依赖 Android 存储权限或文档选择器。
+
+这只修正**未保存自定义路径时及恢复默认操作的目录选择**：现有 `download.directory`
+偏好与 `download.tasks.v1.filePath` 仍保存绝对路径，本轮不移动旧文件、不改写既有任务。
+旧目录迁移、相对资源标识、覆盖安装后的任务重定位属于后续 M3/M4 工作；查询到新容器
+默认值不等于已恢复旧任务。下载内容保持私有，显式 Files 导出、设备备份范围、低空间/
+锁屏写入和 URLSession 后台下载仍待实现或设备验收，普通缓存清理不应删除离线下载。
+
+主机回归入口（不代表 Apple 构建或真机文件验证）：
+
+```bash
+flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart
+```
+
 ## ABI 维护
 
 ```bash

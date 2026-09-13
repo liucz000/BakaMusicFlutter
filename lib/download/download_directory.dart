@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -21,15 +22,28 @@ class DownloadDirectory {
   static Future<String?> pick() =>
       _channel.invokeMethod<String>('pickDownloadDirectory');
 
-  static Future<String> defaultPath() async {
-    if (Platform.isAndroid) {
+  static Future<String> defaultPath() =>
+      defaultPathForPlatform(Platform.operatingSystem);
+
+  /// Uses the filesystem platform, independently of Flutter's UI overrides.
+  /// Exposed so host tests can verify each platform's directory contract.
+  @visibleForTesting
+  static Future<String> defaultPathForPlatform(String operatingSystem) async {
+    final paths = operatingSystem == 'windows' ? p.windows : p.posix;
+    if (operatingSystem == 'android') {
       final info = await _channel.invokeMapMethod<String, dynamic>(
         'downloadStorageInfo',
       );
-      return p.join(info!['music'] as String, 'BakaMusic');
+      return paths.join(info!['music'] as String, 'BakaMusic');
     }
-    final music = await getApplicationDocumentsDirectory();
-    return p.join(music.parent.path, 'Music', 'BakaMusic');
+    if (operatingSystem == 'ios') {
+      // Resolve the current sandbox through the OS; never derive it by walking
+      // above Documents or cache an installation-specific container path.
+      final support = await getApplicationSupportDirectory();
+      return paths.join(support.path, 'Music', 'BakaMusic');
+    }
+    final documents = await getApplicationDocumentsDirectory();
+    return paths.join(paths.dirname(documents.path), 'Music', 'BakaMusic');
   }
 
   static Future<void>? _accessRequest;

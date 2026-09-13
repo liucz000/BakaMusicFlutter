@@ -2,6 +2,17 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次 iOS 下载沙盒路径（2026-09-13）
+
+- 已实现（本提交；主机专项和 Android 构建通过，Apple/设备待验证）：iOS 默认目录改为系统 Application Support 下的 `Music/BakaMusic`，不再从 Documents 父目录推导，每次默认值查询重新获取当前容器。Android 公共音乐目录和 Windows/macOS/Linux 的 Documents 同级 Music 策略保持原样。
+- 已补 14 项跨平台路径测试，覆盖目录来源、平台分隔符、Unicode/空格/尾分隔符、Windows UNC、模拟容器变化、查询失败传播和运行时 OS 与 UI 平台隔离。保留旧目录策略的基线运行复现 **6 项失败、8 项通过**；修复后连同既有下载/FFI 回归共 **71 项通过**。
+- 主机检查（Windows / Flutter 3.47.2 / Dart 3.13.2 / Python 3.13.5）：`flutter analyze --no-pub` 零问题；`python -m unittest discover -s scripts -p "test_ios_*.py" -v` **43 项通过**；`python scripts/ios_ffi.py check` **22 个活动符号通过**。Flutter 使用既有 Windows host DLL，本轮未改 Rust 源码或重跑 Rust workspace；全量 Flutter 的既有布局问题保留原账本，不声称本轮全量回归通过。
+- 下载/FFI 专项命令：`flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart test/download_service_test.dart test/download_integrity_test.dart test/download_postprocess_test.dart test/download_tags_ffi_test.dart test/download_lyric_ffi_test.dart test/download_quality_policy_test.dart test/quality_download_ffi_test.dart test/native_library_test.dart`；PATH 前置 `rust/target/debug`。
+- 构建：`flutter build apk --debug --target-platform android-arm64 --no-pub` 成功，沿用已有 Android Rust 产物；保留既有 package_info_plus KGP 迁移提示。构建针对当前工作区（含既有播放器未提交修改），不是洁净发行或设备证明；本提交只收录下载路径及其测试/文档。
+- 首次测试加载受主机 HTTP 代理影响，回环 WebSocket 握手返回 400；只对检查子进程清除代理并排除 loopback 后正常执行，未改应用网络设置。日志保留于忽略目录 `artifacts/ios-download-path/`。
+- 范围：只修正未保存自定义路径及恢复默认操作的路径选择，既有 `download.directory` 偏好、任务 `filePath` 和旧文件保持原样，绝对路径迁移/相对标识仍待 M3/M4。系统目录定位沿用 path_provider，目录准备与下载后处理继续使用已有 Rust 接口；未调整设置 UI、导航、Swift 通道或原生 ABI。
+- 当前为 Windows 主机；Apple 编译、真实沙盒写入、覆盖安装后的目录恢复和免费账户签名/续签仍待设备验证。保留工作区既有播放器修改与对话记录，独立提交本项。
+
 ## 本次外部文件页面消费（2026-09-13）
 
 - 已实现（本提交；代码级检查通过，Apple/设备待验证）：设置页监听外部文件队列，对 `.json` 备份逐个显示导入确认，成功导入后删除 Inbox 副本，取消或读取失败保留错误提示；插件页对 `.js`/`.mjs`/`.ts` 文件执行同样的确认、Rust 导入和成功清理流程。
@@ -227,7 +238,7 @@
 | M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；本提交：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
 | M3 文件、插件与迁移 | 进行中 | `a9a9065`：Files/分享桥接；本提交：iOS Keychain 凭据桥接及迁移逻辑；Android SAF/SharedPreferences 保持原实现 | Apple 编译/真机 Files 生命周期、改 Bundle ID 覆盖安装、Keychain 行为、兼容备份和完整迁移 |
-| M4 下载生命周期 | 未开始 | 无 | URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
+| M4 下载生命周期 | 进行中（默认目录准备） | 本提交：iOS 默认路径接入 Application Support/Music/BakaMusic；其余下载生命周期仍待实施 | 旧路径迁移/相对标识、URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
 | M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
 | M6 自签发行验收 | 未开始 | 无 | 未签名 IPA 发布、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
 
@@ -246,7 +257,7 @@
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
 | 搜索/曲库/收藏/歌单/评论 | 未开始 | 复用共用层，在 iOS 核验全部页面业务闭环 |
 | 插件/订阅/LX 导入 | 进行中（桥接、启动队列与页面消费已实现） | iOS `UIDocumentPicker` 多选导入、SceneDelegate 冷/热启动 Inbox 队列、插件页确认导入、逐文件错误返回和 5 MiB 限制已接线；真机宿主执行待验证 |
-| 下载/后处理/离线文件 | 未开始 | 沙盒路径、URLSession、分级后台能力、恢复和完整性 |
+| 下载/后处理/离线文件 | 进行中（默认目录已实现） | 默认路径固定在 Application Support 下；已有绝对路径迁移、Files 导出、URLSession、分级后台能力、恢复和完整性仍待推进 |
 | Files/系统分享 | 进行中（桥接、启动队列与页面消费已实现） | iOS 文档导入/导出、安全作用域读取、外部文件冷/热启动 Inbox、备份/插件页确认消费和 `UIActivityViewController` popover 已接线；真机投递与访问生命周期待验证 |
 | 备份/WebDAV/Keychain | 进行中（Keychain 已接线） | iOS WebDAV 密码迁移至稳定 service 的 Keychain；备份 v3、跨签名覆盖安装及真机生命周期待验证 |
 | 设置/签名信息/提醒/更新 | 进行中（共用语言/壁纸） | 三语与壁纸设置位于外观卡片，iOS 真机语言/菜单/选图待验证；签名期限、提醒、更新与外部重签引导仍待实施 |
@@ -271,6 +282,7 @@
 | 2026-09-13 | Windows / Python 3.13.5 / Flutter 3.47.2 | iOS Files/分享桥接契约、`ios_ffi.py check`、`flutter analyze --no-pub`、`git diff --check` | 41 项 iOS Python 测试通过；22 个活动 ABI 通过；分析零问题；Swift/Xcode、模拟器、真机 Files/分享仍待验证；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | iOS Keychain 桥接、WebDAV 密码迁移单测与工程契约 | Keychain Dart 2 项通过、iOS shell 8 项通过、22 个 ABI 通过、分析零问题；Security.framework/真机迁移仍待验证；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | SceneDelegate 冷/热启动 URL、Inbox 复制与 Dart 队列 | 外部文件单测 2 项、iOS shell 9 项、分析零问题；Swift/系统回调/真机访问及页面消费仍待验证；本提交 |
+| 2026-09-13 | Windows / Flutter 3.47.2 / Dart 3.13.2 / Python 3.13.5 | 下载沙盒路径；10 文件 Flutter 专项、analyze、iOS Python/ABI、Android ARM64 debug 构建 | 71 项 Flutter（含新增路径 14 项）、43 项 Python、22 个 ABI 通过；分析零问题、APK 构建成功；Apple 沙盒与迁移仍待验证，范围与命令见顶部；本提交 |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 构建接线已实现，待 Mac 环境执行及运行探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
@@ -287,6 +299,7 @@
 | 签名工具 | Sideloadly 优先、Xcode 基准；AltStore Classic 第二路径待验收 | 记录版本、安装/续签结果及 Bundle ID 行为 |
 | 后台任务与 loopback | 方案分级，未实现 | 直连用系统传输；依赖应用进程的任务持久化等待恢复 |
 | 改签名身份/卸载数据风险 | 方案已列，未验证 | 覆盖安装、完整外部备份、相对路径与跨 ID 导入测试 |
+| 下载旧路径与任务恢复 | 默认目录已修正，但偏好和任务仍为绝对路径 | 实现旧目录显式迁移、相对标识、失败回滚及覆盖安装后的容器变化恢复；不把默认值重定位视为任务恢复 |
 | 额外扩展/付费 capability | 首发排除，不列作已支持 | 后续独立验证 entitlement/App ID/共享容器要求再决策 |
 | 共用折叠布局测试回归 | 2026-09-13：2 项侧栏键断言在本轮与 `4b20c91` 源码快照均失败 | 单独核对竖向连续窗格的导航形态及 fixture 期望；不通过放宽断言掩盖问题，保留全量失败记录 |
 
@@ -297,6 +310,7 @@
 3. 按 IOS_BUILD.md 运行 `bash scripts/build-ios.sh --rust-only`，验证 QuickJS Apple bindings/双 target 静态库；审查真实 Podfile.lock/Package.resolved，执行模拟器 XCTest 及 Flutter 主/worker isolate 探针。
 4. 执行默认 `build-ios.sh` 的未签名设备 Release 与 nm/dyld exports 门禁，再以个人 Team 验证真机脱离调试启动；建立真实免费签名/7 天到期续签记录。
 5. 在可启动基线上推进 M2 音频会话/系统媒体控制及 M3 Files/数据迁移；记录实际环境缺口，保留平台 parity、最低系统与设备生命周期待办，不把主机结果提升为设备证据。
+6. 继续 M3/M4 下载路径工作：显式迁移旧默认目录及已保存路径/任务，采用相对资源标识并验证容器变化、失败回滚；再接 Files 音频导出及分级后台传输，不把默认路径单测当作完整下载验收。
 
 ## 8. 变更日志
 
