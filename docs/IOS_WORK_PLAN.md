@@ -13,6 +13,10 @@ Release ABI 门禁。Apple 编译/模拟器/真机仍待验证；本计划的初
 单 Runner 工程，覆盖 Files 备份/插件导入导出、安全作用域读取及系统分享 popover；
 主机契约通过，Apple 编译、冷/热启动文件打开和真机投递仍按第 6 节门槛验收。
 
+2026-09-13 M3 凭据：新增 iOS Keychain 桥接，WebDAV 密码从旧 SharedPreferences
+迁移到固定 service；主机单测通过，Security.framework、改 Bundle ID 覆盖安装和真机
+Keychain 生命周期仍待第 6 节验收。
+
 ## 1. 目标与交付边界
 
 把现有 Android 音乐体验迁移到 iPhone/iPad，开发者不购买 Apple Developer Program 会员；用户通过自己的免费 Apple Account 签名安装。交付源码、供重签的未签名 IPA、校验清单、安装/续签/备份手册，而非共用开发者证书。

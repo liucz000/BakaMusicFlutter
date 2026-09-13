@@ -21,5 +21,8 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SharePlugin") {
       SharePlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "KeychainPlugin") {
+      KeychainPlugin.register(with: registrar)
+    }
   }
 }

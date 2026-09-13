@@ -117,6 +117,22 @@ class IosShellTests(unittest.TestCase):
         self.assertEqual(project.count("DocumentsPlugin.swift in Sources"), 2)
         self.assertEqual(project.count("SharePlugin.swift in Sources"), 2)
 
+    def test_keychain_plugin_is_registered_without_shared_preferences_secret(self):
+        delegate = (IOS / "Runner/AppDelegate.swift").read_text()
+        project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
+        plugin = (IOS / "Runner/KeychainPlugin.swift").read_text(encoding="utf-8")
+        self.assertIn('registrar(forPlugin: "KeychainPlugin")', delegate)
+        for contract in (
+            'cc.baka.music/keychain',
+            'SecItemCopyMatching',
+            'SecItemUpdate',
+            'SecItemAdd',
+            'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly',
+            'KeychainPlugin(service: "cc.baka.music")',
+        ):
+            self.assertIn(contract, plugin)
+        self.assertEqual(project.count("KeychainPlugin.swift in Sources"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

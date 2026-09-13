@@ -10,6 +10,7 @@
 		BABA12002609120000000002 /* AppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000001 /* AppIconPlugin.swift */; };
 		BABA12002609120000000004 /* DocumentsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000003 /* DocumentsPlugin.swift */; };
 		BABA12002609120000000006 /* SharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000005 /* SharePlugin.swift */; };
+		BABA12002609120000000008 /* KeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000007 /* KeychainPlugin.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -48,6 +49,7 @@
 		BABA12002609120000000001 /* AppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPlugin.swift; sourceTree = "<group>"; };
 		BABA12002609120000000003 /* DocumentsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentsPlugin.swift; sourceTree = "<group>"; };
 		BABA12002609120000000005 /* SharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePlugin.swift; sourceTree = "<group>"; };
+		BABA12002609120000000007 /* KeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainPlugin.swift; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				BABA12002609120000000001 /* AppIconPlugin.swift */,
 				BABA12002609120000000003 /* DocumentsPlugin.swift */,
 				BABA12002609120000000005 /* SharePlugin.swift */,
+				BABA12002609120000000007 /* KeychainPlugin.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -294,6 +297,7 @@
 				BABA12002609120000000002 /* AppIconPlugin.swift in Sources */,
 				BABA12002609120000000004 /* DocumentsPlugin.swift in Sources */,
 				BABA12002609120000000006 /* SharePlugin.swift in Sources */,
+				BABA12002609120000000008 /* KeychainPlugin.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);

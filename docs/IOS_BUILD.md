@@ -150,6 +150,18 @@ URL 时短暂开启 security-scoped access，插件单文件上限 5 MiB，导�
 Windows 主机验证，必须在 Mac 模拟器/真机复查 UIKit 生命周期、Files 权限、冷/热启动
 文件打开和实际分享目标；不把主机测试视为 Apple 证明。
 
+### 6. Keychain 凭据
+
+`ios/Runner/KeychainPlugin.swift` 注册 `cc.baka.music/keychain`，使用固定
+`cc.baka.music` service 和 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` 保存
+小型秘密值。`lib/services/keychain_storage.dart` 仅在 iOS 调用该通道；设置页会把旧的
+`backup.webdav.password` 从 SharedPreferences 一次性迁移到 Keychain，成功后删除旧值。
+URL、用户名和备份正文仍由现有 Dart/Rust 层处理。
+
+Keychain service 固定不随 Bundle ID 改签而变化，但真实可用性取决于设备 Keychain
+访问组和覆盖安装生命周期。必须在 Mac/真机验证 Security.framework 链接、首次解锁前后
+读取、改 Bundle ID 覆盖安装、卸载重装及迁移失败回退；Windows 单测只验证通道契约。
+
 在本机选择自己的 Team 和可用 Bundle ID，安装 Release 并验证脱离调试启动。账户、
 证书、profile 和设备标识留在本机。免费账户签名周期、覆盖安装与更换身份的数据
 风险、真实 7 天到期/续签继续按 [工作计划](IOS_WORK_PLAN.md) 验收。

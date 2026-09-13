@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../rust/webdav.dart';
+import '../../services/keychain_storage.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 
 import '../../data/backup/backup_v3.dart';
@@ -55,6 +56,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  static const _webdavPasswordKey = 'backup.webdav.password';
   String _version = '';
   _BackupOperation? _backupOperation;
   bool get _backupBusy => _backupOperation != null || _webdavSaving;
@@ -184,7 +186,31 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) return;
       _webdavUrl.text = prefs.getString('backup.webdav.url') ?? '';
       _webdavUsername.text = prefs.getString('backup.webdav.username') ?? '';
-      _webdavPassword.text = prefs.getString('backup.webdav.password') ?? '';
+      final legacyPassword = prefs.getString(_webdavPasswordKey) ?? '';
+      if (KeychainStorage.instance.isSupported) {
+        try {
+          final stored = await KeychainStorage.instance.read(
+            _webdavPasswordKey,
+          );
+          if (!mounted) return;
+          if (stored != null) {
+            _webdavPassword.text = stored;
+          } else if (legacyPassword.isNotEmpty &&
+              await KeychainStorage.instance.write(
+                _webdavPasswordKey,
+                legacyPassword,
+              )) {
+            await prefs.remove(_webdavPasswordKey);
+            _webdavPassword.text = legacyPassword;
+          } else {
+            _webdavPassword.text = legacyPassword;
+          }
+        } catch (_) {
+          _webdavPassword.text = legacyPassword;
+        }
+      } else {
+        _webdavPassword.text = legacyPassword;
+      }
     } catch (_) {
       if (mounted) widget.snackbarHost.showSnackbar(tr("WebDAV 配置读取失败"));
     } finally {
@@ -202,11 +228,20 @@ class _SettingsPageState extends State<SettingsPage> {
     for (final entry in {
       'backup.webdav.url': _webdavUrl.text.trim(),
       'backup.webdav.username': _webdavUsername.text.trim(),
-      'backup.webdav.password': _webdavPassword.text,
+      if (!KeychainStorage.instance.isSupported)
+        _webdavPasswordKey: _webdavPassword.text,
     }.entries) {
       if (!await prefs.setString(entry.key, entry.value)) {
         throw StateError(tr("WebDAV 配置保存失败"));
       }
+    }
+    if (KeychainStorage.instance.isSupported) {
+      final saved = await KeychainStorage.instance.write(
+        _webdavPasswordKey,
+        _webdavPassword.text,
+      );
+      if (!saved) throw StateError(tr("WebDAV 配置保存失败"));
+      await prefs.remove(_webdavPasswordKey);
     }
   }
 
