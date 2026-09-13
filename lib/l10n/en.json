@@ -694,5 +694,12 @@
   "导入插件？": "Import plugin?",
   "插件已导入": "Plugin imported",
   "文件读取失败：{0}": "Failed to read file: {0}",
-  "导入": "Import"
+  "导入": "Import",
+  "安装与续签": "Installation and renewal",
+  "记录最近一次续签": "Record latest renewal",
+  "尚未记录；有效期请以签名工具为准": "Not recorded. Use your signing tool as the source of truth for validity.",
+  "最近记录：{0}": "Latest record: {0}",
+  "清除续签记录": "Clear renewal record",
+  "不会影响当前应用或签名状态": "This does not affect the current app or signing status",
+  "选择最近一次续签日期": "Select the latest renewal date"
 }

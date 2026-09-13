@@ -696,6 +696,13 @@ const english = <String, String>{
   "插件已导入": "Plugin imported",
   "文件读取失败：{0}": "Failed to read file: {0}",
   "导入": "Import",
+  "安装与续签": "Installation and renewal",
+  "记录最近一次续签": "Record latest renewal",
+  "尚未记录；有效期请以签名工具为准": "Not recorded. Use your signing tool as the source of truth for validity.",
+  "最近记录：{0}": "Latest record: {0}",
+  "清除续签记录": "Clear renewal record",
+  "不会影响当前应用或签名状态": "This does not affect the current app or signing status",
+  "选择最近一次续签日期": "Select the latest renewal date",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1394,4 +1401,11 @@ const traditionalChinese = <String, String>{
   "插件已导入": "外掛已匯入",
   "文件读取失败：{0}": "檔案讀取失敗：{0}",
   "导入": "匯入",
+  "安装与续签": "安裝與續簽",
+  "记录最近一次续签": "記錄最近一次續簽",
+  "尚未记录；有效期请以签名工具为准": "尚未記錄；有效期請以簽名工具為準",
+  "最近记录：{0}": "最近記錄：{0}",
+  "清除续签记录": "清除續簽記錄",
+  "不会影响当前应用或签名状态": "不會影響目前應用程式或簽名狀態",
+  "选择最近一次续签日期": "選擇最近一次續簽日期",
 };

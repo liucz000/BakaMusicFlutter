@@ -61,7 +61,9 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _webdavPasswordKey = 'backup.webdav.password';
+  static const _iosRenewalDateKey = 'ios.lastRenewalDate';
   String _version = '';
+  DateTime? _iosRenewalDate;
   _BackupOperation? _backupOperation;
   bool get _backupBusy => _backupOperation != null || _webdavSaving;
   bool _webdavSaving = false;
@@ -81,6 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _loadWebdav();
+    _loadIosRenewalDate();
     ExternalDocumentInbox.instance.revision.addListener(_drainExternalBackups);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _drainExternalBackups(),
@@ -94,6 +97,60 @@ class _SettingsPageState extends State<SettingsPage> {
           if (mounted) setState(() => _version = version);
         })
         .catchError((_) {});
+  }
+
+  Future<void> _loadIosRenewalDate() async {
+    if (!Platform.isIOS) return;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_iosRenewalDateKey);
+    final parsed = raw == null ? null : DateTime.tryParse(raw);
+    final today = DateTime.now();
+    final valid =
+        parsed != null &&
+        !parsed.isBefore(DateTime(2020)) &&
+        !parsed.isAfter(DateTime(today.year, today.month, today.day + 1));
+    if (mounted) setState(() => _iosRenewalDate = valid ? parsed : null);
+  }
+
+  String _formatIosDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  Future<void> _recordIosRenewalDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _iosRenewalDate ?? now,
+      firstDate: DateTime(2020),
+      lastDate: now.add(const Duration(days: 1)),
+      helpText: tr('选择最近一次续签日期'),
+      cancelText: tr('取消'),
+      confirmText: tr('保存'),
+    );
+    if (picked == null || !mounted) return;
+    final date = DateTime(picked.year, picked.month, picked.day);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(_iosRenewalDateKey, date.toIso8601String())) {
+        throw StateError(tr('设置未保存，请重试'));
+      }
+      if (mounted) setState(() => _iosRenewalDate = date);
+    } catch (error) {
+      if (mounted) widget.snackbarHost.showSnackbar(tr('保存失败：{0}', [error]));
+    }
+  }
+
+  Future<void> _clearIosRenewalDate() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.remove(_iosRenewalDateKey)) {
+        throw StateError(tr('设置未保存，请重试'));
+      }
+      if (mounted) setState(() => _iosRenewalDate = null);
+    } catch (error) {
+      if (mounted) widget.snackbarHost.showSnackbar(tr('保存失败：{0}', [error]));
+    }
   }
 
   @override
@@ -492,6 +549,29 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
+        if (Platform.isIOS) ...[
+          MiuixSmallTitle(tr('安装与续签')),
+          BakaCard(
+            insideMargin: EdgeInsets.zero,
+            child: Column(
+              children: [
+                MiuixArrowPreference(
+                  title: tr('记录最近一次续签'),
+                  summary: _iosRenewalDate == null
+                      ? tr('尚未记录；有效期请以签名工具为准')
+                      : tr('最近记录：{0}', [_formatIosDate(_iosRenewalDate!)]),
+                  onClick: _recordIosRenewalDate,
+                ),
+                if (_iosRenewalDate != null)
+                  MiuixArrowPreference(
+                    title: tr('清除续签记录'),
+                    summary: tr('不会影响当前应用或签名状态'),
+                    onClick: _clearIosRenewalDate,
+                  ),
+              ],
+            ),
+          ),
+        ],
         MiuixSmallTitle(tr("插件")),
         BakaCard(
           insideMargin: EdgeInsets.zero,

@@ -126,6 +126,17 @@ class IosShellTests(unittest.TestCase):
         for contract in ("case \"saveFile\":", "containedReadableFile", "resolvingSymlinksInPath", "copyItem"):
             self.assertIn(contract, documents)
 
+    def test_ios_settings_keep_renewal_record_inside_a_shared_card(self):
+        settings = (ROOT / "lib/features/settings/settings_page.dart").read_text(encoding="utf-8")
+        for contract in (
+            "if (Platform.isIOS)",
+            "ios.lastRenewalDate",
+            "记录最近一次续签",
+            "清除续签记录",
+            "showDatePicker",
+        ):
+            self.assertIn(contract, settings)
+
     def test_keychain_plugin_is_registered_without_shared_preferences_secret(self):
         delegate = (IOS / "Runner/AppDelegate.swift").read_text()
         project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
