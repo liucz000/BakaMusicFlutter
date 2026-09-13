@@ -48,8 +48,20 @@ class LyricClock {
   final ValueNotifier<Duration> position = ValueNotifier(Duration.zero);
   final ValueNotifier<Duration> lyricPosition = ValueNotifier(Duration.zero);
   ValueListenable<int>? _offset;
+  bool _lyricsVisible = true;
+
+  bool get lyricsVisible => _lyricsVisible;
+
+  /// The audio clock remains live for the seek thumb. Only the completely
+  /// hidden lyric page suspends its presentation notifications and Rust work.
+  void setLyricsVisible(bool visible) {
+    if (_lyricsVisible == visible) return;
+    _lyricsVisible = visible;
+    if (visible) _syncLyricPosition();
+  }
 
   void _syncLyricPosition() {
+    if (!_lyricsVisible) return;
     lyricPosition.value = Duration(
       microseconds: NativeLyricMath.offsetPosition(
         position.value.inMicroseconds,

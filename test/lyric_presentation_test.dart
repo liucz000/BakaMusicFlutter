@@ -9,6 +9,59 @@ import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_palette.dart';
 
 void main() {
+  testWidgets(
+    'resuming retained lyrics settles missed releases without replacing ink',
+    (tester) async {
+      final clock = LyricClock();
+      addTearDown(clock.dispose);
+      final line = LyricLine(
+        startTime: Duration.zero,
+        text: 'original',
+        words: [
+          LyricWord(
+            startTime: Duration.zero,
+            duration: const Duration(seconds: 1),
+            text: 'original',
+          ),
+        ],
+      );
+      Future<void> show(bool active, int revision) => tester.pumpWidget(
+        MaterialApp(
+          home: LyricLineTile(
+            line: line,
+            clock: clock,
+            palette: const LyricPalette(
+              current: Colors.white,
+              normal: Colors.white38,
+              translation: Colors.white54,
+            ),
+            isActive: active,
+            resumeRevision: revision,
+          ),
+        ),
+      );
+      await show(true, 0);
+      final ink = tester.element(find.byType(KaraokeText));
+      clock.setLyricsVisible(false);
+      clock.position.value = const Duration(seconds: 10);
+      clock.setLyricsVisible(true);
+      await show(false, 1);
+      expect(tester.element(find.byType(KaraokeText)), same(ink));
+      expect(tester.widget<KaraokeText>(find.byType(KaraokeText)).activity, 0);
+      expect(tester.binding.transientCallbackCount, 0);
+      await show(true, 1);
+      expect(tester.widget<KaraokeText>(find.byType(KaraokeText)).activity, 1);
+      // Normal visible release keeps its original envelope.
+      await show(false, 1);
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(
+        tester.widget<KaraokeText>(find.byType(KaraokeText)).activity,
+        closeTo(NativeLyricMath.motion(90, 1000, 2), .00001),
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('manual scrolling cancels staggered row offsets', (tester) async {
     final scroll = ScrollController();
     final target = ValueNotifier<LyricScrollTarget?>(null);

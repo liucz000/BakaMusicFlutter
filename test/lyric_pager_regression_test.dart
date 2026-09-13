@@ -2,8 +2,107 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/data/lyric/lyric_parser.dart';
+import 'package:baka_music/lyric/lyric_clock.dart';
 
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'only fully hidden lyrics sleep through cancelled swipes: $platform $brightness',
+        (tester) async {
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final clock = LyricClock();
+          addTearDown(clock.dispose);
+          var shown = false;
+          late StateSetter update;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(platform: platform, brightness: brightness),
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    update = setState;
+                    return NowPlayingLayout(
+                      coverBuilder: (_) => const Text('cover'),
+                      songInfo: const Text('song'),
+                      transport: const SizedBox(height: 20),
+                      actions: const SizedBox.shrink(),
+                      showLyrics: shown,
+                      onPageChanged: (v) => setState(() => shown = v),
+                      onLyricsVisibilityChanged: clock.setLyricsVisible,
+                      lyrics: _TickingLyricsProbe(clock: clock),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final probe = find.byType(_TickingLyricsProbe, skipOffstage: false);
+          final state = tester.state<_TickingLyricsProbeState>(probe);
+          expect(clock.lyricsVisible, isFalse);
+          final sleepingTicks = state.ticks;
+          clock.position.value = const Duration(seconds: 20);
+          await tester.pump(const Duration(seconds: 1));
+          expect(state.ticks, sleepingTicks);
+          expect(clock.lyricPosition.value, Duration.zero);
+
+          final pager = find.byType(PageView);
+          final controller = tester.widget<PageView>(pager).controller!;
+          final gesture = await tester.startGesture(tester.getCenter(pager));
+          await gesture.moveBy(const Offset(-25, 0));
+          await gesture.moveBy(const Offset(-30, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(controller.page, inExclusiveRange(0, .5));
+          expect(shown, isFalse);
+          expect(clock.lyricsVisible, isTrue);
+          expect(clock.lyricPosition.value, const Duration(seconds: 20));
+          expect(state.paintedPositions.last, const Duration(seconds: 20));
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(state.ticks, greaterThan(sleepingTicks));
+          // Cancel back to the cover. No halfway/onPageChanged-based early mute.
+          await gesture.moveBy(const Offset(20, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(clock.lyricsVisible, isTrue);
+          await gesture.up();
+          for (var i = 0; i < 30; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            if (controller.page! > 0) expect(clock.lyricsVisible, isTrue);
+          }
+          expect(controller.page, 0);
+          expect(clock.lyricsVisible, isFalse);
+          final cancelledTicks = state.ticks;
+          await tester.pump(const Duration(seconds: 1));
+          expect(state.ticks, cancelledTicks);
+
+          // Programmatic reveal also synchronizes before the first exposed pixels.
+          clock.position.value = const Duration(seconds: 35);
+          update(() => shown = true);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(controller.page, greaterThan(0));
+          expect(clock.lyricsVisible, isTrue);
+          expect(state.paintedPositions.last, const Duration(seconds: 35));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(controller.page, 1);
+          update(() => shown = false);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.pump(const Duration(milliseconds: 240));
+          if (controller.page! > 0) expect(clock.lyricsVisible, isTrue);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(clock.lyricsVisible, isFalse);
+          expect(tester.state(probe), same(state));
+          await tester.pumpWidget(const SizedBox());
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   test('mixed formats, repeated tags, parentheses and offsets retain text', () {
     final lines = LyricParser.parseAuto(
       '[00:00.00][00:01.00]intro\n'
@@ -192,6 +291,54 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+}
+
+class _TickingLyricsProbe extends StatefulWidget {
+  const _TickingLyricsProbe({required this.clock});
+  final LyricClock clock;
+
+  @override
+  State<_TickingLyricsProbe> createState() => _TickingLyricsProbeState();
+}
+
+class _TickingLyricsProbeState extends State<_TickingLyricsProbe>
+    with SingleTickerProviderStateMixin {
+  late final ticker = createTicker((_) => ticks++)..start();
+  int ticks = 0;
+  final paintedPositions = <Duration>[];
+
+  @override
+  void initState() {
+    super.initState();
+    ticker;
+  }
+
+  @override
+  void dispose() {
+    ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _PositionPainter(widget.clock, paintedPositions),
+    child: const SizedBox.expand(),
+  );
+}
+
+class _PositionPainter extends CustomPainter {
+  _PositionPainter(this.clock, this.positions)
+    : super(repaint: clock.lyricPosition);
+  final LyricClock clock;
+  final List<Duration> positions;
+  @override
+  void paint(Canvas canvas, Size size) {
+    positions.add(clock.lyricPosition.value);
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.blue);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PositionPainter oldDelegate) => true;
 }
 
 class _RetainedLyricsProbe extends StatefulWidget {

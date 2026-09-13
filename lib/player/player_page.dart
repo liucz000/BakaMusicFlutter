@@ -36,6 +36,7 @@ import '../widgets/track_artwork.dart';
 import '../widgets/music_video_badge.dart';
 import '../widgets/track_actions.dart';
 import 'player_seek_slider.dart';
+import 'player_time_labels.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
 import 'lyric_palette.dart';
@@ -154,6 +155,24 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   late final AnimationController _lyricSpring;
   final _lyricScrollTarget = ValueNotifier<LyricScrollTarget?>(null);
   Set<int> _hotLines = {};
+  int _lyricResumeRevision = 0;
+  bool _needsLyricResumePosition = false;
+
+  void _onLyricsVisibilityChanged(bool visible) {
+    if (!mounted || _clock.lyricsVisible == visible) return;
+    if (visible) _lyricResumeRevision++;
+    _clock.setLyricsVisible(visible);
+    if (visible) {
+      // Catch up before exposing retained rows. Never replay old line-release
+      // animations or scroll through all the lines skipped while on the cover.
+      _needsLyricResumePosition = !_manualMode;
+      setState(() {});
+    } else {
+      _lyricSpring.stop();
+      _autoScrollDebounce?.cancel();
+      _measurementCorrection?.cancel();
+    }
+  }
 
   void _onLyricTick() {
     final state = _nativeTimeline.at(_clock.lyricPosition.value);
@@ -168,6 +187,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Rotation/reflow can expose a previously hidden lyric pane during layout.
+    // Prime it here, before building; the layout reports full occlusion again
+    // after the frame if it still ends up on the narrow cover page.
+    if (NowPlayingLayout.usesSplit(MediaQuery.of(context))) {
+      _onLyricsVisibilityChanged(true);
+    }
     _controls.setEnabled(
       !_lyricPanelOpen && !MediaQuery.accessibleNavigationOf(context),
     );
@@ -441,7 +466,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               fit: StackFit.expand,
               children: [
                 RepaintBoundary(
-                  child: FlowingBackground(artworkUrl: track?.artwork),
+                  child: StreamBuilder<bool>(
+                    stream: _player.playingStream,
+                    initialData: _player.isPlaying,
+                    builder: (context, snapshot) => FlowingBackground(
+                      artworkUrl: track?.artwork,
+                      isPlaying: snapshot.data ?? false,
+                    ),
+                  ),
                 ),
                 const ColoredBox(color: Color(0x66000000)),
                 SafeArea(
@@ -458,6 +490,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     showLyrics: _showLyrics,
                     onPageChanged: (value) =>
                         setState(() => _showLyrics = value),
+                    onLyricsVisibilityChanged: _onLyricsVisibilityChanged,
                     controlsVisible: _controls.visible,
                   ),
                 ),
@@ -641,44 +674,42 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     mainAxisSize: MainAxisSize.min,
     children: [
       SizedBox(height: compact ? 0 : 12),
-      ValueListenableBuilder<Duration>(
-        valueListenable: _clock.position,
-        builder: (context, position, _) {
-          final total = _player.duration?.inMilliseconds ?? 0;
-          final shown =
-              (_previewPositionMs ?? position.inMilliseconds.toDouble()).clamp(
-                0.0,
-                total.toDouble(),
-              );
+      StreamBuilder<Duration?>(
+        stream: _player.durationStream,
+        initialData: _player.duration,
+        builder: (context, snapshot) {
+          final duration = snapshot.data ?? Duration.zero;
+          final total = duration.inMilliseconds;
           return Column(
             children: [
-              PlayerSeekSlider(
-                value: total == 0 ? 0 : shown / total,
-                onChanged: total == 0
-                    ? null
-                    : (value) =>
-                          setState(() => _previewPositionMs = value * total),
-                onChangeEnd: total == 0
-                    ? null
-                    : (value) {
-                        setState(() => _previewPositionMs = null);
-                        _player.handler.seek(
-                          Duration(milliseconds: (value * total).round()),
-                        );
-                      },
+              ValueListenableBuilder<Duration>(
+                valueListenable: _clock.position,
+                builder: (context, position, _) {
+                  final shown =
+                      (_previewPositionMs ?? position.inMilliseconds.toDouble())
+                          .clamp(0.0, total.toDouble());
+                  return PlayerSeekSlider(
+                    value: total == 0 ? 0 : shown / total,
+                    onChanged: total == 0
+                        ? null
+                        : (value) => setState(
+                            () => _previewPositionMs = value * total,
+                          ),
+                    onChangeEnd: total == 0
+                        ? null
+                        : (value) {
+                            setState(() => _previewPositionMs = null);
+                            _player.handler.seek(
+                              Duration(milliseconds: (value * total).round()),
+                            );
+                          },
+                  );
+                },
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _format(Duration(milliseconds: shown.round())),
-                    style: const TextStyle(fontSize: 12, color: Colors.white54),
-                  ),
-                  Text(
-                    '-${_format(Duration(milliseconds: total - shown.round()))}',
-                    style: const TextStyle(fontSize: 12, color: Colors.white54),
-                  ),
-                ],
+              PlayerTimeLabels(
+                position: _clock.position,
+                duration: duration,
+                previewPositionMs: _previewPositionMs,
               ),
             ],
           );
@@ -956,6 +987,33 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             final bottomPadding = _viewportMetrics.bottomPaddingFor(
               _lyricViewportHeight,
             );
+            if (_needsLyricResumePosition &&
+                _clock.lyricsVisible &&
+                !_manualMode &&
+                currentIndex >= 0 &&
+                _scrollController.hasClients) {
+              // Use the NEW measured geometry before laying out/painting the
+              // retained list. Clamping to last frame's scroll extent or
+              // jumping in a post-frame callback exposes stale rows on resize.
+              final target = _viewportMetrics.offsetFor(
+                index: currentIndex,
+                viewportHeight: _lyricViewportHeight,
+                topPadding: _lyricTopPadding,
+              );
+              _lyricSpring.stop();
+              _autoScrollDebounce?.cancel();
+              _scrollController.position.correctBy(
+                target - _scrollController.offset,
+              );
+              _lyricScrollTarget.value = LyricScrollTarget(
+                target,
+                currentIndex,
+                false,
+              );
+              _lastAutoScrollIndex = currentIndex;
+              _initialLyricPositioned = true;
+              _needsLyricResumePosition = false;
+            }
             if (resized || layoutChanged) {
               _measurementCorrection?.cancel();
               _lyricSpring.stop();
@@ -980,7 +1038,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                       _scrollController.position.maxScrollExtent,
                     ),
                   );
-                } else if (!_manualMode) {
+                } else if (!_manualMode && _clock.lyricsVisible) {
                   _scrollToLine(_activeLine.value, animate: false);
                 }
               });
@@ -1027,6 +1085,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               clock: _clock,
                               palette: palette,
                               isActive: isActive,
+                              resumeRevision: _lyricResumeRevision,
                               display: _lyricDisplay,
                             ),
                           ),
@@ -1100,7 +1159,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     if (_manualMode || index > _lastAutoScrollIndex) return;
     _measurementCorrection?.cancel();
     _measurementCorrection = Timer(const Duration(milliseconds: 16), () {
-      if (mounted && !_manualMode) {
+      if (mounted && !_manualMode && _clock.lyricsVisible) {
         _lyricTopPadding = _viewportMetrics.topPaddingFor(_lyricViewportHeight);
         _scrollToLine(_lastAutoScrollIndex, animate: false);
       }
@@ -1108,6 +1167,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   }
 
   void _scheduleAutoScroll(int index) {
+    if (!_clock.lyricsVisible) return;
     if (index == _lastAutoScrollIndex) return;
     _lastAutoScrollIndex = index;
     _autoScrollDebounce?.cancel();
@@ -1158,12 +1218,14 @@ class LyricLineTile extends StatefulWidget {
     required this.palette,
     required this.isActive,
     this.display = const LyricDisplayOptions(),
+    this.resumeRevision = 0,
   });
   final LyricLine line;
   final LyricClock clock;
   final LyricPalette palette;
   final bool isActive;
   final LyricDisplayOptions display;
+  final int resumeRevision;
   @override
   State<LyricLineTile> createState() => _LyricLineTileState();
 }
@@ -1179,7 +1241,9 @@ class _LyricLineTileState extends State<LyricLineTile>
   @override
   void didUpdateWidget(covariant LyricLineTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.line != widget.line || widget.isActive) {
+    if (oldWidget.line != widget.line ||
+        widget.isActive ||
+        oldWidget.resumeRevision != widget.resumeRevision) {
       _releasePosition = null;
       _fade.value = widget.isActive ? 0 : 1;
     } else if (oldWidget.isActive) {

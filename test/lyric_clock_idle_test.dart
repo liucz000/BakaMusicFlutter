@@ -1,9 +1,46 @@
 import 'dart:async';
 
 import 'package:baka_music/lyric/lyric_clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('hidden lyrics stop notifying while audio position and offsets stay current', () {
+    final positions = StreamController<Duration>(sync: true);
+    final playing = StreamController<bool>(sync: true);
+    final offset = ValueNotifier(0);
+    final clock = LyricClock();
+    clock.bind(
+      positionStream: positions.stream,
+      playingStream: playing.stream,
+      offsetMs: offset,
+    );
+    var updates = 0;
+    clock.lyricPosition.addListener(() => updates++);
+    positions.add(const Duration(seconds: 1));
+    expect(updates, 1);
+    clock.setLyricsVisible(false);
+    for (var i = 2; i < 200; i++) {
+      positions.add(Duration(milliseconds: i * 16));
+    }
+    offset.value = -400;
+    expect(updates, 1);
+    expect(clock.lyricPosition.value, const Duration(seconds: 1));
+    expect(clock.position.value, const Duration(milliseconds: 3184));
+    clock.setLyricsVisible(true);
+    expect(updates, 2);
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 2784));
+    clock.setLyricsVisible(true);
+    expect(updates, 2);
+    positions.add(const Duration(seconds: 1));
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 600));
+    expect(updates, 3);
+    clock.dispose();
+    offset.dispose();
+    unawaited(positions.close());
+    unawaited(playing.close());
+  });
+
   test(
     'native clock extrapolates at playback speed and bounds stale samples',
     () {

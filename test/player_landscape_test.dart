@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -8,6 +9,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/player_seek_slider.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
@@ -27,6 +29,8 @@ class _PlayingAudioPlayer extends ControlledAudioPlayer {
   Stream<bool> get playingStream => Stream.value(true);
   @override
   Duration? get duration => const Duration(minutes: 3);
+  @override
+  Stream<Duration?> get durationStream => Stream.value(duration);
 }
 
 void main() {
@@ -151,6 +155,139 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       await file.writeAsBytes(bytes!.buffer.asUint8List());
     });
   }
+
+  testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    await mount(tester, const Size(390, 844));
+    final pageState = tester.state(find.byType(PlayerPage));
+    final tiles = find.byType(LyricLineTile, skipOffstage: false);
+    final clock = tester.widget<LyricLineTile>(tiles.first).clock;
+    final list = find.byType(ListView, skipOffstage: false);
+    final scroll = tester.widget<ListView>(list).controller!;
+    final positions = StreamController<Duration>(sync: true);
+    final playing = StreamController<bool>(sync: true);
+    final offset = PlayerService.instance.lyricOffsetMs;
+    // Drive the production clock deterministically without a second player.
+    clock.bind(
+      positionStream: positions.stream,
+      playingStream: playing.stream,
+      initialPlaying: true,
+      offsetMs: offset,
+    );
+    playing.add(false);
+    addTearDown(() async {
+      offset.value = 0;
+      await positions.close();
+      await playing.close();
+    });
+    expect(clock.lyricsVisible, isFalse);
+    final sleeping = clock.lyricPosition.value;
+    positions.add(const Duration(seconds: 35));
+    offset.value = 200;
+    await tester.pump();
+    expect(clock.lyricPosition.value, sleeping);
+    expect(find.text('00:35'), findsOneWidget);
+    expect(
+      tester.widget<PlayerSeekSlider>(find.byType(PlayerSeekSlider)).value,
+      closeTo(35 / 180, .00001),
+    );
+    // Subsecond thumb motion survives the time-text optimization.
+    positions.add(const Duration(milliseconds: 35100));
+    await tester.pump();
+    expect(
+      tester.widget<PlayerSeekSlider>(find.byType(PlayerSeekSlider)).value,
+      closeTo(35.1 / 180, .00001),
+    );
+    final pager = find.byType(PageView);
+    final gesture = await tester.startGesture(tester.getCenter(pager));
+    await gesture.moveBy(const Offset(-25, 0));
+    await gesture.moveBy(const Offset(-30, 0));
+    await tester.pump();
+    expect(clock.lyricsVisible, isTrue);
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 35300));
+    expect(
+      tester
+          .widgetList<LyricLineTile>(tiles)
+          .where((tile) => tile.isActive)
+          .map((tile) => tile.line.text),
+      contains('Line 35 — landscape lyrics'),
+    );
+    expect(tester.widget<ListView>(list).controller, same(scroll));
+    await gesture.moveBy(const Offset(-300, 0));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    tester
+        .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+        .onPageChanged!(false);
+    await tester.pump();
+    await tester.pump();
+    expect(clock.lyricsVisible, isFalse);
+    positions.add(const Duration(seconds: 50));
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 35300));
+
+    // The dependency pass primes the retained pane before the FIRST wide
+    // frame, rather than waiting for a post-frame visibility callback.
+    const wide = Size(844, 390);
+    tester.view.physicalSize = wide;
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: const MediaQuery(
+            data: MediaQueryData(size: wide, disableAnimations: true),
+            child: RepaintBoundary(
+              key: ValueKey('player-qa'),
+              child: PlayerPage(),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.state(find.byType(PlayerPage)), same(pageState));
+    expect(clock.lyricsVisible, isTrue);
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 50200));
+    expect(
+      tester
+          .widgetList<LyricLineTile>(tiles)
+          .where((tile) => tile.isActive)
+          .map((tile) => tile.line.text),
+      contains('Line 50 — landscape lyrics'),
+    );
+    expect(tester.widget<ListView>(list).controller, same(scroll));
+    await mount(tester, const Size(390, 844));
+    expect(clock.lyricsVisible, isFalse);
+    expect(tester.widget<ListView>(list).controller, same(scroll));
+    tester
+        .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+        .onPageChanged!(true);
+    await tester.pump();
+    await tester.pump();
+    await tester.drag(list, const Offset(0, 200));
+    await tester.pump(const Duration(milliseconds: 100));
+    scroll.jumpTo(scroll.offset);
+    await tester.pump();
+    final manualOffset = scroll.offset;
+    tester
+        .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+        .onPageChanged!(false);
+    await tester.pump();
+    await tester.pump();
+    positions.add(const Duration(seconds: 55));
+    tester
+        .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+        .onPageChanged!(true);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      scroll.offset,
+      manualOffset,
+      reason: 'manual browsing retains its anchor across a hidden interval',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final size in [const Size(600, 1000), const Size(1200, 2000)]) {
     testWidgets('real portrait tablet $size defaults to cover and can page', (

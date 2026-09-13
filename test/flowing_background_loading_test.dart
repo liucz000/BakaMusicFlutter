@@ -3,6 +3,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('pause retains background phase and stops scheduling frames', (
+    tester,
+  ) async {
+    Future<void> show(bool playing, {bool reduced = false}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduced),
+              child: FlowingBackground(artworkUrl: null, isPlaying: playing),
+            ),
+          ),
+        );
+    List<double> phase() => tester
+        .widgetList<Transform>(
+          find.descendant(
+            of: find.byType(FlowingBackground),
+            matching: find.byType(Transform),
+          ),
+        )
+        .expand((widget) => widget.transform.storage)
+        .toList();
+    await show(false);
+    expect(tester.binding.transientCallbackCount, 0);
+    await show(true);
+    await tester.pump(const Duration(seconds: 2));
+    final moving = phase();
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    await show(false);
+    expect(phase(), moving);
+    await tester.pump(const Duration(seconds: 10));
+    expect(phase(), moving);
+    expect(tester.binding.transientCallbackCount, 0);
+    await show(true);
+    expect(phase(), moving);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(phase(), isNot(equals(moving)));
+    await show(true, reduced: true);
+    final reduced = phase();
+    await tester.pump(const Duration(seconds: 3));
+    expect(phase(), reduced);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('cold player uses a full-size gradient rather than gray', (
     tester,
   ) async {

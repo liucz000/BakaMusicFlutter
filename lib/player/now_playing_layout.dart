@@ -3,6 +3,7 @@ import 'package:baka_music/l10n/app_locale.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../ui/adaptive/adaptive_layout.dart';
 
@@ -21,6 +22,7 @@ class NowPlayingLayout extends StatefulWidget {
     this.compactTransport,
     this.controlsVisible = true,
     this.onPageChanged,
+    this.onLyricsVisibilityChanged,
   });
   final Widget Function(double size) coverBuilder;
   final Widget Function(bool split, bool compact)? headerBuilder;
@@ -33,6 +35,10 @@ class NowPlayingLayout extends StatefulWidget {
   final bool showLyrics;
   final bool controlsVisible;
   final ValueChanged<bool>? onPageChanged;
+
+  /// Presentation visibility, not page selection: any exposed lyric pixels
+  /// keep animating, including both directions of a partially completed swipe.
+  final ValueChanged<bool>? onLyricsVisibilityChanged;
 
   // 240 dp controls + 16 dp gap + 272 dp lyrics + 32 dp gutters.
   static const splitMinWidth = 560.0;
@@ -60,6 +66,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
 
   Rect? _restingCover;
   bool _restingRow = false;
+  bool _wide = false;
 
   Widget _controls(Widget child) =>
       CollapsingPlayerControls(visible: widget.controlsVisible, child: child);
@@ -185,6 +192,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           MediaQuery.of(context),
           availableWidth: bounds.maxWidth,
         );
+        _wide = wide;
         final needsScroll =
             bounds.maxHeight < 460 ||
             MediaQuery.textScalerOf(context).scale(1) > 1.4;
@@ -202,6 +210,9 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
         );
         final lyrics = KeyedSubtree(key: _lyricsKey, child: widget.lyrics);
         if (wide) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _wide) widget.onLyricsVisibilityChanged?.call(true);
+          });
           final available = math.max(0.0, bounds.maxWidth - 48);
           final controlWidth = (available * .40).clamp(240.0, 440.0);
           final lyricWidth = available - controlWidth;
@@ -230,6 +241,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           key: _pagerKey,
           showLyrics: widget.showLyrics,
           onPageChanged: widget.onPageChanged,
+          onLyricsVisibilityChanged: widget.onLyricsVisibilityChanged,
           cover: LayoutBuilder(
             builder: (_, area) => Center(
               child: widget.coverBuilder(
@@ -342,11 +354,13 @@ class _CoverLyricPager extends StatefulWidget {
     required this.cover,
     required this.lyrics,
     this.onPageChanged,
+    this.onLyricsVisibilityChanged,
   });
   final bool showLyrics;
   final Widget cover;
   final Widget lyrics;
   final ValueChanged<bool>? onPageChanged;
+  final ValueChanged<bool>? onLyricsVisibilityChanged;
   @override
   State<_CoverLyricPager> createState() => _CoverLyricPagerState();
 }
@@ -356,6 +370,8 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
   late final PageController controller;
   int _pageRevision = 0;
   bool _movingToPage = false;
+  late bool _lyricsVisible;
+  bool _visibilityReportPending = false;
 
   @override
   void initState() {
@@ -363,7 +379,37 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
     // Eager initialization matters: a lazy field first read in didUpdateWidget
     // would read the *new* target and discard the first explicit toggle.
     _reportedPage = widget.showLyrics ? 1 : 0;
-    controller = PageController(initialPage: _reportedPage);
+    _lyricsVisible = widget.showLyrics;
+    controller = PageController(initialPage: _reportedPage)
+      ..addListener(_onScroll);
+  }
+
+  void _reportAfterLayout() {
+    if (_visibilityReportPending) return;
+    _visibilityReportPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityReportPending = false;
+      if (!mounted) return;
+      _onScroll();
+      widget.onLyricsVisibilityChanged?.call(_lyricsVisible);
+    });
+  }
+
+  void _onScroll() {
+    if (!controller.hasClients || !controller.position.hasContentDimensions) {
+      return;
+    }
+    final visible = (controller.page ?? _reportedPage.toDouble()) > 0;
+    if (visible == _lyricsVisible) return;
+    // Scroll correction may occur during layout. Ordinary drag/animation ticks
+    // report synchronously, before the incoming page's first painted frame.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      _reportAfterLayout();
+      return;
+    }
+    widget.onLyricsVisibilityChanged?.call(visible);
+    setState(() => _lyricsVisible = visible);
   }
 
   @override
@@ -399,6 +445,7 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
 
   @override
   void dispose() {
+    controller.removeListener(_onScroll);
     controller.dispose();
     super.dispose();
   }
@@ -406,6 +453,7 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    _reportAfterLayout();
     return PageView(
       controller: controller,
       // Prebuild the adjacent page too, so a rotation into a hidden cover page
@@ -419,7 +467,9 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
       },
       children: [
         _RetainedPage(child: widget.cover),
-        _RetainedPage(child: widget.lyrics),
+        _RetainedPage(
+          child: TickerMode(enabled: _lyricsVisible, child: widget.lyrics),
+        ),
       ],
     );
   }

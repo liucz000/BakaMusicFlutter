@@ -358,6 +358,7 @@ class FlowingBackground extends StatefulWidget {
     super.key,
     required this.artworkUrl,
     this.onAccentChanged,
+    this.isPlaying = true,
   });
 
   /// Prepare artwork as soon as playback changes, independently of the page.
@@ -372,6 +373,7 @@ class FlowingBackground extends StatefulWidget {
 
   final String? artworkUrl;
   final ValueChanged<Color>? onAccentChanged;
+  final bool isPlaying;
 
   @override
   State<FlowingBackground> createState() => _FlowingBackgroundState();
@@ -387,7 +389,12 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    _syncMotion();
+  }
+
+  void _syncMotion() {
+    if (!widget.isPlaying || MediaQuery.disableAnimationsOf(context)) {
+      // Retain the current phase instead of resetting the paused backdrop.
       _motion.stop();
     } else if (!_motion.isAnimating) {
       _motion.repeat();
@@ -455,6 +462,7 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   void didUpdateWidget(FlowingBackground oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.artworkUrl != widget.artworkUrl) _load();
+    if (oldWidget.isPlaying != widget.isPlaying) _syncMotion();
   }
 
   Future<void> _load() async {
