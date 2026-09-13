@@ -1,6 +1,34 @@
 # 点歌切换延迟诊断（2026-09-13）
 
-## 结论与范围
+## 修复进展（2026-09-13，this commit）
+
+本次在原诊断基础上实施切换时序与请求意图修复；下方原诊断保留为历史证据。
+
+- 普通点歌和按 ID 查询都先向平台发出 pause，并中断在途 load，再执行插件/音源网络工作。解析失败保留选择并保持静音。
+- 服务持有请求级 desiredPlaying，UI 与系统媒体按钮共享它。解析及平台加载期间暂停会保持暂停，恢复只更新待播意图，不启动旧 URL。
+- UI playingStream 和系统 loading/playing 状态反映待播意图；这并非物理出声确认。平台统计仍使用实际 playingStream。
+- 失败后再次播放会重新解析所选曲目；加载期间的 seek 不传给旧源，旧源迟到的 completed 不触发新选择的自动下一首。
+- 按 ID 查询从入口起纳入 token 保护，并设置前置查询的 30 秒等待预算；保留查询期间暂停意图及错误上报。系统 stop 与应用 stop 都失效在途请求。
+- 保留 Rust 的队列、音源解析、降级、缓存及媒体准备策略；Flutter 只改平台命令和 UI 状态协调。
+- 将日志 `Playback ready` 更名为 `Playback source loaded`，避免将装载完成描述成首声完成。
+- 原 characterization 已翻转为正向回归，并增加解析中系统暂停/恢复、装载中暂停、失败重试、慢 ID 被点歌/系统停止取代、ID 查询中暂停和 ID 错误传播等场景。
+
+验证（Windows，Flutter 3.47.2 / Dart 3.13.2 / Cargo 1.93.1）：
+
+```powershell
+$env:NO_PROXY='localhost,127.0.0.1,::1'
+$env:HTTP_PROXY=''; $env:HTTPS_PROXY=''; $env:ALL_PROXY=''
+flutter test --no-pub test/playback_switch_diagnosis_test.dart test/playback_loading_test.dart test/playback_restore_test.dart test/player_queue_test.dart test/playback_state_persistence_test.dart test/playback_settings_test.dart test/audio_mixing_settings_test.dart test/media_notification_test.dart test/mv_playback_controller_test.dart
+flutter analyze --no-pub lib/services/player_service.dart test/playback_switch_diagnosis_test.dart
+cd rust
+cargo test -p baka-ffi playback -- --test-threads=1
+```
+
+结果：Flutter **49/49**，Rust **18/18**；修改文件静态分析通过。主机测试验证命令顺序和请求语义，真机停止声音/首声、系统焦点中断与弱网矩阵仍待验证。
+
+剩余边界：本次不承诺网络音源立即出声，不调整音质策略或重复详情请求，不添加平台装载全链路 deadline 和完整脱敏性能日志，也未统一所有页面的错误提示。30 秒 ID 查询 timeout 隔离晚结果，但不等于底层插件任务已物理取消。真机测量及这些独立优化项继续按原报告第 4 节跟进。
+
+## 原诊断：结论与范围
 
 基线：`16a4c86`。本次只添加诊断报告和行为刻画测试，不调整生产播放逻辑；工作区原有改动保持原样。
 

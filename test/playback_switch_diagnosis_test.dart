@@ -1,9 +1,8 @@
-// Characterization of the 2026-09-13 switching defects, NOT desired behavior.
-// When implementing the fix, invert the defect assertions described in
-// docs/PLAYBACK_SWITCH_DIAGNOSIS.md. No network or audible device is used.
+// Regression coverage for immediate silence and request-scoped playback intent.
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -21,6 +20,8 @@ class _Audio extends AudioPlayer {
   String? installed;
   int pauses = 0;
   int plays = 0;
+  Completer<void>? loadGate;
+  Completer<void>? loadEntered;
 
   @override
   bool get playing => audible;
@@ -52,6 +53,8 @@ class _Audio extends AudioPlayer {
     Duration? initialPosition,
   }) async {
     installed = (source as UriAudioSource).uri.toString();
+    loadEntered?.complete();
+    await loadGate?.future;
     return const Duration(minutes: 3);
   }
 }
@@ -103,7 +106,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'characterize switching, failure, pause intent and latest-request guards',
+    'switch immediately, preserve intent and reject stale requests',
     () async {
       SharedPreferences.setMockInitialValues({});
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -117,14 +120,34 @@ void main() {
       await databaseFactory.setDatabasesPath(directory.path);
       await LibraryService.open();
       final db = await LibraryDb.open();
-      final bridge = await RustBridge.ensure({});
+      final bridge = await RustBridge.ensure({
+        'test': r"""
+          let release; let started = false; const finished = new Set();
+          module.exports = {
+            platform: 'test',
+            getMusicInfo: async t => {
+              if (String(t.id).startsWith('slow-') && !finished.has(t.id)) {
+                started = true;
+                await new Promise(r => { release = r; });
+                finished.add(t.id);
+              }
+              return t;
+            },
+            infoStarted: async () => started,
+            releaseInfo: async () => { started = false; release(); return true; }
+          };
+        """,
+      });
       final audio = _Audio();
       final handler = BakaAudioHandler(audioPlayer: audio);
       final resolver = _Resolver(bridge);
       PlayerService.init(handler, bridge, resolver: resolver);
       final service = PlayerService.instance;
+      final intents = <bool>[];
+      final intentSubscription = service.playingStream.listen(intents.add);
       addTearDown(() async {
         await service.clearQueue();
+        await intentSubscription.cancel();
         await audio.dispose();
         await db.database.close();
         await directory.delete(recursive: true);
@@ -139,21 +162,27 @@ void main() {
       expect(audio.audible, isTrue);
       expect(audio.installed, 'https://example.test/1');
 
-      // Defect: selected identity changes before old playback is silenced.
+      // New selection silences the old source before the resolver is entered.
       final beforePause = audio.pauses;
       final switching = service.playAt(1);
       final second = await resolver.request(1);
       expect(service.currentTrack.value?.id, 2);
       expect(handler.metadataTrack.value?.id, 1);
       expect(audio.installed, 'https://example.test/1');
-      expect(audio.audible, isTrue);
-      expect(audio.pauses, beforePause);
+      expect(audio.audible, isFalse);
+      expect(service.isPlaying, isTrue); // Pending play intent, not old audio.
+      expect(audio.pauses, beforePause + 1);
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.loading,
+      );
+      expect(handler.playbackState.value.playing, isTrue);
       second.succeed();
       await switching;
       expect(audio.installed, 'https://example.test/2');
-      expect(audio.pauses, beforePause + 1);
+      expect(audio.pauses, beforePause + 2);
 
-      // Defect: an unsuccessful selection leaves the old track playing.
+      // Resolution failure remains silent even when a previous source is installed.
       final failing = service.playAt(2);
       (await resolver.request(2)).result
           .completeError(StateError('source failed'));
@@ -162,15 +191,20 @@ void main() {
       expect(service.currentTrack.value?.id, 3);
       expect(handler.metadataTrack.value?.id, 2);
       expect(audio.installed, 'https://example.test/2');
-      expect(audio.audible, isTrue);
+      expect(audio.audible, isFalse);
 
-      // Defect: pause during resolution does not update the captured autoPlay.
+      // Pause during resolution changes the pending intent, not only old audio.
       final pausedSelection = service.playAt(0);
       final fourth = await resolver.request(3);
       await service.togglePlayPause();
       expect(audio.audible, isFalse);
+      expect(handler.playbackState.value.playing, isFalse);
+      expect(intents.last, isFalse);
       fourth.succeed();
       await pausedSelection;
+      expect(audio.audible, isFalse);
+      expect(service.isPlaying, isFalse);
+      await handler.play();
       expect(audio.audible, isTrue);
 
       // Existing protection: stale resolution cannot replace the newest source.
@@ -196,6 +230,93 @@ void main() {
       expect(audio.audible, isFalse);
       expect(audio.installed, 'https://example.test/3');
       expect(audio.plays, beforeStale);
+
+      // System play/pause while resolving never revives the old source.
+      final resumeSelection = service.playAt(1);
+      final resume = await resolver.request(7);
+      await handler.pause();
+      expect(service.isPlaying, isFalse);
+      await handler.play();
+      expect(service.isPlaying, isTrue);
+      expect(audio.audible, isFalse);
+      resume.succeed();
+      await resumeSelection;
+      expect(audio.installed, 'https://example.test/2');
+      expect(audio.audible, isTrue);
+
+      // A pause after URL resolution but during native load is also retained.
+      audio.loadGate = Completer<void>();
+      audio.loadEntered = Completer<void>();
+      final loadingSelection = service.playAt(2);
+      (await resolver.request(8)).succeed();
+      await audio.loadEntered!.future;
+      await handler.pause();
+      audio.loadGate!.complete();
+      await loadingSelection;
+      expect(audio.audible, isFalse);
+      audio.loadEntered = null;
+      audio.loadGate = null;
+
+      // After failure, system play retries the selected song, not the old URL.
+      final failedAgain = service.playAt(0);
+      (await resolver.request(9)).result.completeError(StateError('retry me'));
+      await failedAgain;
+      final retry = handler.play();
+      final retrySource = await resolver.request(10);
+      expect(audio.audible, isFalse);
+      expect(retrySource.track.id, 1);
+      retrySource.succeed();
+      await retry;
+      expect(audio.installed, 'https://example.test/1');
+
+      Future<void> waitForId() async {
+        await (() async {
+          while (await bridge.callEntry('test', 'infoStarted', []) != true) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        })().timeout(const Duration(seconds: 3));
+      }
+
+      // Slow ID lookup is part of the same request lifetime as list selection.
+      final slowId = service.playById('test', 'slow-selection');
+      await waitForId();
+      expect(audio.audible, isFalse);
+      final newer = service.playAt(1);
+      (await resolver.request(11)).succeed();
+      await newer;
+      await bridge.callEntry('test', 'releaseInfo', []);
+      await slowId;
+      expect(service.currentTrack.value?.id, 2);
+      expect(service.queueLength, 3);
+      expect(resolver.requests.length, 12);
+
+      final slowStop = service.playById('test', 'slow-stop');
+      await waitForId();
+      await handler.stop(); // System stop must invalidate the request too.
+      await bridge.callEntry('test', 'releaseInfo', []);
+      await slowStop;
+      expect(audio.audible, isFalse);
+      expect(service.queueLength, 3);
+      expect(resolver.requests.length, 12);
+
+      // Pause in ID lookup carries through to native source loading.
+      final pausedId = service.playById('test', 'slow-paused');
+      await waitForId();
+      await handler.pause();
+      await bridge.callEntry('test', 'releaseInfo', []);
+      (await resolver.request(12)).succeed();
+      await pausedId;
+      expect(service.currentTrack.value?.id, 'slow-paused');
+      expect(audio.audible, isFalse);
+      expect(service.isPlaying, isFalse);
+
+      // ID entry retains its existing error reporting contract.
+      final badId = service.playById('test', 'slow-paused');
+      final badIdExpectation = expectLater(badId, throwsStateError);
+      (await resolver.request(13)).result
+          .completeError(StateError('bad ID source'));
+      await badIdExpectation;
+      expect(audio.audible, isFalse);
     },
   );
 }
