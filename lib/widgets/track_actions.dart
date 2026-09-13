@@ -95,15 +95,27 @@ Future<void> showTrackActions(
       BakaMenuItem(
         'favorite',
         favorite ? tr("取消收藏") : tr("收藏"),
-        icon: favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        iconWidget: TrackActionIcon(
+          favorite
+              ? TrackActionIconKind.favoriteFilled
+              : TrackActionIconKind.favorite,
+        ),
       ),
-      BakaMenuItem('playlist', tr("加入歌单"), icon: Icons.playlist_add_rounded),
+      BakaMenuItem(
+        'playlist',
+        tr("加入歌单"),
+        iconWidget: const TrackActionIcon(TrackActionIconKind.addToPlaylist),
+      ),
       BakaMenuItem(
         'next',
         tr("下一首播放"),
         iconWidget: const TrackActionIcon(TrackActionIconKind.playNext),
       ),
-      BakaMenuItem('download', tr("下载"), icon: Icons.download_rounded),
+      BakaMenuItem(
+        'download',
+        tr("下载"),
+        iconWidget: const TrackActionIcon(TrackActionIconKind.download),
+      ),
     ],
     items: [
       ...?identity?.items,
@@ -117,7 +129,11 @@ Future<void> showTrackActions(
           tr("搜索歌词"),
           iconWidget: const TrackActionIcon(TrackActionIconKind.searchLyrics),
         ),
-        BakaMenuItem('cover', tr("搜索封面"), icon: Icons.image_search_rounded),
+        BakaMenuItem(
+          'cover',
+          tr("搜索封面"),
+          iconWidget: const TrackActionIcon(TrackActionIconKind.searchCover),
+        ),
         BakaMenuItem(
           'lrc',
           tr("下载歌词 LRC"),

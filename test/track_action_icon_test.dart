@@ -5,6 +5,36 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final kind in [
+    TrackActionIconKind.searchLyrics,
+    TrackActionIconKind.searchCover,
+  ]) {
+    testWidgets('$kind paints the shared upper-right search badge', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(home: Center(child: TrackActionIcon(kind))),
+      );
+      final artwork = tester.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(TrackActionIcon),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      final pattern = paints;
+      if (kind == TrackActionIconKind.searchCover) {
+        pattern.circle(x: 7, y: 8);
+      }
+      expect(
+        (Canvas canvas) =>
+            artwork.painter!.paint(canvas, const Size.square(24)),
+        pattern
+          ..circle(x: 16, y: 6, radius: 4)
+          ..line(p1: const Offset(19, 9), p2: const Offset(22, 12)),
+      );
+    });
+  }
+
   for (final brightness in Brightness.values) {
     for (final size in [20.0, 24.0, 26.0]) {
       testWidgets('action vectors follow $brightness theme at $size', (
@@ -20,11 +50,11 @@ void main() {
                   color: Colors.teal,
                   opacity: .5,
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    TrackActionIcon(TrackActionIconKind.playNext),
-                    TrackActionIcon(TrackActionIconKind.searchLyrics),
+                    for (final kind in TrackActionIconKind.values)
+                      TrackActionIcon(kind),
                   ],
                 ),
               ),
@@ -45,7 +75,7 @@ void main() {
               ),
             )
             .toList();
-        expect(paints, hasLength(2));
+        expect(paints, hasLength(TrackActionIconKind.values.length));
         expect(paints[0].painter!.shouldRepaint(paints[1].painter!), isTrue);
         expect(paints[0].painter!.shouldRepaint(paints[0].painter!), isFalse);
         expect(tester.takeException(), isNull);
@@ -67,18 +97,20 @@ void main() {
                       selected = await showBakaChoices<TrackActionIconKind>(
                         context,
                         title: 'Actions',
-                        quickActions: const [
-                          BakaMenuItem(
-                            TrackActionIconKind.playNext,
-                            'playNext',
-                            iconWidget: TrackActionIcon(
-                              TrackActionIconKind.playNext,
+                        quickActions: [
+                          for (final value in TrackActionIconKind.values.take(
+                            5,
+                          ))
+                            BakaMenuItem(
+                              value,
+                              value.name,
+                              iconWidget: TrackActionIcon(value),
                             ),
-                          ),
                         ],
                         items: [
                           for (final value in [
                             TrackActionIconKind.searchLyrics,
+                            TrackActionIconKind.searchCover,
                           ])
                             BakaMenuItem(
                               value,
@@ -98,9 +130,12 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(find.byType(TrackActionIcon), findsNWidgets(2));
+      expect(
+        find.byType(TrackActionIcon),
+        findsNWidgets(TrackActionIconKind.values.length),
+      );
       await tester.tap(
-        kind == TrackActionIconKind.playNext
+        TrackActionIconKind.values.take(5).contains(kind)
             ? find.byTooltip(kind.name)
             : find.text(kind.name),
       );
