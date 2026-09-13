@@ -679,5 +679,8 @@
   "完成选择": "Done selecting",
   "批量管理": "Batch manage",
   "蓝牙歌词": "Bluetooth lyrics",
-  "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "Show lyrics line by line on compatible car displays. Also updates the title on your lock screen."
+  "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "Show lyrics line by line on compatible car displays. Also updates the title on your lock screen.",
+  "与其他应用同时播放": "Play alongside other apps",
+  "播放音乐或 MV 时，保留其他应用的声音": "Keep audio from other apps playing while you listen to music or watch music videos",
+  "设置未保存，请重试": "Setting not saved. Try again"
 }

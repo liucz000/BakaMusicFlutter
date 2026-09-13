@@ -28,6 +28,7 @@ import 'quality_resolver.dart';
 import 'media_notification.dart';
 import 'background_playback.dart';
 import 'playback_state_persistence.dart';
+import 'mixing_audio_player.dart';
 
 enum BakaLoopMode { off, one, all }
 
@@ -103,7 +104,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   BakaAudioHandler({AudioPlayer? audioPlayer})
-    : player = audioPlayer ?? AudioPlayer(useProxyForRequestHeaders: false) {
+    : player = audioPlayer ?? MixingAudioPlayer() {
     player.playingStream.listen((playing) {
       if (_videoSuspended && playing) {
         unawaited(player.pause());

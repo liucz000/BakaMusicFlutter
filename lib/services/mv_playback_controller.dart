@@ -6,14 +6,18 @@ import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 
 import '../data/model/music_video.dart';
+import 'audio_mixing_settings.dart';
 
 typedef VideoSourceLoader = Future<VideoSource> Function(String? quality);
 
 /// Owns the platform player and commits a quality change only after it is ready.
 class MvPlaybackController extends ChangeNotifier {
-  MvPlaybackController({required this.resolve});
+  MvPlaybackController({required this.resolve, bool Function()? mixWithOthers})
+    : _mixWithOthers =
+          mixWithOthers ?? (() => AudioMixingSettings.instance.enabled.value);
 
   final VideoSourceLoader resolve;
+  final bool Function() _mixWithOthers;
   VideoPlayerController? _player;
   VideoPlayerController? _candidate;
   VideoPlayerController? get player => _player;
@@ -56,6 +60,7 @@ class MvPlaybackController extends ChangeNotifier {
               ? VideoFormat.dash
               : null,
           videoPlayerOptions: VideoPlayerOptions(
+            mixWithOthers: _mixWithOthers(),
             // Lifecycle changes are not audio interruptions. Keep the user's
             // play intent across app switching and screen locking.
             allowBackgroundPlayback: true,

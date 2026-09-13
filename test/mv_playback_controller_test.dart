@@ -16,6 +16,7 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   final disposed = <int>[];
   final playing = <int>{};
   final failUrls = <String>{};
+  final mixingOptions = <bool>[];
 
   @override
   Future<void> init() async {}
@@ -53,7 +54,10 @@ class FakeVideoPlatform extends VideoPlayerPlatform {
   @override
   Future<void> setLooping(int playerId, bool looping) async {}
   @override
-  Future<void> setMixWithOthers(bool mixWithOthers) async {}
+  Future<void> setMixWithOthers(bool mixWithOthers) async {
+    mixingOptions.add(mixWithOthers);
+  }
+
   @override
   Future<void> setAllowBackgroundPlayback(bool allowBackgroundPlayback) async {}
   @override
@@ -130,6 +134,24 @@ void main() {
       expect(platform.disposed, [0, 1]);
     },
   );
+
+  for (final mixing in [false, true]) {
+    test('MV mixing=$mixing reaches every quality and backup player', () async {
+      platform.failUrls.add('https://video.test/1080p.mp4');
+      final controller = MvPlaybackController(
+        mixWithOthers: () => mixing,
+        resolve: (q) async =>
+            source(q ?? '1080p', backups: ['https://backup.test/mv.mp4']),
+      );
+      await controller.load();
+      expect(controller.player!.videoPlayerOptions!.mixWithOthers, mixing);
+      await controller.load(quality: '720p');
+      expect(controller.player!.videoPlayerOptions!.mixWithOthers, mixing);
+      expect(platform.mixingOptions, [mixing, mixing, mixing]);
+      await controller.close();
+      controller.dispose();
+    });
+  }
 
   test('failed quality retains original player and playing state', () async {
     final controller = MvPlaybackController(

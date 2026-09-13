@@ -712,6 +712,9 @@ const english = <String, String>{
   "批量管理": "Batch manage",
   "蓝牙歌词": "Bluetooth lyrics",
   "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "Show lyrics line by line on compatible car displays. Also updates the title on your lock screen.",
+  "与其他应用同时播放": "Play alongside other apps",
+  "播放音乐或 MV 时，保留其他应用的声音": "Keep audio from other apps playing while you listen to music or watch music videos",
+  "设置未保存，请重试": "Setting not saved. Try again",
 };
 const traditionalChinese = <String, String>{
   "选择一个项目查看详情": "選擇一個項目查看詳情",
@@ -1400,4 +1403,7 @@ const traditionalChinese = <String, String>{
   "批量管理": "批次管理",
   "蓝牙歌词": "藍牙歌詞",
   "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "在支援的車載螢幕上顯示逐行歌詞，同時更新手機鎖定畫面標題",
+  "与其他应用同时播放": "與其他 App 同時播放",
+  "播放音乐或 MV 时，保留其他应用的声音": "播放音樂或 MV 時，保留其他 App 的聲音",
+  "设置未保存，请重试": "設定未儲存，請重試",
 };

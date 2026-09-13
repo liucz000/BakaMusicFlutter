@@ -8,7 +8,6 @@ import 'package:baka_music/l10n/app_locale.dart';
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 
 import 'rust/bridge.dart';
@@ -28,6 +27,7 @@ import 'core/startup_trace.dart';
 import 'core/startup_tasks.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
 import 'services/bluetooth_lyric_service.dart';
+import 'services/audio_mixing_settings.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
 
 @pragma('vm:entry-point')
@@ -176,8 +176,8 @@ Future<BakaAudioHandler> _openAudioService() async {
       artDownscaleHeight: 512,
     ),
   );
-  final session = await AudioSession.instance;
-  await session.configure(const AudioSessionConfiguration.music());
+  AudioMixingSettings.instance.isMusicPlaying = () => handler.player.playing;
+  await AudioMixingSettings.instance.restore();
   return handler;
 }
 

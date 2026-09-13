@@ -30,6 +30,8 @@ import '../../services/player_service.dart';
 import '../../services/background_playback.dart';
 import 'appearance_preferences.dart';
 import 'track_tap_preference.dart';
+import 'audio_mixing_preference.dart';
+import '../../services/audio_mixing_settings.dart';
 import 'quality_preference.dart';
 import '../../desktop_lyrics/desktop_lyric_preferences.dart';
 import '../../desktop_lyrics/desktop_lyric_service.dart';
@@ -350,6 +352,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 onError: (error) =>
                     widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error])),
               ),
+              if (AudioMixingSettings.supported)
+                AudioMixingPreference(
+                  enabled: AudioMixingSettings.instance.enabled,
+                  onChanged: AudioMixingSettings.instance.setEnabled,
+                  onError: () =>
+                      widget.snackbarHost.showSnackbar(tr('设置未保存，请重试')),
+                ),
               if (BluetoothLyricService.supported)
                 BluetoothLyricPreference(
                   enabled: BluetoothLyricService.instance.enabled,
