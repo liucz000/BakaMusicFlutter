@@ -2,6 +2,12 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次 MV 后台播放修复（2026-09-13）
+
+- 已实现（本提交），主机专项通过：移除 MV 页面退后台主动暂停及控制器前台播放门槛，启用 video_player 后台播放。保留来电/拔耳机暂停、手动暂停及退出 MV 的资源释放；iOS 既有 audio 后台声明保持原样。
+- 验证（Windows）：`flutter test --no-pub test/mv_playback_controller_test.dart test/mv_options_test.dart test/mv_player_surface_test.dart` 22 项通过；三份变更 Dart 文件分析零问题、格式检查通过。覆盖后台生命周期、加载中退后台、清晰度成功/失败与暂停状态。初版 widget fixture 异步释放挂起，换真实异步生命周期单测后通过。
+- 待设备验证：Android/iOS 锁屏、长时间后台播放、回前台画面恢复及系统中断。本次修复应用主动打断，不代表系统保活或 MV 系统媒体控制完整接入；Apple 构建、既有 parity、免费账户签名/续签待办保持原状态。
+
 ## 本次 M1 Rust Apple 静态集成（2026-09-13）
 
 - 已实现（本提交；主机专项通过，Apple 待验证）：XCFramework 构建、薄本地 pod 接线与 Release 活动 ABI 符号检查。本轮已先读取三份 iOS 文档，范围不包含 UI、歌词渲染或播放业务改动。

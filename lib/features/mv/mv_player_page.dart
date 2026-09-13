@@ -76,7 +76,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    unawaited(_playback.setForeground(_foreground));
+    // Foreground state only controls UI/music restoration, not MV playback.
     if (_foreground && _fullscreen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _fullscreen) unawaited(_applySystemUi());

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:baka_music/data/model/music_video.dart';
 import 'package:baka_music/services/mv_playback_controller.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -206,17 +207,96 @@ void main() {
     },
   );
 
-  test('background transition while resolving prevents autoplay', () async {
+  Future<void> lifecycle(AppLifecycleState state) async {
+    TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(state);
+    await Future<void>.delayed(Duration.zero);
+  }
+
+  test('MV keeps playing across background and resume', () async {
+    final controller = MvPlaybackController(
+      resolve: (q) async => source(q ?? '1080p'),
+    );
+    await controller.load();
+    expect(
+      controller.player!.videoPlayerOptions!.allowBackgroundPlayback,
+      isTrue,
+    );
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.resumed,
+    ]) {
+      await lifecycle(state);
+      expect(controller.player!.value.isPlaying, isTrue);
+      expect(platform.playing, {0});
+    }
+    await controller.close();
+    controller.dispose();
+    expect(platform.playing, isEmpty);
+  });
+
+  test('background while resolving preserves autoplay intent', () async {
     final pending = Completer<VideoSource>();
     final controller = MvPlaybackController(resolve: (_) => pending.future);
     final loading = controller.load();
-    await controller.setForeground(false);
+    await lifecycle(AppLifecycleState.paused);
     pending.complete(source('1080p'));
     await loading;
-    expect(controller.player!.value.isPlaying, isFalse);
-    await controller.setForeground(true);
-    expect(controller.player!.value.isPlaying, isFalse);
+    expect(controller.player!.value.isPlaying, isTrue);
+    await lifecycle(AppLifecycleState.resumed);
+    expect(platform.playing, {0});
     await controller.close();
     controller.dispose();
   });
+
+  for (final interrupted in [false, true]) {
+    test(
+      'background preserves ${interrupted ? "interruption" : "manual"} pause',
+      () async {
+        final controller = MvPlaybackController(
+          resolve: (_) async => source('1080p'),
+        );
+        await controller.load();
+        if (interrupted) {
+          await controller.pauseForInterruption();
+        } else {
+          await controller.toggle();
+        }
+        await lifecycle(AppLifecycleState.paused);
+        await lifecycle(AppLifecycleState.resumed);
+        expect(controller.player!.value.isPlaying, isFalse);
+        expect(platform.playing, isEmpty);
+        await controller.close();
+        controller.dispose();
+      },
+    );
+  }
+
+  for (final failed in [false, true]) {
+    test('quality switch in background, failure=$failed', () async {
+      final pending = Completer<VideoSource>();
+      final controller = MvPlaybackController(
+        resolve: (q) async => q == null ? source('1080p') : pending.future,
+      );
+      await controller.load();
+      await controller.seek(const Duration(seconds: 42));
+      final loading = controller.load(quality: '720p');
+      await lifecycle(AppLifecycleState.paused);
+      if (failed) {
+        pending.completeError(StateError('offline'));
+      } else {
+        pending.complete(source('720p'));
+      }
+      await loading;
+      expect(controller.player!.value.isPlaying, isTrue);
+      expect(controller.player!.value.position, const Duration(seconds: 42));
+      expect(platform.playing, {failed ? 0 : 1});
+      await controller.pauseForInterruption();
+      await lifecycle(AppLifecycleState.resumed);
+      expect(platform.playing, isEmpty);
+      await controller.close();
+      controller.dispose();
+    });
+  }
 }

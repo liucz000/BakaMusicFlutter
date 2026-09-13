@@ -21,7 +21,6 @@ class MvPlaybackController extends ChangeNotifier {
   bool busy = false;
   bool _closed = false;
   Future<void>? _closeFuture;
-  bool _foreground = true;
   bool _wantsPlaying = true;
   String? error;
   String? failedQuality;
@@ -57,7 +56,9 @@ class MvPlaybackController extends ChangeNotifier {
               ? VideoFormat.dash
               : null,
           videoPlayerOptions: VideoPlayerOptions(
-            allowBackgroundPlayback: false,
+            // Lifecycle changes are not audio interruptions. Keep the user's
+            // play intent across app switching and screen locking.
+            allowBackgroundPlayback: true,
           ),
         );
         _candidate = next;
@@ -82,7 +83,7 @@ class MvPlaybackController extends ChangeNotifier {
           next.addListener(_changed);
           notifyListeners();
           await old?.dispose();
-          if (!_closed && _foreground && _wantsPlaying) await next.play();
+          if (!_closed && _wantsPlaying) await next.play();
           return;
         } catch (e) {
           lastError = e;
@@ -104,7 +105,6 @@ class MvPlaybackController extends ChangeNotifier {
       if (_player == old &&
           old != null &&
           !old.value.hasError &&
-          _foreground &&
           _wantsPlaying) {
         await old.play().catchError((Object _) {});
       }
@@ -147,7 +147,7 @@ class MvPlaybackController extends ChangeNotifier {
         await _command(() => current.seekTo(Duration.zero));
       }
       _wantsPlaying = true;
-      if (_foreground) await _command(current.play);
+      await _command(current.play);
     }
   }
 
@@ -177,12 +177,6 @@ class MvPlaybackController extends ChangeNotifier {
   Future<void> pauseForInterruption() async {
     _wantsPlaying = false;
     await _command(() async => _player?.pause());
-  }
-
-  Future<void> setForeground(bool value) async {
-    _foreground = value;
-    // Returning to the app never surprises the user by resuming video.
-    if (!value) await pauseForInterruption();
   }
 
   Future<void> close() => _closeFuture ??= _close();
