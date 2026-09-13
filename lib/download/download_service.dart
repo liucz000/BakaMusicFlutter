@@ -69,6 +69,7 @@ class DownloadTask {
     this.error,
     this.warnings = const [],
     this.requestedQuality,
+    this.generation = 0,
   });
 
   final String id;
@@ -79,6 +80,7 @@ class DownloadTask {
   /// Requested quality survives retries/restarts; missing-quality policy is
   /// read when the task starts. `quality` records the actual resolved quality.
   final String? requestedQuality;
+  final int generation;
   final String filePath;
   final DownloadTaskState state;
   final int receivedBytes;
@@ -104,12 +106,14 @@ class DownloadTask {
     String? error,
     bool clearError = false,
     List<String>? warnings,
+    int? generation,
   }) => DownloadTask(
     id: id,
     track: track,
     url: url ?? this.url,
     quality: quality ?? this.quality,
     requestedQuality: requestedQuality,
+    generation: generation ?? this.generation,
     filePath: filePath ?? this.filePath,
     state: state ?? this.state,
     receivedBytes: receivedBytes ?? this.receivedBytes,
@@ -135,6 +139,7 @@ class DownloadTask {
     'url': url,
     'quality': quality,
     if (requestedQuality != null) 'requestedQuality': requestedQuality,
+    if (generation > 0) 'generation': generation,
     'filePath': filePath,
     'state': state.name,
     'receivedBytes': receivedBytes,
@@ -146,6 +151,7 @@ class DownloadTask {
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
     final rawTrack = Map<String, dynamic>.from(json['track'] as Map);
     final stateName = json['state']?.toString() ?? '';
+    final parsedGeneration = (json['generation'] as num?)?.toInt() ?? 0;
     return DownloadTask(
       id: json['id'].toString(),
       track: Track.fromJson(
@@ -155,6 +161,7 @@ class DownloadTask {
       url: json['url']?.toString() ?? '',
       quality: json['quality']?.toString() ?? '',
       requestedQuality: json['requestedQuality'] as String?,
+      generation: parsedGeneration.clamp(0, 1 << 53).toInt(),
       filePath: json['filePath']?.toString() ?? '',
       state: DownloadTaskState.values.firstWhere(
         (value) => value.name == stateName,
@@ -422,6 +429,7 @@ class DownloadService {
       state: DownloadTaskState.queued,
       receivedBytes: 0,
       totalBytes: 0,
+      generation: previous == null ? 0 : previous.generation + 1,
     );
     _tasks[key] = task;
     if (!_taskOrder.contains(key)) _taskOrder.insert(0, key);
@@ -441,6 +449,7 @@ class DownloadService {
     _update(
       task.copyWith(
         state: DownloadTaskState.queued,
+        generation: task.generation + 1,
         clearError: true,
         warnings: const [],
       ),

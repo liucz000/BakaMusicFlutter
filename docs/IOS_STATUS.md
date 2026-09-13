@@ -2,6 +2,16 @@
 
 最后更新：2026-09-14（Asia/Shanghai）。
 
+## 本次 M4 下载任务 generation 接入（2026-09-14）
+
+- 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和
+  JSON 持久化；现有下载五态、队列调度和 `.part` 命名保持不变。
+- generation 从 0 开始，重试或替换失败任务时递增；旧账本缺失字段按 0 恢复，异常值限制在安全范围内。
+  本轮不接 URLSession 或后台回调，避免把持久化字段误标为后台下载完成。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：`track_quality_picker_test.dart` 与设置/本地化
+  专项 **26 项通过**，`flutter analyze --no-pub` 零问题，格式和 diff 检查通过。
+- 下一步：将 generation 接到 Rust 状态快照与 iOS 后台回调映射，覆盖重启重入、取消后完成和乱序事件。
+
 ## 本次 iOS 自签续签记录（2026-09-14）
 
 - 已实现（本提交；主机验证通过，Apple/签名工具/设备待验证）：在 iOS 设置页增加“安装与续签”共享卡片，允许用户记录最近一次自签/续签日期并清除记录。
