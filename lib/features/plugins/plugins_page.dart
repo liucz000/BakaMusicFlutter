@@ -12,6 +12,7 @@ import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import 'local_plugin_import.dart';
+import '../../services/external_document_inbox.dart';
 
 class PluginsPage extends StatefulWidget {
   const PluginsPage({super.key});
@@ -34,12 +35,88 @@ class _PluginsPageState extends State<PluginsPage> {
   String? _message;
   String _kind = 'auto';
   bool _kindDetectionFailed = false;
+  bool _externalImportBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ExternalDocumentInbox.instance.revision.addListener(_drainExternalPlugins);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _drainExternalPlugins(),
+    );
+  }
 
   @override
   void dispose() {
+    ExternalDocumentInbox.instance.revision.removeListener(
+      _drainExternalPlugins,
+    );
     _input.dispose();
     _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _drainExternalPlugins() async {
+    if (!mounted || _externalImportBusy || _busy || _reordering) return;
+    final documents = ExternalDocumentInbox.instance.takeWhere(
+      (document) =>
+          document.extension == 'js' ||
+          document.extension == 'mjs' ||
+          document.extension == 'ts',
+    );
+    if (documents.isEmpty) return;
+    _externalImportBusy = true;
+    try {
+      for (final document in documents) {
+        if (!mounted) {
+          ExternalDocumentInbox.instance.requeue([document]);
+          break;
+        }
+        if (document.error != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(tr("文件读取失败：{0}", [document.error!]))),
+          );
+          continue;
+        }
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tr("导入插件？")),
+            content: Text(document.name),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(tr("取消")),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(tr("导入")),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) {
+          await document.delete();
+          continue;
+        }
+        try {
+          final source = await File(document.path).readAsString();
+          await _bridge.importPlugin(document.name, source, kind: _kind);
+          await document.delete();
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(tr("插件已导入"))));
+          }
+        } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(tr("导入失败：{0}", [error]))));
+          }
+        }
+      }
+    } finally {
+      _externalImportBusy = false;
+    }
   }
 
   Future<void> _run(Future<void> Function() action) async {

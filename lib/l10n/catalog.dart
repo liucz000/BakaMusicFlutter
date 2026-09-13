@@ -17,8 +17,7 @@ const english = <String, String>{
   "壁纸模糊": "Wallpaper blur",
   "预览随拖动更新，松手保存": "Drag to preview, release to save",
   "壁纸遮罩": "Wallpaper overlay",
-  "跟随主题明暗，数值越大文字越清晰":
-      "Follows the light or dark theme. Higher values improve readability.",
+  "跟随主题明暗，数值越大文字越清晰": "Follows the light or dark theme. Higher values improve readability.",
   "壁纸适配": "Image fit",
   "铺满背景，超出部分居中裁剪": "Fill the background and crop from the center",
   "保留完整图片，空白处使用主题底色": "Show the entire image with theme-colored margins",
@@ -28,10 +27,8 @@ const english = <String, String>{
   "完整显示": "Show entire image",
   "移除壁纸": "Remove wallpaper",
   "只删除应用内副本，原图片保持不变": "Remove only the app's copy; keep the original image",
-  "图片过大，请选择 20 MB、3200 万像素以内的图片":
-      "Choose an image under 20 MB and 32 megapixels",
-  "图片格式或内容异常，请选择有效的 JPG、PNG 或 WebP 图片":
-      "Invalid image. Choose a valid JPG, PNG or WebP file.",
+  "图片过大，请选择 20 MB、3200 万像素以内的图片": "Choose an image under 20 MB and 32 megapixels",
+  "图片格式或内容异常，请选择有效的 JPG、PNG 或 WebP 图片": "Invalid image. Choose a valid JPG, PNG or WebP file.",
   "壁纸保存失败，原设置已保留，请重试": "Wallpaper could not be saved. Previous settings are unchanged. Try again.",
   "导航": "Navigation",
   "展开导航": "Expand navigation",
@@ -75,11 +72,9 @@ const english = <String, String>{
   "逐字": "Word by word",
   "翻译": "Translation",
   "罗马音": "Romanization",
-  "拖动歌词移动 · 点击收起 · 8 秒后自动收起":
-      "Drag to move · Tap to collapse · Collapses after 8 seconds",
+  "拖动歌词移动 · 点击收起 · 8 秒后自动收起": "Drag to move · Tap to collapse · Collapses after 8 seconds",
   "桌面歌词": "Desktop lyrics",
-  "显示在其他应用上层 · 点击歌词调节，拖动移动":
-      "Display over other apps · Tap to adjust, drag to move",
+  "显示在其他应用上层 · 点击歌词调节，拖动移动": "Display over other apps · Tap to adjust, drag to move",
   "逐字歌词": "Word-by-word lyrics",
   "锁定并穿透触摸": "Lock and pass touches through",
   "锁定后在这里关闭开关即可解锁": "Turn this switch off to unlock",
@@ -119,8 +114,7 @@ const english = <String, String>{
   "歌词文件写入失败：{0}": "Failed to write lyric file: {0}",
   "音乐标签写入失败：{0}": "Failed to write music tags: {0}",
   "封面转码失败": "Cover conversion failed",
-  "所选音质及允许尝试的音质均不可用：{0}（{1}） · {2}":
-      "Requested and fallback qualities are unavailable: {0} ({1}) · {2}",
+  "所选音质及允许尝试的音质均不可用：{0}（{1}） · {2}": "Requested and fallback qualities are unavailable: {0} ({1}) · {2}",
   "下载路径保存失败": "Failed to save download path",
   "已取消": "Cancelled",
   "音质处理方式保存失败": "Failed to save quality fallback preference",
@@ -132,8 +126,7 @@ const english = <String, String>{
   "歌手 - 专辑 - 标题": "Artist - Album - Title",
   "标题 - 歌手 - 音质": "Title - Artist - Quality",
   "模板不能为空": "Template must not be empty",
-  "模板至少需要一个变量，例如 {title}":
-      "Template needs at least one variable, such as {title}",
+  "模板至少需要一个变量，例如 {title}": "Template needs at least one variable, such as {title}",
   "模板固定文字含文件名保留字符": "Template text contains reserved filename characters",
   "烟火里的尘埃": "烟火里的尘埃",
   "郁欢": "郁欢",
@@ -192,8 +185,7 @@ const english = <String, String>{
   "为今天，找到一段旋律。": "Find a melody for today.",
   "切换推荐平台": "Switch recommendation platform",
   "音乐世界，从这里开始": "Your music journey starts here",
-  "安装音乐插件，发现推荐歌单与各平台排行榜。":
-      "Install music plugins to discover playlists and charts.",
+  "安装音乐插件，发现推荐歌单与各平台排行榜。": "Install music plugins to discover playlists and charts.",
   "管理音乐插件": "Manage music plugins",
   "精选歌单": "Featured playlists",
   "换一种心情，听见新的喜欢": "A new mood, a new favorite",
@@ -246,8 +238,7 @@ const english = <String, String>{
   "共 {0} 首": "{0} tracks total",
   "导入歌单": "Import playlist",
   "通过 ID 播放": "Play by ID",
-  "创建歌单后，可从搜索结果把歌曲加入这里":
-      "Create a playlist, then add tracks from search results",
+  "创建歌单后，可从搜索结果把歌曲加入这里": "Create a playlist, then add tracks from search results",
   "插播": "Play next",
   "播放 MV": "Play MV",
   "取消收藏": "Remove from favorites",
@@ -291,8 +282,7 @@ const english = <String, String>{
   "操作完成": "Operation completed",
   "插件超过 5 MB": "Plugin exceeds 5 MB",
   "删除 {0}？": "Delete {0}?",
-  "移除插件及其本地脚本，已收藏歌曲将保留。":
-      "Remove the plugin and its local script. Favorited tracks will be kept.",
+  "移除插件及其本地脚本，已收藏歌曲将保留。": "Remove the plugin and its local script. Favorited tracks will be kept.",
   "插件开关保存失败：{0}": "Failed to save plugin toggle: {0}",
   "插件日志": "Plugin logs",
   "暂无日志": "No logs yet",
@@ -326,8 +316,7 @@ const english = <String, String>{
   "删除插件": "Delete plugin",
   "插件管理": "Plugin manager",
   "你的音乐，更多来源": "Your music, more sources",
-  "普通插件负责内容，LX 音源负责播放解析。":
-      "Standard plugins provide content; LX sources resolve playback.",
+  "普通插件负责内容，LX 音源负责播放解析。": "Standard plugins provide content; LX sources resolve playback.",
   "LX 音源开启即使用，仅可开启一个；全部关闭时使用普通插件。": "Enable one LX source to use it for playback. With all LX sources off, standard plugins are used.",
   "播放解析": "Playback resolution",
   "使用普通插件": "Use standard plugins",
@@ -420,8 +409,7 @@ const english = <String, String>{
   "点击歌曲时": "When tapping a song",
   "播放整个列表": "Play the entire list",
   "仅加入并播放该歌曲": "Add and play only this song",
-  "单曲模式保留已有队列；全部播放按钮不受影响":
-      "Single-song mode keeps the existing queue; Play all is unchanged",
+  "单曲模式保留已有队列；全部播放按钮不受影响": "Single-song mode keeps the existing queue; Play all is unchanged",
   "不可用时自动降级": "Auto-downgrade if unavailable",
   "音质偏好": "Preferred audio quality",
   "优先使用所选音质，播放失败时自动选择可用音质": "Prefer the selected quality; automatically use an available quality if playback fails",
@@ -450,8 +438,7 @@ const english = <String, String>{
   "正在导出…": "Exporting…",
   "保存歌单、收藏和音源设置": "Save playlists, favorites and source settings",
   "导入备份": "Import backup",
-  "从备份文件恢复歌单、收藏和音源设置":
-      "Restore playlists, favorites and source settings from a backup",
+  "从备份文件恢复歌单、收藏和音源设置": "Restore playlists, favorites and source settings from a backup",
   "服务器 URL": "Server URL",
   "账号": "Username",
   "密码": "Password",
@@ -468,8 +455,7 @@ const english = <String, String>{
   "文件夹绝对路径": "Absolute folder path",
   "选择文件夹": "Choose folder",
   "正在保存": "Saving",
-  "变量：{title} {artist} {album} {quality} {platform} {id}":
-      "Variables: {title} {artist} {album} {quality} {platform} {id}",
+  "变量：{title} {artist} {album} {quality} {platform} {id}": "Variables: {title} {artist} {album} {quality} {platform} {id}",
   "常用模板": "Common templates",
   "自定义模板": "Custom template",
   "BakaMusic 播放": "BakaMusic playback",
@@ -525,8 +511,7 @@ const english = <String, String>{
   "桌面歌词：启用": "Desktop lyrics: enabled",
   "桌面歌词：锁定": "Desktop lyrics: locked",
   "清晰度切换失败，已保留原画质": "Resolution switch failed; previous quality retained",
-  "MV 播放失败，请重试或选择其他清晰度":
-      "MV playback failed; retry or choose another resolution",
+  "MV 播放失败，请重试或选择其他清晰度": "MV playback failed; retry or choose another resolution",
   "MV 播放中断，请重试": "MV playback interrupted; try again",
   "播放操作失败，请重试": "Playback operation failed; try again",
   "启动播放设置保存失败": "Failed to save startup playback preference",
@@ -630,15 +615,12 @@ const english = <String, String>{
   "封面已保存：{0}": "Cover saved: {0}",
   "已发送添加请求，请在系统弹窗中确认；桌面添加结果以系统为准": "Request sent. Confirm in the system dialog; your launcher determines whether the shortcut is added.",
   "桌面快捷方式图标已提交更新，请返回桌面查看": "Shortcut icon update submitted. Check your home screen and confirm any system prompt.",
-  "图标已导出，请按下方步骤添加到主屏幕":
-      "Icon exported. Follow the steps below to add it to your home screen.",
-  "桌面更新频率受系统限制，请稍后重试":
-      "The system has limited shortcut updates. Try again later.",
+  "图标已导出，请按下方步骤添加到主屏幕": "Icon exported. Follow the steps below to add it to your home screen.",
+  "桌面更新频率受系统限制，请稍后重试": "The system has limited shortcut updates. Try again later.",
   "正在处理图标…": "Processing icon…",
   "导出桌面图标": "Export home screen icon",
   "添加或更新桌面图标": "Add or update home screen icon",
-  "保存到“文件”，再通过快捷指令添加到主屏幕":
-      "Save to Files, then add to your home screen using Shortcuts.",
+  "保存到“文件”，再通过快捷指令添加到主屏幕": "Save to Files, then add to your home screen using Shortcuts.",
   "1. 导出图标到“文件”。\n2. 打开“快捷指令”，新建“打开 App”操作并选择 BakaMusic。\n3. 选择“添加到主屏幕”，点图标 → 选取文件，使用刚导出的 PNG。\n4. 再次更换图片时，重复上述步骤；旧入口在主屏幕中手动移除。": "1. Export the icon to Files.\n2. In Shortcuts, create an Open App action and select BakaMusic.\n3. Choose Add to Home Screen, tap the icon, then Choose File and select the exported PNG.\n4. Repeat to change the image again; remove the old shortcut manually on your home screen.",
   "图标与壁纸": "Icons and wallpaper",
   "桌面图标": "Home screen icon",
@@ -649,57 +631,44 @@ const english = <String, String>{
   "当前系统或桌面未开放此操作，已选图片保持不变": "This system or launcher does not offer this action. Your selected image is unchanged.",
   "启动图案": "Startup image",
   "启动图案预览": "Startup image preview",
-  "更换桌面图标、启动图案和应用壁纸":
-      "Customize your home screen icon, startup image and wallpaper",
+  "更换桌面图标、启动图案和应用壁纸": "Customize your home screen icon, startup image and wallpaper",
   "自定义壁纸": "Custom wallpaper",
-  "图片已选好，请继续添加或更新桌面图标":
-      "Image selected. Add or update your home screen icon below.",
-  "已恢复默认图片，请重新添加或更新桌面图标":
-      "Default image restored. Add or update your home screen icon again.",
-  "启动图案已更新，下次打开应用时显示":
-      "Startup image updated. You’ll see it the next time you open the app.",
+  "图片已选好，请继续添加或更新桌面图标": "Image selected. Add or update your home screen icon below.",
+  "已恢复默认图片，请重新添加或更新桌面图标": "Default image restored. Add or update your home screen icon again.",
+  "启动图案已更新，下次打开应用时显示": "Startup image updated. You’ll see it the next time you open the app.",
   "启动图案已恢复默认": "Default startup image restored",
-  "图片保存失败，原设置已保留，请重试":
-      "Image saving failed. Your previous settings are unchanged. Try again.",
+  "图片保存失败，原设置已保留，请重试": "Image saving failed. Your previous settings are unchanged. Try again.",
   "原图片已丢失，暂时显示默认图案，请重新选择": "Image missing. The default image is shown for now. Choose another image.",
   "选择启动图片": "Choose startup image",
   "使用启动图案": "Use startup image",
-  "使用相同图片，之后仍可分别更换":
-      "Use the same image; you can still change each one separately",
+  "使用相同图片，之后仍可分别更换": "Use the same image; you can still change each one separately",
   "恢复默认图片": "Restore default image",
   "恢复默认图案": "Restore default image",
   "恢复后请更新桌面图标，旧快捷方式可手动移除": "Update the home screen icon after restoring. Old shortcuts can be removed manually.",
-  "选中的照片会成为新的桌面图标，原来的应用图标仍会保留":
-      "Your photo becomes a new home screen icon; the original app icon stays.",
+  "选中的照片会成为新的桌面图标，原来的应用图标仍会保留": "Your photo becomes a new home screen icon; the original app icon stays.",
   "首次添加时请按系统提示确认。更换照片后，再点一次即可更新桌面图标。": "Follow the system prompt the first time. After choosing a new photo, tap again to update the home screen icon.",
   "添加桌面图标适用于 Android 和 iOS。你仍可在这里更换启动图案与壁纸。": "Adding a home screen icon is available on Android and iOS. You can still customize the startup image and wallpaper here.",
   "打开应用时显示你喜欢的图案；最先出现的系统启动画面保持原样。": "See your favorite image when opening the app. The first screen shown by the system stays unchanged.",
   "模糊程度": "Blur amount",
   "背景淡化": "Soften background",
-  "调高后背景更柔和，文字更清晰":
-      "Increase to soften the background and make text easier to read",
+  "调高后背景更柔和，文字更清晰": "Increase to soften the background and make text easier to read",
   "显示方式": "Image fit",
   "恢复默认背景，保留原照片": "Restore the default background and keep your original photo",
-  "在桌面上，用喜欢的图片打开 BakaMusic。":
-      "Open BakaMusic from your home screen with an image you love.",
+  "在桌面上，用喜欢的图片打开 BakaMusic。": "Open BakaMusic from your home screen with an image you love.",
   "默认图案": "Default image",
   "自选图片": "Custom image",
   "图片会居中裁剪为正方形，原照片保持不变": "Images are cropped to a square from the center. Your original photo stays unchanged.",
-  "为首页、搜索、音乐库和设置换上喜欢的背景。":
-      "Choose a background for Home, Search, Library and Settings.",
+  "为首页、搜索、音乐库和设置换上喜欢的背景。": "Choose a background for Home, Search, Library and Settings.",
   "图片已选好，请继续导出桌面图标": "Image selected. Export your home screen icon below.",
-  "已恢复默认图片，请重新导出桌面图标":
-      "Default image restored. Export your home screen icon again.",
+  "已恢复默认图片，请重新导出桌面图标": "Default image restored. Export your home screen icon again.",
   "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试": "Home screen shortcut permission is off. In system Settings → Apps → BakaMusic → Other permissions, allow home screen shortcuts, then retry.",
   "颜色值（#RRGGBB）": "Color value (#RRGGBB)",
-  "请输入 6 位十六进制颜色值，例如 #6750A4":
-      "Enter a 6-digit hexadecimal color, e.g. #6750A4",
+  "请输入 6 位十六进制颜色值，例如 #6750A4": "Enter a 6-digit hexadecimal color, e.g. #6750A4",
   "从设备选择 JS 文件（可多选）": "Choose JS files from device (multiple allowed)",
   "已导入 {0} 个插件，失败 {1} 个": "Imported {0} plugins; {1} failed",
   "删除选中的 {0} 个插件？": "Delete {0} selected plugins?",
   "已删除 {0} 个插件": "Deleted {0} plugins",
-  "批量更新完成：成功 {0}，失败 {1}，跳过 {2}":
-      "Batch update complete: {0} succeeded, {1} failed, {2} skipped",
+  "批量更新完成：成功 {0}，失败 {1}，跳过 {2}": "Batch update complete: {0} succeeded, {1} failed, {2} skipped",
   "没有在线地址的本地插件已跳过。": "Local plugins without an online URL were skipped.",
   "已选择 {0} 个插件": "{0} plugins selected",
   "取消当前分类全选": "Deselect this category",
@@ -715,6 +684,11 @@ const english = <String, String>{
   "与其他应用同时播放": "Play alongside other apps",
   "播放音乐或 MV 时，保留其他应用的声音": "Keep audio from other apps playing while you listen to music or watch music videos",
   "设置未保存，请重试": "Setting not saved. Try again",
+  "导入备份？": "Import backup?",
+  "导入插件？": "Import plugin?",
+  "插件已导入": "Plugin imported",
+  "文件读取失败：{0}": "Failed to read file: {0}",
+  "导入": "Import",
 };
 const traditionalChinese = <String, String>{
   "选择一个项目查看详情": "選擇一個項目查看詳情",
@@ -805,8 +779,7 @@ const traditionalChinese = <String, String>{
   "恢复默认样式": "恢復預設樣式",
   "字号 24 · 冰蓝色 · 90% 宽度": "字號 24 · 冰藍色 · 90% 寬度",
   "恢复默认样式？": "恢復預設樣式？",
-  "将重置字号、歌词配色、背景颜色与透明度，并恢复为 90% 宽度。当前自定义样式将被覆盖。":
-      "將重置字號、歌詞配色、背景顏色與透明度，並恢復為 90% 寬度。當前自定義樣式將被覆蓋。",
+  "将重置字号、歌词配色、背景颜色与透明度，并恢复为 90% 宽度。当前自定义样式将被覆盖。": "將重置字號、歌詞配色、背景顏色與透明度，並恢復為 90% 寬度。當前自定義樣式將被覆蓋。",
   "恢复默认": "恢復預設",
   "桌面歌词切换失败：{0}": "桌面歌詞切換失敗：{0}",
   "请在系统设置允许显示在其他应用上层，返回后自动开启": "請在系統設定允許顯示在其他應用上層，返回後自動開啟",
@@ -911,8 +884,7 @@ const traditionalChinese = <String, String>{
   "正在被反复播放的好音乐": "正在被反覆播放的好音樂",
   "歌单已解析": "歌單已解析",
   "{0} 首歌曲": "{0} 首歌曲",
-  "来源标注 {0} 首，本次取得 {1} 首。部分歌曲可能未返回或已去重。":
-      "來源標註 {0} 首，本次取得 {1} 首。部分歌曲可能未返回或已去重。",
+  "来源标注 {0} 首，本次取得 {1} 首。部分歌曲可能未返回或已去重。": "來源標註 {0} 首，本次取得 {1} 首。部分歌曲可能未返回或已去重。",
   "已保存到音乐库": "已儲存到音樂庫",
   "正在保存…": "正在儲存…",
   "保存到音乐库": "儲存到音樂庫",
@@ -1174,8 +1146,7 @@ const traditionalChinese = <String, String>{
   "文件夹绝对路径": "資料夾絕對路徑",
   "选择文件夹": "選擇資料夾",
   "正在保存": "正在儲存",
-  "变量：{title} {artist} {album} {quality} {platform} {id}":
-      "變數：{title} {artist} {album} {quality} {platform} {id}",
+  "变量：{title} {artist} {album} {quality} {platform} {id}": "變數：{title} {artist} {album} {quality} {platform} {id}",
   "常用模板": "常用模板",
   "自定义模板": "自定義模板",
   "BakaMusic 播放": "BakaMusic 播放",
@@ -1367,8 +1338,7 @@ const traditionalChinese = <String, String>{
   "恢复后请更新桌面图标，旧快捷方式可手动移除": "恢復後請更新主畫面圖示，舊捷徑可手動移除",
   "选中的照片会成为新的桌面图标，原来的应用图标仍会保留": "選取的照片會成為新的主畫面圖示，原本的應用程式圖示仍會保留",
   "首次添加时请按系统提示确认。更换照片后，再点一次即可更新桌面图标。": "首次新增時請依照系統提示確認。更換照片後，再點一次即可更新主畫面圖示。",
-  "添加桌面图标适用于 Android 和 iOS。你仍可在这里更换启动图案与壁纸。":
-      "新增主畫面圖示適用於 Android 和 iOS。你仍可在這裡更換啟動畫面圖案與桌布。",
+  "添加桌面图标适用于 Android 和 iOS。你仍可在这里更换启动图案与壁纸。": "新增主畫面圖示適用於 Android 和 iOS。你仍可在這裡更換啟動畫面圖案與桌布。",
   "打开应用时显示你喜欢的图案；最先出现的系统启动画面保持原样。": "開啟應用程式時顯示你喜歡的圖案；最先出現的系統啟動畫面保持原樣。",
   "模糊程度": "模糊程度",
   "背景淡化": "背景淡化",
@@ -1382,8 +1352,7 @@ const traditionalChinese = <String, String>{
   "为首页、搜索、音乐库和设置换上喜欢的背景。": "為首頁、搜尋、音樂庫和設定換上喜歡的背景。",
   "图片已选好，请继续导出桌面图标": "圖片已選好，請繼續匯出主畫面圖示",
   "已恢复默认图片，请重新导出桌面图标": "已恢復預設圖片，請重新匯出主畫面圖示",
-  "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试":
-      "桌面捷徑權限已關閉，請在系統設定 → 應用程式管理 → BakaMusic → 其他權限中允許建立桌面捷徑，然後重試",
+  "桌面快捷方式权限已关闭，请在系统设置 → 应用管理 → BakaMusic → 其他权限中允许创建桌面快捷方式，然后重试": "桌面捷徑權限已關閉，請在系統設定 → 應用程式管理 → BakaMusic → 其他權限中允許建立桌面捷徑，然後重試",
   "颜色值（#RRGGBB）": "顏色值（#RRGGBB）",
   "请输入 6 位十六进制颜色值，例如 #6750A4": "請輸入 6 位十六進位顏色值，例如 #6750A4",
   "从设备选择 JS 文件（可多选）": "從裝置選擇 JS 檔案（可多選）",
@@ -1406,4 +1375,9 @@ const traditionalChinese = <String, String>{
   "与其他应用同时播放": "與其他 App 同時播放",
   "播放音乐或 MV 时，保留其他应用的声音": "播放音樂或 MV 時，保留其他 App 的聲音",
   "设置未保存，请重试": "設定未儲存，請重試",
+  "导入备份？": "匯入備份？",
+  "导入插件？": "匯入外掛？",
+  "插件已导入": "外掛已匯入",
+  "文件读取失败：{0}": "檔案讀取失敗：{0}",
+  "导入": "匯入",
 };

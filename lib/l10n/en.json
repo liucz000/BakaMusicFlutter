@@ -682,5 +682,10 @@
   "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "Show lyrics line by line on compatible car displays. Also updates the title on your lock screen.",
   "与其他应用同时播放": "Play alongside other apps",
   "播放音乐或 MV 时，保留其他应用的声音": "Keep audio from other apps playing while you listen to music or watch music videos",
-  "设置未保存，请重试": "Setting not saved. Try again"
+  "设置未保存，请重试": "Setting not saved. Try again",
+  "导入备份？": "Import backup?",
+  "导入插件？": "Import plugin?",
+  "插件已导入": "Plugin imported",
+  "文件读取失败：{0}": "Failed to read file: {0}",
+  "导入": "Import"
 }

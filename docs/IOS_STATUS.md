@@ -2,6 +2,13 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次外部文件页面消费（2026-09-13）
+
+- 已实现（本提交；代码级检查通过，Apple/设备待验证）：设置页监听外部文件队列，对 `.json` 备份逐个显示导入确认，成功导入后删除 Inbox 副本，取消或读取失败保留错误提示；插件页对 `.js`/`.mjs`/`.ts` 文件执行同样的确认、Rust 导入和成功清理流程。
+- 备份导入逻辑抽为共享 payload 流程，手动 Files 导入、外部冷/热启动导入沿用相同的歌单、收藏和插件恢复规则。外部插件失败不删除沙盒文件，避免脚本损坏时丢失源文件。
+- 验证（Windows / Flutter 3.47.2 / Python 3.13.5）：`flutter analyze --no-pub` 零问题；外部文件测试 **2 项通过**；本地化与页面消费回归 **14 项通过**；`python -m unittest scripts.test_ios_shell` **9 项通过**；本地化目录已重新生成。未执行 Apple UI、冷/热启动实际回调或真机导入确认。
+- 遗留：当前只按扩展名分流，未知扩展名仍留在 Inbox；需要 Mac/真机验证弹窗展示时机、重复事件、取消后重试策略和 Inbox 清理。M3 页面消费继续完善。
+
 ## 本次外部文件冷/热启动队列（2026-09-13）
 
 - 已实现（本提交；代码级检查通过，Apple/设备待验证）：`SceneDelegate` 同时处理冷启动 `connectionOptions.urlContexts` 和运行中 `openURLContexts`，`DocumentsPlugin` 在 security-scoped 有效期内将文件复制到应用支持目录 `Inbox`，再通过 `cc.baka.music/documents/events` 发送给 Dart。
@@ -236,9 +243,9 @@
 | 后台音频/锁屏/耳机/AirPlay | 未开始 | iOS 会话、Now Playing、路由、中断、锁屏代理及换曲 |
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
 | 搜索/曲库/收藏/歌单/评论 | 未开始 | 复用共用层，在 iOS 核验全部页面业务闭环 |
-| 插件/订阅/LX 导入 | 进行中（桥接与启动队列已实现） | iOS `UIDocumentPicker` 多选导入、SceneDelegate 冷/热启动 Inbox 队列、逐文件错误返回和 5 MiB 限制已接线；页面消费及宿主执行待验证 |
+| 插件/订阅/LX 导入 | 进行中（桥接、启动队列与页面消费已实现） | iOS `UIDocumentPicker` 多选导入、SceneDelegate 冷/热启动 Inbox 队列、插件页确认导入、逐文件错误返回和 5 MiB 限制已接线；真机宿主执行待验证 |
 | 下载/后处理/离线文件 | 未开始 | 沙盒路径、URLSession、分级后台能力、恢复和完整性 |
-| Files/系统分享 | 进行中（桥接与启动队列已实现） | iOS 文档导入/导出、安全作用域读取、外部文件冷/热启动 Inbox 和 `UIActivityViewController` popover 已接线；页面消费、真机投递与访问生命周期待验证 |
+| Files/系统分享 | 进行中（桥接、启动队列与页面消费已实现） | iOS 文档导入/导出、安全作用域读取、外部文件冷/热启动 Inbox、备份/插件页确认消费和 `UIActivityViewController` popover 已接线；真机投递与访问生命周期待验证 |
 | 备份/WebDAV/Keychain | 进行中（Keychain 已接线） | iOS WebDAV 密码迁移至稳定 service 的 Keychain；备份 v3、跨签名覆盖安装及真机生命周期待验证 |
 | 设置/签名信息/提醒/更新 | 进行中（共用语言/壁纸） | 三语与壁纸设置位于外观卡片，iOS 真机语言/菜单/选图待验证；签名期限、提醒、更新与外部重签引导仍待实施 |
 | IPA/签名手册/诊断 | 未开始 | 无发布产物；双路径安装、Release 脱离调试启动、脱敏日志 |

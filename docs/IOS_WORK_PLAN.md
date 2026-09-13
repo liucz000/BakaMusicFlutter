@@ -20,6 +20,9 @@ Keychain 生命周期仍待第 6 节验收。
 2026-09-13 M3 文件生命周期：SceneDelegate 已接入冷/热启动 URL，原生复制到 Inbox 后
 通过 EventChannel 暂存到 Dart 队列；页面按文件类型消费和导入确认尚待实现及真机验收。
 
+2026-09-13 M3 页面消费：设置页和插件页已按 JSON/JS 扩展名消费 Inbox，显示导入确认，
+成功后清理沙盒副本，失败保留源文件；未知扩展名与真机回调时序继续留待验收。
+
 ## 1. 目标与交付边界
 
 把现有 Android 音乐体验迁移到 iPhone/iPad，开发者不购买 Apple Developer Program 会员；用户通过自己的免费 Apple Account 签名安装。交付源码、供重签的未签名 IPA、校验清单、安装/续签/备份手册，而非共用开发者证书。

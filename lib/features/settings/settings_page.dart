@@ -7,6 +7,8 @@ import 'package:baka_music/widgets/baka_card.dart';
 // 音质偏好经 PlayerService 写入 QualityResolver 并持久化；
 // 关于区的版本号来自 package_info_plus。
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -14,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../rust/webdav.dart';
 import '../../services/keychain_storage.dart';
+import '../../services/external_document_inbox.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 
 import '../../data/backup/backup_v3.dart';
@@ -71,11 +74,16 @@ class _SettingsPageState extends State<SettingsPage> {
   final _webdavPassword = TextEditingController();
   bool _webdavLoaded = false;
   bool _webdavPasswordVisible = false;
+  bool _externalImportBusy = false;
 
   @override
   void initState() {
     super.initState();
     _loadWebdav();
+    ExternalDocumentInbox.instance.revision.addListener(_drainExternalBackups);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _drainExternalBackups(),
+    );
     _fileTemplateController = TextEditingController(
       text: DownloadService.instance.settingsNotifier.value.fileNameTemplate,
     );
@@ -94,7 +102,61 @@ class _SettingsPageState extends State<SettingsPage> {
     _webdavPassword.dispose();
     _directoryController.dispose();
     _fileTemplateController.dispose();
+    ExternalDocumentInbox.instance.revision.removeListener(
+      _drainExternalBackups,
+    );
     super.dispose();
+  }
+
+  Future<void> _drainExternalBackups() async {
+    if (!mounted || _externalImportBusy || _backupBusy) return;
+    final documents = ExternalDocumentInbox.instance.takeWhere(
+      (document) => document.extension == 'json',
+    );
+    if (documents.isEmpty) return;
+    _externalImportBusy = true;
+    try {
+      for (final document in documents) {
+        if (!mounted) {
+          ExternalDocumentInbox.instance.requeue([document]);
+          break;
+        }
+        if (document.error != null) {
+          widget.snackbarHost.showSnackbar(tr("文件读取失败：{0}", [document.error!]));
+          continue;
+        }
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tr("导入备份？")),
+            content: Text(document.name),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(tr("取消")),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(tr("导入")),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) {
+          await document.delete();
+          continue;
+        }
+        try {
+          final payload = await File(document.path).readAsString();
+          await _importBackupPayload(payload);
+          await document.delete();
+        } catch (error) {
+          widget.snackbarHost.showSnackbar(tr("导入失败：{0}", [error]));
+        }
+      }
+    } finally {
+      _externalImportBusy = false;
+    }
   }
 
   void _openDownloads() {
@@ -306,36 +368,40 @@ class _SettingsPageState extends State<SettingsPage> {
           ? await _webdavTransfer()
           : (await BackupFileService.pick())?.payload;
       if (payload == null) return;
-      final result = await LibraryService.instance.importBackup(payload);
-      var restoredPlugins = 0;
-      if (result.plugins.isNotEmpty) {
-        final reload = await RustBridge.instance.reloadPluginsFromUrls(
-          result.plugins.map((plugin) => plugin.srcUrl),
-        );
-        final restoredCatalog = reload.catalog
-            .where((plugin) => reload.restoredUrls.contains(plugin.srcUrl))
-            .toList(growable: false);
-        await LibraryService.instance.upsertPlugins(
-          restoredCatalog.map(
-            (plugin) =>
-                BackupPlugin(srcUrl: plugin.srcUrl, version: plugin.version),
-          ),
-        );
-        restoredPlugins = restoredCatalog.length;
-        if (reload.failures.isNotEmpty) {
-          widget.snackbarHost.showSnackbar(
-            tr("{0} 个插件本次拉取失败", [reload.failures.length]),
-          );
-        }
-      }
-      widget.snackbarHost.showSnackbar(
-        tr("已导入 {0} 个歌单、恢复 {1} 个插件", [result.playlistCount, restoredPlugins]),
-      );
+      await _importBackupPayload(payload);
     } catch (error) {
       widget.snackbarHost.showSnackbar(tr("导入失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _backupOperation = null);
     }
+  }
+
+  Future<void> _importBackupPayload(String payload) async {
+    final result = await LibraryService.instance.importBackup(payload);
+    var restoredPlugins = 0;
+    if (result.plugins.isNotEmpty) {
+      final reload = await RustBridge.instance.reloadPluginsFromUrls(
+        result.plugins.map((plugin) => plugin.srcUrl),
+      );
+      final restoredCatalog = reload.catalog
+          .where((plugin) => reload.restoredUrls.contains(plugin.srcUrl))
+          .toList(growable: false);
+      await LibraryService.instance.upsertPlugins(
+        restoredCatalog.map(
+          (plugin) =>
+              BackupPlugin(srcUrl: plugin.srcUrl, version: plugin.version),
+        ),
+      );
+      restoredPlugins = restoredCatalog.length;
+      if (reload.failures.isNotEmpty) {
+        widget.snackbarHost.showSnackbar(
+          tr("{0} 个插件本次拉取失败", [reload.failures.length]),
+        );
+      }
+    }
+    widget.snackbarHost.showSnackbar(
+      tr("已导入 {0} 个歌单、恢复 {1} 个插件", [result.playlistCount, restoredPlugins]),
+    );
   }
 
   @override
