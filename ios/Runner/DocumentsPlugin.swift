@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 /// Bridges the user-facing Files picker. File parsing and validation stay in
 /// Dart/Rust; this class owns only URL access and temporary export files.
 final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
-  UIAdaptivePresentationControllerDelegate {
+  UIAdaptivePresentationControllerDelegate, FlutterStreamHandler {
+  private static weak var shared: DocumentsPlugin?
+  private static var pendingExternalFiles = [[String: Any]]()
   private enum Operation {
     case export
     case backup
@@ -17,6 +19,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
   private var pendingResult: FlutterResult?
   private var operation: Operation?
   private var exportURL: URL?
+  private var eventSink: FlutterEventSink?
 
   private init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
@@ -25,11 +28,48 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let instance = DocumentsPlugin(registrar: registrar)
+    shared = instance
     let channel = FlutterMethodChannel(
       name: "cc.baka.music/documents",
       binaryMessenger: registrar.messenger()
     )
     registrar.addMethodCallDelegate(instance, channel: channel)
+    let events = FlutterEventChannel(
+      name: "cc.baka.music/documents/events",
+      binaryMessenger: registrar.messenger()
+    )
+    events.setStreamHandler(instance)
+    instance.flushPendingExternalFiles()
+  }
+
+  /// Called by SceneDelegate for both cold-launch and already-running scenes.
+  /// Copying is done while the system security scope is valid.
+  static func enqueueExternalURLs(_ urls: [URL]) {
+    let files = urls.compactMap(copyExternalFile)
+    guard !files.isEmpty else { return }
+    if let instance = shared {
+      instance.emitExternalFiles(files)
+    } else {
+      pendingExternalFiles.append(contentsOf: files)
+    }
+  }
+
+  private static func copyExternalFile(_ url: URL) -> [String: Any]? {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    do {
+      let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+      guard data.count <= 20 * 1024 * 1024 else { return nil }
+      let inbox = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Inbox", isDirectory: true)
+      try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+      let name = url.lastPathComponent.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "document"
+      let destination = inbox.appendingPathComponent(UUID().uuidString + "-" + (name.isEmpty ? "document" : name))
+      try data.write(to: destination, options: .atomic)
+      return ["name": name, "path": destination.path]
+    } catch {
+      return ["name": url.lastPathComponent, "error": error.localizedDescription]
+    }
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -131,6 +171,32 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
     finish(nil)
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    eventSink = events
+    flushPendingExternalFiles()
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    eventSink = nil
+    return nil
+  }
+
+  private func flushPendingExternalFiles() {
+    guard !DocumentsPlugin.pendingExternalFiles.isEmpty else { return }
+    let files = DocumentsPlugin.pendingExternalFiles
+    DocumentsPlugin.pendingExternalFiles.removeAll()
+    emitExternalFiles(files)
+  }
+
+  private func emitExternalFiles(_ files: [[String: Any]]) {
+    guard let eventSink else {
+      DocumentsPlugin.pendingExternalFiles.append(contentsOf: files)
+      return
+    }
+    for file in files { eventSink(file) }
   }
 
   private func readBackup(_ url: URL) -> [String: String]? {

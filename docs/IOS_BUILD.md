@@ -162,6 +162,18 @@ Keychain service 固定不随 Bundle ID 改签而变化，但真实可用性取�
 访问组和覆盖安装生命周期。必须在 Mac/真机验证 Security.framework 链接、首次解锁前后
 读取、改 Bundle ID 覆盖安装、卸载重装及迁移失败回退；Windows 单测只验证通道契约。
 
+### 7. 外部文件冷/热启动
+
+`SceneDelegate` 将 `connectionOptions.urlContexts`（冷启动）和
+`openURLContexts`（运行中）统一交给 `DocumentsPlugin.enqueueExternalURLs`。插件在
+security-scoped 有效期内复制到 Application Support/Inbox，随后通过
+`cc.baka.music/documents/events` EventChannel 发送 `{name, path, error}`。Dart 的
+`ExternalDocumentInbox` 在主入口尽早订阅，队列由备份/插件页面按业务消费并删除已处理文件。
+
+Inbox 复制限制单文件 20 MiB，原始 URL 不会越过原生回调生命周期；当前仅完成接收和
+缓存，尚未自动判断备份/插件类型或弹出导入确认。Mac/真机需验证场景回调顺序、冷启动
+首帧前后的事件保留、重复打开、取消及系统清理行为。
+
 在本机选择自己的 Team 和可用 Bundle ID，安装 Release 并验证脱离调试启动。账户、
 证书、profile 和设备标识留在本机。免费账户签名周期、覆盖安装与更换身份的数据
 风险、真实 7 天到期/续签继续按 [工作计划](IOS_WORK_PLAN.md) 验收。

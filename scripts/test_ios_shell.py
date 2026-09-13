@@ -133,6 +133,21 @@ class IosShellTests(unittest.TestCase):
             self.assertIn(contract, plugin)
         self.assertEqual(project.count("KeychainPlugin.swift in Sources"), 2)
 
+    def test_external_document_inbox_handles_cold_and_warm_scene_urls(self):
+        scene = (IOS / "Runner/SceneDelegate.swift").read_text()
+        documents = (IOS / "Runner/DocumentsPlugin.swift").read_text(encoding="utf-8")
+        for contract in (
+            "willConnectTo session",
+            "openURLContexts",
+            "enqueueExternalURLs",
+            "applicationSupportDirectory",
+            "startAccessingSecurityScopedResource",
+        ):
+            self.assertIn(contract, scene + documents)
+        inbox = (ROOT / "lib/services/external_document_inbox.dart").read_text(encoding="utf-8")
+        for contract in ("documents/events", "takePending", "ExternalDocument.fromMap"):
+            self.assertIn(contract, inbox)
+
 
 if __name__ == "__main__":
     unittest.main()

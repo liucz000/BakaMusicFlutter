@@ -2,6 +2,13 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次外部文件冷/热启动队列（2026-09-13）
+
+- 已实现（本提交；代码级检查通过，Apple/设备待验证）：`SceneDelegate` 同时处理冷启动 `connectionOptions.urlContexts` 和运行中 `openURLContexts`，`DocumentsPlugin` 在 security-scoped 有效期内将文件复制到应用支持目录 `Inbox`，再通过 `cc.baka.music/documents/events` 发送给 Dart。
+- 新增 `ExternalDocumentInbox`，在 Dart `main()` 绑定完成后立即订阅并保留待消费队列；每个记录包含原始显示名、沙盒路径和读取错误，成功处理后由消费者删除临时文件。单文件复制上限 20 MiB，避免把外部 URL 生命周期带入业务层。
+- 验证（Windows / Flutter 3.47.2 / Python 3.13.5）：`flutter analyze --no-pub` 零问题；`flutter test --no-pub test/external_document_inbox_test.dart` **2 项通过**；`python -m unittest scripts.test_ios_shell` **9 项通过**。未执行 Swift 编译、SceneDelegate 生命周期、冷/热启动系统回调或真机文件访问。
+- 遗留：备份设置页和插件页尚未消费该队列；下一步接入按扩展名/内容校验的导入提示，并覆盖取消、失败、重复打开和 Inbox 清理。M3 继续进行中。
+
 ## 本次 WebDAV 凭据 Keychain 接入（2026-09-13）
 
 - 已实现（本提交；主机验证通过，Apple 编译/设备待验证）：新增 `KeychainPlugin.swift` 与 Dart `KeychainStorage`，iOS 使用稳定的 `cc.baka.music` service 写入 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`。WebDAV 设置页首次读取时迁移旧 SharedPreferences 密码，后续 iOS 保存/读取均走 Keychain；Android/桌面仍沿用原有 SharedPreferences 路径。
@@ -229,9 +236,9 @@
 | 后台音频/锁屏/耳机/AirPlay | 未开始 | iOS 会话、Now Playing、路由、中断、锁屏代理及换曲 |
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
 | 搜索/曲库/收藏/歌单/评论 | 未开始 | 复用共用层，在 iOS 核验全部页面业务闭环 |
-| 插件/订阅/LX 导入 | 进行中（桥接已实现） | iOS `UIDocumentPicker` 多选导入、逐文件错误返回和 5 MiB 限制已接线；冷/热启动及宿主执行待验证 |
+| 插件/订阅/LX 导入 | 进行中（桥接与启动队列已实现） | iOS `UIDocumentPicker` 多选导入、SceneDelegate 冷/热启动 Inbox 队列、逐文件错误返回和 5 MiB 限制已接线；页面消费及宿主执行待验证 |
 | 下载/后处理/离线文件 | 未开始 | 沙盒路径、URLSession、分级后台能力、恢复和完整性 |
-| Files/系统分享 | 进行中（桥接已实现） | iOS 文档导入/导出、安全作用域读取和 `UIActivityViewController` popover 已接线；真机投递与访问生命周期待验证 |
+| Files/系统分享 | 进行中（桥接与启动队列已实现） | iOS 文档导入/导出、安全作用域读取、外部文件冷/热启动 Inbox 和 `UIActivityViewController` popover 已接线；页面消费、真机投递与访问生命周期待验证 |
 | 备份/WebDAV/Keychain | 进行中（Keychain 已接线） | iOS WebDAV 密码迁移至稳定 service 的 Keychain；备份 v3、跨签名覆盖安装及真机生命周期待验证 |
 | 设置/签名信息/提醒/更新 | 进行中（共用语言/壁纸） | 三语与壁纸设置位于外观卡片，iOS 真机语言/菜单/选图待验证；签名期限、提醒、更新与外部重签引导仍待实施 |
 | IPA/签名手册/诊断 | 未开始 | 无发布产物；双路径安装、Release 脱离调试启动、脱敏日志 |
@@ -254,6 +261,7 @@
 | 2026-09-13 | Windows → Android ARM64 / NDK 29.0.14206865 | `scripts/build-arm64-v8a.bat debug`；包内 ELF/导出检查 | Rust Release 库和 debug APK 构建通过；AArch64、22 个 ABI、无归档 renderer；非设备证明，本提交 |
 | 2026-09-13 | Windows / Python 3.13.5 / Flutter 3.47.2 | iOS Files/分享桥接契约、`ios_ffi.py check`、`flutter analyze --no-pub`、`git diff --check` | 41 项 iOS Python 测试通过；22 个活动 ABI 通过；分析零问题；Swift/Xcode、模拟器、真机 Files/分享仍待验证；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | iOS Keychain 桥接、WebDAV 密码迁移单测与工程契约 | Keychain Dart 2 项通过、iOS shell 8 项通过、22 个 ABI 通过、分析零问题；Security.framework/真机迁移仍待验证；本提交 |
+| 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | SceneDelegate 冷/热启动 URL、Inbox 复制与 Dart 队列 | 外部文件单测 2 项、iOS shell 9 项、分析零问题；Swift/系统回调/真机访问及页面消费仍待验证；本提交 |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 构建接线已实现，待 Mac 环境执行及运行探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |

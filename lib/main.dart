@@ -28,6 +28,7 @@ import 'core/startup_tasks.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
 import 'services/bluetooth_lyric_service.dart';
 import 'services/audio_mixing_settings.dart';
+import 'services/external_document_inbox.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
 
 @pragma('vm:entry-point')
@@ -40,6 +41,7 @@ Future<void> main() async {
   StartupTrace.begin();
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
+  await ExternalDocumentInbox.instance.initialize();
   // Restore branding before the first Flutter frame, avoiding a flash of the
   // bundled logo followed by the custom image. No plugin engine is needed.
   await Future.wait([
