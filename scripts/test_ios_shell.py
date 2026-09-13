@@ -91,6 +91,32 @@ class IosShellTests(unittest.TestCase):
         project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
         self.assertEqual(project.count("AppIconPlugin.swift in Sources"), 2)
 
+    def test_documents_and_share_plugins_are_registered(self):
+        delegate = (IOS / "Runner/AppDelegate.swift").read_text()
+        project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
+        self.assertIn('registrar(forPlugin: "DocumentsPlugin")', delegate)
+        self.assertIn('registrar(forPlugin: "SharePlugin")', delegate)
+        documents = (IOS / "Runner/DocumentsPlugin.swift").read_text(encoding="utf-8")
+        for contract in (
+            'cc.baka.music/documents',
+            'UIDocumentPickerViewController(forExporting:',
+            'UIDocumentPickerViewController(forOpeningContentTypes:',
+            'startAccessingSecurityScopedResource',
+            'readScopedLimited',
+            'presentationControllerDidDismiss',
+        ):
+            self.assertIn(contract, documents)
+        share = (IOS / "Runner/SharePlugin.swift").read_text(encoding="utf-8")
+        for contract in (
+            'cc.baka.music/share',
+            'UIActivityViewController',
+            'popoverPresentationController',
+            'completionWithItemsHandler',
+        ):
+            self.assertIn(contract, share)
+        self.assertEqual(project.count("DocumentsPlugin.swift in Sources"), 2)
+        self.assertEqual(project.count("SharePlugin.swift in Sources"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

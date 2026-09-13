@@ -15,5 +15,11 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AppIconPlugin") {
       AppIconPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DocumentsPlugin") {
+      DocumentsPlugin.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SharePlugin") {
+      SharePlugin.register(with: registrar)
+    }
   }
 }

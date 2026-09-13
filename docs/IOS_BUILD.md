@@ -136,6 +136,20 @@ QuickJS async/UTF-8 fixture、JSON 返回值、字符串释放及线程局部错
 已加入，但尚未 Apple 编译/执行。还需真实 Flutter 主 isolate/worker isolate 调用、
 歌词/文件/代理等业务探针；XCTest 不代替这些门槛。
 
+### 5. Files 与系统分享桥接
+
+`ios/Runner/DocumentsPlugin.swift` 注册 `cc.baka.music/documents`：备份 JSON 使用
+`UIDocumentPickerViewController` 导入/导出，插件支持多选并逐文件返回错误；读取外部
+URL 时短暂开启 security-scoped access，插件单文件上限 5 MiB，导出临时文件在完成、
+取消或弹窗关闭后删除。`downloadStorageInfo` 仅返回沙盒 Documents 信息，
+`pickDownloadDirectory` 不声称获得真实外部路径。
+
+`ios/Runner/SharePlugin.swift` 注册 `cc.baka.music/share`，以
+`UIActivityViewController` 提供系统分享；iPad 设置无箭头 popover 锚点。分享面板
+关闭仍视为已打开，Dart 侧只在通道失败时回退剪贴板。以上代码和契约检查可在
+Windows 主机验证，必须在 Mac 模拟器/真机复查 UIKit 生命周期、Files 权限、冷/热启动
+文件打开和实际分享目标；不把主机测试视为 Apple 证明。
+
 在本机选择自己的 Team 和可用 Bundle ID，安装 Release 并验证脱离调试启动。账户、
 证书、profile 和设备标识留在本机。免费账户签名周期、覆盖安装与更换身份的数据
 风险、真实 7 天到期/续签继续按 [工作计划](IOS_WORK_PLAN.md) 验收。

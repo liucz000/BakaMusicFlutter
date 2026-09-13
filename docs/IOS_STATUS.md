@@ -2,6 +2,13 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次 Files 与系统分享桥接（2026-09-13）
+
+- 已实现（本提交；主机契约通过，Apple 编译/设备待验证）：新增 `DocumentsPlugin.swift` 与 `SharePlugin.swift`，注册到隐式 Flutter engine。iOS Files 支持备份 JSON 导入、插件多选导入、二进制/文本导出、沙盒目录信息和安全作用域 URL 读取；插件逐文件限制 5 MiB，导出临时文件在完成或取消后清理，重复调用与 iPad 分享 popover 有明确处理。
+- Dart 侧现有 `BackupFileService`、`LocalPluginImport`、`TrackShareService` 通道无需平台分支改动，Android 行为保持不变。iOS 仍不申请整盘文件权限，不把 Documents 暴露为系统文件共享目录。
+- 验证（Windows / Python 3.13.5）：`python -m unittest discover -s scripts -p "test_ios_*.py" -v` **41 项通过**；`flutter analyze --no-pub` 零问题；`git diff --check` 通过。未执行 Xcode/Swift 编译、模拟器、Files 真机导入导出、iPad popover 或系统分享投递验证。
+- 遗留：需要在 Mac 上确认 UniformTypeIdentifiers、UIDocumentPicker 生命周期和插件自动注册顺序；真机上验证冷/热启动文件打开、取消/失败不破坏数据、外部文件访问期限及分享目标返回。M3 继续进行中，M0/M1 Apple 构建门槛仍未解除。
+
 ## 本次播放页无感节流（2026-09-13）
 
 - 已实现，主机集成验证完成（本提交）：共用 Flutter 播放页减少时间文字的逐帧重建、完全离屏歌词的高频更新，暂停播放时冻结流动背景。保留可见歌词的帧率、绘制效果、Rust 时间轴及原有分页状态；本轮不启用归档 renderer，也不合并图层或引入 shader。
@@ -196,7 +203,7 @@
 | M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；`921f6b9` 固定 UI 依赖；无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
 | M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；本提交：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
-| M3 文件、插件与迁移 | 未开始 | 无 | Files/分享、插件导入、沙盒路径、Keychain、兼容备份和完整迁移 |
+| M3 文件、插件与迁移 | 进行中 | 本提交：iOS Files/分享原生桥接及主机契约；Android SAF 保持原实现 | Apple 编译/真机 Files 生命周期、沙盒路径、Keychain、兼容备份和完整迁移 |
 | M4 下载生命周期 | 未开始 | 无 | URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
 | M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
 | M6 自签发行验收 | 未开始 | 无 | 未签名 IPA 发布、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
@@ -215,9 +222,9 @@
 | 后台音频/锁屏/耳机/AirPlay | 未开始 | iOS 会话、Now Playing、路由、中断、锁屏代理及换曲 |
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
 | 搜索/曲库/收藏/歌单/评论 | 未开始 | 复用共用层，在 iOS 核验全部页面业务闭环 |
-| 插件/订阅/LX 导入 | 未开始 | Files 接入、冷/热启动文件打开、宿主执行与故障隔离 |
+| 插件/订阅/LX 导入 | 进行中（桥接已实现） | iOS `UIDocumentPicker` 多选导入、逐文件错误返回和 5 MiB 限制已接线；冷/热启动及宿主执行待验证 |
 | 下载/后处理/离线文件 | 未开始 | 沙盒路径、URLSession、分级后台能力、恢复和完整性 |
-| Files/系统分享 | 未开始 | 文档选择器、访问生命周期、iPad popover |
+| Files/系统分享 | 进行中（桥接已实现） | iOS 文档导入/导出、安全作用域读取和 `UIActivityViewController` popover 已接线；真机投递与访问生命周期待验证 |
 | 备份/WebDAV/Keychain | 未开始 | v3 兼容、完整迁移格式、凭据迁移、跨签名身份恢复 |
 | 设置/签名信息/提醒/更新 | 进行中（共用语言/壁纸） | 三语与壁纸设置位于外观卡片，iOS 真机语言/菜单/选图待验证；签名期限、提醒、更新与外部重签引导仍待实施 |
 | IPA/签名手册/诊断 | 未开始 | 无发布产物；双路径安装、Release 脱离调试启动、脱敏日志 |
@@ -238,6 +245,7 @@
 | 2026-09-13 | Windows / Rust 1.93.1 | host build；workspace `--locked --no-fail-fast -j 1 -- --test-threads=1`；三 target 的 `cargo tree` | DLL/staticlib 成功；179 项通过、4 项既有忽略；仅 iOS 解析启用 bindgen；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Dart 3.13.2 | 锁文件获取、analyze、6 文件 FFI 专项、全量测试、两文件基线对照 | 获取成功/分析零问题/专项 19 通过；全量 727 通过、2 失败，`4b20c91` 源码快照以同一 host DLL 复现相同两项；未标全绿，本提交 |
 | 2026-09-13 | Windows → Android ARM64 / NDK 29.0.14206865 | `scripts/build-arm64-v8a.bat debug`；包内 ELF/导出检查 | Rust Release 库和 debug APK 构建通过；AArch64、22 个 ABI、无归档 renderer；非设备证明，本提交 |
+| 2026-09-13 | Windows / Python 3.13.5 / Flutter 3.47.2 | iOS Files/分享桥接契约、`ios_ffi.py check`、`flutter analyze --no-pub`、`git diff --check` | 41 项 iOS Python 测试通过；22 个活动 ABI 通过；分析零问题；Swift/Xcode、模拟器、真机 Files/分享仍待验证；本提交 |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 构建接线已实现，待 Mac 环境执行及运行探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
