@@ -7,6 +7,7 @@ import 'package:baka_music/widgets/baka_card.dart';
 // 音质偏好经 PlayerService 写入 QualityResolver 并持久化；
 // 关于区的版本号来自 package_info_plus。
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -324,6 +325,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _webdavSaving = false);
+      unawaited(_drainExternalBackups());
     }
   }
 
@@ -356,6 +358,7 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.snackbarHost.showSnackbar(tr("导出失败：{0}", [error]));
     } finally {
       if (mounted) setState(() => _backupOperation = null);
+      unawaited(_drainExternalBackups());
     }
   }
 

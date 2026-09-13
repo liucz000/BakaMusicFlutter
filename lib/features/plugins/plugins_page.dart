@@ -1,5 +1,6 @@
 import 'package:baka_music/l10n/app_locale.dart';
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
@@ -141,6 +142,7 @@ class _PluginsPageState extends State<PluginsPage> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+      unawaited(_drainExternalPlugins());
     }
   }
 
