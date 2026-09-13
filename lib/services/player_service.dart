@@ -662,11 +662,7 @@ class PlayerService {
   }
 
   Future<void> previous() async {
-    await _applyQueueAction(
-      _queueCommand('previous', {
-        'positionMs': handler.player.position.inMilliseconds,
-      }),
-    );
+    await _applyQueueAction(_queueCommand('previous'));
   }
 
   Future<void> stop() async {

@@ -258,9 +258,8 @@ impl Queue {
             }
             "previous" => {
                 if self.index.is_some() {
-                    if input["positionMs"].as_u64().unwrap_or(0) > 3000 {
-                        action = "seekStart";
-                    } else if let Some(pos) = self.order.iter().position(|n| Some(*n) == self.index)
+                    // Manual previous follows queue order regardless of playback position.
+                    if let Some(pos) = self.order.iter().position(|n| Some(*n) == self.index)
                     {
                         if pos > 0 {
                             self.index = Some(self.order[pos - 1]);
@@ -430,6 +429,37 @@ mod tests {
         let removed = q.command(&json!({"command":"remove","index":2})).unwrap();
         assert_eq!(removed["action"], "play");
         assert_eq!(removed["tracks"][2]["raw"]["id"], 2);
+    }
+    #[test]
+    fn previous_ignores_position_and_follows_order_in_every_mode() {
+        for position in [0, 2999, 3000, 3001, 4000, 120_000] {
+            for repeat in 0..=2 {
+                for shuffle in [false, true] {
+                    let mut q = queue();
+                    q.repeat = repeat;
+                    q.shuffle = shuffle;
+                    q.rebuild().unwrap();
+                    q.index = Some(q.order[2]);
+                    let expected = q.order[1];
+                    let result = q.command(&json!({"command":"previous","positionMs":position})).unwrap();
+                    assert_eq!(result["action"], "play");
+                    assert_eq!(result["index"], expected);
+
+                    q.index = Some(q.order[0]);
+                    let result = q.command(&json!({"command":"previous","positionMs":position})).unwrap();
+                    if repeat == 2 {
+                        assert_eq!(result["action"], "play");
+                        assert_eq!(result["index"], *q.order.last().unwrap());
+                    } else {
+                        assert_eq!(result["action"], "seekStart");
+                        assert_eq!(result["index"], q.order[0]);
+                    }
+                }
+            }
+        }
+        let result = Queue::default().command(&json!({"command":"previous","positionMs":4000})).unwrap();
+        assert_eq!(result["action"], "none");
+        assert_eq!(result["index"], -1);
     }
     #[test]
     fn repeat_end_previous_and_shuffle() {

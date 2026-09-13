@@ -27,10 +27,12 @@ void main() {
       });
       expect(command('move', {'index': 2, 'to': 0})['index'], 0);
       expect(command('next')['index'], 1);
-      expect(command('previous', {'positionMs': 4000})['action'], 'seekStart');
-      expect(command('previous', {'positionMs': 0})['index'], 0);
+      final previous = command('previous', {'positionMs': 4000});
+      expect(previous['action'], 'play');
+      expect(previous['index'], 0);
+      expect(command('previous', {'positionMs': 0})['action'], 'seekStart');
       expect(command('repeat')['loopMode'], 'all');
-      expect(command('previous')['index'], 3);
+      expect(command('previous', {'positionMs': 120000})['index'], 3);
       expect(command('ended')['index'], 0);
       expect(command('repeat')['loopMode'], 'one');
       expect(command('ended')['action'], 'repeat');
