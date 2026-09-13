@@ -17,6 +17,17 @@
 - 初次新增页面 fixture 的平台覆盖变量在框架检查后才回收，8 项触发测试隔离断言；改用 `TargetPlatformVariant` 后上述专项全部通过。初次与复跑日志留在忽略目录 `artifacts/playback-settings/`，不混同产品缺陷或设备证据。
 - 未改原生 ABI、导航或主题，未执行应用打包、Apple 编译或真机测试。后续仍需验证真实蓝牙/锁屏和已保存选择的跨版本设备行为；既有 parity、免费账户签名/续签限制保持待办。本提交只收录本项设置、测试与文档，保留既有播放器修改和对话记录。
 
+## 本次 GitHub 未签名 IPA 构建准备（2026-09-13）
+
+- 已实现（本提交；主机检查通过，Apple/自签待验证）：新增 `.github/workflows/ios-unsigned.yml` 手动入口，复用 Rust 双切片和未签名设备 Release 构建，再封装 IPA、SHA256SUMS、来源清单与说明。固定 macOS 15 ARM64 runner、Xcode 26.3、Flutter 3.47.2 完整 revision 和官方 Actions SHA；Rust 继续读取仓库 1.93.1 pin，实际工具版本与解析锁文件保留在 diagnostics artifact。
+- 用户已确认本地无 Mac，准备建立 GitHub 仓库；使用 GitHub 托管 macOS runner 构建，用户在自己的电脑上自签测试。Apple 账户、证书和 provisioning profile 留在用户侧，仓库和 CI 不接收签名秘密。
+- 封装接入 Release app 全树/权限/链接 hash 收据，复查活动 ABI、来源、设备 Info.plist、AOT/engine 及每个 Mach-O 的架构/平台/最低系统，排除扩展、Debug kernel、签名资料和越界链接；输出仅写入仓库 build 内的生成目录，失败回滚，回滚失败保留恢复目录。工作流只读、不自动发布 Release，成功 IPA 与诊断分开上传，失败时也尝试保留已有诊断，保留期 14 天。完整发行审计和模拟器运行门禁仍待补充。
+- 复核新增回归先复现 **1 失败、1 错误、1 通过**：`vtool` 的链接器 `version` 被误当最低系统，以及小文件强制 ZIP64；已按 load command 区分 `minos`/旧版 `version`，改用已知文件大小按需 ZIP64。普通 ZIP、按需 ZIP64、每个 framework 的最低系统和发布回滚均纳入主机 fixture，不作为真实 Apple 工具或签名工具兼容证明。
+- 验证（Windows / Python 3.13.5 / Flutter 3.47.2 / Dart 3.13.2）：`python -m unittest discover -s scripts -p 'test_ios_*.py' -v` **73 项通过，无跳过**；`python scripts/ios_ffi.py check` **22 个活动符号通过**；`flutter pub get --enforce-lockfile` 成功，`flutter analyze --no-pub` 零问题；`flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart` **17 项通过**。
+- 辅助检查：Black 24.10.0 的 5 文件 `--check`、`ios_build.py --plan`、`ios_package.py --plan`、Actionlint 1.7.7 工作流检查、3 个 shell wrapper 的 Git Bash `-n`、5 份文档的 36 个本地链接/代码围栏及 diff 空白检查通过。命令/复核前失败/最终结果日志留在忽略目录 `artifacts/ios-github-build/`；Flutter 检查子进程排除 loopback 代理，未调整应用网络配置。
+- [构建说明](IOS_BUILD.md) 与 [自签测试手册](IOS_SELF_SIGNING.md) 已补仓库准备、artifact 校验、Windows 自签、首轮测试和真实续签回报。优先取得第一轮远程 Apple 构建结果；下载路径相对化/旧任务迁移、后台下载、播放生命周期及其他 parity 继续独立推进，本轮未改 Rust/Flutter/Swift 业务或 ABI、未重跑全量 Flutter/Rust/Android 构建。
+- 仓库地址尚未提供；本提交只保存本地接线，没有创建远程仓库、推送或触发运行。当前仍无真实 IPA/Apple 编译、模拟器、真机及免费账户 7 天到期/续签通过证据；固定版本/远程 refs 核对和 Windows fixture 不解除这些门槛。同期播放改动及对话记录保持独立。
+
 ## 本次 iOS 下载沙盒路径（2026-09-13）
 
 - 已实现（本提交；主机专项和 Android 构建通过，Apple/设备待验证）：iOS 默认目录改为系统 Application Support 下的 `Music/BakaMusic`，不再从 Documents 父目录推导，每次默认值查询重新获取当前容器。Android 公共音乐目录和 Windows/macOS/Linux 的 Documents 同级 Music 策略保持原样。
@@ -222,9 +233,9 @@
 
 - **当前阶段：M0 基线核查进行中；M1 共用加载器、iOS shell 与 Rust 静态构建接线已实现，Apple 编译/运行待验证。**
 - 已完成：源码差距审计、[完整工作计划](IOS_WORK_PLAN.md)、本状态文档及项目持续更新规则。
-- 已实现：统一 FFI 加载器/staticlib、固定 UI 依赖、iOS shell；本提交增加双 target XCFramework、本地 pod、QuickJS iOS bindings 生成与 Release ABI 门禁。构建接线与 Apple 实际编译/运行分开验收，平台功能和 IPA 发布仍待推进。
+- 已实现：统一 FFI 加载器/staticlib、固定 UI 依赖、iOS shell、双 target XCFramework/本地 pod、QuickJS iOS bindings 生成及 Release ABI 门禁；本提交增加 GitHub 手动构建、未签名 IPA 封装及用户自签指引。构建接线与 Apple 实际编译/运行分开验收，平台 parity 与发行验收仍待推进。
 - 现有 iOS 产物：无；Apple 编译、模拟器、真机、免费签名/续签测试：均未执行。
-- 本次环境为 Windows/PowerShell；Mac、Xcode 和 iOS 真机可用情况待确认，不推断设备已经就绪或不存在。
+- 本次环境为 Windows/PowerShell；用户已确认无本地 Mac，计划 GitHub macOS runner 构建、用户自签测试。仓库尚待建立，实际 Xcode/SDK 构建结果、测试设备型号/系统和签名工具版本待记录。
 - 范围：单主 App、免费 Apple 账户自签；Rust 业务/歌词计算 + Flutter 渲染 + Swift 系统接口。不启用归档原生歌词渲染器。
 
 ## 2. 更新规则与状态定义
@@ -249,13 +260,13 @@
 | 阶段 | 状态 | 已完成/证据 | 剩余门槛 |
 | --- | --- | --- | --- |
 | 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；`ddc6765`：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
-| M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；`921f6b9` 固定 UI 依赖；无 Apple 环境实测 | 确认工具链/最低系统/依赖，最小 Release 真机免费签名及后台音频配置验证 |
-| M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；本提交：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
+| M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；`921f6b9` 固定 UI 依赖；本提交准备 GitHub macOS 构建，无 Apple 实测 | 首轮远程构建确认工具链/最低系统/依赖，Release 真机免费签名及后台音频配置验证 |
+| M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；`28a3997`：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
 | M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
-| M3 文件、插件与迁移 | 进行中 | `a9a9065`：Files/分享桥接；本提交：iOS Keychain 凭据桥接及迁移逻辑；Android SAF/SharedPreferences 保持原实现 | Apple 编译/真机 Files 生命周期、改 Bundle ID 覆盖安装、Keychain 行为、兼容备份和完整迁移 |
-| M4 下载生命周期 | 进行中（默认目录准备） | 本提交：iOS 默认路径接入 Application Support/Music/BakaMusic；其余下载生命周期仍待实施 | 旧路径迁移/相对标识、URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
+| M3 文件、插件与迁移 | 进行中 | `a9a9065`：Files/分享桥接；`4a328a4`：iOS Keychain 凭据桥接及迁移逻辑；Android SAF/SharedPreferences 保持原实现 | Apple 编译/真机 Files 生命周期、改 Bundle ID 覆盖安装、Keychain 行为、兼容备份和完整迁移 |
+| M4 下载生命周期 | 进行中（默认目录准备） | `1c4f14d`：iOS 默认路径接入 Application Support/Music/BakaMusic；其余下载生命周期仍待实施 | 旧路径迁移/相对标识、URLSession 接入、后台资格分级、任务恢复/后处理、损坏/取消/空间不足测试 |
 | M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
-| M6 自签发行验收 | 未开始 | 无 | 未签名 IPA 发布、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
+| M6 自签发行验收 | 进行中（构建/手册准备） | 本提交：GitHub 手动工作流、未签名 IPA 封装/来源校验、自签测试手册；仅主机验证 | 首轮真实 IPA、完整发行审计、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
 
 具体阶段依赖、工作日估算和验收要求见[计划第 10–11 节](IOS_WORK_PLAN.md#10-分期执行与完成门槛)。阶段中的单项完成不自动将整个阶段标记完成。
 
@@ -276,7 +287,7 @@
 | Files/系统分享 | 进行中（桥接、启动队列与页面消费已实现） | iOS 文档导入/导出、安全作用域读取、外部文件冷/热启动 Inbox、备份/插件页确认消费和 `UIActivityViewController` popover 已接线；真机投递与访问生命周期待验证 |
 | 备份/WebDAV/Keychain | 进行中（Keychain 已接线） | iOS WebDAV 密码迁移至稳定 service 的 Keychain；备份 v3、跨签名覆盖安装及真机生命周期待验证 |
 | 设置/签名信息/提醒/更新 | 进行中（共用语言/壁纸） | 三语与壁纸设置位于外观卡片，iOS 真机语言/菜单/选图待验证；签名期限、提醒、更新与外部重签引导仍待实施 |
-| IPA/签名手册/诊断 | 未开始 | 无发布产物；双路径安装、Release 脱离调试启动、脱敏日志 |
+| IPA/签名手册/诊断 | 进行中（脚本/文档已实现） | 手动 CI、IPA 封装/校验与诊断 artifact、自签手册已接线；无真实 IPA，首轮远程构建、双路径安装、Release 脱离调试启动与续签待验证 |
 
 ## 5. 验证账本
 
@@ -298,7 +309,8 @@
 | 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | iOS Keychain 桥接、WebDAV 密码迁移单测与工程契约 | Keychain Dart 2 项通过、iOS shell 8 项通过、22 个 ABI 通过、分析零问题；Security.framework/真机迁移仍待验证；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | SceneDelegate 冷/热启动 URL、Inbox 复制与 Dart 队列 | 外部文件单测 2 项、iOS shell 9 项、分析零问题；Swift/系统回调/真机访问及页面消费仍待验证；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Dart 3.13.2 / Python 3.13.5 | 下载沙盒路径；10 文件 Flutter 专项、analyze、iOS Python/ABI、Android ARM64 debug 构建 | 71 项 Flutter（含新增路径 14 项）、43 项 Python、22 个 ABI 通过；分析零问题、APK 构建成功；Apple 沙盒与迁移仍待验证，范围与命令见顶部；本提交 |
-| — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 构建接线已实现，待 Mac 环境执行及运行探针 |
+| 2026-09-13 | Windows / Python 3.13.5 / Flutter 3.47.2 / Dart 3.13.2 | GitHub 工作流、Release 收据/IPA 封装；Python/ABI、锁文件获取、analyze、路径专项、Actionlint、Black、Bash 语法与计划预览 | 73 项 Python、22 个 ABI、17 项 Flutter 通过，分析零问题，其余检查通过；新增封装回归的初次失败和修复结果见顶部，非 Apple/签名证据；本提交 |
+| — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 首轮 GitHub macOS 运行待仓库建立；当前工作流含设备构建，不运行模拟器探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
 
@@ -308,7 +320,8 @@
 
 | 项目 | 当前状态 | 下一步/解除条件 |
 | --- | --- | --- |
-| Mac/Xcode 与真机资源 | 待确认，尚未开展环境验证 | M0 记录可用环境和机型/系统版本，不记录设备唯一标识 |
+| Mac/Xcode 与真机资源 | 用户无本地 Mac；GitHub macOS 构建已接线，仓库/首跑待办 | 记录远程实际工具版本、用户测试机型/系统及签名工具，不记录设备唯一标识；托管构建与真机验收分开 |
+| GitHub 构建与产物保留 | 手动 artifact 测试流程，尚无真实 Apple 运行 | 仓库建立后首跑；核对 runner 额度/费用、14 天保留期，审查真实 Pod/SPM 锁文件；完整发行审计与模拟器门禁继续待补 |
 | 最低 iOS 版本 | 暂定 15.0，未锁定 | 按实际 Flutter/Xcode/插件编译要求确定 |
 | 免费签名周期/名额 | 官方限制已纳入计划，项目安装未验证 | 当前按 7 天及每台 3 个此类 App 设计；发布前复核并实测 |
 | 签名工具 | Sideloadly 优先、Xcode 基准；AltStore Classic 第二路径待验收 | 记录版本、安装/续签结果及 Bundle ID 行为 |
@@ -321,11 +334,11 @@
 ## 7. 下一次工作入口
 
 1. 读取本文件、工作计划及项目规则，检查工作区，保留其他进行中的修改。
-2. 继续 M0：确认 Mac/Xcode/设备和 Python 3.11+，记录实际 SDK/CocoaPods 版本，复用固定 Flutter/Rust/UI 依赖。
-3. 按 IOS_BUILD.md 运行 `bash scripts/build-ios.sh --rust-only`，验证 QuickJS Apple bindings/双 target 静态库；审查真实 Podfile.lock/Package.resolved，执行模拟器 XCTest 及 Flutter 主/worker isolate 探针。
-4. 执行默认 `build-ios.sh` 的未签名设备 Release 与 nm/dyld exports 门禁，再以个人 Team 验证真机脱离调试启动；建立真实免费签名/7 天到期续签记录。
-5. 在可启动基线上推进 M2 音频会话/系统媒体控制及 M3 Files/数据迁移；记录实际环境缺口，保留平台 parity、最低系统与设备生命周期待办，不把主机结果提升为设备证据。
-6. 继续 M3/M4 下载路径工作：显式迁移旧默认目录及已保存路径/任务，采用相对资源标识并验证容器变化、失败回滚；再接 Files 音频导出及分级后台传输，不把默认路径单测当作完整下载验收。
+2. 用户建立仓库并放入经审查的已提交源码后，按 IOS_BUILD.md 手动运行 **Actions → iOS unsigned IPA → Run workflow**；首次保持 Intel 模拟器选项关闭，不上传本地配置、签名资料或对话记录。
+3. 收集首次 macOS/Xcode/SDK/CocoaPods 日志，先处理实际 QuickJS Apple bindings/静态链接/pod/SPM 问题；成功后审查真实 Podfile.lock/Package.resolved 并提交，补模拟器 XCTest 与 Flutter 主/worker isolate 运行门禁。
+4. 取得并校验 artifact 内 IPA，用户按 IOS_SELF_SIGNING.md 自签，记录工具/系统版本与真机脱离电脑启动；再验收最短插件/播放/下载/Files 链路，从 M0 开始建立真实 7 天到期/续签观察。
+5. 等待仓库/设备结果期间可独立继续 M3/M4：旧默认目录及已保存路径/任务迁移、相对资源标识、容器变化与失败回滚，再接 Files 音频导出及分级后台传输；不把默认路径单测当作完整下载验收。
+6. 在可启动基线上推进 M2 音频会话/系统媒体控制及完整迁移/性能验收；保留平台 parity、最低系统与设备生命周期待办，不把主机结果提升为设备证据。
 
 ## 8. 变更日志
 

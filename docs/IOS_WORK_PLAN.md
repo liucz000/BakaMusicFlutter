@@ -27,6 +27,11 @@ Keychain 生命周期仍待第 6 节验收。
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。
 
+2026-09-13 构建方式确认：用户本地无 Mac，准备建立 GitHub 仓库。新增手动 GitHub
+Actions macOS 构建与未签名 IPA 封装，交由用户自行签名和真机测试；不向仓库/CI 提供
+Apple 账户或签名资料。首轮先验证 Apple 构建，路径迁移继续独立推进；当前没有远程运行
+或设备结果，操作步骤见 [构建说明](IOS_BUILD.md) 与 [自签测试](IOS_SELF_SIGNING.md)。
+
 ## 1. 目标与交付边界
 
 把现有 Android 音乐体验迁移到 iPhone/iPad，开发者不购买 Apple Developer Program 会员；用户通过自己的免费 Apple Account 签名安装。交付源码、供重签的未签名 IPA、校验清单、安装/续签/备份手册，而非共用开发者证书。
@@ -234,11 +239,13 @@ Range/resume data 是可用优化而非成功保证；校验 ETag/Last-Modified�
 
 ## 9. 构建、发布与诊断
 
-拟交付脚本：`scripts/build-ios.sh`、`scripts/package-ios-unsigned.sh`、`scripts/check-ios-artifact.sh`；新增 `docs/IOS_BUILD.md`、`docs/IOS_SELF_SIGNING.md`、`docs/IOS_TEST_MATRIX.md`、`docs/IOS_RELEASE_CHECKLIST.md`。这些文件在相应阶段实现，本次仅规划。
+规划交付脚本：`scripts/build-ios.sh`、`scripts/package-ios-unsigned.sh`、`scripts/check-ios-artifact.sh`；文档包括 `docs/IOS_BUILD.md`、`docs/IOS_SELF_SIGNING.md`、`docs/IOS_TEST_MATRIX.md`、`docs/IOS_RELEASE_CHECKLIST.md`。各项按对应阶段实施，当前状态如下。
 
-实施进度：`build-ios.sh` 及 `IOS_BUILD.md` 已实现，新增 `check-ios-ffi.sh` 只负责 M1
-活动符号门禁。IPA 打包、完整产物审计、签名手册/设备矩阵和发布清单仍待对应阶段，
-不要把 FFI 检查脚本当作完整 `check-ios-artifact.sh`。
+实施进度：`build-ios.sh`、`check-ios-ffi.sh` 和 `IOS_BUILD.md` 已实现。本提交接入
+`.github/workflows/ios-unsigned.yml`、`package-ios-unsigned.sh`/`ios_package.py`、Release
+app hash 收据及 `IOS_SELF_SIGNING.md`。当前 CI 只产出用户测试 artifact，不自动发布
+Release；首轮 GitHub Apple 构建及用户自签仍待执行。完整 entitlement/隐私/许可证审计、
+模拟器运行门禁、完整设备矩阵和正式发布清单继续待办，不把基础封装检查当作全量发行验收。
 
 Mac 构建骨架（集成完成后的预期命令，不代表当前仓库可执行）：
 
@@ -326,7 +333,8 @@ flutter build ios --release --no-codesign
 
 开工默认值：单 App、iPhone 优先兼容 iPad、最低系统暂定 15.0、Sideloadly 首选/Xcode 基准、无签名 Release IPA、无音源预装、原视觉系统、前台下载先通再分级后台。
 
-M0 需确认但不影响本计划落地的信息：可用 Mac/Xcode、iPhone/iPad 型号与系统、是否有 Intel 模拟器需求、选定签名工具版本、公开发布资产的托管位置。
+2026-09-13 已确认无本地 Mac，计划采用 GitHub 托管 macOS 构建；M0 继续确认仓库与首跑
+实际工具版本、iPhone/iPad 型号与系统、Intel 模拟器需求、签名工具版本及后续发布资产位置。
 
 ## 13. 来源与本次验证说明
 

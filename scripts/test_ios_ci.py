@@ -1,0 +1,96 @@
+"""Static workflow contracts; use actionlint separately for YAML/Actions syntax."""
+
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class IosCiTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = (ROOT / ".github/workflows/ios-unsigned.yml").read_text(
+            encoding="utf-8"
+        )
+
+    def test_manual_read_only_workflow_without_signing_secrets_or_publish(self):
+        self.assertIn("  workflow_dispatch:", self.workflow)
+        self.assertNotRegex(
+            self.workflow,
+            r"(?m)^  (?:push|pull_request|pull_request_target|release|schedule):",
+        )
+        self.assertIn("permissions:\n  contents: read", self.workflow)
+        self.assertIn("persist-credentials: false", self.workflow)
+        for forbidden in (
+            "secrets.",
+            "contents: write",
+            "security import",
+            "-exportArchive",
+            "gh release",
+            "macos-latest",
+        ):
+            self.assertNotIn(forbidden, self.workflow)
+
+    def test_actions_and_flutter_are_immutable_and_runner_is_macos(self):
+        actions = re.findall(r"uses:\s*(\S+)", self.workflow)
+        self.assertEqual(len(actions), 4)
+        for action in actions:
+            self.assertRegex(
+                action,
+                r"^actions/(checkout|setup-python|upload-artifact)@[0-9a-f]{40}$",
+            )
+        self.assertIn("runs-on: macos-15", self.workflow)
+        self.assertIn(
+            "DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer",
+            self.workflow,
+        )
+        self.assertIn("timeout-minutes: 120", self.workflow)
+        self.assertIn("FLUTTER_VERSION: '3.47.2'", self.workflow)
+        self.assertRegex(self.workflow, r"FLUTTER_REVISION: [0-9a-f]{40}")
+        self.assertIn(
+            'test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"',
+            self.workflow,
+        )
+        self.assertIn("rust/rust-toolchain.toml", self.workflow)
+
+    def test_checks_precede_build_and_packaging_precedes_ipa_upload(self):
+        positions = [
+            self.workflow.index(text)
+            for text in (
+                "python3 -m unittest discover",
+                "flutter pub get --enforce-lockfile",
+                "flutter analyze --no-pub",
+                "flutter test --no-pub",
+                "bash scripts/build-ios.sh",
+                "bash scripts/package-ios-unsigned.sh",
+                "name: Upload unsigned IPA and checksum",
+            )
+        ]
+        self.assertEqual(positions, sorted(positions))
+        upload = self.workflow.split("name: Upload unsigned IPA and checksum", 1)[
+            1
+        ].split("name: Keep build diagnostics", 1)[0]
+        self.assertNotIn("always()", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("compression-level: 0", upload)
+        self.assertIn(
+            "if: always()", self.workflow.split("name: Keep build diagnostics", 1)[1]
+        )
+
+    def test_diagnostics_keep_actual_versions_and_locks_not_entire_checkout(self):
+        for text in (
+            "xcodebuild -version",
+            "pod --version",
+            "build/ios-rust/app-build.json",
+            "ios/Rust/Frameworks/build.json",
+            "ios/Podfile.lock",
+            "ios/**/Package.resolved",
+        ):
+            self.assertIn(text, self.workflow)
+        self.assertNotIn("include-hidden-files: true", self.workflow)
+        self.assertNotRegex(self.workflow, r"(?m)^\s+path: (?:\.|\*\*)\s*$")
+
+
+if __name__ == "__main__":
+    unittest.main()

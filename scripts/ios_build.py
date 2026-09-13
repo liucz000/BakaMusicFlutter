@@ -11,6 +11,7 @@ from pathlib import Path
 import plistlib
 import re
 import shlex
+import stat
 import sys
 import tempfile
 import tomllib
@@ -27,6 +28,7 @@ from ios_ffi import (
 
 MIN_IOS = "15.0"
 GENERATOR = "scripts/ios_build.py"
+APP_RECEIPT = Path("build/ios-rust/app-build.json")
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,59 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def bundle_sha256(app):
+    """Hash paths, bytes, symlink targets and modes without following links."""
+    app = Path(app)
+    digest = hashlib.sha256()
+    for path in sorted(app.rglob("*")):
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            content = os.readlink(path)
+        elif stat.S_ISREG(mode):
+            content = sha256(path)
+        elif stat.S_ISDIR(mode):
+            content = None
+        else:
+            raise IntegrationError(f"Unexpected app bundle file type: {path}")
+        record = [
+            path.relative_to(app).as_posix(),
+            stat.S_IFMT(mode),
+            stat.S_IMODE(mode),
+            content,
+        ]
+        digest.update(json.dumps(record, ensure_ascii=True).encode("utf-8") + b"\n")
+    return digest.hexdigest()
+
+
+def write_app_receipt(app, *, root=ROOT):
+    """Tie packaging to the exact app produced by the unsigned Release command."""
+    destination = root / APP_RECEIPT
+    if not destination.resolve().is_relative_to(root.resolve()):
+        raise IntegrationError("App receipt must stay inside the repository")
+    metadata = root / "ios/Rust/Frameworks/build.json"
+    receipt = {
+        "schema": 1,
+        "generatedBy": GENERATOR,
+        "profile": "release",
+        "codeSigning": False,
+        "appBundleSha256": bundle_sha256(app),
+        "rustBuildSha256": sha256(metadata),
+    }
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # The build command has completed and its ABI passed before publishing this
+    # receipt. A subsequent changed/partial build fails the package hash gate.
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=destination.parent, delete=False
+    ) as file:
+        temporary = Path(file.name)
+        json.dump(receipt, file, indent=2)
+        file.write("\n")
+    try:
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def validate_xcframework(
     framework, include_intel, symbols, *, root=ROOT, run=command_output
 ):
@@ -246,6 +301,7 @@ def print_plan(include_intel, rust_only):
         print("(cwd: ios) pod install")
         print("flutter build ios --release --no-codesign --no-pub")
         print("python3 scripts/ios_ffi.py app build/ios/iphoneos/Runner.app")
+        print(f"Record unsigned Release app and Rust metadata hashes in {APP_RECEIPT}")
     print(
         "Plan only: no toolchain, artifact, simulator, device or signing verification performed"
     )
@@ -415,7 +471,9 @@ def build(*, include_intel=False, rust_only=False, root=ROOT, run=command_output
                 cwd=root,
             )
         )
-        binary = audit_app(root / "build/ios/iphoneos/Runner.app", symbols, run=run)
+        app = root / "build/ios/iphoneos/Runner.app"
+        binary = audit_app(app, symbols, run=run)
+        write_app_receipt(app, root=root)
         print(f"Unsigned device Release link gate passed: {binary}")
         print(
             "Simulator/device launch, free-account signing and renewal remain separate acceptance gates"

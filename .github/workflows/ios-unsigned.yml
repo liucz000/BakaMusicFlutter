@@ -1,0 +1,130 @@
+name: iOS unsigned IPA
+
+# Manual only: first builds are integration tests, not automatic releases.
+on:
+  workflow_dispatch:
+    inputs:
+      include_intel_simulator:
+        description: Also build the optional Intel simulator Rust slice
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Device Release for user signing
+    runs-on: macos-15
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      FLUTTER_VERSION: '3.47.2'
+      FLUTTER_REVISION: d3b14c876900e553bc736ca19295fc09e3853e8e
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      CARGO_BUILD_JOBS: '2'
+      COCOAPODS_DISABLE_STATS: 'true'
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+
+      - name: Install pinned Flutter
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/baka-flutter"
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          "$sdk/bin/flutter" config --no-analytics
+          "$sdk/bin/flutter" precache --ios
+
+      - name: Prepare toolchain and record actual versions
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios-ci
+          test -d "$DEVELOPER_DIR"
+          pin=$(python3 -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("rust/rust-toolchain.toml").read_text())["toolchain"]["channel"])')
+          rustup toolchain install "$pin" --profile minimal
+          {
+            printf 'Source commit: %s\n' "$GITHUB_SHA"
+            printf 'Runner: %s / %s\n' "$RUNNER_OS" "$RUNNER_ARCH"
+            printf 'Image: %s / %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            python3 --version
+            flutter --version
+            (cd rust && rustc --version)
+            xcode-select -p
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            pod --version
+          } 2>&1 | tee build/ios-ci/toolchain.log
+
+      - name: Host contracts, locked dependencies and Dart checks
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_ios_*.py' -v 2>&1 | tee build/ios-ci/host-tests.log
+          python3 scripts/ios_ffi.py check 2>&1 | tee build/ios-ci/ffi-sources.log
+          flutter pub get --enforce-lockfile 2>&1 | tee build/ios-ci/pub-get.log
+          flutter analyze --no-pub 2>&1 | tee build/ios-ci/analyze.log
+          flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart 2>&1 | tee build/ios-ci/path-tests.log
+
+      - name: Build Rust slices and unsigned device Release
+        env:
+          INCLUDE_INTEL_SIMULATOR: ${{ inputs.include_intel_simulator }}
+        run: |
+          set -euo pipefail
+          if [[ "$INCLUDE_INTEL_SIMULATOR" == 'true' ]]; then
+            bash scripts/build-ios.sh --include-intel-simulator 2>&1 | tee build/ios-ci/build.log
+          else
+            bash scripts/build-ios.sh 2>&1 | tee build/ios-ci/build.log
+          fi
+
+      - name: Audit and package unsigned IPA
+        run: |
+          set -euo pipefail
+          bash scripts/package-ios-unsigned.sh 2>&1 | tee build/ios-ci/package.log
+          {
+            echo '## Unsigned IPA prepared for user testing'
+            echo 'Download the ios-unsigned artifact and extract its outer ZIP.'
+            echo 'Verify the IPA using SHA256SUMS, then sign it on your own computer.'
+            echo 'Apple build success is separate from simulator/device/signing verification.'
+            echo 'See docs/IOS_SELF_SIGNING.md for testing and renewal notes.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned IPA and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-unsigned-${{ github.run_number }}-${{ github.run_attempt }}
+          path: build/ios-unsigned/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Keep build diagnostics and resolved lockfiles
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-build-diagnostics-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            build/ios-ci/
+            build/ios-rust/logs/
+            build/ios-rust/app-build.json
+            ios/Rust/Frameworks/build.json
+            ios/Podfile.lock
+            ios/**/Package.resolved
+          if-no-files-found: warn
+          retention-days: 14

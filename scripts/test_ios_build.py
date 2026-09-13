@@ -500,6 +500,17 @@ class BuildWorkflowTests(unittest.TestCase):
             ),
         )
         self.assertEqual(commands[-1][:3], ["xcrun", "dyld_info", "-exports"])
+        receipt = json.loads((self.root / build.APP_RECEIPT).read_text())
+        self.assertEqual(receipt["profile"], "release")
+        self.assertFalse(receipt["codeSigning"])
+        self.assertEqual(
+            receipt["appBundleSha256"],
+            build.bundle_sha256(self.root / "build/ios/iphoneos/Runner.app"),
+        )
+        self.assertEqual(
+            receipt["rustBuildSha256"],
+            build.sha256(self.root / "ios/Rust/Frameworks/build.json"),
+        )
 
     def test_failed_second_slice_preserves_previous_published_artifacts_and_log(self):
         destination = self.root / "ios/Rust/Frameworks"

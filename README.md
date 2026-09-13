@@ -56,6 +56,10 @@ iOS 端以免费 Apple 账户自签安装为首发路线，完整的功能差距
 Rust XCFramework、本地 pod 和 Release ABI 检查的命令见
 [iOS 构建说明](docs/IOS_BUILD.md)。构建接线已实现，Apple 编译/模拟器/真机仍待验证，暂无 IPA。
 
+本地无 Mac 时，可使用仓库的 **Actions → iOS unsigned IPA → Run workflow**
+在 GitHub macOS runner 构建测试包。工作流和封装脚本已接线，首次远程运行待验证；
+成功后下载 artifact 内的 IPA，由用户在自己的电脑上签名，见 [自签与测试指引](docs/IOS_SELF_SIGNING.md)。
+
 ## 开发入门
 
 This project is a starting point for a Flutter application.

@@ -7,6 +7,9 @@
 Release 符号门禁。当前没有 Apple 编译、Swift 测试、模拟器、真机或免费签名
 通过记录，也没有 IPA；实际结果见 [持续状态](IOS_STATUS.md)。
 
+GitHub Actions 手动工作流和未签名 IPA 封装现已接线，主机 fixture 验证与真实 Apple
+构建分开记账。用户本地无 Mac；后续由 GitHub macOS runner 构建、用户自签测试。
+
 `ios/` 基于 Flutter 3.47.2（`d3b14c8769`），采用 Swift SceneDelegate 和自动
 插件注册；标识基值 `cc.baka.music`，显示名 BakaMusic，版本来自 pubspec。
 RunnerTests 是测试 target，不随 App 打包为扩展。未设置个人开发团队、证书或 profile。
@@ -29,6 +32,40 @@ flutter analyze --no-pub
 Python 覆盖生产 Dart 导入图、Rust C 签名、生成清单漂移、SDK/target 选择、逐切片
 符号判定、暂存发布/失败回滚及原有 plist/图标配置。构建流程测试使用合成命令响应，
 **不是 Xcode/podspec 语义检查、Apple 链接或设备证明**。
+
+## 无本地 Mac：GitHub Actions
+
+1. 将完整项目源码放入自己的 GitHub 仓库，保留 `rust/vendor`、`third_party`、锁文件及
+   `.github/workflows/ios-unsigned.yml`。先审查待上传内容：本机配置、签名资料、构建物、
+   对话记录和诊断文件留在本机；CI 使用已提交内容，不包含本地未提交修改。
+2. 工作流文件进入默认分支后，在 **Actions → iOS unsigned IPA → Run workflow**
+   手动选择分支运行。首次保留 Intel simulator 选项关闭；只有明确需要时再启用。
+3. 成功后下载 `ios-unsigned-<run>-<attempt>` artifact，解开外层 ZIP 后才是 IPA。
+   包内同时包含 `SHA256SUMS`、`manifest.json`、`README.txt`，按
+   [自签与测试指引](IOS_SELF_SIGNING.md) 校验、自签和回报。
+4. 失败时先查看 Actions 失败步骤；若已有诊断文件，下载
+   `ios-build-diagnostics-<run>-<attempt>`，其中保留已生成的工具版本、构建/检查日志、
+   Rust 来源信息、Release app 收据及实际 Pod/SPM 锁文件。失败不会上传旧 IPA 冒充本次成功产物。
+
+工作流只手动触发、`contents: read`、checkout 不持久化凭据；无需配置 Apple Secrets，
+不签名、不自动发布 GitHub Release，也不自动回写仓库。Artifacts 保留 14 天，及时保存
+需要测试的 IPA、校验和来源清单。公开/私有仓库的 runner 可用性、额度及费用按 GitHub
+当前方案核对；这不要求开发者自备 Mac，也不使用 Windows runner 编译 Apple 产物。
+
+当前固定 `macos-15`（标准 ARM64 runner）、Xcode **26.3**、Flutter **3.47.2** 及完整
+revision `d3b14c876900e553bc736ca19295fc09e3853e8e`；Rust 读取仓库的 **1.93.1** pin，
+Python 使用 3.13 系列。官方 Actions 均固定完整 commit SHA。Xcode SDK、CocoaPods、
+Python patch 和 runner image 实际版本写入日志；镜像更新不视为 bit-for-bit 可复现。
+若固定 Xcode 被镜像移除，更新固定值并重新验收，而非静默切到预览 Xcode。
+
+2026-09-13 已核对 [官方 runner 标签](https://github.com/actions/runner-images#available-images)
+与 [macOS 15 ARM64 软件清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md)
+中的 Xcode 26.3，并核对 Flutter/Actions 的远程 Git refs；这些是配置依据，非项目构建证据。
+
+默认流程：主机契约/路径测试 → 锁定依赖和分析 → Rust 双切片 → 未签名设备 Release →
+ABI/IPA 检查 → artifact。**目前不执行模拟器 XCTest 或真机测试**，也不以主机测试替代
+完整 Flutter/Rust 回归。首次远程成功后审查 artifact 中的真实 Podfile.lock/Package.resolved，
+再提交锁文件并增加模拟器运行门禁；分发性质保持为用户自签的开发测试包。
 
 ## Mac 构建
 
@@ -82,6 +119,9 @@ vendor build.rs 将 `cc` 给实际 C 编译选择的完整 target/部署版本/S
 | --- | --- |
 | `build/ios-rust/cargo/` | 固定位置的分 target Cargo 缓存/静态库 |
 | `build/ios-rust/logs/` | 各 target 的 Cargo 输出；失败输出保留供诊断 |
+| `build/ios-rust/app-build.json` | 未签名 Release 成功后的 app 全树 hash 与 Rust 来源文件 hash 收据 |
+| `build/ios-unsigned/` | IPA、SHA256SUMS、manifest.json、自签说明；只在所有封装检查通过后发布 |
+| `build/ios-ci/` | GitHub 工作流中的工具版本与各阶段日志 |
 | `ios/Rust/Frameworks/BakaFfi.xcframework/` | 通过结构/逐架构 ABI 检查后的静态库与头 |
 | `ios/Rust/Frameworks/build.json` | 来源 commit/dirty 标记、实际工具版本、库 SHA-256、头 SHA-256、ABI 清单、系统链接依赖 |
 
@@ -97,6 +137,9 @@ bash scripts/build-ios.sh
 
 # 对已有设备 Release .app 单独复查活动 ABI。
 bash scripts/check-ios-ffi.sh app build/ios/iphoneos/Runner.app
+
+# 校验刚构建的设备 Release 并封装供用户自签的 IPA。
+bash scripts/package-ios-unsigned.sh
 ```
 
 - Rust **仅走** `ios/Rust/BakaFfi.podspec` 本地 pod；Podfile 显式引用。
@@ -112,10 +155,25 @@ bash scripts/check-ios-ffi.sh app build/ios/iphoneos/Runner.app
 - 每个静态库架构独立执行 `nm -gUj` 检查；设备 Release 额外核对 Runner 的 arm64
   架构、定义符号和 **dyld export trie**。仅在未链接 `.a` 中找到符号不算通过，合并
   两个架构的符号集合也不算通过；归档 renderer 符号出现即报错。
-- `build-ios.sh` 默认产出并检查 `build/ios/iphoneos/Runner.app`，**没有打包 IPA**。
-  `package-ios-unsigned.sh` 和完整 IPA/entitlement/隐私审计属于后续发行工作。
+- `build-ios.sh` 本身产出并检查 `build/ios/iphoneos/Runner.app`，写入 Release 收据；
+  随后运行 `package-ios-unsigned.sh` 生成 IPA。完整 entitlement/隐私/许可证审计仍是
+  后续正式发行门槛，不把当前基础封装检查当作完整发行验收。
 - Mac 首次解析后审查真实 Podfile.lock/Package.resolved 并提交，记录插件解析变化；
   当前没有伪造这些锁文件。
+
+封装会核对 Release 收据、完整 app 内容/权限/链接目标 hash、Rust ABI/来源、设备
+Info.plist、App AOT/Flutter engine、每个 Mach-O 的 arm64/iOS 平台及最低版本、主程序
+活动导出；排除 `.appex`、Debug kernel、根 App 签名目录、私钥/profile 和越界/失效链接。
+保留可执行权限和内部相对符号链接，生成 `Payload/Runner.app/` ZIP、SHA-256 和来源清单。
+普通大小条目使用标准 ZIP，只在文件大小需要时启用 ZIP64；真实自签工具兼容性仍待测试。
+应用在构建后或封装期间变化会停止封装；只覆盖带生成标记的输出目录。发布失败先回滚，
+若回滚也失败则保留恢复目录并在错误中给出路径，不清除上一份产物。
+
+仅接受仓库 `build/` 内的 App 和输出目录。Windows 可预览流程但不执行 Apple 工具：
+
+```powershell
+python scripts/ios_package.py --plan
+```
 
 ### 4. 模拟器与 XCTest 探针（待实际执行）
 
