@@ -33,6 +33,8 @@ import 'track_tap_preference.dart';
 import 'quality_preference.dart';
 import '../../desktop_lyrics/desktop_lyric_preferences.dart';
 import '../../desktop_lyrics/desktop_lyric_service.dart';
+import '../../services/bluetooth_lyric_service.dart';
+import 'bluetooth_lyric_preference.dart';
 
 enum _BackupOperation { importing, exporting }
 
@@ -348,6 +350,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 onError: (error) =>
                     widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error])),
               ),
+              if (BluetoothLyricService.supported)
+                BluetoothLyricPreference(
+                  enabled: BluetoothLyricService.instance.enabled,
+                  onChanged: BluetoothLyricService.instance.setEnabled,
+                  onError: (error) =>
+                      widget.snackbarHost.showSnackbar(tr("保存失败：{0}", [error])),
+                ),
               ValueListenableBuilder<bool>(
                 valueListenable: player.autoPlayOnStartupNotifier,
                 builder: (context, enabled, _) => MiuixSwitchPreference(

@@ -56,6 +56,20 @@ class BakaAudioHandler extends BaseAudioHandler {
   Future<void> Function()? onToggleFavorite;
   Future<void> Function()? onToggleDesktopLyrics;
   bool _favorite = false;
+
+  /// Identity of the source actually installed in the system media session.
+  final metadataTrack = ValueNotifier<Track?>(null);
+  String? _bluetoothLyric;
+
+  void setBluetoothLyric(String? line) {
+    _bluetoothLyric = line;
+    final item = mediaItem.value;
+    final track = metadataTrack.value;
+    if (item == null || track == null) return;
+    final title = line == null || line.isEmpty ? track.title : line;
+    if (item.title != title) mediaItem.add(item.copyWith(title: title));
+  }
+
   DesktopLyricsNotificationState _lyricsState =
       DesktopLyricsNotificationState.off;
 
@@ -162,13 +176,14 @@ class BakaAudioHandler extends BaseAudioHandler {
     if (item == null) return;
     mediaItem.add(
       item.copyWith(
-        title: track.title,
+        title: _bluetoothLyric ?? track.title,
         artist: track.artists.join(', '),
         album: track.album ?? track.platform,
         artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
         artHeaders: kArtworkRequestHeaders,
       ),
     );
+    metadataTrack.value = track;
   }
 
   /// 播一条插件解析出的地址。headers 必须带上（bilibili 缺 Referer 403）。
@@ -192,6 +207,8 @@ class BakaAudioHandler extends BaseAudioHandler {
           ? null
           : Duration(milliseconds: track.durationMs!),
     );
+    _bluetoothLyric = null;
+    metadataTrack.value = null;
     mediaItem.add(item);
     _loadingSource = true;
     try {
@@ -206,6 +223,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     // just_audio 的 play() Future 会到暂停/停止/播完才结束。播放命令必须在
     // 已发给平台后立即返回，否则搜索页 loading、历史记录和持久化都会一直
     // 等到整首歌结束。运行期错误由 PlayerService 的 errorStream 订阅呈现。
+    metadataTrack.value = track;
     if (autoPlay && !_videoSuspended) {
       unawaited(player.play().catchError((Object _) {}));
     }

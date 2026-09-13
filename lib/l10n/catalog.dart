@@ -710,6 +710,8 @@ const english = <String, String>{
   "选择 {0}": "Select {0}",
   "完成选择": "Done selecting",
   "批量管理": "Batch manage",
+  "蓝牙歌词": "Bluetooth lyrics",
+  "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "Show lyrics line by line on compatible car displays. Also updates the title on your lock screen.",
 };
 const traditionalChinese = <String, String>{
   "选择一个项目查看详情": "選擇一個項目查看詳情",
@@ -1396,4 +1398,6 @@ const traditionalChinese = <String, String>{
   "选择 {0}": "選取 {0}",
   "完成选择": "完成選取",
   "批量管理": "批次管理",
+  "蓝牙歌词": "藍牙歌詞",
+  "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "在支援的車載螢幕上顯示逐行歌詞，同時更新手機鎖定畫面標題",
 };

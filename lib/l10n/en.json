@@ -677,5 +677,7 @@
   "批量删除": "Batch delete",
   "选择 {0}": "Select {0}",
   "完成选择": "Done selecting",
-  "批量管理": "Batch manage"
+  "批量管理": "Batch manage",
+  "蓝牙歌词": "Bluetooth lyrics",
+  "在支持的车载屏幕上显示逐行歌词，同时更新手机锁屏标题": "Show lyrics line by line on compatible car displays. Also updates the title on your lock screen."
 }

@@ -27,6 +27,7 @@ import 'core/frame_diagnostics.dart';
 import 'core/startup_trace.dart';
 import 'core/startup_tasks.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
+import 'services/bluetooth_lyric_service.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
 
 @pragma('vm:entry-point')
@@ -145,6 +146,10 @@ Future<void> _startup() async {
   );
   await restore;
   await download;
+  await failures.guard(
+    'bluetoothLyrics',
+    BluetoothLyricService.instance.initialize,
+  );
   failures.throwFirst();
   unawaited(
     StartupTrace.stage(

@@ -2,6 +2,13 @@
 
 最后更新：2026-09-13（Asia/Shanghai）。
 
+## 本次蓝牙逐行歌词（2026-09-13）
+
+- 已实现（本提交；主机专项通过，设备待验证）：共用 audio_service 媒体标题接入逐行歌词，设置放在播放卡片，默认关闭并持久化；不依赖逐字显示或桌面悬浮窗。沿用 Rust 解析、时间轴及偏移计算；关闭/空白/无歌词恢复歌名，在途旧请求失效，更新不重载音频。
+- 用户文案：简繁中文及英文同步，说明车载逐行显示及锁屏标题影响；不暴露实现术语。6 文件专项 `flutter test --no-pub --concurrency=1 test/bluetooth_lyric_preference_test.dart test/bluetooth_lyrics_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/lyric_offset_test.dart test/localization_test.dart` 共 35 项通过，覆盖完整行去重、词时间不影响输出、拖动/偏移、前奏/空白、加载失败/竞态、媒体元信息保留及三语横竖屏 2 倍字号设置。测试初次分析提示两处多余非空断言，已移除；最终 `flutter analyze --no-pub` 零问题、8 文件格式检查通过，设置专项再跑 6 项通过。
+- 环境：Windows / Flutter 3.47.2 / Dart 3.13.2；本轮未修改原生 ABI、导航或主题。不包含 Android/Apple 构建或真机证明。使用说明、复跑命令与车机验收清单见 `docs/BLUETOOTH_LYRICS.md`。
+- 边界：iOS Now Playing 接线纳入实现，Apple 构建、后台/锁屏及真实蓝牙车机刷新待验证；不是 CarPlay 应用接入。既有 parity、免费账户签名/续签限制保持待办。
+
 ## 本次 MV 后台播放修复（2026-09-13）
 
 - 已实现（本提交），主机专项通过：移除 MV 页面退后台主动暂停及控制器前台播放门槛，启用 video_player 后台播放。保留来电/拔耳机暂停、手动暂停及退出 MV 的资源释放；iOS 既有 audio 后台声明保持原样。
