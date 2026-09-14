@@ -62,7 +62,10 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
  Apple/设备验证待 macOS runner。
 
 2026-09-14 M4 启动恢复：后台插件任务列表现在携带 taskIdentifier/URLSession 状态，DownloadService 启动时
- 订阅事件并按 generation 对账运行任务；旧回调隔离和测试关闭时释放订阅已接线，真实 session 重建仍待 macOS runner。
+订阅事件并按 generation 对账运行任务；旧回调隔离和测试关闭时释放订阅已接线，真实 session 重建仍待 macOS runner。
+
+2026-09-14 M4 队列启动：iOS `_pump` 已在音源解析后调用 `IosBackgroundDownload.start`，桌面和 Android 保持
+ 原有 Dart 下载流程；后台提交失败沿用任务失败/重试状态。真实 URLSession 提交和设备行为待 Apple runner。
 
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。

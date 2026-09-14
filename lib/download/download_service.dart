@@ -807,8 +807,11 @@ class DownloadService {
           clearError: true,
         ),
       );
+      final run = Platform.isIOS
+          ? _runIosBackgroundTask(key, token)
+          : _runTask(key, token);
       unawaited(
-        _runTask(key, token)
+        run
             .catchError((Object error) {
               final current = _tasks[key];
               if (current != null &&
@@ -934,6 +937,45 @@ class DownloadService {
         ),
       );
     }
+  }
+
+  Future<void> _runIosBackgroundTask(
+    String taskId,
+    DownloadCancellationToken cancellation,
+  ) async {
+    var task = _tasks[taskId]!;
+    if (task.filePath.isEmpty) {
+      throw const IosDownloadStorageException('download_path_unavailable');
+    }
+    await DownloadDirectory.requestAccess();
+    await DownloadDirectory.prepare(p.dirname(task.filePath));
+    cancellation.throwIfCancelled();
+    final resolved = await resolveDownloadMedia(
+      track: task.track,
+      preferred: task.requestedQuality ?? _resolver.preferredQuality,
+      policy: settingsNotifier.value.qualityPolicy,
+      resolve: _resolver.resolveOnce,
+      checkCancelled: cancellation.throwIfCancelled,
+    );
+    cancellation.throwIfCancelled();
+    final basePath = p.join(
+      p.dirname(task.filePath),
+      p.basename(_basePathFor(task.track, quality: resolved.quality)),
+    );
+    task = task.copyWith(
+      url: resolved.source.url,
+      quality: resolved.quality,
+      filePath: basePath,
+      nativePhase: DownloadNativePhase.transferring,
+    );
+    _update(task);
+    await IosBackgroundDownload.start(
+      taskId: task.id,
+      generation: task.generation,
+      url: resolved.source.url,
+      destination: basePath,
+      headers: resolved.source.headers,
+    );
   }
 
   Future<void> _restore() async {

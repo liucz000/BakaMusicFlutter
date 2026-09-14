@@ -195,6 +195,9 @@ class IosShellTests(unittest.TestCase):
             "_reconcileIosBackgroundTasks",
             "handleIosBackgroundEvent",
             "_backgroundEventsSubscription",
+            "_runIosBackgroundTask",
+            "IosBackgroundDownload.start",
+            "Platform.isIOS",
         ):
             self.assertIn(contract, service)
 

@@ -83,6 +83,19 @@
   Flutter 分析通过，FFI 清单 **24 个活动符号**保持一致。
 - 下一步：在 macOS runner 验证 Swift API 与真实后台任务标识，补充 session 重建、旧任务清理和跨重启事件顺序测试。
 
+## 本次 M4 iOS 队列启动接线（2026-09-14）
+
+- 已实现（本提交；Dart 主机契约通过，Apple/设备待验证）：`DownloadService._pump` 在 iOS 分支先解析音源，
+  然后调用 `IosBackgroundDownload.start` 提交 URL、请求头、目标路径和 generation；任务保持 downloading/
+  transferring，完成后的文件校验与后处理继续由 EventChannel 账本路径负责。Android/桌面仍使用原有 Dart
+  `HttpClient` 流程。
+- iOS 启动失败会沿用现有失败状态和重试 generation；取消解析阶段仍由 `DownloadCancellationToken` 拦截，
+  不会提交新的后台任务。
+- 本轮未执行 Apple 编译、真实 URLSession 启动、网络中断或设备锁屏验证；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归 **77 项通过**，下载/后台专项和 Flutter
+  分析通过，FFI 清单 **24 个活动符号**保持一致。
+- 下一步：在 macOS runner 验证队列提交与 `URLSessionTask` 标识，处理已有后台任务去重、前台回退和真实重试。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和
