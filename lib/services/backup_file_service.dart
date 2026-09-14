@@ -60,15 +60,18 @@ class BackupFileService {
     String mimeType = 'application/octet-stream',
   }) async {
     final name = fileName ?? path.split(Platform.pathSeparator).last;
-    if (Platform.isIOS) {
+    if (Platform.isIOS || Platform.isAndroid) {
       return _channel.invokeMethod<String>('saveFile', {
         'path': path,
         'fileName': name,
         'mimeType': mimeType,
       });
     }
-    final bytes = await File(path).readAsBytes();
-    return saveBytes(name, bytes, mimeType: mimeType);
+    final directory = await getApplicationDocumentsDirectory();
+    final destination = File('${directory.path}${Platform.pathSeparator}$name');
+    if (File(path).absolute.path == destination.absolute.path) return path;
+    await File(path).copy(destination.path);
+    return destination.path;
   }
 
   /// 返回 (显示名称, JSON 内容)；用户关闭系统选择器时返回 null。

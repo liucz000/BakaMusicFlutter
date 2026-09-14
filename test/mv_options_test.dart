@@ -9,6 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('MV labels follow the mainstream player naming', () {
     expect(formatMvQualityLabel('4k', key: '4k'), '4K');
+    expect(formatMvQualityLabel('720p60'), '720P 60');
+    expect(formatMvQualityLabel('1080p+'), '1080P+');
+    expect(formatMvQualityLabel('8k'), '8K');
+    expect(formatMvQualityLabel('hdr'), 'HDR');
+    expect(formatMvQualityLabel('dolby_vision'), 'Dolby Vision');
     expect(formatMvQualityLabel('2160p', key: '2160p'), '4K');
     expect(formatMvQualityLabel('1080p 60fps', key: '1080p60'), '1080P 60');
     expect(formatMvQualityLabel('1080p HDR', key: '1080p'), '1080P HDR');
@@ -122,6 +127,52 @@ void main() {
     expect(find.text('720P'), findsOneWidget);
     expect(find.text('720p 高清'), findsNothing);
   });
+
+  testWidgets(
+    'download picker defaults to playback quality but returns an independent key',
+    (tester) async {
+      final source = VideoSource.fromJson({
+        'url': 'https://video.test/mv.mp4',
+        'headers': <String, String>{},
+        'backupUrls': <String>[],
+        'videoQuality': '1080p',
+        'availableVideoQualities': [
+          {'key': '1080p', 'label': '1080p', 'sizeText': '80 MB'},
+          {'key': '4k', 'label': '4K', 'sizeText': '120 MB'},
+        ],
+      });
+      String? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  chosen = await showModalBottomSheet<String>(
+                    context: context,
+                    builder: (_) => MvQualitySheet(
+                      track: Track(platform: 'fixture', id: 1, title: 'MV'),
+                      source: source,
+                      forDownload: true,
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('下载 MV · 选择画质'), findsOneWidget);
+      expect(find.text('120 MB'), findsOneWidget);
+      await tester.tap(find.text('4K'));
+      await tester.pumpAndSettle();
+      expect(chosen, '4k');
+      expect(source.quality, '1080p');
+    },
+  );
 
   testWidgets(
     'volume slider updates continuously and mute restores chosen level',

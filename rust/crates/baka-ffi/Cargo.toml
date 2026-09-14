@@ -24,6 +24,9 @@ baka-plugin-host = { workspace = true }
 baka-proxy = { workspace = true }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
+m3u8-rs = "6.0"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
 unicode-segmentation = "1.12"
 cosmic-text = { version = "0.14", optional = true }
 getrandom = "0.2"

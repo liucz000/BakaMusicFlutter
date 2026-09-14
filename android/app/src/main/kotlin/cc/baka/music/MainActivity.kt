@@ -31,6 +31,7 @@ class MainActivity : AudioServiceActivity() {
 
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPayload: ByteArray? = null
+    private var pendingSourceFile: File? = null
 
     // Use the window's texture composition path for Android containers where
     // a separate SurfaceView can remain black after returning from Home.
@@ -154,10 +155,21 @@ class MainActivity : AudioServiceActivity() {
                     result.error("directory_picker", error.message, null)
                 }
             }
-            "saveBackup", "saveBytes" -> {
+            "saveBackup", "saveBytes", "saveFile" -> {
                 val fileName =
                     call.argument<String>("fileName") ?: "BakaMusicBackup.json"
-                pendingPayload = if (call.method == "saveBytes") {
+                pendingSourceFile = null
+                if (call.method == "saveFile") {
+                    val source = call.argument<String>("path")?.let { File(it) }
+                    if (source == null || !source.isAbsolute || !source.isFile || !source.canRead()) {
+                        result.error("document_io", "Invalid export file", null)
+                        return
+                    }
+                    pendingSourceFile = source
+                }
+                pendingPayload = if (call.method == "saveFile") {
+                    null
+                } else if (call.method == "saveBytes") {
                     call.argument<ByteArray>("bytes") ?: run {
                         result.error("document_io", "Missing binary data", null)
                         return
@@ -175,6 +187,7 @@ class MainActivity : AudioServiceActivity() {
                     startActivityForResult(intent, REQUEST_SAVE_BACKUP)
                 } catch (error: Exception) {
                     pendingPayload = null
+                    pendingSourceFile = null
                     pendingResult = null
                     result.error("document_io", error.message, null)
                 }
@@ -244,6 +257,7 @@ class MainActivity : AudioServiceActivity() {
         }
         if (resultCode != Activity.RESULT_OK || uri == null) {
             pendingPayload = null
+            pendingSourceFile = null
             result.success(null)
             return
         }
@@ -254,11 +268,23 @@ class MainActivity : AudioServiceActivity() {
                 // A content URI is not a filesystem path; accept local volumes only.
                 result.success(localDirectoryPath(uri))
             } else if (requestCode == REQUEST_SAVE_BACKUP) {
+                val source = pendingSourceFile
                 val payload = pendingPayload ?: byteArrayOf()
                 pendingPayload = null
-                contentResolver.openOutputStream(uri, "wt")!!
-                    .use { it.write(payload) }
-                result.success(uri.toString())
+                pendingSourceFile = null
+                // Video exports stream on a worker rather than copying hundreds
+                // of MB through a platform message or blocking the main thread.
+                Thread {
+                    try {
+                        contentResolver.openOutputStream(uri, "wt")!!.use { output ->
+                            if (source != null) source.inputStream().use { it.copyTo(output) }
+                            else output.write(payload)
+                        }
+                        runOnUiThread { result.success(uri.toString()) }
+                    } catch (error: Exception) {
+                        runOnUiThread { result.error("document_io", error.message, null) }
+                    }
+                }.start()
             } else {
                 val grantFlags = data.flags and
                     (Intent.FLAG_GRANT_READ_URI_PERMISSION or

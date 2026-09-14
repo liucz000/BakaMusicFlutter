@@ -12,8 +12,13 @@ String formatMvQualityLabel(String label, {String? key}) {
   final hdr = value.contains('hdr');
   final suffix = '${hfr ? ' 60' : ''}${hdr ? ' HDR' : ''}';
   if (RegExp(r'4k|uhd|2160p').hasMatch(value)) return '4K$suffix';
-  if (value.contains('1080p')) return '1080P$suffix';
-  if (RegExp(r'\b720p\b').hasMatch(value)) return '720P';
+  if (value.contains('8k') || value.contains('4320p')) return '8K$suffix';
+  if (value.contains('dolby_vision')) return 'Dolby Vision';
+  if (value.trim() == 'hdr') return 'HDR';
+  if (value.contains('1080p')) {
+    return '1080P${value.contains('1080p+') ? '+' : ''}$suffix';
+  }
+  if (value.contains('720p')) return '720P$suffix';
   if (RegExp(r'\b480p\b').hasMatch(value)) return '480P';
   if (RegExp(r'\b360p\b').hasMatch(value)) return '360P';
   return label.replaceAllMapped(

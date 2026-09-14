@@ -1,0 +1,263 @@
+[
+  {
+    "plugin": "wy",
+    "declared": [
+      "480p",
+      "720p",
+      "1080p",
+      "4k"
+    ],
+    "source": {
+      "url": "https://video.test/wy.mp4",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "1080p",
+      "mimeType": "video/mp4",
+      "size": 4096,
+      "height": 1080,
+      "availableVideoQualities": [
+        {
+          "key": "1080p",
+          "label": "1080p",
+          "height": 1080,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        }
+      ]
+    }
+  },
+  {
+    "plugin": "qq",
+    "declared": [
+      "360p",
+      "480p",
+      "720p",
+      "1080p",
+      "4k"
+    ],
+    "source": {
+      "url": "https://video.test/qq-40.mp4",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "1080p",
+      "mimeType": "video/mp4",
+      "size": 4096,
+      "height": 1080,
+      "availableVideoQualities": [
+        {
+          "key": "360p",
+          "label": "360p",
+          "height": 360,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        },
+        {
+          "key": "480p",
+          "label": "480p",
+          "height": 480,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        },
+        {
+          "key": "720p",
+          "label": "720p",
+          "height": 720,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        },
+        {
+          "key": "1080p",
+          "label": "1080p",
+          "height": 1080,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        },
+        {
+          "key": "4k",
+          "label": "4k",
+          "height": 2160,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        }
+      ],
+      "backupUrls": []
+    }
+  },
+  {
+    "plugin": "kg",
+    "declared": [
+      "480p",
+      "720p",
+      "1080p",
+      "4k"
+    ],
+    "source": {
+      "url": "https://video.test/kg-sq.mp4",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "1080p",
+      "mimeType": "video/mp4",
+      "size": 4096,
+      "availableVideoQualities": [
+        {
+          "key": "720p",
+          "label": "720p",
+          "height": 720,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        },
+        {
+          "key": "1080p",
+          "label": "1080p",
+          "height": 1080,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        },
+        {
+          "key": "4k",
+          "label": "4k",
+          "height": 2160,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        }
+      ],
+      "backupUrls": []
+    }
+  },
+  {
+    "plugin": "kw",
+    "declared": [
+      "240p",
+      "360p",
+      "480p",
+      "720p",
+      "1080p"
+    ],
+    "source": {
+      "url": "https://video.test/kw.mp4",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "240p",
+      "mimeType": "video/mp4",
+      "bitrate": 1000000,
+      "availableVideoQualities": [
+        {
+          "key": "240p",
+          "label": "240p",
+          "height": 240,
+          "mimeType": "video/mp4"
+        }
+      ]
+    }
+  },
+  {
+    "plugin": "mg",
+    "declared": [
+      "480p",
+      "720p",
+      "1080p",
+      "4k"
+    ],
+    "source": {
+      "url": "https://video.test/mg.m3u8",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "1080p",
+      "mimeType": "application/vnd.apple.mpegurl",
+      "size": 4096,
+      "availableVideoQualities": [
+        {
+          "key": "1080p",
+          "label": "1080p",
+          "size": 4096,
+          "mimeType": "application/vnd.apple.mpegurl"
+        }
+      ],
+      "expiresAt": 1789399488529
+    }
+  },
+  {
+    "plugin": "bilibili",
+    "declared": [
+      "360p",
+      "480p",
+      "720p",
+      "720p60",
+      "1080p",
+      "1080p+",
+      "1080p60",
+      "4k",
+      "hdr",
+      "dolby_vision",
+      "8k"
+    ],
+    "source": {
+      "url": "https://video.test/bilibili.mp4",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "1080p",
+      "mimeType": "video/mp4",
+      "duration": 120,
+      "size": "4.0KB",
+      "availableVideoQualities": [
+        {
+          "key": "1080p",
+          "label": "1080p",
+          "size": "4.0KB",
+          "mimeType": "video/mp4"
+        }
+      ],
+      "backupUrls": []
+    }
+  },
+  {
+    "plugin": "qishui",
+    "declared": [
+      "360p",
+      "480p",
+      "720p",
+      "1080p"
+    ],
+    "source": {
+      "url": "https://video.test/qishui.mp4",
+      "headers": {
+        "Referer": "https://mv.test/",
+        "User-Agent": "MVFixture"
+      },
+      "userAgent": "MVFixture",
+      "videoQuality": "1080p",
+      "mimeType": "video/mp4",
+      "width": 1920,
+      "height": 1080,
+      "size": 4096,
+      "availableVideoQualities": [
+        {
+          "key": "1080p",
+          "label": "1080p",
+          "width": 1920,
+          "height": 1080,
+          "size": 4096,
+          "mimeType": "video/mp4"
+        }
+      ]
+    }
+  }
+]

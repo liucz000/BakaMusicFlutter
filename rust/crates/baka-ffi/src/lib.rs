@@ -51,6 +51,7 @@ mod playback_queue;
 mod plugin_activation;
 mod quality_request;
 mod video_request;
+mod video_download;
 mod webdav;
 mod wallpaper;
 
@@ -945,6 +946,9 @@ unsafe fn call_impl(
             music_identity::metadata(args.first().unwrap_or(&serde_json::Value::Null)).to_string(),
         );
     }
+    if entry == "__mvDownload" {
+        return to_c_string(video_download::command(&engine.rt, &args)?.to_string());
+    }
     if entry == "__mvProbeSize" {
         let result = engine.rt.block_on(video_request::probe_size(&args))?;
         return to_c_string(result.to_string());
@@ -1000,6 +1004,10 @@ unsafe fn call_impl(
         engine.rt.block_on(comment_request::resolve(&host, &args))?
     } else if entry == "getMvSource" {
         engine.rt.block_on(video_request::resolve(&host, &args))?
+    } else if entry == "__mvDownloadSource" {
+        engine.rt.block_on(video_request::resolve_download(&host, &args))?
+    } else if entry == "__mvQualityChoices" {
+        engine.rt.block_on(video_request::discover(&host, &args))?
     } else if entry == "getLyric" {
         engine.rt.block_on(lyric_request::get_lyric(&host, &args))?
     } else {

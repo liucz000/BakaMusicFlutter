@@ -687,6 +687,31 @@ class RustBridge {
     return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
   }
 
+  Future<VideoSource> getMvDownloadSource(
+    Track track, {
+    required String quality,
+  }) async {
+    final result = await callEntry(track.platform, '__mvDownloadSource', [
+      track.toPluginJson(),
+      quality,
+    ]);
+    return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
+  }
+
+  Future<VideoSource> discoverVideoQualities(
+    Track track,
+    VideoSource source,
+  ) async {
+    final choices = await callEntry(track.platform, '__mvQualityChoices', [
+      track.toPluginJson(),
+      source.json,
+    ]);
+    return VideoSource.fromJson({
+      ...source.json,
+      'availableVideoQualities': choices,
+    });
+  }
+
   Future<String> videoSizeText(Track track, VideoSource source) async {
     final result = await callEntry(track.platform, '__mvProbeSize', [
       source.json,

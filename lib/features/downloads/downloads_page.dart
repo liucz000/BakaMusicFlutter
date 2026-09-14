@@ -9,6 +9,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:path/path.dart' as p;
 
 import '../../download/download_service.dart';
+import '../mv/mv_labels.dart';
 import '../../services/backup_file_service.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
@@ -46,7 +47,7 @@ class DownloadsPage extends StatelessWidget {
       case DownloadTaskState.failed:
         return task.error ?? tr("下载失败");
       case DownloadTaskState.cancelled:
-        return tr("已取消 · 保留断点数据");
+        return task.isVideo ? tr('已取消 · 重试将重新下载') : tr("已取消 · 保留断点数据");
     }
   }
 
@@ -111,7 +112,14 @@ class DownloadsPage extends StatelessWidget {
                       Text(
                         [
                           task.track.artists.join(' / '),
-                          if (task.quality.isNotEmpty) task.quality,
+                          if (task.isVideo) 'MV',
+                          if (task.quality.isNotEmpty)
+                            task.isVideo
+                                ? formatMvQualityLabel(
+                                    task.qualityLabel ?? task.quality,
+                                    key: task.quality,
+                                  )
+                                : task.quality,
                         ].where((value) => value.isNotEmpty).join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -172,7 +180,7 @@ class DownloadsPage extends StatelessWidget {
                         icon: Icons.delete_forever_outlined,
                         destructive: true,
                       ),
-                    if (Platform.isIOS &&
+                    if ((Platform.isIOS || task.isVideo) &&
                         task.state == DownloadTaskState.completed &&
                         task.filePath.isNotEmpty &&
                         File(task.filePath).existsSync())

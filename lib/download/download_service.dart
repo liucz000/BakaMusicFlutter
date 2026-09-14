@@ -14,6 +14,8 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
+import '../data/model/music_video.dart';
+import 'video_download.dart';
 import '../rust/bridge.dart';
 import '../rust/download_quality.dart';
 import '../services/quality_resolver.dart';
@@ -125,6 +127,8 @@ class DownloadTask {
     this.error,
     this.warnings = const [],
     this.requestedQuality,
+    this.isVideo = false,
+    this.qualityLabel,
     this.generation = 0,
     DownloadNativePhase? nativePhase,
   }) : nativePhase =
@@ -145,6 +149,8 @@ class DownloadTask {
   /// Requested quality survives retries/restarts; missing-quality policy is
   /// read when the task starts. `quality` records the actual resolved quality.
   final String? requestedQuality;
+  final bool isVideo;
+  final String? qualityLabel;
   final int generation;
   final DownloadNativePhase nativePhase;
   final String filePath;
@@ -168,6 +174,7 @@ class DownloadTask {
     int? totalBytes,
     String? url,
     String? quality,
+    String? qualityLabel,
     String? filePath,
     String? error,
     bool clearError = false,
@@ -180,6 +187,8 @@ class DownloadTask {
     url: url ?? this.url,
     quality: quality ?? this.quality,
     requestedQuality: requestedQuality,
+    isVideo: isVideo,
+    qualityLabel: qualityLabel ?? this.qualityLabel,
     generation: generation ?? this.generation,
     nativePhase:
         nativePhase ??
@@ -208,6 +217,8 @@ class DownloadTask {
     'platform': track.platform,
     'url': url,
     'quality': quality,
+    if (isVideo) 'kind': 'video',
+    if (qualityLabel != null) 'qualityLabel': qualityLabel,
     if (requestedQuality != null) 'requestedQuality': requestedQuality,
     if (generation > 0) 'generation': generation,
     'nativePhase': nativePhase.name,
@@ -237,6 +248,8 @@ class DownloadTask {
       url: json['url']?.toString() ?? '',
       quality: json['quality']?.toString() ?? '',
       requestedQuality: json['requestedQuality'] as String?,
+      isVideo: json['kind'] == 'video',
+      qualityLabel: json['qualityLabel'] as String?,
       generation: parsedGeneration.clamp(0, 1 << 53).toInt(),
       nativePhase: phase,
       filePath: json['filePath']?.toString() ?? '',
@@ -455,7 +468,11 @@ class DownloadService {
       final generation = rawGeneration is num ? rawGeneration.toInt() : null;
       if (taskId == null || generation == null) continue;
       final current = _tasks[taskId];
-      if (current == null || current.generation != generation) continue;
+      if (current == null ||
+          current.isVideo ||
+          current.generation != generation) {
+        continue;
+      }
       final rawState = remote['urlSessionState'];
       final state = rawState is num ? rawState.toInt() : null;
       if (state != 0 && state != 1) continue;
@@ -474,7 +491,8 @@ class DownloadService {
     // Requeue only locally active tasks with no matching native task, and
     // advance generation so a late callback cannot resurrect the orphan.
     for (final task in _tasks.values.toList()) {
-      if (task.state != DownloadTaskState.downloading ||
+      if (task.isVideo ||
+          task.state != DownloadTaskState.downloading ||
           matchedTaskIds.contains(task.id)) {
         continue;
       }
@@ -611,6 +629,50 @@ class DownloadService {
     return true;
   }
 
+  static String videoTaskId(Track track, String quality) =>
+      'mv:${jsonEncode([track.platform, track.raw['videoId'] ?? track.raw['mvVid'] ?? track.raw['mv'] ?? track.id, quality])}';
+
+  DownloadTask? videoTask(Track track, String quality) =>
+      _tasks[videoTaskId(track, quality)];
+
+  /// MV downloads never share the audio task key or audio missing-quality policy.
+  bool enqueueVideo(Track track, VideoQuality quality) {
+    final key = videoTaskId(track, quality.key);
+    final previous = _tasks[key];
+    if (previous != null &&
+        previous.state != DownloadTaskState.failed &&
+        previous.state != DownloadTaskState.cancelled &&
+        !(previous.state == DownloadTaskState.completed &&
+            !File(previous.filePath).existsSync())) {
+      return false;
+    }
+    final name = formatDownloadFileName(
+      template: '${settingsNotifier.value.fileNameTemplate} [MV {quality}]',
+      track: track,
+      quality: quality.key,
+    );
+    final task = DownloadTask(
+      id: key,
+      track: track,
+      url: '',
+      quality: quality.key,
+      requestedQuality: quality.key,
+      qualityLabel: quality.label,
+      isVideo: true,
+      filePath: p.join(musicDir.path, '$name.mp4'),
+      state: DownloadTaskState.queued,
+      receivedBytes: 0,
+      totalBytes: 0,
+      generation: previous == null ? 0 : previous.generation + 1,
+    );
+    _tasks[key] = task;
+    if (!_taskOrder.contains(key)) _taskOrder.insert(0, key);
+    if (!_pendingOrder.contains(key)) _pendingOrder.add(key);
+    _notify();
+    _pump();
+    return true;
+  }
+
   void retry(String taskId) {
     final task = _tasks[taskId];
     if (task == null || !task.canRetry) {
@@ -666,7 +728,7 @@ class DownloadService {
     IosBackgroundDownloadEvent event,
   ) async {
     final task = _tasks[event.taskId];
-    if (task == null) return false;
+    if (task == null || task.isVideo) return false;
     final outcome = await _backgroundCoordinator.accept(
       phase: task.nativePhase.name,
       generation: task.generation,
@@ -857,7 +919,10 @@ class DownloadService {
   void _pump() {
     if (!_startQueue) return;
     while (_running.length < maxConcurrent && _pendingOrder.isNotEmpty) {
-      final key = _pendingOrder.removeAt(0);
+      // A cancelled generation must finish before its retry can reuse the slot.
+      final index = _pendingOrder.indexWhere((id) => !_running.contains(id));
+      if (index < 0) return;
+      final key = _pendingOrder.removeAt(index);
       final task = _tasks[key];
       if (task == null || task.state != DownloadTaskState.queued) continue;
       _running.add(key);
@@ -870,7 +935,9 @@ class DownloadService {
           clearError: true,
         ),
       );
-      final run = Platform.isIOS
+      final run = task.isVideo
+          ? _runVideoTask(key, token)
+          : Platform.isIOS
           ? _runIosBackgroundTask(key, token)
           : _runTask(key, token);
       unawaited(
@@ -878,6 +945,7 @@ class DownloadService {
             .catchError((Object error) {
               final current = _tasks[key];
               if (current != null &&
+                  current.generation == task.generation &&
                   current.state != DownloadTaskState.cancelled) {
                 _update(
                   current.copyWith(
@@ -996,6 +1064,72 @@ class DownloadService {
           receivedBytes: size,
           totalBytes: size,
           warnings: postprocess.warnings,
+          clearError: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _runVideoTask(
+    String id,
+    DownloadCancellationToken cancellation,
+  ) async {
+    var task = _tasks[id]!;
+    if (task.filePath.isEmpty) {
+      throw const IosDownloadStorageException('download_path_unavailable');
+    }
+    await DownloadDirectory.requestAccess();
+    await DownloadDirectory.prepare(p.dirname(task.filePath));
+    cancellation.throwIfCancelled();
+    final source = await _bridge.getMvDownloadSource(
+      task.track,
+      quality: task.requestedQuality ?? task.quality,
+    );
+    cancellation.throwIfCancelled();
+    // Never silently download a fallback under the user's selected quality name.
+    if (source.quality != (task.requestedQuality ?? task.quality)) {
+      throw StateError(tr('所选 MV 画质暂不可下载，请选择其他档位'));
+    }
+    task = task.copyWith(
+      url: source.url,
+      quality: source.quality,
+      qualityLabel: source.qualityLabel,
+      nativePhase: DownloadNativePhase.transferring,
+      receivedBytes: 0,
+      totalBytes: 0,
+    );
+    _update(task);
+    final path = await downloadVideoFile(
+      bridge: _bridge,
+      source: source,
+      destination: task.filePath,
+      isCancelled: () => cancellation.isCancelled,
+      onProgress: (received, total) {
+        final current = _tasks[id];
+        if (current != null &&
+            current.generation == task.generation &&
+            current.state == DownloadTaskState.downloading) {
+          _update(current.copyWith(receivedBytes: received, totalBytes: total));
+        }
+      },
+    );
+    if (cancellation.isCancelled) {
+      await File(path).delete();
+      cancellation.throwIfCancelled();
+    }
+    final size = await File(path).length();
+    if (cancellation.isCancelled) {
+      await File(path).delete();
+      cancellation.throwIfCancelled();
+    }
+    final current = _tasks[id];
+    if (current != null && current.generation == task.generation) {
+      _update(
+        current.copyWith(
+          state: DownloadTaskState.completed,
+          filePath: path,
+          receivedBytes: size,
+          totalBytes: size,
           clearError: true,
         ),
       );

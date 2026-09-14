@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import 'mv_labels.dart';
 
+enum MvDownloadState { idle, queued, downloading, completed, failed }
+
 /// Video and chrome share one viewport; toggling controls never resizes video.
 class MvPlayerSurface extends StatelessWidget {
   const MvPlayerSurface({
@@ -31,6 +33,9 @@ class MvPlayerSurface extends StatelessWidget {
     required this.onSeekEnd,
     this.quality,
     this.onQuality,
+    this.onDownload,
+    this.downloadState = MvDownloadState.idle,
+    this.downloadProgress,
     this.error,
     this.onRetry,
     this.changingSource = false,
@@ -50,7 +55,9 @@ class MvPlayerSurface extends StatelessWidget {
       onFullscreen,
       onSpeed,
       onSeekStart;
-  final VoidCallback? onQuality, onRetry;
+  final VoidCallback? onQuality, onRetry, onDownload;
+  final MvDownloadState downloadState;
+  final double? downloadProgress;
   final ValueChanged<double> onSeek, onSeekEnd;
 
   static String time(Duration value) {
@@ -148,13 +155,45 @@ class MvPlayerSurface extends StatelessWidget {
                   color: Colors.white,
                 ),
               ),
-              if (artist.isNotEmpty) ...[
+              if (artist.isNotEmpty || quality != null) ...[
                 const SizedBox(height: 3),
-                Text(
-                  artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                Row(
+                  key: const ValueKey('mv-heading-metadata'),
+                  children: [
+                    if (artist.isNotEmpty)
+                      Flexible(
+                        child: Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.white60,
+                          ),
+                        ),
+                      ),
+                    if (artist.isNotEmpty && quality != null)
+                      const Text(
+                        ' · ',
+                        style: TextStyle(fontSize: 12, color: Colors.white38),
+                      ),
+                    if (quality != null)
+                      Flexible(
+                        child: Tooltip(
+                          message: formatMvQualityLabel(quality!),
+                          child: Text(
+                            formatMvQualityLabel(quality!),
+                            key: const ValueKey('mv-heading-quality'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ],
@@ -242,23 +281,16 @@ class MvPlayerSurface extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: (compact ? 94 : 140) * scale,
-                        ),
-                        child: _label(
-                          quality == null
-                              ? tr("清晰度")
-                              : formatMvQualityLabel(quality!),
-                          tr("选择清晰度"),
-                          changingSource ? null : onQuality,
-                          dropdown: true,
-                        ),
-                      ),
                       _label(
                         formatMvSpeedLabel(speed),
                         tr("播放速度"),
                         ready && !changingSource ? onSpeed : null,
+                      ),
+                      _downloadButton(),
+                      _label(
+                        tr('画质'),
+                        tr('选择清晰度'),
+                        changingSource ? null : onQuality,
                       ),
                     ],
                   ),
@@ -275,6 +307,47 @@ class MvPlayerSurface extends StatelessWidget {
       ),
     ],
   );
+
+  Widget _downloadButton() {
+    final active =
+        downloadState == MvDownloadState.downloading ||
+        downloadState == MvDownloadState.queued;
+    final label = switch (downloadState) {
+      MvDownloadState.idle => tr('下载 MV'),
+      MvDownloadState.queued => tr('等待下载'),
+      MvDownloadState.downloading =>
+        downloadProgress == null
+            ? tr('正在下载')
+            : tr('下载进度：{0}%', [(downloadProgress! * 100).round()]),
+      MvDownloadState.completed => tr('下载完成，查看文件'),
+      MvDownloadState.failed => tr('下载失败，点击重试'),
+    };
+    return SizedBox.square(
+      dimension: 48,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (active)
+            IgnorePointer(
+              child: SizedBox.square(
+                dimension: 34,
+                child: CircularProgressIndicator(
+                  value: downloadProgress,
+                  strokeWidth: 2,
+                  color: Colors.white70,
+                  backgroundColor: Colors.white12,
+                ),
+              ),
+            ),
+          _icon(label, switch (downloadState) {
+            MvDownloadState.completed => Icons.check_rounded,
+            MvDownloadState.failed => Icons.refresh_rounded,
+            _ => Icons.file_download_outlined,
+          }, onDownload),
+        ],
+      ),
+    );
+  }
 
   Widget _middle() {
     if (error != null) {

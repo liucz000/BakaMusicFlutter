@@ -2,8 +2,8 @@
 use std::time::Duration;
 
 use baka_plugin_host::PluginHost;
-use reqwest::{Url, header};
-use serde_json::{Value, json};
+use reqwest::{header, Url};
+use serde_json::{json, Value};
 
 fn video_url(value: &Value) -> Option<String> {
     let mut url = Url::parse(value.as_str()?.trim()).ok()?;
@@ -193,6 +193,81 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
     normalize(result, requested, declared)
 }
 
+/// Bilibili's DASH fallback returns a video-only m4s. Resolve the companion
+/// audio through the same plugin contract rather than producing a silent file.
+pub async fn resolve_download(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
+    let mut source = resolve(host, args).await?;
+    let separate = Url::parse(source["url"].as_str().unwrap_or(""))
+        .ok()
+        .is_some_and(|u| u.path().to_ascii_lowercase().ends_with(".m4s"));
+    if separate && !source["audioSource"].is_object() {
+        let mut audio = tokio::time::timeout(
+            Duration::from_secs(15),
+            host.call_entry("getMediaSource", &[args[0].clone(), json!("320k")]),
+        )
+        .await
+        .map_err(|_| "MV audio source timed out")?
+        .map_err(|e| e.to_string())?;
+        if !audio["backupUrls"].is_array() {
+            audio["backupUrls"] = audio["backupUrl"].clone();
+        }
+        let audio = normalize(audio, "320k", &[])?;
+        source["audioSource"] = audio;
+    }
+    Ok(source)
+}
+
+/// Some plugins (WY/KW/Migu) only report the selected format. Probe their
+/// declared keys, but expose only actual returned choices, never guessed tiers.
+pub async fn discover(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
+    let track = args
+        .first()
+        .filter(|v| v.is_object())
+        .ok_or("missing MV track")?;
+    let initial = args.get(1).ok_or("missing MV source")?;
+    let mut choices = initial["availableVideoQualities"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let declared = host
+        .eval_json("module.exports.supportedVideoQualities || []")
+        .await
+        .map_err(|e| e.to_string())?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    for key in declared
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .take(16)
+    {
+        if choices.iter().any(|v| v["key"] == key) {
+            continue;
+        }
+        let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
+            break;
+        };
+        if let Ok(Ok(source)) = tokio::time::timeout(
+            remaining.min(Duration::from_secs(8)),
+            resolve(host, &[track.clone(), json!(key)]),
+        )
+        .await
+        {
+            for choice in source["availableVideoQualities"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if !choices.iter().any(|v| v["key"] == choice["key"]) {
+                    choices.push(choice.clone());
+                }
+            }
+        }
+    }
+    choices.sort_by_key(|v| std::cmp::Reverse(height(v)));
+    Ok(json!(choices))
+}
+
 fn is_stream(url: &str, mime: &str) -> bool {
     let path = Url::parse(url)
         .map(|v| v.path().to_lowercase())
@@ -294,6 +369,42 @@ pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seven_real_plugin_contract_fixtures_normalize_without_duplicate_keys() {
+        let fixtures: Value = serde_json::from_str(include_str!(
+            "../../../../test/fixtures/mv/plugin_sources.json"
+        ))
+        .unwrap();
+        assert_eq!(fixtures.as_array().unwrap().len(), 7);
+        for fixture in fixtures.as_array().unwrap() {
+            let source = normalize(
+                fixture["source"].clone(),
+                "1080p",
+                fixture["declared"].as_array().unwrap(),
+            )
+            .unwrap();
+            let choices = source["availableVideoQualities"].as_array().unwrap();
+            let keys: std::collections::HashSet<_> =
+                choices.iter().map(|v| v["key"].as_str().unwrap()).collect();
+            assert_eq!(keys.len(), choices.len(), "{}", fixture["plugin"]);
+            assert!(keys.contains(source["videoQuality"].as_str().unwrap()));
+            assert_eq!(source["headers"]["referer"], "https://mv.test/");
+        }
+    }
+
+    #[tokio::test]
+    async fn discover_selected_only_plugins_exposes_actual_tiers_not_fallback_aliases() {
+        let host = PluginHost::new("mv-discover").await.unwrap();
+        host.load_script("module.exports={supportedVideoQualities:['480p','720p','1080p','4k'],getMvSource:async(t,q)=>{let k=q==='4k'?'1080p':q;return {url:'https://video.test/a',videoQuality:k,availableVideoQualities:[{key:k}]}}}").await.unwrap();
+        let track = json!({"id":42});
+        let initial = resolve(&host, &[track.clone(), json!("1080p")])
+            .await
+            .unwrap();
+        let choices = discover(&host, &[track, initial]).await.unwrap();
+        assert_eq!(choices.as_array().unwrap().len(), 3);
+        assert!(choices.as_array().unwrap().iter().all(|v| v["key"] != "4k"));
+    }
 
     #[test]
     fn display_quality_resolves_to_selectable_key_without_duplicate() {

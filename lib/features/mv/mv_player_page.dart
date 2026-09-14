@@ -1,6 +1,10 @@
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
+import 'dart:io';
+
+import '../../download/download_service.dart';
+import '../../services/backup_file_service.dart';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
@@ -38,11 +42,15 @@ class _MvPlayerPageState extends State<MvPlayerPage>
   String? _startError;
   Timer? _hideTimer;
   Future<void>? _cleanupFuture;
+  String? _downloadQuality;
+  bool _optionsOpen = false;
+  final _downloads = DownloadService.instance;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _downloads.tasksNotifier.addListener(_downloadChanged);
     _playback = MvPlaybackController(
       resolve: (quality) =>
           RustBridge.instance.getMvSource(widget.track, quality: quality),
@@ -89,6 +97,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
     if (!mounted) return;
     _hideTimer?.cancel();
     setState(() => _controls = true);
+    if (_optionsOpen) return;
     _hideTimer = Timer(const Duration(seconds: 4), () {
       if (mounted &&
           (_playback.player?.value.isPlaying ?? false) &&
@@ -145,10 +154,68 @@ class _MvPlayerPageState extends State<MvPlayerPage>
   void dispose() {
     _closing = true;
     WidgetsBinding.instance.removeObserver(this);
+    _downloads.tasksNotifier.removeListener(_downloadChanged);
     _hideTimer?.cancel();
     unawaited(_cleanup());
     _playback.dispose();
     super.dispose();
+  }
+
+  void _downloadChanged() {
+    if (mounted && !_closing) setState(() {});
+  }
+
+  DownloadTask? get _downloadTask {
+    final quality = _downloadQuality ?? _playback.source?.quality;
+    return quality == null ? null : _downloads.videoTask(widget.track, quality);
+  }
+
+  Future<void> _download() async {
+    final source = _playback.source;
+    if (source == null) return;
+    _hideTimer?.cancel();
+    var task = _downloadTask;
+    task ??= _downloads.videoTask(widget.track, source.quality);
+    if (task != null &&
+        (task.state == DownloadTaskState.queued ||
+            task.state == DownloadTaskState.downloading ||
+            task.state == DownloadTaskState.completed)) {
+      _downloadQuality = task.requestedQuality ?? task.quality;
+      final action = await _showOptions<String>(
+        MvDownloadTaskSheet(task: task, service: _downloads),
+      );
+      if (!mounted || action != 'choose') {
+        _revealControls();
+        return;
+      }
+    }
+    final quality = await _showOptions<String>(
+      MvQualitySheet(track: widget.track, source: source, forDownload: true),
+    );
+    if (!mounted || quality == null) {
+      _revealControls();
+      return;
+    }
+    // The selection sheet can discover tiers absent from the initial response.
+    final option =
+        source.qualities.where((q) => q.key == quality).firstOrNull ??
+        VideoQuality(key: quality, label: quality);
+    _downloadQuality = quality;
+    try {
+      final added = _downloads.enqueueVideo(widget.track, option);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(added ? tr('MV 已加入下载列表') : tr('该画质已在下载列表中'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(tr('MV 下载失败，请重试'))));
+      }
+    }
+    _revealControls();
   }
 
   Future<void> _chooseQuality() async {
@@ -181,7 +248,18 @@ class _MvPlayerPageState extends State<MvPlayerPage>
     if (mounted) _revealControls();
   }
 
-  Future<T?> _showOptions<T>(Widget child) {
+  Future<T?> _showOptions<T>(Widget child) async {
+    _optionsOpen = true;
+    _hideTimer?.cancel();
+    try {
+      return await _presentOptions<T>(child);
+    } finally {
+      _optionsOpen = false;
+      _revealControls();
+    }
+  }
+
+  Future<T?> _presentOptions<T>(Widget child) {
     final theme = ThemeData.dark(useMaterial3: true).copyWith(
       colorScheme: const ColorScheme.dark(
         primary: Colors.white,
@@ -299,6 +377,18 @@ class _MvPlayerPageState extends State<MvPlayerPage>
                     : Duration.zero,
                 speed: _playback.speed,
                 quality: _playback.source?.qualityLabel,
+                onDownload: _playback.source == null ? null : _download,
+                downloadState: switch (_downloadTask?.state) {
+                  DownloadTaskState.queued => MvDownloadState.queued,
+                  DownloadTaskState.downloading => MvDownloadState.downloading,
+                  DownloadTaskState.completed => MvDownloadState.completed,
+                  DownloadTaskState.failed ||
+                  DownloadTaskState.cancelled => MvDownloadState.failed,
+                  _ => MvDownloadState.idle,
+                },
+                downloadProgress: (_downloadTask?.totalBytes ?? 0) > 0
+                    ? _downloadTask!.progress
+                    : null,
                 error: _startError ?? _playback.error,
                 onBack: _back,
                 onToggleControls: () {
@@ -341,7 +431,13 @@ class _MvPlayerPageState extends State<MvPlayerPage>
 }
 
 class MvQualitySheet extends StatefulWidget {
-  const MvQualitySheet({super.key, required this.track, required this.source});
+  const MvQualitySheet({
+    super.key,
+    required this.track,
+    required this.source,
+    this.forDownload = false,
+  });
+  final bool forDownload;
   final Track track;
   final VideoSource source;
 
@@ -351,15 +447,35 @@ class MvQualitySheet extends StatefulWidget {
 
 class _MvQualitySheetState extends State<MvQualitySheet> {
   final Map<String, String> _sizes = {};
+  late VideoSource _source = widget.source;
+  bool _discovering = true;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadSizes());
+    unawaited(_discover());
+  }
+
+  Future<void> _discover() async {
+    try {
+      if (RustBridge.isReady) {
+        final discovered = await RustBridge.instance.discoverVideoQualities(
+          widget.track,
+          widget.source,
+        );
+        if (mounted) setState(() => _source = discovered);
+      }
+    } catch (_) {
+      /* Existing known choices remain selectable offline. */
+    }
+    if (mounted) {
+      setState(() => _discovering = false);
+      await _loadSizes();
+    }
   }
 
   Future<void> _loadSizes() async {
-    for (final quality in widget.source.qualities) {
+    for (final quality in _source.qualities) {
       if (!mounted) return;
       if (quality.sizeText.isNotEmpty) continue;
       var text = tr("大小未知");
@@ -386,9 +502,10 @@ class _MvQualitySheetState extends State<MvQualitySheet> {
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     return _MvOptions(
-      title: tr("清晰度"),
+      title: widget.forDownload ? tr("下载 MV · 选择画质") : tr("清晰度"),
       children: [
-        for (final quality in widget.source.qualities)
+        if (_discovering) const LinearProgressIndicator(minHeight: 2),
+        for (final quality in _source.qualities)
           _MvOptionRow(
             label: formatMvQualityLabel(quality.label, key: quality.key),
             detail: quality.sizeText.isNotEmpty
@@ -400,6 +517,120 @@ class _MvQualitySheetState extends State<MvQualitySheet> {
       ],
     );
   }
+}
+
+class MvDownloadTaskSheet extends StatelessWidget {
+  const MvDownloadTaskSheet({
+    super.key,
+    required this.task,
+    required this.service,
+  });
+  final DownloadTask task;
+  final DownloadService service;
+
+  @override
+  Widget build(
+    BuildContext context,
+  ) => ValueListenableBuilder<List<DownloadTask>>(
+    valueListenable: service.tasksNotifier,
+    builder: (context, tasks, _) {
+      final current = tasks.where((t) => t.id == task.id).firstOrNull ?? task;
+      final active =
+          current.state == DownloadTaskState.queued ||
+          current.state == DownloadTaskState.downloading;
+      return _MvOptions(
+        title: tr('MV 下载'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(current.track.title),
+                const SizedBox(height: 6),
+                Text(
+                  formatMvQualityLabel(
+                    current.qualityLabel ?? current.quality,
+                    key: current.quality,
+                  ),
+                ),
+                if (active) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: current.totalBytes > 0 ? current.progress : null,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    current.totalBytes > 0
+                        ? '${(current.progress * 100).round()}%'
+                        : tr('正在下载'),
+                  ),
+                ],
+                if (current.error != null) Text(current.error!),
+                if (current.state == DownloadTaskState.completed) ...[
+                  const SizedBox(height: 12),
+                  SelectableText(current.filePath),
+                ],
+              ],
+            ),
+          ),
+          if (active)
+            _MvOptionRow(
+              label: tr('取消下载'),
+              selected: false,
+              onTap: () {
+                unawaited(service.cancel(current.id));
+              },
+            ),
+          if (current.canRetry)
+            _MvOptionRow(
+              label: tr('重新下载'),
+              selected: false,
+              onTap: () => service.retry(current.id),
+            ),
+          if (current.state == DownloadTaskState.completed &&
+              File(current.filePath).existsSync())
+            _MvOptionRow(
+              label: tr('导出文件'),
+              selected: false,
+              onTap: () async {
+                try {
+                  final path = await BackupFileService.saveFile(
+                    current.filePath,
+                    mimeType: switch (current.filePath.split('.').last) {
+                      'ts' => 'video/mp2t',
+                      'flv' => 'video/x-flv',
+                      'webm' => 'video/webm',
+                      _ => 'video/mp4',
+                    },
+                  );
+                  if (context.mounted && path != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(tr('文件已导出：{0}', [path]))),
+                    );
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(tr('导出失败，请重试'))));
+                  }
+                }
+              },
+            ),
+          _MvOptionRow(
+            label: tr('下载其他画质'),
+            selected: false,
+            onTap: () => Navigator.pop(context, 'choose'),
+          ),
+          _MvOptionRow(
+            label: tr('关闭'),
+            selected: false,
+            onTap: () => Navigator.pop(context),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class MvSpeedSheet extends StatelessWidget {

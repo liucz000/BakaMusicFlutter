@@ -16,6 +16,9 @@ void main() {
     ValueChanged<double>? seek,
     VoidCallback? fullscreen,
     VoidCallback? quality,
+    VoidCallback? download,
+    MvDownloadState downloadState = MvDownloadState.idle,
+    double? downloadProgress,
   }) => MaterialApp(
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
@@ -54,9 +57,33 @@ void main() {
         onSeekStart: () {},
         onSeekEnd: (_) {},
         onQuality: quality ?? () {},
+        onDownload: download ?? () {},
+        downloadState: downloadState,
+        downloadProgress: downloadProgress,
       ),
     ),
   );
+
+  testWidgets('download control shows live progress and completed state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      view(downloadState: MvDownloadState.downloading, downloadProgress: .42),
+    );
+    expect(find.byTooltip('下载进度：42%'), findsOneWidget);
+    expect(
+      tester
+          .widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator),
+          )
+          .value,
+      .42,
+    );
+    await tester.pumpWidget(view(downloadState: MvDownloadState.completed));
+    expect(find.byTooltip('下载完成，查看文件'), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
 
   testWidgets(
     'video occupies full viewport with either visible or hidden chrome',
@@ -100,7 +127,7 @@ void main() {
       await tester.pumpWidget(
         view(quality: () => qualities++, fullscreen: () => fullscreens++),
       );
-      await tester.tap(find.text('1080P HDR'));
+      await tester.tap(find.byTooltip('选择清晰度'));
       await tester.tap(find.byTooltip('全屏'));
       expect(qualities, 1);
       expect(fullscreens, 1);
@@ -111,6 +138,36 @@ void main() {
       expect(slider.secondaryTrackValue, 60000);
     },
   );
+
+  testWidgets('PC metadata hierarchy and mobile speed/download/quality order', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var downloads = 0;
+    await tester.pumpWidget(view(download: () => downloads++));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mv-heading-metadata')),
+        matching: find.text('1080P HDR'),
+      ),
+      findsOneWidget,
+    );
+    final speed = find.byTooltip('播放速度');
+    final download = find.byTooltip('下载 MV');
+    final quality = find.byTooltip('选择清晰度');
+    expect(tester.getCenter(speed).dx, lessThan(tester.getCenter(download).dx));
+    expect(
+      tester.getCenter(download).dx,
+      lessThan(tester.getCenter(quality).dx),
+    );
+    expect(find.text('画质'), findsOneWidget);
+    expect(find.text('1x'), findsOneWidget);
+    await tester.tap(download);
+    expect(downloads, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final size in [
     const Size(320, 320),
