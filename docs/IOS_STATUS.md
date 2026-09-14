@@ -58,6 +58,19 @@
   零问题；未执行 Swift 编译、Apple 后台唤醒和真机网络测试。
 - 下一步：在 `DownloadService` 中接入 coordinator，完成目标文件校验后运行后处理，再持久化 phase 和任务状态。
 
+## 本次 M4 后台事件接入下载账本（2026-09-14）
+
+- 已实现（本提交；Dart 主机验证通过，Apple/设备待验证）：`DownloadService.handleIosBackgroundEvent`
+  按 taskId/generation 查找任务，将 progress 更新到账本；failed/cancelled 写入对应终态；completed 先读取
+  目标文件并执行媒体魔数校验，再进入现有歌词/封面/标签后处理，最后持久化 completed 与文件大小。
+- 完成事件具备幂等保护；处理期间若任务 generation 已变化则丢弃结果，避免旧后台回调覆盖重试任务。后台路由器
+  支持注入，主机测试不需要加载旧 native DLL。
+- 本轮仍未在 iOS 真机执行 URLSession 下载、文件提供器或网络中断恢复；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：后台路由测试 **4 项通过**，下载/账本专项 **8 项通过**，
+  `flutter analyze --no-pub` 零问题，iOS Python 回归 **77 项通过**。
+- 下一步：在 GitHub macOS runner 重建 Rust 库后进行 Swift 编译，接入真实 EventChannel，验证冷启动、乱序、取消后
+  完成以及后处理失败重试。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

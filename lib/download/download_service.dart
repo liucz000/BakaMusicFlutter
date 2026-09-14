@@ -21,6 +21,7 @@ import 'download_directory.dart';
 import 'download_postprocess.dart';
 import 'download_state_ffi.dart';
 import 'file_naming.dart';
+import 'ios_background_download.dart';
 import 'ios_download_storage.dart';
 
 enum DownloadTaskState { queued, downloading, completed, failed, cancelled }
@@ -274,8 +275,11 @@ class DownloadService {
     this.musicDir,
     IosDownloadStorage? iosStorage,
     bool startQueue,
+    IosBackgroundDownloadCoordinator? backgroundCoordinator,
   ) : _iosStorage = iosStorage,
-      _startQueue = startQueue;
+      _startQueue = startQueue,
+      _backgroundCoordinator =
+          backgroundCoordinator ?? IosBackgroundDownloadCoordinator();
 
   static const maxConcurrent = 2;
 
@@ -305,6 +309,7 @@ class DownloadService {
   final QualityResolver _resolver;
   final RustBridge _bridge;
   final IosDownloadStorage? _iosStorage;
+  final IosBackgroundDownloadCoordinator _backgroundCoordinator;
   final bool _startQueue;
   Directory musicDir;
   final ValueNotifier<String> directoryNotifier = ValueNotifier('');
@@ -347,6 +352,7 @@ class DownloadService {
     RustBridge bridge, {
     IosDownloadStorage? iosStorage,
     bool startQueue = true,
+    IosBackgroundDownloadCoordinator? backgroundCoordinator,
   }) async {
     final service = DownloadService._(
       resolver,
@@ -356,6 +362,7 @@ class DownloadService {
           : Directory(iosStorage.directory),
       iosStorage,
       startQueue,
+      backgroundCoordinator,
     );
     service.directoryNotifier.value = service.musicDir.path;
     await service._restore();
@@ -381,7 +388,14 @@ class DownloadService {
     QualityResolver resolver,
     RustBridge bridge, {
     required IosDownloadStorage iosStorage,
-  }) => _open(resolver, bridge, iosStorage: iosStorage, startQueue: false);
+    IosBackgroundDownloadCoordinator? backgroundCoordinator,
+  }) => _open(
+    resolver,
+    bridge,
+    iosStorage: iosStorage,
+    startQueue: false,
+    backgroundCoordinator: backgroundCoordinator,
+  );
 
   @visibleForTesting
   Future<void> persistForTesting() {
@@ -555,6 +569,111 @@ class DownloadService {
     if (deletePartial && task.filePath.isNotEmpty) {
       final part = File(createDownloadPartPath(task.filePath, task.id));
       if (await part.exists()) await part.delete();
+    }
+  }
+
+  /// Consume one iOS URLSession event. Rust remains authoritative for event
+  /// ordering; this method only applies an accepted result to the Flutter
+  /// ledger and performs file validation/post-processing for completed files.
+  Future<bool> handleIosBackgroundEvent(
+    IosBackgroundDownloadEvent event,
+  ) async {
+    final task = _tasks[event.taskId];
+    if (task == null) return false;
+    final outcome = await _backgroundCoordinator.accept(
+      phase: task.nativePhase.name,
+      generation: task.generation,
+      event: event,
+    );
+    if (outcome['accepted'] != true) return false;
+
+    final phaseName = outcome['phase']?.toString();
+    final phase = DownloadNativePhase.values.firstWhere(
+      (value) => value.name == phaseName,
+      orElse: () => task.nativePhase,
+    );
+    if (event.kind == 'progress') {
+      _update(
+        task.copyWith(
+          nativePhase: phase,
+          receivedBytes: event.receivedBytes ?? task.receivedBytes,
+          totalBytes: event.totalBytes ?? task.totalBytes,
+        ),
+      );
+      return true;
+    }
+    if (event.kind == 'failed') {
+      _update(
+        task.copyWith(
+          state: DownloadTaskState.failed,
+          nativePhase: DownloadNativePhase.failed,
+          error: event.error ?? tr('后台下载失败'),
+        ),
+      );
+      return true;
+    }
+    if (event.kind == 'cancelled') {
+      _update(
+        task.copyWith(
+          state: DownloadTaskState.cancelled,
+          nativePhase: DownloadNativePhase.cancelled,
+          error: event.error ?? tr('已取消'),
+        ),
+      );
+      return true;
+    }
+    if (event.kind != 'completed' ||
+        event.path == null ||
+        event.path!.isEmpty) {
+      return outcome['reason'] == 'no_state_change';
+    }
+    if (task.state == DownloadTaskState.completed &&
+        task.filePath == event.path) {
+      return true;
+    }
+    final file = File(event.path!);
+    if (!await file.exists()) return false;
+    try {
+      final signature = await file
+          .openRead(0, 64 * 1024)
+          .fold<List<int>>(<int>[], (bytes, chunk) => bytes..addAll(chunk));
+      validateMediaFileSignature(Uint8List.fromList(signature), event.path!);
+      _update(task.copyWith(nativePhase: DownloadNativePhase.postprocessing));
+      final postprocess = await postprocessDownloadedTrack(
+        filePath: event.path!,
+        track: task.track,
+        bridge: _bridge,
+        options: settingsNotifier.value.postprocess,
+      );
+      final size = await file.length();
+      final current = _tasks[event.taskId];
+      if (current == null || current.generation != task.generation) {
+        return false;
+      }
+      _update(
+        current.copyWith(
+          state: DownloadTaskState.completed,
+          nativePhase: DownloadNativePhase.completed,
+          filePath: event.path!,
+          receivedBytes: size,
+          totalBytes: size,
+          warnings: postprocess.warnings,
+          clearError: true,
+        ),
+      );
+      return true;
+    } catch (error) {
+      final current = _tasks[event.taskId];
+      if (current != null && current.generation == task.generation) {
+        _update(
+          current.copyWith(
+            state: DownloadTaskState.failed,
+            nativePhase: DownloadNativePhase.failed,
+            error: error.toString(),
+          ),
+        );
+      }
+      return false;
     }
   }
 
