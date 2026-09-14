@@ -448,6 +448,7 @@ class DownloadService {
       return;
     }
     var changed = false;
+    final matchedTaskIds = <String>{};
     for (final remote in remoteTasks) {
       final taskId = remote['taskId']?.toString();
       final rawGeneration = remote['generation'];
@@ -458,6 +459,7 @@ class DownloadService {
       final rawState = remote['urlSessionState'];
       final state = rawState is num ? rawState.toInt() : null;
       if (state != 0 && state != 1) continue;
+      matchedTaskIds.add(taskId);
       if (current.state != DownloadTaskState.downloading) {
         _tasks[taskId] = current.copyWith(
           state: DownloadTaskState.downloading,
@@ -468,7 +470,27 @@ class DownloadService {
         changed = true;
       }
     }
-    if (changed) _notify();
+    // A process can be relaunched after iOS has discarded a background task.
+    // Requeue only locally active tasks with no matching native task, and
+    // advance generation so a late callback cannot resurrect the orphan.
+    for (final task in _tasks.values.toList()) {
+      if (task.state != DownloadTaskState.downloading ||
+          matchedTaskIds.contains(task.id)) {
+        continue;
+      }
+      _tasks[task.id] = task.copyWith(
+        state: DownloadTaskState.queued,
+        nativePhase: DownloadNativePhase.queued,
+        generation: task.generation + 1,
+        clearError: true,
+      );
+      if (!_pendingOrder.contains(task.id)) _pendingOrder.add(task.id);
+      changed = true;
+    }
+    if (changed) {
+      _notify();
+      _pump();
+    }
   }
 
   static Future<Directory> _resolveMusicDir() async {

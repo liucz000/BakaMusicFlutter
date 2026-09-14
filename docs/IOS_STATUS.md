@@ -137,6 +137,15 @@
 - 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归、Flutter 分析和后台下载专项通过；Apple/设备行为待 macOS runner。
 - 下一步：在 macOS runner 验证取消时序、重复 cancel 幂等性和重试 generation 的连续性。
 
+## 本次 M4 iOS 孤儿任务恢复（2026-09-14）
+
+- 已实现（本提交；主机验证通过，Apple/设备待验证）：启动对账记录 URLSession 活动任务；本地仍为 downloading
+  但原生任务已消失的孤儿记录会重新置为 queued、递增 generation 并重新进入队列，迟到回调不会覆盖新一代任务。
+- 仍存在的 URLSession 任务按原 generation 恢复为 downloading；未知 taskId 不写入本地账本，避免外部任务污染下载记录。
+- 本轮未执行 Swift 编译、系统回收后台任务、冷启动重排或真机验证；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归、Flutter 分析和后台下载专项通过；Apple/设备行为待 macOS runner。
+- 下一步：在 macOS runner 注入 session 任务消失场景，验证重排与旧回调隔离。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

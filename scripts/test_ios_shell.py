@@ -198,6 +198,8 @@ class IosShellTests(unittest.TestCase):
         for contract in (
             "_startIosBackgroundBridge",
             "_reconcileIosBackgroundTasks",
+            "matchedTaskIds",
+            "Requeue only locally active tasks",
             "handleIosBackgroundEvent",
             "_backgroundEventsSubscription",
             "_runIosBackgroundTask",

@@ -78,7 +78,10 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
  每次递增 generation，其他错误保持 failed 并交给用户手动 retry。真实网络中断和取消竞态待 Apple runner。
 
 2026-09-14 M4 取消竞态：iOS 取消同步调用原生 URLSession cancel，并递增 generation 隔离迟到事件；
-  真实取消后完成、重复取消和设备时序待 Apple runner。
+ 真实取消后完成、重复取消和设备时序待 Apple runner。
+
+2026-09-14 M4 孤儿任务恢复：启动对账发现本地 downloading 但 URLSession 任务已消失时，递增 generation 并重新排队；
+ 活动任务仍按原 generation 恢复。系统回收和冷启动重排待 Apple runner。
 
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
