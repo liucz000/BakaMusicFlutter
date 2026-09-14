@@ -2,6 +2,21 @@
 
 最后更新：2026-09-14（Asia/Shanghai）。
 
+## 本次共享 MV 媒体会话修复（2026-09-14）
+
+- 已实现（本提交；共享 Dart 层、主机验证通过）：对齐桌面端，以打开的 MV 条目设置独立 `video:` 媒体标识、
+  标题、歌手及 artwork/coverImg；同步视频实际时长、进度、倍速和播放状态。系统播放/暂停/定位/停止操作转发给 MV。
+- 退出 MV 恢复音乐媒体信息；视频期间隔离迟到的歌曲元数据、时长、封面和蓝牙歌词更新。无歌曲时退出清空 MV 元数据。
+- 验证（Windows）：`flutter test --no-pub test/mv_media_session_test.dart test/mv_playback_controller_test.dart
+  test/playback_loading_test.dart test/mv_options_test.dart test/mv_player_surface_test.dart` **33 项通过**；
+  `flutter analyze --no-pub` 零问题。包含初始加载失败、加载期间暂停、画质切换、通知栏控制及退出恢复回归。
+- 关联画质修复 `aa55b5c`：Rust 兼容插件返回显示名称作为 videoQuality，防止重复档位；保留高帧率与臻品/杜比标签。
+  `cargo test -p baka-ffi video_request --lib`（rust 目录）**4 项通过**，包括接口同结构的 8 档匿名 fixture。
+- 扩展检查 `test/localization_test.dart` 发现现有 `lib/download/download_service.dart` 中“后台下载失败”缺失词条，
+  与本次 MV 改动无关，未混入修复。
+- 待验证：iOS Now Playing、Android 通知栏、锁屏和后台播放需平台/真机证据；未执行 Apple 构建或真机验证。
+  后续安装包含 Rust 更新的新构建，验证 MV 进入/退出、切档和系统按键。既有 iOS 待补齐项和免费账户签名/续签限制仍按本文及实施计划跟踪。
+
 ## 本次 M4 下载状态 FFI 契约（2026-09-14）
 
 - 已实现（本提交；Rust/Flutter 主机验证通过，Apple/设备待接入）：新增

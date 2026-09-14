@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/data/model/music_video.dart';
+import 'package:baka_music/services/mv_playback_controller.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+import 'mv_playback_controller_test.dart' show FakeVideoPlatform, source;
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ControlledAudioPlayer audio;
+  late BakaAudioHandler handler;
+  late MvPlaybackController video;
+  late FakeVideoPlatform platform;
+  final song = Track(platform: 'fixture', id: 1, title: 'Song');
+  final mv = Track(
+    platform: 'fixture',
+    id: 2,
+    title: 'MV title',
+    artists: ['MV artist'],
+    raw: {'mv': 'vid2', 'coverImg': 'https://video.test/cover.jpg'},
+  );
+  const songItem = MediaItem(
+    id: 'song:1',
+    title: 'Song',
+    duration: Duration(minutes: 5),
+  );
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.ryanheise.audio_session'),
+          (_) async => null,
+        );
+    platform = FakeVideoPlatform();
+    VideoPlayerPlatform.instance = platform;
+    audio = ControlledAudioPlayer();
+    audio.loaded.complete(null);
+    handler = BakaAudioHandler(audioPlayer: audio);
+    handler.publishMusicMediaItem(songItem);
+    handler.metadataTrack.value = song;
+    video = MvPlaybackController(
+      resolve: (q) async => source(q ?? '1080p'),
+      mixWithOthers: () => false,
+    );
+  });
+  tearDown(() async {
+    handler.setVideoSuspended(false);
+    await video.close();
+    video.dispose();
+    await audio.dispose();
+  });
+
+  test('MV owns metadata, duration, transport and restores the song', () async {
+    handler.setVideoSuspended(true);
+    handler.attachVideo(video, mv);
+    expect(handler.mediaItem.value!.id, 'video:fixture:vid2');
+    expect(handler.mediaItem.value!.title, 'MV title');
+    expect(handler.mediaItem.value!.artist, 'MV artist');
+    expect(
+      handler.mediaItem.value!.artUri.toString(),
+      'https://video.test/cover.jpg',
+    );
+    expect(handler.mediaItem.value!.duration, isNull);
+    await video.load();
+    expect(handler.mediaItem.value!.duration, const Duration(minutes: 3));
+    expect(handler.playbackState.value.playing, isTrue);
+    expect(handler.playbackState.value.controls.first, MediaControl.pause);
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.ready,
+    );
+    await handler.pause();
+    expect(video.player!.value.isPlaying, isFalse);
+    await handler.seek(const Duration(seconds: 42));
+    expect(
+      handler.playbackState.value.updatePosition,
+      const Duration(seconds: 42),
+    );
+    await handler.play();
+    await handler.play(); // Play is not a toggle.
+    expect(video.player!.value.isPlaying, isTrue);
+    await video.setSpeed(1.5);
+    await video.load(quality: '720p');
+    expect(handler.mediaItem.value!.title, 'MV title');
+    expect(handler.playbackState.value.speed, 1.5);
+    await handler.stop();
+    expect(video.player!.value.isPlaying, isFalse);
+    expect(video.player!.value.position, Duration.zero);
+    expect(audio.plays, 0);
+    expect(audio.pauses, 0);
+    expect(audio.seeks, 0);
+    expect(audio.stops, 0);
+    handler.setVideoSuspended(false);
+    expect(handler.mediaItem.value, songItem);
+    handler.setVideoSuspended(false);
+    expect(handler.mediaItem.value, songItem);
+    await video.play(); // Detached video events cannot replace restored music.
+    expect(handler.mediaItem.value, songItem);
+  });
+
+  test('late music metadata, lyrics and state do not overwrite MV', () async {
+    handler.setVideoSuspended(true);
+    handler.attachVideo(video, mv);
+    await video.load();
+    handler.setBluetoothLyric('Old song lyric');
+    handler.updateTrackMetadata(
+      Track(platform: 'fixture', id: 1, title: 'Updated song'),
+    );
+    handler.setSelectionState(pending: true, playing: false);
+    handler.refreshLocalizedControls();
+    expect(handler.mediaItem.value!.title, 'MV title');
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.ready,
+    );
+    expect(handler.playbackState.value.playing, isTrue);
+    handler.setVideoSuspended(false);
+    expect(handler.mediaItem.value!.title, 'Updated song');
+    expect(handler.mediaItem.value!.id, 'song:1');
+  });
+
+  test(
+    'pause during resolution survives load; close without music clears item',
+    () async {
+      await video.close();
+      video.dispose();
+      final pending = Completer<VideoSource>();
+      video = MvPlaybackController(
+        resolve: (_) => pending.future,
+        mixWithOthers: () => false,
+      );
+      handler.mediaItem.add(null);
+      handler.setVideoSuspended(true);
+      handler.attachVideo(video, mv);
+      final load = video.load();
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.loading,
+      );
+      await handler.pause();
+      pending.complete(source('1080p'));
+      await load;
+      expect(video.player!.value.isPlaying, isFalse);
+      await handler.play();
+      expect(video.player!.value.isPlaying, isTrue);
+      handler.setVideoSuspended(false);
+      expect(handler.mediaItem.value, isNull);
+    },
+  );
+
+  test(
+    'failed initial load retains MV identity and restores music on exit',
+    () async {
+      platform.failUrls.add('https://video.test/1080p.mp4');
+      handler.setVideoSuspended(true);
+      handler.attachVideo(video, mv);
+      await video.load();
+      expect(handler.mediaItem.value!.title, 'MV title');
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.error,
+      );
+      handler.setVideoSuspended(false);
+      expect(handler.mediaItem.value, songItem);
+    },
+  );
+}

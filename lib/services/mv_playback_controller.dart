@@ -141,6 +141,18 @@ class MvPlaybackController extends ChangeNotifier {
     }
   }
 
+  /// Idempotent system play command, including play intent while resolving.
+  Future<void> play() async {
+    if (_closed) return;
+    _wantsPlaying = true;
+    final current = _player;
+    if (busy || current == null) return;
+    if (current.value.isCompleted) {
+      await _command(() => current.seekTo(Duration.zero));
+    }
+    await _command(current.play);
+  }
+
   Future<void> toggle() async {
     final current = _player;
     if (busy || current == null || _closed) return;

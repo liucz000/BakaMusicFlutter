@@ -58,6 +58,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
         return;
       }
       _releaseMusic = release;
+      PlayerService.instance.handler.attachVideo(_playback, widget.track);
       final session = await AudioSession.instance;
       if (!mounted || _closing) return;
       _noisy = session.becomingNoisyEventStream.listen(

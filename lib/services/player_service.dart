@@ -29,6 +29,7 @@ import 'media_notification.dart';
 import 'background_playback.dart';
 import 'playback_state_persistence.dart';
 import 'mixing_audio_player.dart';
+import 'mv_playback_controller.dart';
 
 enum BakaLoopMode { off, one, all }
 
@@ -66,6 +67,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   String? _bluetoothLyric;
 
   void setBluetoothLyric(String? line) {
+    if (_videoSuspended) return;
     _bluetoothLyric = line;
     final item = mediaItem.value;
     final track = metadataTrack.value;
@@ -89,6 +91,82 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   bool _videoSuspended = false;
+  MvPlaybackController? _video;
+  Track? _videoTrack;
+  MediaItem? _musicMediaItem;
+
+  // Keep late music metadata separate while the video owns the media session.
+  void publishMusicMediaItem(MediaItem item) {
+    if (_videoSuspended) {
+      _musicMediaItem = item;
+    } else {
+      mediaItem.add(item);
+    }
+  }
+
+  void attachVideo(MvPlaybackController video, Track track) {
+    assert(_videoSuspended);
+    _video?.removeListener(_broadcastVideoState);
+    _video = video;
+    _videoTrack = track;
+    video.addListener(_broadcastVideoState);
+    _broadcastVideoState();
+  }
+
+  void _broadcastVideoState() {
+    final video = _video;
+    final track = _videoTrack;
+    if (!_videoSuspended || video == null || track == null) return;
+    final value = video.player?.value;
+    final duration = value?.isInitialized == true ? value!.duration : null;
+    final id =
+        'video:${track.platform}:${track.raw['videoId'] ?? track.raw['mv'] ?? track.id}';
+    final previous = mediaItem.value;
+    if (previous?.id != id || previous?.duration != duration) {
+      final artwork = track.artwork ?? track.raw['coverImg']?.toString();
+      mediaItem.add(
+        MediaItem(
+          id: id,
+          title: track.title,
+          artist: track.artists.join(', '),
+          album: track.album ?? track.platform,
+          artUri: artwork == null ? null : Uri.tryParse(artwork),
+          artHeaders: kArtworkRequestHeaders,
+          duration: duration,
+        ),
+      );
+    }
+    final playing = value?.isPlaying ?? false;
+    playbackState.add(
+      PlaybackState(
+        controls: [
+          playing ? MediaControl.pause : MediaControl.play,
+          MediaControl.stop,
+        ],
+        androidCompactActionIndices: const [0, 1],
+        systemActions: const {MediaAction.seek},
+        processingState:
+            video.error != null && (value == null || value.hasError)
+            ? AudioProcessingState.error
+            : video.busy
+            ? AudioProcessingState.loading
+            : value?.isCompleted == true
+            ? AudioProcessingState.completed
+            : value?.isBuffering == true
+            ? AudioProcessingState.buffering
+            : value?.isInitialized == true
+            ? AudioProcessingState.ready
+            : AudioProcessingState.idle,
+        playing: playing,
+        updatePosition: value?.position ?? Duration.zero,
+        bufferedPosition: value != null && value.buffered.isNotEmpty
+            ? value.buffered.last.end
+            : Duration.zero,
+        speed: video.speed,
+      ),
+    );
+  }
+
   bool _loadingSource = false;
   bool _selectionPending = false;
   bool _selectionPlaying = false;
@@ -104,6 +182,16 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   void setVideoSuspended(bool value) {
+    if (_videoSuspended == value) return;
+    if (value) {
+      _musicMediaItem = mediaItem.value;
+    } else {
+      _video?.removeListener(_broadcastVideoState);
+      _video = null;
+      _videoTrack = null;
+      mediaItem.add(_musicMediaItem);
+      _musicMediaItem = null;
+    }
     _videoSuspended = value;
     _broadcastState(player.playerState);
   }
@@ -126,12 +214,12 @@ class BakaAudioHandler extends BaseAudioHandler {
       (_) => _broadcastState(player.playerState),
     );
     player.durationStream.listen((duration) {
-      final item = mediaItem.value;
+      final item = _videoSuspended ? _musicMediaItem : mediaItem.value;
       if (item != null &&
           duration != null &&
           duration > Duration.zero &&
           item.duration != duration) {
-        mediaItem.add(item.copyWith(duration: duration));
+        publishMusicMediaItem(item.copyWith(duration: duration));
       }
     });
   }
@@ -139,6 +227,10 @@ class BakaAudioHandler extends BaseAudioHandler {
   void refreshLocalizedControls() => _broadcastState(player.playerState);
 
   void _broadcastState(PlayerState state) {
+    if (_videoSuspended && _video != null) {
+      _broadcastVideoState();
+      return;
+    }
     playbackState.add(
       playbackState.value.copyWith(
         controls: _videoSuspended
@@ -174,6 +266,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     String name, [
     Map<String, dynamic>? extras,
   ]) async {
+    if (_videoSuspended) return null;
     if (name == lyricsNotificationAction) {
       await onToggleDesktopLyrics?.call();
       return {'available': onToggleDesktopLyrics != null};
@@ -186,9 +279,9 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   void updateTrackMetadata(Track track) {
-    final item = mediaItem.value;
+    final item = _videoSuspended ? _musicMediaItem : mediaItem.value;
     if (item == null) return;
-    mediaItem.add(
+    publishMusicMediaItem(
       item.copyWith(
         title: _bluetoothLyric ?? track.title,
         artist: track.artists.join(', '),
@@ -224,7 +317,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     );
     _bluetoothLyric = null;
     metadataTrack.value = null;
-    mediaItem.add(item);
+    publishMusicMediaItem(item);
     _loadingSource = true;
     try {
       await player.setAudioSource(
@@ -246,7 +339,10 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> play() async {
-    if (_videoSuspended) return;
+    if (_videoSuspended) {
+      await _video?.play();
+      return;
+    }
     if (onPlayRequested != null) {
       await onPlayRequested!();
     } else {
@@ -256,6 +352,10 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> pause() async {
+    if (_videoSuspended && _video != null) {
+      await _video!.pauseForInterruption();
+      return;
+    }
     onPauseRequested?.call();
     await player.pause();
     await onPersist?.call();
@@ -263,6 +363,11 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> stop() async {
+    if (_videoSuspended) {
+      await _video?.pauseForInterruption();
+      await _video?.seek(Duration.zero);
+      return;
+    }
     onStopRequested?.call();
     await player.stop();
     await onPersist?.call();
@@ -271,7 +376,11 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> seek(Duration position) async {
-    if (_videoSuspended || _selectionPending) return;
+    if (_videoSuspended) {
+      await _video?.seek(position);
+      return;
+    }
+    if (_selectionPending) return;
     onBeforeSeek?.call();
     await player.seek(position);
     await onPersist?.call();
@@ -562,12 +671,14 @@ class PlayerService {
     });
     if (_queueIndex >= 0 && _queueIndex < _queue.length) {
       currentTrack.value = _queue[_queueIndex];
-      final item = handler.mediaItem.value;
+      final item = _videoActive
+          ? handler._musicMediaItem
+          : handler.mediaItem.value;
       final current = currentTrack.value!;
       if (item != null &&
           current.platform == track.platform &&
           current.id == track.id) {
-        handler.mediaItem.add(
+        handler.publishMusicMediaItem(
           item.copyWith(artUri: Uri.tryParse(current.artwork ?? '')),
         );
       }
