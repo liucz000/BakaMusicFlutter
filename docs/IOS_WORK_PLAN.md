@@ -53,6 +53,10 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
  唤醒、任务元数据、进度/完成/失败/取消事件及沙盒目标校验；当前仅为桥接骨架，账本事件提交、Swift 编译和
  真机后台恢复仍待后续验证。
 
+2026-09-14 M4 后台事件路由：`IosBackgroundDownloadCoordinator` 将 URLSession 事件转换为 Rust 状态事件，
+ 旧 generation 在调用 FFI 前隔离，completed 暂停在 postprocessing；下一步接入 DownloadService 的目标文件
+ 校验、后处理和持久化。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

@@ -46,6 +46,18 @@
 - 下一步：将事件映射为 native phase/generation 转换，接入账本更新和 URLSession 重启恢复，补充取消后完成、乱序
   回调及目标文件原子替换测试。
 
+## 本次 M4 后台事件路由（2026-09-14）
+
+- 已实现（本提交；Dart 主机测试通过，Apple/设备待验证）：新增
+  `IosBackgroundDownloadCoordinator`，将 progress（解析阶段）、completed（传输阶段）、failed 和 cancelled
+  路由到 Rust 状态事件名；重复 progress 在传输阶段保持账本不变，completed 只推进到 `postprocessing`，由
+  Flutter 后处理和完整性校验决定最终完成。
+- 路由层在调用 FFI 前检查 event generation，旧回调返回 `stale_generation`；转换器可注入，便于 URLSession
+  真机接入前验证乱序和终态边界。尚未自动修改 `DownloadService` 任务，避免后台文件尚未完成校验就标记完成。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：后台事件解析/路由 **4 项通过**，`flutter analyze --no-pub`
+  零问题；未执行 Swift 编译、Apple 后台唤醒和真机网络测试。
+- 下一步：在 `DownloadService` 中接入 coordinator，完成目标文件校验后运行后处理，再持久化 phase 和任务状态。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

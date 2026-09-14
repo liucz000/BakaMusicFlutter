@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'download_state_ffi.dart';
+
 class IosBackgroundDownloadEvent {
   const IosBackgroundDownloadEvent({
     required this.kind,
@@ -82,5 +84,60 @@ class IosBackgroundDownload {
       for (final value in result ?? const [])
         if (value is Map) Map<String, dynamic>.from(value),
     ];
+  }
+}
+
+typedef DownloadStateTransition = Future<Map<String, dynamic>> Function({
+  required String phase,
+  required int generation,
+  required String event,
+  int? eventGeneration,
+  String? error,
+});
+
+/// Routes URLSession notifications to the shared Rust lifecycle contract.
+/// Repeated progress notifications are bookkeeping-only once transferring;
+/// postprocessing remains a separate Flutter step after file validation.
+class IosBackgroundDownloadCoordinator {
+  IosBackgroundDownloadCoordinator({DownloadStateTransition? transition})
+    : _transition = transition ?? NativeDownloadState.transition;
+
+  final DownloadStateTransition _transition;
+
+  Future<Map<String, dynamic>> accept({
+    required String phase,
+    required int generation,
+    required IosBackgroundDownloadEvent event,
+  }) {
+    if (event.generation != null && event.generation != generation) {
+      return Future.value({
+        'phase': phase,
+        'generation': generation,
+        'accepted': false,
+        'reason': 'stale_generation',
+      });
+    }
+    final eventName = switch (event.kind) {
+      'progress' when phase == 'resolving' => 'transfer_started',
+      'completed' when phase == 'transferring' => 'transfer_finished',
+      'failed' => 'failed',
+      'cancelled' => 'cancelled',
+      _ => null,
+    };
+    if (eventName == null) {
+      return Future.value({
+        'phase': phase,
+        'generation': generation,
+        'accepted': true,
+        'reason': 'no_state_change',
+      });
+    }
+    return _transition(
+      phase: phase,
+      generation: generation,
+      event: eventName,
+      eventGeneration: event.generation,
+      error: event.error,
+    );
   }
 }

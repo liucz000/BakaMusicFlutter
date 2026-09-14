@@ -25,4 +25,93 @@ void main() {
     expect(event.generation, isNull);
     expect(event.error, isNull);
   });
+
+  test(
+    'coordinator maps progress and completion without native loading',
+    () async {
+      final calls = <Map<String, Object?>>[];
+      final coordinator = IosBackgroundDownloadCoordinator(
+        transition:
+            ({
+              required phase,
+              required generation,
+              required event,
+              eventGeneration,
+              error,
+            }) async {
+              calls.add({
+                'phase': phase,
+                'generation': generation,
+                'event': event,
+                'eventGeneration': eventGeneration,
+                'error': error,
+              });
+              return {
+                'phase': event == 'transfer_started'
+                    ? 'transferring'
+                    : 'postprocessing',
+                'generation': generation,
+                'accepted': true,
+              };
+            },
+      );
+      final progress = await coordinator.accept(
+        phase: 'resolving',
+        generation: 4,
+        event: const IosBackgroundDownloadEvent(
+          kind: 'progress',
+          taskId: 'task',
+          generation: 4,
+        ),
+      );
+      final completed = await coordinator.accept(
+        phase: 'transferring',
+        generation: 4,
+        event: const IosBackgroundDownloadEvent(
+          kind: 'completed',
+          taskId: 'task',
+          generation: 4,
+        ),
+      );
+      expect(progress['phase'], 'transferring');
+      expect(completed['phase'], 'postprocessing');
+      expect(calls.map((call) => call['event']), [
+        'transfer_started',
+        'transfer_finished',
+      ]);
+    },
+  );
+
+  test(
+    'coordinator drops stale callbacks before invoking native transition',
+    () async {
+      var invoked = false;
+      final coordinator = IosBackgroundDownloadCoordinator(
+        transition:
+            ({
+              required phase,
+              required generation,
+              required event,
+              eventGeneration,
+              error,
+            }) async {
+              invoked = true;
+              return const {};
+            },
+      );
+      final result = await coordinator.accept(
+        phase: 'transferring',
+        generation: 8,
+        event: const IosBackgroundDownloadEvent(
+          kind: 'failed',
+          taskId: 'task',
+          generation: 7,
+          error: 'old callback',
+        ),
+      );
+      expect(result['accepted'], false);
+      expect(result['reason'], 'stale_generation');
+      expect(invoked, false);
+    },
+  );
 }
