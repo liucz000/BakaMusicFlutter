@@ -93,10 +93,31 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
       result(FlutterError(code: "background_download_args", message: "Invalid task metadata", details: nil))
       return
     }
-    let task = session.downloadTask(with: request)
-    task.taskDescription = description
-    task.resume()
-    result(["taskId": taskId, "generation": generation.intValue, "taskIdentifier": task.taskIdentifier])
+    session.getAllTasks { [weak self] tasks in
+      guard let self else { return }
+      let matches = tasks.filter { self.metadata(for: $0)?["taskId"] as? String == taskId }
+      if let existing = matches.first(where: {
+        guard let metadata = self.metadata(for: $0),
+              let existingGeneration = metadata["generation"] as? NSNumber else { return false }
+        return existingGeneration.intValue == generation.intValue && $0.state != .canceling
+      }), let metadata = self.metadata(for: existing) {
+        var response = metadata
+        response["reused"] = true
+        result(response)
+        return
+      }
+      matches.forEach { task in
+        if let metadata = self.metadata(for: task),
+           let existingGeneration = metadata["generation"] as? NSNumber,
+           existingGeneration.intValue < generation.intValue {
+          task.cancel()
+        }
+      }
+      let task = self.session.downloadTask(with: request)
+      task.taskDescription = description
+      task.resume()
+      result(["taskId": taskId, "generation": generation.intValue, "taskIdentifier": task.taskIdentifier, "reused": false])
+    }
   }
 
   private func cancel(_ arguments: Any?, result: @escaping FlutterResult) {

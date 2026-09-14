@@ -96,6 +96,18 @@
   分析通过，FFI 清单 **24 个活动符号**保持一致。
 - 下一步：在 macOS runner 验证队列提交与 `URLSessionTask` 标识，处理已有后台任务去重、前台回退和真实重试。
 
+## 本次 M4 后台任务去重与重试（2026-09-14）
+
+- 已实现（本提交；Swift/Dart 主机契约通过，Apple/设备待验证）：后台 `start` 在创建任务前查询同
+  `taskId` 的现有 URLSession 任务；generation 相同且仍有效时复用并返回 `reused=true`，旧 generation
+  任务先取消后再创建新任务，避免重启或重复点击产生并行下载。
+- 取消事件携带原任务 generation；任务列表和事件均带 `taskIdentifier` 与 URLSession 状态，便于启动对账和
+  重试隔离。
+- 本轮未执行 Swift 编译、真实 URLSession 去重、网络中断或真机测试；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归 **77 项通过**，下载/后台专项与
+  Flutter 分析通过，FFI 清单 **24 个活动符号**保持一致。
+- 下一步：在 macOS runner 验证 `URLSessionTask` 实际状态值和去重时序，补充前台回退与失败重试策略。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和
