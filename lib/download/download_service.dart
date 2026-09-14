@@ -329,6 +329,7 @@ class DownloadService {
   );
   Timer? _persistTimer;
   Future<void> _pendingPersistence = Future.value();
+  StreamSubscription<IosBackgroundDownloadEvent>? _backgroundEventsSubscription;
 
   static DownloadService? _instance;
 
@@ -380,6 +381,9 @@ class DownloadService {
       }
     }
     service._notify(persist: iosStorage == null);
+    if (Platform.isIOS) {
+      service._startIosBackgroundBridge();
+    }
     return service;
   }
 
@@ -408,6 +412,7 @@ class DownloadService {
     if (_running.isNotEmpty) throw StateError('Downloads are still active');
     _persistTimer?.cancel();
     await _pendingPersistence;
+    await _backgroundEventsSubscription?.cancel();
     await _iosStorage?.flush();
     tasksNotifier.dispose();
     directoryNotifier.dispose();
@@ -417,6 +422,45 @@ class DownloadService {
 
   String? get _directoryWarning =>
       _iosStorage?.directoryReset == true ? tr('旧下载目录已失效，新下载将使用应用默认目录') : null;
+
+  void _startIosBackgroundBridge() {
+    _backgroundEventsSubscription ??= IosBackgroundDownload.events.listen(
+      (event) => unawaited(handleIosBackgroundEvent(event)),
+      onError: (_) {},
+    );
+    unawaited(_reconcileIosBackgroundTasks());
+  }
+
+  Future<void> _reconcileIosBackgroundTasks() async {
+    List<Map<String, dynamic>> remoteTasks;
+    try {
+      remoteTasks = await IosBackgroundDownload.tasks();
+    } catch (_) {
+      return;
+    }
+    var changed = false;
+    for (final remote in remoteTasks) {
+      final taskId = remote['taskId']?.toString();
+      final rawGeneration = remote['generation'];
+      final generation = rawGeneration is num ? rawGeneration.toInt() : null;
+      if (taskId == null || generation == null) continue;
+      final current = _tasks[taskId];
+      if (current == null || current.generation != generation) continue;
+      final rawState = remote['urlSessionState'];
+      final state = rawState is num ? rawState.toInt() : null;
+      if (state != 0 && state != 1) continue;
+      if (current.state != DownloadTaskState.downloading) {
+        _tasks[taskId] = current.copyWith(
+          state: DownloadTaskState.downloading,
+          nativePhase: current.nativePhase == DownloadNativePhase.queued
+              ? DownloadNativePhase.transferring
+              : current.nativePhase,
+        );
+        changed = true;
+      }
+    }
+    if (changed) _notify();
+  }
 
   static Future<Directory> _resolveMusicDir() async {
     final prefs = await SharedPreferences.getInstance();

@@ -168,6 +168,8 @@ class IosShellTests(unittest.TestCase):
             'URLSessionConfiguration.background',
             'sessionSendsLaunchEvents',
             'taskDescription',
+            'taskIdentifier',
+            'urlSessionState',
             'didFinishDownloadingTo',
             'containedDestination',
             'applicationSupportDirectory',
@@ -187,6 +189,14 @@ class IosShellTests(unittest.TestCase):
             "IosBackgroundDownloadEvent",
         ):
             self.assertIn(contract, bridge)
+        service = (ROOT / "lib/download/download_service.dart").read_text(encoding="utf-8")
+        for contract in (
+            "_startIosBackgroundBridge",
+            "_reconcileIosBackgroundTasks",
+            "handleIosBackgroundEvent",
+            "_backgroundEventsSubscription",
+        ):
+            self.assertIn(contract, service)
 
     def test_external_document_inbox_handles_cold_and_warm_scene_urls(self):
         scene = (IOS / "Runner/SceneDelegate.swift").read_text()

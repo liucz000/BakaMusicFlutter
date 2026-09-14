@@ -59,8 +59,8 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     case "cancel":
       cancel(call.arguments, result: result)
     case "tasks":
-      session.getAllTasks { tasks in
-        result(tasks.compactMap(self.metadata(for:)))
+    session.getAllTasks { tasks in
+      result(tasks.compactMap { self.metadata(for: $0) })
       }
     default:
       result(FlutterMethodNotImplemented)
@@ -107,7 +107,11 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     session.getAllTasks { tasks in
       let matches = tasks.filter { self.metadata(for: $0)?["taskId"] as? String == taskId }
       matches.forEach { $0.cancel() }
-      self.emit(["kind": "cancelled", "taskId": taskId])
+      for task in matches {
+        var event = self.metadata(for: task) ?? ["taskId": taskId]
+        event["kind"] = "cancelled"
+        self.emit(event)
+      }
       result(!matches.isEmpty)
     }
   }
@@ -168,7 +172,10 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     guard let description = task.taskDescription,
           let data = description.data(using: .utf8),
           let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-    return metadata
+    var enriched = metadata
+    enriched["taskIdentifier"] = task.taskIdentifier
+    enriched["urlSessionState"] = task.state.rawValue
+    return enriched
   }
 
   private func containedDestination(at path: String) -> Bool {

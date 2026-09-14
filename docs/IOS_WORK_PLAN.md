@@ -61,6 +61,9 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
  再执行现有后处理并写入 completed；失败/取消和 generation 变化均有明确分支。真实 URLSession 生命周期与
  Apple/设备验证待 macOS runner。
 
+2026-09-14 M4 启动恢复：后台插件任务列表现在携带 taskIdentifier/URLSession 状态，DownloadService 启动时
+ 订阅事件并按 generation 对账运行任务；旧回调隔离和测试关闭时释放订阅已接线，真实 session 重建仍待 macOS runner。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

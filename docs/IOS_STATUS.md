@@ -71,6 +71,18 @@
 - 下一步：在 GitHub macOS runner 重建 Rust 库后进行 Swift 编译，接入真实 EventChannel，验证冷启动、乱序、取消后
   完成以及后处理失败重试。
 
+## 本次 M4 后台启动恢复闭环（2026-09-14）
+
+- 已实现（本提交；Dart/Swift 主机契约通过，Apple/设备待验证）：`BackgroundDownloadPlugin.tasks()` 返回
+  `taskIdentifier` 与 URLSession 状态；`DownloadService` 启动时订阅 EventChannel 并对账仍在运行/暂停的任务，
+  仅在 generation 一致时将本地任务恢复为 downloading，旧任务保持不变。
+- `closeForTesting` 会释放后台事件订阅；后台 session 的系统唤醒完成回调继续等待
+  `urlSessionDidFinishEvents`，避免提前结束生命周期。
+- 本轮未执行 Apple 编译、冷启动唤醒、网络中断恢复或真机验证；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归 **77 项通过**，后台下载/账本专项与
+  Flutter 分析通过，FFI 清单 **24 个活动符号**保持一致。
+- 下一步：在 macOS runner 验证 Swift API 与真实后台任务标识，补充 session 重建、旧任务清理和跨重启事件顺序测试。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和
