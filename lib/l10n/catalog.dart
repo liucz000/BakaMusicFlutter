@@ -726,6 +726,7 @@ const english = <String, String>{
   "已取消 · 重试将重新下载": "Cancelled · Retry starts a new download",
   "此 MV 的音视频封装暂不支持合并": "This MV audio/video container is not supported for muxing yet",
   "此 MV 的加密格式暂不支持下载": "Downloading this MV encryption format is not supported yet",
+  "后台下载失败": "Background download failed",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1454,4 +1455,5 @@ const traditionalChinese = <String, String>{
   "已取消 · 重试将重新下载": "已取消 · 重試將重新下載",
   "此 MV 的音视频封装暂不支持合并": "此 MV 的影音封裝暫不支援合併",
   "此 MV 的加密格式暂不支持下载": "此 MV 的加密格式暫不支援下載",
+  "后台下载失败": "背景下載失敗",
 };

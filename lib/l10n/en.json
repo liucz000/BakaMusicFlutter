@@ -724,5 +724,6 @@
   "下载其他画质": "Download another quality",
   "已取消 · 重试将重新下载": "Cancelled · Retry starts a new download",
   "此 MV 的音视频封装暂不支持合并": "This MV audio/video container is not supported for muxing yet",
-  "此 MV 的加密格式暂不支持下载": "Downloading this MV encryption format is not supported yet"
+  "此 MV 的加密格式暂不支持下载": "Downloading this MV encryption format is not supported yet",
+  "后台下载失败": "Background download failed"
 }

@@ -6,7 +6,9 @@
 
 - 已验证（本提交，Windows host）：设置页懒加载列表先滚动构建入口，再执行可见性定位；保持首帧采样、返回状态及共享过渡断言。
 - 三项导航测试文件合计 **23 项通过**，修复此前“插件管理”入口为空的测试失败；生产导航实现未改变。主机证据不代表设备验证。
-- 本地化补齐进行中：补充后台下载失败英文/繁体词条并重新生成 catalog；完成后独立提交。
+- 导航修复提交：`0d7824f`。
+- 本地化补齐已验证（本提交，Windows host）：补充“后台下载失败”英文/繁体词条，使用生成器同步 catalog；新增三语言输出断言。
+  `flutter test --no-pub test/localization_test.dart` **13 项通过**，包含全 lib 静态 tr 词条覆盖、占位符及生成目录一致性检查。
 
 ## 本次 MV 下载与移动端布局（2026-09-14）
 
@@ -15,7 +17,7 @@
 - Windows 验证：Rust MV **13 项**、Flutter MV/下载 **76 项**通过，分析零问题；Android `:app:compileDebugKotlin` 成功；iOS FFI **24 个生产符号**通过。
   AVC/AAC 合并 fixture 经主机 ffprobe 双轨检查及 ffmpeg 解码通过。竖屏、横屏和窄屏 widget 渲染通过；未执行 Apple 构建或真机验证。
 - 扩展回归：导航 **22 项通过、1 项失败**，`secondary_navigation_test.dart:114` 在设置页“插件管理”入口定位时为空；本次未修改设置页/过渡实现。
-  既有本地化“后台下载失败”缺失词条仍待独立处理；新增词条已覆盖。
+  上述两项现已修复，最新验证见本文顶部；此处保留 MV 功能提交时的检查记录。
 - MV 任务独立于页面与播放档位；iOS 锁屏/系统挂起后的持续传输尚待单独接入和设备验证，不等同于现有音频 URLSession 后台链路。
 - 保持既有 iOS 待补齐项、Apple 构建/真机验证和免费账户签名/续签限制可见。
 
@@ -30,7 +32,7 @@
 - 关联画质修复 `aa55b5c`：Rust 兼容插件返回显示名称作为 videoQuality，防止重复档位；保留高帧率与臻品/杜比标签。
   `cargo test -p baka-ffi video_request --lib`（rust 目录）**4 项通过**，包括接口同结构的 8 档匿名 fixture。
 - 扩展检查 `test/localization_test.dart` 发现现有 `lib/download/download_service.dart` 中“后台下载失败”缺失词条，
-  与本次 MV 改动无关，未混入修复。
+  当时未混入 MV 修复；现已独立补齐，验证见本文顶部。
 - 待验证：iOS Now Playing、Android 通知栏、锁屏和后台播放需平台/真机证据；未执行 Apple 构建或真机验证。
   后续安装包含 Rust 更新的新构建，验证 MV 进入/退出、切档和系统按键。既有 iOS 待补齐项和免费账户签名/续签限制仍按本文及实施计划跟踪。
 

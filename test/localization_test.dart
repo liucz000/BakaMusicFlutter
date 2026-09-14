@@ -101,6 +101,12 @@ void main() {
     },
   );
 
+  test('background download failure translates in every supported language', () {
+    expect(translate('后台下载失败', 'zh-Hans'), '后台下载失败');
+    expect(translate('后台下载失败', 'en'), 'Background download failed');
+    expect(translate('后台下载失败', 'zh-Hant'), '背景下載失敗');
+  });
+
   test('catalogs match, preserve placeholders and generated output', () {
     expect(english.keys.toSet(), traditionalChinese.keys.toSet());
     for (final entry in {
