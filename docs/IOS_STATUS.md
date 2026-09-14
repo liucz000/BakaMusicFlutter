@@ -108,6 +108,16 @@
   Flutter 分析通过，FFI 清单 **24 个活动符号**保持一致。
 - 下一步：在 macOS runner 验证 `URLSessionTask` 实际状态值和去重时序，补充前台回退与失败重试策略。
 
+## 本次 M4 iOS 前台回退（2026-09-14）
+
+- 已实现（本提交；主机验证通过，Apple/设备待验证）：后台 `URLSession` 提交遇到
+  `PlatformException` 或 `MissingPluginException` 时，保留当前 generation，将任务 phase 标记为
+  `waitingForForeground`，随后复用现有可恢复 Dart 下载、校验和后处理流程；取消令牌仍优先生效。
+- 该回退只处理原生通道不可用/暂时失败，不改变正常 URLSession 事件路径，也不自动递增 generation，避免一次平台故障制造重复任务。
+- 本轮未执行 Swift 编译、真实通道故障注入、锁屏/网络中断或真机测试；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归、Flutter 分析和后台下载专项通过；Apple/设备行为仍待 macOS runner。
+- 下一步：在 macOS runner 验证桥接故障回退与 URLSession 失败后的有限重试策略，确认不会产生重复目标文件。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

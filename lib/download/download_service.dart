@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -969,13 +970,41 @@ class DownloadService {
       nativePhase: DownloadNativePhase.transferring,
     );
     _update(task);
-    await IosBackgroundDownload.start(
-      taskId: task.id,
-      generation: task.generation,
-      url: resolved.source.url,
-      destination: basePath,
-      headers: resolved.source.headers,
-    );
+    try {
+      await IosBackgroundDownload.start(
+        taskId: task.id,
+        generation: task.generation,
+        url: resolved.source.url,
+        destination: basePath,
+        headers: resolved.source.headers,
+      );
+    } on PlatformException catch (error) {
+      // A missing or temporarily unavailable native bridge should not strand
+      // a resolved task. Reuse the normal resumable downloader in the
+      // foreground while preserving the current generation.
+      cancellation.throwIfCancelled();
+      final current = _tasks[taskId];
+      if (current != null && current.generation == task.generation) {
+        _update(
+          current.copyWith(
+            nativePhase: DownloadNativePhase.waitingForForeground,
+            error: error.message ?? error.code,
+          ),
+        );
+      }
+      await _runTask(taskId, cancellation);
+    } on MissingPluginException {
+      cancellation.throwIfCancelled();
+      final current = _tasks[taskId];
+      if (current != null && current.generation == task.generation) {
+        _update(
+          current.copyWith(
+            nativePhase: DownloadNativePhase.waitingForForeground,
+          ),
+        );
+      }
+      await _runTask(taskId, cancellation);
+    }
   }
 
   Future<void> _restore() async {

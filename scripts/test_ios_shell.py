@@ -199,6 +199,9 @@ class IosShellTests(unittest.TestCase):
             "handleIosBackgroundEvent",
             "_backgroundEventsSubscription",
             "_runIosBackgroundTask",
+            "waitingForForeground",
+            "MissingPluginException",
+            "PlatformException",
             "IosBackgroundDownload.start",
             "Platform.isIOS",
         ):
