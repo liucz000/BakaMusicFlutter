@@ -31,6 +31,21 @@
   零问题；Apple/设备生命周期仍待 GitHub macOS runner 与用户设备验证。
 - 下一步：在 URLSession 桥接中以 `nativePhase` 和 generation 处理乱序回调，补充后台恢复与取消后完成测试。
 
+## 本次 M4 URLSession 后台下载桥接骨架（2026-09-14）
+
+- 已实现（本提交；Swift/Dart 主机契约通过，Apple/设备待验证）：新增
+  `BackgroundDownloadPlugin`，使用固定 background `URLSession` 接收任务，保存 task description 中的
+  `taskId`、generation 和目标路径，并通过 EventChannel 发出 progress/completed/failed/cancelled 事件。
+  `AppDelegate` 接管 `handleEventsForBackgroundURLSession`，冷启动时保留完成回调直到系统事件结束。
+- 目标文件仅允许落在 Application Support 或 Documents；Dart 新增
+  `IosBackgroundDownload` 通道封装和事件解析。该层不直接决定状态接受规则，后续把事件提交给 Rust JSON ABI。
+- 本轮只完成桥接骨架和参数/路径边界，不改变当前前台 Dart `HttpClient` 调度，不宣称后台传输或真机恢复已完成，
+  未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS shell 契约 **14 项通过**，下载专项回归 **22 项通过**，
+  `flutter analyze --no-pub` 零问题；Swift 编译、Apple 生命周期和设备网络行为待 GitHub macOS runner 验证。
+- 下一步：将事件映射为 native phase/generation 转换，接入账本更新和 URLSession 重启恢复，补充取消后完成、乱序
+  回调及目标文件原子替换测试。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

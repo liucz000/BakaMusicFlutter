@@ -24,5 +24,19 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "KeychainPlugin") {
       KeychainPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BackgroundDownloadPlugin") {
+      BackgroundDownloadPlugin.register(with: registrar)
+    }
+  }
+
+  override func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    BackgroundDownloadPlugin.handleEvents(
+      forBackgroundURLSession: identifier,
+      completionHandler: completionHandler
+    )
   }
 }

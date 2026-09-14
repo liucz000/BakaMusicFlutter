@@ -49,6 +49,10 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
 更新，旧任务按五态回退；中断任务恢复为 queued，终态文件缺失同步标记失败。本轮不直接调用新 FFI，
 待 URLSession 桥接和 native 库重建后接入乱序回调验证。
 
+2026-09-14 M4 URLSession 桥接：新增 iOS `BackgroundDownloadPlugin` 与 Dart 通道封装，接入后台 session
+ 唤醒、任务元数据、进度/完成/失败/取消事件及沙盒目标校验；当前仅为桥接骨架，账本事件提交、Swift 编译和
+ 真机后台恢复仍待后续验证。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

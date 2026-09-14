@@ -153,6 +153,41 @@ class IosShellTests(unittest.TestCase):
             self.assertIn(contract, plugin)
         self.assertEqual(project.count("KeychainPlugin.swift in Sources"), 2)
 
+    def test_background_download_plugin_owns_urlsession_and_sandbox_destination(self):
+        delegate = (IOS / "Runner/AppDelegate.swift").read_text()
+        project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
+        plugin = (IOS / "Runner/BackgroundDownloadPlugin.swift").read_text(encoding="utf-8")
+        for contract in (
+            'registrar(forPlugin: "BackgroundDownloadPlugin")',
+            "handleEventsForBackgroundURLSession",
+        ):
+            self.assertIn(contract, delegate)
+        for contract in (
+            'cc.baka.music/background_download',
+            'cc.baka.music/background_download/events',
+            'URLSessionConfiguration.background',
+            'sessionSendsLaunchEvents',
+            'taskDescription',
+            'didFinishDownloadingTo',
+            'containedDestination',
+            'applicationSupportDirectory',
+            'documentDirectory',
+        ):
+            self.assertIn(contract, plugin)
+        self.assertEqual(project.count("BackgroundDownloadPlugin.swift in Sources"), 2)
+
+    def test_background_download_dart_contract_uses_task_generation(self):
+        bridge = (ROOT / "lib/download/ios_background_download.dart").read_text(encoding="utf-8")
+        for contract in (
+            "background_download",
+            "background_download/events",
+            "taskId",
+            "generation",
+            "destination",
+            "IosBackgroundDownloadEvent",
+        ):
+            self.assertIn(contract, bridge)
+
     def test_external_document_inbox_handles_cold_and_warm_scene_urls(self):
         scene = (IOS / "Runner/SceneDelegate.swift").read_text()
         documents = (IOS / "Runner/DocumentsPlugin.swift").read_text(encoding="utf-8")
