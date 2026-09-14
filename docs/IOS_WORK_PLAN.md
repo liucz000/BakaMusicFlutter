@@ -83,6 +83,9 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
 2026-09-14 M4 孤儿任务恢复：启动对账发现本地 downloading 但 URLSession 任务已消失时，递增 generation 并重新排队；
  活动任务仍按原 generation 恢复。系统回收和冷启动重排待 Apple runner。
 
+2026-09-14 M4 session 回调收尾：未知 background URLSession identifier 立即完成系统回调，已知下载 session 继续缓存完成处理；
+ 多 session 和冷启动时序待 Apple runner。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

@@ -146,6 +146,15 @@
 - 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归、Flutter 分析和后台下载专项通过；Apple/设备行为待 macOS runner。
 - 下一步：在 macOS runner 注入 session 任务消失场景，验证重排与旧回调隔离。
 
+## 本次 M4 iOS session 回调收尾（2026-09-14）
+
+- 已实现（本提交；主机契约通过，Apple/设备待验证）：AppDelegate 收到未知 background URLSession identifier
+  时立即调用 completionHandler，避免无关 session 因 Runner 不拥有其事件而持续等待；已知下载 session 仍按原流程缓存并在
+  `urlSessionDidFinishEvents` 后完成。
+- 本轮未执行 Swift 编译、系统多 session 回调或真机验证；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归通过；Apple/设备行为待 macOS runner。
+- 下一步：在 macOS runner 验证已知/未知 identifier、冷启动回调和完成回调只触发一次。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

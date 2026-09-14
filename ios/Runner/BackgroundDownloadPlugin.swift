@@ -45,7 +45,11 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
 
   /// Called from AppDelegate when iOS relaunches the process for this session.
   static func handleEvents(forBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
-    guard identifier == "cc.baka.music.download" else { return }
+    guard identifier == "cc.baka.music.download" else {
+      // Do not leave an unrelated system session waiting on this process.
+      completionHandler()
+      return
+    }
     pendingCompletions[identifier] = completionHandler
     if let instance = shared {
       instance.flushPendingEvents()

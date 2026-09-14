@@ -165,6 +165,8 @@ class IosShellTests(unittest.TestCase):
         for contract in (
             'cc.baka.music/background_download',
             'cc.baka.music/background_download/events',
+            'completionHandler()',
+            'unrelated system session',
             'URLSessionConfiguration.background',
             'sessionSendsLaunchEvents',
             'taskDescription',
