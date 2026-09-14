@@ -297,7 +297,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
                     ? buffered.last.end
                     : Duration.zero,
                 speed: _playback.speed,
-                quality: _playback.source?.quality,
+                quality: _playback.source?.qualityLabel,
                 error: _startError ?? _playback.error,
                 onBack: _back,
                 onToggleControls: () {

@@ -101,6 +101,26 @@ fn normalize(mut source: Value, requested: &str, declared: &[Value]) -> Result<V
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(requested)
         .to_owned();
+    // Some plugins return a display label instead of the selectable key.
+    // Resolve only unambiguous labels; never synthesize a duplicate option.
+    let matches: Vec<&Value> = source["availableVideoQualities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v["label"].as_str() == Some(actual.as_str()))
+        .collect();
+    let actual = if source["availableVideoQualities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|v| v["key"].as_str() == Some(actual.as_str()))
+    {
+        actual
+    } else if matches.len() == 1 {
+        matches[0]["key"].as_str().unwrap_or(&actual).to_owned()
+    } else {
+        actual
+    };
     source["videoQuality"] = json!(actual);
     source["sizeText"] = json!(size_text(&source["size"]));
     let mut choices: Vec<Value> = Vec::new();
@@ -274,6 +294,46 @@ pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_quality_resolves_to_selectable_key_without_duplicate() {
+        let source = normalize(json!({"url":"https://video.test/a", "videoQuality":"4K 超清", "availableVideoQualities":[{"key":"4k","label":"4K 超清"},{"key":"1080p_hfr","label":"1080P 高帧率"},{"key":"1080p","label":"蓝光1080P"}]}), "4k", &[]).unwrap();
+        assert_eq!(source["videoQuality"], "4k");
+        assert_eq!(
+            source["availableVideoQualities"].as_array().unwrap().len(),
+            3
+        );
+    }
+
+    #[test]
+    fn qq_eight_profiles_keep_identity_size_and_distinct_hfr() {
+        let options = json!([
+            {"key":"dolby_vision","label":"杜比视界&杜比全景声","height":1080,"size":"419.52 MB"},
+            {"key":"4k_hfr","label":"臻品视听","height":2160,"size":"73.36 MB"},
+            {"key":"4k","label":"4K 超清","height":2160,"size":"55.24 MB"},
+            {"key":"1080p_hfr","label":"1080P 高帧率","height":1080,"size":"35.85 MB"},
+            {"key":"1080p","label":"蓝光1080P","height":1080,"size":"79.38 MB"},
+            {"key":"720p","label":"超清720P","height":720,"size":"53.13 MB"},
+            {"key":"480p","label":"高清 480P","height":480,"size":"27.09 MB"},
+            {"key":"360p","label":"标清 360P","height":360,"size":"13.38 MB"}
+        ]);
+        for option in options.as_array().unwrap() {
+            for actual in [&option["label"], &option["key"]] {
+                let result = normalize(
+                    json!({"url":"https://video.test/mv", "videoQuality":actual,
+                    "size":option["size"], "availableVideoQualities":options}),
+                    "4k",
+                    &[],
+                )
+                .unwrap();
+                assert_eq!(result["videoQuality"], option["key"]);
+                let choices = result["availableVideoQualities"].as_array().unwrap();
+                assert_eq!(choices.len(), 8);
+                let selected = choices.iter().find(|v| v["key"] == option["key"]).unwrap();
+                assert_eq!(selected["sizeText"], option["size"]);
+            }
+        }
+    }
 
     #[test]
     fn normalizes_actual_quality_headers_sizes_and_signed_cdn() {

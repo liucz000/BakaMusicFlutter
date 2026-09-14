@@ -100,7 +100,7 @@ void main() {
       await tester.pumpWidget(
         view(quality: () => qualities++, fullscreen: () => fullscreens++),
       );
-      await tester.tap(find.text('1080P'));
+      await tester.tap(find.text('1080P HDR'));
       await tester.tap(find.byTooltip('全屏'));
       expect(qualities, 1);
       expect(fullscreens, 1);

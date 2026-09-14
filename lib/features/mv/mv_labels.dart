@@ -5,12 +5,14 @@ String formatMvQualityLabel(String label, {String? key}) {
       RegExp(r'\b(auto|automatic)\b').hasMatch(value)) {
     return 'AUTO';
   }
-  if (RegExp(r'\b(4k|uhd|2160p)\b').hasMatch(value)) {
-    return '4K';
-  }
-  if (RegExp(r'\b1080p\b').hasMatch(value)) {
-    return '1080P';
-  }
+  // Premium names and HDR/HFR distinguish profiles at the same resolution.
+  if (label.contains('臻品') || label.contains('杜比')) return label;
+  final hfr = RegExp(r'hfr|高帧率|高幀率|(?:^|[^0-9])60\s*(fps|帧|幀)?')
+      .hasMatch(value);
+  final hdr = value.contains('hdr');
+  final suffix = '${hfr ? ' 60' : ''}${hdr ? ' HDR' : ''}';
+  if (RegExp(r'4k|uhd|2160p').hasMatch(value)) return '4K$suffix';
+  if (value.contains('1080p')) return '1080P$suffix';
   if (RegExp(r'\b720p\b').hasMatch(value)) return '720P';
   if (RegExp(r'\b480p\b').hasMatch(value)) return '480P';
   if (RegExp(r'\b360p\b').hasMatch(value)) return '360P';

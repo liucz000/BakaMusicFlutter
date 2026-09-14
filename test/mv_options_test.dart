@@ -9,14 +9,39 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('MV labels follow the mainstream player naming', () {
     expect(formatMvQualityLabel('4k', key: '4k'), '4K');
-    expect(formatMvQualityLabel('1080p 60fps', key: '1080p60'), '1080P');
-    expect(formatMvQualityLabel('1080p HDR', key: '1080p'), '1080P');
+    expect(formatMvQualityLabel('2160p', key: '2160p'), '4K');
+    expect(formatMvQualityLabel('1080p 60fps', key: '1080p60'), '1080P 60');
+    expect(formatMvQualityLabel('1080p HDR', key: '1080p'), '1080P HDR');
     expect(formatMvQualityLabel('720p', key: '720p'), '720P');
     expect(formatMvQualityLabel('480p', key: '480p'), '480P');
     expect(formatMvQualityLabel('360p', key: '360p'), '360P');
     expect(formatMvQualityLabel('自动', key: 'auto'), 'AUTO');
+    expect(formatMvQualityLabel('1080P 高帧率', key: '1080p_hfr'), '1080P 60');
+    expect(formatMvQualityLabel('臻品视听', key: '4k_hfr'), '臻品视听');
+    expect(
+      formatMvQualityLabel('杜比视界&杜比全景声', key: 'dolby_vision'),
+      '杜比视界&杜比全景声',
+    );
     expect(formatMvSpeedLabel(1), '1x');
   });
+
+  test(
+    'selected quality display keeps premium names rather than internal keys',
+    () {
+      final source = VideoSource.fromJson({
+        'url': 'https://video.test/mv',
+        'headers': <String, String>{},
+        'backupUrls': <String>[],
+        'videoQuality': '4k_hfr',
+        'availableVideoQualities': [
+          {'key': '4k_hfr', 'label': '臻品视听'},
+        ],
+      });
+      expect(source.quality, '4k_hfr');
+      expect(source.qualityLabel, '臻品视听');
+      expect(formatMvQualityLabel(source.qualityLabel), '臻品视听');
+    },
+  );
 
   Widget view(Widget child) => MaterialApp(
     home: Scaffold(

@@ -52,6 +52,13 @@ class VideoSource {
   final Map<String, String> headers;
   final List<String> backupUrls;
   final String quality;
+  String get qualityLabel {
+    for (final option in qualities) {
+      if (option.key == quality) return option.label;
+    }
+    return quality;
+  }
+
   final String sizeText;
   final List<VideoQuality> qualities;
 }
