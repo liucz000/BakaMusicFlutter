@@ -77,6 +77,9 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
 2026-09-14 M4 瞬时失败重试：URLSession 失败事件携带 NSError code；Dart 对有限网络暂态错误最多自动重试 2 次，
  每次递增 generation，其他错误保持 failed 并交给用户手动 retry。真实网络中断和取消竞态待 Apple runner。
 
+2026-09-14 M4 取消竞态：iOS 取消同步调用原生 URLSession cancel，并递增 generation 隔离迟到事件；
+  真实取消后完成、重复取消和设备时序待 Apple runner。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

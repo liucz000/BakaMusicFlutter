@@ -127,6 +127,16 @@
 - 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归与 Flutter 后台下载专项通过，Apple/设备行为待 macOS runner。
 - 下一步：在 macOS runner 注入 URLSession 暂态错误，验证重试上限、取消竞态和目标文件不会重复生成。
 
+## 本次 M4 iOS 取消竞态（2026-09-14）
+
+- 已实现（本提交；主机验证通过，Apple/设备待验证）：取消任务时递增 generation，并在 iOS 主动调用
+  `IosBackgroundDownload.cancel` 取消对应 URLSession 任务；随后到达的旧取消/完成/失败事件会在 Rust/Dart
+  generation 检查处丢弃，不会把已取消任务重新标记为 completed。
+- 删除临时文件仍由原有 `deletePartial` 选项控制；非 iOS 平台保持原取消流程。
+- 本轮未执行 Swift 编译、锁屏取消、取消后完成或真机验证；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归、Flutter 分析和后台下载专项通过；Apple/设备行为待 macOS runner。
+- 下一步：在 macOS runner 验证取消时序、重复 cancel 幂等性和重试 generation 的连续性。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

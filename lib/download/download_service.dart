@@ -617,9 +617,20 @@ class DownloadService {
       task.copyWith(
         state: DownloadTaskState.cancelled,
         nativePhase: DownloadNativePhase.cancelled,
+        generation: task.generation + 1,
         error: tr("已取消"),
       ),
     );
+    if (Platform.isIOS) {
+      try {
+        await IosBackgroundDownload.cancel(taskId);
+      } on PlatformException {
+        // The local ledger is already cancelled; a missing bridge must not
+        // turn user cancellation into an error.
+      } on MissingPluginException {
+        // Keep the same local cancellation semantics during plugin startup.
+      }
+    }
     if (deletePartial && task.filePath.isNotEmpty) {
       final part = File(createDownloadPartPath(task.filePath, task.id));
       if (await part.exists()) await part.delete();
