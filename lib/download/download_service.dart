@@ -47,6 +47,13 @@ DownloadNativePhase nativePhaseForTaskState(DownloadTaskState state) =>
       DownloadTaskState.cancelled => DownloadNativePhase.cancelled,
     };
 
+bool isTransientIosDownloadError(int? code) =>
+    code == -1001 || // timed out
+    code == -1003 || // cannot find host
+    code == -1005 || // network connection lost
+    code == -1009 || // not connected to internet
+    code == -1020; // cellular access restricted
+
 DownloadNativePhase nativePhaseFromJson(
   DownloadTaskState state,
   String? phaseName,
@@ -317,6 +324,7 @@ class DownloadService {
   final ValueNotifier<String?> storageErrorNotifier = ValueNotifier(null);
   static const _directoryPrefsKey = 'download.directory';
   final Map<String, DownloadTask> _tasks = {};
+  final Map<String, int> _iosAutomaticRetries = {};
   final List<String> _taskOrder = [];
   final List<String> _pendingOrder = [];
   final Set<String> _running = {};
@@ -586,6 +594,7 @@ class DownloadService {
     if (task == null || !task.canRetry) {
       return;
     }
+    _iosAutomaticRetries.remove(taskId);
     _update(
       task.copyWith(
         state: DownloadTaskState.queued,
@@ -648,6 +657,25 @@ class DownloadService {
       return true;
     }
     if (event.kind == 'failed') {
+      if (isTransientIosDownloadError(event.errorCode) &&
+          (_iosAutomaticRetries[event.taskId] ?? 0) < 2) {
+        _iosAutomaticRetries[event.taskId] =
+            (_iosAutomaticRetries[event.taskId] ?? 0) + 1;
+        _update(
+          task.copyWith(
+            state: DownloadTaskState.queued,
+            nativePhase: DownloadNativePhase.queued,
+            generation: task.generation + 1,
+            clearError: true,
+            warnings: const [],
+          ),
+        );
+        if (!_pendingOrder.contains(event.taskId)) {
+          _pendingOrder.add(event.taskId);
+        }
+        _pump();
+        return true;
+      }
       _update(
         task.copyWith(
           state: DownloadTaskState.failed,
@@ -706,6 +734,7 @@ class DownloadService {
           clearError: true,
         ),
       );
+      _iosAutomaticRetries.remove(event.taskId);
       return true;
     } catch (error) {
       final current = _tasks[event.taskId];

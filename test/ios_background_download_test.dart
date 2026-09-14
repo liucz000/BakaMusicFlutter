@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:baka_music/download/ios_background_download.dart';
+import 'package:baka_music/download/download_service.dart';
 
 void main() {
   test('background download event preserves task generation and progress', () {
@@ -10,12 +11,16 @@ void main() {
       'generation': 7,
       'receivedBytes': 128,
       'totalBytes': 512,
+      'errorCode': -1005,
+      'errorDomain': 'NSURLErrorDomain',
     });
     expect(event.kind, 'progress');
     expect(event.taskId, 'qq:123');
     expect(event.generation, 7);
     expect(event.receivedBytes, 128);
     expect(event.totalBytes, 512);
+    expect(event.errorCode, -1005);
+    expect(event.errorDomain, 'NSURLErrorDomain');
   });
 
   test('background download event tolerates missing optional fields', () {
@@ -24,7 +29,18 @@ void main() {
     expect(event.taskId, isEmpty);
     expect(event.generation, isNull);
     expect(event.error, isNull);
+    expect(event.errorCode, isNull);
   });
+
+  test(
+    'transient iOS URLSession errors are limited to known network codes',
+    () {
+      expect(isTransientIosDownloadError(-1005), isTrue);
+      expect(isTransientIosDownloadError(-1009), isTrue);
+      expect(isTransientIosDownloadError(-1200), isFalse);
+      expect(isTransientIosDownloadError(null), isFalse);
+    },
+  );
 
   test(
     'coordinator maps progress and completion without native loading',

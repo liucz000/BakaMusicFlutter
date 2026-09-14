@@ -170,6 +170,8 @@ class IosShellTests(unittest.TestCase):
             'taskDescription',
             'taskIdentifier',
             'urlSessionState',
+            'errorCode',
+            'errorDomain',
             'getAllTasks',
             'reused',
             'existingGeneration',

@@ -13,6 +13,8 @@ class IosBackgroundDownloadEvent {
     this.receivedBytes,
     this.totalBytes,
     this.error,
+    this.errorCode,
+    this.errorDomain,
   });
 
   final String kind;
@@ -22,6 +24,8 @@ class IosBackgroundDownloadEvent {
   final int? receivedBytes;
   final int? totalBytes;
   final String? error;
+  final int? errorCode;
+  final String? errorDomain;
 
   factory IosBackgroundDownloadEvent.fromMap(Map<Object?, Object?> map) {
     final rawGeneration = map['generation'];
@@ -35,6 +39,10 @@ class IosBackgroundDownloadEvent {
       receivedBytes: rawReceived is num ? rawReceived.toInt() : null,
       totalBytes: rawTotal is num ? rawTotal.toInt() : null,
       error: map['error']?.toString(),
+      errorCode: map['errorCode'] is num
+          ? (map['errorCode'] as num).toInt()
+          : null,
+      errorDomain: map['errorDomain']?.toString(),
     );
   }
 }

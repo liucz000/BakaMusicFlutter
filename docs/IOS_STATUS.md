@@ -118,6 +118,15 @@
 - 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归、Flutter 分析和后台下载专项通过；Apple/设备行为仍待 macOS runner。
 - 下一步：在 macOS runner 验证桥接故障回退与 URLSession 失败后的有限重试策略，确认不会产生重复目标文件。
 
+## 本次 M4 iOS 瞬时失败重试（2026-09-14）
+
+- 已实现（本提交；主机验证通过，Apple/设备待验证）：URLSession 失败事件附带 NSError domain/code；Dart 仅对超时、找不到主机、连接中断、无网络和蜂窝受限等明确暂态网络 code 自动重排，单任务最多 2 次，
+  每次递增 generation 并重新进入队列。
+- 达到上限或遇到内容/解析/校验等非网络错误后保持 failed，用户仍可手动 retry；成功或手动 retry 会清理本次自动重试计数，旧回调按 generation 丢弃。
+- 本轮未执行 Swift 编译、真实网络中断/蜂窝策略或真机测试；未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：iOS Python 回归与 Flutter 后台下载专项通过，Apple/设备行为待 macOS runner。
+- 下一步：在 macOS runner 注入 URLSession 暂态错误，验证重试上限、取消竞态和目标文件不会重复生成。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

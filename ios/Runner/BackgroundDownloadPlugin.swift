@@ -168,8 +168,13 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     guard error != nil, var event = metadata(for: task) else { return }
+    let nsError = error as NSError?
     event["kind"] = task.state == .canceling ? "cancelled" : "failed"
     event["error"] = error?.localizedDescription ?? "background download failed"
+    if task.state != .canceling, let nsError {
+      event["errorCode"] = nsError.code
+      event["errorDomain"] = nsError.domain
+    }
     emit(event)
   }
 
