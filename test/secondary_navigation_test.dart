@@ -111,6 +111,21 @@ void main() {
       ]) {
         await tester.tap(find.byTooltip(tab));
         await settle(tester);
+        if (tab == '设置') {
+          // Settings uses a lazy ListView: ensureVisible needs an already
+          // mounted element. Scroll first to build off-screen section entries.
+          await tester.scrollUntilVisible(
+            entry,
+            300,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ListView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+            maxScrolls: 30,
+          );
+        }
         await Scrollable.ensureVisible(tester.element(entry), alignment: 0.5);
         await settle(tester);
         final origin = tester.element(entry);
