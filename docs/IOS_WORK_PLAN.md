@@ -43,7 +43,11 @@ Application Support/Documents 范围并拒绝符号链接越界；下载页仅�
 
 2026-09-14 M4 状态 FFI：Rust 下载状态机新增 `baka_download_state_transition` JSON C ABI，Flutter
  提供 worker-isolate 薄封装，iOS 头文件和 Runner 符号清单同步为 24 个活动 ABI。未知字段/事件、旧
- generation 和字符串所有权均有主机测试；账本映射、URLSession 后台回调、Apple/设备验证待后续实施。
+generation 和字符串所有权均有主机测试；账本映射、URLSession 后台回调、Apple/设备验证待后续实施。
+
+2026-09-14 M4 账本 phase：`DownloadTask` 持久化 `nativePhase`，在前台下载解析、传输、后处理和终态
+更新，旧任务按五态回退；中断任务恢复为 queued，终态文件缺失同步标记失败。本轮不直接调用新 FFI，
+待 URLSession 桥接和 native 库重建后接入乱序回调验证。
 
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。

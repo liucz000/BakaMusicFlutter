@@ -18,6 +18,19 @@
 - 下一步：把 `DownloadTask` 五态映射到该契约并接入 URLSession 回调，覆盖重启重入、取消后完成和乱序事件；
   保持 Apple 编译、签名和真机验证状态分开记录。
 
+## 本次 M4 下载账本 native phase（2026-09-14）
+
+- 已实现（本提交；Flutter/Rust 主机验证通过，Apple/设备待接入）：`DownloadTask` 新增
+  `nativePhase` 持久化字段，覆盖 `queued`、`resolving`、`transferring`、`postprocessing` 与终态，
+  并在解析开始、传输开始、后处理和完成/失败/取消路径更新。旧账本缺失该字段时按五态安全回退。
+- 重启恢复会把中断中的解析/传输/后处理任务重新置为 `queued`，终态文件缺失会同时标记 Flutter
+  与 native phase 为失败；`copyWith(state: ...)` 会自动保持两套状态一致，明确传入 phase 时保留细分阶段。
+- 本轮未直接调用新 FFI，避免在本地旧 native 库尚未重建时阻断前台下载；URLSession 回调接入后读取该字段
+  并调用同一 JSON ABI。未执行 IPA/Xcode 构建。
+- 验证（Windows / Flutter 3.47.2 / Dart 3.13.2）：下载账本/服务/质量/路径专项 **22 项通过**，`flutter analyze --no-pub`
+  零问题；Apple/设备生命周期仍待 GitHub macOS runner 与用户设备验证。
+- 下一步：在 URLSession 桥接中以 `nativePhase` 和 generation 处理乱序回调，补充后台恢复与取消后完成测试。
+
 ## 本次 M4 下载任务 generation 接入（2026-09-14）
 
 - 已实现（本提交；主机验证通过，URLSession/Apple/设备待接入）：将 Rust 状态规则所需的任务 generation 写入 Flutter 下载账本，覆盖新建、恢复、重试和

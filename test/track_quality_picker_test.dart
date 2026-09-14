@@ -107,4 +107,38 @@ void main() {
     expect(DownloadTask.fromJson(legacy).requestedQuality, isNull);
     expect(DownloadTask.fromJson(legacy).generation, 3);
   });
+
+  test('download ledger persists native phase and normalizes legacy state', () {
+    final task = DownloadTask(
+      id: 'fixture',
+      track: track,
+      url: 'https://example.test/song.mp3',
+      quality: 'flac',
+      filePath: 'song.mp3',
+      state: DownloadTaskState.downloading,
+      receivedBytes: 4,
+      totalBytes: 8,
+      nativePhase: DownloadNativePhase.resolving,
+    );
+    final restored = DownloadTask.fromJson(task.toJson());
+    expect(restored.nativePhase, DownloadNativePhase.resolving);
+    expect(
+      task.copyWith(state: DownloadTaskState.failed).nativePhase,
+      DownloadNativePhase.failed,
+    );
+
+    final legacy = task.toJson()..remove('nativePhase');
+    expect(
+      DownloadTask.fromJson(legacy).nativePhase,
+      DownloadNativePhase.transferring,
+    );
+
+    final mismatchedTerminal = task.toJson()
+      ..['state'] = DownloadTaskState.completed.name
+      ..['nativePhase'] = DownloadNativePhase.transferring.name;
+    expect(
+      DownloadTask.fromJson(mismatchedTerminal).nativePhase,
+      DownloadNativePhase.completed,
+    );
+  });
 }

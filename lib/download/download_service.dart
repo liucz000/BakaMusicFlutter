@@ -25,6 +25,52 @@ import 'ios_download_storage.dart';
 
 enum DownloadTaskState { queued, downloading, completed, failed, cancelled }
 
+enum DownloadNativePhase {
+  queued,
+  resolving,
+  transferring,
+  waitingForForeground,
+  postprocessing,
+  completed,
+  failed,
+  cancelled,
+}
+
+DownloadNativePhase nativePhaseForTaskState(DownloadTaskState state) =>
+    switch (state) {
+      DownloadTaskState.queued => DownloadNativePhase.queued,
+      DownloadTaskState.downloading => DownloadNativePhase.transferring,
+      DownloadTaskState.completed => DownloadNativePhase.completed,
+      DownloadTaskState.failed => DownloadNativePhase.failed,
+      DownloadTaskState.cancelled => DownloadNativePhase.cancelled,
+    };
+
+DownloadNativePhase nativePhaseFromJson(
+  DownloadTaskState state,
+  String? phaseName,
+) {
+  final parsed = DownloadNativePhase.values.firstWhere(
+    (value) => value.name == phaseName,
+    orElse: () => nativePhaseForTaskState(state),
+  );
+  return switch (state) {
+    DownloadTaskState.queued =>
+      parsed == DownloadNativePhase.queued
+          ? parsed
+          : DownloadNativePhase.queued,
+    DownloadTaskState.downloading => switch (parsed) {
+      DownloadNativePhase.resolving ||
+      DownloadNativePhase.transferring ||
+      DownloadNativePhase.waitingForForeground ||
+      DownloadNativePhase.postprocessing => parsed,
+      _ => DownloadNativePhase.transferring,
+    },
+    DownloadTaskState.completed => DownloadNativePhase.completed,
+    DownloadTaskState.failed => DownloadNativePhase.failed,
+    DownloadTaskState.cancelled => DownloadNativePhase.cancelled,
+  };
+}
+
 /// The retry order is native; this adapter reuses the existing source bridge
 /// (including LX routing), and checks cancellation between plugin requests.
 Future<ResolvedMedia> resolveDownloadMedia({
@@ -58,7 +104,7 @@ Future<ResolvedMedia> resolveDownloadMedia({
 
 @immutable
 class DownloadTask {
-  const DownloadTask({
+  DownloadTask({
     required this.id,
     required this.track,
     required this.url,
@@ -71,7 +117,16 @@ class DownloadTask {
     this.warnings = const [],
     this.requestedQuality,
     this.generation = 0,
-  });
+    DownloadNativePhase? nativePhase,
+  }) : nativePhase =
+           nativePhase ??
+           switch (state) {
+             DownloadTaskState.queued => DownloadNativePhase.queued,
+             DownloadTaskState.downloading => DownloadNativePhase.transferring,
+             DownloadTaskState.completed => DownloadNativePhase.completed,
+             DownloadTaskState.failed => DownloadNativePhase.failed,
+             DownloadTaskState.cancelled => DownloadNativePhase.cancelled,
+           };
 
   final String id;
   final Track track;
@@ -82,6 +137,7 @@ class DownloadTask {
   /// read when the task starts. `quality` records the actual resolved quality.
   final String? requestedQuality;
   final int generation;
+  final DownloadNativePhase nativePhase;
   final String filePath;
   final DownloadTaskState state;
   final int receivedBytes;
@@ -108,6 +164,7 @@ class DownloadTask {
     bool clearError = false,
     List<String>? warnings,
     int? generation,
+    DownloadNativePhase? nativePhase,
   }) => DownloadTask(
     id: id,
     track: track,
@@ -115,6 +172,9 @@ class DownloadTask {
     quality: quality ?? this.quality,
     requestedQuality: requestedQuality,
     generation: generation ?? this.generation,
+    nativePhase:
+        nativePhase ??
+        (state == null ? this.nativePhase : nativePhaseForTaskState(state)),
     filePath: filePath ?? this.filePath,
     state: state ?? this.state,
     receivedBytes: receivedBytes ?? this.receivedBytes,
@@ -141,6 +201,7 @@ class DownloadTask {
     'quality': quality,
     if (requestedQuality != null) 'requestedQuality': requestedQuality,
     if (generation > 0) 'generation': generation,
+    'nativePhase': nativePhase.name,
     'filePath': filePath,
     'state': state.name,
     'receivedBytes': receivedBytes,
@@ -152,6 +213,11 @@ class DownloadTask {
   factory DownloadTask.fromJson(Map<String, dynamic> json) {
     final rawTrack = Map<String, dynamic>.from(json['track'] as Map);
     final stateName = json['state']?.toString() ?? '';
+    final state = DownloadTaskState.values.firstWhere(
+      (value) => value.name == stateName,
+      orElse: () => DownloadTaskState.failed,
+    );
+    final phase = nativePhaseFromJson(state, json['nativePhase']?.toString());
     final parsedGeneration = (json['generation'] as num?)?.toInt() ?? 0;
     return DownloadTask(
       id: json['id'].toString(),
@@ -163,11 +229,9 @@ class DownloadTask {
       quality: json['quality']?.toString() ?? '',
       requestedQuality: json['requestedQuality'] as String?,
       generation: parsedGeneration.clamp(0, 1 << 53).toInt(),
+      nativePhase: phase,
       filePath: json['filePath']?.toString() ?? '',
-      state: DownloadTaskState.values.firstWhere(
-        (value) => value.name == stateName,
-        orElse: () => DownloadTaskState.failed,
-      ),
+      state: state,
       receivedBytes: (json['receivedBytes'] as num?)?.toInt() ?? 0,
       totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
       error: json['error']?.toString(),
@@ -466,6 +530,7 @@ class DownloadService {
     _update(
       task.copyWith(
         state: DownloadTaskState.queued,
+        nativePhase: DownloadNativePhase.queued,
         generation: task.generation + 1,
         clearError: true,
         warnings: const [],
@@ -481,7 +546,11 @@ class DownloadService {
     _pendingOrder.remove(taskId);
     _cancellations[taskId]?.cancel();
     _update(
-      task.copyWith(state: DownloadTaskState.cancelled, error: tr("已取消")),
+      task.copyWith(
+        state: DownloadTaskState.cancelled,
+        nativePhase: DownloadNativePhase.cancelled,
+        error: tr("已取消"),
+      ),
     );
     if (deletePartial && task.filePath.isNotEmpty) {
       final part = File(createDownloadPartPath(task.filePath, task.id));
@@ -569,7 +638,11 @@ class DownloadService {
       final token = DownloadCancellationToken();
       _cancellations[key] = token;
       _update(
-        task.copyWith(state: DownloadTaskState.downloading, clearError: true),
+        task.copyWith(
+          state: DownloadTaskState.downloading,
+          nativePhase: DownloadNativePhase.resolving,
+          clearError: true,
+        ),
       );
       unawaited(
         _runTask(key, token)
@@ -580,6 +653,7 @@ class DownloadService {
                 _update(
                   current.copyWith(
                     state: DownloadTaskState.failed,
+                    nativePhase: DownloadNativePhase.failed,
                     error: error.toString(),
                   ),
                 );
@@ -640,6 +714,7 @@ class DownloadService {
       url: resolved.source.url,
       quality: resolved.quality,
       filePath: basePath,
+      nativePhase: DownloadNativePhase.transferring,
     );
     _update(task);
 
@@ -667,6 +742,12 @@ class DownloadService {
     );
     cancellation.throwIfCancelled();
 
+    final processing = _tasks[taskId];
+    if (processing != null) {
+      _update(
+        processing.copyWith(nativePhase: DownloadNativePhase.postprocessing),
+      );
+    }
     final postprocess = await postprocessDownloadedTrack(
       filePath: result,
       track: resolved.resolvedTrack,
@@ -681,6 +762,7 @@ class DownloadService {
       _update(
         current.copyWith(
           state: DownloadTaskState.completed,
+          nativePhase: DownloadNativePhase.completed,
           filePath: result,
           receivedBytes: size,
           totalBytes: size,
@@ -733,17 +815,22 @@ class DownloadService {
       if (_iosStorage != null && raw['pathUnavailable'] == true) {
         restored = task.copyWith(
           state: DownloadTaskState.failed,
+          nativePhase: DownloadNativePhase.failed,
           filePath: '',
           error: tr('旧下载路径未识别，原文件已保留；请重新下载'),
         );
       } else if (task.state == DownloadTaskState.downloading ||
           task.state == DownloadTaskState.queued) {
-        restored = task.copyWith(state: DownloadTaskState.queued);
+        restored = task.copyWith(
+          state: DownloadTaskState.queued,
+          nativePhase: DownloadNativePhase.queued,
+        );
         _pendingOrder.add(task.id);
       } else if (task.state == DownloadTaskState.completed &&
           !File(task.filePath).existsSync()) {
         restored = task.copyWith(
           state: DownloadTaskState.failed,
+          nativePhase: DownloadNativePhase.failed,
           error: tr("下载文件已被移动或删除"),
         );
       }
