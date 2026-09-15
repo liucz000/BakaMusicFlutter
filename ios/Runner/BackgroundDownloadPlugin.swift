@@ -84,6 +84,8 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
       return
     }
     var request = URLRequest(url: url)
+    request.setValue("*/*", forHTTPHeaderField: "Accept")
+    request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     if let headers = args["headers"] as? [String: String] {
       for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
     }
@@ -135,6 +137,7 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
       for task in matches {
         var event = self.metadata(for: task) ?? ["taskId": taskId]
         event["kind"] = "cancelled"
+        event["path"] = event["destination"]
         self.emit(event)
       }
       result(!matches.isEmpty)
@@ -155,16 +158,35 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
                   didFinishDownloadingTo location: URL) {
     guard var event = metadata(for: downloadTask),
           let destinationPath = event["destination"] as? String else { return }
+    event["receivedBytes"] = downloadTask.countOfBytesReceived
+    event["totalBytes"] = downloadTask.countOfBytesExpectedToReceive
+    if let response = downloadTask.response as? HTTPURLResponse {
+      event["statusCode"] = response.statusCode
+      if let contentType = response.value(forHTTPHeaderField: "Content-Type") {
+        event["contentType"] = contentType
+      }
+    }
     do {
+      guard containedDestination(at: destinationPath) else {
+        throw NSError(
+          domain: "cc.baka.music.background-download",
+          code: 1,
+          userInfo: [NSLocalizedDescriptionKey: "Destination left the application sandbox"]
+        )
+      }
       let destination = URL(fileURLWithPath: destinationPath)
       try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.moveItem(at: location, to: destination)
+      if FileManager.default.fileExists(atPath: destination.path) {
+        _ = try FileManager.default.replaceItemAt(destination, withItemAt: location)
+      } else {
+        try FileManager.default.moveItem(at: location, to: destination)
+      }
       event["kind"] = "completed"
       event["path"] = destination.path
       emit(event)
     } catch {
       event["kind"] = "failed"
+      event["path"] = destinationPath
       event["error"] = error.localizedDescription
       emit(event)
     }
@@ -174,6 +196,7 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     guard error != nil, var event = metadata(for: task) else { return }
     let nsError = error as NSError?
     event["kind"] = task.state == .canceling ? "cancelled" : "failed"
+    event["path"] = event["destination"]
     event["error"] = error?.localizedDescription ?? "background download failed"
     if task.state != .canceling, let nsError {
       event["errorCode"] = nsError.code

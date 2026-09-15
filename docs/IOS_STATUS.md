@@ -1,6 +1,16 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-09-14（Asia/Shanghai）。
+最后更新：2026-09-16（Asia/Shanghai）。
+
+## 本次 M4 iOS 后台下载落盘一致性（2026-09-15）
+
+- 已实现（Windows host）：`URLSession` 完成文件先写入同目录隐藏暂存文件，再由 Dart 按响应状态、
+  媒体类型、字节数与魔数校验，识别真实扩展名、分配唯一目标并原子改名；Rust generation 状态规则不变。
+- 失败/取消/陈旧完成事件会清理当前任务的暂存文件；完成事件要求 taskId、generation 与预期暂存路径一致，
+  防止任意路径进入下载账本。Swift 事件补充 HTTP 状态、Content-Type 和字节数元数据。
+- 验证（Windows / Flutter 3.47.2 / Python 3.13.5）：后台下载专项 **11 项通过**，下载完整性/服务/目录/后处理
+  专项 **53 项通过**，iOS Python 回归 **77 项通过**，`flutter analyze --no-pub` 零问题，FFI 清单 **24 个活动符号**通过；
+  Apple 编译、后台恢复、锁屏网络与真机文件系统行为仍等待 macOS runner/设备证据。
 
 ## 导航回归定位修正（2026-09-14）
 

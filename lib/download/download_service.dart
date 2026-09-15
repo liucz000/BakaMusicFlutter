@@ -352,6 +352,7 @@ class DownloadService {
   Timer? _persistTimer;
   Future<void> _pendingPersistence = Future.value();
   StreamSubscription<IosBackgroundDownloadEvent>? _backgroundEventsSubscription;
+  Future<void> _backgroundEventChain = Future<void>.value();
 
   static DownloadService? _instance;
 
@@ -435,6 +436,7 @@ class DownloadService {
     _persistTimer?.cancel();
     await _pendingPersistence;
     await _backgroundEventsSubscription?.cancel();
+    await _backgroundEventChain;
     await _iosStorage?.flush();
     tasksNotifier.dispose();
     directoryNotifier.dispose();
@@ -447,10 +449,16 @@ class DownloadService {
 
   void _startIosBackgroundBridge() {
     _backgroundEventsSubscription ??= IosBackgroundDownload.events.listen(
-      (event) => unawaited(handleIosBackgroundEvent(event)),
+      _enqueueIosBackgroundEvent,
       onError: (_) {},
     );
     unawaited(_reconcileIosBackgroundTasks());
+  }
+
+  void _enqueueIosBackgroundEvent(IosBackgroundDownloadEvent event) {
+    _backgroundEventChain = _backgroundEventChain
+        .then((_) async => handleIosBackgroundEvent(event))
+        .then<void>((_) {}, onError: (_) {});
   }
 
   Future<void> _reconcileIosBackgroundTasks() async {
@@ -716,8 +724,18 @@ class DownloadService {
       }
     }
     if (deletePartial && task.filePath.isNotEmpty) {
-      final part = File(createDownloadPartPath(task.filePath, task.id));
-      if (await part.exists()) await part.delete();
+      final partialPaths = <String>{
+        createDownloadPartPath(task.filePath, task.id),
+        iosBackgroundDownloadStagingPath(
+          basePath: task.filePath,
+          taskId: task.id,
+          generation: task.generation,
+        ),
+      };
+      for (final path in partialPaths) {
+        final part = File(path);
+        if (await part.exists()) await part.delete();
+      }
     }
   }
 
@@ -728,13 +746,33 @@ class DownloadService {
     IosBackgroundDownloadEvent event,
   ) async {
     final task = _tasks[event.taskId];
-    if (task == null || task.isVideo) return false;
+    if (task == null || task.isVideo) {
+      if (event.kind == 'completed' ||
+          event.kind == 'failed' ||
+          event.kind == 'cancelled') {
+        await discardIosBackgroundDownloadStagingFile(
+          path: event.path,
+          rootPath: musicDir.path,
+        );
+      }
+      return false;
+    }
     final outcome = await _backgroundCoordinator.accept(
       phase: task.nativePhase.name,
       generation: task.generation,
       event: event,
     );
-    if (outcome['accepted'] != true) return false;
+    if (outcome['accepted'] != true) {
+      if (event.kind == 'completed' ||
+          event.kind == 'failed' ||
+          event.kind == 'cancelled') {
+        await discardIosBackgroundDownloadStagingFile(
+          path: event.path,
+          rootPath: musicDir.path,
+        );
+      }
+      return false;
+    }
 
     final phaseName = outcome['phase']?.toString();
     final phase = DownloadNativePhase.values.firstWhere(
@@ -795,20 +833,29 @@ class DownloadService {
         event.path!.isEmpty) {
       return outcome['reason'] == 'no_state_change';
     }
-    if (task.state == DownloadTaskState.completed &&
-        task.filePath == event.path) {
+    if (task.state == DownloadTaskState.completed) {
+      await discardIosBackgroundDownloadStagingFile(
+        path: event.path,
+        rootPath: musicDir.path,
+      );
       return true;
     }
-    final file = File(event.path!);
-    if (!await file.exists()) return false;
     try {
-      final signature = await file
-          .openRead(0, 64 * 1024)
-          .fold<List<int>>(<int>[], (bytes, chunk) => bytes..addAll(chunk));
-      validateMediaFileSignature(Uint8List.fromList(signature), event.path!);
-      _update(task.copyWith(nativePhase: DownloadNativePhase.postprocessing));
+      final finalPath = await finalizeIosBackgroundDownload(
+        event: event,
+        taskId: task.id,
+        generation: task.generation,
+        requestedPath: task.filePath,
+      );
+      final file = File(finalPath);
+      _update(
+        task.copyWith(
+          nativePhase: DownloadNativePhase.postprocessing,
+          filePath: finalPath,
+        ),
+      );
       final postprocess = await postprocessDownloadedTrack(
-        filePath: event.path!,
+        filePath: finalPath,
         track: task.track,
         bridge: _bridge,
         options: settingsNotifier.value.postprocess,
@@ -822,7 +869,7 @@ class DownloadService {
         current.copyWith(
           state: DownloadTaskState.completed,
           nativePhase: DownloadNativePhase.completed,
-          filePath: event.path!,
+          filePath: finalPath,
           receivedBytes: size,
           totalBytes: size,
           warnings: postprocess.warnings,
@@ -1166,12 +1213,17 @@ class DownloadService {
       nativePhase: DownloadNativePhase.transferring,
     );
     _update(task);
+    final stagingPath = iosBackgroundDownloadStagingPath(
+      basePath: basePath,
+      taskId: task.id,
+      generation: task.generation,
+    );
     try {
       await IosBackgroundDownload.start(
         taskId: task.id,
         generation: task.generation,
         url: resolved.source.url,
-        destination: basePath,
+        destination: stagingPath,
         headers: resolved.source.headers,
       );
     } on PlatformException catch (error) {

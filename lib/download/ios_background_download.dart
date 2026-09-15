@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
+import 'download_integrity.dart';
 import 'download_state_ffi.dart';
 
 class IosBackgroundDownloadEvent {
@@ -15,6 +18,8 @@ class IosBackgroundDownloadEvent {
     this.error,
     this.errorCode,
     this.errorDomain,
+    this.statusCode,
+    this.contentType,
   });
 
   final String kind;
@@ -26,6 +31,8 @@ class IosBackgroundDownloadEvent {
   final String? error;
   final int? errorCode;
   final String? errorDomain;
+  final int? statusCode;
+  final String? contentType;
 
   factory IosBackgroundDownloadEvent.fromMap(Map<Object?, Object?> map) {
     final rawGeneration = map['generation'];
@@ -43,8 +50,112 @@ class IosBackgroundDownloadEvent {
           ? (map['errorCode'] as num).toInt()
           : null,
       errorDomain: map['errorDomain']?.toString(),
+      statusCode: map['statusCode'] is num
+          ? (map['statusCode'] as num).toInt()
+          : null,
+      contentType: map['contentType']?.toString(),
     );
   }
+}
+
+String iosBackgroundDownloadStagingPath({
+  required String basePath,
+  required String taskId,
+  required int generation,
+}) => createDownloadPartPath(basePath, '$taskId:$generation');
+
+/// Validates the response and media payload before promoting the hidden
+/// URLSession staging file to the user-visible download path.
+Future<String> finalizeIosBackgroundDownload({
+  required IosBackgroundDownloadEvent event,
+  required String taskId,
+  required int generation,
+  required String requestedPath,
+}) async {
+  final stagingPath = event.path;
+  if (stagingPath == null || stagingPath.isEmpty) {
+    throw DownloadIntegrityError('Missing background download staging path');
+  }
+  final expectedStagingPath = iosBackgroundDownloadStagingPath(
+    basePath: requestedPath,
+    taskId: taskId,
+    generation: generation,
+  );
+  final context = stagingPath.contains('\\') ? p.windows : p.posix;
+  if (context.normalize(context.absolute(stagingPath)) !=
+      context.normalize(context.absolute(expectedStagingPath))) {
+    throw DownloadIntegrityError('Background download staging path mismatch');
+  }
+  final stagingFile = File(stagingPath);
+  if (!await stagingFile.exists()) {
+    throw DownloadIntegrityError('Background download staging file is missing');
+  }
+  try {
+    final status = event.statusCode;
+    if (status != null && (status < 200 || status >= 300)) {
+      throw DownloadIntegrityError(
+        'Unexpected download response status: $status',
+      );
+    }
+    validateMediaContentType(event.contentType);
+    final length = await stagingFile.length();
+    final received = event.receivedBytes;
+    if (received != null && received >= 0 && received != length) {
+      throw DownloadIntegrityError(
+        'Background download length $length does not match received $received',
+      );
+    }
+    final expected = event.totalBytes;
+    if (expected != null && expected >= 0 && expected != length) {
+      throw DownloadIntegrityError(
+        'Background download length $length does not match expected $expected',
+      );
+    }
+    final signatureLength = length.clamp(0, 128 * 1024);
+    final signature = await stagingFile
+        .openRead(0, signatureLength)
+        .fold<List<int>>(<int>[], (bytes, chunk) => bytes..addAll(chunk));
+    final resolved = resolveDownloadedFilePath(
+      requestedPath,
+      Uint8List.fromList(signature),
+    );
+    final finalPath = await _uniqueIosBackgroundDownloadPath(resolved.filePath);
+    return (await stagingFile.rename(finalPath)).path;
+  } on DownloadIntegrityError {
+    if (await stagingFile.exists()) await stagingFile.delete();
+    rethrow;
+  }
+}
+
+Future<void> discardIosBackgroundDownloadStagingFile({
+  required String? path,
+  required String rootPath,
+}) async {
+  if (path == null || path.isEmpty) return;
+  final context = path.contains('\\') ? p.windows : p.posix;
+  final normalizedPath = context.normalize(context.absolute(path));
+  final normalizedRoot = context.normalize(context.absolute(rootPath));
+  final name = context.basename(normalizedPath);
+  if (!context.isWithin(normalizedRoot, normalizedPath) ||
+      !name.startsWith('.') ||
+      !name.endsWith('.part')) {
+    return;
+  }
+  final file = File(path);
+  if (await file.exists()) await file.delete();
+}
+
+Future<String> _uniqueIosBackgroundDownloadPath(String filePath) async {
+  if (!await File(filePath).exists()) return filePath;
+  final context = filePath.contains('\\') ? p.windows : p.posix;
+  final dir = context.dirname(filePath);
+  final base = context.basenameWithoutExtension(filePath);
+  final ext = context.extension(filePath);
+  for (var index = 1; index < 10000; index++) {
+    final candidate = context.join(dir, '$base ($index)$ext');
+    if (!await File(candidate).exists()) return candidate;
+  }
+  throw DownloadIntegrityError('Unable to allocate a unique download path');
 }
 
 /// Thin platform adapter for the iOS URLSession background contract.

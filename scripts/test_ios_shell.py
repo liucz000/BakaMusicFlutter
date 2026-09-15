@@ -174,10 +174,14 @@ class IosShellTests(unittest.TestCase):
             'urlSessionState',
             'errorCode',
             'errorDomain',
+            'statusCode',
+            'contentType',
+            'countOfBytesReceived',
             'getAllTasks',
             'reused',
             'existingGeneration',
             'didFinishDownloadingTo',
+            'replaceItemAt',
             'containedDestination',
             'applicationSupportDirectory',
             'documentDirectory',
@@ -194,11 +198,16 @@ class IosShellTests(unittest.TestCase):
             "generation",
             "destination",
             "IosBackgroundDownloadEvent",
+            "iosBackgroundDownloadStagingPath",
+            "finalizeIosBackgroundDownload",
+            "discardIosBackgroundDownloadStagingFile",
         ):
             self.assertIn(contract, bridge)
         service = (ROOT / "lib/download/download_service.dart").read_text(encoding="utf-8")
         for contract in (
             "_startIosBackgroundBridge",
+            "_backgroundEventChain",
+            "_enqueueIosBackgroundEvent",
             "_reconcileIosBackgroundTasks",
             "matchedTaskIds",
             "Requeue only locally active tasks",

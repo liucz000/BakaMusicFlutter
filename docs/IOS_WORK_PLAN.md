@@ -86,6 +86,11 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
 2026-09-14 M4 session 回调收尾：未知 background URLSession identifier 立即完成系统回调，已知下载 session 继续缓存完成处理；
  多 session 和冷启动时序待 Apple runner。
 
+2026-09-15 M4 后台落盘一致性：URLSession 使用按 taskId/generation 隔离的隐藏暂存文件；完成事件带 HTTP 状态、
+ Content-Type 与字节数，由 Dart 复用媒体完整性/魔数识别和唯一文件名逻辑后原子改名。失败、取消和陈旧完成回调清理
+ 暂存文件，并拒绝与预期路径不匹配的事件。Windows 主机专项通过；Swift 编译、后台恢复、锁屏网络和真机文件系统待
+ macOS runner/设备验收。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。
