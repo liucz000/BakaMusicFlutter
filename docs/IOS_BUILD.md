@@ -279,7 +279,8 @@ python3 scripts/ios_ffi.py check
 
 ## 保持的系统配置边界
 
-- 后台模式仅 `audio`；会话、中断、媒体控制、代理及锁屏换曲仍属 M2。
+- 后台模式仅 `audio`；AVAudioSession 基础配置、中断意图恢复和媒体控制已接入共用播放层，
+  代理、锁屏换曲、路由切换和真实系统事件仍属 M2 Apple/设备验收。
 - 不全局放开 ATS，不暴露整个 Documents；loopback/LAN/WebDAV 留待网络专项。
 - 仅保留现有用户主动选图的照片用途声明；不预先添加麦克风、相机、通讯录或照片写入权限。
 - 品牌资源继续由 `dart run scripts/generate_ios_branding.dart` 生成，AppIcon 为无 alpha RGB。

@@ -2,6 +2,16 @@
 
 最后更新：2026-09-16（Asia/Shanghai）。
 
+## 本次 M2 iOS 音频中断恢复（2026-09-16）
+
+- 已实现（Windows host）：`PlayerService` 订阅 `audio_session` 的系统中断事件；中断开始时暂停当前音乐，
+  记录播放意图，结束时仅在系统声明可恢复且中断前确实播放时恢复。事件串行化，重复 begin 幂等。
+- 用户在中断期间主动暂停或停止会取消自动恢复；拔耳机的既有暂停行为保持不变。MV 页面继续使用自身的
+  中断暂停策略，音乐与视频不会互相恢复对方的播放器。
+- 验证（Windows / Flutter 3.47.2 / Python 3.13.5）：中断策略 **4 项通过**，播放/音频会话/媒体通知/恢复/切歌/MV
+  专项 **42 项通过**，`flutter analyze --no-pub` 零问题，iOS Python 回归 **14 项通过**。Apple AVAudioSession、
+  来电/Siri/耳机/蓝牙路由、锁屏长时播放和真机恢复仍待 macOS runner/设备证据。
+
 ## 本次 M4 iOS 后台下载落盘一致性（2026-09-15）
 
 - 已实现（Windows host）：`URLSession` 完成文件先写入同目录隐藏暂存文件，再由 Dart 按响应状态、
@@ -538,7 +548,7 @@
 | 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；`ddc6765`：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
 | M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；`921f6b9` 固定 UI 依赖；本提交准备 GitHub macOS 构建，无 Apple 实测 | 首轮远程构建确认工具链/最低系统/依赖，Release 真机免费签名及后台音频配置验证 |
 | M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；`28a3997`：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
-| M2 播放与歌词 | 未开始 | 无 | 本地/直连/解密源锁屏换曲、系统媒体控制、中断路由、MV、歌词行为和性能 |
+| M2 播放与歌词 | 进行中 | this commit：audio_session 中断暂停/恢复意图与串行策略；既有 audio_service/Now Playing 和 MV 共用层已接线 | Apple AVAudioSession、锁屏换曲、路由/耳机、30 分钟播放、歌词性能与真机系统事件 |
 | M3 文件、插件与迁移 | 进行中 | `a9a9065`：Files/分享桥接；`4a328a4`：iOS Keychain 凭据桥接及迁移逻辑；Android SAF/SharedPreferences 保持原实现 | Apple 编译/真机 Files 生命周期、改 Bundle ID 覆盖安装、Keychain 行为、兼容备份和完整迁移 |
 | M4 下载生命周期 | 进行中（索引迁移已接线） | `1c4f14d`：默认路径；this commit：相对索引与旧记录隔离恢复 | URLSession 接入、后台资格分级、物理目录搬移、任务恢复/后处理、损坏/取消/空间不足测试 |
 | M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
@@ -586,6 +596,7 @@
 | 2026-09-13 | Windows / Flutter 3.47.2 / Python 3.13.5 | SceneDelegate 冷/热启动 URL、Inbox 复制与 Dart 队列 | 外部文件单测 2 项、iOS shell 9 项、分析零问题；Swift/系统回调/真机访问及页面消费仍待验证；本提交 |
 | 2026-09-13 | Windows / Flutter 3.47.2 / Dart 3.13.2 / Python 3.13.5 | 下载沙盒路径；10 文件 Flutter 专项、analyze、iOS Python/ABI、Android ARM64 debug 构建 | 71 项 Flutter（含新增路径 14 项）、43 项 Python、22 个 ABI 通过；分析零问题、APK 构建成功；Apple 沙盒与迁移仍待验证，范围与命令见顶部；本提交 |
 | 2026-09-13 | Windows / Python 3.13.5 / Flutter 3.47.2 / Dart 3.13.2 | GitHub 工作流、Release 收据/IPA 封装；Python/ABI、锁文件获取、analyze、路径专项、Actionlint、Black、Bash 语法与计划预览 | 73 项 Python、22 个 ABI、17 项 Flutter 通过，分析零问题，其余检查通过；新增封装回归的初次失败和修复结果见顶部，非 Apple/签名证据；本提交 |
+| 2026-09-16 | Windows / Flutter 3.47.2 / Python 3.13.5 | `AudioInterruptionPolicy`、播放/音频会话/媒体通知/恢复/切歌/MV 专项；iOS shell 与 FFI | 中断策略 4 项、播放相关 42 项、iOS Python 14 项通过；`flutter analyze --no-pub` 零问题，24 个活动 ABI 通过；Apple AVAudioSession 与真机事件仍待验证；this commit |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 首轮 GitHub macOS 运行待仓库建立；当前工作流含设备构建，不运行模拟器探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |

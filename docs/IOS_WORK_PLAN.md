@@ -91,6 +91,10 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
  暂存文件，并拒绝与预期路径不匹配的事件。Windows 主机专项通过；Swift 编译、后台恢复、锁屏网络和真机文件系统待
  macOS runner/设备验收。
 
+2026-09-16 M2 音频中断恢复：`PlayerService` 订阅 `audio_session` 系统中断，暂停并记录中断前播放意图，
+  仅对系统声明可恢复的结束事件自动恢复；用户暂停/停止优先级更高，事件串行化且重复 begin 幂等。MV 保持独立
+  中断暂停策略。Windows 主机专项通过；AVAudioSession、来电/Siri、路由切换、锁屏长时播放和真机恢复待 Apple 验收。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

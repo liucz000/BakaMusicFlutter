@@ -30,6 +30,7 @@ import 'background_playback.dart';
 import 'playback_state_persistence.dart';
 import 'mixing_audio_player.dart';
 import 'mv_playback_controller.dart';
+import 'audio_interruption_policy.dart';
 
 enum BakaLoopMode { off, one, all }
 
@@ -417,6 +418,13 @@ class PlayerService {
       session.becomingNoisyEventStream.listen((_) {
         handler.pause();
       });
+      session.interruptionEventStream.listen((event) {
+        unawaited(
+          _interruptionPolicy.handle(event).catchError((Object error) {
+            playbackError.value = error.toString();
+          }),
+        );
+      });
     });
     handler.onSkipNext = () => next();
     handler.onSkipPrevious = () => previous();
@@ -427,8 +435,14 @@ class PlayerService {
     );
     handler.onPersist = _persist;
     handler.onPlayRequested = _requestPlay;
-    handler.onPauseRequested = () => _setDesiredPlaying(false);
-    handler.onStopRequested = _invalidatePlayback;
+    handler.onPauseRequested = () {
+      _interruptionPolicy.userPaused();
+      _setDesiredPlaying(false);
+    };
+    handler.onStopRequested = () {
+      _interruptionPolicy.userStopped();
+      _invalidatePlayback();
+    };
     handler.player.playingStream.listen((_) => _playingChanges.add(isPlaying));
     handler.onToggleFavorite = _toggleNotificationFavorite;
     currentTrack.addListener(_refreshNotificationFavorite);
@@ -471,6 +485,12 @@ class PlayerService {
 
   final BakaAudioHandler handler;
   final QualityResolver _resolver;
+  late final AudioInterruptionPolicy _interruptionPolicy =
+      AudioInterruptionPolicy(
+        () => isPlaying,
+        handler.player.pause,
+        handler.play,
+      );
 
   static PlayerService? _instance;
 

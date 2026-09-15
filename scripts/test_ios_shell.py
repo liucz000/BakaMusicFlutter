@@ -224,6 +224,25 @@ class IosShellTests(unittest.TestCase):
         ):
             self.assertIn(contract, service)
 
+    def test_audio_interruption_policy_is_wired_to_player_service(self):
+        policy = (ROOT / "lib/services/audio_interruption_policy.dart").read_text(encoding="utf-8")
+        for contract in (
+            "AudioInterruptionEvent",
+            "AudioInterruptionType.pause",
+            "userPaused",
+            "userStopped",
+            "Future<void> drain()",
+        ):
+            self.assertIn(contract, policy)
+        service = (ROOT / "lib/services/player_service.dart").read_text(encoding="utf-8")
+        for contract in (
+            "interruptionEventStream",
+            "_interruptionPolicy.handle(event)",
+            "_interruptionPolicy.userPaused()",
+            "_interruptionPolicy.userStopped()",
+        ):
+            self.assertIn(contract, service)
+
     def test_external_document_inbox_handles_cold_and_warm_scene_urls(self):
         scene = (IOS / "Runner/SceneDelegate.swift").read_text()
         documents = (IOS / "Runner/DocumentsPlugin.swift").read_text(encoding="utf-8")
