@@ -12,7 +12,7 @@ Future<(Track, String)?> showTrackQualityPicker(
   required String title,
   String? selected,
   Widget? playbackDetails,
-}) => showAdaptiveSheet<(Track, String)>(
+}) => showAppAdaptiveSheet<(Track, String)>(
   context,
   builder: (_) => TrackQualityPicker(
     title: title,
@@ -69,7 +69,7 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                   if (widget.playbackDetails != null)
                     IconButton.filledTonal(
                       tooltip: tr('播放详情'),
-                      onPressed: () => showAdaptiveSheet<void>(
+                      onPressed: () => showAppAdaptiveSheet<void>(
                         context,
                         builder: (_) => AdaptiveSheetBody(
                           child: SingleChildScrollView(

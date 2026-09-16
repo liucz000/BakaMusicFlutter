@@ -1,3 +1,6 @@
+import 'package:flutter_miuix/miuix.dart';
+import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -9,6 +12,84 @@ import 'package:baka_music/download/download_service.dart';
 
 void main() {
   final track = Track(platform: 'fixture', id: 42, title: 'Song');
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'quality and nested details use app colors under dark player: $brightness',
+      (tester) async {
+        final base = MiuixThemeData.of(brightness);
+        final appTheme = base.copyWith(
+          colors: base.colors.copy(
+            surface: brightness == Brightness.light
+                ? const Color(0xfff2e8df)
+                : const Color(0xff29332e),
+          ),
+        );
+        const detailKey = Key('detail-colors');
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: appTheme,
+            child: MaterialApp(
+              home: Theme(
+                data: ThemeData.dark(),
+                child: Builder(
+                  builder: (context) => Scaffold(
+                    body: TextButton(
+                      child: const Text('open themed'),
+                      onPressed: () => showAppAdaptiveSheet<void>(
+                        context,
+                        builder: (_) => TrackQualityPicker(
+                          title: '播放音质',
+                          selected: 'flac',
+                          load: () async => (
+                            track,
+                            const [TrackQualityChoice('flac', '24 MB')],
+                          ),
+                          playbackDetails: const SizedBox(
+                            key: detailKey,
+                            height: 80,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open themed'));
+        await tester.pumpAndSettle();
+        void verify(Finder target) {
+          final context = tester.element(target);
+          final theme = Theme.of(context);
+          expect(theme.brightness, brightness);
+          expect(theme.colorScheme.surface, appTheme.colors.surface);
+          expect(theme.colorScheme.onSurface, appTheme.colors.onSurface);
+          expect(
+            theme.colorScheme.surfaceContainer,
+            appTheme.colors.surfaceContainer,
+          );
+          final surfaces = tester.widgetList<Material>(
+            find.ancestor(of: target, matching: find.byType(Material)),
+          );
+          expect(
+            surfaces.any((m) => m.color == appTheme.colors.surface),
+            isTrue,
+          );
+        }
+
+        verify(find.byType(TrackQualityPicker));
+        await tester.tap(find.byTooltip('播放详情'));
+        await tester.pumpAndSettle();
+        verify(find.byKey(detailKey));
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pumpAndSettle();
+        verify(find.byType(TrackQualityPicker));
+        expect(find.text('24 MB'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   testWidgets('playback details open on demand and preserve quality choices', (
     tester,
   ) async {

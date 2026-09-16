@@ -1,8 +1,39 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import 'adaptive_layout.dart';
+
+/// App-colored sheets must not inherit the player's immersive dark Theme.
+/// Match the Miuix surface used by action sheets, including foreground colors.
+Future<T?> showAppAdaptiveSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) {
+  final appTheme = MiuixTheme.of(context);
+  final theme = ThemeData(
+    brightness: appTheme.brightness,
+    colorScheme:
+        ColorScheme.fromSeed(
+          seedColor: appTheme.colors.primary,
+          brightness: appTheme.brightness,
+          surface: appTheme.colors.surface,
+          onSurface: appTheme.colors.onSurface,
+        ).copyWith(
+          surfaceContainer: appTheme.colors.surfaceContainer,
+          onSurfaceVariant: appTheme.colors.onSurfaceVariantSummary,
+        ),
+  );
+  return showAdaptiveSheet<T>(
+    context,
+    backgroundColor: appTheme.colors.surface,
+    builder: (_) => Theme(
+      data: theme,
+      child: Builder(builder: builder),
+    ),
+  );
+}
 
 /// A single inset owner for Material sheets. The route consumes top/side safe
 /// areas; this frame consumes the overlapping bottom safe area/IME only once.
