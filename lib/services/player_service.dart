@@ -899,9 +899,12 @@ class PlayerService {
     final track = currentTrack.value;
     final position = this.position;
     final wasPlaying = isPlaying;
-    await setPreferredQuality(quality);
     if (track == null || currentTrack.value != track || _queueIndex < 0) return;
-    await _playCurrent(seekTo: position, autoPlay: wasPlaying);
+    await _playCurrent(
+      seekTo: position,
+      autoPlay: wasPlaying,
+      preferredQuality: quality,
+    );
   }
 
   int get queueLength => _queue.length;
@@ -933,7 +936,11 @@ class PlayerService {
   }
 
   /// 解析当前曲并出声。整个异步过程挂 [_playToken] 下，过期即弃。
-  Future<void> _playCurrent({Duration? seekTo, bool autoPlay = true}) async {
+  Future<void> _playCurrent({
+    Duration? seekTo,
+    bool autoPlay = true,
+    String? preferredQuality,
+  }) async {
     if (autoPlay) unawaited(BackgroundPlayback.requestNotificationPermission());
     final token = ++_playToken;
     _pendingPlaybackToken = token;
@@ -977,6 +984,7 @@ class PlayerService {
       );
       var resolved = await _resolver.resolveDetailed(
         track,
+        preferred: preferredQuality,
         token: nativeToken,
         softwareFlac:
             !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
@@ -1007,6 +1015,7 @@ class PlayerService {
         if (resolved.diagnostics['cacheHit'] != true) rethrow;
         resolved = await _resolver.resolveDetailed(
           track,
+          preferred: preferredQuality,
           token: nativeToken,
           fresh: true,
           softwareFlac:
