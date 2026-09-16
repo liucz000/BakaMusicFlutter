@@ -1,5 +1,13 @@
 # Atmos playback triage — 2026-09-16
 
+Current policy and verified device results: [Surround playback](SURROUND_PLAYBACK.md).
+`bcac66f` restored system decoding for known small-frame surround FLAC;
+`533e60d` adds discrete 12-channel Vorbis decoding and source/sink diagnostics.
+The all-multichannel Rust policy below records the earlier `f42a13f` fix, not
+the current small-frame policy. The newer device probe verified advancing
+6-channel system FLAC, 6-channel Rust FLAC, and 12-channel Rust Vorbis AudioTracks;
+physical 7.1.4 speaker placement/spatialization remains unverified.
+
 Status: Rust multichannel PCM fix implemented; host sample validation passed;
 Android device acceptance pending. Initial observations below describe the
 pre-fix implementation.
