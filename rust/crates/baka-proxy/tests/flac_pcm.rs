@@ -258,7 +258,12 @@ async fn pcm_is_exact_and_ranges_are_sample_accurate_with_and_without_seektable(
 
 #[tokio::test]
 async fn small_frames_and_non_flac_are_not_rewritten() {
-    for bytes in [fixture(1024, 2, true).0, vec![b'x'; 100]] {
+    for bytes in [
+        fixture(1024, 2, true).0,
+        fixture_depth(256, 3, true, 16, 6).0,
+        fixture_depth(256, 3, true, 24, 8).0,
+        vec![b'x'; 100],
+    ] {
         let origin = server(bytes, false).await;
         let proxy = MediaProxy::start().await.unwrap();
         let raw = source(&origin);
@@ -370,7 +375,8 @@ async fn multichannel_pcm_preserves_channels_depth_and_byte_ranges() {
     for channels in 3..=8 {
         for bits in [8, 16, 24, 32] {
             for (block, seektable) in [(256, true), (4096, true), (4096, false)] {
-                let (flac, pcm) = fixture_depth(block, 4, seektable, bits, channels);
+                let (mut flac, pcm) = fixture_depth(block, 4, seektable, bits, channels);
+                flac[15..18].fill(0); // unknown maximum exercises PCM for every layout
                 let origin = server(flac, false).await;
                 let proxy = MediaProxy::start().await.unwrap();
                 let raw = source(&origin);

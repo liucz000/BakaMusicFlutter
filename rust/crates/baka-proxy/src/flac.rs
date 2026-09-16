@@ -39,8 +39,8 @@ impl Layout {
         let packed = u64::from_be_bytes(probe[18..26].try_into().unwrap());
         let rate = (packed >> 44) as u32;
         let channels = ((packed >> 41) & 7) as u16 + 1;
-        // Route every multichannel stream through Rust, even small frames.
-        if channels <= 2 && max_frame != 0 && max_frame <= 32768 {
+        // Small frames fit the platform input buffer, including multichannel FLAC.
+        if max_frame != 0 && max_frame <= 32768 {
             return Ok(None);
         }
         let bits = ((packed >> 36) & 31) as u16 + 1;
