@@ -2,6 +2,40 @@
 
 Status: investigation open; no playback fix or device acceptance claimed.
 
+## User-supplied 5.1 sample — confirmed incompatible preparation layout
+
+Inspected `Q001003FdM3G4bfFVJ.flac` locally (media not added to Git).
+Reading its 42-byte FLAC header directly gives:
+
+| Field | Value |
+| --- | --- |
+| File size | 63411950 bytes |
+| Sample rate / bit depth | 44100 Hz / 16 bit |
+| Channels | 6 |
+| Block size | 4096 samples |
+| Minimum / maximum compressed frame | 5882 / 34021 bytes |
+| Sample count | 11189721 |
+
+`ffprobe` independently identifies FLAC, `5.1(side)`, and 253.735170 seconds.
+Full-file `ffmpeg -v error -i SAMPLE -map 0:a:0 -f null -` completed with exit
+code 0 and no decoder errors. This is host decode validation, not Android proof.
+
+For this exact STREAMINFO, the current preparation branch is deterministic:
+34021 > 32768, so it does not return the original source; six channels then
+trigger the explicit unsupported-layout error. This confirms the existing
+Rust preparation limitation affects this sample when served as a probed HTTP
+FLAC source. It does not prove the local-file loading path invokes that method.
+The maximum frame also exceeds the previously observed platform input ceiling
+by 1253 bytes; bypassing preparation is therefore not a sufficient remedy.
+No memory corruption has been demonstrated.
+
+The earlier captured six-channel stream declared 32481 bytes, so it must not
+be conflated with this sample. Small-frame multichannel platform playback still
+needs separate investigation. A fix must address multichannel routing as well
+as supported PCM channel layout, not just delete the `channels > 2` guard.
+If stereo downmix is chosen for compatibility, explicitly disclose the loss of
+discrete surround channels rather than describing it as preserved 5.1/Atmos.
+
 ## Collection
 
 - Read existing physical-device buffers with `adb logcat -d -v threadtime`
