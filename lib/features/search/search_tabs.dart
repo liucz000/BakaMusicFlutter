@@ -8,6 +8,7 @@ class SearchTabs extends StatelessWidget {
     required this.labels,
     required this.selected,
     required this.onSelected,
+    this.controller,
     this.secondary = false,
     this.scrollable = false,
   });
@@ -15,6 +16,7 @@ class SearchTabs extends StatelessWidget {
   final Map<String, String> labels;
   final String selected;
   final ValueChanged<String> onSelected;
+  final ScrollController? controller;
   final bool secondary;
   final bool scrollable;
 
@@ -67,6 +69,7 @@ class SearchTabs extends StatelessWidget {
                 scrollable ||
                 MediaQuery.textScalerOf(context).scale(1) > 1.3
             ? SingleChildScrollView(
+                controller: controller,
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [

@@ -499,16 +499,14 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
     expect(filterMenu(tester).selected, 'platform:Both');
     expect(find.text('Keyboard filters:album:Both'), findsOneWidget);
 
-    // A taller viewport restores the type tabs even with the keyboard open.
+    // Portrait keeps both selector rows even while the keyboard is open.
     tester.view.physicalSize = const Size(390, 844);
     await settle(tester);
     expect(tester.state(find.byType(SearchPage)), same(search));
-    expect(find.byType(SearchTabs), findsOneWidget);
+    expect(find.byType(SearchTabs), findsNWidgets(2));
     expect(selected(tester, false), 'album');
-    expect(filterMenu(tester).items.map((item) => item.value), [
-      'platform:Both',
-      'platform:Albums',
-    ]);
+    expect(selected(tester, true), 'Both');
+    expect(find.byTooltip('搜索筛选'), findsNothing);
     tester.view.viewInsets = FakeViewPadding.zero;
     await settle(tester);
     expect(find.byType(SearchTabs), findsNWidgets(2));
@@ -526,6 +524,67 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
       'platform:Both',
       'platform:Albums',
     ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('portrait keyboard and repeated queries retain platform scroll', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => bridge.importPlugin(
+          'Scroll$i.js',
+          "module.exports={platform:'Scroll$i',supportedSearchType:['music'],"
+              "search:async()=>({isEnd:true,data:[]})};",
+        ),
+      );
+    }
+    addTearDown(() async {
+      for (var i = 0; i < 10; i++) {
+        await bridge.setPluginEnabled(bridge.pluginFor('Scroll$i')!.id, false);
+      }
+    });
+    await tester.pumpWidget(view(query: 'first'));
+    await settle(tester);
+    SearchTabs platforms() => tester
+        .widgetList<SearchTabs>(find.byType(SearchTabs))
+        .singleWhere((tabs) => tabs.secondary);
+    final controller = platforms().controller!;
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('search-tab-Scroll9')));
+    await settle(tester);
+    final offset = controller.offset;
+    expect(offset, greaterThan(0));
+    await tester.tap(find.byKey(const ValueKey('search-input')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 330);
+    await settle(tester);
+    expect(find.byType(SearchTabs), findsNWidgets(2));
+    expect(find.byTooltip('搜索筛选'), findsNothing);
+    expect(platforms().scrollable, isFalse);
+    expect(controller.offset, closeTo(offset, .1));
+    await tester.enterText(find.byType(TextField), 'second');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await settle(tester);
+    expect(selected(tester, true), 'Scroll9');
+    expect(controller.offset, closeTo(offset, .1));
+    tester.view.physicalSize = const Size(844, 390);
+    await settle(tester);
+    expect(find.byTooltip('搜索筛选'), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 844);
+    await settle(tester);
+    expect(controller.offset, closeTo(offset, .1));
+    // Leaving and re-entering search temporarily unmounts the selectors.
+    await tester.tap(find.byTooltip('返回搜索'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('search-input')));
+    await settle(tester);
+    expect(controller.offset, closeTo(offset, .1));
+    expect(selected(tester, true), 'Scroll9');
     await tester.pumpWidget(const SizedBox());
   });
 

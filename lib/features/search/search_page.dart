@@ -48,6 +48,8 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final _query = TextEditingController();
   final _focus = FocusNode();
+  final _platformScroll = ScrollController();
+  final _kindScroll = ScrollController();
   final _scroll = AutoScrollController(suggestedRowHeight: 70);
   late final _bridge = RustBridge.instance;
   late final _discovery = PluginDiscovery(_bridge);
@@ -93,6 +95,8 @@ class _SearchPageState extends State<SearchPage> {
     _query.dispose();
     _focus.dispose();
     _scroll.dispose();
+    _platformScroll.dispose();
+    _kindScroll.dispose();
     super.dispose();
   }
 
@@ -709,10 +713,13 @@ class _SearchPageState extends State<SearchPage> {
     final colors = Theme.of(context).colorScheme;
     final platforms = _searchablePlatforms;
     final layout = AdaptiveLayout.of(context);
-    final compact = layout.compactHeader;
+    // Keyboard height must not change portrait selectors into landscape UI.
+    final compact = layout.isLandscape;
     // The menu takes over type selection only when the tab row is hidden.
-    final showSearchTabs = _searchActive && !layout.inputFocused;
+    final showSearchTabs = _searchActive && !(compact && layout.inputFocused);
     final kinds = SearchTabs(
+      key: const PageStorageKey('search-kind-tabs'),
+      controller: _kindScroll,
       scrollable: compact,
       labels: {for (final kind in SearchKind.values) kind.key: kind.label},
       selected: _kind.key,
@@ -856,7 +863,11 @@ class _SearchPageState extends State<SearchPage> {
                                 kinds,
                               if (platforms.isNotEmpty && !compact)
                                 SearchTabs(
+                                  key: const PageStorageKey(
+                                    'search-platform-tabs',
+                                  ),
                                   secondary: true,
+                                  controller: _platformScroll,
                                   labels: {for (final p in platforms) p: p},
                                   selected: _platform,
                                   onSelected: (p) {
