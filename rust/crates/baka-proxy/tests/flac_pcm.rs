@@ -267,7 +267,10 @@ async fn small_frames_and_non_flac_are_not_rewritten() {
         let origin = server(bytes, false).await;
         let proxy = MediaProxy::start().await.unwrap();
         let raw = source(&origin);
-        assert_eq!(proxy.prepare_playback(raw.clone()).await.unwrap(), raw);
+        let prepared = proxy.prepare_playback(raw.clone()).await.unwrap();
+        assert_eq!(prepared["url"], raw["url"]);
+        assert_eq!(prepared["headers"], raw["headers"]);
+        assert!(prepared.get("playbackDecoder").is_none());
     }
 }
 

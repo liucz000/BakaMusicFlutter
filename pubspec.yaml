@@ -52,7 +52,8 @@ dependencies:
   path_provider: ^2.1.5
 
   # ---- playback (D7: platform-side player) ----
-  just_audio: ^0.10.0
+  just_audio:
+    path: third_party/just_audio
   video_player: ^2.10.0
   audio_service:
     path: third_party/audio_service

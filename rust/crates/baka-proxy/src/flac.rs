@@ -14,7 +14,7 @@ use symphonia::core::{
 use tokio::sync::mpsc;
 
 const WINDOW: u64 = 256 * 1024;
-type Chunk = io::Result<Bytes>;
+pub(super) type Chunk = io::Result<Bytes>;
 
 #[derive(Clone)]
 pub(super) struct Layout {
@@ -53,7 +53,7 @@ impl Layout {
         let header_len = if channels > 2 { 68u64 } else { 44 };
         let data_len = samples
             .checked_mul(u64::from(channels) * u64::from(bits / 8))
-            .filter(|n| *n <= u64::from(u32::MAX) - (header_len - 8) - 1)
+            .filter(|n| *n < u64::from(u32::MAX) - (header_len - 8))
             .ok_or("FLAC PCM exceeds RIFF size limit")?;
         let align = channels * (bits / 8);
         let mut header = Vec::with_capacity(header_len as usize);
@@ -120,11 +120,9 @@ impl MediaProxy {
         let path = src.path().to_ascii_lowercase();
         // Known non-FLAC containers need no extra request. For opaque URLs,
         // inspect actual magic rather than trusting quality labels or CDN MIME.
-        if [
-            ".mp3", ".m4a", ".mp4", ".m3u8", ".mpd", ".ogg", ".wav", ".aac",
-        ]
-        .iter()
-        .any(|ext| path.ends_with(ext))
+        if [".mp3", ".m4a", ".mp4", ".m3u8", ".mpd", ".wav", ".aac"]
+            .iter()
+            .any(|ext| path.ends_with(ext))
         {
             return Ok(source);
         }
@@ -139,9 +137,25 @@ impl MediaProxy {
             _ if !path.ends_with(".flac") => return Ok(source),
             _ => return Err("FLAC header request failed or timed out".into()),
         };
+        if probe.get(..4) == Some(b"OggS") {
+            return self.prepare_vorbis(source, src, headers, total).await;
+        }
+        let mut source = source;
+        if probe.get(..4) == Some(b"fLaC") && probe.len() >= 42 {
+            let packed = u64::from_be_bytes(probe[18..26].try_into().unwrap());
+            source["audioInfo"] = serde_json::json!({
+                "codec":"flac", "sourceChannels": ((packed >> 41) & 7) + 1,
+                "sampleRate": packed >> 44, "sourceBits": ((packed >> 36) & 31) + 1,
+                "decoder":"platform", "processing":"none", "outputVerified":false,
+                "layoutEvidence":"codec-default", "spatialOutput":"unverified"
+            });
+        }
         let Some(layout) = Layout::parse(&probe, total)? else {
             return Ok(source);
         };
+        source["audioInfo"]["decoder"] = serde_json::json!("rust-flac-pcm");
+        source["audioInfo"]["pcmChannels"] = serde_json::json!(layout.channels);
+        source["audioInfo"]["pcmBits"] = serde_json::json!(layout.bits);
         let session = Arc::new(Session {
             src,
             headers,
@@ -155,7 +169,7 @@ impl MediaProxy {
     }
 }
 
-struct RemoteReader {
+pub(super) struct RemoteReader {
     shared: Arc<Shared>,
     session: Arc<Session>,
     runtime: tokio::runtime::Handle,
@@ -164,6 +178,27 @@ struct RemoteReader {
     position: u64,
     window_start: u64,
     window: Vec<u8>,
+}
+
+impl RemoteReader {
+    pub(super) fn new(
+        shared: Arc<Shared>,
+        session: Arc<Session>,
+        runtime: tokio::runtime::Handle,
+        sender: mpsc::Sender<Chunk>,
+        total: u64,
+    ) -> Self {
+        Self {
+            shared,
+            session,
+            runtime,
+            sender,
+            total,
+            position: 0,
+            window_start: 0,
+            window: Vec::new(),
+        }
+    }
 }
 
 impl Read for RemoteReader {

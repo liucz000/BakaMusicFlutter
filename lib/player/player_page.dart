@@ -32,6 +32,7 @@ import '../widgets/quality_abbreviation.dart';
 import '../rust/bridge.dart';
 import '../services/player_service.dart';
 import '../widgets/track_quality_picker.dart';
+import '../widgets/audio_playback_details.dart';
 import '../widgets/track_artwork.dart';
 import '../widgets/music_video_badge.dart';
 import '../widgets/track_actions.dart';
@@ -773,6 +774,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                   track,
                   title: tr("播放音质"),
                   selected: actual ?? preferred,
+                  playbackDetails: AudioPlaybackDetails(
+                    source: _player.handler.audioInfo,
+                    inspect: _player.handler.player.audioDiagnostics,
+                  ),
                 );
                 if (choice == null ||
                     !context.mounted ||

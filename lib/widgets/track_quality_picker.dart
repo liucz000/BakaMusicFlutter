@@ -11,11 +11,13 @@ Future<(Track, String)?> showTrackQualityPicker(
   Track track, {
   required String title,
   String? selected,
+  Widget? playbackDetails,
 }) => showAdaptiveSheet<(Track, String)>(
   context,
   builder: (_) => TrackQualityPicker(
     title: title,
     selected: selected,
+    playbackDetails: playbackDetails,
     load: () => RustBridge.instance.qualityChoicesFor(track),
   ),
 );
@@ -27,9 +29,11 @@ class TrackQualityPicker extends StatefulWidget {
     required this.title,
     required this.load,
     this.selected,
+    this.playbackDetails,
   });
   final String title;
   final String? selected;
+  final Widget? playbackDetails;
   final Future<(Track, List<TrackQualityChoice>)> Function() load;
   @override
   State<TrackQualityPicker> createState() => _TrackQualityPickerState();
@@ -59,6 +63,7 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
+            if (widget.playbackDetails != null) widget.playbackDetails!,
             FutureBuilder<(Track, List<TrackQualityChoice>)>(
               future: _future,
               builder: (context, snapshot) {

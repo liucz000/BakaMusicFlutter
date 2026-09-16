@@ -31,6 +31,7 @@ import 'playback_state_persistence.dart';
 import 'mixing_audio_player.dart';
 import 'mv_playback_controller.dart';
 import 'audio_interruption_policy.dart';
+import 'audio_compatibility.dart';
 
 enum BakaLoopMode { off, one, all }
 
@@ -65,6 +66,7 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   /// Identity of the source actually installed in the system media session.
   final metadataTrack = ValueNotifier<Track?>(null);
+  final audioInfo = ValueNotifier<Map<String, dynamic>>(const {});
   String? _bluetoothLyric;
 
   void setBluetoothLyric(String? line) {
@@ -321,10 +323,30 @@ class BakaAudioHandler extends BaseAudioHandler {
     publishMusicMediaItem(item);
     _loadingSource = true;
     try {
-      await player.setAudioSource(
-        AudioSource.uri(Uri.parse(source.url), headers: source.headers),
-        initialPosition: initialPosition,
+      final selected = await loadWithAudioCompatibility(
+        source: source,
+        isCurrent: () => isCurrent?.call() ?? true,
+        onAttempt: (attempt, reason) {
+          audioInfo.value = {
+            ...attempt.audioInfo,
+            'stage': 'preparing',
+            'compatibilityReason': ?reason,
+          };
+        },
+        load: (attempt) async {
+          await player.setAudioSource(
+            AudioSource.uri(Uri.parse(attempt.url), headers: attempt.headers),
+            initialPosition: initialPosition,
+          );
+        },
       );
+      if (selected == null) return;
+      audioInfo.value = {...audioInfo.value, 'stage': 'ready'};
+    } catch (_) {
+      if (isCurrent?.call() ?? true) {
+        audioInfo.value = {...audioInfo.value, 'stage': 'failed'};
+      }
+      rethrow;
     } finally {
       _loadingSource = false;
     }
@@ -937,6 +959,7 @@ class PlayerService {
       );
       playbackError.value = null;
       activeQualityNotifier.value = null;
+      handler.audioInfo.value = const {};
       var displayTrack = track;
       var sourceLoaded = false;
       // This updates presentation only; source resolution always uses `track`.

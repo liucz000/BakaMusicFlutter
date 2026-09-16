@@ -114,19 +114,41 @@ class Track {
 
 /// 可播放地址。Rust 侧 MediaSource 的镜像。
 class MediaSource {
-  MediaSource({required this.url, this.headers = const {}});
+  MediaSource({
+    required this.url,
+    this.headers = const {},
+    this.audioInfo = const {},
+    this.compatibilitySource,
+  });
 
   final String url;
+  final Map<String, dynamic> audioInfo;
+  final MediaSource? compatibilitySource;
 
   /// 播放该地址所需的请求头（bilibili 缺 Referer 直接 403）。
   final Map<String, String> headers;
 
-  factory MediaSource.fromJson(Map<String, dynamic> json) {
+  factory MediaSource.fromJson(Map<String, dynamic> json) =>
+      MediaSource._parse(json, true);
+
+  static MediaSource _parse(Map<String, dynamic> json, bool allowFallback) {
     final headers = <String, String>{};
     final rawHeaders = json['headers'];
     if (rawHeaders is Map) {
       rawHeaders.forEach((k, v) => headers[k.toString()] = v.toString());
     }
-    return MediaSource(url: json['url'].toString(), headers: headers);
+    final info = json['audioInfo'];
+    final fallback = json['compatibilitySource'];
+    return MediaSource(
+      url: json['url'].toString(),
+      headers: headers,
+      audioInfo: info is Map
+          ? Map<String, dynamic>.unmodifiable(info.cast<String, dynamic>())
+          : const {},
+      compatibilitySource:
+          allowFallback && fallback is Map && fallback['url'] is String
+          ? MediaSource._parse(fallback.cast<String, dynamic>(), false)
+          : null,
+    );
   }
 }

@@ -2,6 +2,7 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod flac;
+mod vorbis;
 
 use axum::{
     Router,
@@ -31,6 +32,7 @@ type Result<T> = std::result::Result<T, String>;
 enum Decoder {
     Qmc(Qmc2Decoder),
     Flac(flac::Layout),
+    Vorbis(vorbis::Layout),
     Cenc {
         decoder: CencDecoder,
         mdat_offset: u64,
@@ -569,6 +571,8 @@ async fn serve(
     } else {
         let result = if let Decoder::Flac(layout) = &session.decoder {
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
+        } else if let Decoder::Vorbis(layout) = &session.decoder {
+            vorbis::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else {
             stream_body(&shared.client, session.clone(), start, end).await
         };
@@ -603,7 +607,7 @@ async fn serve(
 
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
-        Decoder::Flac(_) => return Err("FLAC uses the PCM worker".into()),
+        Decoder::Flac(_) | Decoder::Vorbis(_) => return Err("Decoded audio uses the PCM worker".into()),
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
         Decoder::Cenc {
             decoder,
@@ -648,7 +652,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             if n == 0 { continue; }
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
-                Decoder::Flac(_) => unreachable!("FLAC uses the PCM worker"),
+                Decoder::Flac(_) | Decoder::Vorbis(_) => unreachable!("Decoded audio uses the PCM worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }
