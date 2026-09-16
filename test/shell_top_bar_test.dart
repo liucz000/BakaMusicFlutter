@@ -44,6 +44,10 @@ void main() {
     await databaseFactory.setDatabasesPath(directory.path);
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
+    await bridge.importPlugin('header-fixture.js', '''
+module.exports={platform:'Header fixture',supportedSearchType:['music'],
+search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
+''');
     audio = ControlledAudioPlayer()
       ..loaded.complete(const Duration(minutes: 3));
     PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
@@ -73,12 +77,15 @@ void main() {
     EdgeInsets safe = EdgeInsets.zero,
     double keyboard = 0,
     double scale = 1,
+    Brightness brightness = Brightness.light,
+    bool settleFrames = true,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     await tester.pumpWidget(
       MiuixSystemTheme(
         child: MaterialApp(
+          theme: ThemeData(brightness: brightness),
           home: MediaQuery(
             data: MediaQueryData(
               size: size,
@@ -92,7 +99,7 @@ void main() {
         ),
       ),
     );
-    await settle(tester);
+    if (settleFrames) await settle(tester);
   }
 
   Future<void> selectTab(WidgetTester tester, int index) async {
@@ -151,6 +158,73 @@ void main() {
       if (index > 0) {
         expect(items[index].top - items[index - 1].bottom, closeTo(gap, .01));
       }
+    }
+  }
+
+  for (final size in [const Size(390, 844), const Size(900, 1200)]) {
+    for (final brightness in Brightness.values) {
+      testWidgets('portrait search header stays fixed $size $brightness', (
+        tester,
+      ) async {
+        addTearDown(tester.view.reset);
+        const safe = EdgeInsets.only(top: 24, bottom: 16);
+        await mount(tester, size, safe: safe, brightness: brightness);
+        await selectTab(tester, 1);
+        final input = find.byKey(const ValueKey('search-input'));
+        final top = tester.getTopLeft(input).dy;
+        final inset = pagePadding(tester, 1).top;
+        final state = tester.state(find.byType(SearchPage));
+        void check() {
+          expect(find.byType(MiuixTopAppBar), findsOneWidget);
+          expect(find.byType(MiuixSmallTopAppBar), findsNothing);
+          expect(pagePadding(tester, 1).top, inset);
+          expect(tester.getTopLeft(input).dy, closeTo(top, .01));
+          expect(tester.state(find.byType(SearchPage)), same(state));
+          expect(tester.takeException(), isNull);
+        }
+
+        await tester.tap(input);
+        await tester.pump();
+        check();
+        await tester.enterText(input, 'music');
+        for (final keyboard in [120.0, 300.0]) {
+          await mount(
+            tester,
+            size,
+            safe: safe,
+            keyboard: keyboard,
+            brightness: brightness,
+            settleFrames: false,
+          );
+          check();
+          await tester.pump(const Duration(milliseconds: 16));
+          check();
+        }
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        for (final keyboard in [250.0, 120.0, 0.0]) {
+          await mount(
+            tester,
+            size,
+            safe: safe,
+            keyboard: keyboard,
+            brightness: brightness,
+            settleFrames: false,
+          );
+          check();
+          await tester.pump(const Duration(milliseconds: 16));
+          check();
+        }
+        await settle(tester);
+        expect(find.text('Result music'), findsOneWidget);
+        check();
+        await tester.tap(find.byTooltip('清除'));
+        await tester.pumpAndSettle();
+        check();
+        await tester.tap(find.byTooltip('返回搜索'));
+        await tester.pumpAndSettle();
+        check();
+        await tester.pumpWidget(const SizedBox());
+      });
     }
   }
 

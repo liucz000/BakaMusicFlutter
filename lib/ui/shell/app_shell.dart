@@ -76,14 +76,18 @@ class _AppShellState extends State<AppShell> {
     AdaptiveLayout layout,
     bool wallpaper,
   ) {
-    final hideTopBar =
-        layout.isLandscape || (index == 1 && layout.compactHeader);
+    final hideTopBar = layout.isLandscape;
+    // Keep the portrait search header independent of keyboard visibility.
+    final compactHeader = index == 1
+        ? layout.safeSize.height < 600 ||
+              layout.navigation != AppNavigationLayout.bottom
+        : layout.compactHeader;
     final surface = MiuixTheme.of(context).colors.surface;
     return MiuixScaffold(
       containerColor: wallpaper ? Colors.transparent : surface,
       topBar: hideTopBar
           ? null
-          : layout.compactHeader
+          : compactHeader
           ? MiuixSmallTopAppBar(
               title: tr(_titles[index]),
               color: wallpaper
@@ -123,7 +127,7 @@ class _AppShellState extends State<AppShell> {
         return MiuixScrollBehaviorListener(
           // A small/absent toolbar must not continue snapping the list using
           // the old large-title expansion after rotation or an IME change.
-          behavior: layout.compactHeader
+          behavior: hideTopBar || compactHeader
               ? MiuixExitUntilCollapsedScrollBehavior(
                   state: _behaviors[index].state,
                   canScroll: () => false,
