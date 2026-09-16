@@ -1,6 +1,40 @@
 # Atmos playback triage — 2026-09-16
 
-Status: investigation open; no playback fix or device acceptance claimed.
+Status: Rust multichannel PCM fix implemented; host sample validation passed;
+Android device acceptance pending. Initial observations below describe the
+pre-fix implementation.
+
+## Implementation — this commit
+
+- Route all 3–8-channel HTTP FLAC through Rust regardless of compressed frame
+  size. Keep small-frame mono/stereo and download behavior unchanged.
+- Emit WAVE_FORMAT_EXTENSIBLE integer PCM with valid bits, PCM subtype and the
+  canonical speaker mask matching Symphonia's FLAC channel order. Preserve
+  every channel/sample, sample rate and bit depth; no stereo downmix.
+- Use the actual 68-byte multichannel header (44 bytes for mono/stereo) for
+  content length, RIFF size limits, header-only ranges and sample-accurate seek.
+- Retain bounded streaming windows, worker backpressure and cancellation.
+- Generated tests cover 3–8 channels, 8/16/24/32 bits, small/large frames,
+  with/without seektable, exact PCM, header boundaries, unaligned byte ranges,
+  HEAD and untouched download sources.
+
+Validation:
+
+- `cargo test --manifest-path rust/Cargo.toml -p baka-proxy`: 11 passed;
+  optional private-file test ignored by default.
+- Ran that optional test separately with `BAKA_FLAC_SAMPLE` and
+  `BAKA_PCM_OUTPUT`: full supplied sample decoded successfully.
+- FFmpeg 9.0.1 decoded both the original FLAC and Rust-generated WAV to raw
+  pcm_s16le: identical SHA-256
+  `a5d674f34043af87732bc838a5c5f467be4ab2a38a62e4191a599b14bded12b7`.
+- No Android audibility or provider-by-provider acceptance claimed yet.
+
+Scope: this preserves discrete PCM, not Dolby object metadata or a guarantee of
+spatial output. The decoder's canonical six-channel mask is 0x3f (rear surround);
+FFmpeg labels the supplied original `5.1(side)`. Custom source channel-mask
+metadata is not currently propagated; exact PCM hashes validate channel sample
+order, not speaker placement. Physical output routing/mixing remains with the
+platform, and Bluetooth stereo output requires separate listening verification.
 
 ## User-supplied 5.1 sample — confirmed incompatible preparation layout
 

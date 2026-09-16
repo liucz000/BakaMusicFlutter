@@ -364,3 +364,73 @@ async fn ignored_ranges_fail_far_seek_without_downloading_origin_prefix() {
         Err(_) => true,
     });
 }
+
+#[tokio::test]
+async fn multichannel_pcm_preserves_channels_depth_and_byte_ranges() {
+    for channels in 3..=8 {
+        for bits in [8, 16, 24, 32] {
+            for (block, seektable) in [(256, true), (4096, true), (4096, false)] {
+                let (flac, pcm) = fixture_depth(block, 4, seektable, bits, channels);
+                let origin = server(flac, false).await;
+                let proxy = MediaProxy::start().await.unwrap();
+                let raw = source(&origin);
+                assert_eq!(proxy.resolve(raw.clone()).await.unwrap(), raw);
+                let prepared = proxy.prepare_playback(raw).await.unwrap();
+                assert_eq!(prepared["playbackDecoder"], "rust-flac-pcm");
+                let client = Client::new();
+                let url = prepared["url"].as_str().unwrap();
+                let head = client.head(url).send().await.unwrap();
+                assert_eq!(
+                    head.headers()["content-length"],
+                    (68 + pcm.len()).to_string()
+                );
+                assert_eq!(origin.origin.sent.load(Ordering::SeqCst), 42);
+                let full = client.get(url).send().await.unwrap().bytes().await.unwrap();
+                assert_eq!(&full[4..8], &((full.len() - 8) as u32).to_le_bytes());
+                assert_eq!(&full[20..22], &0xfffeu16.to_le_bytes());
+                assert_eq!(&full[22..24], &(channels as u16).to_le_bytes());
+                assert_eq!(&full[38..40], &(bits as u16).to_le_bytes());
+                let masks = [0x7u32, 0x33, 0x37, 0x3f, 0x70f, 0x63f];
+                assert_eq!(&full[40..44], &masks[channels - 3].to_le_bytes());
+                assert_eq!(&full[60..64], b"data");
+                assert_eq!(&full[68..], &pcm, "{channels}ch {bits}bit block={block}");
+                for (start, end) in [
+                    (0, 67),
+                    (43, 79),
+                    (67, 68),
+                    (69, 199),
+                    (full.len() - 103, full.len() - 1),
+                ] {
+                    let part = client
+                        .get(url)
+                        .header("range", format!("bytes={start}-{end}"))
+                        .send()
+                        .await
+                        .unwrap();
+                    assert_eq!(part.status(), 206);
+                    assert_eq!(&part.bytes().await.unwrap()[..], &full[start..=end]);
+                }
+            }
+        }
+    }
+}
+
+// Optional private sample validation; media and PCM output remain outside Git.
+#[tokio::test]
+#[ignore = "requires BAKA_FLAC_SAMPLE and BAKA_PCM_OUTPUT"]
+async fn supplied_multichannel_sample() {
+    let bytes = std::fs::read(std::env::var("BAKA_FLAC_SAMPLE").unwrap()).unwrap();
+    let origin = server(bytes, false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
+    let full = Client::new()
+        .get(prepared["url"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&full[20..22], &0xfffeu16.to_le_bytes());
+    std::fs::write(std::env::var("BAKA_PCM_OUTPUT").unwrap(), &full).unwrap();
+}

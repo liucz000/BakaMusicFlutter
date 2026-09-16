@@ -14,7 +14,6 @@ use symphonia::core::{
 use tokio::sync::mpsc;
 
 const WINDOW: u64 = 256 * 1024;
-const WAV_HEADER: u64 = 44;
 type Chunk = io::Result<Bytes>;
 
 #[derive(Clone)]
@@ -37,35 +36,57 @@ impl Layout {
             return Err("Invalid FLAC STREAMINFO".into());
         }
         let max_frame = u32::from_be_bytes([0, probe[15], probe[16], probe[17]]);
-        // Unknown maximums take the conservative path. Small frames keep the
-        // ordinary player and download source unchanged, regardless of provider.
-        if max_frame != 0 && max_frame <= 32768 {
-            return Ok(None);
-        }
         let packed = u64::from_be_bytes(probe[18..26].try_into().unwrap());
         let rate = (packed >> 44) as u32;
         let channels = ((packed >> 41) & 7) as u16 + 1;
+        // Route every multichannel stream through Rust, even small frames.
+        if channels <= 2 && max_frame != 0 && max_frame <= 32768 {
+            return Ok(None);
+        }
         let bits = ((packed >> 36) & 31) as u16 + 1;
         let samples = packed & 0xf_ffff_ffff;
-        // The first delivery targets mono/stereo integer PCM. Never silently
+        // Preserve discrete integer PCM channels. Never silently
         // reduce bit depth or advertise a guessed duration for unknown lengths.
-        if rate == 0 || channels > 2 || ![8, 16, 24, 32].contains(&bits) || samples == 0 {
+        if rate == 0 || ![8, 16, 24, 32].contains(&bits) || samples == 0 {
             return Err("Unsupported FLAC PCM layout or unknown sample count".into());
         }
+        let header_len = if channels > 2 { 68u64 } else { 44 };
         let data_len = samples
             .checked_mul(u64::from(channels) * u64::from(bits / 8))
-            .filter(|n| *n <= u64::from(u32::MAX) - 37)
+            .filter(|n| *n <= u64::from(u32::MAX) - (header_len - 8) - 1)
             .ok_or("FLAC PCM exceeds RIFF size limit")?;
         let align = channels * (bits / 8);
-        let mut header = Vec::with_capacity(44);
+        let mut header = Vec::with_capacity(header_len as usize);
         header.extend_from_slice(b"RIFF");
-        header.extend_from_slice(&(36 + data_len as u32 + (data_len % 2) as u32).to_le_bytes());
-        header.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0");
+        header.extend_from_slice(
+            &((header_len - 8) as u32 + data_len as u32 + (data_len % 2) as u32).to_le_bytes(),
+        );
+        header.extend_from_slice(b"WAVEfmt ");
+        header.extend_from_slice(&(if channels > 2 { 40u32 } else { 16 }).to_le_bytes());
+        header.extend_from_slice(&(if channels > 2 { 0xfffeu16 } else { 1 }).to_le_bytes());
         header.extend_from_slice(&channels.to_le_bytes());
         header.extend_from_slice(&rate.to_le_bytes());
         header.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
         header.extend_from_slice(&align.to_le_bytes());
         header.extend_from_slice(&bits.to_le_bytes());
+        if channels > 2 {
+            // Match the FLAC decoder's ascending speaker-bit channel order.
+            let mask: u32 = match channels {
+                3 => 0x7,
+                4 => 0x33,
+                5 => 0x37,
+                6 => 0x3f,
+                7 => 0x70f,
+                8 => 0x63f,
+                _ => unreachable!(),
+            };
+            header.extend_from_slice(&22u16.to_le_bytes());
+            header.extend_from_slice(&bits.to_le_bytes());
+            header.extend_from_slice(&mask.to_le_bytes());
+            header.extend_from_slice(&[
+                1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71,
+            ]);
+        }
         header.extend_from_slice(b"data");
         header.extend_from_slice(&(data_len as u32).to_le_bytes());
         Ok(Some(Self {
@@ -80,7 +101,7 @@ impl Layout {
     }
 
     fn total(&self) -> u64 {
-        WAV_HEADER + self.data_len + self.data_len % 2
+        self.header.len() as u64 + self.data_len + self.data_len % 2
     }
     fn align(&self) -> u64 {
         u64::from(self.channels) * u64::from(self.bits / 8)
@@ -223,13 +244,14 @@ pub(super) async fn stream(
     start: u64,
     end: u64,
 ) -> Result<Body> {
+    let header_len = layout.header.len() as u64;
     // Header/RIFF-pad requests do not need a decoder or upstream connection.
-    if end < WAV_HEADER {
+    if end < header_len {
         return Ok(Body::from(
             layout.header[start as usize..=end as usize].to_vec(),
         ));
     }
-    if start >= WAV_HEADER + layout.data_len {
+    if start >= header_len + layout.data_len {
         return Ok(Body::from(vec![0]));
     }
     let permit = shared
@@ -270,12 +292,13 @@ fn decode(
     end: u64,
     sender: &mpsc::Sender<Chunk>,
 ) -> io::Result<()> {
+    let header_len = layout.header.len() as u64;
     let send = |bytes: Vec<u8>| {
         sender
             .blocking_send(Ok(Bytes::from(bytes)))
             .map_err(|_| io::Error::other("PCM request cancelled"))
     };
-    if start < WAV_HEADER {
+    if start < header_len {
         send(layout.header[start as usize..].to_vec())?;
     }
     let stream = MediaSourceStream::new(Box::new(reader), Default::default());
@@ -308,9 +331,9 @@ fn decode(
     let mut decoder = symphonia::default::get_codecs()
         .make(params, &DecoderOptions::default())
         .map_err(io::Error::other)?;
-    let mut cursor = start.max(WAV_HEADER);
-    let pcm_end = end.min(WAV_HEADER + layout.data_len - 1);
-    let sample = (cursor - WAV_HEADER) / layout.align();
+    let mut cursor = start.max(header_len);
+    let pcm_end = end.min(header_len + layout.data_len - 1);
+    let sample = (cursor - header_len) / layout.align();
     if sample > 0 {
         format
             .seek(
@@ -334,7 +357,7 @@ fn decode(
         let decoded = decoder.decode(&packet).map_err(io::Error::other)?;
         let mut buffer = SampleBuffer::<i32>::new(decoded.capacity() as u64, *decoded.spec());
         buffer.copy_interleaved_ref(decoded);
-        let packet_start = WAV_HEADER + packet.ts() * layout.align();
+        let packet_start = header_len + packet.ts() * layout.align();
         let packet_end = packet_start + buffer.samples().len() as u64 * u64::from(layout.bits / 8);
         if packet_end <= cursor {
             continue;
@@ -357,7 +380,7 @@ fn decode(
         send(pcm[(cursor - packet_start) as usize..(next - packet_start) as usize].to_vec())?;
         cursor = next;
     }
-    if end >= WAV_HEADER + layout.data_len {
+    if end >= header_len + layout.data_len {
         send(vec![0])?;
     }
     Ok(())
