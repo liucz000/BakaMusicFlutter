@@ -29,6 +29,14 @@ Validation:
   `a5d674f34043af87732bc838a5c5f467be4ab2a38a62e4191a599b14bded12b7`.
 - No Android audibility or provider-by-provider acceptance claimed yet.
 
+Deployment follow-up for `f42a13f`: `scripts/build-arm64-v8a.bat release`
+completed Rust ARM64 and Flutter release builds successfully. Installed
+`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` with `adb install -r`:
+Success, retaining app data. The APK reflects the current working tree,
+including pre-existing uncommitted player/iOS-related work not included in the
+audio fix commit. Installation is not playback acceptance; qq/kw `atmos_plus`
+and kg `atmos` listening, seeking and Bluetooth checks remain pending.
+
 Scope: this preserves discrete PCM, not Dolby object metadata or a guarantee of
 spatial output. The decoder's canonical six-channel mask is 0x3f (rear surround);
 FFmpeg labels the supplied original `5.1(side)`. Custom source channel-mask
