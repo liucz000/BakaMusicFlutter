@@ -58,12 +58,63 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
-              child: Text(
-                widget.title,
-                style: Theme.of(context).textTheme.titleLarge,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  if (widget.playbackDetails != null)
+                    IconButton.filledTonal(
+                      tooltip: tr('播放详情'),
+                      onPressed: () => showAdaptiveSheet<void>(
+                        context,
+                        builder: (_) => AdaptiveSheetBody(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    24,
+                                    16,
+                                    12,
+                                    8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          tr('播放详情'),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleLarge,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: MaterialLocalizations.of(
+                                          context,
+                                        ).closeButtonTooltip,
+                                        onPressed: () =>
+                                            Navigator.of(context).pop(),
+                                        icon: const Icon(Icons.close_rounded),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                widget.playbackDetails!,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.graphic_eq_rounded),
+                    ),
+                ],
               ),
             ),
-            if (widget.playbackDetails != null) widget.playbackDetails!,
             FutureBuilder<(Track, List<TrackQualityChoice>)>(
               future: _future,
               builder: (context, snapshot) {

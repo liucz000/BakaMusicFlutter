@@ -132,3 +132,17 @@ fallback; that branch is covered by host loader tests and explicit PCM mix tests
   except whitespace; no Apple build/device verification was performed here.
 - UI observes intermediate PCM24 vs sink PCM16 explicitly and warns of bit-depth
   reduction; it does not describe the path as bit-perfect or verified spatial.
+
+## Consumer playback details (2026-09-16)
+
+- The quality picker shows choices only. Its title-right waveform button opens
+  a separate adaptive details sheet; download quality has no details button.
+- Details use a format summary and source/current-playback cards. Decoder names,
+  intermediate PCM and spatial-output caveats live in collapsed technical details.
+  System input is explicitly labelled, not presented as physical speaker output.
+- Inspection starts only on opening details and stops on dismissal. Closing details
+  preserves the quality list without refetching.
+- Validation: 46 Flutter tests passed (details, picker, localization and all three
+  navigation regression suites), including narrow/landscape light/dark layouts
+  at 1.8 text scale. Targeted static analysis passed. This UI revision has not yet
+  been installed or visually verified on a device.

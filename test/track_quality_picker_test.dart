@@ -9,6 +9,44 @@ import 'package:baka_music/download/download_service.dart';
 
 void main() {
   final track = Track(platform: 'fixture', id: 42, title: 'Song');
+  testWidgets('playback details open on demand and preserve quality choices', (
+    tester,
+  ) async {
+    var loads = 0;
+    var builds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TrackQualityPicker(
+            title: '播放音质',
+            selected: 'flac',
+            load: () async {
+              loads++;
+              return (track, const [TrackQualityChoice('flac', '24 MB')]);
+            },
+            playbackDetails: Builder(
+              builder: (_) {
+                builds++;
+                return const Text('detail fixture');
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(builds, 0);
+    expect(find.text('detail fixture'), findsNothing);
+    await tester.tap(find.byTooltip('播放详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('detail fixture'), findsOneWidget);
+    expect(builds, greaterThan(0));
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('detail fixture'), findsNothing);
+    expect(find.text('24 MB'), findsOneWidget);
+    expect(loads, 1);
+  });
   testWidgets(
     'quality sheet shows sizes without any icons and returns selection',
     (tester) async {

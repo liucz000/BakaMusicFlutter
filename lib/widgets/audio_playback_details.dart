@@ -31,6 +31,17 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
   }
 
+  @override
+  void didUpdateWidget(covariant AudioPlaybackDetails oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      oldWidget.source.removeListener(_sourceChanged);
+      widget.source.addListener(_sourceChanged);
+      _native = const {};
+      _refresh();
+    }
+  }
+
   void _sourceChanged() {
     setState(() => _native = const {});
     _refresh();
@@ -63,83 +74,194 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     final info = widget.source.value;
-    final lines = <String>[
-      if (info['sourceChannels'] != null)
-        tr('源文件：{0} · {1} 声道 · {2} Hz', [
-          '${info['codec'] ?? ''}'.toUpperCase(),
-          info['sourceChannels'],
-          info['sampleRate'],
-        ]),
-      if (info['sourceBits'] != null) tr('源位深：{0} bit', [info['sourceBits']]),
-      if (info['layoutEvidence'] == 'unknown') tr('源布局未知；声道数不等于 7.1.4 认证'),
-      if (info['layoutEvidence'] == 'provider-declared') tr('声道布局由插件声明，未独立验证'),
-      if (info['layoutEvidence'] == 'codec-default') tr('声道布局采用编码格式默认排列'),
-      tr('解码路径：{0}', [
-        info['decoder'] == 'platform'
-            ? tr('系统解码')
-            : info['decoder'] ?? tr('尚未探测'),
-      ]),
-      if (info['pcmChannels'] != null)
-        tr('中间 PCM：{0} 声道 · {1} bit', [info['pcmChannels'], info['pcmBits']]),
-      if (info['processing'] == 'unknown-layout-equal-mix')
-        tr('兼容混音：全部声道等权混为单声道，复制到左右输出；不保留空间定位'),
-      if (info['processing'] == 'unknown-layout-discrete')
-        tr('保留原始离散声道顺序；扬声器位置尚未确认'),
-      if (_native['inputChannels'] is num &&
-          (_native['inputChannels'] as num) > 0)
-        tr('播放器输入：{0} · {1} 声道', [
-          _native['inputMime'],
-          _native['inputChannels'],
-        ]),
-      if (_native['decoder'] != null) tr('系统解码器：{0}', [_native['decoder']]),
-      if (_native['trackInitialized'] == true)
-        tr('AudioTrack 已配置：{0} 声道 · {1} Hz · {2}', [
-          _native['sinkChannels'],
-          _native['sinkSampleRate'],
-          _encoding(_native['sinkEncoding']),
-        ])
-      else
-        tr('AudioTrack 配置：尚无观测'),
-      if (_native['trackInitialized'] == true &&
-          _native['sinkEncoding'] == 2 &&
-          _number(info['pcmBits'] ?? info['sourceBits']) > 16)
-        tr('平台输出为 16 bit；高位深数据未逐位保留'),
-      if (_native['trackInitialized'] == true &&
-          _native['sinkChannels'] is num &&
-          _number(info['pcmChannels'] ?? info['sourceChannels']) >
-              (_native['sinkChannels'] as num))
-        tr('平台输出声道数少于输入，已发生声道缩减'),
-      if (_native['spatializerAvailable'] != null)
-        tr('系统空间化能力：{0}；开关：{1}', [
-          _native['spatializerAvailable'] == true ? tr('可用') : tr('不可用'),
-          _native['spatializerEnabled'] == true ? tr('空间化开启') : tr('空间化关闭'),
-        ]),
-      tr('物理输出声道与实际空间化：未验证'),
-      tr('音质名称、PCM 声道数与系统开关都不是空间输出证明'),
-    ];
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final codec = '${info['codec'] ?? ''}'.toUpperCase();
+    final compatible = info['processing'] == 'unknown-layout-equal-mix';
+    final ready = _native['trackInitialized'] == true;
+    String channels(Object? value) =>
+        _number(value) > 0 ? tr('{0} 声道', [value]) : tr('暂未获取');
+    String rate(Object? value) => _number(value) > 0
+        ? '${(_number(value) / 1000).toString().replaceFirst(RegExp(r'\.0$'), '')} kHz'
+        : tr('暂未获取');
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(tr('当前播放链路'), style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 6),
-            for (final line in lines)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: Text(line),
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.graphic_eq_rounded,
+                  size: 40,
+                  color: colors.onPrimaryContainer,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  codec.isEmpty ? tr('正在读取音源') : codec,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  channels(info['sourceChannels']),
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          _section(tr('音源'), [
+            _row(tr('采样率'), rate(info['sampleRate'])),
+            if (_number(info['sourceBits']) > 0)
+              _row(tr('位深'), "${info['sourceBits']} bit"),
+            _row(tr('声道'), channels(info['sourceChannels'])),
+          ]),
+          const SizedBox(height: 20),
+          _section(tr('当前播放'), [
+            _row(tr('播放方式'), compatible ? tr('兼容播放') : tr('标准播放')),
+            _row(
+              tr('系统接收声道'),
+              ready ? channels(_native['sinkChannels']) : tr('暂未获取'),
+            ),
+            _row(
+              tr('采样率'),
+              ready ? rate(_native['sinkSampleRate']) : tr('暂未获取'),
+            ),
+            if (ready) _row(tr('音频精度'), _encoding(_native['sinkEncoding'])),
+          ]),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              tr(compatible ? '已合并声道以兼容当前设备，不保留空间定位。' : '实际听感取决于连接的设备与系统音效。'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
               ),
-          ],
-        ),
+            ),
+          ),
+          Material(
+            color: colors.surfaceContainer,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              title: Text(tr('技术信息'), style: theme.textTheme.titleSmall),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              children: [
+                _row(
+                  tr('解码方式'),
+                  info['decoder'] == 'platform'
+                      ? tr('系统解码')
+                      : info['decoder'] == null
+                      ? tr('暂未获取')
+                      : tr('应用解码'),
+                ),
+                if (_native['decoder'] != null)
+                  _row(tr('系统解码器'), '${_native['decoder']}'),
+                if (_native['inputMime'] != null)
+                  _row(tr('输入格式'), '${_native['inputMime']}'),
+                if (_number(info['pcmChannels']) > 0)
+                  _row(
+                    tr('中间 PCM'),
+                    '${channels(info['pcmChannels'])} · ${info['pcmBits'] ?? '—'} bit',
+                  ),
+                _row(
+                  tr('声道布局'),
+                  tr(switch (info['layoutEvidence']) {
+                    'provider-declared' => '音源声明',
+                    'codec-default' => '格式默认',
+                    _ => '尚未确认',
+                  }),
+                ),
+                _row(tr('空间音效'), tr('实际输出尚未确认')),
+                if (_native['spatializerAvailable'] != null)
+                  _row(
+                    tr('系统空间音效开关'),
+                    tr(
+                      _native['spatializerEnabled'] == true ? '空间化开启' : '空间化关闭',
+                    ),
+                  ),
+                if (ready &&
+                    _native['sinkEncoding'] == 2 &&
+                    _number(info['pcmBits'] ?? info['sourceBits']) > 16)
+                  _note(tr('当前系统接收 16 bit 音频，已转换精度。')),
+                _note(tr('系统接收参数不代表扬声器的实际输出；多声道音源也不等同于 7.1.4 空间播放。')),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _section(String title, List<Widget> rows) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        title,
+        style: Theme.of(context).textTheme.titleSmall
+            ?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 8),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(children: rows),
+      ),
+    ],
+  );
+
+  Widget _row(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 2,
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          flex: 3,
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _note(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
 
   num _number(Object? value) => value is num ? value : 0;
 
@@ -149,6 +271,6 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     4 => 'PCM float32',
     21 => 'PCM 24 bit',
     22 => 'PCM 32 bit',
-    _ => tr('编码 {0}', [value]),
+    _ => tr('暂未获取'),
   };
 }
