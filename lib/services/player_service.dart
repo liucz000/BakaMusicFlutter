@@ -32,6 +32,8 @@ import 'mixing_audio_player.dart';
 import 'mv_playback_controller.dart';
 import 'audio_interruption_policy.dart';
 import 'audio_compatibility.dart';
+import 'audio_route_policy.dart';
+import 'ios_audio_route.dart';
 
 enum BakaLoopMode { off, one, all }
 
@@ -424,7 +426,12 @@ enum TrackTapBehavior { playList, playSingle }
 
 /// 全局播放门面 + 队列编排。
 class PlayerService {
-  PlayerService._(this.handler, this._resolver) {
+  PlayerService._(
+    this.handler,
+    this._resolver, {
+    Stream<IosAudioRouteChange>? audioRouteEvents,
+    Stream<AudioInterruptionEvent>? audioInterruptionEvents,
+  }) {
     // 播完自动接续（completed 是 just_audio 的可靠结束语义）。
     handler.player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) _onTrackEnded();
@@ -435,16 +442,29 @@ class PlayerService {
     });
     handler.player.positionStream.listen(_onStatsPosition);
     handler.player.playingStream.listen(_onStatsPlayingChanged);
-    // 拔耳机暂停（becomingNoisy 在 audio_session 包里）。
+    // iOS uses native before/after output snapshots, including first disconnect.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      (audioRouteEvents ?? IosAudioRoute.events).listen(
+        (event) => unawaited(
+          _routePolicy.handle(event).catchError(_onAudioSessionError),
+        ),
+        onError: _onAudioSessionError,
+      );
+    }
     AudioSession.instance.then((session) {
-      session.becomingNoisyEventStream.listen((_) {
-        handler.pause();
-      });
-      session.interruptionEventStream.listen((event) {
+      if (defaultTargetPlatform != TargetPlatform.iOS) {
+        session.becomingNoisyEventStream.listen((_) {
+          handler.pause();
+        });
+      }
+      final interruptions =
+          audioInterruptionEvents ?? session.interruptionEventStream;
+      interruptions.listen((event) {
+        // MV owns new interruptions, but a music interruption that began before
+        // opening MV still needs its end event to clear the active state.
+        if (_videoActive && event.begin) return;
         unawaited(
-          _interruptionPolicy.handle(event).catchError((Object error) {
-            playbackError.value = error.toString();
-          }),
+          _interruptionPolicy.handle(event).catchError(_onAudioSessionError),
         );
       });
     });
@@ -510,9 +530,35 @@ class PlayerService {
   late final AudioInterruptionPolicy _interruptionPolicy =
       AudioInterruptionPolicy(
         () => isPlaying,
-        handler.player.pause,
-        handler.play,
+        _pauseForInterruption,
+        _resumeAfterInterruption,
       );
+  late final AudioRoutePolicy _routePolicy = AudioRoutePolicy(
+    pause: () => _videoActive ? Future<void>.value() : handler.pause(),
+    cancelAutomaticResume: () {
+      _routeRevision++;
+      _interruptionPolicy.userPaused();
+    },
+  );
+  int _routeRevision = 0;
+
+  void _onAudioSessionError(Object error) {
+    playbackError.value = error.toString();
+  }
+
+  Future<void> _pauseForInterruption() {
+    // Cancel autoplay of a source still resolving without discarding the
+    // interruption policy's saved intent. User pause uses handler.pause instead.
+    _setDesiredPlaying(false);
+    return handler.player.pause();
+  }
+
+  Future<void> _resumeAfterInterruption() async {
+    if (_videoActive) return;
+    // just_audio play() completes at the END of playback, not command dispatch.
+    // Waiting for it would block all subsequent interruption events.
+    unawaited(handler.play().catchError(_onAudioSessionError));
+  }
 
   static PlayerService? _instance;
 
@@ -582,6 +628,7 @@ class PlayerService {
     final wasPlaying = isPlaying;
     final track = currentTrack.value;
     final token = _playToken;
+    final routeRevision = _routeRevision;
     handler.setVideoSuspended(true);
     try {
       await handler.pause();
@@ -598,6 +645,7 @@ class PlayerService {
       handler.setVideoSuspended(false);
       if (resume &&
           wasPlaying &&
+          routeRevision == _routeRevision &&
           token == _playToken &&
           currentTrack.value == track) {
         unawaited(
@@ -648,9 +696,16 @@ class PlayerService {
     BakaAudioHandler handler,
     RustBridge bridge, {
     QualityResolver? resolver,
+    Stream<IosAudioRouteChange>? audioRouteEvents,
+    Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
     if (_instance != null) return;
-    _instance = PlayerService._(handler, resolver ?? QualityResolver(bridge));
+    _instance = PlayerService._(
+      handler,
+      resolver ?? QualityResolver(bridge),
+      audioRouteEvents: audioRouteEvents,
+      audioInterruptionEvents: audioInterruptionEvents,
+    );
     AppLocale.instance.addListener(handler.refreshLocalizedControls);
   }
 

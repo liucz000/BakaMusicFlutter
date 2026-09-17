@@ -265,6 +265,36 @@ Windows host 契约；锁屏网络、系统回收、冷启动恢复和真实文�
 flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart
 ```
 
+### 9. 音频路由与中断（2026-09-17）
+
+`ios/Runner/AudioRoutePlugin.swift` 仅观察 AVAudioSession 路由通知，不修改 category 或激活会话。
+在通知线程读取系统 `previousRoute` 与当前 outputs，再在主线程通过
+`cc.baka.music/audio_route/events` 发送两个布尔值：`hadExternalOutput` / `hasExternalOutput`。
+不发送设备名称/标识或输入端口，取消订阅时移除 observer，并隔离旧订阅已排队的事件。
+
+选择原生快照而非 audio_session 0.1.25 的 `devicesChangedEventStream`，是因为后者首次通知
+没有先前路由缓存时会产生空差量。检查**全部当前输出**还可保留外部输出替换或多输出剩余设备的播放意图。
+iOS `MixingAudioPlayer` 关闭 just_audio 默认中断监听，避免与应用重复暂停/恢复；Android 保留既有行为。
+
+路由回落到内置输出或空输出时，立即取消源加载/会话激活中的播放意图和中断自动恢复；MV 自身仍处理
+noisy/中断暂停，音乐保存的 MV 返回恢复意图也因路由丢失失效。中断恢复不等待整首播放 Future，
+后续中断仍可处理；解析中的歌曲在中断期间加载完成也不自动出声。Rust 队列/解析/歌词规则保持原样。
+
+主机回归命令（Windows FFI 测试需将 `rust/target/debug` 加入 PATH）：
+
+```bash
+flutter test --no-pub --concurrency=1 test/audio_route_policy_test.dart test/ios_audio_route_test.dart test/ios_player_audio_events_test.dart test/audio_interruption_policy_test.dart test/audio_mixing_settings_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/playback_restore_test.dart test/playback_switch_diagnosis_test.dart test/playback_state_persistence_test.dart test/mv_media_session_test.dart test/mv_playback_controller_test.dart test/mv_options_test.dart test/mv_player_surface_test.dart test/player_queue_test.dart
+flutter analyze --no-pub lib test
+python -m unittest discover -s scripts -p "test_ios_*.py" -v
+python scripts/ios_ffi.py check
+```
+
+Windows 主机结果为 75 项 Flutter、79 项 Python、24 个活动 ABI 通过，应用分析零问题；全项目分析
+另报告未修改的 `third_party/just_audio` 中 7 条 `use_super_parameters` info。主机测试使用模拟系统事件，
+不是 Apple 运行证明。新增 `RunnerTests.testAudioRouteOutputSnapshots` 尚待按上方 XCTest 步骤实际编译执行。
+设备必须复查：启动前已插耳机后的首次拔出、蓝牙/AirPlay/USB 切换、输入设备变化、断连与来电结束竞态、
+源加载/会话激活期间断连、MV 返回及锁屏长播。保留免费账户签名/续签与其他平台 parity 待办。
+
 ## ABI 维护
 
 ```bash

@@ -243,6 +243,46 @@ class IosShellTests(unittest.TestCase):
         ):
             self.assertIn(contract, service)
 
+    def test_audio_route_policy_is_wired_to_ios_player_service(self):
+        policy = (ROOT / "lib/services/audio_route_policy.dart").read_text(encoding="utf-8")
+        for contract in (
+            "IosAudioRouteChange",
+            "lostExternalOutput",
+            "cancelAutomaticResume",
+            "Future<void>.sync",
+        ):
+            self.assertIn(contract, policy)
+        service = (ROOT / "lib/services/player_service.dart").read_text(encoding="utf-8")
+        for contract in (
+            "IosAudioRoute.events",
+            "defaultTargetPlatform == TargetPlatform.iOS",
+            "_routePolicy.handle(event)",
+            "routeRevision == _routeRevision",
+        ):
+            self.assertIn(contract, service)
+        plugin = (IOS / "Runner/AudioRoutePlugin.swift").read_text(encoding="utf-8")
+        for contract in (
+            "AVAudioSessionRouteChangePreviousRouteKey",
+            "current.outputs",
+            "previous.outputs",
+            "oldDeviceUnavailable",
+            "builtInSpeaker",
+            "builtInReceiver",
+            "DispatchQueue.main.async",
+            "removeObserver",
+            "self.listenerID == listenerID",
+        ):
+            self.assertIn(contract, plugin)
+        self.assertNotIn("setActive(", plugin)
+        self.assertNotIn("setCategory(", plugin)
+        self.assertNotIn(".inputs", plugin)
+        project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
+        self.assertEqual(project.count("AudioRoutePlugin.swift in Sources"), 2)
+        app = (IOS / "Runner/AppDelegate.swift").read_text()
+        self.assertIn("AudioRoutePlugin.register(with: registrar)", app)
+        player = (ROOT / "lib/services/mixing_audio_player.dart").read_text()
+        self.assertIn("handleInterruptions: defaultTargetPlatform != TargetPlatform.iOS", player)
+
     def test_external_document_inbox_handles_cold_and_warm_scene_urls(self):
         scene = (IOS / "Runner/SceneDelegate.swift").read_text()
         documents = (IOS / "Runner/DocumentsPlugin.swift").read_text(encoding="utf-8")

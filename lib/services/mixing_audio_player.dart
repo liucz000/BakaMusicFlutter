@@ -1,14 +1,17 @@
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'audio_mixing_settings.dart';
 
-/// Also used by just_audio's interruption-resume path through virtual play().
+/// iOS system events have one owner (PlayerService). Other platforms retain
+/// just_audio's existing interruption handling through virtual play().
 class MixingAudioPlayer extends AudioPlayer {
   MixingAudioPlayer({AudioMixingSettings? settings})
     : _settings = settings ?? AudioMixingSettings.instance,
       super(
         useProxyForRequestHeaders: false,
         handleAudioSessionActivation: false,
+        handleInterruptions: defaultTargetPlatform != TargetPlatform.iOS,
       );
 
   final AudioMixingSettings _settings;

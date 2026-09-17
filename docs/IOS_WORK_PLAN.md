@@ -92,8 +92,14 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
  macOS runner/设备验收。
 
 2026-09-16 M2 音频中断恢复：`PlayerService` 订阅 `audio_session` 系统中断，暂停并记录中断前播放意图，
-  仅对系统声明可恢复的结束事件自动恢复；用户暂停/停止优先级更高，事件串行化且重复 begin 幂等。MV 保持独立
-  中断暂停策略。Windows 主机专项通过；AVAudioSession、来电/Siri、路由切换、锁屏长时播放和真机恢复待 Apple 验收。
+ 仅对系统声明可恢复的结束事件自动恢复；用户暂停/停止优先级更高，事件串行化且重复 begin 幂等。MV 保持独立
+ 中断暂停策略。Windows 主机专项通过；AVAudioSession、来电/Siri、路由切换、锁屏长时播放和真机恢复待 Apple 验收。
+
+2026-09-17 M2 音频路由：`AudioRoutePlugin` 从 AVAudioSession 通知读取前后输出快照，覆盖首次断连与仍有外部输出的替换；
+不依赖 audio_session 0.1.25 的首次设备差量。iOS 音乐关闭 just_audio 默认中断监听，由 PlayerService 统一处理；Android
+保留原 noisy/播放器路径。路由丢失立即暂停并取消加载/激活、中断及 MV 返回的自动恢复意图。系统中断结束仅等待播放命令
+发出，避免整个播放 Future 阻塞后续中断；加载期间中断也保持静音。Windows 主机 75 项播放回归、79 项 Python 契约通过；
+应用分析零问题，第三方既有 7 条 info 单列。Apple 编译、新增 XCTest、真实来电/输出路由与锁屏仍待 macOS runner/设备验收。
 
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。

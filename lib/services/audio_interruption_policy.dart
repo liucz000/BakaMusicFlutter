@@ -21,21 +21,21 @@ class AudioInterruptionPolicy {
 
   /// Handles both the beginning and end of an audio interruption.
   Future<void> handle(AudioInterruptionEvent event) {
-    final next = _pending.then((_) => _handle(event));
+    final revision = _userIntentRevision;
+    final next = _pending.then((_) => _handle(event, revision));
     _pending = next.catchError((Object _) {});
     return next;
   }
 
-  Future<void> _handle(AudioInterruptionEvent event) async {
+  Future<void> _handle(AudioInterruptionEvent event, int revision) async {
     if (event.begin) {
       if (_active) return;
       _active = true;
-      final revision = _userIntentRevision;
       _resumeAfterEnd = _isPlaying();
       if (_resumeAfterEnd) {
         await _pause();
-        if (revision != _userIntentRevision) _resumeAfterEnd = false;
       }
+      if (revision != _userIntentRevision) _resumeAfterEnd = false;
       return;
     }
 

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:audio_session/audio_session.dart';
 import 'package:baka_music/services/audio_mixing_settings.dart';
 import 'package:baka_music/services/mixing_audio_player.dart';
+import 'package:baka_music/services/audio_route_policy.dart';
+import 'package:baka_music/services/ios_audio_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -225,4 +228,37 @@ void main() {
       if (operation != 'dispose') await player.dispose();
     });
   }
+
+  test('iOS route loss cancels play awaiting session activation', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final gate = Completer<bool>();
+    final requested = Completer<void>();
+    final settings = AudioMixingSettings(
+      platform: TargetPlatform.iOS,
+      configure: (_) async {},
+      setActive: (_) {
+        requested.complete();
+        return gate.future;
+      },
+    );
+    final player = MixingAudioPlayer(settings: settings);
+    final route = AudioRoutePolicy(
+      pause: player.pause,
+      cancelAutomaticResume: () {},
+    );
+    final playing = player.play();
+    await requested.future;
+    expect(player.playing, isFalse);
+    await route.handle(
+      const IosAudioRouteChange(
+        hadExternalOutput: true,
+        hasExternalOutput: false,
+      ),
+    );
+    gate.complete(true);
+    await playing;
+    expect(player.playing, isFalse);
+    await player.dispose();
+  });
 }

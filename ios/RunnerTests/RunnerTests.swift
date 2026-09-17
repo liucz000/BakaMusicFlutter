@@ -2,8 +2,27 @@ import Flutter
 import UIKit
 import XCTest
 import Darwin
+import AVFAudio
+@testable import Runner
 
 class RunnerTests: XCTestCase {
+
+  func testAudioRouteOutputSnapshots() {
+    let externalOutputs: [AVAudioSession.Port] = [.headphones, .bluetoothA2DP, .bluetoothHFP, .airPlay, .usbAudio, .HDMI]
+    for output in externalOutputs {
+      XCTAssertEqual(AudioRoutePlugin.event(previousOutputs: [output], currentOutputs: [.builtInSpeaker]),
+        ["hadExternalOutput": true, "hasExternalOutput": false])
+    }
+    XCTAssertEqual(AudioRoutePlugin.event(previousOutputs: [.bluetoothA2DP], currentOutputs: [.airPlay]),
+      ["hadExternalOutput": true, "hasExternalOutput": true])
+    // Removing one output while an external output remains must not stop music.
+    XCTAssertEqual(AudioRoutePlugin.event(previousOutputs: [.headphones, .usbAudio], currentOutputs: [.usbAudio]),
+      ["hadExternalOutput": true, "hasExternalOutput": true])
+    XCTAssertEqual(AudioRoutePlugin.event(previousOutputs: [.builtInReceiver], currentOutputs: [.builtInSpeaker]),
+      ["hadExternalOutput": false, "hasExternalOutput": false])
+    XCTAssertEqual(AudioRoutePlugin.event(previousOutputs: [.headphones], currentOutputs: []),
+      ["hadExternalOutput": true, "hasExternalOutput": false])
+  }
 
   // BEGIN GENERATED BAKA FFI SYMBOLS
   private let rustSymbols = [
