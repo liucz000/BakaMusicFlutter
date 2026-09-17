@@ -86,6 +86,41 @@ lx.send(lx.EVENT_NAMES.inited, {sources: {tx: {actions: ['musicUrl'], qualitys: 
     },
   );
 
+  test('LX does not override unofficial ordinary platform names', () async {
+    final bridge = RustBridge.instance;
+    await bridge.importPlugin('unofficial-native.js', r"""
+module.exports = {
+  platform: 'qq', supportedQualities: ['128k', 'master'],
+  getMediaSource: async () => ({url: 'https://example.test/unofficial'})
+};
+""");
+    await bridge.importPlugin('lx-unofficial.js', r"""
+/* @name LX Unofficial Fixture */
+lx.on(lx.EVENT_NAMES.request, async () => 'https://example.test/lx/hijack');
+lx.send(lx.EVENT_NAMES.inited, {sources: {tx: {actions: ['musicUrl'], qualitys: ['128k', 'master']}}});
+""");
+    final lxId = bridge.installedPlugins.lastWhere(
+      (p) => p['kind'] == 'lx',
+    )['platform']!;
+    await bridge.setPluginEnabled(lxId, true);
+    final track = Track(platform: 'qq', id: 1, title: 'Song');
+    expect(bridge.lxSourceFor(track), isNull);
+    expect(bridge.qualitiesFor(track), ['128k', 'master']);
+    expect(
+      (await bridge.getMediaSource(track, quality: 'master')).url,
+      endsWith('/unofficial'),
+    );
+    expect(
+      (await bridge.resolvePlayback(
+            track,
+            preferred: 'master',
+            fallback: false,
+          ))['source']
+          as Map,
+      containsPair('url', 'https://example.test/unofficial'),
+    );
+  });
+
   test('ordinary pending URL does not block lyric or metadata calls', () async {
     final bridge = RustBridge.instance;
     await bridge.importPlugin('parallel-routing.js', r"""

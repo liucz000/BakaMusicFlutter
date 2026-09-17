@@ -551,19 +551,6 @@ class RustBridge {
   PluginCatalogItem? pluginFor(String id) {
     for (final p in pluginCatalog) {
       if (p.id == id || p.platform == id) return p;
-      final legacy = const {
-        'wy': ['网易云音乐', '网易云', 'netease cloud music', 'netease'],
-        'qq': ['tx', 'qq音乐', 'qq 音乐', 'qq music', 'tencent'],
-        'tx': ['qq', 'qq音乐', 'qq 音乐', 'qq music', 'tencent'],
-        'kg': ['酷狗音乐', '酷狗', 'kugou'],
-        'kw': ['酷我音乐', '酷我', 'kuwo'],
-        'mg': ['咪咕音乐', '咪咕', 'migu'],
-      }[id];
-      if (p.kind != 'lx' &&
-          legacy != null &&
-          legacy.contains(p.platform.toLowerCase())) {
-        return p;
-      }
     }
     return null;
   }
@@ -608,17 +595,15 @@ class RustBridge {
 
   String? lxSourceFor(Track track) {
     final name = (pluginFor(track.platform)?.platform ?? track.platform)
+        .trim()
         .toLowerCase();
-    for (final entry in const {
-      'tx': ['tx', 'qq', 'qq音乐', 'qq 音乐', 'qq music', 'tencent'],
-      'wy': ['wy', '网易云音乐', '网易云', 'netease cloud music', 'netease'],
-      'kg': ['kg', '酷狗音乐', '酷狗', 'kugou'],
-      'kw': ['kw', '酷我音乐', '酷我', 'kuwo'],
-      'mg': ['mg', '咪咕音乐', '咪咕', 'migu'],
-    }.entries) {
-      if (entry.value.contains(name.trim())) return entry.key;
-    }
-    return null;
+    return const {
+      'qq音乐': 'tx',
+      '网易云音乐': 'wy',
+      '酷狗音乐': 'kg',
+      '酷我音乐': 'kw',
+      '咪咕音乐': 'mg',
+    }[name];
   }
 
   List<String> qualitiesFor(Track track) {

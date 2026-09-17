@@ -121,11 +121,11 @@ fn text(value: &Value) -> String {
 }
 fn source_code(name: &str) -> Option<&'static str> {
     match name.trim().to_lowercase().as_str() {
-        "tx" | "qq" | "qq音乐" | "qq 音乐" | "qq music" | "tencent" => Some("tx"),
-        "wy" | "网易云音乐" | "网易云" | "netease cloud music" | "netease" => Some("wy"),
-        "kg" | "酷狗音乐" | "酷狗" | "kugou" => Some("kg"),
-        "kw" | "酷我音乐" | "酷我" | "kuwo" => Some("kw"),
-        "mg" | "咪咕音乐" | "咪咕" | "migu" => Some("mg"),
+        "qq音乐" => Some("tx"),
+        "网易云音乐" => Some("wy"),
+        "酷狗音乐" => Some("kg"),
+        "酷我音乐" => Some("kw"),
+        "咪咕音乐" => Some("mg"),
         _ => None,
     }
 }
@@ -549,7 +549,18 @@ mod tests {
     #[test]
     fn lx_routing_and_quality_metadata() {
         let p = json!({"id":"native-id","platform":"QQ音乐","supportedQualities":["flac","128k"]});
-        assert_eq!(plugin(&[p.clone()], "qq"), Some(&p));
+        assert_eq!(plugin(&[p.clone()], "QQ音乐"), Some(&p));
+        assert_eq!(plugin(&[p.clone()], "qq音乐"), Some(&p));
+        assert_eq!(plugin(&[p.clone()], "qq"), None);
+        assert_eq!(source_code("QQ音乐"), Some("tx"));
+        assert_eq!(source_code("网易云音乐"), Some("wy"));
+        assert_eq!(source_code("酷狗音乐"), Some("kg"));
+        assert_eq!(source_code("酷我音乐"), Some("kw"));
+        assert_eq!(source_code("咪咕音乐"), Some("mg"));
+        assert_eq!(source_code("qq"), None);
+        assert_eq!(source_code("网易云"), None);
+        assert_eq!(source_code("酷狗"), None);
+        assert_eq!(source_code("卍-QQ"), None);
         let lx = json!({"sources":{"tx":{"qualities":["320k"]}}});
         assert_eq!(
             qualities(&json!({"qualities":{"master":{}}}), &p, Some((&lx, "tx"))),
