@@ -2,6 +2,14 @@
 
 最后更新：2026-09-18（Asia/Shanghai）。
 
+## 关于页面（2026-09-18）
+
+- 已实现（this commit，Windows host）：设置中的 BakaMusic 入口启用共享关于页；接入作者/群组外链、离线微信/支付宝收款码与文件导出；新增 url_launcher 的 iOS 平台依赖。
+- 用户文案统一为「支持开发者」，说明完全自愿、不解锁额外功能、不影响正常使用；简中、繁中、英文同步。文案调整不代表商店审核结论。
+- 主机验证：关于页 9 项、多语言 13 项、导航 23 项，共 45 项通过；`flutter analyze --no-pub lib test` 零问题。Android ARM64 debug 构建通过，沿用现有 native 库；最终「支持开发者」文案包已重建通过（保留 package_info_plus KGP 未来兼容警告）。
+- OS3 shader/配色、标志尺寸与滚动渐隐已移植；Flutter 模糊替代 Compose 专属纹理混色，差异见 `third_party/miuix_about/NOTICE.md`，尚未宣称跨 GPU 逐像素一致。
+- 本轮不修改音频、下载、签名流程；Apple 编译、外链/Files 跳转、真机视觉和收款码识别待执行，既有 parity 和免费账户续签限制保持待办。主机截图不是设备证明。
+
 ## 本次 M4 后台下载准入（2026-09-18）
 
 - 已实现（本提交；Windows host 验证，Apple/设备待验证）：Rust 新增 `baka_ios_background_download_policy`，按 URL/请求头

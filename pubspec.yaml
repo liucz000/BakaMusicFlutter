@@ -62,6 +62,7 @@ dependencies:
 
   # ---- misc ----
   package_info_plus: ^8.1.2
+  url_launcher: ^6.3.2
   permission_handler: ^11.3.1
   flutter_localizations:
     sdk: flutter
@@ -77,4 +78,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/logo.png
+    - assets/about/alipay.jpg
+    - assets/about/wechat.jpg
+  shaders:
+    - shaders/about_os3.frag
 

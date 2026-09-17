@@ -34,6 +34,7 @@ import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import '../../services/background_playback.dart';
 import 'appearance_preferences.dart';
+import 'about_page.dart';
 import 'track_tap_preference.dart';
 import 'audio_mixing_preference.dart';
 import '../../services/audio_mixing_settings.dart';
@@ -838,7 +839,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 summary: _version.isEmpty
                     ? tr("音乐播放器")
                     : tr("版本 {0}", [_version]),
-                enabled: false,
+                onClick: () => Navigator.of(context).push(
+                  AdaptivePageRoute<void>(
+                    settings: const RouteSettings(name: '/about'),
+                    builder: (_) => const AboutPage(),
+                  ),
+                ),
               ),
             ],
           ),

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/rendering.dart';
 import 'package:baka_music/ui/app.dart';
+import 'package:baka_music/features/settings/about_page.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 
 import 'package:baka_music/data/db/library_db.dart';
@@ -61,7 +62,12 @@ void main() {
       );
       await tester.pump();
     }
-    await tester.pumpAndSettle();
+    if (find.byType(AboutPage).evaluate().isNotEmpty) {
+      // The upstream OS3 background intentionally animates continuously.
+      await tester.pump(const Duration(seconds: 1));
+    } else {
+      await tester.pumpAndSettle();
+    }
   }
 
   testWidgets(
@@ -106,6 +112,7 @@ void main() {
         ('设置', find.byKey(const ValueKey('appearance-customization-entry'))),
         ('设置', find.text('插件管理')),
         ('设置', find.text('下载管理')),
+        ('设置', find.text('BakaMusic')),
         ('音乐库', find.byTooltip('导入歌单')),
         ('音乐库', find.byTooltip('通过 ID 播放')),
       ]) {
