@@ -22,6 +22,7 @@ char * baka_download_quality_order(const char * input);
 char * baka_download_state_transition(const char * input);
 void baka_engine_free(BakaEngine * engine);
 BakaEngine * baka_engine_new(const char * sources_json);
+char * baka_ios_background_download_policy(const char * input);
 char * baka_ios_download_paths(const char * input);
 char * baka_last_error(void);
 char * baka_lyric_glyph_plan(const char * input);

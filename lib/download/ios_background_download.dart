@@ -6,6 +6,15 @@ import 'package:path/path.dart' as p;
 
 import 'download_integrity.dart';
 import 'download_state_ffi.dart';
+import 'background_download_policy.dart';
+
+/// A classified source that must use the app's existing transfer path.
+class IosBackgroundDownloadForegroundRequired implements Exception {
+  const IosBackgroundDownloadForegroundRequired(this.reason);
+  final String reason;
+  @override
+  String toString() => 'Background download requires in-app transfer: $reason';
+}
 
 class IosBackgroundDownloadEvent {
   const IosBackgroundDownloadEvent({
@@ -183,13 +192,26 @@ class IosBackgroundDownload {
     required String url,
     required String destination,
     Map<String, String> headers = const {},
+    void Function()? checkCancelled,
   }) async {
+    // Submit exactly the header snapshot Rust reviewed, even if a caller
+    // mutates its map while the worker isolate is evaluating the request.
+    final requestHeaders = Map<String, String>.unmodifiable(headers);
+    checkCancelled?.call();
+    final decision = await NativeBackgroundDownloadPolicy.evaluate(
+      url: url,
+      headers: requestHeaders,
+    );
+    checkCancelled?.call();
+    if (!decision.eligible) {
+      throw IosBackgroundDownloadForegroundRequired(decision.reason);
+    }
     final result = await _methods.invokeMapMethod<String, dynamic>('start', {
       'taskId': taskId,
       'generation': generation,
       'url': url,
       'destination': destination,
-      if (headers.isNotEmpty) 'headers': headers,
+      if (requestHeaders.isNotEmpty) 'headers': requestHeaders,
     });
     return result ?? const {};
   }

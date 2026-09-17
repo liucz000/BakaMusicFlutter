@@ -16,6 +16,12 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
     configuration.sessionSendsLaunchEvents = true
     configuration.isDiscretionary = false
     configuration.allowsCellularAccess = true
+    // The Rust-reviewed request is the only source of authentication state.
+    // Never attach ambient cookies or URL credentials to redirects in a
+    // background session that outlives the app process.
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    configuration.urlCredentialStorage = nil
     let queue = OperationQueue()
     queue.maxConcurrentOperationCount = 1
     return URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
@@ -84,6 +90,7 @@ final class BackgroundDownloadPlugin: NSObject, FlutterPlugin, FlutterStreamHand
       return
     }
     var request = URLRequest(url: url)
+    request.httpShouldHandleCookies = false
     request.setValue("*/*", forHTTPHeaderField: "Accept")
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     if let headers = args["headers"] as? [String: String] {

@@ -224,6 +224,24 @@ class IosShellTests(unittest.TestCase):
         ):
             self.assertIn(contract, service)
 
+    def test_background_download_submission_uses_rust_policy_without_ambient_credentials(self):
+        adapter = (ROOT / "lib/download/ios_background_download.dart").read_text(encoding="utf-8")
+        self.assertLess(adapter.index("NativeBackgroundDownloadPolicy.evaluate"),
+                        adapter.index("invokeMapMethod<String, dynamic>('start'"))
+        self.assertIn("if (!decision.eligible)", adapter)
+        self.assertIn("Map<String, String>.unmodifiable(headers)", adapter)
+        service = (ROOT / "lib/download/download_service.dart").read_text(encoding="utf-8")
+        self.assertIn("on IosBackgroundDownloadForegroundRequired", service)
+        self.assertEqual(service.count("resolvedMedia: resolved"), 3)
+        swift = (IOS / "Runner/BackgroundDownloadPlugin.swift").read_text(encoding="utf-8")
+        for contract in (
+            "configuration.httpCookieStorage = nil",
+            "configuration.httpShouldSetCookies = false",
+            "configuration.urlCredentialStorage = nil",
+            "request.httpShouldHandleCookies = false",
+        ):
+            self.assertIn(contract, swift)
+
     def test_audio_interruption_policy_is_wired_to_player_service(self):
         policy = (ROOT / "lib/services/audio_interruption_policy.dart").read_text(encoding="utf-8")
         for contract in (

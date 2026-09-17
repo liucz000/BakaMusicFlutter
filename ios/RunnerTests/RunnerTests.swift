@@ -33,6 +33,7 @@ class RunnerTests: XCTestCase {
     "baka_download_state_transition",
     "baka_engine_free",
     "baka_engine_new",
+    "baka_ios_background_download_policy",
     "baka_ios_download_paths",
     "baka_last_error",
     "baka_lyric_glyph_plan",
@@ -124,6 +125,28 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(value["phase"] as? String, "resolving")
     XCTAssertEqual(value["generation"] as? Int, 2)
     XCTAssertEqual(value["accepted"] as? Bool, true)
+  }
+
+  func testRustBackgroundDownloadSubmissionPolicy() throws {
+    typealias Evaluate = @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+    typealias StringFree = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
+    let process = try XCTUnwrap(dlopen(nil, RTLD_NOW))
+    defer { dlclose(process) }
+    let evaluate = unsafeBitCast(
+      try XCTUnwrap(dlsym(process, "baka_ios_background_download_policy")), to: Evaluate.self
+    )
+    let free = unsafeBitCast(try XCTUnwrap(dlsym(process, "baka_string_free")), to: StringFree.self)
+    for (input, eligible, reason) in [
+      (#"{"url":"https://cdn.example.test/audio"}"#, true, "direct_https"),
+      (#"{"url":"http://127.0.0.1:1234/audio"}"#, false, "local_endpoint"),
+      (#"{"url":"https://cdn.example.test/audio","headers":{"Cookie":"fixture"}}"#, false, "request_headers")
+    ] {
+      let output = try XCTUnwrap(input.withCString { evaluate($0) })
+      defer { free(output) }
+      let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(String(cString: output).utf8)) as? [String: Any])
+      XCTAssertEqual(value["eligible"] as? Bool, eligible)
+      XCTAssertEqual(value["reason"] as? String, reason)
+    }
   }
 
   func testAppDeclaresOnlyAudioBackgroundMode() {

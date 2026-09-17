@@ -149,7 +149,7 @@ bash scripts/package-ios-unsigned.sh
   时 podspec 会提示重建。默认脚本先用 Flutter `--config-only` 准备配置，再显式执行
   `pod install`，避免 Flutter 的增量指纹遗漏本地 podspec/链接依赖变化。修改 Rust
   源码/依赖后，先重跑 `--rust-only` 并执行 `(cd ios && pod install)` 再直接用 Xcode。
-- 本地 pod 对 **23 个当前活动符号**逐个添加 `-u` 链接根；`BakaFfi.xcconfig` 在
+- 本地 pod 对 **25 个当前活动符号**逐个添加 `-u` 链接根；`BakaFfi.xcconfig` 在
   Debug/Release（Profile 复用 Release）保留外部符号。没有全局 `-all_load`，也不设置
   可能隐藏其他插件导出的全应用 exported-symbol whitelist。
 - 每个静态库架构独立执行 `nm -gUj` 检查；设备 Release 额外核对 Runner 的 arm64
@@ -294,6 +294,48 @@ Windows 主机结果为 75 项 Flutter、79 项 Python、24 个活动 ABI 通过
 不是 Apple 运行证明。新增 `RunnerTests.testAudioRouteOutputSnapshots` 尚待按上方 XCTest 步骤实际编译执行。
 设备必须复查：启动前已插耳机后的首次拔出、蓝牙/AirPlay/USB 切换、输入设备变化、断连与来电结束竞态、
 源加载/会话激活期间断连、MV 返回及锁屏长播。保留免费账户签名/续签与其他平台 parity 待办。
+
+### 10. 后台下载准入（2026-09-18）
+
+`baka_ios_background_download_policy` 接受 `{url, headers}` JSON，返回 `{eligible, reason}`；Rust 使用已有
+URL/HTTP 类型规范化地址和请求头，结果与错误不含原始 URL 或头值。Dart 在 worker isolate 评估并释放 FFI 字符串，
+在 `IosBackgroundDownload.start` 调平台前再检查取消；发给 Swift 的请求头与评估时快照相同。
+
+| 初始请求 | 当前处理 |
+| --- | --- |
+| HTTPS、非显式本机/LAN 地址、无特殊头 | 允许提交系统后台传输 |
+| User-Agent / Accept / Accept-Language、identity 编码及无凭据/query/fragment 的 HTTPS Referer | 允许媒体常见请求头 |
+| loopback、localhost/local、私网/链路本地/IPv6 映射地址 | 留在应用内，避免系统后台依赖本机 Rust 代理 |
+| 非 HTTPS、URL userinfo、Cookie/Authorization、未知头或 Host/Range 覆盖 | 留在既有应用内传输链路 |
+| 无效 URL/头或非 HTTP 协议 | 不提交 URLSession；既有下载器决定后续错误，不表示增加了协议支持 |
+
+Swift 禁用 session 的 Cookie storage、自动设置 Cookie 和 credential storage，并设置
+`request.httpShouldHandleCookies = false`，避免未审查的系统认证状态自动进入后台请求。请求回退和通道故障回退
+均复用已解析音源，不再次调用插件或更换音质/generation。应用内链路仍依赖进程执行机会，现有瞬时
+`waitingForForeground` 尚未构成持久化生命周期等待功能。
+
+这只是**提交前请求形状门槛**：不做 DNS 查询，不检查系统自动重定向目标，不推算 CDN query 签名有效期；带签名 query
+的 HTTPS 仍可入选。完整后台资格、DNS/LAN/重定向行为、短时效重试、加密后处理及实际挂起/恢复还需分项实施与设备验收。
+
+主机检查（从仓库根执行；Cargo 切换到 rust 目录以读取版本 pin）：
+
+```powershell
+Push-Location rust
+cargo test -p baka-ffi download --lib --locked -j 1 -- --test-threads=1
+cargo build -p baka-ffi --locked -j 1
+Pop-Location
+python scripts/ios_ffi.py check
+python -m unittest discover -s scripts -p "test_ios_*.py" -v
+flutter test --no-pub --concurrency=1 test/background_download_policy_test.dart test/ios_download_submission_test.dart test/ios_background_download_test.dart test/download_quality_policy_test.dart test/download_service_test.dart test/download_integrity_test.dart test/download_postprocess_test.dart test/download_directory_path_test.dart test/download_directory_picker_test.dart test/download_tags_ffi_test.dart test/download_lyric_ffi_test.dart test/quality_download_ffi_test.dart
+flutter analyze --no-pub lib test
+scripts\build-arm64-v8a.bat debug
+```
+
+Windows 测试按名称查找 DLL；若仓库根有旧 `baka_ffi.dll`，它优先于 PATH。先备份本地旧文件，再更新为本轮
+`rust/target/debug/baka_ffi.dll`，两者均为忽略的构建物。Apple 需重建 XCFramework 并 `pod install`，旧库缺少新增符号。
+当前主机证据：Rust 下载 45 项、Flutter 86 项、Python 80 项通过；Android native/APK 构建及包内 25 个 ABI 导出通过。
+应用分析零问题，全项目仍有 third_party/just_audio 7 条既有 info。Swift 新探针
+`testRustBackgroundDownloadSubmissionPolicy`、后台 Cookie/凭据隔离及系统传输尚待 Apple 编译/真机验证。
 
 ## ABI 维护
 

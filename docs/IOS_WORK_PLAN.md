@@ -101,6 +101,11 @@ generation 和字符串所有权均有主机测试；账本映射、URLSession �
 发出，避免整个播放 Future 阻塞后续中断；加载期间中断也保持静音。Windows 主机 75 项播放回归、79 项 Python 契约通过；
 应用分析零问题，第三方既有 7 条 info 单列。Apple 编译、新增 XCTest、真实来电/输出路由与锁屏仍待 macOS runner/设备验收。
 
+2026-09-18 M4 后台准入：Rust 增加 URL/请求头分类 JSON ABI，生产清单现为 25 个符号；Dart 提交前调用并复查取消，
+不将 loopback/LAN、非 HTTPS、凭据或特殊请求头资源交给 URLSession。回退复用解析结果和音质；Swift 禁用共享 Cookie/
+凭据状态。Rust 下载 45 项（含准入 6 项）、Flutter 86 项、Python 80 项及 Android ARM64 构建通过；应用分析零问题。
+本项只验证提交前请求形状，不验证 DNS/重定向与 URL 有效期；完整前后台等待/恢复、MV 系统传输和 Apple/设备验证仍待办。
+
 2026-09-13 M3/M4 沙盒准备：iOS 默认下载目录调整为 Application Support 下的
 `Music/BakaMusic`，保持私有沙盒下载后显式导出的方向；不再从 Documents 父目录推导。
 本轮只修正默认路径，已有绝对路径偏好/任务、旧文件迁移及后台传输仍待后续实现。

@@ -296,9 +296,11 @@ class DownloadService {
     this.musicDir,
     IosDownloadStorage? iosStorage,
     bool startQueue,
+    bool useIosBackgroundDownloads,
     IosBackgroundDownloadCoordinator? backgroundCoordinator,
   ) : _iosStorage = iosStorage,
       _startQueue = startQueue,
+      _useIosBackgroundDownloads = useIosBackgroundDownloads,
       _backgroundCoordinator =
           backgroundCoordinator ?? IosBackgroundDownloadCoordinator();
 
@@ -332,6 +334,7 @@ class DownloadService {
   final IosDownloadStorage? _iosStorage;
   final IosBackgroundDownloadCoordinator _backgroundCoordinator;
   final bool _startQueue;
+  final bool _useIosBackgroundDownloads;
   Directory musicDir;
   final ValueNotifier<String> directoryNotifier = ValueNotifier('');
   final ValueNotifier<String?> storageErrorNotifier = ValueNotifier(null);
@@ -376,6 +379,7 @@ class DownloadService {
     RustBridge bridge, {
     IosDownloadStorage? iosStorage,
     bool startQueue = true,
+    bool? useIosBackgroundDownloads,
     IosBackgroundDownloadCoordinator? backgroundCoordinator,
   }) async {
     final service = DownloadService._(
@@ -386,6 +390,7 @@ class DownloadService {
           : Directory(iosStorage.directory),
       iosStorage,
       startQueue,
+      useIosBackgroundDownloads ?? Platform.isIOS,
       backgroundCoordinator,
     );
     service.directoryNotifier.value = service.musicDir.path;
@@ -416,11 +421,14 @@ class DownloadService {
     RustBridge bridge, {
     required IosDownloadStorage iosStorage,
     IosBackgroundDownloadCoordinator? backgroundCoordinator,
+    bool startQueue = false,
+    bool? useIosBackgroundDownloads,
   }) => _open(
     resolver,
     bridge,
     iosStorage: iosStorage,
-    startQueue: false,
+    startQueue: startQueue,
+    useIosBackgroundDownloads: useIosBackgroundDownloads,
     backgroundCoordinator: backgroundCoordinator,
   );
 
@@ -984,7 +992,7 @@ class DownloadService {
       );
       final run = task.isVideo
           ? _runVideoTask(key, token)
-          : Platform.isIOS
+          : _useIosBackgroundDownloads
           ? _runIosBackgroundTask(key, token)
           : _runTask(key, token);
       unawaited(
@@ -1020,8 +1028,9 @@ class DownloadService {
 
   Future<void> _runTask(
     String taskId,
-    DownloadCancellationToken cancellation,
-  ) async {
+    DownloadCancellationToken cancellation, {
+    ResolvedMedia? resolvedMedia,
+  }) async {
     var task = _tasks[taskId]!;
     if (task.filePath.isEmpty) {
       throw const IosDownloadStorageException('download_path_unavailable');
@@ -1029,13 +1038,15 @@ class DownloadService {
     await DownloadDirectory.requestAccess();
     await DownloadDirectory.prepare(p.dirname(task.filePath));
     cancellation.throwIfCancelled();
-    final resolved = await resolveDownloadMedia(
-      track: task.track,
-      preferred: task.requestedQuality ?? _resolver.preferredQuality,
-      policy: settingsNotifier.value.qualityPolicy,
-      resolve: _resolver.resolveOnce,
-      checkCancelled: cancellation.throwIfCancelled,
-    );
+    final resolved =
+        resolvedMedia ??
+        await resolveDownloadMedia(
+          track: task.track,
+          preferred: task.requestedQuality ?? _resolver.preferredQuality,
+          policy: settingsNotifier.value.qualityPolicy,
+          resolve: _resolver.resolveOnce,
+          checkCancelled: cancellation.throwIfCancelled,
+        );
     cancellation.throwIfCancelled();
     // Never append bytes from a different quality after changing policy/retry.
     final qualityChanged =
@@ -1225,7 +1236,13 @@ class DownloadService {
         url: resolved.source.url,
         destination: stagingPath,
         headers: resolved.source.headers,
+        checkCancelled: cancellation.throwIfCancelled,
       );
+    } on IosBackgroundDownloadForegroundRequired {
+      cancellation.throwIfCancelled();
+      // Classification is not a download failure. Preserve source/quality and
+      // generation; this path still depends on the app's execution lifetime.
+      await _runTask(taskId, cancellation, resolvedMedia: resolved);
     } on PlatformException catch (error) {
       // A missing or temporarily unavailable native bridge should not strand
       // a resolved task. Reuse the normal resumable downloader in the
@@ -1240,7 +1257,7 @@ class DownloadService {
           ),
         );
       }
-      await _runTask(taskId, cancellation);
+      await _runTask(taskId, cancellation, resolvedMedia: resolved);
     } on MissingPluginException {
       cancellation.throwIfCancelled();
       final current = _tasks[taskId];
@@ -1251,7 +1268,7 @@ class DownloadService {
           ),
         );
       }
-      await _runTask(taskId, cancellation);
+      await _runTask(taskId, cancellation, resolvedMedia: resolved);
     }
   }
 

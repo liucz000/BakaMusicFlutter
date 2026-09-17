@@ -1,10 +1,33 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-09-17（Asia/Shanghai）。
+最后更新：2026-09-18（Asia/Shanghai）。
+
+## 本次 M4 后台下载准入（2026-09-18）
+
+- 已实现（本提交；Windows host 验证，Apple/设备待验证）：Rust 新增 `baka_ios_background_download_policy`，按 URL/请求头
+  分类。HTTPS 直连、常规媒体请求头可进入 URLSession；本机代理/局域网地址、非 HTTPS、URL 凭据、Cookie/Authorization、
+  未知或特殊请求头走现有应用内下载。支持 IPv4 简写/数值形式、IPv6 映射、localhost/local 等识别；结果与错误不回显请求值。
+- Dart 在 worker isolate 调用 Rust，提交前复查取消并使用同一份不可变请求头快照；受限资源及原生通道故障回退复用已解析的
+  URL/音质，不重复调用插件。集成测试通过真实 loopback 文件传输验证单次解析、请求头、generation 与完整落盘。
+- Swift background session 禁用系统 Cookie/凭据存储，request 禁止自动附加 Cookie。生产 FFI 清单/头文件、符号根及 XCTest
+  清单同步为 **25 个活动 ABI**；新增 Swift 契约探针仍待 Apple 执行，没有新增 Cargo 依赖或启用归档 renderer。
+- 验证（Windows / Rust 1.93.1 / Flutter 3.47.2 / Dart 3.13.2 / Python 3.13.5）：Rust 准入 **6 项**、扩展下载 **45 项**通过
+  （45 项包含准入 6 项）；12 文件 Flutter 下载专项 **86 项**、iOS Python **80 项**通过；应用 `lib/test` 分析零问题。
+  全项目分析仍有未修改的 third_party/just_audio **7 条** `use_super_parameters` info。复跑命令见
+  [构建说明第 10 节](IOS_BUILD.md#10-后台下载准入2026-09-18)，日志留在忽略目录 `artifacts/ios-download-policy/`。
+- Windows DLL/staticlib 构建及 `scripts/build-arm64-v8a.bat debug` 成功；Android 包内 **25 个 ABI**全部导出且无归档 renderer。
+  保留 package_info_plus 的 KGP 未来兼容警告。没有执行 Apple 编译、模拟器、真机或自签；当前仍无 IPA。
+- 初验记录：根目录旧 DLL 优先于 PATH 导致 11 项新符号查找失败，已备份并更新本地 DLL；集成 fixture 依次修正沙盒根形状、
+  widget HTTP 的 400 stub 及 HttpOverrides 恢复 API。Python 首次 79 通过/1 失败是活动 ABI 数量断言未同步，现明确断言 25 个
+  并包含新符号。以上均已重跑通过，不通过跳过测试或放宽校验处理。
+- 范围仍是**提交前请求形状分类**，不验证 DNS 解析/重定向目的地或推算签名 URL 有效期；非 HTTP 资源转给既有链路不代表新增
+  协议支持。现有 `waitingForForeground` 瞬时状态不等于完整挂起等待。下一步接入前后台暂停/恢复与真实等待展示，再验证系统
+  传输、短时效/加密后处理和失败恢复；MV 系统后台传输、完整迁移、其他 parity 以及免费账户签名/真实 7 天续签门槛继续待办。
+- 本轮 fast-context 工具未提供，使用文件读取与 rg；无关 AC4 计划和对话文件保持本地，未纳入提交。
 
 ## 本次 M2 iOS 音频路由与恢复（2026-09-17）
 
-- 已实现（本提交；Windows host 验证，Apple/设备待验证）：新增 `AudioRoutePlugin`，在系统通知中直接读取前后输出快照，
+- 已实现（`efcd207`；Windows host 验证，Apple/设备待验证）：新增 `AudioRoutePlugin`，在系统通知中直接读取前后输出快照，
   覆盖启动后首次断连、蓝牙/AirPlay/有线/USB 输出移除及外部输出替换。输入端口和设备标识不进入事件；取消订阅移除 observer。
 - 接续草稿时发现 audio_session 0.1.25 首次设备差量缺少历史快照、just_audio 默认中断监听与应用重叠，故采用原生快照，
   并仅在 iOS 关闭播放器内置监听，由应用统一处理音乐事件；Android 保持 noisy/播放器既有路径。无新音频权限或会话配置。
@@ -568,9 +591,9 @@
 | 规划与审计 | 已完成 | `0bd8f86`：完整工作计划；`ddc6765`：状态文档和 AGENTS.md 更新规则 | 实施时持续校正差距，不代表 iOS 功能已交付 |
 | M0 基线与签名可行性 | 进行中 | 已记录 Windows Flutter/Dart/Rust 基线；`921f6b9` 固定 UI 依赖；本提交准备 GitHub macOS 构建，无 Apple 实测 | 首轮远程构建确认工具链/最低系统/依赖，Release 真机免费签名及后台音频配置验证 |
 | M1 工程与 Rust/FFI | 进行中 | `ce9e422`：加载器/staticlib；`0c0c2f6`：iOS shell；`28a3997`：XCFramework/pod/QuickJS SDK 接线及 ABI 检查 | Apple 双 target 实编、pod/SPM 解析、Release 符号及 Flutter isolate 调用、真机/模拟器启动 |
-| M2 播放与歌词 | 进行中（路由/中断主机验证通过） | `d074bf9`：中断策略；本提交：原生输出快照、首次断连保护与加载/恢复/MV 竞态；既有媒体会话已接线 | Apple 编译/AVAudioSession、真实路由与系统事件、锁屏换曲、30 分钟播放、歌词性能 |
+| M2 播放与歌词 | 进行中（路由/中断主机验证通过） | `d074bf9`：中断策略；`efcd207`：原生输出快照、首次断连保护与加载/恢复/MV 竞态；既有媒体会话已接线 | Apple 编译/AVAudioSession、真实路由与系统事件、锁屏换曲、30 分钟播放、歌词性能 |
 | M3 文件、插件与迁移 | 进行中 | `a9a9065`：Files/分享桥接；`4a328a4`：iOS Keychain 凭据桥接及迁移逻辑；Android SAF/SharedPreferences 保持原实现 | Apple 编译/真机 Files 生命周期、改 Bundle ID 覆盖安装、Keychain 行为、兼容备份和完整迁移 |
-| M4 下载生命周期 | 进行中（索引迁移已接线） | `1c4f14d`：默认路径；this commit：相对索引与旧记录隔离恢复 | URLSession 接入、后台资格分级、物理目录搬移、任务恢复/后处理、损坏/取消/空间不足测试 |
+| M4 下载生命周期 | 进行中（传输/准入主机验证通过） | 已有相对索引、generation、URLSession 与落盘校验；本提交：Rust 请求准入及单次解析回退 | Apple 后台传输/恢复、真实前台等待、DNS/重定向/短时效资格、MV 后台、物理迁移、空间不足 |
 | M5 设置与 iOS 体验 | 进行中（共用语言/壁纸） | 已有三语设置、选择菜单代理、iOS 语言声明、主题壁纸及相对资源恢复，仅 host 验证 | 设置容器、Files 真机选图、平台入口、续签提示、更新检查、安全区/iPad/无障碍 |
 | M6 自签发行验收 | 进行中（构建/手册准备） | 本提交：GitHub 手动工作流、未签名 IPA 封装/来源校验、自签测试手册；仅主机验证 | 首轮真实 IPA、完整发行审计、工具安装/覆盖更新、真实 7 天周期、到期续签与数据恢复 |
 
@@ -583,7 +606,7 @@
 | 工作项 | 状态 | 当前差距/后续验证 |
 | --- | --- | --- |
 | iOS 工程与可复现依赖 | 进行中 | flutter_miuix 已固定完整 Git SHA；锁文件获取、host 测试及 Android 构建通过；iOS shell 已建立，Apple 构建及系统兼容性待验证 |
-| Rust Apple 构建/QuickJS/FFI | 进行中（接线已实现） | 共用加载器/staticlib、XCFramework/本地 pod、22 个活动符号与 iOS bindgen 已接线；Apple 编译/Release 动态查找/QuickJS/worker isolate 实测待验证 |
+| Rust Apple 构建/QuickJS/FFI | 进行中（接线已实现） | 共用加载器/staticlib、XCFramework/本地 pod、25 个活动符号与 iOS bindgen 已接线；Apple 编译/Release 动态查找/QuickJS/worker isolate 实测待验证 |
 | 在线/本地播放与队列 | 未开始 | 验证 Apple 播放器、自定义请求头、Range 和 URL 到期 |
 | 后台音频/锁屏/耳机/AirPlay | 进行中（会话/中断/路由已接线） | 原生前后输出快照与路由/中断策略主机验证通过；Apple 编译、真实耳机/AirPlay、锁屏代理及换曲待验证 |
 | 歌词/封面分页与 MV | 未开始 | AMLL 行为对照、Flutter 排版/手势、音频互斥及性能 |
@@ -618,6 +641,7 @@
 | 2026-09-13 | Windows / Python 3.13.5 / Flutter 3.47.2 / Dart 3.13.2 | GitHub 工作流、Release 收据/IPA 封装；Python/ABI、锁文件获取、analyze、路径专项、Actionlint、Black、Bash 语法与计划预览 | 73 项 Python、22 个 ABI、17 项 Flutter 通过，分析零问题，其余检查通过；新增封装回归的初次失败和修复结果见顶部，非 Apple/签名证据；本提交 |
 | 2026-09-16 | Windows / Flutter 3.47.2 / Python 3.13.5 | `AudioInterruptionPolicy`、播放/音频会话/媒体通知/恢复/切歌/MV 专项；iOS shell 与 FFI | 中断策略 4 项、播放相关 42 项、iOS Python 14 项通过；`flutter analyze --no-pub` 零问题，24 个活动 ABI 通过；Apple AVAudioSession 与真机事件仍待验证；this commit |
 | 2026-09-17 | Windows / Flutter 3.47.2 / Dart 3.13.2 / Python 3.13.5 | 原生路由桥接契约、15 文件播放专项、分析、FFI、Android ARM64 debug 构建 | Flutter 75 项、Python 79 项、24 ABI 通过，lib/test 分析零问题，APK 成功；全项目第三方 7 条 info 与首轮已修复测试导入错误见顶部；Apple/XCTest/设备待验证；本提交 |
+| 2026-09-18 | Windows / Rust 1.93.1 / Flutter 3.47.2 / Python 3.13.5 | Rust 后台请求准入、下载扩展回归、FFI/平台通道与 Android native/APK | Rust 45 项（含准入 6 项）、Flutter 86 项、Python 80 项、25 ABI 通过；lib/test 分析零问题，全项目第三方 7 条 info；Android 重建/包内导出通过，Apple/XCTest/设备待验证；本提交 |
 | — | Apple 编译/Release ABI/模拟器 | 尚未执行 | 首轮 GitHub macOS 运行待仓库建立；当前工作流含设备构建，不运行模拟器探针 |
 | — | 真机播放/下载/文件/性能 | 尚未执行 | 待相应功能接入 |
 | — | 免费签名/真实到期/续签/覆盖升级 | 尚未执行 | 待 M0 起建立跨 7 天观察记录 |
@@ -633,7 +657,7 @@
 | 最低 iOS 版本 | 暂定 15.0，未锁定 | 按实际 Flutter/Xcode/插件编译要求确定 |
 | 免费签名周期/名额 | 官方限制已纳入计划，项目安装未验证 | 当前按 7 天及每台 3 个此类 App 设计；发布前复核并实测 |
 | 签名工具 | Sideloadly 优先、Xcode 基准；AltStore Classic 第二路径待验收 | 记录版本、安装/续签结果及 Bundle ID 行为 |
-| 后台任务与 loopback | 方案分级，未实现 | 直连用系统传输；依赖应用进程的任务持久化等待恢复 |
+| 后台任务与 loopback | 提交前 Rust 分类已接入；请求形状校验不等于完整后台资格 | 验证 DNS/重定向、短时效资源；依赖应用进程的任务接入真实持久化等待/恢复 |
 | 改签名身份/卸载数据风险 | 方案已列，未验证 | 覆盖安装、完整外部备份、相对路径与跨 ID 导入测试 |
 | 下载旧路径与任务恢复 | 默认目录已修正，但偏好和任务仍为绝对路径 | 实现旧目录显式迁移、相对标识、失败回滚及覆盖安装后的容器变化恢复；不把默认值重定位视为任务恢复 |
 | 额外扩展/付费 capability | 首发排除，不列作已支持 | 后续独立验证 entitlement/App ID/共享容器要求再决策 |

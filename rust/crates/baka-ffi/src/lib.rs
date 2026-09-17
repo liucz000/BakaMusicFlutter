@@ -38,6 +38,7 @@ use baka_plugin_host::PluginHost;
 mod collection_order;
 mod comment_request;
 mod download_state;
+mod background_download_policy;
 mod download_paths;
 mod download_quality;
 mod download_tags;
