@@ -215,9 +215,12 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
     await tester.enterText(fields.first, 'unknown.js');
     await tester.enterText(fields.last, 'const value = 1;');
     await tester.tap(find.text('导入插件'));
-    for (var i = 0; i < 40; i++) {
+    // Native LX initialization has the desktop 10-second deadline. Pumping
+    // fake widget time does not advance the Rust timer running in an isolate.
+    final deadline = Stopwatch()..start();
+    while (deadline.elapsed < const Duration(seconds: 12)) {
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pump(const Duration(milliseconds: 50));
       if (find.text('请选择插件类型后重新导入。').evaluate().isNotEmpty) {
@@ -297,9 +300,18 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
         lessThanOrEqualTo(230),
       );
       await tester.tap(find.text('导入插件'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
+      final deadline = Stopwatch()..start();
+      while (deadline.elapsed < const Duration(seconds: 3)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        if (RustBridge.instance.pluginCatalog.any(
+          (plugin) => plugin.platform == platform,
+        )) {
+          break;
+        }
+      }
       await tester.pumpAndSettle();
       final bridge = RustBridge.instance;
       final plugin = bridge.pluginCatalog.singleWhere(

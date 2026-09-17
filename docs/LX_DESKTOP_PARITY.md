@@ -38,12 +38,19 @@
 - 新路径没有改变普通 MusicFree axios 的调用语义。
 - 本地 fixture 不包含第三方脚本、密钥或真实服务 URL。
 
-### 定时器与初始化（本提交）
+### 定时器与初始化（4cc0e44）
 
 - FFI 普通 / 自动检测 / 惰性恢复的 LX 加载统一使用 `PluginHost::load_lx_script`。
 - `cargo test -p baka-plugin-host --lib --test lx_lifecycle`：38 项单元测试、4 项生命周期测试通过。
 - `cargo test -p baka-ffi --lib lx`：8 项通过。
 - 回归：异步 inited、常驻 interval 和 120 秒 timeout 不阻塞初始化、缺少 inited 的超时、缺失 handler、原始异常、回调 this、homepage、句柄隔离及参数传递。
 - 主机验证没有证明 App 后台持续调度或设备播放；这些仍是独立待办。
+
+### 导入 UI 的原生等待回归（本提交）
+
+- 页面测试按真实时间等待原生 10 秒初始化超时，而不是用 fake widget time 假定失败立即返回；成功导入等待目录出现，不依赖固定 120 ms。
+- 初次 Flutter 回归暴露旧等待假设（18 项通过 / 2 项失败）；调整后以下 20 项全部通过：
+  `flutter test --no-pub --concurrency=2 test/lx_plugin_activation_test.dart test/lx_plugin_routing_test.dart test/lx_plugin_persistence_test.dart test/lazy_plugin_bridge_test.dart test/plugins_page_test.dart test/local_plugin_import_test.dart`。
+- `flutter analyze --no-pub test/plugins_page_test.dart`：通过。
 
 后续补全环境与差分测试，再推进更新生命周期 / 后台驱动。
