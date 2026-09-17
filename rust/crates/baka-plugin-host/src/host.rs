@@ -443,8 +443,9 @@ impl PluginHost {
 
 /// Install `console.{log,info,warn,error,debug}`.
 ///
-/// Every level lands in the same buffer, tagged, because plugin authors are not
-/// consistent about which level they use for the line you actually want.
+/// Every level lands in the same per-plugin buffer, tagged only with its level,
+/// because plugin authors are not consistent about which level they use for the
+/// line you actually want. The plugin ID is redundant in this buffer's UI.
 fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
     let to_js_err = |e: rquickjs::Error| BakaError::js(id.as_str(), e.to_string());
 
@@ -452,7 +453,6 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
 
     for level in ["log", "info", "warn", "error", "debug"] {
         let logs = logs.clone();
-        let plugin = id.as_str().to_string();
 
         let f = Function::new(ctx.clone(), move |args: Rest<Coerced<String>>| {
             let body = args
@@ -460,7 +460,7 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
                 .map(|arg| arg.0.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
-            let line = format!("[{plugin}] {level}: {body}");
+            let line = format!("{level}: {body}");
 
             // Mirror to stderr so a hanging plugin still shows progress.
             eprintln!("{line}");
@@ -565,16 +565,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn console_is_captured() {
-        let host = PluginHost::new("test").await.unwrap();
-        host.eval("console.log('hello', 42); console.warn('careful');")
+    async fn console_is_captured_without_plugin_id_prefix() {
+        let host = PluginHost::new("lx-0123456789abcdef0123456789abcdef0123456789abcdef")
             .await
             .unwrap();
+        host.eval(
+            "console.log('hello', 42);
+             console.info('[source] ready');
+             console.warn('careful');
+             console.error('failed');
+             console.debug('first\\nsecond');",
+        )
+        .await
+        .unwrap();
 
-        let logs = host.take_logs();
-        assert_eq!(logs.len(), 2);
-        assert!(logs[0].contains("log: hello 42"), "{logs:?}");
-        assert!(logs[1].contains("warn: careful"), "{logs:?}");
+        let expected = [
+            "log: hello 42",
+            "info: [source] ready",
+            "warn: careful",
+            "error: failed",
+            "debug: first\nsecond",
+        ];
+        assert_eq!(host.logs(), expected);
+        assert_eq!(host.take_logs(), expected);
         assert!(host.take_logs().is_empty());
     }
 
