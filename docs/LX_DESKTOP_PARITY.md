@@ -18,7 +18,7 @@
 | LX HTTP 请求 | 已实现，主机已验证（本提交） | 独立 Rust reqwest 路径；PC 默认 UA、方法和头校验、15 秒默认 / 60 秒上限、5 次重定向、16 MB 响应限制；body/form/formData 优先级和字符串转换 |
 | HTTP 取消 | 已实现，主机已验证（本提交） | 立即取消与在途取消均中止 native future，回调一次 `ERR_CANCELED`；本地服务器验证连接释放 |
 | 定时器 / 异步初始化 | API 与加载边界已实现，主机已验证 | Rust 可取消等待；独立句柄、传参、interval 自取消；LX loader 等待 inited，5 秒同步执行 / 10 秒初始化上限，不等待全部后台任务 |
-| 后台任务持续调度 | 待完善 | 当前 QuickJS 在加载 / 调用期间推进任务；没有宿主调用时的后台 interval / HTTP 任务持续驱动仍不同于 PC utilityProcess |
+| 后台任务持续调度 | 已实现，主机已验证 | LX 成功加载后由 FFI 长生命周期 executor 驱动；共享唤醒、防止并发调用丢失；宿主释放时取消。移动 OS 挂起进程期间不保证运行 |
 | 全局对象 | 常用 API 已实现，主机已验证 | Rust URL 解析 / 编码，URLSearchParams 双向同步，AbortController / AbortSignal 基础事件及 timeout；不是完整浏览器 API 实现 |
 | 曲目适配 | 已有移植，基础差分已验证 | 五平台字段、Kugou hash、元数据、音质描述；继续保持 Rust 业务计算与 JS 插件协议胶水分层 |
 | 更新生命周期 | 待实现 | 当前 updateAlert 仅写日志；PC 去重、排队、同名校验、自动下载安装替换尚未完整接线 |
@@ -71,3 +71,11 @@
 - cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --test lx_compat --test lx_desktop_parity --test lx_lifecycle --test lx_http：16 项通过，1 项外部脚本探针跳过。
 - cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib lx：8 项通过。
 - 本轮未运行 Flutter 或真机测试；剩余待办仍以矩阵为准。
+
+### LX 后台驱动（本提交）
+
+- Rust host 提供弱运行时后台 driver，FFI 对成功加载的 LX 启动；重新启动取消旧 driver，释放 host 时停止。惰性插件仍在首次使用时启动，不为读取目录执行脚本。
+- 后台和前台复用唤醒分发；空闲唤醒刷新 5 秒同步执行预算，不延长在途前台预算。
+- cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --test lx_background --test concurrent_entries --test lx_lifecycle：9 项通过。
+- cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib lx：8 项通过。
+- 此处后台指 App 进程内无插件调用期间，非 Android/iOS OS 后台保活证明。

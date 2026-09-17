@@ -110,6 +110,7 @@ impl Drop for CallRegistration {
 /// plugins cannot see or clobber each other's globals. That is the whole point
 /// of this design: see the crate docs for the four MusicFree bugs it removes.
 pub struct PluginHost {
+    background_abort: Mutex<Option<futures_util::future::AbortHandle>>,
     call_wakers: CallWakers,
     call_sequence: AtomicU64,
     id: ScriptId,
@@ -162,6 +163,7 @@ impl PluginHost {
         install?;
 
         Ok(Self {
+            background_abort: Mutex::new(None),
             call_wakers: Arc::new(Mutex::new(HashMap::new())),
             call_sequence: AtomicU64::new(0),
             id,
@@ -175,6 +177,47 @@ impl PluginHost {
     fn reset_deadline(&self) {
         *self.deadline.lock().unwrap_or_else(|p| p.into_inner()) =
             std::time::Instant::now() + std::time::Duration::from_secs(30);
+    }
+
+    /// The owner spawns this once on its long-lived executor after successful
+    /// LX initialization. The driver owns only a weak QuickJS runtime reference;
+    /// dropping/replacing the host aborts it, including idle interval workloads.
+    pub fn background_driver(&self) -> impl Future<Output = ()> + Send + 'static {
+        let (abort, cancellation) = futures_util::future::AbortHandle::new_pair();
+        if let Some(previous) = self.background_abort.lock().unwrap().replace(abort) {
+            previous.abort();
+        }
+        let driver = self.runtime.drive();
+        let calls = self.call_wakers.clone();
+        let registration = CallRegistration {
+            calls: calls.clone(),
+            id: self.call_sequence.fetch_add(1, Ordering::Relaxed),
+        };
+        let deadline = self.deadline.clone();
+        async move {
+            let work = async move {
+                let mut driver = std::pin::pin!(driver);
+                let wake = Waker::from(Arc::new(RuntimeWake(Arc::downgrade(&calls))));
+                poll_fn(|cx| {
+                    let idle = {
+                        let mut calls = calls.lock().unwrap_or_else(|p| p.into_inner());
+                        calls.insert(registration.id, cx.waker().clone());
+                        calls.len() == 1
+                    };
+                    // Do not extend the deadline of an active foreground call.
+                    // Refresh an idle host's budget only at an executor wake,
+                    // never from inside its JS jobs (which may spin forever).
+                    if idle {
+                        *deadline.lock().unwrap_or_else(|p| p.into_inner()) =
+                            std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    }
+                    driver.as_mut().poll(&mut Context::from_waker(&wake))
+                })
+                .await;
+                drop(registration);
+            };
+            let _ = futures_util::future::Abortable::new(work, cancellation).await;
+        }
     }
 
     pub fn id(&self) -> &ScriptId {
@@ -486,6 +529,19 @@ impl PluginHost {
                 Ok::<_, BakaError>(matches!(value, Some(v) if !v.is_undefined()))
             })
             .await
+    }
+}
+
+impl Drop for PluginHost {
+    fn drop(&mut self) {
+        if let Some(abort) = self
+            .background_abort
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            abort.abort();
+        }
     }
 }
 

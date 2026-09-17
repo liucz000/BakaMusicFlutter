@@ -194,6 +194,9 @@ fn load_host_as_kind(
     if valid != true {
         return Err("Invalid plugin metadata".into());
     }
+    if kind == PluginKind::Lx {
+        rt.spawn(host.background_driver());
+    }
     let _ = update_url;
     Ok(Arc::new(host))
 }
