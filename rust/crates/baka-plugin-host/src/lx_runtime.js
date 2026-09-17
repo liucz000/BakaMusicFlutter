@@ -2,6 +2,7 @@
 (function () {
   const info = parseLxScriptInfo(__pluginCode, __pluginName);
   let handler, initialized = false;
+  let requestSequence = 0;
   const sources = {};
   const B = require('buffer').Buffer;
   const C = require('crypto-js');
@@ -34,25 +35,51 @@
       return Promise.resolve();
     },
     request(url, options, callback) {
-      if (!/^https?:\/\//i.test(url) || typeof callback !== 'function') throw new Error('Invalid LX request');
-      options = options || {};
-      let cancelled = false;
-      let data = options.body;
-      let headers = {...options.headers};
-      if (options.form) {
-        data = require('qs').stringify(options.form);
-        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+      if (typeof url !== 'string' || typeof callback !== 'function') throw new Error('Invalid LX request');
+      options = options && typeof options === 'object' ? options : {};
+      if (options.headers != null && (typeof options.headers !== 'object' || Array.isArray(options.headers))) {
+        throw new Error('LX request headers are invalid');
       }
-      require('axios').request({url, method: options.method || 'get', data, headers,
-        timeout: Math.min(options.timeout || 15000, 60000),
-        responseType: options.binary ? 'arraybuffer' : undefined,
-        validateStatus: () => true,
-      }).then(r => {
-        if (cancelled) return;
-        const body = options.binary ? B.from(r.data) : r.data;
-        callback(null, {statusCode:r.status, headers:r.headers, body}, body);
-      }, e => { if (!cancelled) callback(e, null, null); });
-      return () => { cancelled = true; };
+      const fields = v => v && typeof v === 'object' ? Object.entries(v).map(([k,v]) => [k,String(v)]) : null;
+      const form = fields(options.form), formData = form ? null : fields(options.formData);
+      const headers = {};
+      for (const [key,value] of Object.entries(options.headers || {})) {
+        if (!['string','number','boolean'].includes(typeof value)) throw new Error('LX request header is invalid');
+        headers[key] = String(value);
+      }
+      let body = null, bodyHex = null;
+      if (!form && !formData && options.body != null) {
+        if (options.body instanceof Uint8Array || options.body instanceof ArrayBuffer) bodyHex = hex(options.body);
+        else if (typeof options.body === 'string') body = options.body;
+        else {
+          body = JSON.stringify(options.body);
+          if (!Object.keys(headers).some(k => k.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
+        }
+      }
+      const config = JSON.stringify({url, method: typeof options.method === 'string' ? options.method.toLowerCase() : 'get',
+        headers, body, body_hex:bodyHex, form, form_data:formData,
+        timeout_ms: typeof options.timeout === 'number' && options.timeout > 0
+          ? Math.max(1, Math.floor(Math.min(options.timeout, 60000))) : 15000});
+      __baka.lx_http_validate(config);
+      const id = ++requestSequence;
+      const binary = options.binary === true;
+      __baka.lx_http(id, config).then(text => {
+        const response = JSON.parse(text);
+        if (response.error) {
+          const error = new Error(response.error);
+          if (response.code) error.code = response.code;
+          callback(error, null, null);
+          return;
+        }
+        const raw = B.from(response.raw, 'hex');
+        // Desktop parses JSON even without a JSON content-type, and retains
+        // malformed JSON as text rather than reporting a transport failure.
+        const rawBody = binary ? raw : raw.toString('utf8');
+        let body = rawBody;
+        if (!binary) { try { body = JSON.parse(rawBody); } catch (_) {} }
+        callback(null, {...response, raw, bytes:raw.length, body}, body);
+      }).catch(error => console.error('LX request callback failed:', error.message));
+      return () => __baka.lx_http_cancel(id);
     },
     utils: {
       buffer: {from: (v,e) => B.from(v,e), bufToString: (v,e='utf8') => B.from(v).toString(e)},

@@ -75,7 +75,7 @@ AES/随机数/zlib、全部音质顺序、320/900 宽度插件页布局。
 这是 Flutter/Rust 的实际运行移植，不是把 Electron/Node VM 嵌入 Android。
 现有 QuickJS 普通插件模块 shim 仍有边界：完整 Node URL、webdav、cookie 管理、
 `musicfree/storage` 和完整 cheerio/dayjs/axios 扩展 API 尚未达到原版全覆盖。
-LX HTTP 的取消句柄停止回调交付，底层请求在超时或完成时释放；multipart formData 尚未接入。
+LX HTTP 已独立接入 Rust 传输：保留非 2xx 响应、原始字节、状态说明，支持表单与 multipart formData；取消会释放传输并交付一次错误回调。PC 对齐进度与剩余差异见 `docs/LX_DESKTOP_PARITY.md`。
 订阅当前支持批量导入及逐插件更新，未实现上游完整订阅管理/定时刷新和更新提示弹窗。
 用户变量随本地插件记录保存，不是系统密钥库；备份 v3 按来源地址恢复插件，不携带本地 JS 和变量。
 

@@ -39,9 +39,11 @@
 //! not here — it is a load-time contract of the scripts, with the caller
 //! choosing the source configuration.
 
+mod cancellation;
 mod crypto;
 mod http;
 pub mod js;
+mod lx_http;
 mod qrc;
 
 use std::time::Duration;
@@ -62,6 +64,8 @@ pub fn install(ctx: &Ctx<'_>) -> Result<()> {
     HttpShim::new()
         .install(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
+    lx_http::install(ctx)
+        .map_err(|e| BakaError::js("<shim>", format!("LX HTTP install failed: {e}")))?;
 
     ctx.eval::<(), _>(js::SHIM_JS)
         .map_err(|e| BakaError::js("<shim>", format!("js shim failed: {e}")))?;

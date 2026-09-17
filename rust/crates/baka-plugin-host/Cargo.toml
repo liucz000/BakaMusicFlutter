@@ -22,7 +22,8 @@ rquickjs = { version = "0.9", features = ["futures", "parallel"] }
 
 # ---- shims (added together with the code that uses them, see shim/mod.rs) ----
 # axios backend
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "http2"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "http2", "multipart"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # crypto-js backend (md5/sha1/sha256/hmac + AES-ECB/CBC with Pkcs7)
 md-5 = "0.11"
 sha1 = "0.10"
