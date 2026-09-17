@@ -182,17 +182,8 @@ fn load_host_as_kind(
     rt.block_on(host.eval(&environment))
         .map_err(|e| e.to_string())?;
     if kind == PluginKind::Lx {
-        let prelude = format!(
-            "const __pluginCode = {}; const __pluginName = {};\n{}\n{}",
-            serde_json::to_string(source).unwrap(),
-            serde_json::to_string(id).unwrap(),
-            include_str!("../../baka-plugin-host/src/lx_adapter.js"),
-            include_str!("../../baka-plugin-host/src/lx_runtime.js")
-        );
-        rt.block_on(host.load_script_with_prelude(source, &prelude))
+        rt.block_on(host.load_lx_script(source, id))
             .map_err(|e| format!("load LX {id}: {e}"))?;
-        rt.block_on(host.eval("__finishLx()"))
-            .map_err(|e| e.to_string())?;
     } else {
         // A downloaded plugin is complete source, not a server template.
         rt.block_on(host.load_musicfree_script(source))

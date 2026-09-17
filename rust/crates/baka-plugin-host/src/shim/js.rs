@@ -740,23 +740,33 @@ globalThis.require = function require(name) {
   return m;
 };
 
-// kw.js throttles paginated imports with `await new Promise(r => setTimeout(r, ms))`.
-// __baka.delay(ms) is a promise resolved by a Rust timer future; `idle()`
-// waits for it, which is exactly the throttling caller's semantics. Returns
-// an id for API compatibility; no cancellation (no script uses clearTimeout).
-globalThis.setTimeout = (fn, ms) => {
-  __baka
-    .delay(ms | 0)
-    .then(() => {
-      try {
-        fn();
-      } catch (e) {
-        console.error("setTimeout callback failed:", e);
-      }
+// Node-compatible timer handles, argument forwarding and cancellation. The
+// actual wait/cancel is native; LX loading waits for inited, not for idle().
+let timerSequence = 0;
+const timers = new Map();
+function scheduleTimer(fn, ms, repeat, args) {
+  if (typeof fn !== 'function') throw new TypeError('Timer callback must be a function');
+  ms = Number(ms);
+  ms = !Number.isFinite(ms) || ms < 1 || ms > 2147483647 ? 1 : Math.floor(ms);
+  const id = ++timerSequence;
+  timers.set(id, true);
+  function wait() {
+    __baka.timer_wait(id, ms).then(active => {
+      if (!active || !timers.has(id)) return;
+      if (!repeat) timers.delete(id);
+      try { fn(...args); } catch (error) { console.error('Timer callback failed:', error.message); }
+      if (repeat && timers.has(id)) wait();
     });
-  return 0;
+  }
+  wait();
+  return id;
+}
+globalThis.setTimeout = (fn, ms, ...args) => scheduleTimer(fn, ms, false, args);
+globalThis.setInterval = (fn, ms, ...args) => scheduleTimer(fn, ms, true, args);
+globalThis.clearTimeout = globalThis.clearInterval = id => {
+  id = Number(id);
+  if (timers.delete(id)) __baka.timer_cancel(id);
 };
-globalThis.clearTimeout = () => {};
 
 globalThis.btoa = (s) => {
   const u8 = new Uint8Array(s.length);

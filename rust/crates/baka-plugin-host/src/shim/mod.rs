@@ -45,6 +45,7 @@ mod http;
 pub mod js;
 mod lx_http;
 mod qrc;
+mod timers;
 
 use std::time::Duration;
 
@@ -66,6 +67,8 @@ pub fn install(ctx: &Ctx<'_>) -> Result<()> {
         .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
     lx_http::install(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("LX HTTP install failed: {e}")))?;
+    timers::install(ctx)
+        .map_err(|e| BakaError::js("<shim>", format!("timer install failed: {e}")))?;
 
     ctx.eval::<(), _>(js::SHIM_JS)
         .map_err(|e| BakaError::js("<shim>", format!("js shim failed: {e}")))?;

@@ -2,6 +2,8 @@
 (function () {
   const info = parseLxScriptInfo(__pluginCode, __pluginName);
   let handler, initialized = false;
+  let resolveInitialization;
+  const initialization = new Promise(resolve => { resolveInitialization = resolve; });
   let requestSequence = 0;
   const sources = {};
   const B = require('buffer').Buffer;
@@ -32,6 +34,7 @@
       }
       if (!Object.keys(sources).length) throw new Error('LX has no musicUrl sources');
       initialized = true;
+      resolveInitialization();
       return Promise.resolve();
     },
     request(url, options, callback) {
@@ -124,18 +127,24 @@
   };
   globalThis.lx = Object.freeze(api);
   globalThis.window = globalThis;
+  globalThis.self = globalThis;
+  globalThis.global = globalThis;
   globalThis.__finishLx = () => {
     if (!initialized || typeof handler !== 'function') throw new Error('LX initialization or request handler missing');
     module.exports = {
       platform: info.name, version: info.version, author: info.author,
-      description: info.description, kind: 'lx', sources,
+      description: info.description, homepage: info.homepage, kind: 'lx', sources,
       async getMediaSource(track, quality, source) {
         if (!sources[source] || !sources[source].qualities.includes(quality)) throw new Error('LX quality unsupported: '+quality);
-        const result = await handler({source, action:'musicUrl', info:{type:quality,musicInfo:toLxMusicInfo(source,replaceLxMusicQualities({...track}, sources[source].qualities, true))}});
+        const result = await handler.call(api, {source, action:'musicUrl', info:{type:quality,musicInfo:toLxMusicInfo(source,replaceLxMusicQualities({...track}, sources[source].qualities, true))}});
         const value = typeof result === 'string' ? {url:result} : result;
         if (!value || !/^https?:\/\//i.test(value.url || '')) throw new Error('LX returned an invalid media URL');
         return value;
       },
     };
+  };
+  module.exports.__lxInitialize = async () => {
+    await initialization;
+    __finishLx();
   };
 })();

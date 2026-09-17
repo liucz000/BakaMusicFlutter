@@ -17,8 +17,9 @@
 | LX HTTP 响应 | 已实现，主机已验证（本提交） | 非 2xx 交付正常响应；`statusCode/statusMessage/headers/bytes/raw/body`；JSON 标量、文本、无效 JSON、二进制 |
 | LX HTTP 请求 | 已实现，主机已验证（本提交） | 独立 Rust reqwest 路径；PC 默认 UA、方法和头校验、15 秒默认 / 60 秒上限、5 次重定向、16 MB 响应限制；body/form/formData 优先级和字符串转换 |
 | HTTP 取消 | 已实现，主机已验证（本提交） | 立即取消与在途取消均中止 native future，回调一次 `ERR_CANCELED`；本地服务器验证连接释放 |
-| 定时器 / 异步初始化 | 待补齐 | 原 clearTimeout 空实现、缺少 interval；原 loader 等待全部任务清空，常驻任务可能卡住初始化 |
-| 全局对象 | 待补齐 | self/global、URL、AbortController 等与 PC 有差异 |
+| 定时器 / 异步初始化 | API 与加载边界已实现，主机已验证 | Rust 可取消等待；独立句柄、传参、interval 自取消；LX loader 等待 inited，5 秒同步执行 / 10 秒初始化上限，不等待全部后台任务 |
+| 后台任务持续调度 | 待完善 | 当前 QuickJS 在加载 / 调用期间推进任务；没有宿主调用时的后台 interval / HTTP 任务持续驱动仍不同于 PC utilityProcess |
+| 全局对象 | 部分已实现 | self/global/window 同指 globalThis；请求 handler 的 this 为 lx；URL、AbortController 仍待补齐 |
 | 曲目适配 | 已有移植，待增加差分验证 | 五平台字段、Kugou hash、元数据、音质描述；继续保持 Rust 业务计算与 JS 插件协议胶水分层 |
 | 更新生命周期 | 待实现 | 当前 updateAlert 仅写日志；PC 去重、排队、同名校验、自动下载安装替换尚未完整接线 |
 | 媒体探测 / 重试 | 待评估接入 | PC Range 探测 200/206、同档最多两次探测重试；当前移动端保留单档 3 秒及总 30 秒预算 |
@@ -30,11 +31,19 @@
 
 ## 验证记录
 
-### HTTP 对齐（本提交）
+### HTTP 对齐（836395d）
 
 - `cargo test -p baka-plugin-host --test lx_http`：5 项离线集成测试通过。
 - `cargo test -p baka-plugin-host --lib --test lx_compat --test axios_compat`：41 项通过，1 项本地外部脚本探针按原定义跳过。
 - 新路径没有改变普通 MusicFree axios 的调用语义。
 - 本地 fixture 不包含第三方脚本、密钥或真实服务 URL。
 
-后续优先补齐可取消定时器和以 `inited` 为边界的 LX loader，再补全环境 / 差分测试。
+### 定时器与初始化（本提交）
+
+- FFI 普通 / 自动检测 / 惰性恢复的 LX 加载统一使用 `PluginHost::load_lx_script`。
+- `cargo test -p baka-plugin-host --lib --test lx_lifecycle`：38 项单元测试、4 项生命周期测试通过。
+- `cargo test -p baka-ffi --lib lx`：8 项通过。
+- 回归：异步 inited、常驻 interval 和 120 秒 timeout 不阻塞初始化、缺少 inited 的超时、缺失 handler、原始异常、回调 this、homepage、句柄隔离及参数传递。
+- 主机验证没有证明 App 后台持续调度或设备播放；这些仍是独立待办。
+
+后续补全环境与差分测试，再推进更新生命周期 / 后台驱动。

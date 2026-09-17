@@ -287,6 +287,54 @@ impl PluginHost {
         self.load_script(&wrapped).await
     }
 
+    /// LX initialization ends at its inited event, not when every background
+    /// timer/HTTP request has finished. Persistent intervals must not block load.
+    pub async fn load_lx_script(&self, source: &str, name: &str) -> Result<()> {
+        self.load_lx_script_with_timeout(source, name, std::time::Duration::from_secs(10))
+            .await
+    }
+
+    async fn load_lx_script_with_timeout(
+        &self,
+        source: &str,
+        name: &str,
+        timeout: std::time::Duration,
+    ) -> Result<()> {
+        if source.len() > 5 * 1024 * 1024 {
+            return Err(BakaError::js(
+                self.id.as_str(),
+                "LX plugin code exceeds 5 MB",
+            ));
+        }
+        *self.deadline.lock().unwrap_or_else(|p| p.into_inner()) =
+            std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let prelude = format!(
+            "{CJS_GLOBALS_JS}\nconst __pluginCode = {}; const __pluginName = {};\n{}\n{}\n{}",
+            serde_json::to_string(source)?,
+            serde_json::to_string(name)?,
+            include_str!("lx_adapter.js"),
+            include_str!("lx_runtime.js"),
+            source
+        );
+        self.context
+            .with(|ctx| {
+                ctx.eval::<Value, _>(prelude)
+                    .catch(&ctx)
+                    .map_err(|e| BakaError::js(self.id.as_str(), e.to_string()))?;
+                Ok::<_, BakaError>(())
+            })
+            .await?;
+        let initialize = std::pin::pin!(self.call_entry("__lxInitialize", &[]));
+        let deadline = std::pin::pin!(futures_timer::Delay::new(timeout));
+        match futures_util::future::select(initialize, deadline).await {
+            futures_util::future::Either::Left((result, _)) => result.map(|_| ()),
+            futures_util::future::Either::Right(_) => Err(BakaError::js(
+                self.id.as_str(),
+                "LX plugin initialization timed out",
+            )),
+        }
+    }
+
     /// Convenience wrapper: only the UPDATE_URL constant (enough for scripts
     /// whose URL resolution does not go through the remote handler).
     pub async fn load_script_from(&self, source: &str, update_url: &str) -> Result<()> {
@@ -483,6 +531,25 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn lx_initialization_deadline_does_not_wait_for_unrelated_timers() {
+        let host = PluginHost::new("lx-timeout").await.unwrap();
+        let error = host
+            .load_lx_script_with_timeout(
+                "setInterval(() => {}, 1000); lx.on('request', () => 'https://example.test/a');",
+                "fixture",
+                std::time::Duration::from_millis(30),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("LX plugin initialization timed out"),
+            "{error}"
+        );
+    }
 
     #[tokio::test]
     async fn completion_driven_by_another_caller_wakes_the_waiter() {
