@@ -135,6 +135,7 @@ Future<void> _startup() async {
 
   final resolver = QualityResolver(bridge!);
   PlayerService.init(handler!, bridge, resolver: resolver);
+  bridge.startLxUpdates();
 
   // Restore required state concurrently; desktop lyrics start afterwards so
   // their first snapshot sees the restored queue, without delaying the app.

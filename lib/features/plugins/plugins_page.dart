@@ -1098,6 +1098,20 @@ class _PluginsPageState extends State<PluginsPage> {
                       const SliverToBoxAdapter(
                         child: LinearProgressIndicator(minHeight: 2),
                       ),
+                    SliverToBoxAdapter(
+                      child: ValueListenableBuilder<String?>(
+                        valueListenable: _bridge.lxUpdateError,
+                        builder: (context, error, _) => error == null
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: SelectableText(
+                                  error,
+                                  style: TextStyle(color: colors.error),
+                                ),
+                              ),
+                      ),
+                    ),
                     if (_batchMessage != null)
                       SliverToBoxAdapter(
                         child: Padding(

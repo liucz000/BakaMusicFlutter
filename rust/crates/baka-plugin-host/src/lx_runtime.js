@@ -2,6 +2,7 @@
 (function () {
   const info = parseLxScriptInfo(__pluginCode, __pluginName);
   let handler, initialized = false;
+  let updateAlertSent = false;
   let resolveInitialization;
   const initialization = new Promise(resolve => { resolveInitialization = resolve; });
   let requestSequence = 0;
@@ -24,7 +25,15 @@
     send(event, data) {
       // Do not log view data: it can contain API keys and other user settings.
       if (event === 'showConfigView') return Promise.resolve();
-      if (event === 'updateAlert') { console.info('LX update:', JSON.stringify(data)); return Promise.resolve(); }
+      if (event === 'updateAlert') {
+        if (updateAlertSent) return Promise.resolve();
+        updateAlertSent = true;
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return Promise.resolve();
+        const log = typeof data.log === 'string' ? data.log.slice(0,1024) : undefined;
+        const updateUrl = typeof data.updateUrl === 'string' ? data.updateUrl.trim().slice(0,8192) : undefined;
+        if (log || updateUrl) __baka.lx_update_alert(JSON.stringify({log,updateUrl}));
+        return Promise.resolve();
+      }
       if (event !== 'inited' || initialized) throw new Error('Invalid LX initialization event');
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           !data.sources || typeof data.sources !== 'object' || Array.isArray(data.sources)) {

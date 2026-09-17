@@ -75,6 +75,12 @@ impl RegisteredPlugin {
             Some(Err(error)) => json!({"state":"failed","error":error}),
         }
     }
+    pub fn ready_host(&self) -> Option<Arc<PluginHost>> {
+        self.host
+            .get()
+            .and_then(|result| result.as_ref().ok())
+            .cloned()
+    }
     pub async fn get(self: &Arc<Self>, rt: Arc<Runtime>) -> Result<Arc<PluginHost>, String> {
         if let Some(result) = self.host.get() {
             return result.clone();

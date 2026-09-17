@@ -20,6 +20,20 @@ const INIT: &str =
     "lx.send(lx.EVENT_NAMES.inited, {sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
 
 #[tokio::test]
+async fn update_alert_is_bounded_one_shot_and_does_not_log_arbitrary_fields() {
+    let host = load_lx("lx.send('updateAlert',{log:'x'.repeat(1100),updateUrl:'  https://example.test/update  ',secret:'private'});lx.send('updateAlert',{log:'ignored'});").await;
+    let event = host.take_lx_update().unwrap();
+    assert_eq!(event["log"].as_str().unwrap().len(), 1024);
+    assert_eq!(event["updateUrl"], "https://example.test/update");
+    assert!(event.get("secret").is_none());
+    assert!(host.logs().is_empty());
+    assert!(host.take_lx_update().is_none());
+    let invalid =
+        load_lx("lx.send('updateAlert',[]);lx.send('updateAlert',{log:'ignored'});").await;
+    assert!(invalid.take_lx_update().is_none());
+}
+
+#[tokio::test]
 async fn source_qualities_fall_back_by_array_type_and_ignore_malformed_neighbors() {
     let host = load_lx("lx.on('request', () => 'https://example.test/audio');").await;
     host.eval(r#"lx.send('inited', {sources:{

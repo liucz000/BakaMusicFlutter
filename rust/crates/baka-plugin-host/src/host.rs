@@ -111,6 +111,7 @@ impl Drop for CallRegistration {
 /// of this design: see the crate docs for the four MusicFree bugs it removes.
 pub struct PluginHost {
     background_abort: Mutex<Option<futures_util::future::AbortHandle>>,
+    lx_update: Arc<Mutex<Option<serde_json::Value>>>,
     call_wakers: CallWakers,
     call_sequence: AtomicU64,
     id: ScriptId,
@@ -148,14 +149,30 @@ impl PluginHost {
             .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
 
         let logs: LogSink = Arc::new(Mutex::new(Vec::new()));
+        let lx_update = Arc::new(Mutex::new(None));
 
         let install = {
             let id = id.clone();
             let logs = logs.clone();
+            let lx_update = lx_update.clone();
             context
                 .with(move |ctx| {
                     install_console(&ctx, &id, logs)?;
                     shim::install(&ctx)?;
+                    let baka: Object = ctx
+                        .globals()
+                        .get("__baka")
+                        .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
+                    baka.set(
+                        "lx_update_alert",
+                        Function::new(ctx.clone(), move |text: String| {
+                            if let Ok(value) = serde_json::from_str(&text) {
+                                *lx_update.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
+                            }
+                        })
+                        .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?,
+                    )
+                    .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
                     Ok::<_, BakaError>(())
                 })
                 .await
@@ -164,6 +181,7 @@ impl PluginHost {
 
         Ok(Self {
             background_abort: Mutex::new(None),
+            lx_update,
             call_wakers: Arc::new(Mutex::new(HashMap::new())),
             call_sequence: AtomicU64::new(0),
             id,
@@ -222,6 +240,14 @@ impl PluginHost {
 
     pub fn id(&self) -> &ScriptId {
         &self.id
+    }
+
+    /// Read without running JS or initializing an otherwise dormant plugin.
+    pub fn take_lx_update(&self) -> Option<serde_json::Value> {
+        self.lx_update
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
     }
 
     /// Snapshot of everything the plugin has logged so far.

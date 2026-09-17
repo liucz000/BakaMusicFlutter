@@ -21,7 +21,7 @@
 | 后台任务持续调度 | 已实现，主机已验证 | LX 成功加载后由 FFI 长生命周期 executor 驱动；共享唤醒、防止并发调用丢失；宿主释放时取消。移动 OS 挂起进程期间不保证运行 |
 | 全局对象 | 常用 API 已实现，主机已验证 | Rust URL 解析 / 编码，URLSearchParams 双向同步，AbortController / AbortSignal 基础事件及 timeout；不是完整浏览器 API 实现 |
 | 曲目适配 | 已有移植，基础差分已验证 | 五平台字段、Kugou hash、元数据、音质描述；继续保持 Rust 业务计算与 JS 插件协议胶水分层 |
-| 更新生命周期 | 待实现 | 当前 updateAlert 仅写日志；PC 去重、排队、同名校验、自动下载安装替换尚未完整接线 |
+| 更新生命周期 | 已接通，主机已验证 | 运行中 LX 的 updateAlert 一次性队列、原地址回退、Rust 限额下载 / 同名校验、持久化替换和错误展示；未唤醒的惰性 / 禁用插件不为检查更新执行脚本 |
 | 媒体探测 / 重试 | 待评估接入 | PC Range 探测 200/206、同档最多两次探测重试；当前移动端保留单档 3 秒及总 30 秒预算 |
 | 代理环境 | 待实现显式对齐 | 当前 reqwest 环境与 PC 每次 invoke 注入 proxyUrl 有差异 |
 | 激活 | 有意保留移动端规则 | 新导入默认关闭；开启互斥；删除当前后回到普通插件；更新不改变原开关与排序 |
@@ -79,3 +79,13 @@
 - cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --test lx_background --test concurrent_entries --test lx_lifecycle：9 项通过。
 - cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib lx：8 项通过。
 - 此处后台指 App 进程内无插件调用期间，非 Android/iOS OS 后台保活证明。
+
+### 自动更新生命周期（本提交）
+
+- updateAlert 不再输出完整对象：只保留限定长度的 log/updateUrl，按 PC 每个 host 首次事件去重；初始化阶段可排队。
+- App 启动后每 5 秒由独立 isolate 检查已运行的 LX；Rust 处理 HTTP(S)、5 次重定向、15 秒下载上限、5 MB 流式限制、UTF-8、初始化与同名校验。
+- 同源码不替换；native 注册表代际检查 + Dart snapshot 检查防止慢下载恢复已删除或替换的插件；最终导入再次校验名字。保持 ID、排序、开关和变量，通过已有持久化事务失败回滚。错误在插件页显示。
+- 有意保留惰性加载：未执行过的持久化脚本、禁用插件不为自动更新被额外唤醒；手动在线更新仍可使用。
+- Flutter 4 文件回归 10 项通过（lx_plugin_updates / activation / persistence / plugins_page）；新增本地 HTTP 场景覆盖成功、去重、同源码、错名、503、超大文件、删除竞态。
+- Rust host lx_compat + lx_background：8 项通过，1 项外部探针跳过；FFI lx：9 项通过；相关 Dart analyze 无问题。
+- 尚无设备 / 在线第三方音源验证。

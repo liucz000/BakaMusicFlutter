@@ -6,6 +6,7 @@ use std::collections::HashSet;
 pub(super) struct RegistryUpdate {
     pub plugins: Vec<Value>,
     imported: Option<(String, bool)>,
+    expected_lx_name: Option<String>,
     toggled_on: Option<String>,
     // None keeps the first enabled LX. Some(None) explicitly selects none.
     preferred_lx: Option<Option<String>>,
@@ -49,6 +50,9 @@ impl RegistryUpdate {
         let mut update = Self {
             plugins,
             imported,
+            expected_lx_name: activation["import"]["expectedLxName"]
+                .as_str()
+                .map(str::to_owned),
             toggled_on: None,
             preferred_lx,
         };
@@ -97,6 +101,21 @@ impl RegistryUpdate {
         if let Some(snapshot) = snapshot {
             plugin["lazySnapshot"] = snapshot;
         }
+    }
+
+    pub fn validate_metadata(&self, id: &str, metadata: &Value) -> Result<(), String> {
+        if self
+            .imported
+            .as_ref()
+            .is_some_and(|(imported, _)| imported == id)
+        {
+            if let Some(name) = &self.expected_lx_name {
+                if metadata["kind"] != "lx" || metadata["platform"] != *name {
+                    return Err("LX update name does not match installed plugin".into());
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn normalize(&mut self) {

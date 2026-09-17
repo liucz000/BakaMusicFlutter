@@ -197,6 +197,76 @@ class RustBridge {
   RustBridge._(this._engineAddress);
 
   final int _engineAddress;
+  Timer? _lxUpdateTimer;
+  bool _checkingLxUpdates = false;
+  final List<Map<String, dynamic>> _pendingLxUpdates = [];
+  final ValueNotifier<String?> lxUpdateError = ValueNotifier(null);
+
+  /// Production lifecycle hook; tests can call processLxUpdates explicitly.
+  void startLxUpdates() {
+    _lxUpdateTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      unawaited(processLxUpdates());
+    });
+  }
+
+  void stopLxUpdates() {
+    _lxUpdateTimer?.cancel();
+    _lxUpdateTimer = null;
+  }
+
+  Future<void> processLxUpdates() async {
+    if (_checkingLxUpdates || _mutating) return;
+    _checkingLxUpdates = true;
+    try {
+      final events = await callEntry('', '__lxUpdates', const []);
+      _pendingLxUpdates.addAll((events as List).cast<Map<String, dynamic>>());
+      while (_pendingLxUpdates.isNotEmpty && !_mutating) {
+        final event = _pendingLxUpdates.removeAt(0);
+        final id = event['id'] as String;
+        final current = _installed
+            .where((p) => p['platform'] == id)
+            .firstOrNull;
+        if (current == null || current['lazySnapshot'] != event['snapshot']) {
+          continue;
+        }
+        if (event['error'] != null) {
+          lxUpdateError.value = '${current['name']}: ${event['error']}';
+          continue;
+        }
+        if (event['source'] == null) continue;
+        final replacement = <String, String>{
+          ...current,
+          'source': event['source'] as String,
+          'srcUrl': event['srcUrl'] as String,
+          'kind': 'lx',
+          'error': '',
+        }..remove('lazySnapshot');
+        try {
+          await _commit(
+            [
+              for (final plugin in _installed)
+                if (plugin['platform'] == id) replacement else plugin,
+            ],
+            activation: {
+              'import': {
+                'id': id,
+                'isNew': false,
+                'expectedLxName': event['expectedName'],
+              },
+            },
+          );
+          lxUpdateError.value = null;
+        } catch (error) {
+          lxUpdateError.value = '${current['name']}: $error';
+        }
+      }
+    } catch (error) {
+      lxUpdateError.value = '$error';
+    } finally {
+      _checkingLxUpdates = false;
+    }
+  }
+
   static RustBridge? _instance;
 
   /// 已启用且声明 search 方法的普通插件平台名称。

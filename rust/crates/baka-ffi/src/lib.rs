@@ -50,6 +50,7 @@ mod music_input;
 mod playback;
 mod playback_queue;
 mod plugin_activation;
+mod lx_updates;
 mod quality_request;
 mod video_request;
 mod video_download;
@@ -712,6 +713,7 @@ unsafe fn reload_plugins_impl(
     for outcome in stage.results {
         let plugin = outcome?;
         if let Some(update) = &mut update {
+            update.validate_metadata(&plugin.id, &plugin.metadata)?;
             update.remember_metadata(&plugin.id, &plugin.metadata);
         }
         if update
@@ -935,6 +937,9 @@ unsafe fn call_impl(
         );
     }
 
+    if entry == "__lxUpdates" {
+        return to_c_string(engine.rt.block_on(lx_updates::collect(engine)).to_string());
+    }
     // Metadata probes do not execute plugins or hold up music/lyric requests.
     if entry == "__musicIdentity" {
         return to_c_string(
