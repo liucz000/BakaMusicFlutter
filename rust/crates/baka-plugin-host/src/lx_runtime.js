@@ -138,8 +138,10 @@
         if (!sources[source] || !sources[source].qualities.includes(quality)) throw new Error('LX quality unsupported: '+quality);
         const result = await handler.call(api, {source, action:'musicUrl', info:{type:quality,musicInfo:toLxMusicInfo(source,replaceLxMusicQualities({...track}, sources[source].qualities, true))}});
         const value = typeof result === 'string' ? {url:result} : result;
-        if (!value || !/^https?:\/\//i.test(value.url || '')) throw new Error('LX returned an invalid media URL');
-        return value;
+        if (!value || typeof value.url !== 'string' || value.url.length > 8192) throw new Error('LX returned an invalid media URL');
+        const url = new URL(value.url);
+        if (!['http:','https:'].includes(url.protocol) || !url.hostname) throw new Error('LX returned an invalid media URL');
+        return {...value, url:url.href};
       },
     };
   };

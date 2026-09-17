@@ -46,6 +46,7 @@ pub mod js;
 mod lx_http;
 mod qrc;
 mod timers;
+mod web;
 
 use std::time::Duration;
 
@@ -72,6 +73,8 @@ pub fn install(ctx: &Ctx<'_>) -> Result<()> {
 
     ctx.eval::<(), _>(js::SHIM_JS)
         .map_err(|e| BakaError::js("<shim>", format!("js shim failed: {e}")))?;
+    web::install(ctx)
+        .map_err(|e| BakaError::js("<shim>", format!("web globals install failed: {e}")))?;
     Ok(())
 }
 

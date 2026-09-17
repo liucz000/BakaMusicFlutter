@@ -1,0 +1,791 @@
+{
+  "nodeVersion": "v24.15.0",
+  "adapterSha256": "cf03071d1192658d358ccee6efa2592620b6c536e6e4afd8674606e6be02fca0",
+  "cases": [
+    {
+      "group": "web",
+      "name": "URL components and relative resolution",
+      "expression": "(() => {\n  const u = new URL('../歌曲?q=a b#片段', 'https://user:pass@例子.测试:443/a/b/');\n  return ['href','origin','protocol','username','password','host','hostname','port','pathname','search','hash'].map(k => u[k]);\n})()",
+      "expected": [
+        "https://user:pass@xn--fsqu00a.xn--0zwm56d/a/%E6%AD%8C%E6%9B%B2?q=a%20b#%E7%89%87%E6%AE%B5",
+        "https://xn--fsqu00a.xn--0zwm56d",
+        "https:",
+        "user",
+        "pass",
+        "xn--fsqu00a.xn--0zwm56d",
+        "xn--fsqu00a.xn--0zwm56d",
+        "",
+        "/a/%E6%AD%8C%E6%9B%B2",
+        "?q=a%20b",
+        "#%E7%89%87%E6%AE%B5"
+      ]
+    },
+    {
+      "group": "web",
+      "name": "URL setters and live search parameters",
+      "expression": "(() => {\n  const u = new URL('http://a.test:80/a?x=1&x=2&y=3'), p = u.searchParams;\n  p.set('x','a b~'); p.append('z','中文'); u.hostname = '[::1]'; u.port = '8080';\n  u.protocol = 'https:'; u.username = 'a b'; u.password = 'p@ss'; u.pathname = '/a b';\n  const before = u.href; u.search = '?new=1&new=2'; const live = [...p];\n  u.href = 'https://last.test/?last=ok';\n  return {before,live,same:p===u.searchParams,last:[...p],json:JSON.stringify(u)};\n})()",
+      "expected": {
+        "before": "https://a%20b:p%40ss@[::1]:8080/a%20b?x=a+b%7E&y=3&z=%E4%B8%AD%E6%96%87",
+        "live": [
+          [
+            "new",
+            "1"
+          ],
+          [
+            "new",
+            "2"
+          ]
+        ],
+        "same": true,
+        "last": [
+          [
+            "last",
+            "ok"
+          ]
+        ],
+        "json": "\"https://last.test/?last=ok\""
+      }
+    },
+    {
+      "group": "web",
+      "name": "invalid component assignments and URL parsing",
+      "expression": "(() => {\n  const u = new URL('https://example.test/a'); u.port = 'invalid'; u.host = 'bad host';\n  return {href:u.href, bad:URL.canParse('http://'), relative:URL.canParse('/b',u), parsed:URL.parse('bad'), opaque:new URL('mailto:a@example.test').origin};\n})()",
+      "expected": {
+        "href": "https://example.test/a",
+        "bad": false,
+        "relative": true,
+        "parsed": null,
+        "opaque": "null"
+      }
+    },
+    {
+      "group": "web",
+      "name": "form encoding duplicates malformed percent and stable sorting",
+      "expression": "(() => {\n  const p = new URLSearchParams('b=1&a=old&a=second&b=2&broken=%FF%&plus=a+b');\n  p.set('a',\" !'()~*\"); p.append('中文','中 文'); p.sort();\n  const entries=[...p]; p.delete('b','1');\n  return {entries,keys:[...p.keys()],values:[...p.values()],all:p.getAll('b'),size:p.size,has:p.has('b','2'),text:p.toString()};\n})()",
+      "expected": {
+        "entries": [
+          [
+            "a",
+            " !'()~*"
+          ],
+          [
+            "b",
+            "1"
+          ],
+          [
+            "b",
+            "2"
+          ],
+          [
+            "broken",
+            "�%"
+          ],
+          [
+            "plus",
+            "a b"
+          ],
+          [
+            "中文",
+            "中 文"
+          ]
+        ],
+        "keys": [
+          "a",
+          "b",
+          "broken",
+          "plus",
+          "中文"
+        ],
+        "values": [
+          " !'()~*",
+          "2",
+          "�%",
+          "a b",
+          "中 文"
+        ],
+        "all": [
+          "2"
+        ],
+        "size": 5,
+        "has": true,
+        "text": "a=+%21%27%28%29%7E*&b=2&broken=%EF%BF%BD%25&plus=a+b&%E4%B8%AD%E6%96%87=%E4%B8%AD+%E6%96%87"
+      }
+    },
+    {
+      "group": "web",
+      "name": "iterators copy entries and observe mutation",
+      "expression": "(() => {\n  const p = new URLSearchParams(new Map([['a','1'],['b','2']]));\n  const first = p.entries().next().value; first[1]='changed';\n  const seen=[]; p.forEach((value,key) => {seen.push([key,value]); if(key==='a') p.append('c','3');});\n  return {text:p.toString(),seen,record:new URLSearchParams({a:[1,2],b:null}).toString()};\n})()",
+      "expected": {
+        "text": "a=1&b=2&c=3",
+        "seen": [
+          [
+            "a",
+            "1"
+          ],
+          [
+            "b",
+            "2"
+          ],
+          [
+            "c",
+            "3"
+          ]
+        ],
+        "record": "a=1%2C2&b=null"
+      }
+    },
+    {
+      "group": "web",
+      "name": "AbortController dispatch reason and duplicate listeners",
+      "expression": "(() => {\n  const c = new AbortController(), seen=[];\n  const listener=function(e){seen.push([this===c.signal,e.type,e.target===c.signal,c.signal.reason]);};\n  c.signal.addEventListener('abort',listener,{once:true}); c.signal.addEventListener('abort',listener);\n  const removed=()=>seen.push('removed'); c.signal.addEventListener('abort',removed); c.signal.removeEventListener('abort',removed);\n  c.signal.onabort=()=>seen.push('onabort'); c.abort('reason'); c.abort('ignored');\n  let thrown; try {c.signal.throwIfAborted();} catch(e) {thrown=e;}\n  return {seen,thrown,aborted:c.signal.aborted,defaultName:AbortSignal.abort().reason.name};\n})()",
+      "expected": {
+        "seen": [
+          [
+            true,
+            "abort",
+            true,
+            "reason"
+          ],
+          "onabort"
+        ],
+        "thrown": "reason",
+        "aborted": true,
+        "defaultName": "AbortError"
+      }
+    },
+    {
+      "group": "web",
+      "name": "onabort retains listener registration order",
+      "expression": "(() => {\n  const c=new AbortController(),seen=[];\n  c.signal.onabort=()=>seen.push('replaced');\n  c.signal.addEventListener('abort',()=>seen.push('listener'));\n  c.signal.onabort=()=>seen.push('first');\n  c.abort(); return seen;\n})()",
+      "expected": [
+        "first",
+        "listener"
+      ]
+    },
+    {
+      "group": "adapter",
+      "name": "kw musicInfo",
+      "expression": "toLxMusicInfo(\"kw\", replaceLxMusicQualities({\"id\":\"fixture\",\"title\":\"Song\",\"artist\":\"Singer\",\"album\":\"Album\",\"duration\":185000,\"songmid\":\"mid\",\"qualities\":{\"128k\":{\"size\":1000,\"hash\":\"base\"},\"320k\":{\"size\":2000,\"hash\":\"high\"},\"flac\":{\"size\":3000,\"hash\":\"lossless\"}},\"hash\":\"legacy\",\"320hash\":\"legacy-high\",\"sqhash\":\"legacy-lossless\",\"ResFileHash\":\"legacy-hires\",\"audio_id\":123,\"mediaMid\":\"media\",\"albumMid\":\"album-mid\",\"songId\":456,\"copyrightId\":\"copyright\",\"lrcUrl\":\"https://example.test/lyric\"}, ['128k','320k','flac','master'], true))",
+      "expected": {
+        "id": "fixture",
+        "title": "Song",
+        "artist": "Singer",
+        "album": "Album",
+        "duration": 185000,
+        "songmid": "mid",
+        "qualities": {
+          "128k": {
+            "size": 1000,
+            "hash": "base"
+          },
+          "320k": {
+            "size": 2000,
+            "hash": "high"
+          },
+          "flac": {
+            "size": 3000,
+            "hash": "lossless"
+          },
+          "master": {}
+        },
+        "hash": "legacy",
+        "320hash": "legacy-high",
+        "sqhash": "legacy-lossless",
+        "ResFileHash": "legacy-hires",
+        "audio_id": 123,
+        "mediaMid": "media",
+        "albumMid": "album-mid",
+        "songId": 456,
+        "copyrightId": "copyright",
+        "lrcUrl": "https://example.test/lyric",
+        "name": "Song",
+        "singer": "Singer",
+        "source": "kw",
+        "interval": "03:05",
+        "albumName": "Album",
+        "albumId": "",
+        "img": "",
+        "types": [
+          {
+            "type": "128k",
+            "size": "1000"
+          },
+          {
+            "type": "320k",
+            "size": "2000"
+          },
+          {
+            "type": "flac",
+            "size": "3000"
+          },
+          {
+            "type": "master",
+            "size": null
+          }
+        ],
+        "_types": {
+          "128k": {
+            "size": "1000"
+          },
+          "320k": {
+            "size": "2000"
+          },
+          "flac": {
+            "size": "3000"
+          },
+          "master": {
+            "size": null
+          }
+        },
+        "typeUrl": {},
+        "meta": {
+          "songId": "mid",
+          "albumName": "Album",
+          "albumId": "",
+          "picUrl": "",
+          "qualitys": [
+            {
+              "type": "128k",
+              "size": "1000"
+            },
+            {
+              "type": "320k",
+              "size": "2000"
+            },
+            {
+              "type": "flac",
+              "size": "3000"
+            },
+            {
+              "type": "master",
+              "size": null
+            }
+          ],
+          "_qualitys": {
+            "128k": {
+              "size": "1000"
+            },
+            "320k": {
+              "size": "2000"
+            },
+            "flac": {
+              "size": "3000"
+            },
+            "master": {
+              "size": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "group": "adapter",
+      "name": "kg musicInfo",
+      "expression": "toLxMusicInfo(\"kg\", replaceLxMusicQualities({\"id\":\"fixture\",\"title\":\"Song\",\"artist\":\"Singer\",\"album\":\"Album\",\"duration\":185000,\"songmid\":\"mid\",\"qualities\":{\"128k\":{\"size\":1000,\"hash\":\"base\"},\"320k\":{\"size\":2000,\"hash\":\"high\"},\"flac\":{\"size\":3000,\"hash\":\"lossless\"}},\"hash\":\"legacy\",\"320hash\":\"legacy-high\",\"sqhash\":\"legacy-lossless\",\"ResFileHash\":\"legacy-hires\",\"audio_id\":123,\"mediaMid\":\"media\",\"albumMid\":\"album-mid\",\"songId\":456,\"copyrightId\":\"copyright\",\"lrcUrl\":\"https://example.test/lyric\"}, ['128k','320k','flac','master'], true))",
+      "expected": {
+        "id": "fixture",
+        "title": "Song",
+        "artist": "Singer",
+        "album": "Album",
+        "duration": 185000,
+        "songmid": "mid",
+        "qualities": {
+          "128k": {
+            "size": 1000,
+            "hash": "base"
+          },
+          "320k": {
+            "size": 2000,
+            "hash": "high"
+          },
+          "flac": {
+            "size": 3000,
+            "hash": "lossless"
+          },
+          "master": {}
+        },
+        "hash": "legacy",
+        "320hash": "legacy-high",
+        "sqhash": "legacy-lossless",
+        "ResFileHash": "legacy-hires",
+        "audio_id": 123,
+        "mediaMid": "media",
+        "albumMid": "album-mid",
+        "songId": 456,
+        "copyrightId": "copyright",
+        "lrcUrl": "https://example.test/lyric",
+        "name": "Song",
+        "singer": "Singer",
+        "source": "kg",
+        "interval": "03:05",
+        "albumName": "Album",
+        "albumId": "",
+        "img": "",
+        "types": [
+          {
+            "type": "128k",
+            "size": "1000",
+            "hash": "base"
+          },
+          {
+            "type": "320k",
+            "size": "2000",
+            "hash": "high"
+          },
+          {
+            "type": "flac",
+            "size": "3000",
+            "hash": "lossless"
+          },
+          {
+            "type": "master",
+            "size": null,
+            "hash": "legacy-hires"
+          }
+        ],
+        "_types": {
+          "128k": {
+            "size": "1000",
+            "hash": "base"
+          },
+          "320k": {
+            "size": "2000",
+            "hash": "high"
+          },
+          "flac": {
+            "size": "3000",
+            "hash": "lossless"
+          },
+          "master": {
+            "size": null,
+            "hash": "legacy-hires"
+          }
+        },
+        "typeUrl": {},
+        "meta": {
+          "songId": "mid",
+          "albumName": "Album",
+          "albumId": "",
+          "picUrl": "",
+          "qualitys": [
+            {
+              "type": "128k",
+              "size": "1000",
+              "hash": "base"
+            },
+            {
+              "type": "320k",
+              "size": "2000",
+              "hash": "high"
+            },
+            {
+              "type": "flac",
+              "size": "3000",
+              "hash": "lossless"
+            },
+            {
+              "type": "master",
+              "size": null,
+              "hash": "legacy-hires"
+            }
+          ],
+          "_qualitys": {
+            "128k": {
+              "size": "1000",
+              "hash": "base"
+            },
+            "320k": {
+              "size": "2000",
+              "hash": "high"
+            },
+            "flac": {
+              "size": "3000",
+              "hash": "lossless"
+            },
+            "master": {
+              "size": null,
+              "hash": "legacy-hires"
+            }
+          },
+          "hash": "legacy"
+        }
+      }
+    },
+    {
+      "group": "adapter",
+      "name": "tx musicInfo",
+      "expression": "toLxMusicInfo(\"tx\", replaceLxMusicQualities({\"id\":\"fixture\",\"title\":\"Song\",\"artist\":\"Singer\",\"album\":\"Album\",\"duration\":185000,\"songmid\":\"mid\",\"qualities\":{\"128k\":{\"size\":1000,\"hash\":\"base\"},\"320k\":{\"size\":2000,\"hash\":\"high\"},\"flac\":{\"size\":3000,\"hash\":\"lossless\"}},\"hash\":\"legacy\",\"320hash\":\"legacy-high\",\"sqhash\":\"legacy-lossless\",\"ResFileHash\":\"legacy-hires\",\"audio_id\":123,\"mediaMid\":\"media\",\"albumMid\":\"album-mid\",\"songId\":456,\"copyrightId\":\"copyright\",\"lrcUrl\":\"https://example.test/lyric\"}, ['128k','320k','flac','master'], true))",
+      "expected": {
+        "id": "fixture",
+        "title": "Song",
+        "artist": "Singer",
+        "album": "Album",
+        "duration": 185000,
+        "songmid": "mid",
+        "qualities": {
+          "128k": {
+            "size": 1000,
+            "hash": "base"
+          },
+          "320k": {
+            "size": 2000,
+            "hash": "high"
+          },
+          "flac": {
+            "size": 3000,
+            "hash": "lossless"
+          },
+          "master": {}
+        },
+        "hash": "legacy",
+        "320hash": "legacy-high",
+        "sqhash": "legacy-lossless",
+        "ResFileHash": "legacy-hires",
+        "audio_id": 123,
+        "mediaMid": "media",
+        "albumMid": "album-mid",
+        "songId": 456,
+        "copyrightId": "copyright",
+        "lrcUrl": "https://example.test/lyric",
+        "name": "Song",
+        "singer": "Singer",
+        "source": "tx",
+        "interval": "03:05",
+        "albumName": "Album",
+        "albumId": "",
+        "img": "",
+        "types": [
+          {
+            "type": "128k",
+            "size": "1000"
+          },
+          {
+            "type": "320k",
+            "size": "2000"
+          },
+          {
+            "type": "flac",
+            "size": "3000"
+          },
+          {
+            "type": "master",
+            "size": null
+          }
+        ],
+        "_types": {
+          "128k": {
+            "size": "1000"
+          },
+          "320k": {
+            "size": "2000"
+          },
+          "flac": {
+            "size": "3000"
+          },
+          "master": {
+            "size": null
+          }
+        },
+        "typeUrl": {},
+        "strMediaMid": "media",
+        "meta": {
+          "songId": "mid",
+          "albumName": "Album",
+          "albumId": "",
+          "picUrl": "",
+          "qualitys": [
+            {
+              "type": "128k",
+              "size": "1000"
+            },
+            {
+              "type": "320k",
+              "size": "2000"
+            },
+            {
+              "type": "flac",
+              "size": "3000"
+            },
+            {
+              "type": "master",
+              "size": null
+            }
+          ],
+          "_qualitys": {
+            "128k": {
+              "size": "1000"
+            },
+            "320k": {
+              "size": "2000"
+            },
+            "flac": {
+              "size": "3000"
+            },
+            "master": {
+              "size": null
+            }
+          },
+          "strMediaMid": "media",
+          "albumMid": "album-mid",
+          "id": 456
+        }
+      }
+    },
+    {
+      "group": "adapter",
+      "name": "wy musicInfo",
+      "expression": "toLxMusicInfo(\"wy\", replaceLxMusicQualities({\"id\":\"fixture\",\"title\":\"Song\",\"artist\":\"Singer\",\"album\":\"Album\",\"duration\":185000,\"songmid\":\"mid\",\"qualities\":{\"128k\":{\"size\":1000,\"hash\":\"base\"},\"320k\":{\"size\":2000,\"hash\":\"high\"},\"flac\":{\"size\":3000,\"hash\":\"lossless\"}},\"hash\":\"legacy\",\"320hash\":\"legacy-high\",\"sqhash\":\"legacy-lossless\",\"ResFileHash\":\"legacy-hires\",\"audio_id\":123,\"mediaMid\":\"media\",\"albumMid\":\"album-mid\",\"songId\":456,\"copyrightId\":\"copyright\",\"lrcUrl\":\"https://example.test/lyric\"}, ['128k','320k','flac','master'], true))",
+      "expected": {
+        "id": "fixture",
+        "title": "Song",
+        "artist": "Singer",
+        "album": "Album",
+        "duration": 185000,
+        "songmid": "mid",
+        "qualities": {
+          "128k": {
+            "size": 1000,
+            "hash": "base"
+          },
+          "320k": {
+            "size": 2000,
+            "hash": "high"
+          },
+          "flac": {
+            "size": 3000,
+            "hash": "lossless"
+          },
+          "master": {}
+        },
+        "hash": "legacy",
+        "320hash": "legacy-high",
+        "sqhash": "legacy-lossless",
+        "ResFileHash": "legacy-hires",
+        "audio_id": 123,
+        "mediaMid": "media",
+        "albumMid": "album-mid",
+        "songId": 456,
+        "copyrightId": "copyright",
+        "lrcUrl": "https://example.test/lyric",
+        "name": "Song",
+        "singer": "Singer",
+        "source": "wy",
+        "interval": "03:05",
+        "albumName": "Album",
+        "albumId": "",
+        "img": "",
+        "types": [
+          {
+            "type": "128k",
+            "size": "1000"
+          },
+          {
+            "type": "320k",
+            "size": "2000"
+          },
+          {
+            "type": "flac",
+            "size": "3000"
+          },
+          {
+            "type": "master",
+            "size": null
+          }
+        ],
+        "_types": {
+          "128k": {
+            "size": "1000"
+          },
+          "320k": {
+            "size": "2000"
+          },
+          "flac": {
+            "size": "3000"
+          },
+          "master": {
+            "size": null
+          }
+        },
+        "typeUrl": {},
+        "meta": {
+          "songId": "mid",
+          "albumName": "Album",
+          "albumId": "",
+          "picUrl": "",
+          "qualitys": [
+            {
+              "type": "128k",
+              "size": "1000"
+            },
+            {
+              "type": "320k",
+              "size": "2000"
+            },
+            {
+              "type": "flac",
+              "size": "3000"
+            },
+            {
+              "type": "master",
+              "size": null
+            }
+          ],
+          "_qualitys": {
+            "128k": {
+              "size": "1000"
+            },
+            "320k": {
+              "size": "2000"
+            },
+            "flac": {
+              "size": "3000"
+            },
+            "master": {
+              "size": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "group": "adapter",
+      "name": "mg musicInfo",
+      "expression": "toLxMusicInfo(\"mg\", replaceLxMusicQualities({\"id\":\"fixture\",\"title\":\"Song\",\"artist\":\"Singer\",\"album\":\"Album\",\"duration\":185000,\"songmid\":\"mid\",\"qualities\":{\"128k\":{\"size\":1000,\"hash\":\"base\"},\"320k\":{\"size\":2000,\"hash\":\"high\"},\"flac\":{\"size\":3000,\"hash\":\"lossless\"}},\"hash\":\"legacy\",\"320hash\":\"legacy-high\",\"sqhash\":\"legacy-lossless\",\"ResFileHash\":\"legacy-hires\",\"audio_id\":123,\"mediaMid\":\"media\",\"albumMid\":\"album-mid\",\"songId\":456,\"copyrightId\":\"copyright\",\"lrcUrl\":\"https://example.test/lyric\"}, ['128k','320k','flac','master'], true))",
+      "expected": {
+        "id": "fixture",
+        "title": "Song",
+        "artist": "Singer",
+        "album": "Album",
+        "duration": 185000,
+        "songmid": "mid",
+        "qualities": {
+          "128k": {
+            "size": 1000,
+            "hash": "base"
+          },
+          "320k": {
+            "size": 2000,
+            "hash": "high"
+          },
+          "flac": {
+            "size": 3000,
+            "hash": "lossless"
+          },
+          "master": {}
+        },
+        "hash": "legacy",
+        "320hash": "legacy-high",
+        "sqhash": "legacy-lossless",
+        "ResFileHash": "legacy-hires",
+        "audio_id": 123,
+        "mediaMid": "media",
+        "albumMid": "album-mid",
+        "songId": 456,
+        "copyrightId": "copyright",
+        "lrcUrl": "https://example.test/lyric",
+        "name": "Song",
+        "singer": "Singer",
+        "source": "mg",
+        "interval": "03:05",
+        "albumName": "Album",
+        "albumId": "",
+        "img": "",
+        "types": [
+          {
+            "type": "128k",
+            "size": "1000"
+          },
+          {
+            "type": "320k",
+            "size": "2000"
+          },
+          {
+            "type": "flac",
+            "size": "3000"
+          },
+          {
+            "type": "master",
+            "size": null
+          }
+        ],
+        "_types": {
+          "128k": {
+            "size": "1000"
+          },
+          "320k": {
+            "size": "2000"
+          },
+          "flac": {
+            "size": "3000"
+          },
+          "master": {
+            "size": null
+          }
+        },
+        "typeUrl": {},
+        "meta": {
+          "songId": "mid",
+          "albumName": "Album",
+          "albumId": "",
+          "picUrl": "",
+          "qualitys": [
+            {
+              "type": "128k",
+              "size": "1000"
+            },
+            {
+              "type": "320k",
+              "size": "2000"
+            },
+            {
+              "type": "flac",
+              "size": "3000"
+            },
+            {
+              "type": "master",
+              "size": null
+            }
+          ],
+          "_qualitys": {
+            "128k": {
+              "size": "1000"
+            },
+            "320k": {
+              "size": "2000"
+            },
+            "flac": {
+              "size": "3000"
+            },
+            "master": {
+              "size": null
+            }
+          },
+          "copyrightId": "copyright",
+          "lrcUrl": "https://example.test/lyric"
+        }
+      }
+    },
+    {
+      "group": "adapter",
+      "name": "quality fallback order",
+      "expression": "getLxQualityFallbacks('flac', ['128k','flac','master','320k'])",
+      "expected": [
+        "flac",
+        "320k",
+        "128k"
+      ]
+    },
+    {
+      "group": "adapter",
+      "name": "script header metadata",
+      "expression": "parseLxScriptInfo(\"/**\\n * @name Fixture\\n * @version 2\\n * @author Author\\n * @homepage https://example.test\\n */\",'fallback')",
+      "expected": {
+        "name": "Fixture",
+        "description": "",
+        "version": "2",
+        "author": "Author",
+        "homepage": "https://example.test"
+      }
+    }
+  ]
+}

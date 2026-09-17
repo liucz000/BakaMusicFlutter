@@ -224,6 +224,7 @@ dependencies = [
  "sha2",
  "tokio",
  "unicode-normalization",
+ "url",
  "xml-rs",
 ]
 

@@ -19,8 +19,8 @@
 | HTTP 取消 | 已实现，主机已验证（本提交） | 立即取消与在途取消均中止 native future，回调一次 `ERR_CANCELED`；本地服务器验证连接释放 |
 | 定时器 / 异步初始化 | API 与加载边界已实现，主机已验证 | Rust 可取消等待；独立句柄、传参、interval 自取消；LX loader 等待 inited，5 秒同步执行 / 10 秒初始化上限，不等待全部后台任务 |
 | 后台任务持续调度 | 待完善 | 当前 QuickJS 在加载 / 调用期间推进任务；没有宿主调用时的后台 interval / HTTP 任务持续驱动仍不同于 PC utilityProcess |
-| 全局对象 | 部分已实现 | self/global/window 同指 globalThis；请求 handler 的 this 为 lx；URL、AbortController 仍待补齐 |
-| 曲目适配 | 已有移植，待增加差分验证 | 五平台字段、Kugou hash、元数据、音质描述；继续保持 Rust 业务计算与 JS 插件协议胶水分层 |
+| 全局对象 | 常用 API 已实现，主机已验证 | Rust URL 解析 / 编码，URLSearchParams 双向同步，AbortController / AbortSignal 基础事件及 timeout；不是完整浏览器 API 实现 |
+| 曲目适配 | 已有移植，基础差分已验证 | 五平台字段、Kugou hash、元数据、音质描述；继续保持 Rust 业务计算与 JS 插件协议胶水分层 |
 | 更新生命周期 | 待实现 | 当前 updateAlert 仅写日志；PC 去重、排队、同名校验、自动下载安装替换尚未完整接线 |
 | 媒体探测 / 重试 | 待评估接入 | PC Range 探测 200/206、同档最多两次探测重试；当前移动端保留单档 3 秒及总 30 秒预算 |
 | 代理环境 | 待实现显式对齐 | 当前 reqwest 环境与 PC 每次 invoke 注入 proxyUrl 有差异 |
@@ -54,3 +54,11 @@
 - `flutter analyze --no-pub test/plugins_page_test.dart`：通过。
 
 后续补全环境与差分测试，再推进更新生命周期 / 后台驱动。
+
+### Web 全局对象与 PC 差分（本提交）
+
+- 收尾上轮遗留实现：URL 算法留在 Rust，JS 仅承载 API 对象；媒体 URL 使用相同解析器规范化并检查协议、主机及长度。
+- Node / 本地 PC adapter 生成的 14 组 fixture 覆盖 URL、查询参数、取消事件、五平台曲目转换、音质降级和脚本元数据。
+- node scripts/gen-lx-runtime-parity.cjs --check：14 组一致。
+- cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --lib --test lx_desktop_parity --test lx_lifecycle --test lx_http --test lx_compat --test axios_compat --test buffer_compat --test concurrent_entries：58 项通过，1 项外部脚本探针跳过。
+- 未执行设备验证；自动更新、后台持续驱动、代理与媒体探测仍待推进。

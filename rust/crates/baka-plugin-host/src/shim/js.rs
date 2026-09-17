@@ -783,62 +783,7 @@ globalThis.TextEncoder = TextEncoderShim;
 globalThis.TextDecoder = TextDecoderShim;
 globalThis.Buffer = Buffer;
 
-// Web-standard URLSearchParams, the subset any script plausibly uses:
-// record/sequence/string init, append/set/get/has/delete, form-urlencoded
-// toString (space becomes '+').
-class URLSearchParamsShim {
-  constructor(init) {
-    this.__params = [];
-    if (init === null || init === undefined) {
-      // empty
-    } else if (typeof init === "string") {
-      const s = init.startsWith("?") ? init.slice(1) : init;
-      if (s.length > 0) {
-        for (const pair of s.split("&")) {
-          if (pair.length === 0) continue;
-          const eq = pair.indexOf("=");
-          const name = eq === -1 ? pair : pair.slice(0, eq);
-          const value = eq === -1 ? "" : pair.slice(eq + 1);
-          this.__params.push([__formDecode(name), __formDecode(value)]);
-        }
-      }
-    } else if (Array.isArray(init)) {
-      for (const pair of init) this.__params.push([String(pair[0]), String(pair[1])]);
-    } else {
-      for (const key of Object.keys(init)) this.__params.push([String(key), String(init[key])]);
-    }
-  }
-  append(name, value) { this.__params.push([String(name), String(value)]); }
-  set(name, value) {
-    name = String(name);
-    this.__params = this.__params.filter(([k]) => k !== name);
-    this.__params.push([name, String(value)]);
-  }
-  get(name) {
-    for (const [k, v] of this.__params) if (k === name) return v;
-    return null;
-  }
-  has(name) { return this.__params.some(([k]) => k === String(name)); }
-  delete(name) { this.__params = this.__params.filter(([k]) => k !== String(name)); }
-  forEach(fn) { for (const [k, v] of this.__params) fn(v, k, this); }
-  entries() { return this.__params[Symbol.iterator](); }
-  [Symbol.iterator]() { return this.__params[Symbol.iterator](); }
-  toString() {
-    return this.__params
-      .map(([k, v]) => __formEncode(k) + "=" + __formEncode(v))
-      .join("&");
-  }
-}
-
-function __formEncode(s) {
-  return encodeURIComponent(s).replace(/%20/g, "+");
-}
-
-function __formDecode(s) {
-  return decodeURIComponent(String(s).replace(/\+/g, " "));
-}
-
-globalThis.URLSearchParams = URLSearchParamsShim;
+// URL / URLSearchParams / AbortController are installed by web.rs + web.js.
 
 // Entry-point bridge used by PluginHost::call_entry. `args` arrives as a
 // real JS array (the Rust side embeds a JSON array literal, which is valid
