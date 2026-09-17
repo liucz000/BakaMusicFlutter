@@ -26,10 +26,20 @@
       if (event === 'showConfigView') return Promise.resolve();
       if (event === 'updateAlert') { console.info('LX update:', JSON.stringify(data)); return Promise.resolve(); }
       if (event !== 'inited' || initialized) throw new Error('Invalid LX initialization event');
+      if (!data || typeof data !== 'object' || Array.isArray(data) ||
+          !data.sources || typeof data.sources !== 'object' || Array.isArray(data.sources)) {
+        throw new Error('LX plugin sources are invalid');
+      }
       for (const source of ['kw','kg','tx','wy','mg']) {
-        const d = data && data.sources && data.sources[source];
-        if (!d || !Array.isArray(d.actions) || !d.actions.includes('musicUrl')) continue;
-        const qualities = [...new Set((d.qualitys || d.qualities || []).filter(q => lxQualityOrder.includes(q)))];
+        const d = data.sources[source];
+        // Keep accepting legacy mobile declarations without type, but never
+        // treat an explicitly non-music source as a musicUrl provider.
+        if (!d || typeof d !== 'object' || Array.isArray(d) ||
+            (d.type !== undefined && d.type !== 'music') ||
+            !Array.isArray(d.actions) || !d.actions.includes('musicUrl')) continue;
+        const declared = Array.isArray(d.qualitys) ? d.qualitys : d.qualities;
+        const qualities = Array.isArray(declared)
+          ? [...new Set(declared.filter(q => typeof q === 'string' && lxQualityOrder.includes(q)))] : [];
         if (qualities.length) sources[source] = {actions:['musicUrl'], qualities};
       }
       if (!Object.keys(sources).length) throw new Error('LX has no musicUrl sources');

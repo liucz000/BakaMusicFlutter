@@ -55,10 +55,19 @@
 
 后续补全环境与差分测试，再推进更新生命周期 / 后台驱动。
 
-### Web 全局对象与 PC 差分（本提交）
+### Web 全局对象与 PC 差分（760332d）
 
 - 收尾上轮遗留实现：URL 算法留在 Rust，JS 仅承载 API 对象；媒体 URL 使用相同解析器规范化并检查协议、主机及长度。
 - Node / 本地 PC adapter 生成的 14 组 fixture 覆盖 URL、查询参数、取消事件、五平台曲目转换、音质降级和脚本元数据。
 - node scripts/gen-lx-runtime-parity.cjs --check：14 组一致。
 - cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --lib --test lx_desktop_parity --test lx_lifecycle --test lx_http --test lx_compat --test axios_compat --test buffer_compat --test concurrent_entries：58 项通过，1 项外部脚本探针跳过。
 - 未执行设备验证；自动更新、后台持续驱动、代理与媒体探测仍待推进。
+
+### 音源声明容错（本提交）
+
+- qualitys 仅在为数组时优先，否则回退 qualities；空数组仍优先，重复 / 非字符串 / 未支持音质过滤，畸形邻接音源跳过而不是中断整个导入。
+- 校验 sources 和各音源的对象形态，过滤显式非 music 类型。为兼容既有移动端脚本，仍接受省略 type；此处是相对 PC 严格类型检查的有意扩展。
+- 新增 2 项回归，覆盖上述分支及 8 种无效声明。
+- cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --test lx_compat --test lx_desktop_parity --test lx_lifecycle --test lx_http：16 项通过，1 项外部脚本探针跳过。
+- cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib lx：8 项通过。
+- 本轮未运行 Flutter 或真机测试；剩余待办仍以矩阵为准。

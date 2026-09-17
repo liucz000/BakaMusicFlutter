@@ -20,6 +20,48 @@ const INIT: &str =
     "lx.send(lx.EVENT_NAMES.inited, {sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
 
 #[tokio::test]
+async fn source_qualities_fall_back_by_array_type_and_ignore_malformed_neighbors() {
+    let host = load_lx("lx.on('request', () => 'https://example.test/audio');").await;
+    host.eval(r#"lx.send('inited', {sources:{
+        tx:{type:'music',actions:['musicUrl'],qualitys:'invalid',qualities:['flac','128k','flac',null,42,'bogus']},
+        kg:{type:'music',actions:['musicUrl'],qualitys:{},qualities:{}},
+        kw:{type:'video',actions:['musicUrl'],qualitys:['128k']},
+        wy:{type:'music',actions:['musicUrl'],qualitys:[],qualities:['128k']},
+        mg:{actions:['musicUrl'],qualitys:['320k']}
+    }}); __finishLx();"#).await.unwrap();
+    assert_eq!(
+        host.eval_json("module.exports.sources").await.unwrap(),
+        json!({
+            "tx":{"actions":["musicUrl"],"qualities":["flac","128k"]},
+            "mg":{"actions":["musicUrl"],"qualities":["320k"]}
+        })
+    );
+}
+
+#[tokio::test]
+async fn malformed_source_containers_and_descriptors_are_rejected() {
+    for data in [
+        "null",
+        "[]",
+        "{}",
+        "{sources:[]}",
+        "{sources:'invalid'}",
+        "{sources:Object.assign([],{tx:{actions:['musicUrl'],qualitys:['128k']}})}",
+        "{sources:{tx:Object.assign([],{actions:['musicUrl'],qualitys:['128k']})}}",
+        "{sources:{tx:{actions:['musicUrl'],qualitys:'128k'}}}",
+    ] {
+        let host = load_lx("lx.on('request', () => 'https://example.test/audio');").await;
+        assert!(
+            host.eval(&format!("lx.send('inited', {data})"))
+                .await
+                .is_err(),
+            "accepted {data}"
+        );
+        assert!(host.eval("__finishLx()").await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn optional_config_view_does_not_replace_request_handler_or_initialize_plugin() {
     for config_first in [false, true] {
         let request = "lx.on(lx.EVENT_NAMES.request, async ({source,action,info}) => {
@@ -85,10 +127,11 @@ async fn local_lx_sample_imports() {
     let host = load_lx(&source).await;
     host.eval("__finishLx()").await.unwrap();
     assert_eq!(host.eval_json("module.exports.kind").await.unwrap(), "lx");
-    assert!(host
-        .eval_json("Object.keys(module.exports.sources).length > 0")
-        .await
-        .unwrap()
-        .as_bool()
-        .unwrap());
+    assert!(
+        host.eval_json("Object.keys(module.exports.sources).length > 0")
+            .await
+            .unwrap()
+            .as_bool()
+            .unwrap()
+    );
 }
