@@ -807,5 +807,12 @@
   "HTTP(S) 代理地址": "HTTP(S) proxy URL",
   "留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。": "Leave empty to use the system network environment. Applies only to LX requests, automatic updates and URL probes.",
   "媒体地址探测": "Probe media URLs",
-  "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "Check for HTTP 200/206 before playback, with up to two attempts per quality after HTTP status failures. Mobile timeout limits still apply."
+  "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "Check for HTTP 200/206 before playback, with up to two attempts per quality after HTTP status failures. Mobile timeout limits still apply.",
+  "仅对 LX 音源生效": "Applies only to LX sources",
+  "代理地址": "Proxy address",
+  "通常无需填写；使用代理时，填入代理服务提供的地址。": "Usually leave this empty. To use a proxy, enter the address from your proxy service.",
+  "播放前检查链接": "Check links before playback",
+  "先检查歌曲链接是否可用，可能稍微增加播放等待时间。": "Check whether song links work first. Playback may take slightly longer to start.",
+  "请填写有效的代理地址，以 http:// 或 https:// 开头。": "Enter a valid proxy address starting with http:// or https://.",
+  "设置未保存，请重试。": "Settings were not saved. Please try again."
 }

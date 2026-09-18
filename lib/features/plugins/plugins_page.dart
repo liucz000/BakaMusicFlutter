@@ -1,3 +1,4 @@
+import 'package:flutter_miuix/miuix.dart' show MiuixScaffold;
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -29,6 +30,7 @@ class _PluginsPageState extends State<PluginsPage> {
   bool _busy = false;
   bool _reordering = false;
   bool _selecting = false;
+  bool _showLxNetwork = false;
   final Set<String> _selected = {};
   String? _batchMessage;
   final Set<String> _toggling = {};
@@ -302,41 +304,87 @@ class _PluginsPageState extends State<PluginsPage> {
     final ids = visible.map((item) => item['platform']!).toSet();
     final allSelected = ids.isNotEmpty && ids.every(_selected.contains);
     final locked = _busy || _reordering;
+    void toggleAll() => setState(() {
+      if (allSelected) {
+        _selected.removeAll(ids);
+      } else {
+        _selected.addAll(ids);
+      }
+    });
+    final controls = <Widget>[
+      Semantics(
+        checked: allSelected,
+        child: TextButton.icon(
+          key: const ValueKey('plugin-batch-select-all'),
+          onPressed: locked || ids.isEmpty ? null : toggleAll,
+          icon: Icon(
+            allSelected
+                ? Icons.check_box_rounded
+                : ids.any(_selected.contains)
+                ? Icons.indeterminate_check_box_outlined
+                : Icons.check_box_outline_blank_rounded,
+          ),
+          label: Text(tr('全选')),
+        ),
+      ),
+      TextButton(
+        key: const ValueKey('plugin-batch-clear'),
+        onPressed: locked || _selected.isEmpty
+            ? null
+            : () => setState(_selected.clear),
+        child: Text(tr('清空选择')),
+      ),
+      OutlinedButton.icon(
+        key: const ValueKey('plugin-batch-update'),
+        onPressed: locked || _selectedPlugins.isEmpty ? null : _batchUpdate,
+        icon: const Icon(Icons.update_rounded),
+        label: Text(tr('批量更新')),
+      ),
+      OutlinedButton.icon(
+        key: const ValueKey('plugin-batch-delete'),
+        onPressed: locked || _selectedPlugins.isEmpty ? null : _batchRemove,
+        icon: const Icon(Icons.delete_outline),
+        label: Text(tr('批量删除')),
+      ),
+    ];
+    Widget row(List<Widget> items) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: items[i],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(tr('已选择 {0} 个插件', [_selectedPlugins.length])),
-          TextButton(
-            onPressed: locked || ids.isEmpty
-                ? null
-                : () => setState(() {
-                    if (allSelected) {
-                      _selected.removeAll(ids);
-                    } else {
-                      _selected.addAll(ids);
-                    }
-                  }),
-            child: Text(tr(allSelected ? '取消当前分类全选' : '全选当前分类')),
-          ),
-          TextButton(
-            onPressed: locked || _selected.isEmpty
-                ? null
-                : () => setState(_selected.clear),
-            child: Text(tr('清空选择')),
-          ),
-          OutlinedButton.icon(
-            onPressed: locked || _selectedPlugins.isEmpty ? null : _batchUpdate,
-            icon: const Icon(Icons.update_rounded),
-            label: Text(tr('批量更新')),
-          ),
-          OutlinedButton.icon(
-            onPressed: locked || _selectedPlugins.isEmpty ? null : _batchRemove,
-            icon: const Icon(Icons.delete_outline),
-            label: Text(tr('批量删除')),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide =
+                  constraints.maxWidth >=
+                  560 * MediaQuery.textScalerOf(context).scale(14) / 14;
+              return wide
+                  ? row(controls)
+                  : Column(
+                      children: [
+                        row(controls.sublist(0, 2)),
+                        const SizedBox(height: 8),
+                        row(controls.sublist(2)),
+                      ],
+                    );
+            },
           ),
         ],
       ),
@@ -968,22 +1016,11 @@ class _PluginsPageState extends State<PluginsPage> {
 
     final colors = Theme.of(context).colorScheme;
     final compact = AdaptiveLayout.of(context).compactHeight;
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: colors.surface,
       appBar: AppBar(
         title: Text(tr("插件管理")),
         actions: [
-          IconButton(
-            tooltip: tr('LX 网络设置'),
-            onPressed: _busy
-                ? null
-                : () => showDialog<void>(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (_) => const LxNetworkDialog(),
-                  ),
-            icon: const Icon(Icons.settings_ethernet_rounded),
-          ),
           IconButton(
             tooltip: tr(_selecting ? '完成选择' : '批量管理'),
             onPressed: _busy || _reordering
@@ -993,6 +1030,13 @@ class _PluginsPageState extends State<PluginsPage> {
                     _selected.clear();
                   }),
             icon: Icon(_selecting ? Icons.done : Icons.checklist_rounded),
+          ),
+          IconButton(
+            tooltip: tr('LX 网络设置'),
+            onPressed: _busy
+                ? null
+                : () => setState(() => _showLxNetwork = true),
+            icon: const Icon(Icons.settings_ethernet_rounded),
           ),
           IconButton(
             tooltip: tr("添加插件"),
@@ -1221,6 +1265,20 @@ class _PluginsPageState extends State<PluginsPage> {
             ),
           ),
         ),
+      ),
+    );
+    return MiuixScaffold(
+      content: (_) => Stack(
+        fit: StackFit.expand,
+        children: [
+          scaffold,
+          Positioned.fill(
+            child: LxNetworkDialog(
+              show: _showLxNetwork,
+              onDismiss: () => setState(() => _showLxNetwork = false),
+            ),
+          ),
+        ],
       ),
     );
   }

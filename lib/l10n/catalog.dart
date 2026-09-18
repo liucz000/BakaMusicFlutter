@@ -809,6 +809,13 @@ const english = <String, String>{
   "留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。": "Leave empty to use the system network environment. Applies only to LX requests, automatic updates and URL probes.",
   "媒体地址探测": "Probe media URLs",
   "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "Check for HTTP 200/206 before playback, with up to two attempts per quality after HTTP status failures. Mobile timeout limits still apply.",
+  "仅对 LX 音源生效": "Applies only to LX sources",
+  "代理地址": "Proxy address",
+  "通常无需填写；使用代理时，填入代理服务提供的地址。": "Usually leave this empty. To use a proxy, enter the address from your proxy service.",
+  "播放前检查链接": "Check links before playback",
+  "先检查歌曲链接是否可用，可能稍微增加播放等待时间。": "Check whether song links work first. Playback may take slightly longer to start.",
+  "请填写有效的代理地址，以 http:// 或 https:// 开头。": "Enter a valid proxy address starting with http:// or https://.",
+  "设置未保存，请重试。": "Settings were not saved. Please try again.",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1620,4 +1627,11 @@ const traditionalChinese = <String, String>{
   "留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。": "留空使用系統網路環境；僅影響 LX 請求、自動更新及位址探測。",
   "媒体地址探测": "媒體位址探測",
   "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "播放前驗證 HTTP 200/206，失敗時同音質最多嘗試兩次；仍受行動端逾時預算限制。",
+  "仅对 LX 音源生效": "僅對 LX 音源生效",
+  "代理地址": "代理位址",
+  "通常无需填写；使用代理时，填入代理服务提供的地址。": "通常無需填寫；使用代理時，填入代理服務提供的位址。",
+  "播放前检查链接": "播放前檢查連結",
+  "先检查歌曲链接是否可用，可能稍微增加播放等待时间。": "先檢查歌曲連結是否可用，可能稍微增加播放等待時間。",
+  "请填写有效的代理地址，以 http:// 或 https:// 开头。": "請填寫有效的代理位址，以 http:// 或 https:// 開頭。",
+  "设置未保存，请重试。": "設定未儲存，請重試。",
 };

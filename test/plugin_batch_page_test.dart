@@ -58,31 +58,41 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('全选当前分类'));
+      final controls = ['select-all', 'clear', 'update', 'delete'];
+      final before = [
+        for (final control in controls)
+          tester.getRect(find.byKey(ValueKey('plugin-batch-$control'))),
+      ];
+      await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 2 个插件'), findsOneWidget);
+      expect([
+        for (final control in controls)
+          tester.getRect(find.byKey(ValueKey('plugin-batch-$control'))),
+      ], before);
+
       expect(
         tester
             .widgetList<Switch>(find.byType(Switch))
             .every((s) => s.onChanged == null),
         isTrue,
       );
-      await tester.tap(find.text('取消当前分类全选'));
+      await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 0 个插件'), findsOneWidget);
-      await tester.tap(find.text('全选当前分类'));
+      await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('LX 音源 1'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 2 个插件'), findsOneWidget);
-      await tester.tap(find.text('全选当前分类'));
+      await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       expect(find.text('已选择 3 个插件'), findsOneWidget);
       await tester.tap(find.text('清空选择'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('普通插件 2'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('全选当前分类'));
+      await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('批量删除'));
       await tester.pumpAndSettle();
@@ -155,7 +165,7 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
       );
     });
     await showPage(tester, 320);
-    await tester.tap(find.text('全选当前分类'));
+    await tester.tap(find.text('全选'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('批量更新'));
     for (var i = 0; i < 200; i++) {

@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:baka_music/features/plugins/lx_network_dialog.dart';
+import 'package:baka_music/features/plugins/plugins_page.dart';
+import 'package:baka_music/widgets/baka_card.dart';
+import 'package:flutter_miuix/miuix.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,22 +66,51 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: LxNetworkDialog())),
+        const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
       );
       await tester.pumpAndSettle();
       expect(
+        tester.getCenter(find.byTooltip('批量管理')).dx,
+        lessThan(tester.getCenter(find.byTooltip('LX 网络设置')).dx),
+      );
+      expect(
+        tester.getCenter(find.byTooltip('LX 网络设置')).dx,
+        lessThan(tester.getCenter(find.byTooltip('添加插件')).dx),
+      );
+      await tester.tap(find.byTooltip('LX 网络设置'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('播放前检查链接'), findsOneWidget);
+      expect(
         find.descendant(
-          of: find.byType(Card),
-          matching: find.byType(TextField),
+          of: find.byType(BakaCard),
+          matching: find.byType(MiuixTextField),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
-          of: find.byType(Card),
-          matching: find.byType(SwitchListTile),
+          of: find.byType(BakaCard),
+          matching: find.byType(MiuixSwitchPreference),
         ),
         findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextField), 'http://unsaved.test');
+      tester.view.physicalSize = Size(size.height, size.width);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'http://unsaved.test',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('取消'));
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('LX 网络设置'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        bridge.lxProxyUrl,
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

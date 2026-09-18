@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/strings.dart';
 import '../../rust/bridge.dart';
+import '../../ui/adaptive/adaptive_dialog.dart';
+import '../../widgets/baka_card.dart';
 
 class LxNetworkDialog extends StatefulWidget {
-  const LxNetworkDialog({super.key});
+  const LxNetworkDialog({
+    super.key,
+    required this.show,
+    required this.onDismiss,
+  });
+  final bool show;
+  final VoidCallback onDismiss;
+
   @override
   State<LxNetworkDialog> createState() => _LxNetworkDialogState();
 }
@@ -17,83 +27,126 @@ class _LxNetworkDialogState extends State<LxNetworkDialog> {
   String? error;
 
   @override
+  void didUpdateWidget(covariant LxNetworkDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.show && !oldWidget.show) {
+      proxy.text = bridge.lxProxyUrl;
+      probe = bridge.lxProbeMedia;
+      error = null;
+    }
+  }
+
+  @override
   void dispose() {
     proxy.dispose();
     super.dispose();
   }
 
   Future<void> save() async {
+    if (saving) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       saving = true;
       error = null;
     });
     try {
       await bridge.configureLxNetwork(proxyUrl: proxy.text, probeMedia: probe);
-      if (mounted) Navigator.pop(context);
+      if (mounted) widget.onDismiss();
     } catch (e) {
       if (mounted) {
         setState(() {
-          saving = false;
-          error = '$e';
+          error =
+              e is RustBridgeException &&
+                  e.message.contains('Invalid LX proxy URL')
+              ? tr('请填写有效的代理地址，以 http:// 或 https:// 开头。')
+              : tr('设置未保存，请重试。');
         });
       }
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !saving,
-    child: AlertDialog(
-      title: Text(tr('LX 网络设置')),
-      content: SingleChildScrollView(
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    return AdaptiveOverlayDialog(
+      show: widget.show,
+      title: tr('LX 网络设置'),
+      summary: tr('仅对 LX 音源生效'),
+      onDismissRequest: () {
+        if (!saving) widget.onDismiss();
+      },
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BakaCard(
+            insideMargin: const EdgeInsets.all(16),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
+                MiuixTextField(
                   controller: proxy,
                   enabled: !saving,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: tr('HTTP(S) 代理地址'),
-                    hintText: 'http://127.0.0.1:7890',
+                  label: tr('代理地址'),
+                  singleLine: true,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => save(),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  tr('通常无需填写；使用代理时，填入代理服务提供的地址。'),
+                  style: theme.textStyles.footnote1.copyWith(
+                    color: theme.colors.onSurfaceVariantSummary,
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(tr('留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。')),
-                const Divider(),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('媒体地址探测')),
-                  subtitle: Text(
-                    tr('播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。'),
-                  ),
+                const MiuixHorizontalDivider(),
+                MiuixSwitchPreference(
+                  insideMargin: const EdgeInsets.symmetric(vertical: 16),
+                  title: tr('播放前检查链接'),
+                  summary: tr('先检查歌曲链接是否可用，可能稍微增加播放等待时间。'),
                   value: probe,
-                  onChanged: saving ? null : (v) => setState(() => probe = v),
+                  enabled: !saving,
+                  onChanged: (v) => setState(() => probe = v),
                 ),
-                if (error != null)
-                  Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
               ],
             ),
           ),
-        ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error!,
+                  style: TextStyle(color: theme.colors.error),
+                ),
+              ),
+            ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: MiuixTextButton(
+                  tr('取消'),
+                  onPressed: saving ? null : widget.onDismiss,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: MiuixButton(
+                  onPressed: saving ? null : save,
+                  colors: MiuixButtonDefaults.buttonColorsPrimary(context),
+                  child: Text(saving ? tr('正在保存') : tr('保存')),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: Text(tr('取消')),
-        ),
-        TextButton(onPressed: saving ? null : save, child: Text(tr('保存'))),
-      ],
-    ),
-  );
+    );
+  }
 }
