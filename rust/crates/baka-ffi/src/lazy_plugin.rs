@@ -100,6 +100,7 @@ impl RegisteredPlugin {
                             &source.source,
                             &source.src_url,
                             &source.variables,
+                            source.network.clone(),
                         )?;
                         let actual = host_metadata(&rt, &host, &source.id, &source.src_url)?;
                         let mut expected = slot.metadata.clone();
@@ -139,6 +140,7 @@ mod tests {
     }
     fn source() -> PendingPlugin {
         PendingPlugin {
+            network: Default::default(),
             id: "test".into(),
             requested_kind: "native".into(),
             source: "let n=0; module.exports={platform:'Test',search:async()=>++n}".into(),

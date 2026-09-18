@@ -13,6 +13,7 @@ import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import 'local_plugin_import.dart';
+import 'lx_network_dialog.dart';
 import '../../services/external_document_inbox.dart';
 
 class PluginsPage extends StatefulWidget {
@@ -972,6 +973,17 @@ class _PluginsPageState extends State<PluginsPage> {
       appBar: AppBar(
         title: Text(tr("插件管理")),
         actions: [
+          IconButton(
+            tooltip: tr('LX 网络设置'),
+            onPressed: _busy
+                ? null
+                : () => showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => const LxNetworkDialog(),
+                  ),
+            icon: const Icon(Icons.settings_ethernet_rounded),
+          ),
           IconButton(
             tooltip: tr(_selecting ? '完成选择' : '批量管理'),
             onPressed: _busy || _reordering

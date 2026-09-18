@@ -804,6 +804,11 @@ const english = <String, String>{
   "支付宝收款码": "Alipay support QR code",
   "支持完全自愿，不会解锁任何额外功能，也不会影响 App 的正常使用。": "Support is entirely voluntary. It unlocks no extra features and does not affect normal use of the app.",
   "保存收款码": "Save support code",
+  "LX 网络设置": "LX network settings",
+  "HTTP(S) 代理地址": "HTTP(S) proxy URL",
+  "留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。": "Leave empty to use the system network environment. Applies only to LX requests, automatic updates and URL probes.",
+  "媒体地址探测": "Probe media URLs",
+  "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "Check for HTTP 200/206 before playback, with up to two attempts per quality after HTTP status failures. Mobile timeout limits still apply.",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1610,4 +1615,9 @@ const traditionalChinese = <String, String>{
   "支付宝收款码": "支付寶收款碼",
   "支持完全自愿，不会解锁任何额外功能，也不会影响 App 的正常使用。": "支持完全自願，不會解鎖任何額外功能，也不會影響 App 的正常使用。",
   "保存收款码": "儲存收款碼",
+  "LX 网络设置": "LX 網路設定",
+  "HTTP(S) 代理地址": "HTTP(S) 代理位址",
+  "留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。": "留空使用系統網路環境；僅影響 LX 請求、自動更新及位址探測。",
+  "媒体地址探测": "媒體位址探測",
+  "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "播放前驗證 HTTP 200/206，失敗時同音質最多嘗試兩次；仍受行動端逾時預算限制。",
 };

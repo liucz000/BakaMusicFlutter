@@ -3,7 +3,7 @@
 use super::cancellation::Cancellations;
 use futures_util::future::Abortable;
 use reqwest::{
-    Client, Method, Url,
+    Method, Url,
     header::{HeaderMap, HeaderName, HeaderValue},
 };
 use rquickjs::{
@@ -12,11 +12,7 @@ use rquickjs::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, OnceLock},
-    time::Duration,
-};
+use std::{collections::BTreeMap, time::Duration};
 
 const LIMIT: usize = 16 * 1024 * 1024;
 const UA: &str = "Mozilla/5.0 BakaMusic LX Compatibility/2.0";
@@ -83,22 +79,14 @@ fn parse(config: &str) -> Result<(Config, Url, HeaderMap), String> {
 
 #[derive(Clone, Default)]
 struct LxHttp {
-    client: Arc<OnceLock<Result<Client, String>>>,
+    network: crate::lx_network::LxNetwork,
     cancellations: Cancellations,
 }
 
 impl LxHttp {
     async fn request(&self, config: String) -> Result<Value, String> {
         let (config, url, mut headers) = parse(&config)?;
-        let client = self
-            .client
-            .get_or_init(|| {
-                Client::builder()
-                    .redirect(reqwest::redirect::Policy::limited(5))
-                    .build()
-                    .map_err(|e| e.to_string())
-            })
-            .clone()?;
+        let client = self.network.client()?;
         let timeout = if config.timeout_ms == 0 {
             15000
         } else {
@@ -171,9 +159,15 @@ impl LxHttp {
     }
 }
 
-pub(super) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+pub(super) fn install(
+    ctx: &Ctx<'_>,
+    network: crate::lx_network::LxNetwork,
+) -> rquickjs::Result<()> {
     let baka: rquickjs::Object = ctx.globals().get("__baka")?;
-    let http = LxHttp::default();
+    let http = LxHttp {
+        network,
+        ..LxHttp::default()
+    };
     baka.set(
         "lx_http_validate",
         Func::from(|ctx: Ctx<'_>, config: String| {

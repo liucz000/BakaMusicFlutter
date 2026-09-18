@@ -802,5 +802,10 @@
   "微信收款码": "WeChat support QR code",
   "支付宝收款码": "Alipay support QR code",
   "支持完全自愿，不会解锁任何额外功能，也不会影响 App 的正常使用。": "Support is entirely voluntary. It unlocks no extra features and does not affect normal use of the app.",
-  "保存收款码": "Save support code"
+  "保存收款码": "Save support code",
+  "LX 网络设置": "LX network settings",
+  "HTTP(S) 代理地址": "HTTP(S) proxy URL",
+  "留空使用系统网络环境；仅影响 LX 请求、自动更新及地址探测。": "Leave empty to use the system network environment. Applies only to LX requests, automatic updates and URL probes.",
+  "媒体地址探测": "Probe media URLs",
+  "播放前验证 HTTP 200/206，失败时同音质最多尝试两次；仍受移动端超时预算限制。": "Check for HTTP 200/206 before playback, with up to two attempts per quality after HTTP status failures. Mobile timeout limits still apply."
 }

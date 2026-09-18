@@ -35,13 +35,14 @@ use std::sync::{Arc, Mutex};
 
 use baka_plugin_host::PluginHost;
 
+mod background_download_policy;
 mod collection_order;
 mod comment_request;
-mod download_state;
-mod background_download_policy;
 mod download_paths;
 mod download_quality;
+mod download_state;
 mod download_tags;
+mod lx_updates;
 mod lyric_render;
 mod lyric_request;
 #[cfg(feature = "native-lyric-renderer")]
@@ -50,12 +51,11 @@ mod music_input;
 mod playback;
 mod playback_queue;
 mod plugin_activation;
-mod lx_updates;
 mod quality_request;
-mod video_request;
 mod video_download;
-mod webdav;
+mod video_request;
 mod wallpaper;
+mod webdav;
 
 /// MusicFree convention: positive offset advances lyrics. Keep negative lyric
 /// positions before the first line; only audio seek destinations are clamped.
@@ -73,6 +73,7 @@ mod playback_stats;
 mod playback_tests;
 
 pub struct BakaEngine {
+    lx_network: baka_plugin_host::lx_network::LxNetwork,
     queue: Mutex<playback_queue::Queue>,
     listening: Mutex<playback_stats::Listening>,
     playback: playback::Playback,
@@ -167,9 +168,10 @@ fn load_host_as_kind(
     source: &str,
     update_url: &str,
     variables: &str,
+    network: baka_plugin_host::lx_network::LxNetwork,
 ) -> Result<Arc<PluginHost>, String> {
     let host = rt
-        .block_on(PluginHost::new(id))
+        .block_on(PluginHost::new_with_network(id, network))
         .map_err(|e| format!("host for {id}: {e}"))?;
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
     if !vars.is_object() {
@@ -209,9 +211,11 @@ fn load_host(
     source: &str,
     update_url: &str,
     variables: &str,
+    network: baka_plugin_host::lx_network::LxNetwork,
 ) -> Result<(Arc<PluginHost>, PluginKind), String> {
     let load = |kind| {
-        load_host_as_kind(rt, id, kind, source, update_url, variables).map(|host| (host, kind))
+        load_host_as_kind(rt, id, kind, source, update_url, variables, network.clone())
+            .map(|host| (host, kind))
     };
     match requested_kind {
         "native" => load(PluginKind::Native),
@@ -246,6 +250,7 @@ fn load_host(
 /// A reload entry that has been parsed and validated, but not yet executed.
 #[derive(Clone)]
 struct PendingPlugin {
+    network: baka_plugin_host::lx_network::LxNetwork,
     id: String,
     requested_kind: String,
     source: String,
@@ -311,6 +316,7 @@ fn load_pending(
         &plugin.source,
         &plugin.src_url,
         &plugin.variables,
+        plugin.network.clone(),
     )?;
     let mut metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
     metadata["_lazySnapshot"] = serde_json::json!(lazy_plugin::snapshot(plugin, &metadata));
@@ -421,7 +427,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
 
     let mut hosts = HashMap::new();
     for (id, source) in &sources {
-        let (host, _) = load_host(&rt, id, "native", source, "", "{}")?;
+        let (host, _) = load_host(&rt, id, "native", source, "", "{}", Default::default())?;
         let metadata = host_metadata(&rt, &host, id, "")?;
         hosts.insert(id.clone(), RegisteredPlugin::ready(host, metadata));
     }
@@ -429,6 +435,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let mut order: Vec<_> = hosts.keys().cloned().collect();
     order.sort();
     let engine = Box::new(BakaEngine {
+        lx_network: Default::default(),
         queue: Mutex::new(playback_queue::Queue::default()),
         listening: Mutex::new(playback_stats::Listening::default()),
         playback: playback::Playback::default(),
@@ -564,10 +571,7 @@ unsafe fn catalog_impl(engine: *mut BakaEngine) -> Result<*mut c_char, String> {
 /// the complete enabled registry; an empty array removes all running plugins.
 // Eager loading is a test oracle, not part of the shipped FFI surface.
 #[cfg(test)]
-unsafe fn baka_reload_plugins(
-    engine: *mut BakaEngine,
-    plugins_json: *const c_char,
-) -> *mut c_char {
+unsafe fn baka_reload_plugins(engine: *mut BakaEngine, plugins_json: *const c_char) -> *mut c_char {
     match std::panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         reload_plugins_impl(engine, plugins_json, false)
     })) {
@@ -690,6 +694,7 @@ unsafe fn reload_plugins_impl(
             return Err("Plugin variables must be an object".into());
         }
         pending.push(PendingPlugin {
+            network: engine.lx_network.clone(),
             id: id.to_string(),
             requested_kind: file.to_string(),
             source: source.to_string(),
@@ -759,10 +764,7 @@ unsafe fn reload_plugins_impl(
         None => serde_json::to_string(&catalog).map_err(|e| e.to_string())?,
     };
     let result = to_c_string(catalog_json)?;
-    let order = replacements
-        .iter()
-        .map(|(id, _)| id.clone())
-        .collect();
+    let order = replacements.iter().map(|(id, _)| id.clone()).collect();
     {
         let mut hosts = engine
             .hosts
@@ -940,6 +942,14 @@ unsafe fn call_impl(
     if entry == "__lxUpdates" {
         return to_c_string(engine.rt.block_on(lx_updates::collect(engine)).to_string());
     }
+    if entry == "__lxNetwork" {
+        let config = args.first().ok_or("Missing LX network settings")?;
+        engine
+            .lx_network
+            .configure(config["proxyUrl"].as_str(), config["probeMedia"] == true)?;
+        engine.playback.invalidate();
+        return to_c_string("null".into());
+    }
     // Metadata probes do not execute plugins or hold up music/lyric requests.
     if entry == "__musicIdentity" {
         return to_c_string(
@@ -982,6 +992,7 @@ unsafe fn call_impl(
             .ok_or_else(|| format!("platform `{platform}` is not loaded"))?
     };
 
+    let is_lx = host.metadata["kind"] == "lx";
     let host = engine.rt.block_on(host.get(engine.rt.clone()))?;
 
     // Block until the entry (and everything it awaits) resolves. This holds
@@ -990,7 +1001,12 @@ unsafe fn call_impl(
     if entry == "__hostLogs" {
         return to_c_string(serde_json::to_string(&host.logs()).map_err(|e| e.to_string())?);
     }
-    let result = if entry == "__importMusicSheet" {
+    let result = if entry == "getMediaSource" && is_lx {
+        engine
+            .rt
+            .block_on(host.resolve_lx_media(&args))
+            .map_err(|e| e.to_string())?
+    } else if entry == "__importMusicSheet" {
         engine
             .rt
             .block_on(music_input::import(&host, &platform, &args))?
@@ -1005,7 +1021,9 @@ unsafe fn call_impl(
     } else if entry == "getMvSource" {
         engine.rt.block_on(video_request::resolve(&host, &args))?
     } else if entry == "__mvDownloadSource" {
-        engine.rt.block_on(video_request::resolve_download(&host, &args))?
+        engine
+            .rt
+            .block_on(video_request::resolve_download(&host, &args))?
     } else if entry == "__mvQualityChoices" {
         engine.rt.block_on(video_request::discover(&host, &args))?
     } else if entry == "getLyric" {
@@ -1113,10 +1131,15 @@ mod tests {
         let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
         assert_eq!(profile["runtimeStates"]["test"]["state"], "pending");
         assert_eq!(profile["runtimeStates"]["unused"]["state"], "pending");
-        let resolved = call(engine, "test", "__playbackResolve", serde_json::json!([{
-            "platform":"test","track":{"id":"1","title":"One"},
-            "preferred":"128k","fallback":false
-        }]));
+        let resolved = call(
+            engine,
+            "test",
+            "__playbackResolve",
+            serde_json::json!([{
+                "platform":"test","track":{"id":"1","title":"One"},
+                "preferred":"128k","fallback":false
+            }]),
+        );
         assert_eq!(resolved["source"]["url"], "https://example.test/audio.mp3");
         let profile = call(engine, "", "__startupProfile", serde_json::json!([]));
         assert_eq!(profile["runtimeStates"]["test"]["state"], "ready");

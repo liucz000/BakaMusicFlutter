@@ -247,6 +247,9 @@ impl Request<'_> {
         let started = Instant::now();
         let result = tokio::time::timeout(budget, async {
             let host = host.get(self.engine.rt.clone()).await?;
+            if entry == "getMediaSource" && provider["kind"] == "lx" {
+                return host.resolve_lx_media(args).await.map_err(|e| e.to_string());
+            }
             host.call_entry(entry, args)
                 .await
                 .map_err(|e| e.to_string())

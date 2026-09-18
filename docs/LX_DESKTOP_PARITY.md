@@ -22,8 +22,8 @@
 | 全局对象 | 常用 API 已实现，主机已验证 | Rust URL 解析 / 编码，URLSearchParams 双向同步，AbortController / AbortSignal 基础事件及 timeout；不是完整浏览器 API 实现 |
 | 曲目适配 | 已有移植，基础差分已验证 | 五平台字段、Kugou hash、元数据、音质描述；继续保持 Rust 业务计算与 JS 插件协议胶水分层 |
 | 更新生命周期 | 已接通，主机已验证 | 运行中 LX 的 updateAlert 一次性队列、原地址回退、Rust 限额下载 / 同名校验、持久化替换和错误展示；未唤醒的惰性 / 禁用插件不为检查更新执行脚本 |
-| 媒体探测 / 重试 | 待评估接入 | PC Range 探测 200/206、同档最多两次探测重试；当前移动端保留单档 3 秒及总 30 秒预算 |
-| 代理环境 | 待实现显式对齐 | 当前 reqwest 环境与 PC 每次 invoke 注入 proxyUrl 有差异 |
+| 媒体探测 / 重试 | 已实现，可选开启，主机已验证 | Range 200/206；仅 HTTP 状态失败重新取源，同档最多两次；移动端默认关闭，解析器仍保留单档 3 秒 / 总 30 秒预算 |
+| 代理环境 | 已实现，主机已验证 | 插件页 LX 网络设置显式 HTTP(S) 代理；Rust 实时共享配置覆盖初始化、回调 HTTP、自动更新和媒体探测；留空沿用 reqwest 环境，普通插件不变 |
 | 激活 | 有意保留移动端规则 | 新导入默认关闭；开启互斥；删除当前后回到普通插件；更新不改变原开关与排序 |
 | 音质菜单 | 保留当前移动端行为，待单独决策 | 当前菜单以歌曲已声明音质为依据；PC 列出 LX 全部能力。旧 `PLUGIN_ROUTING_PARITY.md` 的菜单描述已过时 |
 | showConfigView | 保留兼容扩展 | 接受注册/发送但没有配置视图 UI；当前 PC 基线也未提供此事件 UI |
@@ -72,7 +72,7 @@
 - cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib lx：8 项通过。
 - 本轮未运行 Flutter 或真机测试；剩余待办仍以矩阵为准。
 
-### LX 后台驱动（本提交）
+### LX 后台驱动（922c25b）
 
 - Rust host 提供弱运行时后台 driver，FFI 对成功加载的 LX 启动；重新启动取消旧 driver，释放 host 时停止。惰性插件仍在首次使用时启动，不为读取目录执行脚本。
 - 后台和前台复用唤醒分发；空闲唤醒刷新 5 秒同步执行预算，不延长在途前台预算。
@@ -80,7 +80,7 @@
 - cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib lx：8 项通过。
 - 此处后台指 App 进程内无插件调用期间，非 Android/iOS OS 后台保活证明。
 
-### 自动更新生命周期（本提交）
+### 自动更新生命周期（50abb86）
 
 - updateAlert 不再输出完整对象：只保留限定长度的 log/updateUrl，按 PC 每个 host 首次事件去重；初始化阶段可排队。
 - App 启动后每 5 秒由独立 isolate 检查已运行的 LX；Rust 处理 HTTP(S)、5 次重定向、15 秒下载上限、5 MB 流式限制、UTF-8、初始化与同名校验。
@@ -89,3 +89,14 @@
 - Flutter 4 文件回归 10 项通过（lx_plugin_updates / activation / persistence / plugins_page）；新增本地 HTTP 场景覆盖成功、去重、同源码、错名、503、超大文件、删除竞态。
 - Rust host lx_compat + lx_background：8 项通过，1 项外部探针跳过；FFI lx：9 项通过；相关 Dart analyze 无问题。
 - 尚无设备 / 在线第三方音源验证。
+
+### LX 网络环境与可选媒体探测（本提交）
+
+- 代理由 engine 独立持有，所有已加载 / 惰性 LX 共享；变更废弃旧 client 缓存，已发出的请求仍保留其原 client；失效播放缓存，不重启插件。
+- Rust 统一处理代理校验和 HTTP(S) 重定向，自动更新下载及候选脚本初始化也使用同一网络环境。Flutter 只负责设置展示和偏好事务；启动时在恢复脚本前注入配置。
+- 新增插件页网络设置对话框，两项设置都放在卡片内；简中 / 繁中 / 英文均覆盖。网络偏好使用 lx.network.v1，写入失败回滚 native 配置。
+- 媒体探测为可选能力，默认关闭以保留现有移动端行为。开启后 Range: bytes=0-1，仅接收 200/206，立即丢弃响应体；HTTP 状态失败重新调用插件取新 URL，最多两次；传输失败不重复。播放解析器外层 3 秒 / 30 秒预算继续生效。
+- 本地 Rust lx_network 4 项通过：已运行宿主热切换代理、状态失败后新 URL、尝试次数及连接错误、200 大文件响应仅取头并释放 socket。最后一项首次测试在 current-thread runtime 上阻塞 join，修正为 spawn_blocking 后验证通过。
+- Host 扩展回归 67 项通过（当时网络测试 3 项；随后新增第 4 项并通过）；FFI 全部 131 项通过 / 1 项既有测试跳过。
+- Flutter LX/插件 8 文件 24 项通过；本地化 13 项通过；相关 analyze 无问题；Node 14 组差分 fixture 校验一致。
+- adb devices 当前无连接设备，设备验证保持待办。Android 双 ABI 构建进行中，结果后续记录。

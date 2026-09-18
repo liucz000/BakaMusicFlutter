@@ -6,18 +6,18 @@ use std::{sync::Arc, time::Duration};
 
 const LIMIT: usize = 5 * 1024 * 1024;
 
-async fn download(url: &str) -> Result<String, String> {
+async fn download(
+    url: &str,
+    network: &baka_plugin_host::lx_network::LxNetwork,
+) -> Result<String, String> {
     let url = reqwest::Url::parse(url).map_err(|_| "Invalid LX update URL")?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("Invalid LX update URL".into());
     }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = network.client()?;
     let mut response = client
         .get(url)
+        .timeout(Duration::from_secs(15))
         .send()
         .await
         .map_err(|e| e.to_string())?
@@ -40,8 +40,12 @@ async fn download(url: &str) -> Result<String, String> {
     Ok(source)
 }
 
-async fn validate(source: &str, expected: &str) -> Result<(), String> {
-    let candidate = PluginHost::new("lx-update-validation")
+async fn validate(
+    source: &str,
+    expected: &str,
+    network: baka_plugin_host::lx_network::LxNetwork,
+) -> Result<(), String> {
+    let candidate = PluginHost::new_with_network("lx-update-validation", network)
         .await
         .map_err(|e| e.to_string())?;
     candidate
@@ -86,7 +90,7 @@ pub(super) async fn collect(engine: &BakaEngine) -> Value {
             continue;
         }
         let prepared = async {
-            let source = download(url).await?;
+            let source = download(url, &engine.lx_network).await?;
             let old = host
                 .eval_json("lx.currentScriptInfo.rawScript")
                 .await
@@ -99,6 +103,7 @@ pub(super) async fn collect(engine: &BakaEngine) -> Value {
                 slot.metadata["platform"]
                     .as_str()
                     .ok_or("Missing LX name")?,
+                engine.lx_network.clone(),
             )
             .await?;
             Ok(Some(source))
@@ -137,15 +142,23 @@ mod tests {
             .unwrap();
         let code = "/**\n * @name Fixture\n */\nlx.on('request',()=> 'https://example.test/a');lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
         rt.block_on(async {
-            validate(code, "Fixture").await.unwrap();
+            validate(code, "Fixture", Default::default()).await.unwrap();
             assert!(
-                validate(code, "Different")
+                validate(code, "Different", Default::default())
                     .await
                     .unwrap_err()
                     .contains("name")
             );
-            assert!(validate("throw Error('broken')", "Fixture").await.is_err());
-            assert!(download("file:///tmp/plugin.js").await.is_err());
+            assert!(
+                validate("throw Error('broken')", "Fixture", Default::default())
+                    .await
+                    .is_err()
+            );
+            assert!(
+                download("file:///tmp/plugin.js", &Default::default())
+                    .await
+                    .is_err()
+            );
         });
     }
 }

@@ -1,0 +1,88 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:baka_music/features/plugins/lx_network_dialog.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late RustBridge bridge;
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    bridge = await RustBridge.ensure({});
+  });
+
+  test(
+    'LX network policy persists, rejects invalid proxy and reaches lazy host',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        expect(request.headers.value('range'), 'bytes=0-1');
+        request.response.statusCode = 206;
+        await request.response.close();
+      });
+      final proxy = 'http://127.0.0.1:${server.port}';
+      await bridge.configureLxNetwork(proxyUrl: proxy, probeMedia: true);
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('lx.network.v1');
+      expect(jsonDecode(saved!), {'proxyUrl': proxy, 'probeMedia': true});
+      await expectLater(
+        bridge.configureLxNetwork(
+          proxyUrl: 'file:///tmp/proxy',
+          probeMedia: false,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(bridge.lxProbeMedia, true);
+      expect(prefs.getString('lx.network.v1'), saved);
+      await bridge.importPlugin(
+        'network-fixture',
+        "lx.on('request',()=> 'http://fixture.invalid/audio');lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});",
+        kind: 'lx',
+      );
+      final id = bridge.installedPlugins.single['platform']!;
+      await bridge.setPluginEnabled(id, true);
+      await bridge.callEntry(id, 'getMediaSource', [{}, '128k', 'tx']);
+      expect(requests, 1);
+      await bridge.configureLxNetwork(proxyUrl: '', probeMedia: false);
+      await bridge.callEntry(id, 'getMediaSource', [{}, '128k', 'tx']);
+      expect(requests, 1);
+      await bridge.removePlugin(id);
+    },
+  );
+
+  for (final size in [const Size(320, 568), const Size(800, 480)]) {
+    testWidgets('LX network controls stay grouped at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: LxNetworkDialog())),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Card),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(Card),
+          matching: find.byType(SwitchListTile),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+}

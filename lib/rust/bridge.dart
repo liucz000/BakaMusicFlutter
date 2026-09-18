@@ -197,6 +197,41 @@ class RustBridge {
   RustBridge._(this._engineAddress);
 
   final int _engineAddress;
+  String _lxProxyUrl = '';
+  bool _lxProbeMedia = false;
+  bool _lxConfiguring = false;
+  String get lxProxyUrl => _lxProxyUrl;
+  bool get lxProbeMedia => _lxProbeMedia;
+
+  Future<void> configureLxNetwork({
+    required String proxyUrl,
+    required bool probeMedia,
+  }) async {
+    if (_lxConfiguring) throw StateError(tr('插件操作正在进行'));
+    _lxConfiguring = true;
+    final previous = {'proxyUrl': _lxProxyUrl, 'probeMedia': _lxProbeMedia};
+    final next = {'proxyUrl': proxyUrl.trim(), 'probeMedia': probeMedia};
+    try {
+      await callEntry('', '__lxNetwork', [next]);
+      final prefs = await SharedPreferences.getInstance();
+      try {
+        if (!await prefs.setString('lx.network.v1', jsonEncode(next))) {
+          throw StateError(tr('插件保存失败'));
+        }
+      } catch (_) {
+        await prefs.reload();
+        rethrow;
+      }
+      _lxProxyUrl = proxyUrl.trim();
+      _lxProbeMedia = probeMedia;
+    } catch (_) {
+      await callEntry('', '__lxNetwork', [previous]);
+      rethrow;
+    } finally {
+      _lxConfiguring = false;
+    }
+  }
+
   Timer? _lxUpdateTimer;
   bool _checkingLxUpdates = false;
   final List<Map<String, dynamic>> _pendingLxUpdates = [];
@@ -831,6 +866,28 @@ class RustBridge {
 
   static Future<RustBridge> _initialize(Map<String, String> sources) async {
     final prefs = await SharedPreferences.getInstance();
+    var network = <String, Object?>{'proxyUrl': '', 'probeMedia': false};
+    try {
+      final saved = jsonDecode(prefs.getString('lx.network.v1') ?? '{}');
+      if (saved is Map) {
+        network = {
+          'proxyUrl': saved['proxyUrl'] is String ? saved['proxyUrl'] : '',
+          'probeMedia': saved['probeMedia'] == true,
+        };
+      }
+    } catch (_) {
+      /* Keep mobile defaults for malformed preferences. */
+    }
+    // A damaged preference must not prevent opening the settings that repair it.
+    final proxy = (network['proxyUrl'] as String).trim();
+    final proxyUri = Uri.tryParse(proxy);
+    if (proxy.isNotEmpty &&
+        (proxyUri == null ||
+            !const ['http', 'https'].contains(proxyUri.scheme) ||
+            proxyUri.host.isEmpty)) {
+      network['proxyUrl'] = '';
+    }
+    final restoredNetwork = network;
     final activation = _legacyLxActivation(prefs);
     final raw = prefs.getString('plugins.sources.v1');
 
@@ -851,6 +908,7 @@ class RustBridge {
     final warmed = await Isolate.run(() {
       final address = _BakaFfi.instance.engineNew(sources);
       try {
+        _BakaFfi.instance.call(address, '', '__lxNetwork', [restoredNetwork]);
         return _WarmedEngine(
           address,
           raw == null || decodeError != null
@@ -878,6 +936,8 @@ class RustBridge {
     });
 
     final bridge = RustBridge._(warmed.address);
+    bridge._lxProxyUrl = restoredNetwork['proxyUrl'] as String;
+    bridge._lxProbeMedia = restoredNetwork['probeMedia'] as bool;
     try {
       if (decodeError != null) {
         bridge.startupPluginError = decodeError;

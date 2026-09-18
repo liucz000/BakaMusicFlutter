@@ -48,6 +48,7 @@
 //! call exists.
 
 mod host;
+pub mod lx_network;
 pub mod shim;
 
 pub use host::{PluginHost, ScriptId};

@@ -110,6 +110,7 @@ impl Drop for CallRegistration {
 /// plugins cannot see or clobber each other's globals. That is the whole point
 /// of this design: see the crate docs for the four MusicFree bugs it removes.
 pub struct PluginHost {
+    lx_network: crate::lx_network::LxNetwork,
     background_abort: Mutex<Option<futures_util::future::AbortHandle>>,
     lx_update: Arc<Mutex<Option<serde_json::Value>>>,
     call_wakers: CallWakers,
@@ -127,6 +128,13 @@ impl PluginHost {
     /// No network, no timers, no `require`. Those arrive as shims, each one
     /// together with the script that proves it is needed.
     pub async fn new(id: impl Into<ScriptId>) -> Result<Self> {
+        Self::new_with_network(id, crate::lx_network::LxNetwork::default()).await
+    }
+
+    pub async fn new_with_network(
+        id: impl Into<ScriptId>,
+        network: crate::lx_network::LxNetwork,
+    ) -> Result<Self> {
         let id = id.into();
 
         let runtime = AsyncRuntime::new().map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
@@ -152,13 +160,14 @@ impl PluginHost {
         let lx_update = Arc::new(Mutex::new(None));
 
         let install = {
+            let network = network.clone();
             let id = id.clone();
             let logs = logs.clone();
             let lx_update = lx_update.clone();
             context
                 .with(move |ctx| {
                     install_console(&ctx, &id, logs)?;
-                    shim::install(&ctx)?;
+                    shim::install_with_network(&ctx, network.clone())?;
                     let baka: Object = ctx
                         .globals()
                         .get("__baka")
@@ -180,6 +189,7 @@ impl PluginHost {
         install?;
 
         Ok(Self {
+            lx_network: network,
             background_abort: Mutex::new(None),
             lx_update,
             call_wakers: Arc::new(Mutex::new(HashMap::new())),
@@ -248,6 +258,24 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take()
+    }
+
+    pub async fn resolve_lx_media(&self, args: &[serde_json::Value]) -> Result<serde_json::Value> {
+        for attempt in 0..2 {
+            let source = self.call_entry("getMediaSource", args).await?;
+            if !self.lx_network.probes_enabled() {
+                return Ok(source);
+            }
+            let url = source["url"]
+                .as_str()
+                .ok_or_else(|| BakaError::js(self.id.as_str(), "Missing LX media URL"))?;
+            match self.lx_network.probe(url).await {
+                Ok(()) => return Ok(source),
+                Err((_, true)) if attempt == 0 => continue,
+                Err((message, _)) => return Err(BakaError::js(self.id.as_str(), message)),
+            }
+        }
+        unreachable!()
     }
 
     /// Snapshot of everything the plugin has logged so far.

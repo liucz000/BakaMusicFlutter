@@ -57,6 +57,13 @@ pub use http::HttpShim;
 
 /// Install every shim into a fresh context.
 pub fn install(ctx: &Ctx<'_>) -> Result<()> {
+    install_with_network(ctx, crate::lx_network::LxNetwork::default())
+}
+
+pub(crate) fn install_with_network(
+    ctx: &Ctx<'_>,
+    network: crate::lx_network::LxNetwork,
+) -> Result<()> {
     js::install_baka_namespace(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("namespace install failed: {e}")))?;
 
@@ -66,7 +73,7 @@ pub fn install(ctx: &Ctx<'_>) -> Result<()> {
     HttpShim::new()
         .install(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
-    lx_http::install(ctx)
+    lx_http::install(ctx, network)
         .map_err(|e| BakaError::js("<shim>", format!("LX HTTP install failed: {e}")))?;
     timers::install(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("timer install failed: {e}")))?;
