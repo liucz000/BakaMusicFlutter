@@ -45,38 +45,42 @@ class AdaptiveOverlayDialog extends StatelessWidget {
         math.max(12, math.max(layout.bodyInsets.left, layout.bodyInsets.right)),
         12,
       ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (title != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    title!,
-                    textAlign: TextAlign.center,
-                    style: theme.textStyles.title4.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: theme.colors.onBackground,
+      // The popup host animates its IME padding independently from MediaQuery.
+      // Flex against its current frame as well as the calculated visible height.
+      content: Flexible(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (title != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      title!,
+                      textAlign: TextAlign.center,
+                      style: theme.textStyles.title4.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: theme.colors.onBackground,
+                      ),
                     ),
                   ),
-                ),
-              if (summary != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    summary!,
-                    textAlign: TextAlign.center,
-                    style: theme.textStyles.body1.copyWith(
-                      color: theme.colors.onSurfaceVariantSummary,
+                if (summary != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      summary!,
+                      textAlign: TextAlign.center,
+                      style: theme.textStyles.body1.copyWith(
+                        color: theme.colors.onSurfaceVariantSummary,
+                      ),
                     ),
                   ),
-                ),
-              content,
-            ],
+                content,
+              ],
+            ),
           ),
         ),
       ),

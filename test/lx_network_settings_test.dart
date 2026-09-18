@@ -64,6 +64,7 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         const MiuixSystemTheme(child: MaterialApp(home: PluginsPage())),
@@ -103,6 +104,19 @@ void main() {
         'http://unsaved.test',
       );
       expect(tester.takeException(), isNull);
+      for (final inset in [150.0, 0.0, 180.0, 75.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'IME $inset frame zero');
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'IME $inset frame $frame',
+          );
+        }
+      }
       await tester.ensureVisible(find.text('取消'));
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();

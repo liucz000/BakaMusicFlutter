@@ -123,4 +123,10 @@
 - 工具栏顺序调整为批量管理、LX 网络设置、添加。全选固定短文案配合勾选状态，计数单独一行；窄屏固定两列两排，宽屏一排，避免切换全选后布局跳动。
 - 验证：flutter test --no-pub --concurrency=1，覆盖 lx_network_settings_test、plugin_batch_page_test、localization_test 及三项导航回归，共 42 项通过；相关四文件 flutter analyze 无问题。
 - 测试覆盖 320 / 900 宽批量操作几何稳定、网络面板横竖屏旋转保留编辑、取消后重开恢复已保存值。无真机视觉证明。
-- 另行探索发现待办：320×568 旋转后模拟 150px 键盘并收起时，共享 Miuix 弹层短暂出现 23px RenderFlex 溢出；此额外 IME 组合不计入上述 42 项通过范围，尚待专项修复。日志 artifacts/lx-parity/ui-ime.log（忽略目录）。
+- 另行探索曾发现：320×568 旋转后模拟 150px 键盘并收起时，共享 Miuix 弹层短暂出现 23px RenderFlex 溢出；已在后续提交中修复并补入逐帧回归。
+
+### Miuix 弹层键盘动画约束（本提交）
+
+- 共享 `AdaptiveOverlayDialog` 的可滚动内容加入 Flex 约束，使弹层在 Miuix 外层键盘避让动画与内部可见高度更新不同步时，仍以父级当帧可用空间为上限。
+- LX 网络面板回归覆盖 320×568 与 800×480、横竖屏切换，以及键盘高度 150→0→180→75→0 的每个初始帧和 16ms 动画中间帧；编辑内容在变化期间保持。
+- `settings_keyboard_layout_test.dart` 与 LX、批量、本地化、三项导航回归共 46 项通过；相关 analyze 无问题。无真机视觉证明。
