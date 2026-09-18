@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String script(String name, String version, String url) =>
@@ -21,7 +22,32 @@ lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('LX auto update validates, preserves identity and ignores removed generations', () async {
-    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('plugins.flutter.io/shared_preferences');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final savedPreferences = <String, Object>{};
+    var failSave = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final args = (call.arguments as Map?)?.cast<String, Object?>();
+      switch (call.method) {
+        case 'getAll':
+          return Map<String, Object>.of(savedPreferences);
+        case 'setString':
+          if (failSave && args!['key'] == 'flutter.plugins.sources.v1') {
+            failSave = false;
+            return false;
+          }
+          savedPreferences[args!['key'] as String] = args['value']!;
+          return true;
+        case 'remove':
+          savedPreferences.remove(args!['key']);
+          return true;
+        default:
+          throw StateError('Unexpected preferences call: ${call.method}');
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.resetStatic();
     final bridge = await RustBridge.ensure({});
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -65,6 +91,19 @@ void main() {
     await bridge.processLxUpdates(); // Identical source: no reload loop.
     expect(bridge.catalogRevision.value, revision);
 
+    final beforeManual = prefs.getString('plugins.sources.v1');
+    await expectLater(
+      bridge.importPlugin(
+        'fixture.js',
+        script('Other', '3', url),
+        srcUrl: url,
+        kind: 'lx',
+      ),
+      throwsA(isA<RustBridgeException>()),
+    );
+    expect(prefs.getString('plugins.sources.v1'), beforeManual);
+    expect(bridge.installedPluginInfo(id)!.platform, 'Fixture');
+
     for (final failure in ['name', 'http', 'size']) {
       await bridge.importPlugin(
         'fixture.js',
@@ -85,6 +124,24 @@ void main() {
 
     status = 200;
     body = script('Fixture', '3', url);
+    // A log-only event uses the persisted original URL; a failed durable write
+    // restores both the live registry and the SharedPreferences cache.
+    final logOnly = script(
+      'Fixture',
+      '2',
+      url,
+    ).replaceAll('updateUrl:${jsonEncode(url)}', 'notes:"no explicit URL"');
+    await bridge.importPlugin('fixture.js', logOnly, srcUrl: url, kind: 'lx');
+    final beforeFailure = prefs.getString('plugins.sources.v1');
+    failSave = true;
+    await bridge.processLxUpdates();
+    expect(failSave, isFalse);
+    expect(bridge.lxUpdateError.value, isNotNull);
+    expect(prefs.getString('plugins.sources.v1'), beforeFailure);
+    expect(savedPreferences['flutter.plugins.sources.v1'], beforeFailure);
+    expect(bridge.installedPluginInfo(id)!.version, '2');
+    expect(bridge.selectedLxId, id);
+
     await bridge.importPlugin(
       'fixture.js',
       script('Fixture', '2', url),

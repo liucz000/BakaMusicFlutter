@@ -46,14 +46,14 @@
 - 回归：异步 inited、常驻 interval 和 120 秒 timeout 不阻塞初始化、缺少 inited 的超时、缺失 handler、原始异常、回调 this、homepage、句柄隔离及参数传递。
 - 主机验证没有证明 App 后台持续调度或设备播放；这些仍是独立待办。
 
-### 导入 UI 的原生等待回归（本提交）
+### 导入 UI 的原生等待回归（3a81160）
 
 - 页面测试按真实时间等待原生 10 秒初始化超时，而不是用 fake widget time 假定失败立即返回；成功导入等待目录出现，不依赖固定 120 ms。
 - 初次 Flutter 回归暴露旧等待假设（18 项通过 / 2 项失败）；调整后以下 20 项全部通过：
   `flutter test --no-pub --concurrency=2 test/lx_plugin_activation_test.dart test/lx_plugin_routing_test.dart test/lx_plugin_persistence_test.dart test/lazy_plugin_bridge_test.dart test/plugins_page_test.dart test/local_plugin_import_test.dart`。
 - `flutter analyze --no-pub test/plugins_page_test.dart`：通过。
 
-后续补全环境与差分测试，再推进更新生命周期 / 后台驱动。
+主要运行时链路已接通；仍需扩大第三方脚本兼容样本并完成设备 / 在线播放验证，有意保留的移动端策略见矩阵。
 
 ### Web 全局对象与 PC 差分（760332d）
 
@@ -63,7 +63,7 @@
 - cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --lib --test lx_desktop_parity --test lx_lifecycle --test lx_http --test lx_compat --test axios_compat --test buffer_compat --test concurrent_entries：58 项通过，1 项外部脚本探针跳过。
 - 未执行设备验证；自动更新、后台持续驱动、代理与媒体探测仍待推进。
 
-### 音源声明容错（本提交）
+### 音源声明容错（fc98824）
 
 - qualitys 仅在为数组时优先，否则回退 qualities；空数组仍优先，重复 / 非字符串 / 未支持音质过滤，畸形邻接音源跳过而不是中断整个导入。
 - 校验 sources 和各音源的对象形态，过滤显式非 music 类型。为兼容既有移动端脚本，仍接受省略 type；此处是相对 PC 严格类型检查的有意扩展。
@@ -90,7 +90,7 @@
 - Rust host lx_compat + lx_background：8 项通过，1 项外部探针跳过；FFI lx：9 项通过；相关 Dart analyze 无问题。
 - 尚无设备 / 在线第三方音源验证。
 
-### LX 网络环境与可选媒体探测（本提交）
+### LX 网络环境与可选媒体探测（8adb4d4）
 
 - 代理由 engine 独立持有，所有已加载 / 惰性 LX 共享；变更废弃旧 client 缓存，已发出的请求仍保留其原 client；失效播放缓存，不重启插件。
 - Rust 统一处理代理校验和 HTTP(S) 重定向，自动更新下载及候选脚本初始化也使用同一网络环境。Flutter 只负责设置展示和偏好事务；启动时在恢复脚本前注入配置。
@@ -99,4 +99,19 @@
 - 本地 Rust lx_network 4 项通过：已运行宿主热切换代理、状态失败后新 URL、尝试次数及连接错误、200 大文件响应仅取头并释放 socket。最后一项首次测试在 current-thread runtime 上阻塞 join，修正为 spawn_blocking 后验证通过。
 - Host 扩展回归 67 项通过（当时网络测试 3 项；随后新增第 4 项并通过）；FFI 全部 131 项通过 / 1 项既有测试跳过。
 - Flutter LX/插件 8 文件 24 项通过；本地化 13 项通过；相关 analyze 无问题；Node 14 组差分 fixture 校验一致。
-- adb devices 当前无连接设备，设备验证保持待办。Android 双 ABI 构建进行中，结果后续记录。
+- adb devices 当前无连接设备，设备验证保持待办。Android arm64-v8a / x86_64 release 原生库编译通过（NDK 29.0.14206865），debug APK 打包通过；这不是设备运行证明。
+
+### 手动更新身份保护与更新失败回滚（本提交）
+
+- 手动在线更新 / 同地址重新导入 LX 也传入 expectedLxName，由 Rust 在发布注册表前校验，避免远端变成另一音源后静默覆盖。
+- 更新集成测试补充：手动错名保持原记录；仅 log 的 updateAlert 回退原来源 URL；自动更新持久化失败时恢复版本、开关、native 注册表及偏好缓存。
+- flutter test --no-pub --concurrency=1 test/lx_plugin_updates_test.dart test/lx_plugin_activation_test.dart test/lx_plugin_persistence_test.dart：3 项通过；对应 analyze 无问题。
+- 同时运行构建时激活测试曾触及 30 秒超时；单独重跑及上述串行三文件重跑均通过，未以延长默认超时掩盖问题。
+
+### 全量审计（2026-09-18）
+
+- flutter test --no-pub --concurrency=2：902 项通过，8 项失败；本轮 LX 相关测试通过，全量尚非绿色。
+- 失败清单：flowing_background_test 的外部封面 HTTPS 握手；library_workspace_test 的英文大字导航查找与 MV 页面缺 DownloadService 初始化；player_landscape_test 的 3 个横屏控制可达性及旋转用例；search_landscape_test 的折叠导航查找。
+- 将后三个文件串行复跑：12 项通过 / 7 项失败，复现上述界面 / 测试初始化问题；这些位于本轮 LX 修改路径之外，尚未修复，不将其归为已解决或全量通过。
+- 日志在忽略目录 artifacts/lx-parity/；APK 与 jniLibs 属于本地构建产物，未加入 Git。
+- 仍待设备验证：后台网络回调 / 更新替换 / 真实五平台及音质播放、代理环境、移动 OS 挂起恢复；adb 当前无连接设备。

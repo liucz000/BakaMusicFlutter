@@ -478,6 +478,7 @@ class RustBridge {
 
     Future<void> commitReplacing(Map<String, String>? existing) {
       final id = existing?['platform'] ?? identityId(kind);
+      final previousInfo = existing == null ? null : installedPluginInfo(id);
       final plugin = <String, String>{
         ...?existing,
         'platform': id,
@@ -498,7 +499,12 @@ class RustBridge {
           if (existing == null) plugin,
         ],
         activation: {
-          'import': {'id': id, 'isNew': existing == null},
+          'import': {
+            'id': id,
+            'isNew': existing == null,
+            if (previousInfo?.kind == 'lx')
+              'expectedLxName': previousInfo!.platform,
+          },
         },
       );
     }
