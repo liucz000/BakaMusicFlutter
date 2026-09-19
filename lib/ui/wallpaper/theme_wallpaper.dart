@@ -64,12 +64,31 @@ class WallpaperScope extends InheritedWidget {
   }) {
     if (!activeOf(context)) return color;
     if (MediaQuery.highContrastOf(context)) return color;
-    return color.withValues(alpha: header ? .22 : .45);
+    return header ? Colors.transparent : color.withValues(alpha: .45);
   }
 
   @override
   bool updateShouldNotify(WallpaperScope oldWidget) =>
       active != oldWidget.active;
+}
+
+/// Small top bars have no built-in blur. Clip the backdrop to the header,
+/// leaving its text and controls sharp and preserving ancestry on toggles.
+class WallpaperHeaderBlur extends StatelessWidget {
+  const WallpaperHeaderBlur({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: BackdropFilter(
+      enabled:
+          WallpaperScope.activeOf(context) &&
+          !MediaQuery.highContrastOf(context),
+      filter: ui.ImageFilter.blur(sigmaX: 10.8, sigmaY: 10.8),
+      child: child,
+    ),
+  );
 }
 
 /// Shares FileImage's cache between the fixed background and settings preview.

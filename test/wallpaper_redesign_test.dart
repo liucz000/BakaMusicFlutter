@@ -140,7 +140,17 @@ void main() {
                             theme.colors.surface,
                             header: true,
                           );
-                          return const BakaCard(child: Text('card'));
+                          return Column(
+                            children: [
+                              WallpaperHeaderBlur(
+                                child: MiuixSmallTopAppBar(
+                                  title: 'header',
+                                  color: header,
+                                ),
+                              ),
+                              const BakaCard(child: Text('card')),
+                            ],
+                          );
                         },
                       ),
                     ),
@@ -155,8 +165,28 @@ void main() {
               colors.color.a,
               closeTo(active && !contrast ? .45 : 1, .005),
             );
-            expect(header!.a, closeTo(active && !contrast ? .22 : 1, .005));
+            expect(header!.a, closeTo(active && !contrast ? 0 : 1, .005));
             expect(colors.contentColor, theme.colors.onSurfaceContainer);
+            final blur = tester.widget<BackdropFilter>(
+              find.byType(BackdropFilter),
+            );
+            expect(blur.enabled, active && !contrast);
+            final material = tester.widget<Material>(
+              find
+                  .descendant(
+                    of: find.byType(MiuixSmallTopAppBar),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            );
+            expect(material.color, header);
+            expect(
+              find.ancestor(
+                of: find.byType(BackdropFilter),
+                matching: find.byType(ClipRect),
+              ),
+              findsWidgets,
+            );
           },
         );
       }

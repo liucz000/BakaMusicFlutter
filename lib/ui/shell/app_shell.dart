@@ -88,14 +88,16 @@ class _AppShellState extends State<AppShell> {
       topBar: hideTopBar
           ? null
           : compactHeader
-          ? MiuixSmallTopAppBar(
-              title: tr(_titles[index]),
-              color: wallpaper
-                  ? WallpaperScope.surface(context, surface, header: true)
-                  : null,
-              navigationIcon: layout.showNavigationMenu
-                  ? _navigationMenu()
-                  : null,
+          ? WallpaperHeaderBlur(
+              child: MiuixSmallTopAppBar(
+                title: tr(_titles[index]),
+                color: wallpaper
+                    ? WallpaperScope.surface(context, surface, header: true)
+                    : null,
+                navigationIcon: layout.showNavigationMenu
+                    ? _navigationMenu()
+                    : null,
+              ),
             )
           : MiuixTopAppBar(
               title: tr(_titles[index]),
@@ -105,6 +107,10 @@ class _AppShellState extends State<AppShell> {
               subtitle: tr(_subtitles[index]),
               scrollBehavior: _behaviors[index],
               blurred: true,
+              // Miuix replaces color alpha with blurTintAlpha when blurred.
+              blurTintAlpha: wallpaper
+                  ? (MediaQuery.highContrastOf(context) ? 1 : 0)
+                  : .55,
             ),
       content: (padding) {
         final insets = padding.copyWith(bottom: shellPadding.bottom);

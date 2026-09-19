@@ -154,7 +154,20 @@ void main() {
         for (final bar in tester.widgetList<MiuixTopAppBar>(
           find.byType(MiuixTopAppBar),
         )) {
-          expect(bar.color!.a, closeTo(.22, .005));
+          expect(bar.color, Colors.transparent);
+          expect(bar.blurred, isTrue);
+          expect(bar.blurTintAlpha, 0);
+          final tint = find.descendant(
+            of: find.byWidget(bar),
+            matching: find.byType(ColoredBox),
+          );
+          expect(tint, findsWidgets);
+          expect(
+            tester
+                .widgetList<ColoredBox>(tint)
+                .every((box) => box.color.a == 0),
+            isTrue,
+          );
         }
         for (final card in tester.widgetList<MiuixCard>(
           find.byType(MiuixCard),
