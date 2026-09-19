@@ -6,7 +6,7 @@
 - 同步重新调用该插件的 `importMusicSheet(input)`，不绕开插件抓取服务端数据。
 - 按 `(platform, String(id))` 去重；数字 42 和字符串 "42" 属于同一首，同 ID 的不同平台歌曲分别保留。插件返回的原始 ID 标量类型保存在歌曲 JSON 中。
 - 保存每首歌曲的手动标记和来源集合。来源删除歌曲时，只删除不再被任何来源引用、且未手动保留的歌曲；手动再次添加已有歌曲会将它标记为手动保留，不产生重复行。
-- 全部来源获取成功后在同一 SQLite 事务中应用差异。插件错误、缺失/停用、配置变化、明确的分页未完成、总数大于返回条数、无效歌曲或歌单已删除时，不应用本轮变更。
+- 全部来源获取成功后在同一 SQLite 事务中应用差异。插件错误、缺失/停用、配置变化、明确的分页未完成、无效歌曲或歌单已删除时，不应用本轮变更。
 - 插件返回合法空列表表示来源已清空；首次导入空歌单仍提示错误。插件应返回完整快照；静默返回部分列表且没有任何不完整标记的情况仍依赖插件自身契约。
 - 保留已有本地歌曲顺序，新歌曲按返回顺序插入顶部；同步不覆盖用户的歌单名称、封面及自定义排序。打开的详情页收到刷新通知，保留 State 和排序/筛选设置。
 
@@ -49,3 +49,11 @@
 - 播放器/MV 操作菜单依赖下载服务；夹具按正常启动链初始化 `DownloadService` 和 `QualityResolver`，下载目录放入测试临时目录，并在测试结束后清理。
 - 原先失败的英文折叠屏用例、播放器/MV 根导航器用例均通过；工作区单文件 5/5 通过，`flutter analyze --no-pub test/library_workspace_test.dart` 零问题。
 - 将工作区文件加入上面的 12 文件回归命令，合并运行 13 个测试文件：74/74 通过，包含三项必跑导航转场测试文件；日志 `build/workspace-fix-regression.log`。
+
+### QQ 同步数量误判修复
+
+- `worksNum` 是来源展示总数，不是完整性校验字段。QQ 分页按来源槽位推进，接口可能省略歌曲，插件也会去重，因此合法完整快照的有效歌曲数可能更少。移除 `worksNum > musicList.length` 的错误拒绝条件；继续校验 `hasMore=true` / `isEnd=false`、列表类型及歌曲 ID。
+- 用用户提供的 `baka-plugins/plugins/qq.js`、歌单 `2784566436` 实际执行 Rust 同步入口（`sync=true`）：成功，来源总数 1930、有效歌曲 1917。此为本次在线主机测试结果，数量可能随服务端变化，不表示手机端设备验证。
+- 验证：`cargo test -p baka-ffi music_input --manifest-path rust/Cargo.toml`，4 项通过；设置 `BAKA_QQ_PLUGIN` 后执行 `cargo test -p baka-ffi live_qq_large_import_uses_plugin_only --manifest-path rust/Cargo.toml -- --ignored --nocapture`，在线测试 1 项通过。
+- 重新构建主机 Rust 库后运行 `flutter test --no-pub test/playlist_sync_test.dart test/music_input_test.dart test/playlist_import_storage_test.dart`：14 项通过。同步夹具持续返回偏大的展示总数，覆盖无变化、增删、去重、手动保留及空快照。相关 Dart 静态检查通过。
+- 修复位于 Rust 库，已安装的移动端应用需重新构建并安装包含新库的版本，Flutter 热重载本身不会更新原生库。

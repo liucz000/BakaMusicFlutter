@@ -56,13 +56,11 @@ pub async fn import(host: &PluginHost, platform: &str, args: &[Value]) -> Result
             .as_array()
             .or_else(|| result["musicList"].as_array())
             .ok_or("Invalid sync response")?;
+        // worksNum is display metadata, not a completeness contract: providers
+        // may count unavailable slots and plugins may deduplicate the snapshot.
+        // Pagination failures belong to the plugin; honor explicit end markers.
         if result["hasMore"] == true
             || result["isEnd"] == false
-            || result
-                .get("worksNum")
-                .and_then(text)
-                .and_then(|n| n.parse::<usize>().ok())
-                .is_some_and(|n| n > tracks.len())
             || tracks
                 .iter()
                 .any(|t| !t.is_object() || text(&t["id"]).is_none())
@@ -238,9 +236,13 @@ mod tests {
             host.load_script(&format!("const UPDATE_URL = '';\n{source}"))
                 .await
                 .unwrap();
-            let sheet = import(&host, "qq-fixture", &[json!("2784566436")])
-                .await
-                .unwrap();
+            let sheet = import(
+                &host,
+                "qq-fixture",
+                &[json!("2784566436"), json!({"sync":true})],
+            )
+            .await
+            .unwrap();
             let tracks = sheet["musicList"].as_array().unwrap();
             println!(
                 "QQ playlist: title={}, sourceTotal={}, imported={}, first={}, last={}",
@@ -290,7 +292,12 @@ mod tests {
                 .unwrap();
             assert_eq!(result["musicList"], json!([]));
             assert_eq!(result["importSources"][0]["input"], "empty");
-            for input in ["partial", "total", "invalid"] {
+            let total = import(&host, "p", &[json!("total"), json!({"sync":true})])
+                .await
+                .unwrap();
+            assert_eq!(total["worksNum"], 2);
+            assert_eq!(total["musicList"].as_array().unwrap().len(), 1);
+            for input in ["partial", "invalid"] {
                 assert!(
                     import(&host, "p", &[json!(input), json!({"sync":true})])
                         .await

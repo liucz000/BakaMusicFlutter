@@ -33,7 +33,8 @@ module.exports={platform:'Sync fixture',version:'1',
   fail: async () => {failing=true;},
   calls: async () => calls,
   importMusicSheet: async input => {calls++; if(failing) throw Error('offline');
-    return {id:'fixture',title:'Imported',musicList:snapshot};}
+    // Provider totals may include omitted/unavailable slots; snapshot is complete.
+    return {id:'fixture',title:'Imported',worksNum:snapshot.length+2,musicList:snapshot};}
 };
 ''');
     plugin = bridge.pluginCatalog.single.id;
@@ -66,6 +67,10 @@ module.exports={platform:'Sync fixture',version:'1',
     expect(
       (initial['importSources'] as List).single['input'],
       'https://fixture/list',
+    );
+    expect(
+      initial['worksNum'],
+      greaterThan((initial['musicList'] as List).length),
     );
     final id = await library.saveImportedPlaylist(initial);
     expect((await rows(id)), hasLength(2));
