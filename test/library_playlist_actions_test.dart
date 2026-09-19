@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
+
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/features/library/library_page.dart';
 import 'package:baka_music/features/library/music_input_page.dart';
@@ -64,6 +66,7 @@ void main() {
     Brightness brightness = Brightness.light,
   }) async {
     final tabs = ValueNotifier(2);
+    final snackbar = MiuixSnackbarHostState();
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
@@ -79,10 +82,11 @@ void main() {
         dark: darkColorScheme().copy(primary: const Color(0xffb0d2b8)),
         child: MaterialApp(
           home: MiuixScaffold(
+            snackbarHost: MiuixSnackbarHost(state: snackbar),
             content: (padding) => LibraryPage(
               padding: padding,
               tabNotifier: tabs,
-              snackbarHost: MiuixSnackbarHostState(),
+              snackbarHost: snackbar,
             ),
           ),
         ),
@@ -187,4 +191,62 @@ void main() {
     expect(find.text('新建歌单'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  for (final rightClick in [true, false]) {
+    testWidgets('imported playlist sync menu: rightClick=$rightClick', (
+      tester,
+    ) async {
+      late String id;
+      await tester.runAsync(() async {
+        id = await LibraryService.instance.saveImportedPlaylist({
+          'id': 'menu',
+          'platform': 'missing-plugin',
+          'title': 'Sync menu fixture',
+          'importSources': [
+            {
+              'pluginHash': 'missing-plugin',
+              'platform': 'missing-plugin',
+              'input': 'link',
+            },
+          ],
+          'musicList': [
+            {'id': 1, 'platform': 'missing-plugin'},
+          ],
+        });
+      });
+      await mount(
+        tester,
+        width: rightClick ? 900 : 390,
+        brightness: rightClick ? Brightness.dark : Brightness.light,
+      );
+      final card = find.byKey(ValueKey(('library-playlist', id)));
+      for (var i = 0; i < 20 && card.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      if (rightClick) {
+        await tester.tapAt(
+          tester.getCenter(card),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+      } else {
+        await tester.longPress(card);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('同步歌单'), findsOneWidget);
+      await tester.tap(find.text('同步歌单'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('导入插件未安装或已停用'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.runAsync(() => LibraryService.instance.deletePlaylist(id));
+    });
+  }
 }

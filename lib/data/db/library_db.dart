@@ -18,12 +18,14 @@ class LibraryDb {
     if (_instance != null) return _instance!;
     final db = await openDatabase(
       'baka_library.db',
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await _createLibraryTables(db);
         await _createStatsAndPluginTables(db);
+        await _addImportOwnership(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 5) await _addImportOwnership(db);
         if (oldVersion < 2) {
           await _createStatsAndPluginTables(db);
         }
@@ -119,6 +121,16 @@ class LibraryDb {
         version TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       )''');
+  }
+
+  static Future<void> _addImportOwnership(DatabaseExecutor db) async {
+    // Unknown legacy provenance is manual: syncing must not remove these rows.
+    await db.execute(
+      'ALTER TABLE playlist_tracks ADD COLUMN manual INTEGER NOT NULL DEFAULT 1',
+    );
+    await db.execute(
+      "ALTER TABLE playlist_tracks ADD COLUMN source_keys TEXT NOT NULL DEFAULT '[]'",
+    );
   }
 
   Database get database => _db;

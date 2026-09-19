@@ -817,6 +817,11 @@ const english = <String, String>{
   "播放前验证媒体链接是否返回 HTTP 200/206；状态异常时会重新获取一次同音质链接，可能增加少量等待时间。": "Before playback, verify that the media URL returns HTTP 200/206. If the status is unexpected, fetch another URL at the same quality once; this may add a short delay.",
   "请填写有效的代理地址，以 http:// 或 https:// 开头。": "Enter a valid proxy address starting with http:// or https://.",
   "设置未保存，请重试。": "Settings were not saved. Please try again.",
+  "同步歌单": "Sync playlist",
+  "正在同步…": "Syncing…",
+  "歌单同步完成：新增 {0} 首，移除 {1} 首": "Playlist synced: {0} added, {1} removed",
+  "歌单同步失败：{0}": "Playlist sync failed: {0}",
+  "导入插件未安装或已停用": "The import plugin is missing or disabled",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1636,4 +1641,9 @@ const traditionalChinese = <String, String>{
   "播放前验证媒体链接是否返回 HTTP 200/206；状态异常时会重新获取一次同音质链接，可能增加少量等待时间。": "播放前驗證媒體連結是否回傳 HTTP 200/206；狀態異常時會重新取得一次相同音質的連結，可能增加少量等待時間。",
   "请填写有效的代理地址，以 http:// 或 https:// 开头。": "請填寫有效的代理位址，以 http:// 或 https:// 開頭。",
   "设置未保存，请重试。": "設定未儲存，請重試。",
+  "同步歌单": "同步歌單",
+  "正在同步…": "正在同步…",
+  "歌单同步完成：新增 {0} 首，移除 {1} 首": "歌單同步完成：新增 {0} 首，移除 {1} 首",
+  "歌单同步失败：{0}": "歌單同步失敗：{0}",
+  "导入插件未安装或已停用": "匯入外掛未安裝或已停用",
 };

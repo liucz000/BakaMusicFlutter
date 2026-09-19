@@ -13,6 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart'
     show ConflictAlgorithm, Database, Transaction;
 
+import '../rust/bridge.dart';
+import 'playlist_sync_fetcher.dart';
 import '../data/backup/backup_v3.dart';
 import '../data/db/library_db.dart';
 import '../data/model/models.dart';
@@ -59,6 +61,7 @@ class PlaylistSummary {
   final int createdAt;
   final Map<String, dynamic> metadata;
   final String? fallbackArtwork;
+  bool get canSync => (metadata['importSources'] as List?)?.isNotEmpty == true;
 
   String? get artwork {
     final cover = metadata['artwork'];
@@ -106,6 +109,10 @@ class LibraryService {
   final LibraryDb _db;
   static LibraryService? _instance;
   final favoritesRevision = ValueNotifier(0);
+  final playlistsRevision = ValueNotifier(0);
+  final _syncFetcher = PlaylistSyncFetcher();
+  final _syncing = <String, Future<Map<String, dynamic>>>{};
+  bool isSyncingPlaylist(String id) => _syncing.containsKey(id);
 
   /// 喜欢歌单的固定 id（与 MusicFree 的「我喜欢」对齐）。
   static const favoritePlaylistId = 'favorite';
@@ -324,9 +331,14 @@ class LibraryService {
   Future<String> saveImportedPlaylist(Map<String, dynamic> sheet) async {
     final platform = sheet['platform'] as String;
     final id = 'import:${jsonEncode([platform, sheet['id']])}';
-    final metadata = Map<String, dynamic>.of(sheet)..remove('musicList');
-    final rows = await compute(_encodeImportedPlaylistRows, sheet);
-    if (rows.isEmpty) throw FormatException(tr("歌单为空"));
+    final metadata = Map<String, dynamic>.of(sheet)
+      ..remove('musicList')
+      ..remove('importOwnership');
+    final hasSources = (metadata['importSources'] as List?)?.isNotEmpty == true;
+    final rows = hasSources
+        ? <Map<String, Object?>>[]
+        : await compute(_encodeImportedPlaylistRows, sheet);
+    if ((sheet['musicList'] as List).isEmpty) throw FormatException(tr("歌单为空"));
     await _database.transaction((txn) async {
       await txn.insert('playlists', {
         'id': id,
@@ -336,9 +348,201 @@ class LibraryService {
         'sort': await _nextPlaylistSort(txn, prepend: true),
         'metadata_json': jsonEncode(metadata),
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      await _prependPlaylistRows(txn, id, rows);
+      final incoming = (metadata['importSources'] as List?) ?? const [];
+      if (incoming.isEmpty) {
+        await _prependPlaylistRows(txn, id, rows);
+      } else {
+        final stored = (await txn.query(
+          'playlists',
+          where: 'id = ?',
+          whereArgs: [id],
+        )).single;
+        final previous = stored['metadata_json'] == null
+            ? <String, dynamic>{}
+            : Map<String, dynamic>.from(
+                jsonDecode(stored['metadata_json'] as String) as Map,
+              );
+        final sources = <String, dynamic>{
+          for (final source in [
+            ...(previous['importSources'] as List? ?? []),
+            ...incoming,
+          ])
+            jsonEncode([source['platform'], source['input']]): source,
+        }.values.toList();
+        await _applySyncPlan(
+          txn,
+          id,
+          sources: sources,
+          snapshots: [
+            for (final source in incoming)
+              {'source': source, 'musicList': sheet['musicList']},
+          ],
+          partial: true,
+        );
+        final next = jsonEncode({...previous, 'importSources': sources});
+        if (next != stored['metadata_json']) {
+          await txn.update(
+            'playlists',
+            {'metadata_json': next},
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+        }
+      }
     });
+    playlistsRevision.value++;
     return id;
+  }
+
+  /// Fetch outside the transaction; re-read current rows under the write lock so
+  /// concurrent manual additions remain manual. All sources succeed or none apply.
+  Future<Map<String, dynamic>> syncImportedPlaylist(String id) {
+    final existing = _syncing[id];
+    if (existing != null) return existing;
+    final future = _syncImportedPlaylist(id).whenComplete(() {
+      _syncing.remove(id);
+    });
+    _syncing[id] = future;
+    return future;
+  }
+
+  Future<Map<String, dynamic>> _syncImportedPlaylist(String id) async {
+    final stored = await _database.query(
+      'playlists',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (stored.isEmpty) throw StateError('Playlist was deleted');
+    final metadata =
+        jsonDecode(stored.single['metadata_json'] as String? ?? '{}') as Map;
+    final sources = (metadata['importSources'] as List?) ?? [];
+    if (sources.isEmpty || sources.length > 100) {
+      throw StateError('No valid import sources');
+    }
+    final bridge = RustBridge.instance;
+    final revision = bridge.catalogRevision.value;
+    final contextRevision = bridge.pluginContextRevision;
+    void checkContext() {
+      if (revision != bridge.catalogRevision.value ||
+          contextRevision != bridge.pluginContextRevision ||
+          bridge.pluginMutationInProgress) {
+        throw StateError('Plugin configuration changed; retry sync');
+      }
+    }
+
+    checkContext();
+    final snapshots = await Future.wait(
+      sources.map((source) async {
+        final plugin = source['pluginHash'] as String;
+        // Exact plugin identity only: silently routing to another provider risks loss.
+        if (!bridge.pluginCatalog.any(
+          (p) => p.id == plugin && p.methods.contains('importMusicSheet'),
+        )) {
+          throw StateError(tr("导入插件未安装或已停用"));
+        }
+        final result = await _syncFetcher.fetch(
+          jsonEncode([revision, contextRevision, plugin, source['input']]),
+          plugin,
+          () async {
+            checkContext();
+            final result = await bridge.callEntry(
+              plugin,
+              '__importMusicSheet',
+              [
+                source['input'],
+                {'sync': true},
+              ],
+            );
+            checkContext();
+            return Map<String, dynamic>.from(result as Map);
+          },
+        );
+        return {'source': source, 'musicList': result['musicList']};
+      }),
+    );
+    checkContext();
+    final result = await _database.transaction((txn) async {
+      final current = await txn.query(
+        'playlists',
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (current.isEmpty) throw StateError('Playlist was deleted');
+      final currentMetadata =
+          jsonDecode(current.single['metadata_json'] as String? ?? '{}') as Map;
+      if (jsonEncode(currentMetadata['importSources']) != jsonEncode(sources)) {
+        throw StateError('Import sources changed; retry sync');
+      }
+      final plan = await _applySyncPlan(
+        txn,
+        id,
+        sources: sources,
+        snapshots: snapshots,
+      );
+      checkContext();
+      return plan;
+    });
+    if ((result['inserted'] as List).isNotEmpty ||
+        (result['updated'] as List).isNotEmpty ||
+        (result['deleted'] as List).isNotEmpty) {
+      playlistsRevision.value++;
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _applySyncPlan(
+    Transaction txn,
+    String id, {
+    required List sources,
+    List snapshots = const [],
+    bool partial = false,
+    List? ownership,
+  }) async {
+    final existing = await txn.query(
+      'playlist_tracks',
+      where: 'playlist_id = ?',
+      whereArgs: [id],
+      orderBy: 'position, rowid_index',
+    );
+    final plan = Map<String, dynamic>.from(
+      await RustBridge.instance.callEntry('', '__playlistSyncPlan', [
+        {
+          'existing': existing,
+          'sources': sources,
+          'snapshots': snapshots,
+          'partial': partial,
+          if (ownership != null) ...{'restore': true, 'ownership': ownership},
+        },
+      ]) as Map,
+    );
+    final batch = txn.batch();
+    for (final row in plan['deleted'] as List) {
+      batch.delete(
+        'playlist_tracks',
+        where: 'playlist_id = ? AND platform = ? AND track_key = ?',
+        whereArgs: [id, row['platform'], row['track_key']],
+      );
+    }
+    for (final row in plan['inserted'] as List) {
+      batch.insert('playlist_tracks', {
+        'playlist_id': id,
+        ...Map<String, Object?>.from(row as Map),
+      });
+    }
+    for (final row in plan['updated'] as List) {
+      batch.update(
+        'playlist_tracks',
+        Map<String, Object?>.from(row as Map),
+        where: 'playlist_id = ? AND platform = ? AND track_key = ?',
+        whereArgs: [id, row['platform'], row['track_key']],
+      );
+    }
+    if ((plan['inserted'] as List).isNotEmpty ||
+        (plan['updated'] as List).isNotEmpty ||
+        (plan['deleted'] as List).isNotEmpty) {
+      await batch.commit(noResult: true);
+    }
+    return plan;
   }
 
   Future<String> createPlaylist(String title) =>
@@ -469,10 +673,14 @@ class LibraryService {
       // changes() is reliable even when an ignored insert leaves last_insert_rowid
       // pointing at an earlier successful insert on the same connection.
       batch.rawQuery('SELECT changes() AS added');
+      batch.rawUpdate(
+        'UPDATE playlist_tracks SET manual = 1 WHERE playlist_id = ? AND platform = ? AND track_key = ? AND manual = 0',
+        [playlistId, row['platform'], row['track_key']],
+      );
     }
     final results = await batch.commit();
     var added = 0;
-    for (var i = 1; i < results.length; i += 2) {
+    for (var i = 1; i < results.length; i += 3) {
       added += ((results[i] as List).single as Map)['added'] as int;
     }
     return added;
@@ -599,6 +807,25 @@ class LibraryService {
         'title': p['title'],
         // Exported array is authoritative, not stale desktop display metadata.
         'sortType': 'None',
+        if (p['metadata_json'] != null &&
+            ((jsonDecode(p['metadata_json'] as String) as Map)['importSources']
+                        as List?)
+                    ?.isNotEmpty ==
+                true)
+          'importOwnership': [
+            for (final row in await _database.query(
+              'playlist_tracks',
+              columns: ['platform', 'track_key', 'manual', 'source_keys'],
+              where: 'playlist_id = ?',
+              whereArgs: [id],
+            ))
+              {
+                'platform': row['platform'],
+                'id': row['track_key'],
+                'manual': row['manual'] == 1,
+                'sourceKeys': jsonDecode(row['source_keys'] as String),
+              },
+          ],
         'musicList': [
           for (final t in tracks)
             {...t.raw, 'id': t.id, 'platform': t.platform},
@@ -662,21 +889,33 @@ class LibraryService {
         imported += 1;
         continue;
       }
-      // Desktop merge restore appends the batch in its source array order.
-      final newId = await _createPlaylist(
-        (sheet['title'] as String?)?.trim().isNotEmpty == true
-            ? sheet['title'] as String
-            : '导入的歌单',
-        prepend: false,
-      );
-      final metadata = Map<String, dynamic>.of(sheet)..remove('musicList');
-      await _database.update(
-        'playlists',
-        {'metadata_json': jsonEncode(metadata)},
-        where: 'id = ?',
-        whereArgs: [newId],
-      );
-      await addTracksToPlaylist(newId, musicList);
+      // Restore metadata, membership and provenance in one transaction.
+      final newId = 'pl-${DateTime.now().microsecondsSinceEpoch}';
+      final title = (sheet['title'] as String?)?.trim();
+      final metadata = Map<String, dynamic>.of(sheet)
+        ..remove('musicList')
+        ..remove('importOwnership');
+      final rows = await compute(_encodePlaylistTrackRows, musicList);
+      await _database.transaction((txn) async {
+        await txn.insert('playlists', {
+          'id': newId,
+          'platform': 'baka',
+          'title': title?.isNotEmpty == true ? title : '导入的歌单',
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+          'sort': await _nextPlaylistSort(txn),
+          'metadata_json': jsonEncode(metadata),
+        });
+        await _prependPlaylistRows(txn, newId, rows);
+        if (metadata['importSources'] != null ||
+            sheet['importOwnership'] != null) {
+          await _applySyncPlan(
+            txn,
+            newId,
+            sources: (metadata['importSources'] as List?) ?? [],
+            ownership: (sheet['importOwnership'] as List?) ?? [],
+          );
+        }
+      });
       imported += 1;
     }
     await upsertPlugins(parsed.plugins);

@@ -20,3 +20,5 @@ pub use error::{BakaError, Result};
 pub use lyric::{LyricLine, LyricWord};
 pub use media_source::{MediaSource, Quality};
 pub use track::{Album, Artist, RawId, Track};
+
+pub mod playlist_sync;

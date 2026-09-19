@@ -1,6 +1,6 @@
-// 备份格式 v3 —— 与 MusicFree `backupFormat.ts` 完全兼容的纯 Dart 实现。
+// 备份格式 v4：保留来源/归属；兼容桌面 v4、旧 v3/v2 和 MusicFree v1。
 //
-// 信封：{schema, version:3, createdAt, data:{musicSheets, plugins}}
+// 信封：{schema, version:4, createdAt, data:{musicSheets, plugins}}
 // 核心不变量：曲目 id 保留 JSON 标量类型（网易云 number / QQ string）——
 // 这正是备份 v3 存在的原因（PLAN §M5），也是 Dart 侧用 dynamic 承载 id 的原因。
 // 兼容：v2（字符串化数字 id 恢复为 number）、MusicFree v1（根级 musicSheets、
@@ -9,7 +9,7 @@
 import 'dart:convert';
 
 const backupSchema = 'bakamusic.music-sheet-backup';
-const backupVersion = 3;
+const backupVersion = 4;
 const _stringifiedTrackIdVersion = 2;
 const maxBackupBytes = 128 * 1024 * 1024;
 const maxBackupSheets = 2000;
@@ -240,7 +240,7 @@ ParsedBackup parseBackupPayload(Object source) {
     throw BackupFormatException('Unsupported backup schema or version');
   }
   final data = parsed['data'];
-  if (parsed['version'] == backupVersion) {
+  if (parsed['version'] == backupVersion || parsed['version'] == 3) {
     return ParsedBackup(
       musicSheets: _validateMusicSheetList(data['musicSheets']),
       plugins: _validatePluginList(data['plugins'] ?? parsed['plugins']),

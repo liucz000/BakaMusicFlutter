@@ -307,6 +307,9 @@ class RustBridge {
   /// 已启用且声明 search 方法的普通插件平台名称。
   List<String> platforms = const [];
   List<PluginCatalogItem> pluginCatalog = const [];
+  bool get pluginMutationInProgress => _mutating;
+  int _pluginContextRevision = 0;
+  int get pluginContextRevision => _pluginContextRevision;
   final Map<String, PluginCatalogItem> _pluginMetadata = {};
   final Map<String, String> _lazySnapshots = {};
   final catalogRevision = ValueNotifier<int>(0);
@@ -407,6 +410,7 @@ class RustBridge {
   }) async {
     if (_mutating) throw StateError(tr("插件操作正在进行"));
     _mutating = true;
+    _pluginContextRevision++;
     final previous = _installed;
     try {
       final restored = await _activate(
@@ -600,6 +604,7 @@ class RustBridge {
     final catalogById = {for (final p in pluginCatalog) p.id: p};
     final engine = _engineAddress;
     _mutating = true;
+    _pluginContextRevision++;
     // ReorderableList requires the new order before its drop animation finishes.
     // Publish once using existing metadata; saving must not rebuild the list again.
     _installed = next;

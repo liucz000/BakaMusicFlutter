@@ -315,4 +315,41 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'local sync revisions refresh tracks without replacing detail state',
+    (tester) async {
+      final revision = ValueNotifier(0);
+      var tracks = [
+        Track.fromJson({'id': 1, 'title': 'Before sync'}, platform: 'baka'),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CollectionPage(
+            entity: const MusicEntity(
+              platform: 'baka',
+              kind: SearchKind.sheet,
+              raw: {'id': 'sync-detail', 'title': 'Sync detail'},
+            ),
+            localLoader: () async => tracks,
+            localRevision: revision,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state(find.byType(CollectionPage));
+      expect(find.text('Before sync'), findsOneWidget);
+      tracks = [
+        Track.fromJson({'id': 2, 'title': 'After sync'}, platform: 'baka'),
+      ];
+      revision.value++;
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(CollectionPage)), same(state));
+      expect(find.text('Before sync'), findsNothing);
+      expect(find.text('After sync'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      revision.value++;
+      expect(tester.takeException(), isNull);
+      revision.dispose();
+    },
+  );
 }

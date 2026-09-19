@@ -43,14 +43,47 @@ fn input(args: &[Value], limit: usize) -> Result<String, String> {
 
 pub async fn import(host: &PluginHost, platform: &str, args: &[Value]) -> Result<Value, String> {
     let input = input(args, 1000)?;
-    let result = host
-        .call_entry("importMusicSheet", &[json!(input)])
-        .await
-        .map_err(|e| e.to_string())?;
-    normalize_sheet(result, platform, &input)
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        host.call_entry("importMusicSheet", &[json!(input)]),
+    )
+    .await
+    .map_err(|_| "Playlist import timed out".to_owned())?
+    .map_err(|e| e.to_string())?;
+    let syncing = args.get(1).is_some_and(|options| options["sync"] == true);
+    if syncing {
+        let tracks = result
+            .as_array()
+            .or_else(|| result["musicList"].as_array())
+            .ok_or("Invalid sync response")?;
+        if result["hasMore"] == true
+            || result["isEnd"] == false
+            || result
+                .get("worksNum")
+                .and_then(text)
+                .and_then(|n| n.parse::<usize>().ok())
+                .is_some_and(|n| n > tracks.len())
+            || tracks
+                .iter()
+                .any(|t| !t.is_object() || text(&t["id"]).is_none())
+        {
+            return Err("Incomplete or invalid playlist snapshot".into());
+        }
+    }
+    normalize_sheet_impl(result, platform, &input, syncing)
 }
 
+#[cfg(test)]
 fn normalize_sheet(result: Value, platform: &str, input: &str) -> Result<Value, String> {
+    normalize_sheet_impl(result, platform, input, false)
+}
+
+fn normalize_sheet_impl(
+    result: Value,
+    platform: &str,
+    input: &str,
+    allow_empty: bool,
+) -> Result<Value, String> {
     let mut sheet = result.as_object().cloned().unwrap_or_default();
     let list = result
         .as_array()
@@ -74,7 +107,7 @@ fn normalize_sheet(result: Value, platform: &str, input: &str) -> Result<Value, 
         }
         tracks.push(item);
     }
-    if tracks.is_empty() {
+    if tracks.is_empty() && !allow_empty {
         return Err("歌单为空或没有有效歌曲".into());
     }
     let identity = format!("{platform}\0{input}");
@@ -107,6 +140,14 @@ fn normalize_sheet(result: Value, platform: &str, input: &str) -> Result<Value, 
     sheet.insert("worksNum".into(), json!(total));
     sheet.insert("importedCount".into(), json!(tracks.len()));
     sheet.insert("isImported".into(), json!(true));
+    // Trusted provenance comes from the invocation, never the plugin response.
+    sheet.remove("importOwnership");
+    sheet.insert(
+        "importSources".into(),
+        json!([{
+            "pluginHash": platform, "platform": platform, "input": input
+        }]),
+    );
     sheet.insert("musicList".into(), json!(tracks));
     Ok(Value::Object(sheet))
 }
@@ -228,6 +269,34 @@ mod tests {
             host.load_script("module.exports={getMusicInfo:async()=>{throw Error('offline')}}").await.unwrap();
             assert_eq!(resolve_id(&host,"p", &[json!("001")]).await.unwrap()["track"]["songmid"],"001");
             assert!(resolve_id(&host,"p", &[json!(" ")]).await.is_err());
+        });
+    }
+    #[test]
+    fn sync_accepts_empty_but_rejects_partial_or_invalid_snapshots() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let host = PluginHost::new("sync-validation").await.unwrap();
+            host.load_script(
+                r#"module.exports={importMusicSheet:async input=> {
+                if(input==='empty') return [];
+                if(input==='partial') return {hasMore:true,musicList:[{id:1}]};
+                if(input==='total') return {worksNum:2,musicList:[{id:1}]};
+                return [{title:'missing id'}];
+            }}"#,
+            )
+            .await
+            .unwrap();
+            let result = import(&host, "p", &[json!("empty"), json!({"sync":true})])
+                .await
+                .unwrap();
+            assert_eq!(result["musicList"], json!([]));
+            assert_eq!(result["importSources"][0]["input"], "empty");
+            for input in ["partial", "total", "invalid"] {
+                assert!(
+                    import(&host, "p", &[json!(input), json!({"sync":true})])
+                        .await
+                        .is_err()
+                );
+            }
         });
     }
 }

@@ -887,6 +887,11 @@ unsafe fn call_impl(
     let args: Vec<serde_json::Value> =
         serde_json::from_str(&args_json).map_err(|e| format!("bad args_json: {e}"))?;
 
+    if entry == "__playlistSyncPlan" {
+        let result = baka_core::playlist_sync::plan(args.first().ok_or("Missing sync plan")?)?;
+        return to_c_string(result.to_string());
+    }
+
     if entry == "__startupProfile" {
         let mut profile = engine
             .startup

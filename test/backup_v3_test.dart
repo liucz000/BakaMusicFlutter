@@ -36,7 +36,7 @@ void main() {
       final payload = createBackupPayload(const [], createdAt: 12345);
       final json = jsonDecode(payload) as Map<String, dynamic>;
       expect(json['schema'], 'bakamusic.music-sheet-backup');
-      expect(json['version'], 3);
+      expect(json['version'], 4);
       expect(json['createdAt'], 12345);
       expect(json['data']['musicSheets'], isEmpty);
       expect(json['data']['plugins'], isEmpty);

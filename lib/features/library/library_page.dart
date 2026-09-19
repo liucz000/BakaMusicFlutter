@@ -200,6 +200,7 @@ class _LibraryPageState extends State<LibraryPage> {
       },
     ),
     localLoader: () => LibraryService.instance.playlistTracks(playlist.id),
+    localRevision: LibraryService.instance.playlistsRevision,
     removeTrack: (track) async {
       await LibraryService.instance.removeFromPlaylist(playlist.id, track);
       if (mounted) await _reload();
@@ -426,6 +427,61 @@ class _LibraryPageState extends State<LibraryPage> {
         : tr("{0} 小时 {1} 分", [hours, remainingMinutes]);
   }
 
+  Future<void> _syncPlaylist(PlaylistSummary playlist) async {
+    final library = LibraryService.instance;
+    if (library.isSyncingPlaylist(playlist.id)) return;
+    final future = library.syncImportedPlaylist(playlist.id);
+    setState(() {});
+    try {
+      final result = await future;
+      if (!mounted) return;
+      await _reload();
+      if (!mounted) return;
+      widget.snackbarHost.showSnackbar(
+        tr("歌单同步完成：新增 {0} 首，移除 {1} 首", [result['added'], result['removed']]),
+      );
+    } catch (error) {
+      if (mounted) widget.snackbarHost.showSnackbar(tr("歌单同步失败：{0}", [error]));
+    } finally {
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _playlistContextMenu(
+    PlaylistSummary playlist,
+    Offset position,
+  ) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final local = overlay.globalToLocal(position);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(local.dx, local.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        if (playlist.canSync)
+          PopupMenuItem(
+            value: 'sync',
+            enabled: !LibraryService.instance.isSyncingPlaylist(playlist.id),
+            child: Text(tr("同步歌单")),
+          ),
+        PopupMenuItem(value: 'rename', child: Text(tr("重命名"))),
+        PopupMenuItem(value: 'delete', child: Text(tr("删除"))),
+      ],
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'sync':
+        await _syncPlaylist(playlist);
+      case 'rename':
+        _openPlaylistEditor(playlist);
+      case 'delete':
+        _askDeletePlaylist(playlist);
+    }
+  }
+
   Widget _playlistCard(BuildContext context, PlaylistSummary playlist) {
     final selected =
         DetailWorkspaceScope.maybeOf(context)?.selection ==
@@ -435,44 +491,64 @@ class _LibraryPageState extends State<LibraryPage> {
       child: Semantics(
         key: ValueKey(('library-playlist', playlist.id)),
         selected: selected,
-        child: BakaCard(
-          colors: selected
-              ? MiuixCardColors(
-                  color: MiuixTheme.of(context).colors.secondaryContainer,
-                  contentColor: MiuixTheme.of(context).colors.onSurface,
-                )
-              : null,
-          child: MiuixBasicComponent(
-            title: playlist.title,
-            summary: tr("{0} 首歌曲", [playlist.trackCount]),
-            startAction: playlist.artwork == null
-                ? const LibraryIconBadge(
-                    icon: Icons.queue_music_rounded,
-                    size: 48,
+        child: GestureDetector(
+          onSecondaryTapUp: (event) =>
+              _playlistContextMenu(playlist, event.globalPosition),
+          onLongPressStart: (event) =>
+              _playlistContextMenu(playlist, event.globalPosition),
+          child: BakaCard(
+            colors: selected
+                ? MiuixCardColors(
+                    color: MiuixTheme.of(context).colors.secondaryContainer,
+                    contentColor: MiuixTheme.of(context).colors.onSurface,
                   )
-                : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
-            endActions: [
-              MiuixOverlayIconDropdownMenu.entries(
-                entries: [
-                  MiuixDropdownEntry(
-                    items: [
-                      MiuixDropdownItem(
-                        text: tr("重命名"),
-                        icon: const Icon(Icons.edit_outlined),
-                        onClick: () => _openPlaylistEditor(playlist),
-                      ),
-                      MiuixDropdownItem(
-                        text: tr("删除"),
-                        icon: const Icon(Icons.delete_outline),
-                        onClick: () => _askDeletePlaylist(playlist),
-                      ),
-                    ],
-                  ),
-                ],
-                child: const Icon(Icons.more_vert),
-              ),
-            ],
-            onClick: () => _openPlaylist(playlist),
+                : null,
+            child: MiuixBasicComponent(
+              title: playlist.title,
+              summary: tr("{0} 首歌曲", [playlist.trackCount]),
+              startAction: playlist.artwork == null
+                  ? const LibraryIconBadge(
+                      icon: Icons.queue_music_rounded,
+                      size: 48,
+                    )
+                  : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
+              endActions: [
+                MiuixOverlayIconDropdownMenu.entries(
+                  entries: [
+                    MiuixDropdownEntry(
+                      items: [
+                        if (playlist.canSync)
+                          MiuixDropdownItem(
+                            text:
+                                LibraryService.instance.isSyncingPlaylist(
+                                  playlist.id,
+                                )
+                                ? tr("正在同步…")
+                                : tr("同步歌单"),
+                            enabled: !LibraryService.instance.isSyncingPlaylist(
+                              playlist.id,
+                            ),
+                            icon: const Icon(Icons.sync_rounded),
+                            onClick: () => _syncPlaylist(playlist),
+                          ),
+                        MiuixDropdownItem(
+                          text: tr("重命名"),
+                          icon: const Icon(Icons.edit_outlined),
+                          onClick: () => _openPlaylistEditor(playlist),
+                        ),
+                        MiuixDropdownItem(
+                          text: tr("删除"),
+                          icon: const Icon(Icons.delete_outline),
+                          onClick: () => _askDeletePlaylist(playlist),
+                        ),
+                      ],
+                    ),
+                  ],
+                  child: const Icon(Icons.more_vert),
+                ),
+              ],
+              onClick: () => _openPlaylist(playlist),
+            ),
           ),
         ),
       ),

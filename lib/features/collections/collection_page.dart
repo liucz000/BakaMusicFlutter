@@ -37,11 +37,13 @@ class CollectionPage extends StatefulWidget {
     super.key,
     required this.entity,
     this.localLoader,
+    this.localRevision,
     this.allowSave = false,
     this.removeTrack,
   });
   final MusicEntity entity;
   final LocalCollectionLoader? localLoader;
+  final Listenable? localRevision;
 
   /// Allow saving a transient imported snapshot, not an existing library list.
   final bool allowSave;
@@ -172,12 +174,17 @@ class _CollectionPageState extends State<CollectionPage> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    widget.localRevision?.addListener(_refreshLocal);
     unawaited(_initialize());
   }
 
   @override
   void didUpdateWidget(CollectionPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.localRevision != widget.localRevision) {
+      oldWidget.localRevision?.removeListener(_refreshLocal);
+      widget.localRevision?.addListener(_refreshLocal);
+    }
     if (widget.localLoader != null &&
         widget.entity.id == oldWidget.entity.id &&
         widget.entity.platform == oldWidget.entity.platform) {
@@ -256,11 +263,40 @@ class _CollectionPageState extends State<CollectionPage> {
 
   @override
   void dispose() {
+    widget.localRevision?.removeListener(_refreshLocal);
     _generation++;
     _debounce?.cancel();
     _scroll.dispose();
     _filter.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshLocal() async {
+    if (widget.localLoader == null) return;
+    final generation = ++_generation;
+    try {
+      final tracks = await widget.localLoader!();
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _tracks
+          ..clear()
+          ..addAll(tracks);
+        _keys
+          ..clear()
+          ..addAll(tracks.map((t) => (t.platform, t.id)));
+        _loading = false;
+        _end = true;
+        _error = null;
+        _reindex();
+      });
+    } catch (error) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _loading = false;
+          _error = error.toString();
+        });
+      }
+    }
   }
 
   Future<void> _load({bool reset = false}) async {
