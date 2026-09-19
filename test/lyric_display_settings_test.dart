@@ -4,6 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('display preferences default to font size 23', () async {
+    SharedPreferences.setMockInitialValues({});
+
+    expect(const LyricDisplayOptions().fontSize, 23);
+    expect((await LyricDisplayOptions.restore()).fontSize, 23);
+  });
+
   test('display preferences survive reopening', () async {
     SharedPreferences.setMockInitialValues({});
     await const LyricDisplayOptions(

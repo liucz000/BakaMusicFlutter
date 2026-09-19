@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 @immutable
 class LyricDisplayOptions {
   const LyricDisplayOptions({
-    this.fontSize = 28,
+    this.fontSize = 23,
     this.alignment,
     this.translation = true,
     this.romaji = true,
@@ -42,7 +42,7 @@ class LyricDisplayOptions {
       return LyricDisplayOptions(
         fontSize: size is num && size.isFinite
             ? size.toDouble().clamp(18, 40)
-            : 28,
+            : 23,
         alignment: switch (json['alignment']) {
           'left' => TextAlign.left,
           'center' => TextAlign.center,
