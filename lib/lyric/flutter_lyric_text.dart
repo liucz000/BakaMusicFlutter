@@ -161,6 +161,10 @@ class _LyricLayout {
     )..layout(minWidth: width == 8192 ? 0 : width, maxWidth: width);
     final boxes = <double>[];
     final words = line.words ?? <LyricWord>[];
+    haloStrengths = [
+      for (final word in words)
+        NativeLyricMath.motion(0, word.duration.inMicroseconds / 1000, 5),
+    ];
     final timings = <double>[
       for (final w in words) ...[
         w.startTime.inMicroseconds.toDouble(),
@@ -245,6 +249,7 @@ class _LyricLayout {
   late final NativeLyricFrame frame;
   late final double rubyHeight;
   final pieces = <_LyricPiece>[];
+  late final List<double> haloStrengths;
   final ruby = <_RubyLabel>[];
   double get height => text.height + rubyHeight;
 
@@ -352,20 +357,25 @@ class _LyricPainter extends CustomPainter {
           [widget.brightColor, widget.dimColor],
         );
       }
-      final glow = ((scale - 1) / .035).clamp(0.0, 1.0);
+      final glow =
+          ((scale - 1) / .035).clamp(0.0, 1.0) *
+          layout.haloStrengths[piece.word];
       if (glow > .001 && widget.brightColor != widget.dimColor) {
+        // A restrained halo behind crisp ink, sized with the laid-out glyph
+        // rather than a fixed blur at every font size. Use the karaoke mask
+        // for the halo too, so unsung portions do not receive full bright ink.
+        final sigma = (rect.height * .035).clamp(.5, 2.0);
         canvas.saveLayer(
-          rect.inflate(12),
-          Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+          rect.inflate(sigma * 3 + 2),
+          Paint()
+            ..color = Color.fromRGBO(255, 255, 255, glow * .4)
+            ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         );
         canvas.clipRect(rect, doAntiAlias: false);
         _ink(
           canvas,
           rect,
-          Paint()
-            ..color = widget.brightColor.withValues(
-              alpha: widget.brightColor.a * glow * .45,
-            ),
+          paint,
           () => layout.texture.paint(canvas, inkOffset),
         );
         canvas.restore();

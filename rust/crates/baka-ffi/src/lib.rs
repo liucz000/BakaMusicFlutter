@@ -1618,10 +1618,17 @@ pub extern "C" fn baka_lyric_motion(elapsed: f64, duration: f64, kind: i32) -> f
     match kind {
         // Successive visible lines: 50 ms, with a 1.05 falloff after anchor.
         3 => 0.05 * (1. - (1. / 1.05_f64).powf(elapsed.clamp(0., 20.))) / (1. - 1. / 1.05),
-        // applyAlphaToDom: RELEASE_SPEED=7, no delay. Elapsed is milliseconds.
-        2 => {
-            let alpha = (-7. * elapsed.max(0.) / 1000.).exp();
-            if alpha < 0.001 { 0. } else { alpha }
+        // Flutter blends the actual ink, not the DOM mask alpha. An exponential
+        // loses half its contrast in 100 ms here. Smoothstep keeps the onset
+        // continuous and gives the outgoing line a visible, finite tail.
+        2 => 1. - t * t * (3. - 2. * t),
+        // Duration-dependent halo strength (milliseconds), based on desktop's
+        // emphasize-word curve. Keep mobile ink crisp with a lower peak.
+        5 => {
+            if duration < 1000. { return 0.; }
+            let ratio = duration / 3000.;
+            let strength = if ratio > 1. { ratio.sqrt() } else { ratio.powi(3) };
+            (strength * 0.5).min(0.6)
         }
         // CSS ease-out (0,0,.58,1), inverted by bounded bisection.
         0 => {
@@ -1730,16 +1737,29 @@ pub extern "C" fn baka_lyric_spring(
 mod lyric_motion_tests {
     use super::*;
     #[test]
-    fn release_matches_desktop_exponential_without_hold() {
+    fn release_preserves_contrast_and_has_smooth_finite_endpoints() {
         assert_eq!(baka_lyric_motion(0., 1000., 2), 1.);
-        assert!((baka_lyric_motion(100., 1000., 2) - (-0.7_f64).exp()).abs() < 1e-8);
-        assert!(baka_lyric_motion(400., 1000., 2) < 0.061);
+        assert!(baka_lyric_motion(100., 1000., 2) > 0.95);
+        assert!(baka_lyric_motion(400., 1000., 2) > 0.6);
+        assert_eq!(baka_lyric_motion(500., 1000., 2), 0.5);
         assert_eq!(baka_lyric_motion(1000., 1000., 2), 0.);
-        let mut alpha = 1.;
-        for _ in 0..12 {
-            alpha += (0. - alpha) * (1. - (-7. / 60_f64).exp());
+        assert_eq!(baka_lyric_motion(-100., 1000., 2), 1.);
+        assert_eq!(baka_lyric_motion(1100., 1000., 2), 0.);
+        let mut previous = 1.;
+        for elapsed in 0..=1000 {
+            let alpha = baka_lyric_motion(elapsed as f64, 1000., 2);
+            assert!(alpha <= previous && previous - alpha < 0.002);
+            previous = alpha;
         }
-        assert!((baka_lyric_motion(200., 1000., 2) - alpha).abs() < 1e-8);
+    }
+    #[test]
+    fn halo_is_subtle_for_short_sustains_and_bounded_for_long_ones() {
+        assert_eq!(baka_lyric_motion(0., 999., 5), 0.);
+        assert!(baka_lyric_motion(0., 1000., 5) < 0.02);
+        assert!(baka_lyric_motion(0., 2000., 5) < 0.15);
+        assert_eq!(baka_lyric_motion(0., 3000., 5), 0.5);
+        assert_eq!(baka_lyric_motion(0., 30000., 5), 0.6);
+        assert_eq!(baka_lyric_motion(0., f64::NAN, 5), 0.);
     }
     #[test]
     fn spring_preserves_initial_state_and_settles() {

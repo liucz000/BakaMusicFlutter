@@ -197,7 +197,10 @@ void main() {
         inExclusiveRange(0, 1),
       );
       await tester.pump(const Duration(milliseconds: 160));
-      expect(tester.widget<KaraokeText>(karaoke).activity, lessThan(.06));
+      expect(
+        tester.widget<KaraokeText>(karaoke).activity,
+        inExclusiveRange(.6, .7),
+      );
       await tester.pump(const Duration(milliseconds: 600));
       expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(0, .00001));
       expect(

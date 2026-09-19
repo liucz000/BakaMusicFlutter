@@ -13,6 +13,77 @@ class _ObservedPosition extends ValueNotifier<Duration> {
 }
 
 void main() {
+  testWidgets('sustain halo follows duration and reduced motion removes it', (
+    tester,
+  ) async {
+    final position = ValueNotifier(Duration.zero);
+    final key = GlobalKey();
+    Future<List<int>> render(int milliseconds, {bool reduced = false}) async {
+      position.value = Duration(milliseconds: milliseconds ~/ 2);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Center(
+              child: RepaintBoundary(
+                key: key,
+                child: SizedBox(
+                  width: 240,
+                  child: KaraokeText(
+                    line: LyricLine(
+                      startTime: Duration.zero,
+                      text: 'A',
+                      words: [
+                        LyricWord(
+                          text: 'A',
+                          startTime: Duration.zero,
+                          duration: Duration(milliseconds: milliseconds),
+                        ),
+                      ],
+                    ),
+                    position: position,
+                    style: const TextStyle(fontSize: 48),
+                    textAlign: TextAlign.center,
+                    dimColor: const Color(0x44FFFFFF),
+                    brightColor: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return (await tester.runAsync(() async {
+        final image =
+            await (key.currentContext!.findRenderObject()
+                    as RenderRepaintBoundary)
+                .toImage();
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final alpha = [
+          for (var i = 3; i < data!.lengthInBytes; i += 4) data.getUint8(i),
+        ];
+        image.dispose();
+        return alpha;
+      }))!;
+    }
+
+    final short = await render(1000);
+    final long = await render(3000);
+    expect(long, isNot(equals(short)));
+    expect(
+      long.reduce((a, b) => a + b),
+      greaterThan(short.reduce((a, b) => a + b)),
+    );
+    // Timing-relative masks and the crisp foreground stay identical when all
+    // emphasis is disabled, independent of sustain duration.
+    final reducedShort = await render(1000, reduced: true);
+    final reducedLong = await render(3000, reduced: true);
+    expect(reducedLong, reducedShort);
+    await tester.pumpWidget(const SizedBox());
+    position.dispose();
+  });
+
   testWidgets('only live animated ink subscribes to the lyric clock', (
     tester,
   ) async {
