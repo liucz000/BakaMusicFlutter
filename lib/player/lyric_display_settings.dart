@@ -7,8 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 @immutable
 class LyricDisplayOptions {
+  static const minFontSize = 16.0;
+  static const maxFontSize = 36.0;
+  static const defaultFontSize = 23.0;
+
   const LyricDisplayOptions({
-    this.fontSize = 23,
+    this.fontSize = defaultFontSize,
     this.alignment,
     this.translation = true,
     this.romaji = true,
@@ -18,7 +22,7 @@ class LyricDisplayOptions {
   final TextAlign? alignment;
   final bool translation;
   final bool romaji;
-  double get scale => fontSize / 28;
+  double get scale => fontSize / defaultFontSize;
 
   LyricDisplayOptions copyWith({
     double? fontSize,
@@ -41,8 +45,8 @@ class LyricDisplayOptions {
       final size = json['size'];
       return LyricDisplayOptions(
         fontSize: size is num && size.isFinite
-            ? size.toDouble().clamp(18, 40)
-            : 23,
+            ? size.toDouble().clamp(minFontSize, maxFontSize)
+            : defaultFontSize,
         alignment: switch (json['alignment']) {
           'left' => TextAlign.left,
           'center' => TextAlign.center,
@@ -113,9 +117,12 @@ class LyricDisplayPanel extends StatelessWidget {
             ),
             Slider(
               value: options.fontSize,
-              min: 18,
-              max: 40,
-              divisions: 22,
+              min: LyricDisplayOptions.minFontSize,
+              max: LyricDisplayOptions.maxFontSize,
+              divisions:
+                  (LyricDisplayOptions.maxFontSize -
+                          LyricDisplayOptions.minFontSize)
+                      .round(),
               label: '${options.fontSize.round()}',
               onChanged: (value) =>
                   onChanged(options.copyWith(fontSize: value)),

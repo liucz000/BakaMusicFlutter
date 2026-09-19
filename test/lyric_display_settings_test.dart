@@ -9,6 +9,25 @@ void main() {
 
     expect(const LyricDisplayOptions().fontSize, 23);
     expect((await LyricDisplayOptions.restore()).fontSize, 23);
+    expect(const LyricDisplayOptions().scale, 1);
+  });
+
+  test('restored font size is constrained to the supported range', () async {
+    SharedPreferences.setMockInitialValues({
+      LyricDisplayOptions.key: '{"size":8}',
+    });
+    expect(
+      (await LyricDisplayOptions.restore()).fontSize,
+      LyricDisplayOptions.minFontSize,
+    );
+
+    SharedPreferences.setMockInitialValues({
+      LyricDisplayOptions.key: '{"size":99}',
+    });
+    expect(
+      (await LyricDisplayOptions.restore()).fontSize,
+      LyricDisplayOptions.maxFontSize,
+    );
   });
 
   test('display preferences survive reopening', () async {
@@ -51,6 +70,10 @@ void main() {
         ),
       ),
     );
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.min, 16);
+    expect(slider.max, 36);
+    expect(slider.divisions, 20);
     await tester.tap(find.byIcon(Icons.format_align_center));
     await tester.pumpAndSettle();
     expect(options.alignment, TextAlign.center);
@@ -61,7 +84,7 @@ void main() {
     expect(find.text('本曲暂无'), findsOneWidget);
     await tester.drag(find.byType(Slider), const Offset(50, 0));
     await tester.pumpAndSettle();
-    expect(options.fontSize, greaterThan(28));
+    expect(options.fontSize, greaterThan(23));
     expect(tester.takeException(), isNull);
   });
 }
