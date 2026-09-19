@@ -52,6 +52,8 @@ lx.send(lx.EVENT_NAMES.inited,{sources:{tx:{actions:['musicUrl'],qualitys:['128k
         ),
       );
       await showPage(tester, width);
+      expect(find.byType(MiuixCheckbox), findsNWidgets(3));
+      expect(find.byIcon(Icons.check_box_outline_blank_rounded), findsNothing);
       expect(
         tester
             .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '批量删除'))

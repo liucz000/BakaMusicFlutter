@@ -1,4 +1,4 @@
-import 'package:flutter_miuix/miuix.dart' show MiuixScaffold;
+import 'package:flutter_miuix/miuix.dart' show MiuixCheckbox, MiuixScaffold;
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -303,6 +303,7 @@ class _PluginsPageState extends State<PluginsPage> {
   Widget _batchControls(List<Map<String, String>> visible) {
     final ids = visible.map((item) => item['platform']!).toSet();
     final allSelected = ids.isNotEmpty && ids.every(_selected.contains);
+    final someSelected = ids.any(_selected.contains);
     final locked = _busy || _reordering;
     void toggleAll() => setState(() {
       if (allSelected) {
@@ -314,17 +315,30 @@ class _PluginsPageState extends State<PluginsPage> {
     final controls = <Widget>[
       Semantics(
         checked: allSelected,
-        child: TextButton.icon(
+        child: TextButton(
           key: const ValueKey('plugin-batch-select-all'),
           onPressed: locked || ids.isEmpty ? null : toggleAll,
-          icon: Icon(
-            allSelected
-                ? Icons.check_box_rounded
-                : ids.any(_selected.contains)
-                ? Icons.indeterminate_check_box_outlined
-                : Icons.check_box_outline_blank_rounded,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IgnorePointer(
+                child: ExcludeSemantics(
+                  child: MiuixCheckbox(
+                    value: allSelected
+                        ? true
+                        : someSelected
+                        ? null
+                        : false,
+                    enabled: !locked && ids.isNotEmpty,
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(tr('全选')),
+            ],
           ),
-          label: Text(tr('全选')),
         ),
       ),
       TextButton(
@@ -787,19 +801,28 @@ class _PluginsPageState extends State<PluginsPage> {
           Row(
             children: [
               if (_selecting)
-                Checkbox(
-                  key: ValueKey('plugin-select-$id'),
-                  semanticLabel: tr('选择 {0}', [name]),
-                  value: _selected.contains(id),
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() {
-                          if (value == true) {
-                            _selected.add(id);
-                          } else {
-                            _selected.remove(id);
-                          }
-                        }),
+                Semantics(
+                  label: tr('选择 {0}', [name]),
+                  checked: _selected.contains(id),
+                  child: SizedBox.square(
+                    dimension: 44,
+                    child: Center(
+                      child: MiuixCheckbox(
+                        key: ValueKey('plugin-select-$id'),
+                        value: _selected.contains(id),
+                        enabled: !_busy,
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(() {
+                                if (value == true) {
+                                  _selected.add(id);
+                                } else {
+                                  _selected.remove(id);
+                                }
+                              }),
+                      ),
+                    ),
+                  ),
                 ),
               Container(
                 width: 44,
@@ -1022,6 +1045,13 @@ class _PluginsPageState extends State<PluginsPage> {
         title: Text(tr("插件管理")),
         actions: [
           IconButton(
+            tooltip: tr('LX 网络设置'),
+            onPressed: _busy
+                ? null
+                : () => setState(() => _showLxNetwork = true),
+            icon: const Icon(Icons.settings_ethernet_rounded),
+          ),
+          IconButton(
             tooltip: tr(_selecting ? '完成选择' : '批量管理'),
             onPressed: _busy || _reordering
                 ? null
@@ -1030,13 +1060,6 @@ class _PluginsPageState extends State<PluginsPage> {
                     _selected.clear();
                   }),
             icon: Icon(_selecting ? Icons.done : Icons.checklist_rounded),
-          ),
-          IconButton(
-            tooltip: tr('LX 网络设置'),
-            onPressed: _busy
-                ? null
-                : () => setState(() => _showLxNetwork = true),
-            icon: const Icon(Icons.settings_ethernet_rounded),
           ),
           IconButton(
             tooltip: tr("添加插件"),

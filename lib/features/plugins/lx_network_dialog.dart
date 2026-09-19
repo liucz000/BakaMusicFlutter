@@ -106,8 +106,10 @@ class _LxNetworkDialogState extends State<LxNetworkDialog> {
                 const MiuixHorizontalDivider(),
                 MiuixSwitchPreference(
                   insideMargin: const EdgeInsets.symmetric(vertical: 16),
-                  title: tr('播放前检查链接'),
-                  summary: tr('先检查歌曲链接是否可用，可能稍微增加播放等待时间。'),
+                  title: tr('媒体地址探测'),
+                  summary: tr(
+                    '播放前验证媒体链接是否返回 HTTP 200/206；状态异常时会重新获取一次同音质链接，可能增加少量等待时间。',
+                  ),
                   value: probe,
                   enabled: !saving,
                   onChanged: (v) => setState(() => probe = v),

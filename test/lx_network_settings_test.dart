@@ -71,17 +71,21 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        tester.getCenter(find.byTooltip('批量管理')).dx,
-        lessThan(tester.getCenter(find.byTooltip('LX 网络设置')).dx),
+        tester.getCenter(find.byTooltip('LX 网络设置')).dx,
+        lessThan(tester.getCenter(find.byTooltip('批量管理')).dx),
       );
       expect(
-        tester.getCenter(find.byTooltip('LX 网络设置')).dx,
+        tester.getCenter(find.byTooltip('批量管理')).dx,
         lessThan(tester.getCenter(find.byTooltip('添加插件')).dx),
       );
       await tester.tap(find.byTooltip('LX 网络设置'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('播放前检查链接'), findsOneWidget);
+      expect(find.text('媒体地址探测'), findsOneWidget);
+      expect(
+        find.text('播放前验证媒体链接是否返回 HTTP 200/206；状态异常时会重新获取一次同音质链接，可能增加少量等待时间。'),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: find.byType(BakaCard),

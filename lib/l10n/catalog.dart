@@ -814,6 +814,7 @@ const english = <String, String>{
   "通常无需填写；使用代理时，填入代理服务提供的地址。": "Usually leave this empty. To use a proxy, enter the address from your proxy service.",
   "播放前检查链接": "Check links before playback",
   "先检查歌曲链接是否可用，可能稍微增加播放等待时间。": "Check whether song links work first. Playback may take slightly longer to start.",
+  "播放前验证媒体链接是否返回 HTTP 200/206；状态异常时会重新获取一次同音质链接，可能增加少量等待时间。": "Before playback, verify that the media URL returns HTTP 200/206. If the status is unexpected, fetch another URL at the same quality once; this may add a short delay.",
   "请填写有效的代理地址，以 http:// 或 https:// 开头。": "Enter a valid proxy address starting with http:// or https://.",
   "设置未保存，请重试。": "Settings were not saved. Please try again.",
 };
@@ -1632,6 +1633,7 @@ const traditionalChinese = <String, String>{
   "通常无需填写；使用代理时，填入代理服务提供的地址。": "通常無需填寫；使用代理時，填入代理服務提供的位址。",
   "播放前检查链接": "播放前檢查連結",
   "先检查歌曲链接是否可用，可能稍微增加播放等待时间。": "先檢查歌曲連結是否可用，可能稍微增加播放等待時間。",
+  "播放前验证媒体链接是否返回 HTTP 200/206；状态异常时会重新获取一次同音质链接，可能增加少量等待时间。": "播放前驗證媒體連結是否回傳 HTTP 200/206；狀態異常時會重新取得一次相同音質的連結，可能增加少量等待時間。",
   "请填写有效的代理地址，以 http:// 或 https:// 开头。": "請填寫有效的代理位址，以 http:// 或 https:// 開頭。",
   "设置未保存，请重试。": "設定未儲存，請重試。",
 };

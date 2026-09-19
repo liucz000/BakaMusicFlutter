@@ -116,12 +116,12 @@
 - 日志在忽略目录 artifacts/lx-parity/；APK 与 jniLibs 属于本地构建产物，未加入 Git。
 - 仍待设备验证：后台网络回调 / 更新替换 / 真实五平台及音质播放、代理环境、移动 OS 挂起恢复；adb 当前无连接设备。
 
-### LX 网络面板与批量工具栏（本提交）
+### LX 网络面板与批量工具栏（当前实现）
 
 - 网络设置采用 Miuix 弹层、输入框、开关和按钮，两项设置统一收在 BakaCard；补充独立页面的 Miuix popup host。
-- 文案使用“代理地址”“播放前检查链接”，移除 HTTP 状态码、重试预算等实现描述；校验错误转为用户提示，补齐英文 / 繁中。
-- 工具栏顺序调整为批量管理、LX 网络设置、添加。全选固定短文案配合勾选状态，计数单独一行；窄屏固定两列两排，宽屏一排，避免切换全选后布局跳动。
-- 验证：flutter test --no-pub --concurrency=1，覆盖 lx_network_settings_test、plugin_batch_page_test、localization_test 及三项导航回归，共 42 项通过；相关四文件 flutter analyze 无问题。
+- 文案使用“代理地址”“媒体地址探测”；探测说明保留 HTTP 200/206 与同音质重取行为，同时明确可能增加少量等待，校验错误转为用户提示并补齐英文 / 繁中。
+- 工具栏顺序调整为 LX 网络设置、批量管理、添加。全选固定短文案并使用与页面一致的 Miuix 圆形三态选择控件，卡片选择控件同步统一；计数单独一行，窄屏固定两列两排，宽屏一排，避免切换全选后布局跳动。
+- 本次调整验证：`lx_network_settings_test.dart`、`plugin_batch_page_test.dart`、`localization_test.dart` 共 19 项通过；`flutter analyze --no-pub` 无错误或警告，仅报告 third_party/just_audio 的 7 项既有 info。
 - 测试覆盖 320 / 900 宽批量操作几何稳定、网络面板横竖屏旋转保留编辑、取消后重开恢复已保存值。无真机视觉证明。
 - 另行探索曾发现：320×568 旋转后模拟 150px 键盘并收起时，共享 Miuix 弹层短暂出现 23px RenderFlex 溢出；已在后续提交中修复并补入逐帧回归。
 
