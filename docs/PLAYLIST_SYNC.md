@@ -42,3 +42,10 @@
 - 对本次改动的 12 个 Dart 源码/测试文件运行 `flutter analyze --no-pub`：零问题；`git diff --check` 通过。
 - 额外运行 `library_workspace_test.dart`：3 项通过、2 项失败。在所有已修改的受跟踪文件临时恢复至 HEAD 后重跑，得到相同的两个失败（随后完整恢复本次改动）：英文大字号测试找不到 `navigation-rail-2`；播放器/MV 测试缺少 `DownloadService.open()` 初始化。此提交不混入这两个已有测试环境问题的修复。
 - 本地详细日志位于忽略的 `build/playlist-sync-regression.log`、`build/playlist-sync-workspace-test.log` 和 `build/playlist-sync-workspace-baseline.log`，不提交构建产物。
+
+### 工作区测试后续修复
+
+- 修复 `library_workspace_test.dart` 的测试环境，不修改生产布局或移除断言：大字号/竖向折叠屏的可用窗口会选择底部导航，测试操作按实际侧栏、底栏或导航菜单切换音乐库，而非固定查找侧栏 key。
+- 播放器/MV 操作菜单依赖下载服务；夹具按正常启动链初始化 `DownloadService` 和 `QualityResolver`，下载目录放入测试临时目录，并在测试结束后清理。
+- 原先失败的英文折叠屏用例、播放器/MV 根导航器用例均通过；工作区单文件 5/5 通过，`flutter analyze --no-pub test/library_workspace_test.dart` 零问题。
+- 将工作区文件加入上面的 12 文件回归命令，合并运行 13 个测试文件：74/74 通过，包含三项必跑导航转场测试文件；日志 `build/workspace-fix-regression.log`。

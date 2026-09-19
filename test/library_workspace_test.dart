@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:ui' show DisplayFeature, DisplayFeatureType, DisplayFeatureState;
 
 import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/download/download_service.dart';
+import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
 import 'package:baka_music/features/library/library_page.dart';
@@ -30,9 +32,13 @@ import 'playback_loading_test.dart' show ControlledAudioPlayer;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late ControlledAudioPlayer audio;
+  late Directory directory;
   late String wideId, editId;
   setUpAll(() async {
-    SharedPreferences.setMockInitialValues({});
+    directory = await Directory.systemTemp.createTemp('baka-workspace-');
+    SharedPreferences.setMockInitialValues({
+      'download.directory': '${directory.path}/downloads',
+    });
     activeLanguage = 'zh-Hans';
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -41,7 +47,6 @@ void main() {
         );
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
-    final directory = await Directory.systemTemp.createTemp('baka-workspace-');
     await databaseFactory.setDatabasesPath(directory.path);
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
@@ -51,6 +56,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
     audio = ControlledAudioPlayer();
     audio.loaded.complete(const Duration(minutes: 3));
     PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
+    await DownloadService.open(QualityResolver(bridge), bridge);
     final library = LibraryService.instance;
     wideId = await library.createPlaylist('Wide collection');
     await library.addTracksToPlaylist(
@@ -77,6 +83,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
   tearDownAll(() async {
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
+    await directory.delete(recursive: true);
   });
   tearDown(() {
     activeLanguage = 'zh-Hans';
@@ -126,7 +133,18 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
   }
 
   Future<void> library(WidgetTester tester) async {
-    await tester.tap(find.byKey(const ValueKey('navigation-rail-2')));
+    final rail = find.byKey(const ValueKey('navigation-rail-2'));
+    if (rail.evaluate().isNotEmpty) {
+      await tester.tap(rail);
+    } else if (find.byTooltip(tr('音乐库')).evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip(tr('音乐库')));
+    } else {
+      // A vertical hinge constrains the usable pane. Large text can therefore
+      // select compact navigation even on a wide physical display.
+      await tester.tap(find.byTooltip(tr('导航')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr('音乐库')).last);
+    }
     await settle(tester);
   }
 
@@ -184,8 +202,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
       expect(masterOffset, greaterThan(400));
       await tester.tap(find.byKey(const ValueKey('navigation-rail-0')));
       await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('navigation-rail-2')));
-      await settle(tester);
+      await library(tester);
       expect(tester.state(find.byType(CollectionPage)), same(detail));
       expect(masterScroll.offset, closeTo(masterOffset, 1));
       await tester.tap(find.byTooltip('搜索'));
