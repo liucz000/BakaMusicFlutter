@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地导入关闭竞态（2026-09-21）
+
+- 已修复（this commit，Windows host）：共享控制器排队 start、异步 resume 和调度回调增加关闭屏障；恢复校验来源代际，旧会话清理不取消新扫描。定向 analyze 零问题，控制器/组件回归 10 项通过，含真实 Rust 服务与确定性响应闸门。
+- 不新增平台权限或后台任务，不中断已进入 native 的单次操作。生产页面 owner 接线、Apple 构建/设备、security-scoped、免费账户签名续签及 parity 待办保持开放。
+
 ## 本地曲目分页组件（2026-09-21）
 
-- 已实现（this commit，Windows host）：共享 LocalTrackList 每页 50 条，来源切换旧结果屏障、分页重试、离线/缺失禁播和稳定身份回调；定向 analyze 零问题，列表/导入组件/播放回归 10 项通过，含窄屏 200% 字体。
+- 已实现（`2ca1aa8`，Windows host）：共享 LocalTrackList 每页 50 条，来源切换旧结果屏障、分页重试、离线/缺失禁播和稳定身份回调；定向 analyze 零问题，列表/导入组件/播放回归 10 项通过，含窄屏 200% 字体。
 - 尚未接生产路由或 iOS 来源选择；库/授权 owner 和播放回调仍由上层组合。Apple 构建、security-scoped 生命周期、设备、免费账户签名续签和 parity 待办不变。
 
 ## 本地导入进度组件（2026-09-21）

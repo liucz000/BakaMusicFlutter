@@ -508,7 +508,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 23：本地来源曲目分页列表
 
-状态：LocalTrackList 可复用组件完成（this commit），Windows host 测试通过；尚未接入生产路由/来源选择流程。
+状态：LocalTrackList 可复用组件完成（`2ca1aa8`），Windows host 测试通过；尚未接入生产路由/来源选择流程。
 
 - 每页从 Rust metadataPage 读取最多 50 条，单页替换而非累积全库；上一页保存游标，下一页使用最后一个 assetId。满页末尾可能有一个空页，不伪造总数。刷新回首页，失败重试原游标；没有 Dart 排序/搜索或文件枚举。
 - 来源/库 owner/revision 改变时重新读取并回首页；请求序号阻止旧来源结果或错误覆盖新页面。revision 由上层在导入/标签变更后推进，不增加后台轮询。
@@ -519,3 +519,16 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`flutter analyze --no-pub lib/features/local_music/local_track_list.dart test/local_track_list_test.dart` 最终零问题。首次发现测试替身 fail 字段与服务方法冲突及 if 花括号提示，已修正并完整重跑。`flutter test --no-pub --concurrency=1 test/local_track_list_test.dart test/local_import_panel_test.dart test/local_playback_test.dart` 10 项通过。新增 3 项覆盖分页/同游标重试、稳定本地身份、缺失禁播、旧来源结果、离线禁播、播放错误隐私与 320 宽度/200% 字体；列表读取用替身，既有播放测试仍走真实 Rust/SQLite。`git diff --check` 通过。
 
 边界：未接生产入口、平台选择器、搜索/排序、全库标签填充或真实出声；无截图视觉验收/设备证明。未改导航、主题或 main，导航专项未运行。下一步组合来源选择、导入面板与此列表，并明确页面和库 owner 生命周期。
+
+
+## 切片 24：导入控制器关闭/恢复竞态修复
+
+状态：生命周期屏障修复完成（this commit），Windows host 回归通过；生产页面组合仍待接线。
+
+- 修复已接受但尚未执行的 start 在 shutdown/dispose 后仍创建 native 扫描的问题：执行队列入口重新检查生命周期，关闭优先于未开始工作。
+- 修复 resume 等待异步 progress/恢复命令时 dispose 后重新打开调度的问题：每次异步边界后重新检查，调度回调也显式阻止已关闭/卸载 owner。已进入 native 的单次操作仍需等待；不宣称中断阻塞系统调用。
+- 恢复前确认来源 generation 和 running/paused 状态；旧会话提前报错，不将新代际当作旧会话继续。shutdown 仍可在 dispose 后显式释放会话，且不取消外部启动的新扫描。
+
+验证：`flutter analyze --no-pub lib/services/local_import_controller.dart test/local_import_controller_test.dart` 零问题；`flutter test --no-pub --concurrency=1 test/local_import_controller_test.dart test/local_import_panel_test.dart test/local_track_list_test.dart` 10 项通过。真实 Rust 服务外仅增加 progress 响应闸门，确定性覆盖异步恢复期间 dispose 后零扫描步数、原会话仍暂停且可清理；关闭抢先于排队启动时 generation 不变；外部新扫描使旧 resume 报错，旧 shutdown 不取消新代际。既有暂停/继续/完成/取消和组件回归继续通过。`git diff --check` 通过。
+
+未改 native ABI、生产路由、导航/主题或平台授权；本轮未构建 native、未执行导航专项，无 Apple/Android 设备或真实出声证明。后续仍需组合目录选择、页面与库 owner 的打开/关闭流程。

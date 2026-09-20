@@ -55,10 +55,15 @@ class LocalImportController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _checkOpen() {
+    if (_closing || _disposed) throw StateError('import_closed');
+  }
+
   /// Directory must be the canonical result of the explicit platform binding.
   Future<void> start({required String source, required String directory}) {
     if (_closing || _disposed) return Future.error(StateError('import_closed'));
     return _enqueue(() async {
+      _checkOpen();
       if (_session != null) throw StateError('import_session_active');
       _examined = _skipped = _imported = 0;
       _sequence = '0';
@@ -87,7 +92,7 @@ class LocalImportController extends ChangeNotifier {
       Future<void>.delayed(Duration.zero, () async {
         await _enqueue(() async {
           _scheduled = false;
-          if (!_running || _session == null) return;
+          if (!_running || _closing || _disposed || _session == null) return;
           try {
             final step = await library.stepDirectoryImport(
               _session!,
@@ -136,6 +141,7 @@ class LocalImportController extends ChangeNotifier {
   Future<void> resume() {
     if (_closing || _disposed) return Future.error(StateError('import_closed'));
     return _enqueue(() async {
+      _checkOpen();
       if (_session == null || _running) return;
       try {
         if (_complete) {
@@ -145,9 +151,16 @@ class LocalImportController extends ChangeNotifier {
           return;
         }
         final progress = await library.progress(_session!.source);
+        _checkOpen();
+        if (progress.generation != _session!.generation ||
+            (progress.state != LocalScanState.running &&
+                progress.state != LocalScanState.paused)) {
+          throw StateError('import_session_stale');
+        }
         if (progress.state == LocalScanState.paused) {
           await library.resumeDirectoryImport(_session!);
         }
+        _checkOpen();
         _running = true;
         _publish(LocalImportPhase.running);
         _schedule();
