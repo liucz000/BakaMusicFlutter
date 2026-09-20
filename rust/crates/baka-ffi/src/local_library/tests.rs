@@ -1,0 +1,176 @@
+use super::*;
+use std::ffi::CString;
+
+fn request(command: Value) -> Value {
+    json!({"version":1,"command":command})
+}
+fn action(handle: &str, action: Value) -> Value {
+    request(json!({"op":"execute","handle":handle,"action":action}))
+}
+fn open(owner: &mut Owner, path: &Path) -> String {
+    owner
+        .command(request(json!({"op":"open","directory":path})))
+        .unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn strict_protocol_and_handles_protect_open_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    for value in [
+        json!({"version":2,"command":{"op":"open","directory":dir.path()}}),
+        json!({"version":1,"command":{"op":"open","directory":dir.path()},"extra":true}),
+        request(json!({"op":"open","directory":dir.path(),"extra":true})),
+        request(json!({"op":"open","directory":"relative"})),
+    ] {
+        assert!(owner.command(value).is_err());
+        assert!(owner.opened.is_none());
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    let handle = open(&mut owner, dir.path());
+    assert!(
+        owner
+            .command(request(json!({"op":"open","directory":dir.path()})))
+            .is_err()
+    );
+    assert!(
+        owner
+            .command(action(&handle, json!({"op":"createSource","extra":1})))
+            .is_err()
+    );
+    assert!(
+        owner
+            .command(request(json!({"op":"close","handle":"wrong"})))
+            .is_err()
+    );
+    assert_eq!(
+        owner
+            .command(action(&handle, json!({"op":"sources","limit":20})))
+            .unwrap(),
+        json!([])
+    );
+    owner
+        .command(request(json!({"op":"close","handle":handle})))
+        .unwrap();
+    let next = open(&mut owner, dir.path());
+    assert_ne!(handle, next);
+    assert!(
+        owner
+            .command(action(&handle, json!({"op":"createSource"})))
+            .is_err()
+    );
+    let mut other = Owner::default();
+    let second = open(&mut other, dir.path());
+    assert_ne!(second, next);
+    assert!(
+        other
+            .command(action(&next, json!({"op":"createSource"})))
+            .is_err()
+    );
+}
+
+#[test]
+fn batch_protocol_reopens_persisted_sources_and_rejects_invalid_nested_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, dir.path());
+    let source = owner
+        .command(action(&handle, json!({"op":"createSource"})))
+        .unwrap()["sourceId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let generation = owner
+        .command(action(&handle, json!({"op":"startScan","source":source})))
+        .unwrap()["generation"]
+        .clone();
+    let batch = json!({"op":"commitBatch","source":source,"generation":generation,"sequence":"0",
+        "observations":[{"locator":"content://provider/A%2FB","size":7,"modifiedMs":null}],"complete":true});
+    let mut invalid = batch.clone();
+    invalid["observations"][0]["extra"] = json!(true);
+    assert!(owner.command(action(&handle, invalid)).is_err());
+    invalid = batch.clone();
+    invalid["sequence"] = json!(0);
+    assert!(owner.command(action(&handle, invalid)).is_err());
+    invalid = batch.clone();
+    invalid["sequence"] = json!("00");
+    assert!(owner.command(action(&handle, invalid)).is_err());
+    assert_eq!(
+        owner.command(action(&handle, batch.clone())).unwrap()["replayed"],
+        false
+    );
+    assert_eq!(
+        owner.command(action(&handle, batch)).unwrap()["replayed"],
+        true
+    );
+    let before = owner
+        .command(action(
+            &handle,
+            json!({"op":"page","source":source,"limit":1}),
+        ))
+        .unwrap();
+    drop(owner);
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, dir.path());
+    assert_eq!(
+        owner
+            .command(action(&handle, json!({"op":"sources","limit":1})))
+            .unwrap(),
+        json!([source])
+    );
+    assert_eq!(
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"page","source":source,"limit":1})
+            ))
+            .unwrap(),
+        before
+    );
+    assert_eq!(
+        owner
+            .command(action(&handle, json!({"op":"progress","source":source})))
+            .unwrap()["nextSequence"],
+        "1"
+    );
+}
+
+#[test]
+fn actual_c_abi_works_on_empty_engine_and_rejects_platform_envelope() {
+    unsafe {
+        let sources = CString::new("{}").unwrap();
+        let engine = crate::baka_engine_new(sources.as_ptr());
+        assert!(!engine.is_null());
+        struct Guard(*mut crate::BakaEngine);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                unsafe { crate::baka_engine_free(self.0) }
+            }
+        }
+        let _guard = Guard(engine);
+        let platform = CString::new("").unwrap();
+        let entry = CString::new("__localLibrary").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let args =
+            CString::new(json!([request(json!({"op":"open","directory":dir.path()}))]).to_string())
+                .unwrap();
+        let bad_platform = CString::new("plugin").unwrap();
+        assert!(
+            crate::baka_call(engine, bad_platform.as_ptr(), entry.as_ptr(), args.as_ptr())
+                .is_null()
+        );
+        assert_eq!(crate::take_last_error(), "local_library_invalid_envelope");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        let response = crate::baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr());
+        assert!(!response.is_null(), "{}", crate::take_last_error());
+        let text = std::ffi::CStr::from_ptr(response).to_str().unwrap();
+        assert!(serde_json::from_str::<Value>(text).unwrap()["handle"].is_string());
+        crate::baka_string_free(response);
+        assert!((*engine).hosts.lock().unwrap().is_empty());
+        drop(_guard);
+        dir.close().unwrap();
+    }
+}

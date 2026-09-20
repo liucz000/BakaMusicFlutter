@@ -4,7 +4,7 @@
 
 ## 当前交付边界
 
-- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载、Rust MV 大小探测的工作区准入/取消/传输结果校验；本地导入的纯 Rust 分批扫描与身份协调规则；独立 SQLite 资产存储、批次事务及重启数据恢复（尚未接 FFI/平台枚举）。
+- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载、Rust MV 大小探测的工作区准入/取消/传输结果校验；本地导入的纯 Rust 分批扫描与身份协调规则；独立 SQLite 资产存储、批次事务及重启数据恢复；按需打开的 C ABI/worker-isolate 本地库服务（尚未接平台枚举与 UI）。
 - **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频源解析/下载/播放器传输、系统下载等仍未形成全链隔离。真实文件导入、标签/搜索索引和播放闭环尚未实现。
 - **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
 
@@ -68,7 +68,7 @@
 | 切片 | 状态 / 下一步 |
 |---|---|
 | 全请求链隔离与惰性启动 | 部分模块已实现（切片 2/3）；生产启动、插件生命周期、Dart/其他 Rust HTTP、音频播放器、系统下载、封面、备份、分享深链仍待接线 |
-| 本地资产库与导入 | Rust 批次/身份规则与独立 SQLite 存储已实现（切片 7/8）；平台授权/枚举、FFI、标签/搜索索引和真实导入待接 |
+| 本地资产库与导入 | Rust 批次/身份规则与独立 SQLite 存储已实现（切片 7/8）；批次 FFI/Dart 服务已接（切片 9）；平台授权/枚举、标签/搜索索引和真实导入 UI 待接 |
 | 最短播放闭环 | 待实现：LocalMediaResolver、实际本地播放、收藏/重启恢复、侧车歌词 |
 | 本地壳层与隐藏入口 | 待实现：共享组件的听听/曲库/歌单/设置、关于页七次激活、分段切换与留栈 |
 | 日用交互 | 待实现：本地搜索、专辑/艺术家/文件夹、失联恢复、导入收件箱 |
@@ -212,7 +212,7 @@ FFI 最终原样全量重跑：`cargo test -p baka-ffi --lib --manifest-path rus
 
 ## 切片 8：Rust 独立本地资产数据库
 
-状态：存储模块已实现，Windows 主机真实 SQLite 文件测试通过（this commit）；**尚未接入 FFI、平台枚举、Flutter 或生产启动，不代表用户已经可以导入和播放。**
+状态：存储模块已实现，Windows 主机真实 SQLite 文件测试通过（`1a49ab2`）；**尚未接入 FFI、平台枚举、Flutter 或生产启动，不代表用户已经可以导入和播放。**
 
 ### 实现范围
 
@@ -235,3 +235,45 @@ FFI 最终原样全量重跑：`cargo test -p baka-ffi --lib --manifest-path rus
 - `git diff --check` 通过。未改导航/主题，未运行转场专项；无真机、实际音频播放、平台授权或断电耐久性测试声明。
 
 下一步：补充来源描述与授权引用、平台枚举游标/批次 FFI、标签索引和 LocalMediaResolver，再接真实导入/播放 UI；继续保留插件生命周期与全请求隔离待办。生产 `main` 保持原入口。
+
+## 切片 9：本地曲库批次 FFI 与 Dart 服务
+
+状态：模块已接线，Windows host C ABI + worker isolate + 真实 SQLite 验证通过（this commit）；**尚未接入生产 main、平台枚举或真实导入/播放 UI**。
+
+### 实现范围
+
+- 复用 `baka_call('', '__localLibrary', [envelope])`，新增严格的 v1 协议；支持 open/close、创建/分页列出来源、开始扫描、进度、pause/resume/cancel/fail、批次提交和资源分页。未知版本/字段、非空插件命名空间、错误计数格式均返回错误。
+- 每个引擎仅一个按需打开的 `Mutex<Owner>`；空引擎构造不创建数据库、不扫描文件、不初始化插件。显式 open 使用调用方提供的现有绝对目录与固定文件名 `local_library.db`，不替调用方选择目录或请求文件权限。
+- 打开后返回进程内句柄，执行和关闭均校验；二次 open 被拒绝，close 后重开换新句柄，旧 owner 的请求不进入新库。句柄不是授权凭据，不持久化、不用于跨进程恢复；FFI 通道失效/打开响应丢失后的 owner 恢复仍待生产生命周期设计。
+- `LocalLibraryService` 是 worker-isolate 薄封装，提供只读资源/进度 DTO；串行排队，不复制 Rust 身份/事务规则。单次命令失败不阻塞后续检查和重试；close 立即停止接收新请求，等待已接收任务排空再释放 native 连接。
+- generation/sequence/进度计数以十进制字符串跨协议传递，避免精度截断。每批至多 256 项，资源/来源分页各至多 256 项；不逐曲调用 FFI。来源描述/授权引用尚未加入，当前列出的仍是来源 ID。
+- FFI 依赖正式接入 `baka-local-library`，随 native 构建包含 bundled SQLite；不新增导出 C ABI 符号、不启用归档歌词 renderer。Apple 静态链接/SQLite 符号兼容及 Android 构建本轮未验证，已同步 `docs/IOS_STATUS.md`。
+
+### 调用顺序
+
+```text
+RustBridge.ensureCore()
+→ LocalLibraryService.open(bridge, existing application-support directory)
+→ sources() / createSource()
+→ startScan(source)
+→ commitBatch(source, generation, sequence, observations, complete)
+→ progress(source) / page(source, afterId)
+→ await close()
+```
+
+调用方仍负责可靠枚举与完整扫描标志；当前测试中的 locator 是元数据 fixture，不会打开媒体文件。来源注册、文件授权、平台游标、标签补全和 LocalMediaResolver 继续待接。现有在线数据库、工作区偏好及生产 `main` 未改。
+
+### 验证
+
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1`：新增协议/C ABI 3 项通过；覆盖严格协议、嵌套字段校验、生命周期句柄、重开持久化和空引擎。
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`：140 项通过、1 项既有 ignore（28.71 秒）。既有偶发并发/时序待办不据此关闭。
+- `cargo test -p baka-local-library -p baka-core --manifest-path rust/Cargo.toml`：52 项通过（11 + 41），新增来源分页/重开测试。
+- `cargo clippy -p baka-local-library -p baka-core --manifest-path rust/Cargo.toml --all-targets -- -D warnings`：通过。首次新增测试触发 `useless_vec`，改用数组后复跑通过，无 allow/ignore。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过。旧 host DLL 备份到忽略目录 `artifacts/local-library-bridge/` 后更新测试 DLL，不提交二进制。
+- `flutter analyze --no-pub lib/services/local_library_service.dart test/local_library_service_test.dart`：零问题。
+- `flutter test --no-pub --concurrency=1 test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/workspace_startup_admission_test.dart test/workspace_service_test.dart test/workspace_native_bridge_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart`：35 项通过。新增完整服务用例覆盖真实 C ABI、幂等批次、暂停重试、分页、关闭排空、重开 ID、旧代际和失联标记；同时断言插件 runtime catalog 为空、native 网络准入关闭，不等同系统抓包证明。
+- `flutter test --no-pub --concurrency=1 test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：23 项通过；页面/主题本轮未修改，保留中间帧/手势回归结果，不作为真机证明。
+- `git diff --check` 通过。
+- iOS 静态工程检查：`python -m unittest discover -s scripts -p test_ios_shell.py -v`，16 项通过，不是 Apple 编译或设备证明。
+
+下一步：接来源描述/授权引用与平台枚举，再实现标签索引和本地媒体解析/播放 UI；保持插件生命周期、全请求链隔离、Apple/Android native 构建验证待办。

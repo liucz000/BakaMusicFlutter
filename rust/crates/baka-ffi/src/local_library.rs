@@ -1,0 +1,208 @@
+//! Strict worker-isolate protocol. One lazily opened database per engine.
+use baka_core::local_library::Observation;
+use baka_local_library::{Commit, Library};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+pub(super) struct Owner {
+    opened: Option<(String, Library)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    version: u32,
+    command: Command,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+enum Command {
+    Open { directory: String },
+    Close { handle: String },
+    Execute { handle: String, action: Action },
+}
+#[derive(Deserialize)]
+#[serde(
+    tag = "op",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Action {
+    CreateSource {},
+    Sources {
+        after_id: Option<String>,
+        limit: u32,
+    },
+    StartScan {
+        source: String,
+    },
+    Progress {
+        source: String,
+    },
+    Pause {
+        source: String,
+        generation: String,
+    },
+    Resume {
+        source: String,
+        generation: String,
+    },
+    Cancel {
+        source: String,
+        generation: String,
+    },
+    Fail {
+        source: String,
+        generation: String,
+    },
+    CommitBatch {
+        source: String,
+        generation: String,
+        sequence: String,
+        observations: Vec<Input>,
+        complete: bool,
+    },
+    Page {
+        source: String,
+        after_id: Option<String>,
+        limit: u32,
+    },
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Input {
+    locator: String,
+    size: u64,
+    modified_ms: Option<i64>,
+}
+
+impl Owner {
+    pub fn command(&mut self, value: Value) -> Result<Value, String> {
+        let request: Request =
+            serde_json::from_value(value).map_err(|_| "local_library_invalid_protocol")?;
+        if request.version != 1 {
+            return Err("local_library_unsupported_version".into());
+        }
+        match request.command {
+            Command::Open { directory } => {
+                if self.opened.is_some() {
+                    return Err("local_library_already_open".into());
+                }
+                let directory = Path::new(&directory);
+                if !directory.is_absolute() || !directory.is_dir() {
+                    return Err("local_library_invalid_directory".into());
+                }
+                let directory = directory
+                    .canonicalize()
+                    .map_err(|_| "local_library_invalid_directory")?;
+                let library =
+                    Library::open(directory.join("local_library.db")).map_err(|e| e.to_string())?;
+                let handle = NEXT_HANDLE
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                        value.checked_add(1)
+                    })
+                    .map_err(|_| "local_library_handle_exhausted")?
+                    .to_string();
+                self.opened = Some((handle.clone(), library));
+                Ok(json!({"handle":handle}))
+            }
+            Command::Close { handle } => {
+                self.library(&handle)?;
+                self.opened = None;
+                Ok(Value::Null)
+            }
+            Command::Execute { handle, action } => {
+                let library = self.library(&handle)?;
+                execute(library, action).map_err(|e| e.to_string())
+            }
+        }
+    }
+    fn library(&mut self, handle: &str) -> Result<&mut Library, String> {
+        let (current, library) = self.opened.as_mut().ok_or("local_library_not_open")?;
+        if current != handle {
+            return Err("local_library_stale_handle".into());
+        }
+        Ok(library)
+    }
+}
+fn counter(value: &str) -> baka_local_library::Result<u64> {
+    let result = value
+        .parse::<u64>()
+        .map_err(|_| baka_local_library::Error::InvalidInput)?;
+    if result.to_string() != value {
+        return Err(baka_local_library::Error::InvalidInput);
+    }
+    Ok(result)
+}
+fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<Value> {
+    Ok(match action {
+        Action::CreateSource {} => json!({"sourceId":library.create_source()?}),
+        Action::Sources { after_id, limit } => json!(library.sources(after_id.as_deref(), limit)?),
+        Action::StartScan { source } => {
+            json!({"generation":library.start_scan(&source)?.to_string()})
+        }
+        Action::Progress { source } => {
+            let progress = library.progress(&source)?;
+            json!({"generation":progress.generation.to_string(),
+                "nextSequence":progress.next_sequence.to_string(),
+                "committedObservations":progress.committed_observations.to_string(),"state":progress.state})
+        }
+        Action::Pause { source, generation } => {
+            library.pause(&source, counter(&generation)?)?;
+            Value::Null
+        }
+        Action::Resume { source, generation } => {
+            library.resume(&source, counter(&generation)?)?;
+            Value::Null
+        }
+        Action::Cancel { source, generation } => {
+            library.cancel(&source, counter(&generation)?)?;
+            Value::Null
+        }
+        Action::Fail { source, generation } => {
+            library.fail(&source, counter(&generation)?)?;
+            Value::Null
+        }
+        Action::Page {
+            source,
+            after_id,
+            limit,
+        } => json!(library.page(&source, after_id.as_deref(), limit)?),
+        Action::CommitBatch {
+            source,
+            generation,
+            sequence,
+            observations,
+            complete,
+        } => {
+            let observations = observations
+                .into_iter()
+                .map(|i| Observation {
+                    locator: i.locator,
+                    size: i.size,
+                    modified_ms: i.modified_ms,
+                })
+                .collect();
+            let result = library.commit_batch(
+                &source,
+                counter(&generation)?,
+                counter(&sequence)?,
+                observations,
+                complete,
+            )?;
+            json!({"replayed":result==Commit::Replayed})
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

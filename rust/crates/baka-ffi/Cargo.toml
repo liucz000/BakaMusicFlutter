@@ -20,6 +20,7 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 serde = { version = "1", features = ["derive"] }
 baka-core = { workspace = true }
+baka-local-library = { workspace = true }
 baka-plugin-host = { workspace = true }
 baka-proxy = { workspace = true }
 serde_json = { version = "1", features = ["preserve_order"] }

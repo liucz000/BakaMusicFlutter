@@ -82,6 +82,19 @@ impl Library {
         })
     }
 
+    /// Discover persisted sources after reopening; bounded independently of assets.
+    pub fn sources(&self, after_id: Option<&str>, limit: u32) -> Result<Vec<String>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let mut query = self
+            .db
+            .prepare("SELECT id FROM sources WHERE id>?1 ORDER BY id LIMIT ?2")?;
+        Ok(query
+            .query_map(params![after_id.unwrap_or(""), limit], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     pub fn create_source(&mut self) -> Result<String> {
         let id = Uuid::new_v4().to_string();
         self.db

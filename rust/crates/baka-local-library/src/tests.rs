@@ -349,3 +349,22 @@ fn final_checkpoint_failure_rolls_back_missing_flags_and_can_resume_after_reopen
             .available
     );
 }
+
+#[test]
+fn sources_are_bounded_and_keyset_paginated_after_reopen() {
+    let (dir, mut library, first) = setup();
+    let second = library.create_source().unwrap();
+    let third = library.create_source().unwrap();
+    let mut expected = [first, second, third];
+    expected.sort();
+    drop(library);
+    let library = Library::open(dir.path().join("local_library.db")).unwrap();
+    assert_eq!(library.sources(None, 2).unwrap(), expected[..2]);
+    assert_eq!(
+        library.sources(Some(&expected[1]), 2).unwrap(),
+        expected[2..]
+    );
+    assert!(library.sources(Some(&expected[2]), 2).unwrap().is_empty());
+    assert!(library.sources(None, 0).is_err());
+    assert!(library.sources(None, 257).is_err());
+}

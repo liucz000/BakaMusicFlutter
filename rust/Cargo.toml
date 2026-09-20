@@ -30,6 +30,7 @@ publish = false
 
 [workspace.dependencies]
 baka-core = { path = "crates/baka-core" }
+baka-local-library = { path = "crates/baka-local-library" }
 baka-plugin-host = { path = "crates/baka-plugin-host" }
 baka-ffi = { path = "crates/baka-ffi" }
 baka-crypto = { path = "crates/baka-crypto" }

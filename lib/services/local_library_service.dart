@@ -1,0 +1,187 @@
+import '../rust/bridge.dart';
+
+/// Platform adapters provide locators verbatim; Dart performs no path matching,
+/// indexing or identity policy. This is an observation, not a file permission.
+class LocalObservation {
+  const LocalObservation({
+    required this.locator,
+    required this.size,
+    this.modifiedMs,
+  });
+  final String locator;
+  final int size;
+  final int? modifiedMs;
+
+  Map<String, Object?> toJson() => {
+    'locator': locator,
+    'size': size,
+    'modifiedMs': modifiedMs,
+  };
+}
+
+class LocalAsset {
+  LocalAsset.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      trackId = json['trackId'] as String,
+      sourceId = json['sourceId'] as String,
+      available = json['available'] as bool,
+      metadataRevision = json['metadataRevision'] as int,
+      observation = LocalObservation(
+        locator: (json['observed'] as Map)['locator'] as String,
+        size: (json['observed'] as Map)['size'] as int,
+        modifiedMs: (json['observed'] as Map)['modifiedMs'] as int?,
+      );
+  final String id;
+  final String trackId;
+  final String sourceId;
+  final bool available;
+  final int metadataRevision;
+  final LocalObservation observation;
+}
+
+enum LocalScanState { idle, running, paused, cancelled, failed, complete }
+
+class LocalScanProgress {
+  LocalScanProgress.fromJson(Map<String, dynamic> json)
+    : generation = json['generation'] as String,
+      nextSequence = json['nextSequence'] as String,
+      committedObservations = int.parse(
+        json['committedObservations'] as String,
+      ),
+      state = LocalScanState.values.byName(json['state'] as String);
+  // Rust counters travel as decimal strings, never through a JS double.
+  final String generation;
+  final String nextSequence;
+  final int committedObservations;
+  final LocalScanState state;
+}
+
+/// Explicit, lazy database owner over the existing worker-isolate bridge.
+/// Call with ensureCore's bridge and an existing application support directory.
+/// This service does not activate plugins, request permissions or scan files.
+/// Native code rejects a second open on the same engine until close completes.
+class LocalLibraryService {
+  LocalLibraryService._(this._bridge, this._handle);
+  final RustBridge _bridge;
+  final String _handle;
+  Future<void> _tail = Future<void>.value();
+  Future<void>? _closing;
+
+  static Future<LocalLibraryService> open({
+    required RustBridge bridge,
+    required String directory,
+  }) async {
+    final response = await bridge.callEntry('', '__localLibrary', [
+      {
+        'version': 1,
+        'command': {'op': 'open', 'directory': directory},
+      },
+    ]);
+    return LocalLibraryService._(
+      bridge,
+      (response as Map<String, dynamic>)['handle'] as String,
+    );
+  }
+
+  Future<T> _enqueue<T>(Future<T> Function() task) {
+    final next = _tail.then((_) => task());
+    // A failed command must not poison later inspection, retry or close.
+    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<Object?> _action(Map<String, Object?> action) {
+    if (_closing != null) {
+      return Future.error(StateError('local_library_service_closed'));
+    }
+    return _enqueue(
+      () => _bridge.callEntry('', '__localLibrary', [
+        {
+          'version': 1,
+          'command': {'op': 'execute', 'handle': _handle, 'action': action},
+        },
+      ]),
+    );
+  }
+
+  Future<String> createSource() async =>
+      ((await _action({'op': 'createSource'})) as Map)['sourceId'] as String;
+
+  Future<List<String>> sources({String? afterId, int limit = 100}) async =>
+      List<String>.unmodifiable(
+        (await _action({
+          'op': 'sources',
+          'afterId': afterId,
+          'limit': limit,
+        }) as List).cast<String>(),
+      );
+
+  Future<String> startScan(String source) async =>
+      ((await _action({'op': 'startScan', 'source': source}))
+              as Map)['generation']
+          as String;
+
+  Future<LocalScanProgress> progress(String source) async =>
+      LocalScanProgress.fromJson(
+        await _action({'op': 'progress', 'source': source})
+            as Map<String, dynamic>,
+      );
+
+  /// Returns true for an already committed identical batch. Rust owns bounds,
+  /// identity reconciliation, transaction rollback and missing-asset policy.
+  Future<bool> commitBatch({
+    required String source,
+    required String generation,
+    required String sequence,
+    required List<LocalObservation> observations,
+    required bool complete,
+  }) async =>
+      ((await _action({
+            'op': 'commitBatch',
+            'source': source,
+            'generation': generation,
+            'sequence': sequence,
+            'observations': observations
+                .map((o) => o.toJson())
+                .toList(growable: false),
+            'complete': complete,
+          })) as Map)['replayed']
+          as bool;
+
+  Future<List<LocalAsset>> page(
+    String source, {
+    String? afterId,
+    int limit = 100,
+  }) async => List<LocalAsset>.unmodifiable(
+    (await _action(
+      {'op': 'page', 'source': source, 'afterId': afterId, 'limit': limit},
+    ) as List).map((item) => LocalAsset.fromJson(item as Map<String, dynamic>)),
+  );
+
+  Future<void> pause(String source, String generation) async {
+    await _action({'op': 'pause', 'source': source, 'generation': generation});
+  }
+
+  Future<void> resume(String source, String generation) async {
+    await _action({'op': 'resume', 'source': source, 'generation': generation});
+  }
+
+  Future<void> cancel(String source, String generation) async {
+    await _action({'op': 'cancel', 'source': source, 'generation': generation});
+  }
+
+  Future<void> fail(String source, String generation) async {
+    await _action({'op': 'fail', 'source': source, 'generation': generation});
+  }
+
+  /// Reject new work immediately, drain already accepted calls, then close the
+  /// native connection. Always await before removing files or reopening.
+  Future<void> close() => _closing ??= _enqueue(() async {
+    await _bridge.callEntry('', '__localLibrary', [
+      {
+        'version': 1,
+        'command': {'op': 'close', 'handle': _handle},
+      },
+    ]);
+  });
+}

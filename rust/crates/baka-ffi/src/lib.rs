@@ -26,6 +26,7 @@
 
 use std::cell::RefCell;
 mod lazy_plugin;
+mod local_library;
 mod music_identity;
 use lazy_plugin::RegisteredPlugin;
 use std::collections::HashMap;
@@ -73,6 +74,7 @@ mod playback_stats;
 mod playback_tests;
 
 pub struct BakaEngine {
+    local_library: Mutex<local_library::Owner>,
     lx_network: baka_plugin_host::lx_network::LxNetwork,
     queue: Mutex<playback_queue::Queue>,
     listening: Mutex<playback_stats::Listening>,
@@ -436,6 +438,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let mut order: Vec<_> = hosts.keys().cloned().collect();
     order.sort();
     let engine = Box::new(BakaEngine {
+        local_library: Mutex::new(local_library::Owner::default()),
         lx_network: network,
         queue: Mutex::new(playback_queue::Queue::default()),
         listening: Mutex::new(playback_stats::Listening::default()),
@@ -900,6 +903,18 @@ unsafe fn call_impl(
             return Err("workspace_invalid_envelope".into());
         }
         let result = engine.lx_network.workspace.command(args[0].clone())?;
+        return to_c_string(result.to_string());
+    }
+
+    if entry == "__localLibrary" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("local_library_invalid_envelope".into());
+        }
+        let result = engine
+            .local_library
+            .lock()
+            .map_err(|_| "local_library_owner_poisoned")?
+            .command(args[0].clone())?;
         return to_c_string(result.to_string());
     }
 

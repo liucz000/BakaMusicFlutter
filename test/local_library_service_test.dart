@@ -1,0 +1,167 @@
+import 'dart:io';
+
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'local batches use actual C ABI on core engine and survive reopen',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-local-bridge-',
+      );
+      final bridge = await RustBridge.ensureCore();
+      LocalLibraryService? current;
+      addTearDown(() async {
+        await current?.close();
+        await directory.delete(recursive: true);
+      });
+      final service = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      current = service;
+      expect(await service.sources(), isEmpty);
+      await expectLater(
+        LocalLibraryService.open(bridge: bridge, directory: directory.path),
+        throwsA(isA<RustBridgeException>()),
+      );
+      final source = await service.createSource();
+      final generation = await service.startScan(source);
+      const observations = [
+        LocalObservation(
+          locator: 'content://provider/A%2FB',
+          size: 1024,
+          modifiedMs: 10,
+        ),
+        LocalObservation(locator: 'file:///fixture/intro.flac', size: 42),
+      ];
+      expect(
+        await service.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '0',
+          observations: observations,
+          complete: false,
+        ),
+        isFalse,
+      );
+      expect(
+        await service.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '0',
+          observations: observations,
+          complete: false,
+        ),
+        isTrue,
+      );
+      await expectLater(
+        service.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '0',
+          observations: observations.reversed.toList(),
+          complete: false,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await service.pause(source, generation);
+      await expectLater(
+        service.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '1',
+          observations: const [],
+          complete: true,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect((await service.progress(source)).state, LocalScanState.paused);
+      await service.resume(source, generation);
+      await service.commitBatch(
+        source: source,
+        generation: generation,
+        sequence: '1',
+        observations: const [],
+        complete: true,
+      );
+      final assets = await service.page(source);
+      expect(assets, hasLength(2));
+      expect(
+        assets.map((a) => a.observation.locator),
+        contains('content://provider/A%2FB'),
+      );
+      final first = await service.page(source, limit: 1);
+      expect(
+        (await service.page(
+          source,
+          afterId: first.single.id,
+          limit: 1,
+        )).single.id,
+        assets.last.id,
+      );
+      final pending = service.progress(source);
+      final closing = service.close();
+      await expectLater(service.sources(), throwsStateError);
+      expect((await pending).committedObservations, 2);
+      await closing;
+      await service.close();
+      final reopened = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      current = reopened;
+      expect(await reopened.sources(), [source]);
+      expect(
+        (await reopened.page(source)).map((a) => a.id),
+        assets.map((a) => a.id),
+      );
+      expect(
+        (await reopened.page(source)).map((a) => a.trackId),
+        assets.map((a) => a.trackId),
+      );
+      final next = await reopened.startScan(source);
+      await expectLater(
+        reopened.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '2',
+          observations: const [],
+          complete: true,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await reopened.commitBatch(
+        source: source,
+        generation: next,
+        sequence: '0',
+        observations: const [],
+        complete: true,
+      );
+      expect((await reopened.page(source)).every((a) => !a.available), isTrue);
+      final profile =
+          await bridge.callEntry('', '__startupProfile', const []) as Map;
+      expect(profile['runtimeStates'], isEmpty);
+      final policy = await bridge.callEntry('', '__workspace', [
+        {
+          'version': 1,
+          'command': {'op': 'snapshot'},
+        },
+      ]) as Map;
+      expect(policy['networkAllowed'], isFalse);
+      expect(
+        await directory
+            .list()
+            .map((file) => file.path.split(Platform.pathSeparator).last)
+            .toList(),
+        contains('local_library.db'),
+      );
+    },
+  );
+}
