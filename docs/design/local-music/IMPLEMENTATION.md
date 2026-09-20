@@ -523,7 +523,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 24：导入控制器关闭/恢复竞态修复
 
-状态：生命周期屏障修复完成（this commit），Windows host 回归通过；生产页面组合仍待接线。
+状态：生命周期屏障修复完成（`7dc32b9`），Windows host 回归通过；生产页面组合仍待接线。
 
 - 修复已接受但尚未执行的 start 在 shutdown/dispose 后仍创建 native 扫描的问题：执行队列入口重新检查生命周期，关闭优先于未开始工作。
 - 修复 resume 等待异步 progress/恢复命令时 dispose 后重新打开调度的问题：每次异步边界后重新检查，调度回调也显式阻止已关闭/卸载 owner。已进入 native 的单次操作仍需等待；不宣称中断阻塞系统调用。
@@ -532,3 +532,18 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`flutter analyze --no-pub lib/services/local_import_controller.dart test/local_import_controller_test.dart` 零问题；`flutter test --no-pub --concurrency=1 test/local_import_controller_test.dart test/local_import_panel_test.dart test/local_track_list_test.dart` 10 项通过。真实 Rust 服务外仅增加 progress 响应闸门，确定性覆盖异步恢复期间 dispose 后零扫描步数、原会话仍暂停且可清理；关闭抢先于排队启动时 generation 不变；外部新扫描使旧 resume 报错，旧 shutdown 不取消新代际。既有暂停/继续/完成/取消和组件回归继续通过。`git diff --check` 通过。
 
 未改 native ABI、生产路由、导航/主题或平台授权；本轮未构建 native、未执行导航专项，无 Apple/Android 设备或真实出声证明。后续仍需组合目录选择、页面与库 owner 的打开/关闭流程。
+
+
+## 切片 25：本地库会话 owner 组合
+
+状态：LocalMusicSession 服务组合完成（this commit），Windows host 回归通过；尚未接生产入口或系统选择器。
+
+- 显式 open 创建 library/importer/resolver，统一目录导入、来源选择、选中描述符、busy/error 与列表 revision 通知。来源选择不等于授权，不自动激活插件或改变播放队列。
+- importDirectory 仅供已完成平台授权核验的适配器调用：串行取消/释放旧扫描，登记来源、确认 availability、绑定 canonical 目录，再开始扫描。绑定失败不替换选中来源；登记记录可能已存在，非跨平台原子事务。
+- selectSource 支持浏览持久化来源而不重新授予权限/启动扫描；showImportProgress 仅在选中来源与导入来源一致时为真，避免显示另一个来源的进度。完成/取消/错误推进列表 revision，上层可用于 LocalTrackList 刷新。
+- close 阻止新工作，等待已接受操作结束，shutdown importer 后关闭数据库，成功幂等；失败允许重试。dispose 要求先 await close。调用方仍负责绑定/解绑 PlayerService 的本地解析器，关闭不停止已安装音源。
+- 重开库仅恢复数据，播放仍要求重新核验平台引用/目录绑定；已排队但尚未执行的导入在 close 后报错，不偷偷创建扫描。
+
+验证：`flutter analyze --no-pub lib/services/local_music_session.dart test/local_music_session_test.dart` 零问题；`flutter test --no-pub --concurrency=1 test/local_music_session_test.dart test/local_import_controller_test.dart test/local_playback_test.dart` 3 项通过。新测试用真实 Rust/SQLite/临时目录，覆盖两来源导入/切换、无效目录、显示进度归属、解析器、错误恢复、关闭/重开/重新绑定、稳定身份、队列快照不变以及提前 dispose/关闭抢先于排队导入。首次样式提示已修正；队列断言初版比较 replace 的 action=play 与 snapshot 的 action=none，改成两次 snapshot 对比后重跑通过，并未改变业务实现。`git diff --check` 通过。
+
+边界：会话不是 OS 授权适配器，不支持将 content URI 冒充本地目录。系统选择器、页面组合、应用级单 owner 接线、跨进程授权恢复和真实出声仍待完成。未改导航/主题/生产 main，未跑导航专项或移动构建/设备。

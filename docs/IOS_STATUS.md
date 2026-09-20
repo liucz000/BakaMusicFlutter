@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地库会话管理（2026-09-21）
+
+- 已实现（this commit，Windows host）：LocalMusicSession 组合共享库、导入控制器、解析器和来源选择，统一串行操作/关闭并提供列表 revision；定向 analyze 零问题，真实 Rust 会话/导入/播放 3 项回归通过。
+- 未接 iOS 系统选择器、security-scoped 引用、生产页面或 PlayerService owner。Apple 构建/设备、真实出声、免费账户签名续签及 parity 待办保持开放。
+
 ## 本地导入关闭竞态（2026-09-21）
 
-- 已修复（this commit，Windows host）：共享控制器排队 start、异步 resume 和调度回调增加关闭屏障；恢复校验来源代际，旧会话清理不取消新扫描。定向 analyze 零问题，控制器/组件回归 10 项通过，含真实 Rust 服务与确定性响应闸门。
+- 已修复（`7dc32b9`，Windows host）：共享控制器排队 start、异步 resume 和调度回调增加关闭屏障；恢复校验来源代际，旧会话清理不取消新扫描。定向 analyze 零问题，控制器/组件回归 10 项通过，含真实 Rust 服务与确定性响应闸门。
 - 不新增平台权限或后台任务，不中断已进入 native 的单次操作。生产页面 owner 接线、Apple 构建/设备、security-scoped、免费账户签名续签及 parity 待办保持开放。
 
 ## 本地曲目分页组件（2026-09-21）

@@ -1,0 +1,131 @@
+import 'dart:io';
+
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/local_import_controller.dart';
+import 'package:baka_music/services/local_media_resolver.dart';
+import 'package:baka_music/services/local_music_session.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> complete(LocalMusicSession session) async {
+  for (var i = 0; i < 500; i++) {
+    if (session.importer.phase == LocalImportPhase.complete) return;
+    if (session.importer.phase == LocalImportPhase.error) {
+      throw session.importer.error!;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  throw StateError('fixture_import_timeout');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'session owns selection import resolver and close without queue changes',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final temp = await Directory.systemTemp.createTemp('baka-local-session-');
+      final first = await Directory('${temp.path}/first').create();
+      final second = await Directory('${temp.path}/second').create();
+      await File('${first.path}/one.flac').writeAsBytes([0]);
+      await File('${second.path}/two.wav').writeAsBytes([1]);
+      final bridge = await RustBridge.ensureCore();
+      bridge.playbackQueue({
+        'command': 'replace',
+        'index': 0,
+        'tracks': [
+          {
+            'platform': '__local_library__',
+            'raw': {'id': 'existing', 'title': 'Existing'},
+          },
+        ],
+      });
+      final queue = bridge.playbackQueue({'command': 'snapshot'});
+      var session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: temp.path,
+      );
+      addTearDown(() async {
+        await session.close();
+        session.dispose();
+        await temp.delete(recursive: true);
+      });
+      expect(() => session.dispose(), throwsStateError);
+      expect(session.selected, isNull);
+      await session.importDirectory(
+        label: 'First',
+        grantRef: 'first-key',
+        directory: first.path,
+      );
+      await complete(session);
+      final sourceId = session.selected!.id;
+      final firstRevision = session.revision;
+      final asset = (await session.library.page(sourceId)).single;
+      final source = await session.resolver.resolve(
+        LocalMediaResolver.track(asset, title: 'One'),
+      );
+      expect(Uri.parse(source.url).scheme, 'file');
+      expect(session.importer.hasSession, isFalse);
+      expect(session.busy, isFalse);
+      await expectLater(
+        session.importDirectory(
+          label: 'Bad',
+          grantRef: 'bad-key',
+          directory: '${temp.path}/missing',
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(session.selected!.id, sourceId);
+      expect(session.error, isNotNull);
+      expect(session.busy, isFalse);
+      await session.importDirectory(
+        label: 'Second',
+        grantRef: 'second-key',
+        directory: second.path,
+      );
+      await complete(session);
+      expect(session.selected!.id, isNot(sourceId));
+      expect(session.revision, greaterThan(firstRevision));
+      expect(session.error, isNull);
+      expect(session.showImportProgress, isTrue);
+      await session.selectSource(sourceId);
+      expect(session.showImportProgress, isFalse);
+      expect(session.selected!.id, sourceId);
+      final closing = session.close();
+      await expectLater(session.selectSource(sourceId), throwsStateError);
+      await closing;
+      await session.close();
+      session.dispose();
+      session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: temp.path,
+      );
+      await session.selectSource(sourceId);
+      expect((await session.library.page(sourceId)).single.id, asset.id);
+      await expectLater(
+        session.resolver.resolve(LocalMediaResolver.track(asset, title: 'One')),
+        throwsA(isA<RustBridgeException>()),
+      );
+      // Reacquiring an explicit binding is required after owner restart.
+      await session.importDirectory(
+        label: 'First',
+        grantRef: 'first-key',
+        directory: first.path,
+      );
+      await complete(session);
+      expect(
+        (await session.library.page(sourceId)).single.trackId,
+        asset.trackId,
+      );
+      final queued = session.importDirectory(
+        label: 'Second',
+        grantRef: 'second-key',
+        directory: second.path,
+      );
+      final rejected = expectLater(queued, throwsStateError);
+      await session.close();
+      await rejected;
+      expect(bridge.playbackQueue({'command': 'snapshot'}), queue);
+    },
+  );
+}

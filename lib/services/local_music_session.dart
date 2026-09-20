@@ -1,0 +1,170 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../rust/bridge.dart';
+import 'local_import_controller.dart';
+import 'local_library_service.dart';
+import 'local_media_resolver.dart';
+
+/// Application owner for an explicitly opened local library. No automatic
+/// plugin activation, directory selection, permission grant or queue mutation.
+class LocalMusicSession extends ChangeNotifier {
+  LocalMusicSession._(this.library) {
+    importer = LocalImportController(library);
+    resolver = LocalMediaResolver(library);
+    importer.addListener(_onImport);
+  }
+  final LocalLibraryService library;
+  late final LocalImportController importer;
+  late final LocalMediaResolver resolver;
+  LocalSource? _selected;
+  LocalSource? get selected => _selected;
+  String? _importSource;
+  bool get showImportProgress =>
+      _selected != null && _selected!.id == _importSource;
+  int _revision = 0;
+  int get revision => _revision;
+  bool _busy = false;
+  bool get busy => _busy;
+  Object? _error;
+  Object? get error => _error;
+  bool _closing = false, _closed = false, _disposed = false;
+  Future<void> _tail = Future.value();
+  Future<void>? _close;
+  LocalImportPhase _lastPhase = LocalImportPhase.idle;
+
+  static Future<LocalMusicSession> open({
+    required RustBridge bridge,
+    required String directory,
+  }) async => LocalMusicSession._(
+    await LocalLibraryService.open(bridge: bridge, directory: directory),
+  );
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void _onImport() {
+    final phase = importer.phase;
+    if (phase != _lastPhase &&
+        (phase == LocalImportPhase.complete ||
+            phase == LocalImportPhase.cancelled ||
+            phase == LocalImportPhase.error)) {
+      _revision++;
+    }
+    _lastPhase = phase;
+    _notify();
+  }
+
+  Future<void> _enqueue(Future<void> Function() task) {
+    final result = _tail.then((_) => task());
+    _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  void _checkOpen() {
+    if (_closing || _disposed) throw StateError('local_music_session_closed');
+  }
+
+  /// Call only after the platform has verified this grant reference and local
+  /// directory. content:// and security-scoped resources need their own adapter.
+  /// Reselecting cancels/releases the previous scan before binding a new root.
+  Future<void> importDirectory({
+    required String label,
+    required String grantRef,
+    required String directory,
+  }) {
+    if (_closing || _disposed) {
+      return Future.error(StateError('local_music_session_closed'));
+    }
+    return _enqueue(() async {
+      _checkOpen();
+      _busy = true;
+      _error = null;
+      _notify();
+      try {
+        await importer.cancel();
+        _checkOpen();
+        var source = await library.registerSource(
+          label: label,
+          kind: LocalSourceKind.directory,
+          grantRef: grantRef,
+        );
+        _checkOpen();
+        source = await library.setSourceAvailability(
+          source: source.id,
+          generation: source.generation,
+          availability: LocalSourceAvailability.available,
+        );
+        _checkOpen();
+        final root = await library.bindDirectoryImport(
+          source: source.id,
+          generation: source.generation,
+          grantRef: grantRef,
+          directory: directory,
+        );
+        _checkOpen();
+        // Publish only a successfully bound selection, not an invalid path.
+        _selected = source;
+        _importSource = source.id;
+        _revision++;
+        await importer.start(source: source.id, directory: root);
+        _selected = await library.source(source.id);
+      } catch (failure) {
+        _error = failure;
+        rethrow;
+      } finally {
+        _busy = false;
+        _notify();
+      }
+    });
+  }
+
+  /// The UI may browse persisted sources without regranting/restarting scans.
+  Future<void> selectSource(String id) {
+    if (_closing || _disposed) {
+      return Future.error(StateError('local_music_session_closed'));
+    }
+    return _enqueue(() async {
+      _checkOpen();
+      final source = await library.source(id);
+      _checkOpen();
+      // Do not display progress from a different source under the new selection.
+      await importer.cancel();
+      _checkOpen();
+      _selected = source;
+      _revision++;
+      _error = null;
+      _notify();
+    });
+  }
+
+  /// Stop using resolver before closing. Caller owns the player binding; closing
+  /// never stops an already installed audio source or changes the playback queue.
+  Future<void> close() {
+    _closing = true;
+    return _close ??=
+        _enqueue(() async {
+          if (_closed) return;
+          await importer.shutdown();
+          await library.close();
+          _closed = true;
+          importer.removeListener(_onImport);
+          importer.dispose();
+        }).catchError((Object failure) {
+          _close = null;
+          throw failure;
+        });
+  }
+
+  @override
+  void dispose() {
+    // Lifecycle owner must await close first. Keep native cleanup explicit.
+    if (!_closed) {
+      throw StateError('await_local_music_session_close_before_dispose');
+    }
+    _disposed = true;
+    super.dispose();
+  }
+}
