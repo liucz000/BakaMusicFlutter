@@ -23,3 +23,5 @@ pub use track::{Album, Artist, RawId, Track};
 
 pub mod playlist_sync;
 pub mod workspace;
+
+pub mod local_library;
