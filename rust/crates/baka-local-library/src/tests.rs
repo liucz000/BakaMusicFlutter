@@ -405,7 +405,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        2
+        3
     );
     drop(library);
     assert_eq!(
@@ -558,4 +558,191 @@ fn failed_v2_migration_rolls_back_all_alterations_and_version() {
         .query_row("SELECT id FROM sources", [], |r| r.get(0))
         .unwrap();
     assert_eq!(id, "keep");
+}
+fn parsed_metadata(title: &str) -> serde_json::Value {
+    serde_json::json!({"status":"parsed","title":title,"artists":["Artist"],
+        "album":"Album","durationMs":1000,"sampleRate":8000,"channels":1,"bitDepth":16})
+}
+
+#[test]
+fn metadata_is_durable_bounded_idempotent_and_stale_after_refresh() {
+    let (dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("one"), obs("two")], true)
+        .unwrap();
+    let initial = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    assert!(initial.stale && initial.metadata.is_none());
+    assert!(
+        lib.store_metadata(&initial.asset, generation, &parsed_metadata("Title"))
+            .unwrap()
+    );
+    let stored = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    assert!(!stored.stale);
+    assert_eq!(stored.asset.metadata_revision, 1);
+    assert!(
+        lib.store_metadata(&stored.asset, generation, &parsed_metadata("Title"))
+            .unwrap()
+    );
+    assert!(
+        !lib.store_metadata(&initial.asset, generation, &parsed_metadata("Older"))
+            .unwrap()
+    );
+    assert_eq!(lib.asset(&stored.asset.id).unwrap().metadata_revision, 1);
+    assert_eq!(
+        lib.metadata_page(&source, Some(&stored.asset.id), 1)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(lib.metadata_page(&source, None, 257).is_err());
+    drop(lib);
+    let mut lib = Library::open(dir.path().join("local_library.db")).unwrap();
+    assert_eq!(
+        lib.metadata_page(&source, None, 1).unwrap()[0].metadata,
+        Some(parsed_metadata("Title"))
+    );
+    let next = lib.start_scan(&source).unwrap();
+    let mut changed = stored.asset.observed.clone();
+    changed.size += 1;
+    lib.commit_batch(&source, next, 0, vec![changed], true)
+        .unwrap();
+    assert!(
+        !lib.store_metadata(&stored.asset, generation, &parsed_metadata("Late"))
+            .unwrap()
+    );
+    let entry = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    assert!(entry.stale);
+    assert_eq!(entry.metadata.unwrap()["title"], "Title");
+    assert!(
+        lib.store_metadata(&entry.asset, next, &parsed_metadata("New"))
+            .unwrap()
+    );
+    assert_eq!(lib.asset(&entry.asset.id).unwrap().metadata_revision, 2);
+}
+
+#[test]
+fn metadata_payload_revision_and_stale_flag_roll_back_together() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("one")], true)
+        .unwrap();
+    let asset = lib.page(&source, None, 1).unwrap().remove(0);
+    lib.db
+        .execute_batch(
+            "CREATE TRIGGER fail_metadata BEFORE UPDATE OF metadata_stale ON tracks
+        BEGIN SELECT RAISE(ABORT,'fixture'); END;",
+        )
+        .unwrap();
+    assert!(
+        lib.store_metadata(&asset, generation, &parsed_metadata("Title"))
+            .is_err()
+    );
+    let entry = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    assert!(entry.metadata.is_none() && entry.stale);
+    assert_eq!(entry.asset.metadata_revision, 0);
+    lib.db.execute_batch("DROP TRIGGER fail_metadata;").unwrap();
+    let mut invalid = parsed_metadata("Title");
+    invalid["status"] = serde_json::json!("unavailable");
+    assert!(lib.store_metadata(&asset, generation, &invalid).is_err());
+    lib.set_source_availability(&source, generation, "offline")
+        .unwrap();
+    assert!(
+        !lib.store_metadata(&asset, generation, &parsed_metadata("Title"))
+            .unwrap()
+    );
+    assert!(
+        lib.metadata_page(&source, None, 1).unwrap()[0]
+            .metadata
+            .is_none()
+    );
+}
+
+#[test]
+fn metadata_never_accepts_unknown_mtime_or_a_missing_asset() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    let mut observed = obs("one");
+    observed.modified_ms = None;
+    lib.commit_batch(&source, generation, 0, vec![observed], true)
+        .unwrap();
+    let asset = lib.page(&source, None, 1).unwrap().remove(0);
+    assert!(
+        !lib.store_metadata(&asset, generation, &parsed_metadata("Title"))
+            .unwrap()
+    );
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![], true)
+        .unwrap();
+    assert!(
+        !lib.store_metadata(&asset, generation, &parsed_metadata("Title"))
+            .unwrap()
+    );
+}
+
+#[test]
+fn v2_metadata_migration_and_failure_preserve_existing_database() {
+    for conflicting in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("schema.sql")).unwrap();
+        db.execute_batch(include_str!("migration_v2.sql")).unwrap();
+        db.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        db.pragma_update(None, "user_version", 2).unwrap();
+        db.execute_batch("INSERT INTO sources(id) VALUES('legacy');
+            INSERT INTO assets(id,source_id,locator,size,available,seen_generation) VALUES('a','legacy','song',42,1,1);
+            INSERT INTO tracks(id,asset_id,metadata_revision) VALUES('t','a',7);").unwrap();
+        if conflicting {
+            db.execute_batch("CREATE TABLE track_metadata(untouched INTEGER);")
+                .unwrap();
+        }
+        drop(db);
+        if conflicting {
+            assert!(Library::open(&path).is_err());
+            let db = Connection::open(path).unwrap();
+            assert_eq!(
+                db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                    .unwrap(),
+                2
+            );
+            assert_eq!(
+                db.query_row::<i64, _, _>("SELECT metadata_revision FROM tracks", [], |r| r.get(0))
+                    .unwrap(),
+                7
+            );
+        } else {
+            let lib = Library::open(path).unwrap();
+            let entry = lib.metadata_page("legacy", None, 1).unwrap().remove(0);
+            assert_eq!(entry.asset.track_id, "t");
+            assert_eq!(entry.asset.metadata_revision, 7);
+            assert!(entry.metadata.is_none());
+            assert_eq!(
+                lib.db
+                    .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                    .unwrap(),
+                3
+            );
+        }
+    }
+}
+#[test]
+fn metadata_rejects_old_generation_even_when_file_observation_is_unchanged() {
+    let (dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("one")], true)
+        .unwrap();
+    let snapshot = lib.page(&source, None, 1).unwrap().remove(0);
+    let mut other = Library::open(dir.path().join("local_library.db")).unwrap();
+    other.start_scan(&source).unwrap();
+    assert_eq!(lib.asset(&snapshot.id).unwrap(), snapshot);
+    assert!(
+        !lib.store_metadata(&snapshot, generation, &parsed_metadata("Late"))
+            .unwrap()
+    );
+    assert!(
+        lib.metadata_page(&source, None, 1).unwrap()[0]
+            .metadata
+            .is_none()
+    );
 }

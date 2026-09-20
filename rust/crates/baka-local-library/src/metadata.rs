@@ -1,0 +1,134 @@
+//! Durable parsed metadata, guarded against stale scans and concurrent writers.
+use super::*;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Metadata {
+    status: String,
+    title: Option<String>,
+    artists: Vec<String>,
+    album: Option<String>,
+    duration_ms: Option<u64>,
+    sample_rate: Option<u32>,
+    channels: Option<u8>,
+    bit_depth: Option<u8>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetadataEntry {
+    pub asset: Asset,
+    pub metadata: Option<Value>,
+    pub stale: bool,
+}
+impl Library {
+    /// False means stale input. Failed transactions leave both payload and revision intact.
+    pub fn store_metadata(
+        &mut self,
+        expected: &Asset,
+        generation: u64,
+        payload: &Value,
+    ) -> Result<bool> {
+        let metadata: Metadata = serde_json::from_value(payload.clone())?;
+        let valid_text = |s: &str| !s.trim().is_empty() && s.chars().count() <= 4096;
+        if metadata.status != "parsed"
+            || metadata.artists.len() > 32
+            || metadata.artists.iter().any(|s| !valid_text(s))
+            || metadata.title.as_deref().is_some_and(|s| !valid_text(s))
+            || metadata.album.as_deref().is_some_and(|s| !valid_text(s))
+            || metadata
+                .duration_ms
+                .is_some_and(|n| n == 0 || n > i64::MAX as u64)
+            || metadata.sample_rate == Some(0)
+            || metadata.channels == Some(0)
+            || metadata.bit_depth == Some(0)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let serialized = serde_json::to_string(payload)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx.query_row(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
+             FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.id=?1",
+            [&expected.id], row_asset).optional()?;
+        if current.as_ref() != Some(expected)
+            || !expected.available
+            || expected.observed.modified_ms.is_none()
+        {
+            return Ok(false);
+        }
+        let (epoch, availability): (i64, String) = tx.query_row(
+            "SELECT generation,availability FROM sources WHERE id=?1",
+            [&expected.source_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if epoch != signed(generation)? || availability != "available" {
+            return Ok(false);
+        }
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT payload FROM track_metadata WHERE asset_id=?1",
+                [&expected.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if old.as_deref() != Some(&serialized) {
+            let revision = expected
+                .metadata_revision
+                .checked_add(1)
+                .ok_or(Error::InvalidInput)?;
+            tx.execute(
+                "INSERT INTO track_metadata(asset_id,payload) VALUES(?1,?2)
+                ON CONFLICT(asset_id) DO UPDATE SET payload=excluded.payload",
+                params![expected.id, serialized],
+            )?;
+            tx.execute(
+                "UPDATE tracks SET metadata_revision=?1 WHERE asset_id=?2",
+                params![signed(revision)?, expected.id],
+            )?;
+        }
+        tx.execute(
+            "UPDATE tracks SET metadata_stale=0 WHERE asset_id=?1",
+            [&expected.id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Indexed, bounded keyset page including never-parsed and stale entries.
+    pub fn metadata_page(
+        &self,
+        source: &str,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MetadataEntry>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let mut query = self.db.prepare(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+                m.payload,t.metadata_stale
+             FROM assets a JOIN tracks t ON t.asset_id=a.id
+             LEFT JOIN track_metadata m ON m.asset_id=a.id
+             WHERE a.source_id=?1 AND a.id>?2 ORDER BY a.id LIMIT ?3")?;
+        let rows = query.query_map(params![source, after_id.unwrap_or(""), limit], |r| {
+            Ok((
+                row_asset(r)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, bool>(9)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (asset, payload, stale) = row?;
+            Ok(MetadataEntry {
+                asset,
+                metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
+                stale,
+            })
+        })
+        .collect()
+    }
+}

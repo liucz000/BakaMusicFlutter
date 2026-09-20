@@ -97,6 +97,10 @@ void main() {
       expect(resolved.sourceId, source.id);
       expect(resolved.uri.scheme, 'file');
       expect(resolved.metadata.status, 'unavailable');
+      expect(resolved.metadataPersistence, 'skipped');
+      final unparsed = (await library.metadataPage(source.id)).single;
+      expect(unparsed.metadata, isNull);
+      expect(unparsed.stale, isTrue);
       expect(resolved.metadata.title, '短曲');
       expect(resolved.metadata.durationMs, isNull);
       expect(await File.fromUri(resolved.uri).readAsBytes(), [0, 1, 2]);

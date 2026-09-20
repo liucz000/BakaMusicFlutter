@@ -141,6 +141,11 @@ enum Action {
         observations: Vec<Input>,
         complete: bool,
     },
+    MetadataPage {
+        source: String,
+        after_id: Option<String>,
+        limit: u32,
+    },
     Page {
         source: String,
         after_id: Option<String>,
@@ -238,11 +243,39 @@ impl Owner {
                 if !canonical.starts_with(&root.directory) {
                     return Err("local_library_asset_outside_root".into());
                 }
+                let before = file_stamp(&canonical);
                 let metadata = metadata::read(&canonical);
+                let after = file_stamp(&canonical);
+                let unchanged = before.is_some()
+                    && before == after
+                    && before.is_some_and(|(size, modified)| {
+                        let millis = modified
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .ok()
+                            .and_then(|d| i64::try_from(d.as_millis()).ok());
+                        size == asset.observed.size
+                            && millis.is_some()
+                            && millis == asset.observed.modified_ms
+                    });
+                let persistence = if metadata["status"] != "parsed" {
+                    "skipped"
+                } else if !unchanged {
+                    "stale"
+                } else {
+                    match self.library(&handle)?.store_metadata(
+                        &asset,
+                        counter(&source.generation).map_err(|e| e.to_string())?,
+                        &metadata,
+                    ) {
+                        Ok(true) => "stored",
+                        Ok(false) => "stale",
+                        Err(_) => "failed",
+                    }
+                };
                 let uri = reqwest::Url::from_file_path(canonical)
                     .map_err(|_| "local_library_asset_invalid_uri")?;
                 Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
-                    "sourceId":asset.source_id,"uri":uri.as_str(),"metadata":metadata}))
+                    "sourceId":asset.source_id,"uri":uri.as_str(),"metadata":metadata,"metadataPersistence":persistence}))
             }
             Command::DirectoryBind {
                 handle,
@@ -469,6 +502,11 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.fail(&source, counter(&generation)?)?;
             Value::Null
         }
+        Action::MetadataPage {
+            source,
+            after_id,
+            limit,
+        } => json!(library.metadata_page(&source, after_id.as_deref(), limit)?),
         Action::Page {
             source,
             after_id,
@@ -525,4 +563,12 @@ fn check_media_path(path: &Path, directory: bool) -> Result<(), String> {
         return Err("local_library_asset_not_file".into());
     }
     Ok(())
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return None;
+    }
+    Some((metadata.len(), metadata.modified().ok()?))
 }

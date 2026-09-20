@@ -47,6 +47,7 @@ class LocalMediaResolver {
         url: resolved.uri.toString(),
         audioInfo: {
           'metadataStatus': metadata.status,
+          'metadataPersistence': resolved.metadataPersistence,
           'sampleRate': metadata.sampleRate,
           'channels': metadata.channels,
           'bitDepth': metadata.bitDepth,

@@ -121,7 +121,7 @@ void main() {
       await File('${media.path}/second.wav')
           .writeAsBytes(_wave('Second title'));
       final bridge = await RustBridge.ensureCore();
-      final library = await LocalLibraryService.open(
+      var library = await LocalLibraryService.open(
         bridge: bridge,
         directory: temp.path,
       );
@@ -181,6 +181,22 @@ void main() {
         fresh: true,
       );
       expect(detailed.quality, 'local');
+      final persisted = (await library.metadataPage(
+        source.id,
+        limit: 1,
+      )).single;
+      expect(persisted.asset.id, assets.first.id);
+      expect(persisted.asset.metadataRevision, 1);
+      expect(persisted.stale, isFalse);
+      expect(persisted.metadata?.status, 'parsed');
+      expect(
+        (await library.metadataPage(
+          source.id,
+          afterId: persisted.asset.id,
+          limit: 1,
+        )).single.metadata,
+        isNull,
+      );
       final expectedTitle =
           assets.first.observation.locator.endsWith('first.wav')
           ? 'First title'
@@ -267,6 +283,24 @@ void main() {
       expect(audio.installed, hasLength(2));
       expect(audio.audible, isFalse);
       expect(player.currentTrack.value?.id, assets.first.trackId);
+      player.setLocalMediaResolver(null);
+      await library.close();
+      library = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: temp.path,
+      );
+      final reopened = await library.metadataPage(source.id);
+      expect(reopened, hasLength(2));
+      expect(reopened.first.metadata?.title, expectedTitle);
+      expect(
+        reopened.every((entry) => entry.asset.metadataRevision == 1),
+        isTrue,
+      );
+      // Listing saved tags needs no root binding; playback still does.
+      await expectLater(
+        library.resolveAsset(assets.last.id),
+        throwsA(isA<RustBridgeException>()),
+      );
     },
   );
 }

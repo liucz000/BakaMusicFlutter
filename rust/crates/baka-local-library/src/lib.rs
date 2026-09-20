@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 pub mod directory;
 pub mod directory_import;
+mod metadata;
 mod sources;
+pub use metadata::MetadataEntry;
 pub use sources::Source;
 
 const APPLICATION_ID: i64 = 0x42414b4c;
@@ -76,12 +78,16 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2].contains(&version) || app != APPLICATION_ID {
+        } else if ![1, 2, 3].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
             tx.execute_batch(include_str!("migration_v2.sql"))?;
             tx.pragma_update(None, "user_version", 2)?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("migration_v3.sql"))?;
+            tx.pragma_update(None, "user_version", 3)?;
         }
         tx.commit()?;
         Ok(Self { db })

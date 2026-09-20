@@ -447,7 +447,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 19：本地音频标签与播放显示
 
-状态：按需只读元数据解析及播放显示接线完成（this commit），Windows host 验证通过。尚非持久化元数据索引，也不等于导入界面或真实出声闭环已完成。
+状态：按需只读元数据解析及播放显示接线完成（`2e20e63`），Windows host 验证通过。尚非持久化元数据索引，也不等于导入界面或真实出声闭环已完成。
 
 - 复用现有 Rust Lofty 依赖，在 resolveAsset 完成来源/代际/根目录/普通文件校验后读取音频内容，返回标题、歌手列表、专辑、时长、采样率、声道和位深。优先主标签，其次首个标签；无标题时回退文件名。歌手字段保留原始列表，不按斜杠擅自拆分。
 - 关闭封面读取，不写回源文件。单次探测读取预算 8 MiB、read/seek 操作预算 16,384，返回单字段最多 4,096 个 Unicode 标量、最多 32 个歌手。预算不是超时或总内存硬上限，不修改 Lofty 全局分配设置；阻塞文件系统调用仍需后续平台生命周期处理。
@@ -459,3 +459,20 @@ PlayerService.instance.setLocalMediaResolver(null);
 `flutter analyze --no-pub lib/services/local_library_service.dart lib/services/local_media_resolver.dart lib/services/quality_resolver.dart lib/services/player_service.dart test/local_playback_test.dart test/local_directory_import_test.dart` 零问题。`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_directory_import_test.dart test/local_library_service_test.dart test/playback_loading_test.dart test/playback_quality_scope_test.dart test/playback_restore_test.dart test/player_queue_test.dart` 13 项通过。Flutter 新用有效生成 WAV 经真实 Rust/SQLite/FFI 解析，验证显示元数据与 MediaItem 参数；音频输出仍为替身，不是实际解码/出声或系统锁屏证明。旧 DLL 在忽略目录 `artifacts/local-audio-metadata/`，未提交二进制。`git diff --check` 通过。
 
 边界：元数据暂不写入 tracks.metadata_revision/stale 索引；列表标题、历史、收藏与新元数据库整合、封面/歌词、平台选择器和用户导入交互仍待办。生产启动不变；没有 Android/iOS 构建、设备、性能或全应用零联网证明；未改导航/主题，导航专项本轮未运行。
+
+
+## 切片 20：本地标签持久化与分页查询
+
+状态：Rust SQLite v3、持久化写入屏障及共享分页接口完成（this commit），Windows host 验证通过。当前只保存已按需解析的曲目，尚未自动遍历全库填充标签或建立全文搜索索引。
+
+- v1/v2 在同一 IMMEDIATE 事务内迁移至 v3，新增 track_metadata 表，以 assetId 外键保存已解析标签 JSON，保留曲目身份和原 metadata_revision。迁移出错整体回滚，未知高版本继续拒绝。
+- 解析入口比较读前/读后的文件大小、完整修改时间，并要求匹配扫描保存的大小/毫秒时间；未知时间不写入。数据库事务再次核对来源 generation/availability、完整资产快照及元数据版本；过期任务不覆盖新版本。
+- 仅 parsed 结果写入。payload、metadata_revision 和 metadata_stale 原子提交；内容未变不增加 revision，文件重新扫描变化时保留旧标签并标记 stale。SQL 失败不留下半更新。指纹不是内容哈希；同大小/时间伪装变更及 TOCTOU 仍非严格保护。
+- resolveAsset 增加 metadataPersistence（stored / skipped / stale / failed），Dart 服务及音频诊断可读取；标签持久化失败不使已解析本地 URI 转入在线换源。仍每次重新检查/解析文件，本轮不以缓存标签跳过文件校验。
+- metadataPage 按 source + assetId keyset 分页，每页 1–256；返回资产、可空标签及 stale，使用 SQLite 索引和 LEFT JOIN，包含未解析/失效资产。已存标签列表不要求根目录绑定，播放仍要求；离线状态需另读来源描述符。stale 随扫描观测更新，不是实时文件监控。
+
+验证（Windows host）：`cargo test -p baka-local-library --manifest-path rust/Cargo.toml` 30 项、`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library:: -- --test-threads=1` 10 项通过；native build 通过。新增持久化/重开、分页边界、同内容幂等、文件变化旧结果、独立 owner 新代际（文件不变）、未知 mtime/缺失资产、离线、写入故障回滚及 v2 升级/迁移冲突测试；既有 v1 迁移测试更新到 v3。
+
+`flutter analyze --no-pub lib/services/local_library_service.dart lib/services/local_media_resolver.dart test/local_playback_test.dart test/local_directory_import_test.dart` 零问题。`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_directory_import_test.dart test/local_library_service_test.dart test/playback_loading_test.dart test/playback_restore_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 11 项通过，包含有效 WAV 解析入库、重复解析 revision 不增长、未解析页及关闭/重开后无根绑定读取标签。旧 DLL 备份在忽略目录 `artifacts/local-metadata-store/`；`git diff --check` 通过。
+
+边界：尚未接标签列表 UI、平台选择器、全库后台标签索引、搜索、用户标签覆盖与真实音频出声验证；Apple/Android 构建与设备本轮未跑。未改生产启动、导航或主题；导航专项未运行。下一步仍需将来源选择/导入控制与分页曲目展示接成用户可操作流程。

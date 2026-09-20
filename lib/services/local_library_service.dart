@@ -29,6 +29,7 @@ class LocalMediaSource {
     : assetId = json['assetId'] as String,
       trackId = json['trackId'] as String,
       sourceId = json['sourceId'] as String,
+      metadataPersistence = json['metadataPersistence'] as String,
       uri = Uri.parse(json['uri'] as String),
       metadata = LocalAudioMetadata.fromJson(
         json['metadata'] as Map<String, dynamic>,
@@ -38,6 +39,21 @@ class LocalMediaSource {
   final String sourceId;
   final Uri uri;
   final LocalAudioMetadata metadata;
+  final String metadataPersistence;
+}
+
+class LocalMetadataEntry {
+  LocalMetadataEntry.fromJson(Map<String, dynamic> json)
+    : asset = LocalAsset.fromJson(json['asset'] as Map<String, dynamic>),
+      metadata = json['metadata'] == null
+          ? null
+          : LocalAudioMetadata.fromJson(
+              json['metadata'] as Map<String, dynamic>,
+            ),
+      stale = json['stale'] as bool;
+  final LocalAsset asset;
+  final LocalAudioMetadata? metadata;
+  final bool stale;
 }
 
 /// Platform adapters provide locators verbatim; Rust owns identity policy.
@@ -394,6 +410,22 @@ class LocalLibraryService {
             'complete': complete,
           })) as Map)['replayed']
           as bool;
+
+  /// Stored metadata is readable without an active root binding; honor stale.
+  Future<List<LocalMetadataEntry>> metadataPage(
+    String source, {
+    String? afterId,
+    int limit = 100,
+  }) async => List<LocalMetadataEntry>.unmodifiable(
+    (await _action({
+      'op': 'metadataPage',
+      'source': source,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
 
   Future<List<LocalAsset>> page(
     String source, {
