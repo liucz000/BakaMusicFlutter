@@ -25,12 +25,12 @@ class QualityResolver {
   /// Owner supplied by local-library lifecycle; null fails local playback closed.
   LocalMediaResolver? localResolver;
 
-  Future<MediaSource> _resolveLocal(Track track) async {
+  Future<LocalPlaybackMedia> _resolveLocal(Track track) async {
     final resolver = localResolver;
     if (resolver == null) {
       throw StateError('local_playback_library_not_open');
     }
-    final source = await resolver.resolve(track);
+    final source = await resolver.resolveDetailed(track);
     if (!identical(resolver, localResolver)) {
       throw StateError('local_playback_library_changed');
     }
@@ -63,7 +63,7 @@ class QualityResolver {
 
   /// 单平台、单音质的一次解析。
   Future<MediaSource> resolveOnce(Track track, String quality) => track.isLocal
-      ? _resolveLocal(track)
+      ? _resolveLocal(track).then((media) => media.source)
       : _bridge.getMediaSource(track, quality: quality);
 
   /// Resolves a source while retaining the actual quality and fallback track.
@@ -77,10 +77,11 @@ class QualityResolver {
     bool softwareFlac = false,
   }) async {
     if (track.isLocal) {
+      final media = await _resolveLocal(track);
       return ResolvedMedia(
         requestedTrack: track,
-        resolvedTrack: track,
-        source: await _resolveLocal(track),
+        resolvedTrack: media.track,
+        source: media.source,
         quality: 'local',
         diagnostics: const {'cacheHit': false, 'local': true},
       );

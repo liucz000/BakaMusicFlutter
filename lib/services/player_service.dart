@@ -1037,18 +1037,20 @@ class PlayerService {
       var displayTrack = track;
       var sourceLoaded = false;
       // This updates presentation only; source resolution always uses `track`.
-      unawaited(
-        RustBridge.instance
-            .getMusicInfo(track)
-            .timeout(const Duration(seconds: 3), onTimeout: () => track)
-            .then((info) {
-              if (token != _playToken) return;
-              displayTrack = info;
-              currentTrack.value = info;
-              if (sourceLoaded) handler.updateTrackMetadata(info);
-            })
-            .catchError((Object _) {}),
-      );
+      if (!track.isLocal) {
+        unawaited(
+          RustBridge.instance
+              .getMusicInfo(track)
+              .timeout(const Duration(seconds: 3), onTimeout: () => track)
+              .then((info) {
+                if (token != _playToken) return;
+                displayTrack = info;
+                currentTrack.value = info;
+                if (sourceLoaded) handler.updateTrackMetadata(info);
+              })
+              .catchError((Object _) {}),
+        );
+      }
       var resolved = await _resolver.resolveDetailed(
         track,
         preferred: preferredQuality,
@@ -1057,6 +1059,10 @@ class PlayerService {
             !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
       );
       if (token != _playToken) return;
+      if (track.isLocal) {
+        displayTrack = resolved.resolvedTrack;
+        currentTrack.value = displayTrack;
+      }
       playbackError.value = null;
       _finishListeningSession();
       Future<void> load() {

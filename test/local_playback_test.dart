@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -14,6 +16,46 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+// Valid generated PCM fixture, not a platform decoder test.
+Uint8List _wave(String title) {
+  List<int> number(int value, int width) {
+    final data = ByteData(width);
+    if (width == 2) {
+      data.setUint16(0, value, Endian.little);
+    } else {
+      data.setUint32(0, value, Endian.little);
+    }
+    return data.buffer.asUint8List();
+  }
+
+  List<int> chunk(String id, List<int> payload) => [
+    ...ascii.encode(id),
+    ...number(payload.length, 4),
+    ...payload,
+    if (payload.length.isOdd) 0,
+  ];
+  return Uint8List.fromList(
+    chunk('RIFF', [
+      ...ascii.encode('WAVE'),
+      ...chunk('fmt ', [
+        ...number(1, 2),
+        ...number(1, 2),
+        ...number(8000, 4),
+        ...number(16000, 4),
+        ...number(2, 2),
+        ...number(16, 2),
+      ]),
+      ...chunk('data', List<int>.filled(16000, 0)),
+      ...chunk('LIST', [
+        ...ascii.encode('INFO'),
+        ...chunk('INAM', [...ascii.encode(title), 0]),
+        ...chunk('IART', [...ascii.encode('Artist / Duo'), 0]),
+        ...chunk('IPRD', [...ascii.encode('Local album'), 0]),
+      ]),
+    ]),
+  );
+}
 
 // Platform sink only is fake; directory import, SQLite, resolution and queue use Rust.
 class _Audio extends AudioPlayer {
@@ -52,9 +94,9 @@ class _Audio extends AudioPlayer {
 
 class _DelayedResolver extends LocalMediaResolver {
   _DelayedResolver(super.library);
-  final result = Completer<MediaSource>();
+  final result = Completer<LocalPlaybackMedia>();
   @override
-  Future<MediaSource> resolve(Track track) => result.future;
+  Future<LocalPlaybackMedia> resolveDetailed(Track track) => result.future;
 }
 
 void main() {
@@ -75,8 +117,9 @@ void main() {
       await LibraryService.open();
       final db = await LibraryDb.open();
       final media = await Directory('${temp.path}/media').create();
-      await File('${media.path}/first.wav').writeAsBytes([0, 1]);
-      await File('${media.path}/second.wav').writeAsBytes([2, 3]);
+      await File('${media.path}/first.wav').writeAsBytes(_wave('First title'));
+      await File('${media.path}/second.wav')
+          .writeAsBytes(_wave('Second title'));
       final bridge = await RustBridge.ensureCore();
       final library = await LocalLibraryService.open(
         bridge: bridge,
@@ -138,6 +181,17 @@ void main() {
         fresh: true,
       );
       expect(detailed.quality, 'local');
+      final expectedTitle =
+          assets.first.observation.locator.endsWith('first.wav')
+          ? 'First title'
+          : 'Second title';
+      expect(detailed.resolvedTrack.title, expectedTitle);
+      expect(detailed.resolvedTrack.artists, ['Artist / Duo']);
+      expect(detailed.resolvedTrack.album, 'Local album');
+      expect(detailed.resolvedTrack.durationMs, 1000);
+      expect(detailed.resolvedTrack.toPluginJson()['duration'], 1);
+      expect(detailed.source.audioInfo['sampleRate'], 8000);
+      expect(detailed.source.audioInfo['metadataStatus'], 'parsed');
       expect(detailed.source.headers, isEmpty);
       expect(detailed.source.compatibilitySource, isNull);
       expect(
@@ -168,7 +222,12 @@ void main() {
       final pending = changing.resolveDetailed(tracks.first);
       final rejected = expectLater(pending, throwsStateError);
       changing.localResolver = null;
-      delayed.result.complete(detailed.source);
+      delayed.result.complete(
+        LocalPlaybackMedia(
+          track: detailed.resolvedTrack,
+          source: detailed.source,
+        ),
+      );
       await rejected;
 
       // No owner bound: selecting local must not install an online replacement.
@@ -183,6 +242,10 @@ void main() {
       expect(player.playbackError.value, isNull);
       expect(player.currentTrack.value?.id, assets.first.trackId);
       expect(player.activeQualityNotifier.value, 'local');
+      expect(player.currentTrack.value?.title, expectedTitle);
+      expect(handler.mediaItem.value?.title, expectedTitle);
+      expect(handler.mediaItem.value?.artist, 'Artist / Duo');
+      expect(handler.mediaItem.value?.duration, const Duration(seconds: 1));
       expect(audio.plays, 1);
       await player.switchQuality('128k');
       expect(audio.installed, hasLength(1));

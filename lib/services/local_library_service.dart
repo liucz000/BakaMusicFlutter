@@ -1,16 +1,43 @@
 import '../rust/bridge.dart';
 
-/// Native-resolved local identity and URI; not a decoder/playability guarantee.
+/// Best-effort native tags/properties; status is parsed, limited or unavailable.
+class LocalAudioMetadata {
+  LocalAudioMetadata.fromJson(Map<String, dynamic> json)
+    : status = json['status'] as String,
+      title = json['title'] as String?,
+      artists = List<String>.unmodifiable(
+        (json['artists'] as List).cast<String>(),
+      ),
+      album = json['album'] as String?,
+      durationMs = json['durationMs'] as int?,
+      sampleRate = json['sampleRate'] as int?,
+      channels = json['channels'] as int?,
+      bitDepth = json['bitDepth'] as int?;
+  final String status;
+  final String? title;
+  final List<String> artists;
+  final String? album;
+  final int? durationMs;
+  final int? sampleRate;
+  final int? channels;
+  final int? bitDepth;
+}
+
+/// Native local URI and optional-quality metadata, not proof of playability.
 class LocalMediaSource {
   LocalMediaSource.fromJson(Map<String, dynamic> json)
     : assetId = json['assetId'] as String,
       trackId = json['trackId'] as String,
       sourceId = json['sourceId'] as String,
-      uri = Uri.parse(json['uri'] as String);
+      uri = Uri.parse(json['uri'] as String),
+      metadata = LocalAudioMetadata.fromJson(
+        json['metadata'] as Map<String, dynamic>,
+      );
   final String assetId;
   final String trackId;
   final String sourceId;
   final Uri uri;
+  final LocalAudioMetadata metadata;
 }
 
 /// Platform adapters provide locators verbatim; Rust owns identity policy.

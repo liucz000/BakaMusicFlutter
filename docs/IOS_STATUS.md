@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地音频元数据（2026-09-21）
+
+- 已实现（this commit，Windows host）：Rust 按需只读标签/音频属性，关闭封面读取并约束读取/返回文本；Dart 映射到本地播放显示和 MediaItem。Rust 专项 10 项、Flutter 播放/库回归 13 项、native build 和定向 analyze 通过。
+- 有效生成 WAV 证明解析与接线，音频输出仍为测试替身；无真实出声/锁屏证明。尚未持久化标签索引或接选择器；security-scoped 生命周期、Apple 构建/设备、免费账户签名续签和 parity 待办不变。
+
 ## 本地播放接线（2026-09-21）
 
-- 已实现（this commit，Windows host）：共享播放器接 LocalMediaResolver，保留 trackId/assetId，屏蔽本地曲目的在线解析/歌词请求与在线预取，解绑/文件缺失保留错误。Rust 播放专项 5 项、Flutter 播放批次 11 项与追加本地/启动 3 项通过；native build/定向 analyze 通过。
+- 已实现（`9aa3339`，Windows host）：共享播放器接 LocalMediaResolver，保留 trackId/assetId，屏蔽本地曲目的在线解析/歌词请求与在线预取，解绑/文件缺失保留错误。Rust 播放专项 5 项、Flutter 播放批次 11 项与追加本地/启动 3 项通过；native build/定向 analyze 通过。
 - 音频输出端为测试替身，不是解码/出声证明；尚无生产 UI 入口。未修改 iOS 平台授权或音频会话；security-scoped 生命周期、Apple 构建/真机、免费账户签名续签及 parity 待办仍开放。
 
 ## 本地文件解析（2026-09-21）

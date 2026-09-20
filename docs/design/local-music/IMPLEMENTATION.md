@@ -419,7 +419,7 @@ Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directo
 
 ## 切片 18：本地文件接入现有播放服务
 
-状态：共享播放器服务接线及 Windows host 回归完成（this commit）；生产启动/目录选择 UI 尚未接入，音频输出端为测试替身，不宣称真实出声闭环已完成。
+状态：共享播放器服务接线及 Windows host 回归完成（`9aa3339`）；生产启动/目录选择 UI 尚未接入，音频输出端为测试替身，不宣称真实出声闭环已完成。
 
 - 增加保留平台标识 `__local_library__` 与 LocalMediaResolver 薄适配。队列以 trackId 为身份、raw.assetId 为引用；播放时重新调用 Rust 文件解析，核对返回 trackId，不把 file URI 当作永久队列身份。
 - QualityResolver 本地分支仅调用显式绑定的本地解析器，不进入插件音质阶梯/在线换源；无绑定、库已关闭、ID 不匹配及文件缺失保留错误。异步解析期间解析器被替换/解绑时丢弃旧结果。现有 native 请求 token、Dart 播放 token 和串行音源安装继续处理切曲竞态。
@@ -443,3 +443,19 @@ PlayerService.instance.setLocalMediaResolver(null);
 `flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_directory_import_test.dart test/playback_loading_test.dart test/playback_quality_scope_test.dart test/playback_restore_test.dart test/player_queue_test.dart` 11 项通过；补充解析器解绑竞态后，`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 3 项通过。新测试覆盖真实目录入库→C ABI 本地解析→native 队列→平台音源安装参数、无绑定/身份错误/文件缺失、下一首、质量切换不重载、曲目序列化后重新解析以及解绑丢弃旧结果。旧 DLL 在忽略目录 `artifacts/local-playback/`，未提交二进制。`git diff --check` 通过。
 
 边界：文件样本是短字节占位，AudioPlayer 是测试替身，尚未验证实际解码、系统媒体通知/后台、本地队列跨进程重新授权或移动设备；本地歌词、标签/封面、收藏与新库身份整合、选择器/进度 UI、全应用网络隔离继续待办。未修改导航/主题，未执行导航专项。下一步优先接用户可操作的目录导入入口并用有效音频验证出声。
+
+
+## 切片 19：本地音频标签与播放显示
+
+状态：按需只读元数据解析及播放显示接线完成（this commit），Windows host 验证通过。尚非持久化元数据索引，也不等于导入界面或真实出声闭环已完成。
+
+- 复用现有 Rust Lofty 依赖，在 resolveAsset 完成来源/代际/根目录/普通文件校验后读取音频内容，返回标题、歌手列表、专辑、时长、采样率、声道和位深。优先主标签，其次首个标签；无标题时回退文件名。歌手字段保留原始列表，不按斜杠擅自拆分。
+- 关闭封面读取，不写回源文件。单次探测读取预算 8 MiB、read/seek 操作预算 16,384，返回单字段最多 4,096 个 Unicode 标量、最多 32 个歌手。预算不是超时或总内存硬上限，不修改 Lofty 全局分配设置；阻塞文件系统调用仍需后续平台生命周期处理。
+- metadata.status 区分 parsed / unavailable / limited。损坏、不支持或超预算的标签解析不丢弃已有本地 URI，不虚构时长，也不请求在线元数据；实际解码失败仍由播放器处理。支持程度受 Lofty 格式支持与预算影响，未逐一验证全部扫描扩展名。
+- Dart 仅反序列化和映射 Track/MediaSource。LocalMediaResolver.resolveDetailed 同时返回本地身份与显示元数据；播放器安装音源前使用更新的标题/歌手/专辑/时长，避开旧本地 getMusicInfo 异步结果覆盖新标签。保持 assetId/trackId 和无在线换源规则。
+
+验证（Windows host）：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library:: -- --test-threads=1` 10 项通过；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过。Rust 生成有效 1 秒、8 kHz、单声道 16-bit PCM WAV，验证标签、时长/音频属性、中文文件名回退、读取前后字节一致、损坏/缺失文件和读/seek/文本预算。
+
+`flutter analyze --no-pub lib/services/local_library_service.dart lib/services/local_media_resolver.dart lib/services/quality_resolver.dart lib/services/player_service.dart test/local_playback_test.dart test/local_directory_import_test.dart` 零问题。`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_directory_import_test.dart test/local_library_service_test.dart test/playback_loading_test.dart test/playback_quality_scope_test.dart test/playback_restore_test.dart test/player_queue_test.dart` 13 项通过。Flutter 新用有效生成 WAV 经真实 Rust/SQLite/FFI 解析，验证显示元数据与 MediaItem 参数；音频输出仍为替身，不是实际解码/出声或系统锁屏证明。旧 DLL 在忽略目录 `artifacts/local-audio-metadata/`，未提交二进制。`git diff --check` 通过。
+
+边界：元数据暂不写入 tracks.metadata_revision/stale 索引；列表标题、历史、收藏与新元数据库整合、封面/歌词、平台选择器和用户导入交互仍待办。生产启动不变；没有 Android/iOS 构建、设备、性能或全应用零联网证明；未改导航/主题，导航专项本轮未运行。

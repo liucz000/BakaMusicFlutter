@@ -1,0 +1,209 @@
+//! Read-only, best-effort metadata for an already validated local file.
+//! Limits bound I/O and response text, not wall-clock latency or total allocator use.
+use lofty::{
+    config::ParseOptions,
+    file::{AudioFile, TaggedFileExt},
+    probe::Probe,
+    tag::{Accessor, ItemKey},
+};
+use serde_json::{Value, json};
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+};
+
+const BYTE_BUDGET: usize = 8 * 1024 * 1024;
+const OP_BUDGET: usize = 16_384;
+struct Budget<R> {
+    inner: R,
+    bytes: usize,
+    ops: usize,
+    exhausted: bool,
+}
+impl<R> Budget<R> {
+    fn operation(&mut self) -> io::Result<()> {
+        if self.ops == 0 {
+            self.exhausted = true;
+            return Err(io::Error::other("metadata budget"));
+        }
+        self.ops -= 1;
+        Ok(())
+    }
+}
+impl<R: Read> Read for Budget<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        self.operation()?;
+        if self.bytes == 0 {
+            self.exhausted = true;
+            return Err(io::Error::other("metadata budget"));
+        }
+        let length = buf.len().min(self.bytes);
+        let read = self.inner.read(&mut buf[..length])?;
+        self.bytes -= read;
+        Ok(read)
+    }
+}
+impl<R: Seek> Seek for Budget<R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.operation()?;
+        self.inner.seek(position)
+    }
+}
+fn text(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.chars().take(4096).collect())
+    }
+}
+
+pub(super) fn read(path: &Path) -> Value {
+    let fallback = path.file_stem().and_then(|s| s.to_str()).and_then(text);
+    let unavailable = |status| {
+        json!({"status":status,"title":fallback,"artists":[],
+        "album":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
+    };
+    let Ok(file) = File::open(path) else {
+        return unavailable("unavailable");
+    };
+    let mut reader = Budget {
+        inner: file,
+        bytes: BYTE_BUDGET,
+        ops: OP_BUDGET,
+        exhausted: false,
+    };
+    let parsed = Probe::new(&mut reader)
+        .guess_file_type()
+        .ok()
+        .and_then(|probe| {
+            probe
+                .options(ParseOptions::new().read_cover_art(false))
+                .read()
+                .ok()
+        });
+    if reader.exhausted {
+        return unavailable("limited");
+    }
+    let Some(file) = parsed else {
+        return unavailable("unavailable");
+    };
+    let tag = file.primary_tag().or_else(|| file.first_tag());
+    let title = tag
+        .and_then(|tag| tag.title())
+        .as_deref()
+        .and_then(text)
+        .or(fallback);
+    let album = tag.and_then(|tag| tag.album()).as_deref().and_then(text);
+    let artists: Vec<String> = tag
+        .map(|tag| {
+            tag.get_strings(ItemKey::TrackArtist)
+                .take(32)
+                .filter_map(text)
+                .collect()
+        })
+        .unwrap_or_default();
+    let properties = file.properties();
+    let duration = u64::try_from(properties.duration().as_millis())
+        .ok()
+        .filter(|v| *v > 0);
+    json!({"status":"parsed","title":title,"artists":artists,"album":album,
+        "durationMs":duration,"sampleRate":properties.sample_rate(),
+        "channels":properties.channels(),"bitDepth":properties.bit_depth()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut bytes = id.to_vec();
+        bytes.extend((data.len() as u32).to_le_bytes());
+        bytes.extend(data);
+        if data.len() % 2 != 0 {
+            bytes.push(0);
+        }
+        bytes
+    }
+    #[test]
+    fn valid_pcm_wave_reads_tags_properties_and_filename_fallback_without_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        // One second of mono, 8 kHz, signed 16-bit PCM.
+        let mut fmt = Vec::new();
+        for n in [1u16, 1] {
+            fmt.extend(n.to_le_bytes());
+        }
+        for n in [8000u32, 16000] {
+            fmt.extend(n.to_le_bytes());
+        }
+        for n in [2u16, 16] {
+            fmt.extend(n.to_le_bytes());
+        }
+        let mut body = b"WAVE".to_vec();
+        body.extend(chunk(b"fmt ", &fmt));
+        body.extend(chunk(b"data", &vec![0; 16000]));
+        let wrap = |body: &[u8]| chunk(b"RIFF", body);
+        let path = temp.path().join("无标签.wav");
+        std::fs::write(&path, wrap(&body)).unwrap();
+        let plain = read(&path);
+        assert_eq!(plain["status"], "parsed");
+        assert_eq!(plain["title"], "无标签");
+        assert_eq!(plain["durationMs"], 1000);
+        assert_eq!(plain["sampleRate"], 8000);
+        assert_eq!(plain["channels"], 1);
+        assert_eq!(plain["bitDepth"], 16);
+        let mut info = b"INFO".to_vec();
+        for (key, value) in [
+            (b"INAM", b"Tagged title\0".as_slice()),
+            (b"IART", b"Artist / Duo\0".as_slice()),
+            (b"IPRD", b"Album\0".as_slice()),
+        ] {
+            info.extend(chunk(key, value));
+        }
+        body.extend(chunk(b"LIST", &info));
+        let original = wrap(&body);
+        std::fs::write(&path, &original).unwrap();
+        let tagged = read(&path);
+        assert_eq!(tagged["title"], "Tagged title");
+        assert_eq!(tagged["artists"], json!(["Artist / Duo"]));
+        assert_eq!(tagged["album"], "Album");
+        assert_eq!(std::fs::read(path).unwrap(), original);
+    }
+    #[test]
+    fn malformed_missing_and_limits_do_not_invent_audio_properties() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("broken.flac");
+        std::fs::write(&path, b"not audio").unwrap();
+        assert_eq!(read(&path)["status"], "unavailable");
+        assert!(read(&path)["durationMs"].is_null());
+        assert_eq!(
+            read(&temp.path().join("missing.wav"))["status"],
+            "unavailable"
+        );
+        let mut budget = Budget {
+            inner: Cursor::new([0; 32]),
+            bytes: 4,
+            ops: 4,
+            exhausted: false,
+        };
+        assert_eq!(budget.read(&mut [0; 8]).unwrap(), 4);
+        assert!(budget.read(&mut [0]).is_err());
+        assert!(budget.exhausted);
+        let mut budget = Budget {
+            inner: Cursor::new([0; 32]),
+            bytes: 4,
+            ops: 1,
+            exhausted: false,
+        };
+        budget.seek(SeekFrom::Start(0)).unwrap();
+        assert!(budget.seek(SeekFrom::Start(0)).is_err());
+        assert!(budget.exhausted);
+        assert_eq!(text(&"字".repeat(5000)).unwrap().chars().count(), 4096);
+        assert!(text("  \n").is_none());
+    }
+}

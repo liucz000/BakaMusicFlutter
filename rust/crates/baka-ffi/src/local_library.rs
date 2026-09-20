@@ -8,6 +8,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod metadata;
+
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
@@ -236,10 +238,11 @@ impl Owner {
                 if !canonical.starts_with(&root.directory) {
                     return Err("local_library_asset_outside_root".into());
                 }
+                let metadata = metadata::read(&canonical);
                 let uri = reqwest::Url::from_file_path(canonical)
                     .map_err(|_| "local_library_asset_invalid_uri")?;
                 Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
-                    "sourceId":asset.source_id,"uri":uri.as_str()}))
+                    "sourceId":asset.source_id,"uri":uri.as_str(),"metadata":metadata}))
             }
             Command::DirectoryBind {
                 handle,
