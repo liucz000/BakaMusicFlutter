@@ -6,6 +6,7 @@ use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
 pub mod directory;
+pub mod directory_import;
 mod sources;
 pub use sources::Source;
 
@@ -13,6 +14,8 @@ const APPLICATION_ID: i64 = 0x42414b4c;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("local_library_directory_io: {0}")]
+    DirectoryIo(std::io::Error),
     #[error(transparent)]
     Sql(#[from] rusqlite::Error),
     #[error(transparent)]

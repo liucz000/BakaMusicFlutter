@@ -306,7 +306,7 @@ RustBridge.ensureCore()
 
 ## 切片 11：Rust 真实目录增量枚举适配器
 
-状态：`baka-local-library::directory` 模块已实现、Windows host 测试通过（this commit）；**尚未挂接扫描 FFI 会话、目录选择 UI 或平台授权接口，不是生产导入交付。**
+状态：`baka-local-library::directory` 模块已实现、Windows host 测试通过（`747d10e`）；**尚未挂接扫描 FFI 会话、目录选择 UI 或平台授权接口，不是生产导入交付。**
 
 - 显式绝对目录输入，使用 `ReadDir` 栈按需遍历；每次最多处理 256 个目录项，预算包括非音频文件，避免非音频大目录长时间不返回。最多 64 层目录，超过限制返回错误，不产生成功完成标志。
 - 输出原样 UTF-8 绝对 locator、文件大小和可选 mtime；保留中文文件名与零字节候选。扩展名仅用于候选筛选，既不验证音频内容，也不声明播放器已支持全部候选格式；CUE/侧车歌词与标签解析待接。
@@ -321,3 +321,21 @@ RustBridge.ensureCore()
 - 未修改 FFI/Dart/UI/主题/平台代码，未更新 host DLL、未运行转场或移动端构建；无实际音频解码、平台授权和真机证明。
 
 下一步：将目录扫描器绑定到来源/代际和可取消的 FFI 会话，处理批次写入失败重试；随后接目录选择、平台文档树/授权句柄与标签读取、LocalMediaResolver。生产启动继续保持不变。
+
+## 切片 12：目录扫描与批次事务会话
+
+状态：Rust `directory_import::DirectoryImport` 已实现，主机验证通过（this commit）；尚未接 FFI 会话、目录选择器或播放 UI。
+
+- 将真实目录枚举与现有 Library 事务接成 pull-driven 会话：start/step/pause/resume/cancel，每次 step 最多处理一批目录项；空非终结批次只返回进度，不提交空事务。
+- start 仅接受已标 available 的 directory 来源；调用方负责解析经用户选择和平台授权的引用并传入真实根目录。当前没有自行验证 grant_ref 与根目录绑定，不用于直接接收任意外部路径。
+- 会话持有来源代际和序号，读取前校验进度；旧代际、外部取消或不同序号终止会话，暂停不消费迭代器。事务自身再次校验代际，避免旧结果写入。
+- 写入失败保留原始 pending observation，重试不继续读目录、不丢批次；成功后才推进会话序号。完整扫描提交最后一批后终止；取消保留已入库资源，且数据库取消失败时允许重试。
+- 目录读取失败终止枚举并尝试持久化 fail，若 fail 自身写盘失败则返回存储异常，不伪报完成。drop 释放迭代器但不自动写库，应用关闭/重启需明确处理未完成任务；无跨进程游标恢复。
+- 本模块仍是路径适配基础，不承诺网络盘过滤、对抗路径替换、移动端平台权限或音频格式有效性。暂停/取消以批次为边界，不中断阻塞的 OS 读取。
+
+验证：
+- `cargo test -p baka-local-library --manifest-path rust/Cargo.toml`：25 项通过，新增会话 4 项；真实目录/SQLite 验证暂停继续、完整入库、SQL 失败原批重试、部分取消保留、旧代际和来源类型/状态拒绝。
+- `cargo clippy -p baka-local-library --manifest-path rust/Cargo.toml --all-targets -- -D warnings`：通过。
+- `git diff --check` 通过。未改 FFI/Dart/UI/平台代码，未更新 host DLL，无移动端/音频解码或转场验证声明。
+
+下一步：为现有 native owner 增加扫描会话句柄及 step 接口，绑定来源授权引用与路径，随后接目录选择和进度 UI；本地播放闭环仍待实现。
