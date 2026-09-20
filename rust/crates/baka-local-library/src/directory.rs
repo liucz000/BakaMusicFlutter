@@ -1,0 +1,285 @@
+//! Incremental filesystem enumeration for explicitly selected local directories.
+//! This is a desktop/path adapter, not an Android content-URI or iOS grant API.
+use baka_core::local_library::{MAX_BATCH_SIZE, Observation};
+use std::{
+    fs::{self, ReadDir},
+    io,
+    path::Path,
+    time::UNIX_EPOCH,
+};
+
+const MAX_DEPTH: usize = 64;
+
+#[derive(Debug)]
+pub struct DirectoryBatch {
+    pub observations: Vec<Observation>,
+    /// True only after every directory iterator finished successfully.
+    pub complete: bool,
+    pub examined: usize,
+    pub skipped: usize,
+}
+
+pub struct DirectoryScan {
+    stack: Vec<ReadDir>,
+    terminal: bool,
+}
+impl DirectoryScan {
+    /// Caller owns user selection/permission and source registration. No network
+    /// path detection or sandbox enforcement is claimed by this low-level API.
+    pub fn open(root: &Path) -> io::Result<Self> {
+        if !root.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "absolute directory required",
+            ));
+        }
+        let metadata = fs::symlink_metadata(root)?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "plain directory required",
+            ));
+        }
+        let root = root.canonicalize()?;
+        Ok(Self {
+            stack: vec![fs::read_dir(root)?],
+            terminal: false,
+        })
+    }
+    pub fn cancel(&mut self) {
+        self.stack.clear();
+        self.terminal = true;
+    }
+
+    /// Budget counts directory entries, not just matching audio candidates, so
+    /// large non-audio trees yield too. Empty non-final batches are progress
+    /// only; do not submit them to Library::commit_batch. Cancellation is checked
+    /// between calls, never while a blocking OS read_dir operation is in flight.
+    pub fn next_batch(&mut self, budget: usize) -> io::Result<DirectoryBatch> {
+        if self.terminal {
+            return Err(io::Error::other("directory scan finished or cancelled"));
+        }
+        if budget == 0 || budget > MAX_BATCH_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid enumeration budget",
+            ));
+        }
+        let result = self.next_inner(budget);
+        if result.is_err() {
+            self.cancel();
+        }
+        result
+    }
+    fn next_inner(&mut self, budget: usize) -> io::Result<DirectoryBatch> {
+        let mut batch = DirectoryBatch {
+            observations: Vec::new(),
+            complete: false,
+            examined: 0,
+            skipped: 0,
+        };
+        while batch.examined < budget {
+            let Some(directory) = self.stack.last_mut() else {
+                self.terminal = true;
+                batch.complete = true;
+                return Ok(batch);
+            };
+            let Some(entry) = directory.next() else {
+                self.stack.pop();
+                continue;
+            };
+            let entry = entry?;
+            batch.examined += 1;
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                batch.skipped += 1;
+                continue;
+            }
+            if kind.is_dir() {
+                if self.stack.len() >= MAX_DEPTH {
+                    return Err(io::Error::other("directory depth limit exceeded"));
+                }
+                self.stack.push(fs::read_dir(entry.path())?);
+                continue;
+            }
+            if !kind.is_file() || !audio_candidate(&entry.path()) {
+                batch.skipped += 1;
+                continue;
+            }
+            // Recheck without following symlinks. This reduces common races but
+            // is not a handle-relative, adversarial TOCTOU containment boundary.
+            let metadata = fs::symlink_metadata(entry.path())?;
+            if !metadata.is_file() || metadata.file_type().is_symlink() {
+                batch.skipped += 1;
+                continue;
+            }
+            let path = entry.path();
+            let locator = path
+                .to_str()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "non-UTF8 media path"))?
+                .to_owned();
+            let modified_ms = metadata
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .and_then(|d| i64::try_from(d.as_millis()).ok());
+            batch.observations.push(Observation {
+                locator,
+                size: metadata.len(),
+                modified_ms,
+            });
+        }
+        Ok(batch)
+    }
+}
+/// Candidate selection only, not a decoder capability or valid-audio verdict.
+fn audio_candidate(path: &Path) -> bool {
+    path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "mp3"
+                | "flac"
+                | "m4a"
+                | "aac"
+                | "ogg"
+                | "opus"
+                | "wav"
+                | "aiff"
+                | "aif"
+                | "alac"
+                | "ape"
+                | "wv"
+                | "wma"
+                | "dsf"
+                | "dff"
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn real_tree_is_incremental_and_preserves_short_and_unicode_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("album")).unwrap();
+        fs::write(dir.path().join("album/短曲.FLAC"), []).unwrap();
+        fs::write(dir.path().join("track.mp3"), [1, 2, 3]).unwrap();
+        fs::write(dir.path().join("cover.png"), [0]).unwrap();
+        let mut scan = DirectoryScan::open(dir.path()).unwrap();
+        let mut found = Vec::new();
+        let mut examined = 0;
+        loop {
+            let batch = scan.next_batch(1).unwrap();
+            assert!(batch.examined <= 1);
+            assert!(batch.observations.len() <= 1);
+            examined += batch.examined;
+            found.extend(batch.observations);
+            if batch.complete {
+                break;
+            }
+        }
+        assert_eq!(examined, 4);
+        assert_eq!(found.len(), 2);
+        assert!(
+            found
+                .iter()
+                .any(|o| o.size == 0 && o.locator.ends_with("短曲.FLAC"))
+        );
+        assert!(found.iter().all(|o| Path::new(&o.locator).is_absolute()));
+        assert!(scan.next_batch(1).is_err());
+    }
+    #[test]
+    fn empty_non_audio_and_cancelled_scans_do_not_fabricate_completion() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("note.txt"), []).unwrap();
+        let mut scan = DirectoryScan::open(dir.path()).unwrap();
+        let batch = scan.next_batch(1).unwrap();
+        assert!(batch.observations.is_empty());
+        assert!(!batch.complete);
+        assert_eq!(batch.skipped, 1);
+        scan.cancel();
+        assert!(scan.next_batch(1).is_err());
+        let empty = tempfile::tempdir().unwrap();
+        assert!(
+            DirectoryScan::open(empty.path())
+                .unwrap()
+                .next_batch(1)
+                .unwrap()
+                .complete
+        );
+    }
+    #[test]
+    fn invalid_budget_does_not_consume_entries_and_file_root_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.wav");
+        fs::write(&file, [0]).unwrap();
+        assert!(DirectoryScan::open(&file).is_err());
+        assert!(DirectoryScan::open(Path::new("relative")).is_err());
+        let mut scan = DirectoryScan::open(dir.path()).unwrap();
+        assert!(scan.next_batch(0).is_err());
+        assert!(scan.next_batch(257).is_err());
+        assert_eq!(scan.next_batch(1).unwrap().observations.len(), 1);
+    }
+    #[test]
+    fn complete_scan_batches_persist_real_file_observations() {
+        let media = tempfile::tempdir().unwrap();
+        fs::write(media.path().join("a.flac"), [0, 1]).unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let mut lib = crate::Library::open(storage.path().join("local_library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        let mut scan = DirectoryScan::open(media.path()).unwrap();
+        let mut sequence = 0;
+        loop {
+            let batch = scan.next_batch(1).unwrap();
+            if !batch.observations.is_empty() || batch.complete {
+                lib.commit_batch(
+                    &source,
+                    generation,
+                    sequence,
+                    batch.observations,
+                    batch.complete,
+                )
+                .unwrap();
+                sequence += 1;
+            }
+            if batch.complete {
+                break;
+            }
+        }
+        assert_eq!(lib.page(&source, None, 10).unwrap()[0].observed.size, 2);
+        assert_eq!(lib.progress(&source).unwrap().state, "complete");
+    }
+    #[test]
+    fn depth_failure_is_terminal_not_successful_empty_enumeration() {
+        let root = tempfile::tempdir().unwrap();
+        let mut path = root.path().to_path_buf();
+        for _ in 0..MAX_DEPTH {
+            path.push("d");
+            fs::create_dir(&path).unwrap();
+        }
+        let mut scan = DirectoryScan::open(root.path()).unwrap();
+        assert!(scan.next_batch(256).is_err());
+        assert!(scan.stack.is_empty());
+        assert!(scan.next_batch(256).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_not_traversed_or_imported() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.mp3"), [0]).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("linked")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("a.mp3"), root.path().join("a.mp3"))
+            .unwrap();
+        let batch = DirectoryScan::open(root.path())
+            .unwrap()
+            .next_batch(256)
+            .unwrap();
+        assert!(batch.complete);
+        assert_eq!(batch.skipped, 2);
+        assert!(batch.observations.is_empty());
+    }
+}

@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
+pub mod directory;
 mod sources;
 pub use sources::Source;
 
