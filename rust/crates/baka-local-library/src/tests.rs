@@ -368,3 +368,194 @@ fn sources_are_bounded_and_keyset_paginated_after_reopen() {
     assert!(library.sources(None, 0).is_err());
     assert!(library.sources(None, 257).is_err());
 }
+
+#[test]
+fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("local_library.db");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.pragma_update(None, "application_id", APPLICATION_ID)
+        .unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    db.execute("INSERT INTO sources(id) VALUES('legacy')", [])
+        .unwrap();
+    db.execute(
+        "INSERT INTO assets VALUES('a','legacy','content://opaque',42,NULL,1,1)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO tracks(id,asset_id,metadata_revision) VALUES('t','a',7)",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let library = Library::open(&path).unwrap();
+    let source = library.source("legacy").unwrap();
+    assert_eq!(source.kind, "manualBatch");
+    assert_eq!(source.grant_ref, None);
+    assert_eq!(source.availability, "available");
+    let rows = library.page("legacy", None, 1).unwrap();
+    assert_eq!(rows[0].id, "a");
+    assert_eq!(rows[0].track_id, "t");
+    assert_eq!(rows[0].metadata_revision, 7);
+    assert_eq!(
+        library
+            .db
+            .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+            .unwrap(),
+        2
+    );
+    drop(library);
+    assert_eq!(
+        Library::open(path).unwrap().source("legacy").unwrap(),
+        source
+    );
+}
+
+#[test]
+fn registration_is_idempotent_and_permission_loss_invalidates_inflight_scan() {
+    let (dir, mut lib, _) = setup();
+    let source = lib
+        .register_source("Music", "documentTree", "grant:opaque%2F1")
+        .unwrap();
+    assert_eq!(source.availability, "permissionRequired");
+    assert_eq!(
+        lib.register_source(
+            "Ignored duplicate label",
+            "documentTree",
+            "grant:opaque%2F1"
+        )
+        .unwrap(),
+        source
+    );
+    assert!(matches!(
+        lib.start_scan(&source.id),
+        Err(Error::SourceUnavailable)
+    ));
+    let ready = lib
+        .set_source_availability(&source.id, 0, "available")
+        .unwrap();
+    assert_eq!(ready.generation, "1");
+    assert_eq!(
+        lib.set_source_availability(&source.id, 1, "available")
+            .unwrap(),
+        ready
+    );
+    let generation = lib.start_scan(&source.id).unwrap();
+    lib.commit_batch(&source.id, generation, 0, vec![obs("one")], false)
+        .unwrap();
+    let asset = lib.page(&source.id, None, 1).unwrap().remove(0);
+    lib.pause(&source.id, generation).unwrap();
+    let lost = lib
+        .set_source_availability(&source.id, generation, "permissionRequired")
+        .unwrap();
+    assert_eq!(lib.progress(&source.id).unwrap().state, "cancelled");
+    assert!(matches!(
+        lib.commit_batch(&source.id, generation, 1, vec![], true),
+        Err(Error::Policy(ImportError::StaleGeneration))
+    ));
+    assert!(matches!(
+        lib.set_source_availability(&source.id, generation, "available"),
+        Err(Error::Policy(ImportError::StaleGeneration))
+    ));
+    assert_eq!(lib.page(&source.id, None, 1).unwrap()[0], asset);
+    drop(lib);
+    let mut lib = Library::open(dir.path().join("local_library.db")).unwrap();
+    assert_eq!(lib.source(&source.id).unwrap(), lost);
+    let ready = lib
+        .set_source_availability(&source.id, lost.generation.parse().unwrap(), "available")
+        .unwrap();
+    assert!(
+        lib.resume(&source.id, ready.generation.parse().unwrap())
+            .is_err()
+    );
+    let generation = lib.start_scan(&source.id).unwrap();
+    lib.commit_batch(&source.id, generation, 0, vec![obs("one")], true)
+        .unwrap();
+    assert_eq!(lib.page(&source.id, None, 1).unwrap()[0].id, asset.id);
+}
+
+#[test]
+fn source_validation_pagination_and_offline_preserve_assets() {
+    let (_dir, mut lib, _) = setup();
+    for (label, kind, reference) in [
+        ("", "directory", "ref"),
+        ("Music", "webdav", "ref"),
+        ("Music", "directory", ""),
+        ("Music", "directory", "x\0y"),
+    ] {
+        assert!(matches!(
+            lib.register_source(label, kind, reference),
+            Err(Error::InvalidInput)
+        ));
+    }
+    let a = lib.register_source("A", "directory", "Ref").unwrap();
+    let b = lib.register_source("B", "directory", "ref").unwrap();
+    let c = lib.register_source("C", "managedFiles", "Ref").unwrap();
+    assert_ne!(a.id, b.id);
+    assert_ne!(a.id, c.id);
+    let page = lib.source_page(None, 2).unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(lib.source_page(Some(&page[1].id), 2).unwrap().len(), 2);
+    assert!(lib.source_page(None, 257).is_err());
+    let ready = lib.set_source_availability(&a.id, 0, "available").unwrap();
+    let g = lib.start_scan(&a.id).unwrap();
+    lib.commit_batch(&a.id, g, 0, vec![obs("a")], true).unwrap();
+    lib.set_source_availability(&a.id, g, "offline").unwrap();
+    assert!(lib.page(&a.id, None, 1).unwrap()[0].available);
+    assert!(matches!(
+        lib.start_scan(&a.id),
+        Err(Error::SourceUnavailable)
+    ));
+    assert!(
+        lib.set_source_availability(&a.id, ready.generation.parse().unwrap(), "available")
+            .is_err()
+    );
+}
+
+#[test]
+fn availability_failure_rolls_back_status_generation_and_cancellation() {
+    let (_dir, mut lib, source) = setup();
+    let g = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, g, 0, vec![obs("a")], false)
+        .unwrap();
+    lib.db.execute_batch("CREATE TRIGGER stop_delete BEFORE DELETE ON batches BEGIN SELECT RAISE(ABORT,'failure'); END;").unwrap();
+    assert!(lib.set_source_availability(&source, g, "offline").is_err());
+    assert_eq!(lib.source(&source).unwrap().availability, "available");
+    assert_eq!(lib.progress(&source).unwrap().generation, g);
+    assert_eq!(lib.progress(&source).unwrap().state, "running");
+    lib.db.execute_batch("DROP TRIGGER stop_delete").unwrap();
+    lib.commit_batch(&source, g, 1, vec![], true).unwrap();
+}
+
+#[test]
+fn failed_v2_migration_rolls_back_all_alterations_and_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("local_library.db");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.pragma_update(None, "application_id", APPLICATION_ID)
+        .unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    db.execute("INSERT INTO sources(id) VALUES('keep')", [])
+        .unwrap();
+    // Simulate an incompatible partial external alteration: first ALTER in the
+    // migration succeeds, second fails; neither version nor first ALTER survives.
+    db.execute_batch("ALTER TABLE sources ADD COLUMN kind TEXT")
+        .unwrap();
+    drop(db);
+    assert!(Library::open(&path).is_err());
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+            .unwrap(),
+        1
+    );
+    assert!(db.prepare("SELECT label FROM sources").is_err());
+    let id: String = db
+        .query_row("SELECT id FROM sources", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(id, "keep");
+}

@@ -164,4 +164,109 @@ void main() {
       );
     },
   );
+
+  test(
+    'registered source availability persists and invalidates late batches',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-local-source-',
+      );
+      final bridge = await RustBridge.ensureCore();
+      var service = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      addTearDown(() async {
+        await service.close();
+        await directory.delete(recursive: true);
+      });
+      final registered = await service.registerSource(
+        label: 'My local music',
+        kind: LocalSourceKind.documentTree,
+        grantRef: 'grant-key:A%2FB',
+      );
+      expect(
+        registered.availability,
+        LocalSourceAvailability.permissionRequired,
+      );
+      expect(
+        (await service.registerSource(
+          label: 'Duplicate request',
+          kind: LocalSourceKind.documentTree,
+          grantRef: 'grant-key:A%2FB',
+        )).id,
+        registered.id,
+      );
+      await expectLater(
+        service.startScan(registered.id),
+        throwsA(isA<RustBridgeException>()),
+      );
+      final ready = await service.setSourceAvailability(
+        source: registered.id,
+        generation: registered.generation,
+        availability: LocalSourceAvailability.available,
+      );
+      expect(ready.label, 'My local music');
+      final generation = await service.startScan(registered.id);
+      await service.commitBatch(
+        source: registered.id,
+        generation: generation,
+        sequence: '0',
+        observations: const [
+          LocalObservation(locator: 'content://opaque/one', size: 123),
+        ],
+        complete: false,
+      );
+      final asset = (await service.page(registered.id)).single;
+      final offline = await service.setSourceAvailability(
+        source: registered.id,
+        generation: generation,
+        availability: LocalSourceAvailability.offline,
+      );
+      await expectLater(
+        service.commitBatch(
+          source: registered.id,
+          generation: generation,
+          sequence: '1',
+          observations: const [],
+          complete: true,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(
+        (await service.progress(registered.id)).state,
+        LocalScanState.cancelled,
+      );
+      expect((await service.page(registered.id)).single.available, isTrue);
+      await service.close();
+      service = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      final stored = (await service.sourcePage(limit: 1)).single;
+      expect(stored.id, registered.id);
+      expect(stored.grantRef, 'grant-key:A%2FB');
+      expect(stored.availability, LocalSourceAvailability.offline);
+      expect(
+        (await service.source(registered.id)).generation,
+        offline.generation,
+      );
+      expect((await service.page(registered.id)).single.trackId, asset.trackId);
+      await expectLater(
+        service.setSourceAvailability(
+          source: registered.id,
+          generation: generation,
+          availability: LocalSourceAvailability.available,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      final restored = await service.setSourceAvailability(
+        source: registered.id,
+        generation: offline.generation,
+        availability: LocalSourceAvailability.available,
+      );
+      expect(restored.availability, LocalSourceAvailability.available);
+      expect(await service.startScan(registered.id), isNot(generation));
+    },
+  );
 }

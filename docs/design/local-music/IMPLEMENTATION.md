@@ -4,7 +4,7 @@
 
 ## 当前交付边界
 
-- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载、Rust MV 大小探测的工作区准入/取消/传输结果校验；本地导入的纯 Rust 分批扫描与身份协调规则；独立 SQLite 资产存储、批次事务及重启数据恢复；按需打开的 C ABI/worker-isolate 本地库服务（尚未接平台枚举与 UI）。
+- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载、Rust MV 大小探测的工作区准入/取消/传输结果校验；本地导入的纯 Rust 分批扫描与身份协调规则；独立 SQLite 资产存储、批次事务及重启数据恢复；按需打开的 C ABI/worker-isolate 本地库服务；来源登记、v2 迁移与可用性代际屏障（尚未接真实平台授权/枚举与 UI）。
 - **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频源解析/下载/播放器传输、系统下载等仍未形成全链隔离。真实文件导入、标签/搜索索引和播放闭环尚未实现。
 - **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
 
@@ -238,7 +238,7 @@ FFI 最终原样全量重跑：`cargo test -p baka-ffi --lib --manifest-path rus
 
 ## 切片 9：本地曲库批次 FFI 与 Dart 服务
 
-状态：模块已接线，Windows host C ABI + worker isolate + 真实 SQLite 验证通过（this commit）；**尚未接入生产 main、平台枚举或真实导入/播放 UI**。
+状态：模块已接线，Windows host C ABI + worker isolate + 真实 SQLite 验证通过（`208a6ad`）；**尚未接入生产 main、平台枚举或真实导入/播放 UI**。
 
 ### 实现范围
 
@@ -277,3 +277,29 @@ RustBridge.ensureCore()
 - iOS 静态工程检查：`python -m unittest discover -s scripts -p test_ios_shell.py -v`，16 项通过，不是 Apple 编译或设备证明。
 
 下一步：接来源描述/授权引用与平台枚举，再实现标签索引和本地媒体解析/播放 UI；保持插件生命周期、全请求链隔离、Apple/Android native 构建验证待办。
+
+## 切片 10：来源登记、数据库 v2 与来源失效屏障
+
+状态：Rust 存储 + FFI + Dart 服务已实现，Windows 主机验证通过（this commit）。**平台授权弹窗、真实授权检查/监听、文件枚举和播放 UI 尚未接入。**
+
+### 实现范围
+
+- v1→v2 原子迁移增加来源 label、kind、grant_ref、availability 与来源引用唯一索引；新库也经相同迁移。保留全部既有资源/主曲目 ID 与 revision；旧来源明确标为 `manualBatch`，不虚构平台授权。
+- 新增 directory/documentTree/mediaStore/securityScopedBookmark/managedFiles 来源登记。kind + 原样引用键相同则返回已有来源，重复登记不改名称或权限状态；大小写、编码不同不自动合并。名称/引用限制为 1024/4096 UTF-8 字节，拒绝空白和 NUL。
+- grant_ref 是平台适配器管理的不透明引用键，不是 bookmark 字节、凭据或媒体文件路径。来源类型登记不表示该平台文件 API 已支持。引用续期/替换、来源改名/删除、portable backup 与搬家确认仍待实现。
+- 新登记来源初始为 `permissionRequired`；由适配器实际检查后通过显式状态接口置 `available`。`offline` 和 `permissionRequired` 均关闭 startScan/commitBatch 准入；持久化状态不是 OS 权限证明，接入时仍须在扫描前复查真实授权。
+- `setSourceAvailability` 按来源 generation 比较更新，真实变化递增代际、作废批次凭据，并把运行/暂停中的扫描置 cancelled。迟到的授权回调及旧扫描提交被拦截；恢复 available 不复活旧任务，需重新 startScan。相同状态、相同代际是幂等操作。
+- 状态切换不清空资源，不把来源离线等同文件失联；资产 available 位和稳定 ID 保留。未来 resolver/UI 需同时看来源 availability 与资产 availability，单看资产字段不代表当前可播放。
+- 追加来源详情/分页/登记/可用性更新 FFI 动作和 Dart 只读 DTO；不新增 C ABI 符号，不修改生产 main。已有 createSource 保留为手动批次兼容入口，真实平台来源使用 registerSource。
+
+### 验证
+
+- `cargo test -p baka-core -p baka-local-library --manifest-path rust/Cargo.toml`：57 项通过（41 + 16），新增存储 5 项；覆盖 v1 迁移保留、迁移中途失败整批回滚、来源幂等、来源隔离/分页、授权失效后的迟到结果、重新打开与可用性事务失败回滚。
+- `cargo clippy -p baka-core -p baka-local-library --manifest-path rust/Cargo.toml --all-targets -- -D warnings`：通过。
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`：140 项通过、1 项既有 ignore（28.61 秒）；不据此关闭既有偶发时序问题。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过。旧 host DLL 已备份到忽略目录 `artifacts/local-library-sources/` 后更新，不提交二进制。
+- `flutter analyze --no-pub lib/services/local_library_service.dart test/local_library_service_test.dart`：零问题。
+- `flutter test --no-pub --concurrency=1 test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/workspace_native_bridge_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart`：7 项通过。新增服务用例走实际 C ABI/SQLite，验证来源登记、离线状态/引用重开保持、旧代际拦截、资产 ID 保留与重新启用。
+- `git diff --check` 通过。本轮未改 UI/导航/主题，未重跑转场专项；无 Apple/Android 构建、真机权限撤销、真实音频读取或系统网络观测声明。
+
+下一步：对接实际目录/平台文件枚举，绑定来源引用和真实授权检查，分批送入现有事务接口；随后补标签索引、LocalMediaResolver 与播放闭环。来源状态接口不替代平台授权/权限撤销监听。

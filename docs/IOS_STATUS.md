@@ -2,9 +2,15 @@
 
 最后更新：2026-09-20（Asia/Shanghai）。
 
+## 本地来源登记（2026-09-20）
+
+- 已实现（this commit，Windows host）：共享 Rust 存储增加来源描述/不透明授权引用及失效状态，v1→v2 迁移保留资源身份。iOS bookmark 这里只保存引用键，不保存或解析平台凭据；安全作用域授权/续期及 Apple 真机验证仍待接入。
+- 主机验证：Rust core/存储 57 项、FFI 140 项通过（1 项既有 ignore），Flutter 服务/启动回归 7 项通过；定向 analyze、core/存储 Clippy 与 Windows native 构建通过。真实 C ABI fixture 不代表 iOS 授权/设备测试，Apple SQLite 链接验证仍待执行；命令见本地音乐实施文档切片 10。
+- 本轮不改签名/权限/生产启动，既有免费账户续签和跨平台 parity 待办保持可见。
+
 ## 本地音乐共享桥接依赖（2026-09-20）
 
-- 已实现（this commit，Windows host）：本地 SQLite 存储接入共享 Rust FFI 和 Dart worker-isolate 服务；沿用 `baka_call`，不新增 C ABI 符号或 iOS 权限。
+- 已实现（`208a6ad`，Windows host）：本地 SQLite 存储接入共享 Rust FFI 和 Dart worker-isolate 服务；沿用 `baka_call`，不新增 C ABI 符号或 iOS 权限。
 - 共享 native 依赖新增 bundled SQLite / UUID，Apple 静态链接、符号冲突及实际文件行为尚待验证；Windows native 构建及实际 C ABI 测试通过，仍不代表 Apple 链接已验证。
 - 主机验证：Rust core/存储 52 项、FFI 串行全量 140 项通过（1 项既有 ignore），Flutter 本地桥接/启动 35 项及转场 23 项通过；定向 Dart analyze 零问题。`python -m unittest discover -s scripts -p test_ios_shell.py -v` 16 项通过，仅为静态工程检查。详细命令见 `docs/design/local-music/IMPLEMENTATION.md` 切片 9。
 - 不改生产启动，不自动扫描文件或加载插件。iOS 文件授权、安全作用域引用、Files 导入、后台导入与实际播放尚未接入；既有 parity、免费账户签名/续签限制保持待办。

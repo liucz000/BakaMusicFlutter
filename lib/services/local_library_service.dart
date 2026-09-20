@@ -56,6 +56,37 @@ class LocalScanProgress {
   final LocalScanState state;
 }
 
+enum LocalSourceKind {
+  manualBatch,
+  directory,
+  documentTree,
+  mediaStore,
+  securityScopedBookmark,
+  managedFiles,
+}
+
+enum LocalSourceAvailability { available, permissionRequired, offline }
+
+/// Reference keys belong to the platform adapter, not to a media path resolver.
+/// No bookmark bytes, persisted permission tokens or device IDs belong here.
+class LocalSource {
+  LocalSource.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      label = json['label'] as String,
+      kind = LocalSourceKind.values.byName(json['kind'] as String),
+      grantRef = json['grantRef'] as String?,
+      availability = LocalSourceAvailability.values.byName(
+        json['availability'] as String,
+      ),
+      generation = json['generation'] as String;
+  final String id;
+  final String label;
+  final LocalSourceKind kind;
+  final String? grantRef;
+  final LocalSourceAvailability availability;
+  final String generation;
+}
+
 /// Explicit, lazy database owner over the existing worker-isolate bridge.
 /// Call with ensureCore's bridge and an existing application support directory.
 /// This service does not activate plugins, request permissions or scan files.
@@ -103,6 +134,46 @@ class LocalLibraryService {
       ]),
     );
   }
+
+  Future<LocalSource> registerSource({
+    required String label,
+    required LocalSourceKind kind,
+    required String grantRef,
+  }) async => LocalSource.fromJson(
+    await _action({
+      'op': 'registerSource',
+      'label': label,
+      'kind': kind.name,
+      'grantRef': grantRef,
+    }) as Map<String, dynamic>,
+  );
+
+  Future<LocalSource> source(String id) async => LocalSource.fromJson(
+    await _action({'op': 'source', 'source': id}) as Map<String, dynamic>,
+  );
+
+  Future<List<LocalSource>> sourcePage({
+    String? afterId,
+    int limit = 100,
+  }) async => List<LocalSource>.unmodifiable(
+    (await _action({'op': 'sourcePage', 'afterId': afterId, 'limit': limit})
+            as List)
+        .map((item) => LocalSource.fromJson(item as Map<String, dynamic>)),
+  );
+
+  /// Call only after the platform adapter checks the actual OS grant/device.
+  Future<LocalSource> setSourceAvailability({
+    required String source,
+    required String generation,
+    required LocalSourceAvailability availability,
+  }) async => LocalSource.fromJson(
+    await _action({
+      'op': 'setSourceAvailability',
+      'source': source,
+      'generation': generation,
+      'availability': availability.name,
+    }) as Map<String, dynamic>,
+  );
 
   Future<String> createSource() async =>
       ((await _action({'op': 'createSource'})) as Map)['sourceId'] as String;

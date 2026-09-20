@@ -5,6 +5,9 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
+mod sources;
+pub use sources::Source;
+
 const APPLICATION_ID: i64 = 0x42414b4c;
 
 #[derive(Debug, thiserror::Error)]
@@ -21,6 +24,8 @@ pub enum Error {
     InvalidInput,
     #[error("local_library_source_missing")]
     SourceMissing,
+    #[error("local_library_source_unavailable")]
+    SourceUnavailable,
     #[error("local_library_replayed_batch_differs")]
     ReplayMismatch,
 }
@@ -65,8 +70,12 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if version != 1 || app != APPLICATION_ID {
+        } else if ![1, 2].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("migration_v2.sql"))?;
+            tx.pragma_update(None, "user_version", 2)?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -108,6 +117,7 @@ impl Library {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        sources::require_available(&tx, source)?;
         let generation: i64 = tx
             .query_row(
                 "SELECT generation FROM sources WHERE id=?1",
@@ -174,6 +184,7 @@ impl Library {
         if current != signed(generation)? {
             return Err(ImportError::StaleGeneration.into());
         }
+        sources::require_available(&tx, source)?;
         // Completed final-batch retries are valid; cancelled/failed work is not.
         if !matches!(state.as_str(), "running" | "complete") {
             return Err(ImportError::NotRunning.into());

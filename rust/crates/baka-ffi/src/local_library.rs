@@ -38,6 +38,23 @@ enum Command {
 )]
 enum Action {
     CreateSource {},
+    RegisterSource {
+        label: String,
+        kind: String,
+        grant_ref: String,
+    },
+    Source {
+        source: String,
+    },
+    SourcePage {
+        after_id: Option<String>,
+        limit: u32,
+    },
+    SetSourceAvailability {
+        source: String,
+        generation: String,
+        availability: String,
+    },
     Sources {
         after_id: Option<String>,
         limit: u32,
@@ -145,6 +162,22 @@ fn counter(value: &str) -> baka_local_library::Result<u64> {
 }
 fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<Value> {
     Ok(match action {
+        Action::RegisterSource {
+            label,
+            kind,
+            grant_ref,
+        } => json!(library.register_source(&label, &kind, &grant_ref)?),
+        Action::Source { source } => json!(library.source(&source)?),
+        Action::SourcePage { after_id, limit } => {
+            json!(library.source_page(after_id.as_deref(), limit)?)
+        }
+        Action::SetSourceAvailability {
+            source,
+            generation,
+            availability,
+        } => {
+            json!(library.set_source_availability(&source, counter(&generation)?, &availability)?)
+        }
         Action::CreateSource {} => json!({"sourceId":library.create_source()?}),
         Action::Sources { after_id, limit } => json!(library.sources(after_id.as_deref(), limit)?),
         Action::StartScan { source } => {
