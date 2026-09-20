@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/baka-core",
+    "crates/baka-local-library",
     "crates/baka-plugin-host",
     "crates/baka-ffi",
     "crates/baka-crypto",

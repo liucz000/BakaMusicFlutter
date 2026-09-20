@@ -1,0 +1,299 @@
+//! Independent SQLite owner for local assets. Domain policy remains in baka-core.
+//! No plugin database, network request, file permission or audio player is used.
+use baka_core::local_library::{Asset, AssetChange, ImportError, Observation, Scan, reconcile};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::{path::Path, time::Duration};
+use uuid::Uuid;
+
+const APPLICATION_ID: i64 = 0x42414b4c;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Policy(#[from] ImportError),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error("local_library_incompatible_database")]
+    IncompatibleDatabase,
+    #[error("local_library_invalid_input")]
+    InvalidInput,
+    #[error("local_library_source_missing")]
+    SourceMissing,
+    #[error("local_library_replayed_batch_differs")]
+    ReplayMismatch,
+}
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Commit {
+    Applied,
+    Replayed,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ScanProgress {
+    pub generation: u64,
+    pub next_sequence: u64,
+    pub committed_observations: u64,
+    pub state: String,
+}
+
+/// A connection is used by a serialized Rust writer. SQLite IMMEDIATE
+/// transactions also serialize independently opened owners of this database.
+pub struct Library {
+    db: Connection,
+}
+impl Library {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let mut db = Connection::open(path)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let app: i64 = tx.pragma_query_value(None, "application_id", |r| r.get(0))?;
+        if version == 0 && app == 0 {
+            let tables: i64 = tx.query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'",
+                [],
+                |r| r.get(0),
+            )?;
+            if tables != 0 {
+                return Err(Error::IncompatibleDatabase);
+            }
+            tx.execute_batch(include_str!("schema.sql"))?;
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+            tx.pragma_update(None, "user_version", 1)?;
+        } else if version != 1 || app != APPLICATION_ID {
+            return Err(Error::IncompatibleDatabase);
+        }
+        tx.commit()?;
+        Ok(Self { db })
+    }
+
+    pub fn progress(&self, source: &str) -> Result<ScanProgress> {
+        let (generation, sequence, committed, state) = checkpoint(&self.db, source)?;
+        Ok(ScanProgress {
+            generation: generation as u64,
+            next_sequence: sequence as u64,
+            committed_observations: committed as u64,
+            state,
+        })
+    }
+
+    pub fn create_source(&mut self) -> Result<String> {
+        let id = Uuid::new_v4().to_string();
+        self.db
+            .execute("INSERT INTO sources(id) VALUES (?1)", [&id])?;
+        Ok(id)
+    }
+
+    /// Restart always takes a fresh durable generation. Already imported assets
+    /// survive; an interrupted enumeration never marks unseen assets missing.
+    pub fn start_scan(&mut self, source: &str) -> Result<u64> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let generation: i64 = tx
+            .query_row(
+                "SELECT generation FROM sources WHERE id=?1",
+                [source],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::SourceMissing)?;
+        let next = generation.checked_add(1).ok_or(Error::InvalidInput)?;
+        tx.execute("UPDATE sources SET generation=?2, sequence=0, committed=0, state='running' WHERE id=?1", params![source, next])?;
+        tx.execute("DELETE FROM batches WHERE source_id=?1", [source])?;
+        tx.commit()?;
+        Ok(next as u64)
+    }
+
+    pub fn pause(&mut self, source: &str, generation: u64) -> Result<()> {
+        self.transition(source, generation, "running", "paused")
+    }
+    pub fn resume(&mut self, source: &str, generation: u64) -> Result<()> {
+        self.transition(source, generation, "paused", "running")
+    }
+    pub fn cancel(&mut self, source: &str, generation: u64) -> Result<()> {
+        self.transition(source, generation, "active", "cancelled")
+    }
+    pub fn fail(&mut self, source: &str, generation: u64) -> Result<()> {
+        self.transition(source, generation, "active", "failed")
+    }
+    fn transition(&mut self, source: &str, generation: u64, from: &str, to: &str) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (current, _, _, state) = checkpoint(&tx, source)?;
+        if current != signed(generation)? {
+            return Err(ImportError::StaleGeneration.into());
+        }
+        if state != from && !(from == "active" && matches!(state.as_str(), "running" | "paused")) {
+            return Err(ImportError::NotRunning.into());
+        }
+        tx.execute(
+            "UPDATE sources SET state=?2 WHERE id=?1",
+            params![source, to],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn commit_batch(
+        &mut self,
+        source: &str,
+        generation: u64,
+        sequence: u64,
+        observations: Vec<Observation>,
+        complete: bool,
+    ) -> Result<Commit> {
+        // Bound before serialization or opening a transaction.
+        if observations.len() > baka_core::local_library::MAX_BATCH_SIZE {
+            return Err(Error::InvalidInput);
+        }
+        let payload = serde_json::to_string(&(complete, &observations))?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (current, next, committed, state) = checkpoint(&tx, source)?;
+        if current != signed(generation)? {
+            return Err(ImportError::StaleGeneration.into());
+        }
+        // Completed final-batch retries are valid; cancelled/failed work is not.
+        if !matches!(state.as_str(), "running" | "complete") {
+            return Err(ImportError::NotRunning.into());
+        }
+        if signed(sequence)? < next {
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT payload FROM batches WHERE source_id=?1 AND sequence=?2",
+                    params![source, signed(sequence)?],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            return if old.as_deref() == Some(&payload) {
+                Ok(Commit::Replayed)
+            } else {
+                Err(Error::ReplayMismatch)
+            };
+        }
+        if state != "running" {
+            return Err(ImportError::NotRunning.into());
+        }
+        let mut scan =
+            Scan::from_checkpoint(source.to_owned(), generation, next as u64, committed as u64)?;
+        let batch = scan.prepare(generation, sequence, observations, complete)?;
+        scan.validate(&batch)?;
+        for observed in batch.observations() {
+            let existing = tx.query_row(
+                "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
+                 FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.source_id=?1 AND a.locator=?2",
+                params![source, observed.locator], row_asset).optional()?;
+            let change = reconcile(
+                source,
+                observed.clone(),
+                existing.as_ref(),
+                &Uuid::new_v4().to_string(),
+                &Uuid::new_v4().to_string(),
+            )?;
+            match change {
+                AssetChange::Insert { asset } => {
+                    tx.execute("INSERT INTO assets(id,source_id,locator,size,modified_ms,available,seen_generation)
+                        VALUES(?1,?2,?3,?4,?5,1,?6)", params![asset.id, source, observed.locator, signed(observed.size)?, observed.modified_ms, current])?;
+                    tx.execute(
+                        "INSERT INTO tracks(id,asset_id) VALUES(?1,?2)",
+                        params![asset.track_id, asset.id],
+                    )?;
+                }
+                AssetChange::Refresh {
+                    asset_id,
+                    metadata_stale,
+                    ..
+                } => {
+                    tx.execute("UPDATE assets SET size=?2,modified_ms=?3,available=1,seen_generation=?4 WHERE id=?1",
+                        params![asset_id, signed(observed.size)?, observed.modified_ms, current])?;
+                    if metadata_stale {
+                        tx.execute(
+                            "UPDATE tracks SET metadata_stale=1 WHERE asset_id=?1",
+                            [asset_id],
+                        )?;
+                    }
+                }
+                AssetChange::Seen { asset_id } => {
+                    tx.execute(
+                        "UPDATE assets SET seen_generation=?2 WHERE id=?1",
+                        params![asset_id, current],
+                    )?;
+                }
+            }
+        }
+        if batch.marks_unseen_missing() {
+            tx.execute(
+                "UPDATE assets SET available=0 WHERE source_id=?1 AND seen_generation<>?2",
+                params![source, current],
+            )?;
+        }
+        scan.acknowledge(&batch)?;
+        let next = next.checked_add(1).ok_or(Error::InvalidInput)?;
+        tx.execute(
+            "INSERT INTO batches(source_id,sequence,payload) VALUES(?1,?2,?3)",
+            params![source, signed(sequence)?, payload],
+        )?;
+        tx.execute(
+            "UPDATE sources SET sequence=?2,committed=?3,state=?4 WHERE id=?1",
+            params![
+                source,
+                next,
+                signed(scan.committed())?,
+                if complete { "complete" } else { "running" }
+            ],
+        )?;
+        tx.commit()?;
+        Ok(Commit::Applied)
+    }
+
+    /// Keyset pagination, including missing assets. No full-library fetch/sort.
+    pub fn page(&self, source: &str, after_id: Option<&str>, limit: u32) -> Result<Vec<Asset>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let mut query = self.db.prepare(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
+             FROM assets a JOIN tracks t ON t.asset_id=a.id
+             WHERE a.source_id=?1 AND a.id>?2 ORDER BY a.id LIMIT ?3")?;
+        Ok(query
+            .query_map(params![source, after_id.unwrap_or(""), limit], row_asset)?
+            .collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+}
+fn signed(value: u64) -> Result<i64> {
+    i64::try_from(value).map_err(|_| Error::InvalidInput)
+}
+fn checkpoint(db: &Connection, source: &str) -> Result<(i64, i64, i64, String)> {
+    db.query_row(
+        "SELECT generation,sequence,committed,state FROM sources WHERE id=?1",
+        [source],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )
+    .optional()?
+    .ok_or(Error::SourceMissing)
+}
+fn row_asset(r: &rusqlite::Row<'_>) -> rusqlite::Result<Asset> {
+    Ok(Asset {
+        id: r.get(0)?,
+        track_id: r.get(1)?,
+        source_id: r.get(2)?,
+        observed: Observation {
+            locator: r.get(3)?,
+            size: r.get::<_, i64>(4)? as u64,
+            modified_ms: r.get(5)?,
+        },
+        available: r.get(6)?,
+        metadata_revision: r.get::<_, i64>(7)? as u64,
+    })
+}
+
+#[cfg(test)]
+mod tests;

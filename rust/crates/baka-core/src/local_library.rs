@@ -189,6 +189,24 @@ impl Scan {
             pending: None,
         })
     }
+    /// Reconstruct only acknowledged progress from the storage transaction.
+    /// Pending batches are deliberately not restored. The storage owner checks
+    /// durable lifecycle state before using this running coordinator.
+    pub fn from_checkpoint(
+        source_id: String,
+        generation: u64,
+        sequence: u64,
+        committed: u64,
+    ) -> Result<Self, ImportError> {
+        let mut scan = Self::start(source_id, generation)?;
+        if sequence == 0 && committed != 0 {
+            return Err(ImportError::InvalidInput);
+        }
+        scan.sequence = sequence;
+        scan.committed = committed;
+        Ok(scan)
+    }
+
     pub fn state(&self) -> ScanState {
         self.state
     }
@@ -328,6 +346,22 @@ mod tests {
     }
     fn scan() -> Scan {
         Scan::start("source-a".into(), 1).unwrap()
+    }
+
+    #[test]
+    fn restored_checkpoint_continues_at_next_batch_without_pending_work() {
+        let mut scan = Scan::from_checkpoint("source-a".into(), 7, 3, 42).unwrap();
+        assert_eq!(scan.committed(), 42);
+        assert!(scan.pending().is_none());
+        assert_eq!(
+            scan.prepare(7, 2, vec![observation("a")], false),
+            Err(ImportError::CursorMismatch)
+        );
+        let batch = scan.prepare(7, 3, vec![observation("a")], true).unwrap();
+        scan.acknowledge(&batch).unwrap();
+        assert_eq!(scan.committed(), 43);
+        assert_eq!(scan.state(), ScanState::Complete);
+        assert!(Scan::from_checkpoint("source-a".into(), 7, 0, 1).is_err());
     }
 
     #[test]
