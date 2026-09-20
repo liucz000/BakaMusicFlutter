@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BakaMusic · 表里交互提案</title><link rel="stylesheet" href="prototype.css"></head>
+<body>
+<!-- Visual system: existing Baka blue #3482FF; semantic surfaces; type 32/24/20/17/14/12; spacing 4/8/12/16/24/32. Covers are explicitly typographic placeholders. -->
+<aside class="review"><div><b>BAKA / DESIGN STUDY</b><p>表里之间，音乐始终在场。</p></div><label>布局方向<select id="layout"><option value="shelf">A · 唱片架</option><option value="list">B · 效率列表</option><option value="desk">C · 听歌工作台</option></select></label><button id="theme">切换明暗</button><button id="empty">查看空曲库</button><details><summary>原型说明 / 隐秘入口</summary><p>演示数据，无真实音频、文件读取或联网。设置 → 关于 → 2 秒间隔内连续激活版本号 7 次，再确认开启。布局与明暗仅在本次页面保留，开启偏好存于浏览器。</p></details></aside>
+<div class="app" id="app"><header><div class="brand"><img src="../../../assets/branding/logo.png" alt="BakaMusic" width="32" height="32"><b>BakaMusic</b></div><div id="modes"></div><span class="demo">交互提案 · 演示曲库</span></header><main id="main"></main><footer><div id="player"></div><nav id="nav" aria-label="主导航"></nav></footer></div>
+<dialog id="sheet" aria-labelledby="sheet-title"><div class="sheet-head"><h2 id="sheet-title"></h2><button id="close" aria-label="关闭弹窗">关闭</button></div><div id="sheet-body"></div></dialog><div id="toast" role="status" aria-live="polite"></div><script src="prototype.js"></script></body></html>
