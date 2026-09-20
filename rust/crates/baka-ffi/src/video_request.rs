@@ -1,9 +1,10 @@
 //! MV plugin contract and metadata processing. No video decoding takes place here.
 use std::time::Duration;
 
-use baka_plugin_host::PluginHost;
-use reqwest::{header, Url};
-use serde_json::{json, Value};
+use baka_core::workspace::NetworkCapability;
+use baka_plugin_host::{PluginHost, workspace_transport::WorkspaceTransport};
+use reqwest::{Url, header};
+use serde_json::{Value, json};
 
 fn video_url(value: &Value) -> Option<String> {
     let mut url = Url::parse(value.as_str()?.trim()).ok()?;
@@ -308,7 +309,7 @@ fn response_size(response: &reqwest::Response, ranged: bool) -> Option<u64> {
         .filter(|v| *v > 0)
 }
 
-pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
+pub async fn probe_size(args: &[Value], workspace: &WorkspaceTransport) -> Result<Value, String> {
     let source = args.first().ok_or("missing MV source")?;
     let size = size_text(&source["size"]);
     if !size.is_empty() {
@@ -318,6 +319,19 @@ pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
     if is_stream(&url, source["mimeType"].as_str().unwrap_or_default()) {
         return Ok(json!({"sizeText":"","state":"stream"}));
     }
+    workspace
+        .run(
+            NetworkCapability::Stream,
+            probe_size_transport(source, &url, workspace),
+        )
+        .await
+}
+
+async fn probe_size_transport(
+    source: &Value,
+    url: &str,
+    workspace: &WorkspaceTransport,
+) -> Result<Value, String> {
     let mut headers = header::HeaderMap::new();
     if let Some(map) = source["headers"].as_object() {
         for (name, value) in map {
@@ -335,16 +349,29 @@ pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
         header::ACCEPT_ENCODING,
         header::HeaderValue::from_static("identity"),
     );
+    let policy = workspace.clone();
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if !policy.allowed() {
+                attempt.error("workspace_network_disabled")
+            } else if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else {
+                attempt.follow()
+            }
+        }))
         .timeout(Duration::from_secs(5))
         .default_headers(headers)
         .build()
         .map_err(|e| e.to_string())?;
     for ranged in [false, true] {
+        if !workspace.allowed() {
+            return Err("workspace_network_disabled".into());
+        }
         let request = if ranged {
-            client.get(&url).header(header::RANGE, "bytes=0-0")
+            client.get(url).header(header::RANGE, "bytes=0-0")
         } else {
-            client.head(&url)
+            client.head(url)
         };
         if let Ok(response) = request.send().await {
             let mime = response
@@ -369,6 +396,156 @@ pub async fn probe_size(args: &[Value]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn command(gate: &WorkspaceTransport, command: Value) -> Value {
+        gate.command(json!({"version":1,"command":command}))
+            .unwrap()
+    }
+
+    fn switch(gate: &WorkspaceTransport, mode: &str) {
+        let revision = command(gate, json!({"op":"snapshot"}))["revision"].clone();
+        command(
+            gate,
+            json!({"op":"commit","revision":revision,
+            "transition":{"type":"switch","mode":mode}}),
+        );
+    }
+
+    fn online() -> WorkspaceTransport {
+        let gate = WorkspaceTransport::default();
+        command(&gate, json!({"op":"restore","preferences":null}));
+        let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
+        command(
+            &gate,
+            json!({"op":"commit","revision":revision,
+            "transition":{"type":"unlock","confirmed":true}}),
+        );
+        switch(&gate, "online");
+        gate
+    }
+
+    #[tokio::test]
+    async fn workspace_blocks_probe_but_preserves_network_free_metadata() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/video", listener.local_addr().unwrap());
+        let gate = WorkspaceTransport::default();
+        command(&gate, json!({"op":"snapshot"}));
+        for restored in [false, true] {
+            if restored {
+                command(&gate, json!({"op":"restore","preferences":null}));
+            }
+            assert_eq!(
+                probe_size(&[json!({"url":url})], &gate).await.unwrap_err(),
+                "workspace_network_disabled"
+            );
+            assert_eq!(
+                probe_size(&[json!({"size":1024})], &gate).await.unwrap()["state"],
+                "known"
+            );
+            assert_eq!(
+                probe_size(&[json!({"url":format!("{url}.m3u8")})], &gate)
+                    .await
+                    .unwrap()["state"],
+                "stream"
+            );
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn workspace_cancels_hanging_probe_without_fallback_or_epoch_revival() {
+        use tokio::io::AsyncReadExt;
+        for fault in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let args = [json!({"url":format!("http://{}/video", listener.local_addr().unwrap())})];
+            let gate = online();
+            let probe = probe_size(&args, &gate);
+            tokio::pin!(probe);
+            let mut socket = tokio::select! {
+                result = &mut probe => panic!("probe completed before request: {result:?}"),
+                connection = listener.accept() => connection.unwrap().0,
+            };
+            let mut bytes = [0; 2048];
+            tokio::select! {
+                result = &mut probe => panic!("probe completed before headers: {result:?}"),
+                read = socket.read(&mut bytes) => assert!(read.unwrap() > 0),
+            }
+            if fault {
+                command(&gate, json!({"op":"fault"}));
+            } else {
+                switch(&gate, "local");
+                switch(&gate, "online");
+            }
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(1), &mut probe)
+                    .await
+                    .unwrap()
+                    .unwrap_err(),
+                "workspace_request_cancelled"
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                    .await
+                    .is_err()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_online_probe_follows_redirect_and_range_fallback() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/video", listener.local_addr().unwrap());
+        let server = async {
+            for (method, response) in [
+                (
+                    "HEAD /video",
+                    "HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ),
+                (
+                    "HEAD /target",
+                    "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ),
+                (
+                    "GET /video",
+                    "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes 0-0/2048\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                loop {
+                    let mut bytes = [0; 1024];
+                    let count = socket.read(&mut bytes).await.unwrap();
+                    assert!(count > 0);
+                    request.extend_from_slice(&bytes[..count]);
+                    if request.windows(4).any(|v| v == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let request = String::from_utf8(request).unwrap();
+                assert!(request.starts_with(method), "{request}");
+                if method.starts_with("GET") {
+                    assert!(request.to_lowercase().contains("range: bytes=0-0"));
+                }
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+        let gate = online();
+        let args = [json!({"url":url})];
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(probe_size(&args, &gate), server)
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            result.unwrap(),
+            json!({"sizeText":"2.0 KB","state":"known"})
+        );
+    }
 
     #[test]
     fn seven_real_plugin_contract_fixtures_normalize_without_duplicate_keys() {
@@ -476,9 +653,12 @@ mod tests {
         assert_eq!(source["videoQuality"], "480p");
         assert_eq!(source["availableVideoQualities"][0]["key"], "1080p");
         assert_eq!(
-            probe_size(&[json!({"url":"https://video.test/list.m3u8"})])
-                .await
-                .unwrap()["state"],
+            probe_size(
+                &[json!({"url":"https://video.test/list.m3u8"})],
+                &WorkspaceTransport::default()
+            )
+            .await
+            .unwrap()["state"],
             "stream"
         );
     }

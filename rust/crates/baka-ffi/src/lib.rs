@@ -976,7 +976,10 @@ unsafe fn call_impl(
         return to_c_string(video_download::command(&engine.rt, &args)?.to_string());
     }
     if entry == "__mvProbeSize" {
-        let result = engine.rt.block_on(video_request::probe_size(&args))?;
+        let result = engine.rt.block_on(video_request::probe_size(
+            &args,
+            &engine.lx_network.workspace,
+        ))?;
         return to_c_string(result.to_string());
     }
 

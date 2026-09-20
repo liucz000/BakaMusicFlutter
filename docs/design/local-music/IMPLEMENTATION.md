@@ -4,8 +4,8 @@
 
 ## 当前交付边界
 
-- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载的工作区准入/取消/传输结果校验。
-- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频请求、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
+- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载、Rust MV 大小探测的工作区准入/取消/传输结果校验。
+- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频源解析/下载/播放器传输、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
 - **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
 
 ## 切片 1：工作区策略与持久化基础
@@ -147,7 +147,7 @@
 
 ## 切片 5：启动写盘确认前关闭 native 准入
 
-状态：实现完成，专项主机验证通过（this commit）；**生产 `main` 仍待接线，全请求链隔离未完成**。
+状态：实现完成，专项主机验证通过（`b434c14`）；**生产 `main` 仍待接线，全请求链隔离未完成**。
 
 - `ensureCore()` 在 worker isolate 内创建空引擎后立即通过工作区 snapshot 启用 native 关闭策略，再发布 bridge；即便设备偏好还未开始读取，已有 native 插件 HTTP 入口也保持关闭。初始化协议失败会释放引擎。
 - Rust 增加 `restoreDeferred` / `activateRestored(revision)`：恢复目标模式但保持 `activationPending`，设备偏好写盘成功后才确认激活；未确认时不发许可、不提交普通模式变更。恢复/确认同处共享 native 锁，确认对相同 revision 幂等；故障引擎和过期 revision 保持关闭。
@@ -166,3 +166,22 @@
 后续优先项：插件激活/卸载与定时器生命周期；Dart 插件 URL/订阅下载等独立请求通道；应用级结果写入屏障；随后 Rust 本地资产导入、索引和播放闭环。无新增 Android/iOS 真机、Apple 构建或后台验证声明。
 
 FFI 最终原样全量重跑：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`，134 项通过、1 项既有 ignore（26.07 秒）。保留上面的挂起与时序失败记录；这次通过不表示稳定性问题已解决。`git diff --check` 通过。
+
+## 切片 6：Rust MV 大小探测工作区隔离
+
+状态：实现完成，Rust 主机验证通过（this commit）；**生产启动、插件生命周期与视频全链隔离仍待接线**。
+
+- `__mvProbeSize` 接收当前引擎共享的 `WorkspaceTransport`，实际 HTTP 部分用 `Stream` 许可包裹；HEAD、重定向和 Range GET 回退属于同一个任务代际，返回前校验许可。
+- 未恢复/本地状态下，在构造 HTTP client 前关闭准入。切本地或 fault 取消在途探测；立即重进在线也不复活旧探测，不将取消降级为 `unknown` 后继续回退请求。
+- 重定向和 HEAD→GET 回退额外复查准入，保留原来的超时、请求头、大小解析及不下载完整视频正文的行为。未启用工作区协议的 legacy 引擎保持兼容。
+- 已有 size 和可直接识别的流媒体信息仍可本地计算，不申请网络许可。此例外仅执行元数据计算，无 HTTP。
+- 此片先闭合已定位的独立 MV 探测通道；没有完成插件激活/卸载、定时器、视频源解析任务级屏障、视频下载或播放器内部请求隔离。未修改 `main` 或宣称本地产品可用。
+
+验证：
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml video_request::tests -- --test-threads=1`：9 项通过，其中新增 3 项本机 HTTP 测试。
+- 新测试覆盖未恢复/本地拒绝且监听器无连接、无网络元数据计算、HEAD 等待响应时切本地并立即重进在线、fault 取消且不发 GET 回退、在线重定向与 Range 回退成功。
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`：137 项通过、1 项既有 ignore（26.40 秒）。此前记录的偶发挂起/时序问题仍保留，不以本次通过宣称已修复。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过。未更新 Flutter host 测试 DLL、未新增 Flutter C ABI 运行证据。
+- `git diff --check` 通过；未改导航/主题，本片未运行转场专项。没有 Android/iOS 真机、网络抓包或后台任务证明。
+
+下一步：继续插件激活/卸载与定时器生命周期、Dart 独立请求通道、应用结果写入屏障；再推进 Rust 本地资产导入、索引与实际播放闭环。
