@@ -174,3 +174,75 @@ fn actual_c_abi_works_on_empty_engine_and_rejects_platform_envelope() {
         dir.close().unwrap();
     }
 }
+
+#[test]
+fn directory_protocol_imports_real_files_and_isolates_released_handles() {
+    let db = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    std::fs::write(media.path().join("song.flac"), [0, 1]).unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, db.path());
+    let source = owner
+        .command(action(
+            &handle,
+            json!({"op":"registerSource",
+        "label":"Music","kind":"directory","grantRef":"fixture-grant"}),
+        ))
+        .unwrap()["id"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"setSourceAvailability","source":source,
+        "generation":"0","availability":"available"}),
+        ))
+        .unwrap();
+    let begin = request(
+        json!({"op":"directoryStart","handle":handle,"source":source,"directory":media.path()}),
+    );
+    let start = owner.command(begin.clone()).unwrap();
+    assert!(owner.command(begin.clone()).is_err());
+    let session = start["session"].clone();
+    assert!(
+        owner
+            .command(request(
+                json!({"op":"directoryStep","handle":handle,"session":"wrong","budget":1})
+            ))
+            .is_err()
+    );
+    let step = request(json!({"op":"directoryStep","handle":handle,"session":session,"budget":1}));
+    assert_eq!(owner.command(step.clone()).unwrap()["imported"], 1);
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"pause","source":source,"generation":start["generation"]}),
+        ))
+        .unwrap();
+    assert!(owner.command(step.clone()).is_err());
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"resume","source":source,"generation":start["generation"]}),
+        ))
+        .unwrap();
+    assert_eq!(owner.command(step.clone()).unwrap()["complete"], true);
+    let rows = owner
+        .command(action(
+            &handle,
+            json!({"op":"page","source":source,"limit":10}),
+        ))
+        .unwrap();
+    assert_eq!(rows[0]["observed"]["size"], 2);
+    owner
+        .command(request(
+            json!({"op":"directoryRelease","handle":handle,"session":session}),
+        ))
+        .unwrap();
+    let next = owner.command(begin).unwrap();
+    assert_ne!(next["session"], session);
+    assert!(owner.command(step).is_err());
+    owner
+        .command(request(json!({"op":"close","handle":handle})))
+        .unwrap();
+    assert!(owner.scan.is_none());
+}

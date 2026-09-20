@@ -324,7 +324,7 @@ RustBridge.ensureCore()
 
 ## 切片 12：目录扫描与批次事务会话
 
-状态：Rust `directory_import::DirectoryImport` 已实现，主机验证通过（this commit）；尚未接 FFI 会话、目录选择器或播放 UI。
+状态：Rust `directory_import::DirectoryImport` 已实现，主机验证通过（`842ea36`）；尚未接 FFI 会话、目录选择器或播放 UI。
 
 - 将真实目录枚举与现有 Library 事务接成 pull-driven 会话：start/step/pause/resume/cancel，每次 step 最多处理一批目录项；空非终结批次只返回进度，不提交空事务。
 - start 仅接受已标 available 的 directory 来源；调用方负责解析经用户选择和平台授权的引用并传入真实根目录。当前没有自行验证 grant_ref 与根目录绑定，不用于直接接收任意外部路径。
@@ -339,3 +339,17 @@ RustBridge.ensureCore()
 - `git diff --check` 通过。未改 FFI/Dart/UI/平台代码，未更新 host DLL，无移动端/音频解码或转场验证声明。
 
 下一步：为现有 native owner 增加扫描会话句柄及 step 接口，绑定来源授权引用与路径，随后接目录选择和进度 UI；本地播放闭环仍待实现。
+
+## 切片 13：native 目录扫描会话协议
+
+状态：native owner 接线完成，Rust 专项主机测试通过（this commit）；Dart 扫描封装、目录选择器与生产入口尚未接入。
+
+- `__localLibrary` v1 新增 `directoryStart(handle, source, directory)`、`directoryStep(handle, session, budget)`、`directoryRelease(handle, session)`；每个 owner 最多一个目录会话，重复启动返回错误。来源状态/类型检查、批次事务继续复用 Rust 模块。
+- 会话句柄与数据库句柄分别校验，释放后新会话使用新句柄，旧请求被拦截；step 每次推进一个受预算限制的批次。pause/resume/cancel 复用原有来源/代际动作，下一次 step 检查持久化状态。
+- release/close 释放目录迭代器，但不等同持久化取消；主动放弃时应先 cancel 再 release。部分进度保留、不将未见资源标记失联。完成后也须 release 才能开始下一会话。
+- 本片是内部路径接口：调用方仍负责把真实授权引用解析为匹配的 directory，尚未在 native 绑定 grant_ref 与根路径；未实现网络盘过滤或移动端授权句柄。禁止据此宣称纯本地全链网络隔离。
+- step 是推进操作，返回响应丢失时不保证重放同一进度响应；资产事务仍有批次代际/幂等约束。Dart 接线前需要明确响应丢失后的查询/恢复与取消生命周期。
+
+验证：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1`：4 项通过（新增 1 项真实目录→native owner→SQLite 会话测试），覆盖重复启动、暂停继续、入库、释放重开及旧句柄拒绝。`git diff --check` 通过。
+
+未重跑 FFI 全量或 Flutter/转场测试，未更新 host DLL，无移动端构建/设备/音频播放证明。下一步是授权根绑定、响应恢复与 Dart 扫描控制，随后接目录选择 UI。

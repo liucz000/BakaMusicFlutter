@@ -13,6 +13,10 @@ static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub(super) struct Owner {
     opened: Option<(String, Library)>,
+    scan: Option<(
+        String,
+        baka_local_library::directory_import::DirectoryImport,
+    )>,
 }
 
 #[derive(Deserialize)]
@@ -25,9 +29,30 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
-    Open { directory: String },
-    Close { handle: String },
-    Execute { handle: String, action: Action },
+    Open {
+        directory: String,
+    },
+    Close {
+        handle: String,
+    },
+    Execute {
+        handle: String,
+        action: Action,
+    },
+    DirectoryStart {
+        handle: String,
+        source: String,
+        directory: String,
+    },
+    DirectoryStep {
+        handle: String,
+        session: String,
+        budget: usize,
+    },
+    DirectoryRelease {
+        handle: String,
+        session: String,
+    },
 }
 #[derive(Deserialize)]
 #[serde(
@@ -134,7 +159,57 @@ impl Owner {
             }
             Command::Close { handle } => {
                 self.library(&handle)?;
+                self.scan = None;
                 self.opened = None;
+                Ok(Value::Null)
+            }
+            Command::DirectoryStart {
+                handle,
+                source,
+                directory,
+            } => {
+                self.library(&handle)?;
+                if self.scan.is_some() {
+                    return Err("local_library_scan_already_open".into());
+                }
+                let token = NEXT_HANDLE
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+                    .map_err(|_| "local_library_handle_exhausted")?
+                    .to_string();
+                let scan = baka_local_library::directory_import::DirectoryImport::start(
+                    self.library(&handle)?,
+                    &source,
+                    Path::new(&directory),
+                )
+                .map_err(|e| e.to_string())?;
+                let generation = scan.generation().to_string();
+                self.scan = Some((token.clone(), scan));
+                Ok(json!({"session":token,"generation":generation}))
+            }
+            Command::DirectoryStep {
+                handle,
+                session,
+                budget,
+            } => {
+                self.library(&handle)?;
+                let (token, scan) = self.scan.as_mut().ok_or("local_library_scan_not_open")?;
+                if token != &session {
+                    return Err("local_library_stale_scan".into());
+                }
+                let library = &mut self.opened.as_mut().unwrap().1;
+                let step = scan.step(library, budget).map_err(|e| e.to_string())?;
+                Ok(json!({"examined":step.examined,"skipped":step.skipped,
+                    "imported":step.imported,"complete":step.complete}))
+            }
+            Command::DirectoryRelease { handle, session } => {
+                self.library(&handle)?;
+                if self.scan.as_ref().map(|s| s.0.as_str()) != Some(session.as_str()) {
+                    return Err("local_library_stale_scan".into());
+                }
+                // Resource release is not durable cancellation. Call cancel
+                // first when abandoning an active import; close/restart also
+                // leaves partial progress, never marks unseen files missing.
+                self.scan = None;
                 Ok(Value::Null)
             }
             Command::Execute { handle, action } => {
