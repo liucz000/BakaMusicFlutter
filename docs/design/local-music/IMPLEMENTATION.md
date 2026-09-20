@@ -70,3 +70,22 @@
 | 跨平台验收 | 待执行：网络观测、导航帧、规模/性能、无障碍、Android/iOS 真机 |
 
 不提前将 `main` 切为纯本地壳，避免在资产库和播放闭环尚缺失时交付空界面。后续启动/导航变更必须运行项目规定的三个转场专项测试。本切片未修改 iOS 平台代码、链接清单或签名流程；Apple 构建、真机及续签状态不作新增完成声明。
+
+## 切片 2：工作区优先的空引擎启动入口
+
+状态：模块已实现、主机验证通过（this commit）；**生产 `main` 待接线，全应用请求隔离尚未完成**。
+
+- 新增 `RustBridge.ensureCore()`：只在 worker isolate 创建空 native 引擎，不读取插件注册表、旧 LX 网络配置，不执行脚本、不启动更新定时器，不写回/清理在线配置。
+- 新增 `WorkspaceService.open()`：共享一个偏好 owner，合并并发打开，先建空引擎再恢复 Rust 工作区策略。即便 remember-last 恢复在线，也不自动初始化联网生产者，留给下一阶段显式生命周期接线。
+- 同一进程混用 legacy `ensure` 与 core 启动时明确报错，避免复用一个已经执行过插件的引擎并误称本地冷启动。现有 legacy 路径保留，以免在全请求链、资产库和壳层未完成时改变现有 App 行为。
+- `WorkspaceService.native` 仍是底层注入入口；生产工作区入口应使用 `open` 的单 owner，不另外建立持久化 owner。
+- 新增实际 C ABI 启动测试：损坏设备策略、异常类型的 LX 设置、含顶层 HTTP/异常的保存插件、并发 owner、记住在线、混用启动模式、在线配置字节保持不变。空 native runtime catalog 与本机 HTTP 接收数为 0 一并断言；这不是系统级零联网观测证明。
+
+验证：
+
+- `flutter analyze --no-pub lib/rust/bridge.dart lib/services/workspace_service.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart`：零问题。
+- `flutter test --no-pub test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/workspace_service_test.dart test/workspace_native_bridge_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：49 项通过，包括三个规定转场专项。
+- 首轮新增测试把 native 策略错误误预期为 Dart StateError；修正为实际 RustBridgeException 后重跑通过，无产品逻辑绕过。
+- 未修改 Rust 二进制；使用现有工作区 host DLL。没有 Android/iOS 真机、Apple 构建或网络抓包证明。
+
+下一步：优先接入 native 插件真实 HTTP 的共享策略、取消与过期结果屏障，再覆盖 Dart 下载/图片、音频、云库等独立通道；全部关键生产者闭合后才将 `main` 改用工作区入口。本地导入/索引/播放闭环仍待实现。

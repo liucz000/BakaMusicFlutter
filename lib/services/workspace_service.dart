@@ -66,6 +66,23 @@ class WorkspaceService extends ChangeNotifier {
 
   static const preferenceKey = 'workspace.device.v1';
 
+  static WorkspaceService? _owner;
+  static Future<WorkspaceService>? _opening;
+
+  /// Policy-first bootstrap. One preference owner, including concurrent opens.
+  /// Never activates plugins, updates, playback or download restoration, even
+  /// when the restored startup preference selects online mode.
+  static Future<WorkspaceService> open() {
+    return _opening ??= _open().whenComplete(() => _opening = null);
+  }
+
+  static Future<WorkspaceService> _open() async {
+    final bridge = await RustBridge.ensureCore();
+    final owner = _owner ??= WorkspaceService.native(bridge);
+    await owner.restore();
+    return owner;
+  }
+
   factory WorkspaceService.native(RustBridge bridge) => WorkspaceService(
     invoke: (command) => bridge.callEntry('', '__workspace', [
       {'version': 1, 'command': command},

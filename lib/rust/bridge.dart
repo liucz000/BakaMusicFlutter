@@ -867,13 +867,42 @@ class RustBridge {
 
   /// Create the engine and restore its registry in a single worker isolate.
   static Future<RustBridge> ensure(Map<String, String> sources) {
+    return _ensure(sources, coreOnly: false);
+  }
+
+  /// Create an empty engine without reading/restoring plugin or network prefs.
+  /// Workspace startup must restore device policy before activating producers.
+  /// This does not itself guard later plugin or transport operations.
+  static Future<RustBridge> ensureCore() => _ensure(const {}, coreOnly: true);
+
+  static bool? _coreOnly;
+
+  static Future<RustBridge> _ensure(
+    Map<String, String> sources, {
+    required bool coreOnly,
+  }) {
+    // Never silently reuse a legacy engine whose scripts may have run already.
+    // Also reject a legacy caller that would assume a core engine is warmed.
+    if (_coreOnly != null && _coreOnly != coreOnly) {
+      return Future.error(StateError('bridge_startup_mode_conflict'));
+    }
     if (_instance != null) return Future.value(_instance!);
-    return _initializing ??= _initialize(sources).whenComplete(() {
-      _initializing = null;
-    });
+    _coreOnly = coreOnly;
+    return _initializing ??=
+        (coreOnly ? _initializeCore() : _initialize(sources)).whenComplete(() {
+          _initializing = null;
+          if (_instance == null) _coreOnly = null;
+        });
   }
 
   static Future<RustBridge>? _initializing;
+
+  static Future<RustBridge> _initializeCore() async {
+    final address = await Isolate.run(() => _BakaFfi.instance.engineNew({}));
+    final bridge = RustBridge._(address);
+    _instance = bridge;
+    return bridge;
+  }
 
   static Future<RustBridge> _initialize(Map<String, String> sources) async {
     final prefs = await SharedPreferences.getInstance();
