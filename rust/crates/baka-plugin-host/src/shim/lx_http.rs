@@ -85,6 +85,16 @@ struct LxHttp {
 
 impl LxHttp {
     async fn request(&self, config: String) -> Result<Value, String> {
+        self.network
+            .workspace
+            .run(
+                baka_core::workspace::NetworkCapability::Plugin,
+                self.perform(config),
+            )
+            .await
+    }
+
+    async fn perform(&self, config: String) -> Result<Value, String> {
         let (config, url, mut headers) = parse(&config)?;
         let client = self.network.client()?;
         let timeout = if config.timeout_ms == 0 {

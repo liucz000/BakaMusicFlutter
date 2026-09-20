@@ -49,12 +49,18 @@ struct HttpConfig {
 
 #[derive(Clone)]
 pub struct HttpShim {
+    workspace: crate::workspace_transport::WorkspaceTransport,
     client: Arc<OnceLock<std::result::Result<reqwest::Client, String>>>,
 }
 
 impl HttpShim {
     pub fn new() -> Self {
+        Self::with_workspace(Default::default())
+    }
+
+    pub fn with_workspace(workspace: crate::workspace_transport::WorkspaceTransport) -> Self {
         Self {
+            workspace,
             client: Arc::new(OnceLock::new()),
         }
     }
@@ -62,9 +68,19 @@ impl HttpShim {
     // Most plugins only declare metadata at startup. Build their HTTP client
     // on the first request, sharing it across calls but never across plugins.
     fn client(&self) -> std::result::Result<reqwest::Client, String> {
+        let workspace = self.workspace.clone();
         self.client
             .get_or_init(|| {
                 reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                        if !workspace.allowed() {
+                            attempt.error("workspace_network_disabled")
+                        } else if attempt.previous().len() >= 10 {
+                            attempt.error("too many redirects")
+                        } else {
+                            attempt.follow()
+                        }
+                    }))
                     .user_agent(DEFAULT_UA)
                     .build()
                     .map_err(|e| format!("client build failed: {e}"))
@@ -98,10 +114,13 @@ impl HttpShim {
             Ok(c) => c,
             Err(e) => return error_envelope(format!("bad axios config: {e}")),
         };
-        match self.client() {
-            Ok(client) => self.perform(client, config).await,
-            Err(error) => error_envelope(error),
-        }
+        self.workspace
+            .run(baka_core::workspace::NetworkCapability::Plugin, async {
+                let client = self.client()?;
+                Ok(self.perform(client, config).await)
+            })
+            .await
+            .unwrap_or_else(error_envelope)
     }
 
     async fn perform(&self, client: reqwest::Client, config: HttpConfig) -> String {
@@ -245,6 +264,25 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&envelope).unwrap()["kind"],
             "error"
         );
+        assert!(shim.client.get().is_none());
+    }
+
+    #[tokio::test]
+    async fn managed_local_never_constructs_http_client() {
+        let workspace = crate::workspace_transport::WorkspaceTransport::default();
+        workspace
+            .command(serde_json::json!({"version":1,"command":{"op":"snapshot"}}))
+            .unwrap();
+        let shim = HttpShim::with_workspace(workspace);
+        let envelope = shim
+            .request_envelope(
+                serde_json::json!({
+                    "method":"get", "url":"http://127.0.0.1:9/"
+                })
+                .to_string(),
+            )
+            .await;
+        assert!(envelope.contains("workspace_network_disabled"));
         assert!(shim.client.get().is_none());
     }
 

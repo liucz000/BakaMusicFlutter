@@ -73,7 +73,6 @@ mod playback_stats;
 mod playback_tests;
 
 pub struct BakaEngine {
-    workspace: Mutex<baka_core::workspace::Workspace>,
     lx_network: baka_plugin_host::lx_network::LxNetwork,
     queue: Mutex<playback_queue::Queue>,
     listening: Mutex<playback_stats::Listening>,
@@ -426,9 +425,10 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         .build()
         .map_err(|e| format!("tokio runtime: {e}"))?;
 
+    let network = baka_plugin_host::lx_network::LxNetwork::default();
     let mut hosts = HashMap::new();
     for (id, source) in &sources {
-        let (host, _) = load_host(&rt, id, "native", source, "", "{}", Default::default())?;
+        let (host, _) = load_host(&rt, id, "native", source, "", "{}", network.clone())?;
         let metadata = host_metadata(&rt, &host, id, "")?;
         hosts.insert(id.clone(), RegisteredPlugin::ready(host, metadata));
     }
@@ -436,8 +436,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
     let mut order: Vec<_> = hosts.keys().cloned().collect();
     order.sort();
     let engine = Box::new(BakaEngine {
-        workspace: Mutex::new(baka_core::workspace::Workspace::default()),
-        lx_network: Default::default(),
+        lx_network: network,
         queue: Mutex::new(playback_queue::Queue::default()),
         listening: Mutex::new(playback_stats::Listening::default()),
         playback: playback::Playback::default(),
@@ -894,17 +893,13 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
-    // Policy protocol only. Transport/startup enforcement is integrated in a
-    // separate slice; declaring a local policy is not a zero-network guarantee.
+    // Policy and native plugin transports share engine-scoped admission.
+    // Other media/Dart transports still require independent integration.
     if entry == "__workspace" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("workspace_invalid_envelope".into());
         }
-        let result = engine
-            .workspace
-            .lock()
-            .map_err(|_| "workspace_policy_poisoned")?
-            .command(args[0].clone())?;
+        let result = engine.lx_network.workspace.command(args[0].clone())?;
         return to_c_string(result.to_string());
     }
 

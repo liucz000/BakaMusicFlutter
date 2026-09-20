@@ -10,6 +10,19 @@ async fn download(
     url: &str,
     network: &baka_plugin_host::lx_network::LxNetwork,
 ) -> Result<String, String> {
+    network
+        .workspace
+        .run(
+            baka_core::workspace::NetworkCapability::Update,
+            download_inner(url, network),
+        )
+        .await
+}
+
+async fn download_inner(
+    url: &str,
+    network: &baka_plugin_host::lx_network::LxNetwork,
+) -> Result<String, String> {
     let url = reqwest::Url::parse(url).map_err(|_| "Invalid LX update URL")?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err("Invalid LX update URL".into());
@@ -134,6 +147,26 @@ pub(super) async fn collect(engine: &BakaEngine) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn managed_local_blocks_update_download() {
+        let network = baka_plugin_host::lx_network::LxNetwork::default();
+        network
+            .workspace
+            .command(json!({
+                "version":1,"command":{"op":"restore","preferences":null}
+            }))
+            .unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        assert_eq!(
+            rt.block_on(download("http://127.0.0.1:9/update.js", &network))
+                .unwrap_err(),
+            "workspace_network_disabled"
+        );
+    }
+
     #[test]
     fn lx_update_requires_valid_script_and_matching_name() {
         let rt = tokio::runtime::Builder::new_current_thread()

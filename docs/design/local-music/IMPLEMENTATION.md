@@ -2,9 +2,15 @@
 
 更新：2026-09-20。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
 
+## 当前交付边界
+
+- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复的单 owner 启动入口；native axios、LX HTTP、LX 媒体探测和 LX 更新下载的工作区准入/取消/传输结果校验。
+- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、服务故障的 native 关闭协调、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频请求、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
+- **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
+
 ## 切片 1：工作区策略与持久化基础
 
-状态：模块实现完成，专项主机验证通过（this commit）。**尚未接入应用启动、导航壳层或实际网络传输；现有 App 行为保持不变。**
+状态：模块实现完成，专项主机验证通过（`b9c94c0`）。**尚未接入应用启动、导航壳层或实际网络传输；现有 App 行为保持不变。**
 
 ### 实现范围
 
@@ -61,7 +67,7 @@
 
 | 切片 | 状态 / 下一步 |
 |---|---|
-| 全请求链隔离与惰性启动 | 待接线：插件初始化/定时器、Dart HTTP、Rust HTTP、音频播放器、系统下载、封面、备份、分享深链全部盘点 |
+| 全请求链隔离与惰性启动 | 部分模块已实现（切片 2/3）；生产启动、插件生命周期、Dart/其他 Rust HTTP、音频播放器、系统下载、封面、备份、分享深链仍待接线 |
 | 本地资产库与导入 | 待实现：Rust 独立数据库、稳定 ID、平台文件授权、分批扫描与取消 |
 | 最短播放闭环 | 待实现：LocalMediaResolver、实际本地播放、收藏/重启恢复、侧车歌词 |
 | 本地壳层与隐藏入口 | 待实现：共享组件的听听/曲库/歌单/设置、关于页七次激活、分段切换与留栈 |
@@ -73,7 +79,7 @@
 
 ## 切片 2：工作区优先的空引擎启动入口
 
-状态：模块已实现、主机验证通过（this commit）；**生产 `main` 待接线，全应用请求隔离尚未完成**。
+状态：模块已实现、主机验证通过（`dad4e4b`）；**生产 `main` 待接线，全应用请求隔离尚未完成**。
 
 - 新增 `RustBridge.ensureCore()`：只在 worker isolate 创建空 native 引擎，不读取插件注册表、旧 LX 网络配置，不执行脚本、不启动更新定时器，不写回/清理在线配置。
 - 新增 `WorkspaceService.open()`：共享一个偏好 owner，合并并发打开，先建空引擎再恢复 Rust 工作区策略。即便 remember-last 恢复在线，也不自动初始化联网生产者，留给下一阶段显式生命周期接线。
@@ -89,3 +95,32 @@
 - 未修改 Rust 二进制；使用现有工作区 host DLL。没有 Android/iOS 真机、Apple 构建或网络抓包证明。
 
 下一步：优先接入 native 插件真实 HTTP 的共享策略、取消与过期结果屏障，再覆盖 Dart 下载/图片、音频、云库等独立通道；全部关键生产者闭合后才将 `main` 改用工作区入口。本地导入/索引/播放闭环仍待实现。
+
+## 切片 3：native 插件 HTTP 工作区隔离
+
+状态：以下 native 传输已接线并完成主机验证（this commit）；**不是全应用本地模式交付**。
+
+### 实现范围
+
+- `WorkspaceTransport` 将既有 Rust `Workspace` 与请求登记放在同一个 engine-scoped 锁中，不在 Dart/JS 复制转移规则；FFI `__workspace` 与插件运行时共享同一实例，包括 engine 初始 source、后续恢复/惰性插件和更新校验运行时。
+- 首个有效工作区协议命令开启 managed enforcement；`snapshot` 阶段即关闭未恢复策略的请求。未调用工作区协议的 legacy 引擎保持既有行为，错误协议不隐式切换模式；这是迁移兼容边界，不是默认全 App 隔离。
+- 已接入 axios、LX callback HTTP、LX 媒体 URL probe、LX 更新源码下载。请求执行前取得 capability permit，结果返回前校验同一个 permit。关闭准入时连 HTTP client 都不构造；probe 的策略错误标记为不可重试。
+- 策略提交使许可失效时，唤醒/取消已登记的 `Abortable`，丢弃响应体；重新在线不复活旧请求。请求持有者释放后弱引用在下一次登记/命令时清理，不保留已完成任务的强引用。
+- redirect 回调复查实时准入；重新发出的请求也重新准入。`prepare` 和只改启动偏好不会取消有效请求。不同引擎相互隔离。
+
+### 验证记录
+
+- `cargo test -p baka-plugin-host --lib --test axios_compat --test lx_http --test lx_network --test lx_background --test lx_lifecycle --test concurrent_entries --manifest-path rust/Cargo.toml`：65 项通过（45 unit + 20 integration），其中新增 7 项；全部采用本机/离线 fixture。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过；旧 host DLL 备份到忽略目录 `artifacts/workspace-transport/` 后更新测试 DLL，不提交二进制。
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`：134 项通过，1 项既有在线 smoke test 按原 ignore 跳过；继续使用串行方式，不声明既有并行挂起问题已解决。
+- 新增 `workspace_plugin_transport_test.dart`，通过实际 C ABI + QuickJS + 本机 HTTP server，分别验证 axios / LX HTTP 的在线重定向成功、本地及重复请求接收数为 0、响应体悬挂时切本地取消、立即重进在线仍返回旧任务取消、新任务可完成。
+- `flutter test --no-pub test/workspace_plugin_transport_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/workspace_service_test.dart test/workspace_native_bridge_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：50 项通过。
+- `flutter analyze --no-pub lib/rust/bridge.dart lib/services/workspace_service.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/workspace_plugin_transport_test.dart`：零问题。首轮测试已修正 LX 原始响应为 hex 的断言，并移除多余非空断言；Rust 首轮构建修正 feature 未启用的 poll 宏调用和字段更名遗漏后重跑，没有新增 ignore 或取消断言。
+
+### 待接线与下一步
+
+- 本切片保证 native **HTTP 操作**的准入/取消/返回前校验，不等同整个插件方法、更新提交或 Flutter cache/数据库写入的事务屏障。插件定时器尚未停止；它们在本地发起的上述 HTTP 会被关闭，但重新在线后的旧插件任务生命周期还需单独处理。
+- `WorkspaceService.operational` 的故障状态仍需协调关闭 native 生产者；持久化/响应丢失异常路径应随生产接线一并验证，不能仅凭 native 策略快照开启服务。
+- 下一片先完成上述生产者生命周期与故障关闭，再接 Dart 插件 URL 下载/订阅展开、封面、下载、播放器/代理/视频/云库等独立通道；保留配置，不先切换到空本地壳。
+- 之后推进 Rust 独立本地资产库、稳定 ID、分批导入与索引、LocalMediaResolver 和实际播放闭环；当前仍为待实现。
+- 无 Android/iOS 真机、系统网络抓包、Apple 构建或平台后台任务证明。

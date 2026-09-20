@@ -50,6 +50,7 @@
 mod host;
 pub mod lx_network;
 pub mod shim;
+pub mod workspace_transport;
 
 pub use host::{PluginHost, ScriptId};
 
