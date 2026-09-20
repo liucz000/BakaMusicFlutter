@@ -872,7 +872,8 @@ class RustBridge {
 
   /// Create an empty engine without reading/restoring plugin or network prefs.
   /// Workspace startup must restore device policy before activating producers.
-  /// This does not itself guard later plugin or transport operations.
+  /// Only native transports wired to workspace policy are guarded; other
+  /// producers and plugin lifecycle operations still require integration.
   static Future<RustBridge> ensureCore() => _ensure(const {}, coreOnly: true);
 
   static bool? _coreOnly;
@@ -898,7 +899,23 @@ class RustBridge {
   static Future<RustBridge>? _initializing;
 
   static Future<RustBridge> _initializeCore() async {
-    final address = await Isolate.run(() => _BakaFfi.instance.engineNew({}));
+    final address = await Isolate.run(() {
+      final address = _BakaFfi.instance.engineNew({});
+      try {
+        // Close native admission before publishing the bridge, even before
+        // the device owner starts reading preferences.
+        _BakaFfi.instance.call(address, '', '__workspace', [
+          {
+            'version': 1,
+            'command': {'op': 'snapshot'},
+          },
+        ]);
+        return address;
+      } catch (_) {
+        _BakaFfi.instance.engineFree(address);
+        rethrow;
+      }
+    });
     final bridge = RustBridge._(address);
     _instance = bridge;
     return bridge;

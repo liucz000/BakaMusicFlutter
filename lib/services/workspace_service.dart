@@ -25,6 +25,7 @@ class WorkspaceSnapshot {
   WorkspaceSnapshot.fromJson(Map<String, dynamic> json)
     : ready = json['ready'] as bool,
       faulted = json['faulted'] as bool,
+      activationPending = json['activationPending'] as bool,
       activeMode = WorkspaceMode.values.byName(json['activeMode'] as String),
       revision = json['revision'] as String,
       epoch = json['epoch'] as String,
@@ -36,6 +37,7 @@ class WorkspaceSnapshot {
 
   final bool ready;
   final bool faulted;
+  final bool activationPending;
   final WorkspaceMode activeMode;
   final String revision;
   final String epoch;
@@ -58,7 +60,8 @@ class WorkspacePermit {
 
 /// Device preferences + serialized Rust commands. Deliberately not installed in
 /// main yet: all network producers must adopt the policy before changing the
-/// app's default shell. This service alone does not stop existing transports.
+/// app's default shell. Other transports and producer lifecycles still need
+/// integration beyond the shared native plugin HTTP policy.
 class WorkspaceService extends ChangeNotifier {
   WorkspaceService({
     required this.invoke,
@@ -117,6 +120,7 @@ class WorkspaceService extends ChangeNotifier {
       !_disposed &&
       !_faulted &&
       _snapshot?.ready == true &&
+      _snapshot?.activationPending == false &&
       _snapshot?.faulted == false;
 
   /// False when native shutdown failed or its acknowledgement was lost.
@@ -191,9 +195,29 @@ class WorkspaceService extends ChangeNotifier {
     // authoritative state rather than replaying restore into an active engine.
     final restored = current.ready
         ? current
-        : await _call({'op': 'restore', 'preferences': preferences});
+        : await _call({'op': 'restoreDeferred', 'preferences': preferences});
     await write(jsonEncode(restored.preferences));
-    _publish(restored);
+    if (_disposed) {
+      await _faultNative();
+      throw StateError('workspace_service_disposed');
+    }
+    if (!restored.activationPending) {
+      _publish(restored);
+      return;
+    }
+    try {
+      final activated = await _call({
+        'op': 'activateRestored',
+        'revision': restored.revision,
+      });
+      if (_disposed) throw StateError('workspace_service_disposed');
+      _publish(activated);
+    } catch (_) {
+      // Activation may have committed despite losing its response. Close it,
+      // rather than leaving an online engine behind a non-operational owner.
+      await _faultNative();
+      rethrow;
+    }
   });
 
   Future<void> unlock({required bool confirmed}) =>

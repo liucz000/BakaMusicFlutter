@@ -102,6 +102,7 @@ void main() {
   bool failSnapshot = false;
   bool failReconciliation = false;
   bool failFault = false;
+  bool loseActivationResponse = false;
   bool loseFaultResponse = false;
   int faultCalls = 0;
   Completer<void>? writeBarrier;
@@ -116,6 +117,7 @@ void main() {
     failSnapshot = false;
     failReconciliation = false;
     failFault = false;
+    loseActivationResponse = false;
     loseFaultResponse = false;
     faultCalls = 0;
     writeBarrier = null;
@@ -133,6 +135,9 @@ void main() {
           throw StateError('commit_failed');
         }
         final result = native.call(command);
+        if (command['op'] == 'activateRestored' && loseActivationResponse) {
+          throw StateError('activation_response_lost');
+        }
         if (command['op'] == 'fault' && loseFaultResponse && faultCalls == 1) {
           throw StateError('fault_response_lost');
         }
@@ -266,6 +271,99 @@ void main() {
     await service.restore();
     expect(service.operational, isTrue);
     expect(service.snapshot!.revision, '1');
+  });
+
+  test(
+    'remember-online write failure leaves native dormant until retry',
+    () async {
+      stored = jsonEncode({
+        'version': 1,
+        'onlineUnlocked': true,
+        'startupMode': 'rememberLast',
+        'lastMode': 'online',
+      });
+      failWrite = true;
+      await expectLater(service.restore(), throwsStateError);
+      final dormant = native.call({'op': 'snapshot'}) as Map;
+      expect(dormant['activeMode'], 'online');
+      expect(dormant['activationPending'], true);
+      expect(dormant['networkAllowed'], false);
+      expect(
+        () => native.call({'op': 'permit', 'capability': 'plugin'}),
+        throwsStateError,
+      );
+      expect(service.operational, isFalse);
+      failWrite = false;
+      await service.restore();
+      expect(service.operational, isTrue);
+      expect(service.snapshot!.activationPending, isFalse);
+      expect(service.snapshot!.networkAllowed, isTrue);
+      expect(service.snapshot!.revision, '1');
+    },
+  );
+
+  test(
+    'lost activation response faults native instead of leaving online orphan',
+    () async {
+      stored = jsonEncode({
+        'version': 1,
+        'onlineUnlocked': true,
+        'startupMode': 'rememberLast',
+        'lastMode': 'online',
+      });
+      loseActivationResponse = true;
+      await expectLater(service.restore(), throwsStateError);
+      expect(service.operational, isFalse);
+      expect(service.nativeFaultConfirmed, isTrue);
+      expect((native.call({'op': 'snapshot'}) as Map)['networkAllowed'], false);
+    },
+  );
+
+  test('owner disposed during startup write never activates', () async {
+    final enteredWrite = Completer<void>();
+    final releaseWrite = Completer<void>();
+    final owner = WorkspaceService(
+      invoke: (command) async => native.call(command),
+      read: () async => jsonEncode({
+        'version': 1,
+        'onlineUnlocked': true,
+        'startupMode': 'rememberLast',
+        'lastMode': 'online',
+      }),
+      write: (_) async {
+        enteredWrite.complete();
+        await releaseWrite.future;
+      },
+    );
+    final restoring = owner.restore();
+    final rejected = expectLater(restoring, throwsStateError);
+    await enteredWrite.future;
+    expect((native.call({'op': 'snapshot'}) as Map)['networkAllowed'], false);
+    owner.dispose();
+    releaseWrite.complete();
+    await rejected;
+    expect((native.call({'op': 'snapshot'}) as Map)['faulted'], true);
+  });
+
+  test('owner disposed while activation returns closes native again', () async {
+    late WorkspaceService owner;
+    owner = WorkspaceService(
+      invoke: (command) async {
+        final result = native.call(command);
+        if (command['op'] == 'activateRestored') owner.dispose();
+        return result;
+      },
+      read: () async => jsonEncode({
+        'version': 1,
+        'onlineUnlocked': true,
+        'startupMode': 'rememberLast',
+        'lastMode': 'online',
+      }),
+      write: (_) async {},
+    );
+    await expectLater(owner.restore(), throwsStateError);
+    expect(owner.nativeFaultConfirmed, isTrue);
+    expect((native.call({'op': 'snapshot'}) as Map)['networkAllowed'], false);
   });
 
   test(

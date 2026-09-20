@@ -92,6 +92,7 @@ pub struct Workspace {
     active: Mode,
     ready: bool,
     faulted: bool,
+    activation_pending: bool,
     recovered_invalid_preferences: bool,
     revision: u64,
     epoch: u64,
@@ -109,6 +110,7 @@ impl Default for Workspace {
             active: Mode::Local,
             ready: false,
             faulted: false,
+            activation_pending: false,
             recovered_invalid_preferences: false,
             revision: 0,
             epoch: 0,
@@ -121,6 +123,7 @@ impl Workspace {
         json!({
             "ready": self.ready,
             "faulted": self.faulted,
+            "activationPending": self.activation_pending,
             "preferences": self.preferences,
             "activeMode": self.active,
             "revision": self.revision.to_string(),
@@ -132,6 +135,7 @@ impl Workspace {
 
     pub fn network_allowed(&self) -> bool {
         !self.faulted
+            && !self.activation_pending
             && self.ready
             && self.preferences.online_unlocked
             && self.active == Mode::Online
@@ -142,6 +146,28 @@ impl Workspace {
     pub fn fault(&mut self) -> Value {
         self.faulted = true;
         self.snapshot()
+    }
+
+    /// Restore intent without admitting requests until the device owner
+    /// acknowledges a successful durable write.
+    pub fn restore_deferred(&mut self, raw: Value) -> Result<Value, String> {
+        self.restore(raw)?;
+        self.activation_pending = true;
+        Ok(self.snapshot())
+    }
+
+    pub fn activate_restored(&mut self, revision: &str) -> Result<Value, String> {
+        if self.faulted {
+            return Err("workspace_faulted".into());
+        }
+        if !self.ready {
+            return Err("workspace_not_restored".into());
+        }
+        if revision != self.revision.to_string() {
+            return Err("workspace_stale_revision".into());
+        }
+        self.activation_pending = false;
+        Ok(self.snapshot())
     }
 
     /// Exactly once per engine; only the device preference store may supply
@@ -179,6 +205,9 @@ impl Workspace {
         }
         if !self.ready {
             return Err("workspace_not_restored".into());
+        }
+        if self.activation_pending {
+            return Err("workspace_startup_not_acknowledged".into());
         }
         let mut next = self.clone();
         match transition {
@@ -263,6 +292,12 @@ enum Command {
     Restore {
         preferences: Value,
     },
+    RestoreDeferred {
+        preferences: Value,
+    },
+    ActivateRestored {
+        revision: String,
+    },
     Prepare {
         transition: Transition,
     },
@@ -297,6 +332,8 @@ impl Workspace {
             Command::Snapshot {} => Ok(self.snapshot()),
             Command::Fault {} => Ok(self.fault()),
             Command::Restore { preferences } => self.restore(preferences),
+            Command::RestoreDeferred { preferences } => self.restore_deferred(preferences),
+            Command::ActivateRestored { revision } => self.activate_restored(&revision),
             Command::Prepare { transition } => self.prepare(transition),
             Command::Commit {
                 revision,
@@ -506,6 +543,50 @@ mod tests {
         let before = state.snapshot();
         assert!(state.commit("3", Transition::Relock {}).is_err());
         assert_eq!(state.snapshot(), before);
+    }
+
+    #[test]
+    fn deferred_restore_requires_revision_ack_before_online_admission() {
+        let mut state = Workspace::default();
+        assert!(state.activate_restored("0").is_err());
+        let preferences = json!({"version":1,"onlineUnlocked":true,
+            "startupMode":"rememberLast","lastMode":"online"});
+        let pending = state.restore_deferred(preferences.clone()).unwrap();
+        assert_eq!(pending["activeMode"], "online");
+        assert_eq!(pending["activationPending"], true);
+        assert!(!state.network_allowed());
+        assert!(state.permit(NetworkCapability::Plugin).is_err());
+        assert!(
+            state
+                .prepare(Transition::Switch { mode: Mode::Online })
+                .is_err()
+        );
+        assert!(state.activate_restored("0").is_err());
+        assert_eq!(state.snapshot(), pending);
+        state.activate_restored("1").unwrap();
+        assert!(state.network_allowed());
+        let ticket = state.permit(NetworkCapability::Plugin).unwrap();
+        state.activate_restored("1").unwrap();
+        assert!(state.permits(&ticket, NetworkCapability::Plugin));
+        assert_eq!(state.snapshot()["preferences"], preferences);
+        state.fault();
+        assert!(state.activate_restored("1").is_err());
+    }
+
+    #[test]
+    fn deferred_corrupt_preferences_remain_local_after_ack() {
+        let mut state = Workspace::default();
+        let snapshot = state
+            .command(json!({"version":1,"command":{
+            "op":"restoreDeferred","preferences":{"version":99}}}))
+            .unwrap();
+        assert_eq!(snapshot["recoveredInvalidPreferences"], true);
+        state
+            .command(json!({"version":1,"command":{
+            "op":"activateRestored","revision":"1"}}))
+            .unwrap();
+        assert!(!state.network_allowed());
+        assert_eq!(state.snapshot()["activationPending"], false);
     }
 
     #[test]

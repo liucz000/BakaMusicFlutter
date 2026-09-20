@@ -4,8 +4,8 @@
 
 ## 当前交付边界
 
-- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复的单 owner 启动入口；native axios、LX HTTP、LX 媒体探测和 LX 更新下载的工作区准入/取消/传输结果校验。
-- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、启动持久化确认前的 native 准入、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频请求、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
+- **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载的工作区准入/取消/传输结果校验。
+- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频请求、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
 - **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
 
 ## 切片 1：工作区策略与持久化基础
@@ -127,7 +127,7 @@
 
 ## 切片 4：协调失败时的 native 故障关闭
 
-状态：已实现，主机验证通过（this commit）；生产入口/完整生命周期仍待接线。
+状态：已实现，主机验证通过（`4d7d8b0`）；生产入口/完整生命周期仍待接线。
 
 - Rust 工作区协议新增严格、幂等的 `fault` 命令与仅内存 `faulted` 状态；不改设备偏好，不依赖 revision/epoch 自增，即使计数器耗尽也关闭准入。同一引擎中没有复活故障状态的命令，重建 Dart owner 也保持关闭。
 - 协调提交结果失败时，`WorkspaceService` 先关闭 Dart 准入，再等待 native fault；响应丢失最多重试一次。保留原始操作异常，通过 `nativeFaultConfirmed` 区分“native 已确认关闭”和“Dart 已故障但 native 关闭未确认”，不把 FFI 通道失效当作取消成功。
@@ -144,3 +144,25 @@
 - 未改导航/主题，本片未运行转场专项；无 Android/iOS 真机证据。
 
 下一步：补齐 remember-online 启动的“偏好写盘确认前禁止 native 请求”窗口，随后继续插件生命周期、Dart 独立通道与应用结果写入屏障。当前 `fault` 是协调失败的关闭手段，不替代启动确认屏障或同步 dispose 生命周期。
+
+## 切片 5：启动写盘确认前关闭 native 准入
+
+状态：实现完成，专项主机验证通过（this commit）；**生产 `main` 仍待接线，全请求链隔离未完成**。
+
+- `ensureCore()` 在 worker isolate 内创建空引擎后立即通过工作区 snapshot 启用 native 关闭策略，再发布 bridge；即便设备偏好还未开始读取，已有 native 插件 HTTP 入口也保持关闭。初始化协议失败会释放引擎。
+- Rust 增加 `restoreDeferred` / `activateRestored(revision)`：恢复目标模式但保持 `activationPending`，设备偏好写盘成功后才确认激活；未确认时不发许可、不提交普通模式变更。恢复/确认同处共享 native 锁，确认对相同 revision 幂等；故障引擎和过期 revision 保持关闭。
+- `WorkspaceService.restore()` 使用两阶段启动。写盘失败保持 dormant，重试复用已有 native 状态而非重复恢复。激活响应丢失触发上一片 native fault，不遗留无可用 owner 的在线引擎。覆盖写盘等待中 dispose 和激活响应返回时 dispose 两个窗口。
+- 新瞬态字段不写入设备偏好/备份；既有直接 `restore` 命令保留给底层兼容调用，生产工作区入口使用 service 的 deferred 流程。已有 legacy `ensure` / `main` 不据此成为纯本地启动。
+- 实际 C ABI / QuickJS / 本机 HTTP 验证：尚未建立 owner、在线偏好写盘等待中、写盘失败后的 HTTP 接收数均为 0；写盘重试成功并完成确认后请求正常返回。仍不替代系统级网络观测。
+
+验证：
+- `cargo test -p baka-core --manifest-path rust/Cargo.toml`：26 项通过。
+- `cargo test -p baka-plugin-host --lib --manifest-path rust/Cargo.toml`：46 项通过。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过；host DLL 更新，旧文件在忽略目录 `artifacts/workspace-startup-admission/`。
+- `flutter analyze --no-pub lib/services/workspace_service.dart lib/rust/bridge.dart test/workspace_service_test.dart test/workspace_startup_admission_test.dart`：零问题。
+- `flutter test --no-pub --concurrency=1 test/workspace_startup_admission_test.dart test/workspace_service_test.dart test/workspace_fault_transport_test.dart test/workspace_plugin_transport_test.dart test/workspace_native_bridge_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：59 项通过，含三个规定转场专项。
+- FFI 串行全量首轮在既有 `concurrent_ffi_results_remain_isolated_across_threads` 挂起，约 77 秒后停止该测试进程；该用例单独重跑 0.03 秒通过。随后全量出现 `source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds` 的 `<4 秒` 时序断言失败（133 通过、1 失败、1 既有 ignore）；该用例原样单独重跑通过（整项 4.51 秒，含 metadata 等待）。未修改这两个用例、放宽断言或新增 ignore；单测内并发问题在串行 runner 下也可能出现，排查项不再仅限“runner 并行”。
+
+后续优先项：插件激活/卸载与定时器生命周期；Dart 插件 URL/订阅下载等独立请求通道；应用级结果写入屏障；随后 Rust 本地资产导入、索引和播放闭环。无新增 Android/iOS 真机、Apple 构建或后台验证声明。
+
+FFI 最终原样全量重跑：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`，134 项通过、1 项既有 ignore（26.07 秒）。保留上面的挂起与时序失败记录；这次通过不表示稳定性问题已解决。`git diff --check` 通过。
