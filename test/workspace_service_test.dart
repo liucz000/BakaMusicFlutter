@@ -100,6 +100,10 @@ void main() {
   bool failCommit = false;
   bool loseCommitResponse = false;
   bool failSnapshot = false;
+  bool failReconciliation = false;
+  bool failFault = false;
+  bool loseFaultResponse = false;
+  int faultCalls = 0;
   Completer<void>? writeBarrier;
 
   setUp(() {
@@ -110,16 +114,28 @@ void main() {
     failCommit = false;
     loseCommitResponse = false;
     failSnapshot = false;
+    failReconciliation = false;
+    failFault = false;
+    loseFaultResponse = false;
+    faultCalls = 0;
     writeBarrier = null;
     service = WorkspaceService(
       invoke: (command) async {
         if (command['op'] == 'snapshot' && failSnapshot) {
           throw StateError('snapshot_lost');
         }
+        if (command['op'] == 'fault') {
+          faultCalls++;
+          if (failFault) throw StateError('fault_channel_failed');
+        }
         if (command['op'] == 'commit' && failCommit) {
+          if (failReconciliation) failSnapshot = true;
           throw StateError('commit_failed');
         }
         final result = native.call(command);
+        if (command['op'] == 'fault' && loseFaultResponse && faultCalls == 1) {
+          throw StateError('fault_response_lost');
+        }
         if (command['op'] == 'commit' && loseCommitResponse) {
           throw StateError('response_lost');
         }
@@ -307,6 +323,75 @@ void main() {
       await expectLater(service.restore(), throwsStateError);
     },
   );
+
+  for (final lostResponse in [false, true]) {
+    test(
+      'online reconciliation fault closes native; lost ack=$lostResponse',
+      () async {
+        await service.restore();
+        await service.unlock(confirmed: true);
+        await service.switchMode(WorkspaceMode.online);
+        final ticket = native.call({'op': 'permit', 'capability': 'plugin'});
+        final before = native.call({'op': 'snapshot'}) as Map;
+        failCommit = true;
+        failReconciliation = true;
+        loseFaultResponse = lostResponse;
+        await expectLater(
+          service.setStartupMode(WorkspaceStartupMode.rememberLast),
+          throwsStateError,
+        );
+        expect(service.operational, isFalse);
+        expect(service.nativeFaultConfirmed, isTrue);
+        expect(faultCalls, lostResponse ? 2 : 1);
+        final after = native.call({'op': 'snapshot'}) as Map;
+        expect(after['faulted'], true);
+        expect(after['preferences'], before['preferences']);
+        expect(
+          native.call({
+            'op': 'check',
+            'permit': ticket,
+            'capability': 'plugin',
+          }),
+          false,
+        );
+        expect(
+          () => native.call({'op': 'permit', 'capability': 'plugin'}),
+          throwsStateError,
+        );
+        // Replacing the Dart owner does not resurrect the faulted engine.
+        final replacement = WorkspaceService(
+          invoke: (command) async => native.call(command),
+          read: () async => stored,
+          write: (_) async {},
+        );
+        addTearDown(replacement.dispose);
+        await expectLater(replacement.restore(), throwsStateError);
+        expect(replacement.operational, isFalse);
+        expect(replacement.nativeFaultConfirmed, isTrue);
+      },
+    );
+  }
+
+  test('failed native fault channel is explicitly unconfirmed', () async {
+    await service.restore();
+    await service.unlock(confirmed: true);
+    await service.switchMode(WorkspaceMode.online);
+    failCommit = true;
+    failReconciliation = true;
+    failFault = true;
+    await expectLater(
+      service.setStartupMode(WorkspaceStartupMode.rememberLast),
+      throwsStateError,
+    );
+    expect(service.operational, isFalse);
+    expect(service.nativeFaultConfirmed, isFalse);
+    expect(faultCalls, 2);
+    expect((native.call({'op': 'snapshot'}) as Map)['networkAllowed'], true);
+    await expectLater(
+      service.acquire(WorkspaceNetworkCapability.plugin),
+      throwsStateError,
+    );
+  });
 
   test(
     'rapid transitions serialize storage and publish only after commit',

@@ -24,6 +24,7 @@ enum WorkspaceNetworkCapability {
 class WorkspaceSnapshot {
   WorkspaceSnapshot.fromJson(Map<String, dynamic> json)
     : ready = json['ready'] as bool,
+      faulted = json['faulted'] as bool,
       activeMode = WorkspaceMode.values.byName(json['activeMode'] as String),
       revision = json['revision'] as String,
       epoch = json['epoch'] as String,
@@ -34,6 +35,7 @@ class WorkspaceSnapshot {
       );
 
   final bool ready;
+  final bool faulted;
   final WorkspaceMode activeMode;
   final String revision;
   final String epoch;
@@ -107,10 +109,36 @@ class WorkspaceService extends ChangeNotifier {
   Future<void> _pending = Future.value();
   WorkspaceSnapshot? _snapshot;
   bool _faulted = false;
+  bool _nativeFaultConfirmed = false;
   bool _disposed = false;
 
   WorkspaceSnapshot? get snapshot => _snapshot;
-  bool get operational => !_disposed && !_faulted && _snapshot?.ready == true;
+  bool get operational =>
+      !_disposed &&
+      !_faulted &&
+      _snapshot?.ready == true &&
+      _snapshot?.faulted == false;
+
+  /// False when native shutdown failed or its acknowledgement was lost.
+  /// Callers must not treat a Dart-only fault as confirmed transport shutdown.
+  bool get nativeFaultConfirmed => _nativeFaultConfirmed;
+
+  Future<void> _faultNative() async {
+    _faulted = true;
+    if (!_disposed) notifyListeners();
+    // Idempotent native command: retry once if the first acknowledgement is lost.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final state = await _call({'op': 'fault'});
+        if (!state.faulted || state.networkAllowed) continue;
+        _nativeFaultConfirmed = true;
+        _publish(state);
+        return;
+      } catch (_) {
+        // Keep the original transition failure; expose shutdown uncertainty.
+      }
+    }
+  }
 
   Future<T> _serialize<T>(Future<T> Function() operation) {
     final next = _pending.then((_) {
@@ -128,6 +156,10 @@ class WorkspaceService extends ChangeNotifier {
 
   void _publish(WorkspaceSnapshot value) {
     _snapshot = value;
+    if (value.faulted) {
+      _faulted = true;
+      _nativeFaultConfirmed = true;
+    }
     if (!_disposed) notifyListeners();
   }
 
@@ -149,6 +181,12 @@ class WorkspaceService extends ChangeNotifier {
       preferences = 'invalid';
     }
     final current = await _call({'op': 'snapshot'});
+    if (current.faulted) {
+      _faulted = true;
+      _nativeFaultConfirmed = true;
+      _publish(current);
+      throw StateError('workspace_native_faulted');
+    }
     // A previous store write may have failed after native restoration. Reuse
     // authoritative state rather than replaying restore into an active engine.
     final restored = current.ready
@@ -193,8 +231,7 @@ class WorkspaceService extends ChangeNotifier {
           await write(jsonEncode(actual.preferences));
           _publish(actual);
         } catch (_) {
-          _faulted = true;
-          if (!_disposed) notifyListeners();
+          await _faultNative();
         }
         rethrow;
       }

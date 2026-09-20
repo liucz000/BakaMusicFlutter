@@ -91,6 +91,7 @@ pub struct Workspace {
     preferences: Preferences,
     active: Mode,
     ready: bool,
+    faulted: bool,
     recovered_invalid_preferences: bool,
     revision: u64,
     epoch: u64,
@@ -107,6 +108,7 @@ impl Default for Workspace {
             preferences: Preferences::default(),
             active: Mode::Local,
             ready: false,
+            faulted: false,
             recovered_invalid_preferences: false,
             revision: 0,
             epoch: 0,
@@ -118,6 +120,7 @@ impl Workspace {
     pub fn snapshot(&self) -> Value {
         json!({
             "ready": self.ready,
+            "faulted": self.faulted,
             "preferences": self.preferences,
             "activeMode": self.active,
             "revision": self.revision.to_string(),
@@ -128,12 +131,25 @@ impl Workspace {
     }
 
     pub fn network_allowed(&self) -> bool {
-        self.ready && self.preferences.online_unlocked && self.active == Mode::Online
+        !self.faulted
+            && self.ready
+            && self.preferences.online_unlocked
+            && self.active == Mode::Online
+    }
+
+    /// Irreversible for this engine session, without touching device preferences.
+    /// No fallible revision/epoch increment: even exhausted counters fail closed.
+    pub fn fault(&mut self) -> Value {
+        self.faulted = true;
+        self.snapshot()
     }
 
     /// Exactly once per engine; only the device preference store may supply
     /// this input. Ordinary library backup imports must never call restore.
     pub fn restore(&mut self, raw: Value) -> Result<Value, String> {
+        if self.faulted {
+            return Err("workspace_faulted".into());
+        }
         if self.ready {
             return Err("workspace_already_restored".into());
         }
@@ -158,6 +174,9 @@ impl Workspace {
     }
 
     fn proposed(&self, transition: Transition) -> Result<Self, String> {
+        if self.faulted {
+            return Err("workspace_faulted".into());
+        }
         if !self.ready {
             return Err("workspace_not_restored".into());
         }
@@ -240,6 +259,7 @@ impl Workspace {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
     Snapshot {},
+    Fault {},
     Restore {
         preferences: Value,
     },
@@ -275,6 +295,7 @@ impl Workspace {
         }
         match envelope.command {
             Command::Snapshot {} => Ok(self.snapshot()),
+            Command::Fault {} => Ok(self.fault()),
             Command::Restore { preferences } => self.restore(preferences),
             Command::Prepare { transition } => self.prepare(transition),
             Command::Commit {
@@ -485,6 +506,48 @@ mod tests {
         let before = state.snapshot();
         assert!(state.commit("3", Transition::Relock {}).is_err());
         assert_eq!(state.snapshot(), before);
+    }
+
+    #[test]
+    fn fault_is_sticky_idempotent_and_preserves_preferences() {
+        let mut state = online();
+        let ticket = state.permit(NetworkCapability::Plugin).unwrap();
+        let before = state.snapshot();
+        state.epoch = u64::MAX;
+        state.revision = u64::MAX;
+        let faulted = state.fault();
+        assert_eq!(faulted["faulted"], true);
+        assert_eq!(faulted["networkAllowed"], false);
+        assert_eq!(faulted["preferences"], before["preferences"]);
+        assert!(!state.permits(&ticket, NetworkCapability::Plugin));
+        assert!(state.permit(NetworkCapability::Plugin).is_err());
+        assert_eq!(state.fault(), faulted);
+        for transition in [
+            Transition::Switch { mode: Mode::Online },
+            Transition::Relock {},
+        ] {
+            assert!(state.prepare(transition.clone()).is_err());
+            assert!(state.commit(&u64::MAX.to_string(), transition).is_err());
+        }
+        let mut fresh = Workspace::default();
+        fresh.restore(before["preferences"].clone()).unwrap();
+        assert_eq!(fresh.snapshot()["faulted"], false);
+    }
+
+    #[test]
+    fn fault_before_restore_stays_closed_and_protocol_is_strict() {
+        let mut state = Workspace::default();
+        assert!(
+            state
+                .command(json!({"version":1,"command":{"op":"fault","extra":true}}))
+                .is_err()
+        );
+        assert_eq!(state.snapshot()["faulted"], false);
+        state
+            .command(json!({"version":1,"command":{"op":"fault"}}))
+            .unwrap();
+        assert!(state.restore(Value::Null).is_err());
+        assert!(!state.network_allowed());
     }
 
     #[test]

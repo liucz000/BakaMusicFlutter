@@ -5,7 +5,7 @@
 ## 当前交付边界
 
 - **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复的单 owner 启动入口；native axios、LX HTTP、LX 媒体探测和 LX 更新下载的工作区准入/取消/传输结果校验。
-- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、服务故障的 native 关闭协调、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频请求、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
+- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、启动持久化确认前的 native 准入、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频请求、系统下载等仍未形成全链隔离。本地资产导入、索引、播放闭环尚未实现。
 - **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
 
 ## 切片 1：工作区策略与持久化基础
@@ -98,7 +98,7 @@
 
 ## 切片 3：native 插件 HTTP 工作区隔离
 
-状态：以下 native 传输已接线并完成主机验证（this commit）；**不是全应用本地模式交付**。
+状态：以下 native 传输已接线并完成主机验证（`253dbc7`）；**不是全应用本地模式交付**。
 
 ### 实现范围
 
@@ -124,3 +124,23 @@
 - 下一片先完成上述生产者生命周期与故障关闭，再接 Dart 插件 URL 下载/订阅展开、封面、下载、播放器/代理/视频/云库等独立通道；保留配置，不先切换到空本地壳。
 - 之后推进 Rust 独立本地资产库、稳定 ID、分批导入与索引、LocalMediaResolver 和实际播放闭环；当前仍为待实现。
 - 无 Android/iOS 真机、系统网络抓包、Apple 构建或平台后台任务证明。
+
+## 切片 4：协调失败时的 native 故障关闭
+
+状态：已实现，主机验证通过（this commit）；生产入口/完整生命周期仍待接线。
+
+- Rust 工作区协议新增严格、幂等的 `fault` 命令与仅内存 `faulted` 状态；不改设备偏好，不依赖 revision/epoch 自增，即使计数器耗尽也关闭准入。同一引擎中没有复活故障状态的命令，重建 Dart owner 也保持关闭。
+- 协调提交结果失败时，`WorkspaceService` 先关闭 Dart 准入，再等待 native fault；响应丢失最多重试一次。保留原始操作异常，通过 `nativeFaultConfirmed` 区分“native 已确认关闭”和“Dart 已故障但 native 关闭未确认”，不把 FFI 通道失效当作取消成功。
+- 已共享的 native 传输自动取消在途请求并禁止新请求；真实 C ABI + QuickJS + 本机 HTTP 测试同时挂起 axios/LX 响应体，注入提交/快照故障后两者取消，后续请求接收数不增加。
+- 覆盖故障前后许可、原偏好保留、故障响应丢失重试、更换 owner、关闭通道本身失败的负面用例。
+
+验证：
+- `cargo test -p baka-core --manifest-path rust/Cargo.toml`：24 项通过。
+- `cargo test -p baka-plugin-host --lib --manifest-path rust/Cargo.toml`：46 项通过。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过；host DLL 更新，旧文件放忽略目录 `artifacts/workspace-fault/`。
+- `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml -- --test-threads=1`：134 项通过，1 项既有 ignore。
+- `flutter test --no-pub --concurrency=1 test/workspace_fault_transport_test.dart test/workspace_service_test.dart test/workspace_plugin_transport_test.dart test/workspace_native_bridge_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart`：31 项通过；定向 analyze 零问题。
+- 首轮 Flutter 默认并行批次中 fault transport（5 秒）和 lazy plugin（30 秒）超时；fault transport 原样单独重跑通过，原样串行全量通过。并行挂起原因仍待定位，没有放宽超时/忽略测试，也不声明并行稳定性已验证。
+- 未改导航/主题，本片未运行转场专项；无 Android/iOS 真机证据。
+
+下一步：补齐 remember-online 启动的“偏好写盘确认前禁止 native 请求”窗口，随后继续插件生命周期、Dart 独立通道与应用结果写入屏障。当前 `fault` 是协调失败的关闭手段，不替代启动确认屏障或同步 dispose 生命周期。

@@ -118,6 +118,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fault_cancels_pending_requests_and_blocks_future_transport() {
+        let gate = WorkspaceTransport::default();
+        online(&gate);
+        let request = gate.run(
+            NetworkCapability::Plugin,
+            std::future::pending::<Result<(), String>>(),
+        );
+        tokio::pin!(request);
+        assert!(
+            request
+                .as_mut()
+                .poll(&mut std::task::Context::from_waker(
+                    futures_util::task::noop_waker_ref()
+                ))
+                .is_pending()
+        );
+        command(&gate, json!({"op":"fault"}));
+        assert!(!gate.allowed());
+        assert_eq!(request.await.unwrap_err(), "workspace_request_cancelled");
+        assert!(
+            gate.run(NetworkCapability::Plugin, async {
+                panic!("transport polled after fault");
+                #[allow(unreachable_code)]
+                Ok(())
+            })
+            .await
+            .is_err()
+        );
+        assert_eq!(command(&gate, json!({"op":"snapshot"}))["faulted"], true);
+    }
+
+    #[tokio::test]
     async fn unready_and_local_never_poll_transport() {
         let gate = WorkspaceTransport::default();
         command(&gate, json!({"op":"snapshot"}));
