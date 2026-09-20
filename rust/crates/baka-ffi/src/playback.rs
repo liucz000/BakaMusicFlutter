@@ -73,6 +73,9 @@ pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
     let Some(next) = queue.next_track() else {
         return Value::Null;
     };
+    if next["platform"] == "__local_library__" {
+        return Value::Null;
+    }
     let request = json!({"track":next["raw"],"platform":next["platform"],"preferred":input["preferred"],"lx":input["lx"],"token":token,"prefetch":true,"fallback":true,"softwareFlac":input["softwareFlac"]});
     let key = request.to_string();
     let mut previous = engine
@@ -453,6 +456,9 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         .filter(|v| v.is_object())
         .ok_or("missing track")?;
     let platform = input["platform"].as_str().ok_or("missing platform")?;
+    if platform == "__local_library__" {
+        return Err("local_playback_requires_library_resolver".into());
+    }
     let preferred = input["preferred"].as_str().unwrap_or("master");
     let token = input["token"].as_u64();
     let (hosts, catalog, revision) = {

@@ -25,6 +25,7 @@ import '../player/flowing_background.dart';
 import '../player/artwork_network.dart';
 import 'library_service.dart';
 import 'quality_resolver.dart';
+import 'local_media_resolver.dart';
 import 'media_notification.dart';
 import 'background_playback.dart';
 import 'playback_state_persistence.dart';
@@ -717,6 +718,12 @@ class PlayerService {
     return service;
   }
 
+  /// Bind/unbind the explicitly opened local library. Queue URIs are resolved
+  /// anew at playback; changing workspace does not touch the installed source.
+  void setLocalMediaResolver(LocalMediaResolver? resolver) {
+    _resolver.localResolver = resolver;
+  }
+
   // ---- 队列操作 ----
 
   final lyricOffsetMs = ValueNotifier<int>(0);
@@ -954,7 +961,12 @@ class PlayerService {
     final track = currentTrack.value;
     final position = this.position;
     final wasPlaying = isPlaying;
-    if (track == null || currentTrack.value != track || _queueIndex < 0) return;
+    if (track == null ||
+        track.isLocal ||
+        currentTrack.value != track ||
+        _queueIndex < 0) {
+      return;
+    }
     await _playCurrent(
       seekTo: position,
       autoPlay: wasPlaying,
@@ -1093,7 +1105,7 @@ class PlayerService {
       }
       playbackError.value = null;
       activeQualityNotifier.value = resolved.quality;
-      _nativePlayToken = nativeToken;
+      _nativePlayToken = track.isLocal ? null : nativeToken;
       resolvedTrack.value = resolved.resolvedTrack;
       _beginListeningSession(track);
       _resumePositionMs = null;

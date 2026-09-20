@@ -6,6 +6,9 @@
 
 /// 插件返回的一条搜索结果 / 一首歌。
 class Track {
+  static const localPlatform = '__local_library__';
+  bool get isLocal => platform == localPlatform;
+
   Track({
     required this.platform,
     required this.id,

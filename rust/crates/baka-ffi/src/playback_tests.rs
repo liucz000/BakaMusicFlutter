@@ -135,3 +135,24 @@ fn concurrent_ffi_results_remain_isolated_across_threads() {
     for worker in workers { worker.join().unwrap(); }
     unsafe { baka_engine_free(engine) };
 }
+
+#[test]
+fn local_identity_never_uses_online_resolution_or_prefetch() {
+    let engine = engine();
+    call(engine, "__playbackQueue", json!([{"command":"replace","index":0,"tracks":[
+        {"platform":"test","raw":{"id":1,"title":"Online"}},
+        {"platform":"__local_library__","raw":{"id":"track","assetId":"asset","title":"Local"}}
+    ]}]));
+    let token = call(engine, "__playbackBegin", json!([]));
+    assert!(call(engine, "__playbackProgress", json!([{"token":token,
+        "positionMs":45000,"durationMs":60000,"playing":true}])).is_null());
+    let platform = CString::new("").unwrap();
+    let entry = CString::new("__playbackResolve").unwrap();
+    let args = CString::new(json!([{"platform":"__local_library__",
+        "track":{"id":"track"},"fallback":true}]).to_string()).unwrap();
+    let response = unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) };
+    assert!(response.is_null());
+    assert!(take_last_error().contains("local_playback_requires_library_resolver"));
+    assert_eq!(call(engine, "count", json!([])), 0);
+    unsafe { baka_engine_free(engine) };
+}

@@ -1,0 +1,209 @@
+import 'dart:io';
+import 'dart:async';
+
+import 'package:baka_music/data/db/library_db.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/services/local_media_resolver.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/quality_resolver.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+// Platform sink only is fake; directory import, SQLite, resolution and queue use Rust.
+class _Audio extends AudioPlayer {
+  bool audible = false;
+  final installed = <Uri>[];
+  int plays = 0;
+  @override
+  bool get playing => audible;
+  @override
+  ProcessingState get processingState =>
+      installed.isEmpty ? ProcessingState.idle : ProcessingState.ready;
+  @override
+  Future<void> pause() async => audible = false;
+  @override
+  Future<void> stop() async => audible = false;
+  @override
+  Future<void> play() async {
+    plays++;
+    audible = true;
+  }
+
+  @override
+  Future<Duration?> setAudioSource(
+    AudioSource source, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+  }) async {
+    final uri = (source as UriAudioSource).uri;
+    expect(uri.scheme, 'file');
+    expect(await File.fromUri(uri).exists(), isTrue);
+    installed.add(uri);
+    return const Duration(seconds: 1);
+  }
+}
+
+class _DelayedResolver extends LocalMediaResolver {
+  _DelayedResolver(super.library);
+  final result = Completer<MediaSource>();
+  @override
+  Future<MediaSource> resolve(Track track) => result.future;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'local queue resolves files without online routing and fails closed',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('com.ryanheise.audio_session'),
+            (_) async => null,
+          );
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      final temp = await Directory.systemTemp.createTemp('baka-local-play-');
+      await databaseFactory.setDatabasesPath(temp.path);
+      await LibraryService.open();
+      final db = await LibraryDb.open();
+      final media = await Directory('${temp.path}/media').create();
+      await File('${media.path}/first.wav').writeAsBytes([0, 1]);
+      await File('${media.path}/second.wav').writeAsBytes([2, 3]);
+      final bridge = await RustBridge.ensureCore();
+      final library = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: temp.path,
+      );
+      final audio = _Audio();
+      final handler = BakaAudioHandler(audioPlayer: audio);
+      PlayerService.init(handler, bridge);
+      final player = PlayerService.instance;
+      addTearDown(() async {
+        await player.clearQueue();
+        player.setLocalMediaResolver(null);
+        await library.close();
+        await audio.dispose();
+        await db.database.close();
+        await temp.delete(recursive: true);
+      });
+      var source = await library.registerSource(
+        label: 'Music',
+        kind: LocalSourceKind.directory,
+        grantRef: 'fixture',
+      );
+      source = await library.setSourceAvailability(
+        source: source.id,
+        generation: source.generation,
+        availability: LocalSourceAvailability.available,
+      );
+      final root = await library.bindDirectoryImport(
+        source: source.id,
+        generation: source.generation,
+        grantRef: 'fixture',
+        directory: media.path,
+      );
+      final session = await library.startDirectoryImport(
+        source: source.id,
+        directory: root,
+      );
+      var sequence = '0';
+      while (true) {
+        final step = await library.stepDirectoryImport(
+          session,
+          sequence: sequence,
+        );
+        sequence = step.nextSequence;
+        if (step.complete) break;
+      }
+      await library.releaseDirectoryImport(session);
+      final assets = await library.page(source.id);
+      final tracks = assets
+          .map((a) => LocalMediaResolver.track(a, title: 'Local ${a.id}'))
+          .toList();
+      expect(tracks, hasLength(2));
+      expect(tracks.first.id, assets.first.trackId);
+      final local = LocalMediaResolver(library);
+      final resolver = QualityResolver(bridge, localResolver: local);
+      final detailed = await resolver.resolveDetailed(
+        tracks.first,
+        fallback: true,
+        fresh: true,
+      );
+      expect(detailed.quality, 'local');
+      expect(detailed.source.headers, isEmpty);
+      expect(detailed.source.compatibilitySource, isNull);
+      expect(
+        (await resolver.resolveOnce(tracks.first, 'master')).url,
+        detailed.source.url,
+      );
+      expect((await bridge.getLyric(tracks.first)).rawLrc, isEmpty);
+      expect(await bridge.getMusicInfo(tracks.first), same(tracks.first));
+      await expectLater(bridge.getMediaSource(tracks.first), throwsStateError);
+      await expectLater(
+        bridge.resolvePlayback(tracks.first, preferred: 'master'),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await expectLater(
+        local.resolve(
+          Track(
+            platform: Track.localPlatform,
+            id: 'wrong',
+            title: 'Wrong',
+            raw: tracks.first.raw,
+          ),
+        ),
+        throwsStateError,
+      );
+
+      final delayed = _DelayedResolver(library);
+      final changing = QualityResolver(bridge, localResolver: delayed);
+      final pending = changing.resolveDetailed(tracks.first);
+      final rejected = expectLater(pending, throwsStateError);
+      changing.localResolver = null;
+      delayed.result.complete(detailed.source);
+      await rejected;
+
+      // No owner bound: selecting local must not install an online replacement.
+      await player.playQueue(tracks);
+      expect(
+        player.playbackError.value,
+        contains('local_playback_library_not_open'),
+      );
+      expect(audio.installed, isEmpty);
+      player.setLocalMediaResolver(local);
+      await player.playAt(0);
+      expect(player.playbackError.value, isNull);
+      expect(player.currentTrack.value?.id, assets.first.trackId);
+      expect(player.activeQualityNotifier.value, 'local');
+      expect(audio.plays, 1);
+      await player.switchQuality('128k');
+      expect(audio.installed, hasLength(1));
+      await player.next();
+      expect(player.currentTrack.value?.id, assets.last.trackId);
+      expect(audio.installed, hasLength(2));
+      expect(audio.plays, 2);
+      final restored = Track.fromJson(
+        tracks.first.toPluginJson(),
+        platform: Track.localPlatform,
+      );
+      expect((await local.resolve(restored)).url, detailed.source.url);
+      await File.fromUri(Uri.parse(detailed.source.url)).delete();
+      await player.playAt(0);
+      expect(
+        player.playbackError.value,
+        contains('local_library_asset_file_missing'),
+      );
+      expect(audio.installed, hasLength(2));
+      expect(audio.audible, isFalse);
+      expect(player.currentTrack.value?.id, assets.first.trackId);
+    },
+  );
+}

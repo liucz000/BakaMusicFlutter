@@ -11,14 +11,31 @@ import '../l10n/strings.dart';
 
 import '../data/model/models.dart';
 import '../rust/bridge.dart';
+import 'local_media_resolver.dart';
 
 class QualityResolver {
   QualityResolver(
     this._bridge, {
     this.preferredQuality = defaultPreferredQuality,
+    this.localResolver,
   });
 
   final RustBridge _bridge;
+
+  /// Owner supplied by local-library lifecycle; null fails local playback closed.
+  LocalMediaResolver? localResolver;
+
+  Future<MediaSource> _resolveLocal(Track track) async {
+    final resolver = localResolver;
+    if (resolver == null) {
+      throw StateError('local_playback_library_not_open');
+    }
+    final source = await resolver.resolve(track);
+    if (!identical(resolver, localResolver)) {
+      throw StateError('local_playback_library_changed');
+    }
+    return source;
+  }
 
   /// 偏好音质。默认 master；设置页经 [PlayerService.setPreferredQuality] 改，
   /// 持久化在 SharedPreferences（settings页 恢复也走那边）。
@@ -45,8 +62,9 @@ class QualityResolver {
   };
 
   /// 单平台、单音质的一次解析。
-  Future<MediaSource> resolveOnce(Track track, String quality) =>
-      _bridge.getMediaSource(track, quality: quality);
+  Future<MediaSource> resolveOnce(Track track, String quality) => track.isLocal
+      ? _resolveLocal(track)
+      : _bridge.getMediaSource(track, quality: quality);
 
   /// Resolves a source while retaining the actual quality and fallback track.
   /// Downloads need both values for filename templates and embedded metadata.
@@ -58,6 +76,15 @@ class QualityResolver {
     bool fallback = true,
     bool softwareFlac = false,
   }) async {
+    if (track.isLocal) {
+      return ResolvedMedia(
+        requestedTrack: track,
+        resolvedTrack: track,
+        source: await _resolveLocal(track),
+        quality: 'local',
+        diagnostics: const {'cacheHit': false, 'local': true},
+      );
+    }
     final result = await _bridge.resolvePlayback(
       track,
       preferred: preferred ?? preferredQuality,

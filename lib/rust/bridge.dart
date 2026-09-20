@@ -1116,6 +1116,7 @@ class RustBridge {
   }
 
   Future<Track> getMusicInfo(Track track) async {
+    if (track.isLocal) return track;
     final plugin = pluginFor(track.platform);
     if (plugin == null || !plugin.methods.contains('getMusicInfo')) {
       return track;
@@ -1210,6 +1211,11 @@ class RustBridge {
   /// 取播放地址（含必需请求头，如 bilibili 的 Referer）。
   /// 插件合法返回 null（拿不到 URL）时抛异常，由上层决定降级。
   Future<MediaSource> getMediaSource(Track track, {String quality = '128k'}) {
+    if (track.isLocal) {
+      return Future.error(
+        StateError('local_playback_requires_library_resolver'),
+      );
+    }
     final engine = _engineAddress;
     final lx = pluginFor(selectedLxId ?? '');
     final source = lxSourceFor(track);
@@ -1244,6 +1250,8 @@ class RustBridge {
   static final _lyricRequests = <String, Future<LyricText>>{};
 
   Future<LyricText> getLyric(Track track, {bool useAssociatedSource = true}) {
+    // Local sidecar/embedded lyrics are pending; never use online associations.
+    if (track.isLocal) return Future.value(const LyricText(rawLrc: ''));
     final source = useAssociatedSource
         ? playbackQueue({
             'command': 'lyricSourceGet',

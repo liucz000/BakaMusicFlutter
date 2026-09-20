@@ -5,7 +5,7 @@
 ## 当前交付边界
 
 - **已实现 / 主机已验证**：Rust 工作区策略；事务化设备偏好；空引擎→策略恢复→写盘确认→激活的单 owner 启动入口；协调失败的 native 故障关闭；native axios、LX HTTP、LX 媒体探测和 LX 更新下载、Rust MV 大小探测的工作区准入/取消/传输结果校验；本地导入的纯 Rust 分批扫描与身份协调规则；独立 SQLite 资产存储、批次事务及重启数据恢复；按需打开的 C ABI/worker-isolate 本地库服务；来源登记、v2 迁移与可用性代际屏障（尚未接真实平台授权/枚举与 UI）。
-- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频源解析/下载/播放器传输、系统下载等仍未形成全链隔离。真实文件导入、标签/搜索索引和播放闭环尚未实现。
+- **待接线 / 待实现**：生产 `main` 仍走 legacy 启动；插件激活与计时器生命周期、应用任务/写入结果的代际校验、Dart 下载与封面、播放器内部请求、WebDAV、媒体代理、视频源解析/下载/播放器传输、系统下载等仍未形成全链隔离。目录文件分批导入与本地解析/播放服务接线已实现；平台选择器、标签/搜索索引、用户界面和真实音频出声闭环尚待实现/验证。
 - **待真机验证**：Android/iOS 网络观测、平台文件授权、真实音频与后台行为；现有 host 测试不替代这些证据。
 
 ## 切片 1：工作区策略与持久化基础
@@ -403,7 +403,7 @@ Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directo
 
 ## 切片 17：按 assetId 解析本地目录文件
 
-状态：Rust 解析与 Dart 薄适配完成，Windows host 验证通过（this commit）；仅为 LocalMediaResolver 的目录文件基础，不代表播放器已接入。
+状态：Rust 解析与 Dart 薄适配完成，Windows host 验证通过（`1af8b88`）；仅为 LocalMediaResolver 的目录文件基础，不代表播放器已接入。
 
 - SQLite 按稳定 assetId 查询原 track/source；未知 ID 明确报错，不替换资源。native resolveAsset 检查资源/来源可用性、当前 owner 的根绑定与 generation/ref。
 - 文件访问前检查 locator 位于绑定根内且无父级路径组件；逐级检查根及其后代为普通目录/文件，拒绝符号链接及 Windows reparse 属性。canonical 路径再次检查范围，输出正确转义的 file URI，保留 assetId/trackId/sourceId。
@@ -415,3 +415,31 @@ Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directo
 `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`、`flutter analyze --no-pub lib/services/local_library_service.dart test/local_directory_import_test.dart` 通过；`flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 5 项通过。旧 DLL 备份在忽略目录 `artifacts/local-media-resolver/`。`git diff --check` 通过。
 
 测试使用短字节文件，不是解码/播放证明；链接/reparse 分支、移动端和导航专项本轮未验证。未改生产启动或导航。下一步接平台选择器、导入交互和现有播放引擎，补真实音频闭环。
+
+
+## 切片 18：本地文件接入现有播放服务
+
+状态：共享播放器服务接线及 Windows host 回归完成（this commit）；生产启动/目录选择 UI 尚未接入，音频输出端为测试替身，不宣称真实出声闭环已完成。
+
+- 增加保留平台标识 `__local_library__` 与 LocalMediaResolver 薄适配。队列以 trackId 为身份、raw.assetId 为引用；播放时重新调用 Rust 文件解析，核对返回 trackId，不把 file URI 当作永久队列身份。
+- QualityResolver 本地分支仅调用显式绑定的本地解析器，不进入插件音质阶梯/在线换源；无绑定、库已关闭、ID 不匹配及文件缺失保留错误。异步解析期间解析器被替换/解绑时丢弃旧结果。现有 native 请求 token、Dart 播放 token 和串行音源安装继续处理切曲竞态。
+- PlayerService.setLocalMediaResolver 接受打开库的解析器；解绑不主动停止已安装音源，下次本地解析报错。接现有 BakaAudioHandler/AudioSource.uri，沿用系统媒体会话与队列操作；本地曲目忽略在线音质切换，quality 标记为 local。
+- 本地 getMusicInfo 返回已有元数据；歌词暂为空且不读取在线歌词关联。Rust 在线 resolve 入口拒绝本地标识，下一首为本地时不发在线预取；当前本地音源不提交在线预取进度。未更改普通在线解析行为。
+
+调用接线（仍待来源选择 UI 使用）：
+
+```dart
+final local = LocalMediaResolver(openedLibrary);
+PlayerService.instance.setLocalMediaResolver(local);
+final tracks = assets.map((asset) =>
+  LocalMediaResolver.track(asset, title: displayTitleFor(asset))).toList();
+await PlayerService.instance.playQueue(tracks);
+// 关闭库前由 owner 解绑；重启后需重新解析平台授权并绑定目录。
+PlayerService.instance.setLocalMediaResolver(null);
+```
+
+验证：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml playback_tests:: -- --test-threads=1` 5 项通过，含本地阻断、预取回归及既有并发请求；native build 通过。定向 analyze 覆盖 models、bridge、player_service、quality_resolver、local_media_resolver 和新测试，最终零问题（首次样式提示已修正）。
+
+`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_directory_import_test.dart test/playback_loading_test.dart test/playback_quality_scope_test.dart test/playback_restore_test.dart test/player_queue_test.dart` 11 项通过；补充解析器解绑竞态后，`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 3 项通过。新测试覆盖真实目录入库→C ABI 本地解析→native 队列→平台音源安装参数、无绑定/身份错误/文件缺失、下一首、质量切换不重载、曲目序列化后重新解析以及解绑丢弃旧结果。旧 DLL 在忽略目录 `artifacts/local-playback/`，未提交二进制。`git diff --check` 通过。
+
+边界：文件样本是短字节占位，AudioPlayer 是测试替身，尚未验证实际解码、系统媒体通知/后台、本地队列跨进程重新授权或移动设备；本地歌词、标签/封面、收藏与新库身份整合、选择器/进度 UI、全应用网络隔离继续待办。未修改导航/主题，未执行导航专项。下一步优先接用户可操作的目录导入入口并用有效音频验证出声。

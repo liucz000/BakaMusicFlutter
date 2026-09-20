@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地播放接线（2026-09-21）
+
+- 已实现（this commit，Windows host）：共享播放器接 LocalMediaResolver，保留 trackId/assetId，屏蔽本地曲目的在线解析/歌词请求与在线预取，解绑/文件缺失保留错误。Rust 播放专项 5 项、Flutter 播放批次 11 项与追加本地/启动 3 项通过；native build/定向 analyze 通过。
+- 音频输出端为测试替身，不是解码/出声证明；尚无生产 UI 入口。未修改 iOS 平台授权或音频会话；security-scoped 生命周期、Apple 构建/真机、免费账户签名续签及 parity 待办仍开放。
+
 ## 本地文件解析（2026-09-21）
 
-- 已实现（this commit，Windows host）：共享 Rust 按 assetId 解析已绑定目录中的普通文件，检查身份、来源/绑定代际、路径范围和文件状态；Dart 仅接收本地 URI。存储 25 项、FFI 专项 8 项、Flutter 回归 5 项、native build/定向 analyze 通过。
+- 已实现（`1af8b88`，Windows host）：共享 Rust 按 assetId 解析已绑定目录中的普通文件，检查身份、来源/绑定代际、路径范围和文件状态；Dart 仅接收本地 URI。存储 25 项、FFI 专项 8 项、Flutter 回归 5 项、native build/定向 analyze 通过。
 - 尚未接入播放器，不是音频播放证明。iOS security-scoped 生命周期、平台选择器、Apple 构建及设备验证未覆盖；免费账户签名/续签与 parity 待办保持开放。返回 URI 不提供持有文件句柄的竞态保证。
 
 ## 本地扫描根绑定（2026-09-21）
