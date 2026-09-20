@@ -494,7 +494,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 22：导入进度面板组件
 
-状态：LocalImportPanel 组件与交互测试完成（this commit）；尚未挂入生产页面，不是用户可操作的完整导入入口。
+状态：LocalImportPanel 组件与交互测试完成（`16a6a65`）；尚未挂入生产页面，不是用户可操作的完整导入入口。
 
 - 复用 BakaCard/Miuix 语义主题，显示扫描阶段、检查/导入/跳过计数和候选文件说明，不伪造总量/百分比；取消明确保留已入库文件。状态文本支持 liveRegion。
 - 按阶段接控制器暂停、继续、取消和会话重试；启动失败且无会话时通过 onRestart 请求上层重新选择目录。控制器新增只读 hasSession，不复制 Rust 扫描状态机。
@@ -504,3 +504,18 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`flutter analyze --no-pub lib/features/local_music/local_import_panel.dart lib/services/local_import_controller.dart test/local_import_panel_test.dart` 最终零问题（首次测试 helper 可见性提示已修正）。`flutter test --no-pub --concurrency=1 test/local_import_panel_test.dart test/local_import_controller_test.dart test/local_directory_import_test.dart test/local_playback_test.dart` 9 项通过；显式设置系统明暗主题后单独面板 6 项复跑通过。覆盖重复点击、操作确认、异常提示、无路径泄露、会话/无会话重试和取消，以及 320/844 宽度、200% 字体下所有阶段无溢出。组件测试使用控制器替身，另有既有真实 Rust 控制器/目录/播放服务回归；不是截图视觉验收或设备证明。`git diff --check` 通过。
 
 下一步仍是来源选择/授权、生产入口和分页曲目列表接线；本轮不宣称真实出声、完整本地模式或移动端能力已交付。
+
+
+## 切片 23：本地来源曲目分页列表
+
+状态：LocalTrackList 可复用组件完成（this commit），Windows host 测试通过；尚未接入生产路由/来源选择流程。
+
+- 每页从 Rust metadataPage 读取最多 50 条，单页替换而非累积全库；上一页保存游标，下一页使用最后一个 assetId。满页末尾可能有一个空页，不伪造总数。刷新回首页，失败重试原游标；没有 Dart 排序/搜索或文件枚举。
+- 来源/库 owner/revision 改变时重新读取并回首页；请求序号阻止旧来源结果或错误覆盖新页面。revision 由上层在导入/标签变更后推进，不增加后台轮询。
+- 显示已存标题/歌手，缺失标签明确标为未解析；保留 stale、文件缺失、来源离线/需授权状态。离线/缺失禁用播放。来源状态不是实时授权证明，播放时仍须由 Rust 重新校验绑定/文件。
+- onPlay 仅传本地 Track（trackId + assetId），不保存 URI，不自动改变队列；来源选择、LocalMediaResolver 绑定及播放队列由上层负责。操作期间禁重复播放，失败提示留在组件内，不显示原始路径。若上层播放器只设置 error notifier 而不抛异常，上层需将失败状态接回 UI。
+- 复用 BakaCard/Miuix，按钮 48dp，布局可换行；新增中文文案经过 tr，其他语言待补。组件需有界高度，不自行管理库或授权生命周期。
+
+验证：`flutter analyze --no-pub lib/features/local_music/local_track_list.dart test/local_track_list_test.dart` 最终零问题。首次发现测试替身 fail 字段与服务方法冲突及 if 花括号提示，已修正并完整重跑。`flutter test --no-pub --concurrency=1 test/local_track_list_test.dart test/local_import_panel_test.dart test/local_playback_test.dart` 10 项通过。新增 3 项覆盖分页/同游标重试、稳定本地身份、缺失禁播、旧来源结果、离线禁播、播放错误隐私与 320 宽度/200% 字体；列表读取用替身，既有播放测试仍走真实 Rust/SQLite。`git diff --check` 通过。
+
+边界：未接生产入口、平台选择器、搜索/排序、全库标签填充或真实出声；无截图视觉验收/设备证明。未改导航、主题或 main，导航专项未运行。下一步组合来源选择、导入面板与此列表，并明确页面和库 owner 生命周期。

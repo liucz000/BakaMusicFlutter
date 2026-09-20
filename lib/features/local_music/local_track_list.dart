@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../../data/model/models.dart';
+import '../../l10n/strings.dart';
+import '../../services/local_library_service.dart';
+import '../../widgets/baka_card.dart';
+
+/// Bounded, read-only library browser. Parent owns grants, library and playback.
+/// Requires a bounded viewport. Loading or changing pages never changes a queue.
+class LocalTrackList extends StatefulWidget {
+  const LocalTrackList({
+    super.key,
+    required this.library,
+    required this.source,
+    required this.onPlay,
+    this.revision = 0,
+  });
+  final LocalLibraryService library;
+  final String source;
+  final Future<void> Function(Track track) onPlay;
+
+  /// Owner increments after import/metadata updates; returns to the first page.
+  final int revision;
+  @override
+  State<LocalTrackList> createState() => _LocalTrackListState();
+}
+
+class _LocalTrackListState extends State<LocalTrackList> {
+  static const _pageSize = 50;
+  final _scroll = ScrollController();
+  List<LocalMetadataEntry> _rows = const [];
+  final List<String?> _previous = [];
+  String? _cursor;
+  LocalSource? _source;
+  bool _loading = true, _failed = false, _playing = false, _playFailed = false;
+  int _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(reset: true);
+  }
+
+  @override
+  void didUpdateWidget(LocalTrackList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.library != widget.library ||
+        oldWidget.source != widget.source ||
+        oldWidget.revision != widget.revision) {
+      _load(reset: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _request++;
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool reset = false}) async {
+    final request = ++_request;
+    if (reset) {
+      _cursor = null;
+      _previous.clear();
+      _rows = const [];
+      _source = null;
+    }
+    setState(() {
+      _loading = true;
+      _failed = false;
+      _playFailed = false;
+    });
+    try {
+      final library = widget.library;
+      final sourceId = widget.source;
+      final source = await library.source(sourceId);
+      if (!mounted || request != _request) return;
+      final rows = await library.metadataPage(
+        sourceId,
+        afterId: _cursor,
+        limit: _pageSize,
+      );
+      if (!mounted || request != _request) return;
+      setState(() {
+        _source = source;
+        _rows = rows;
+        _loading = false;
+      });
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
+    }
+  }
+
+  Future<void> _play(LocalMetadataEntry entry) async {
+    if (_playing) return;
+    final request = _request;
+    setState(() {
+      _playing = true;
+      _playFailed = false;
+    });
+    final metadata = entry.metadata;
+    try {
+      await widget.onPlay(
+        Track(
+          platform: Track.localPlatform,
+          id: entry.asset.trackId,
+          title: metadata?.title ?? tr('未读取标题'),
+          artists: metadata?.artists ?? const [],
+          album: metadata?.album,
+          durationMs: metadata?.durationMs,
+          raw: {'assetId': entry.asset.id},
+        ),
+      );
+    } catch (_) {
+      if (mounted && request == _request) setState(() => _playFailed = true);
+    } finally {
+      if (mounted) setState(() => _playing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    return ListView(
+      controller: _scroll,
+      padding: const EdgeInsets.all(16),
+      children: [
+        BakaCard(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _source?.label ?? tr('本地曲目'),
+                  style: theme.textStyles.title3,
+                ),
+                if (_source?.availability == LocalSourceAvailability.offline)
+                  Text(tr('来源离线')),
+                if (_source?.availability ==
+                    LocalSourceAvailability.permissionRequired)
+                  Text(tr('请重新授予目录访问权限')),
+                if (_loading) Text(tr('正在读取曲目…')),
+                if (_failed) Text(tr('曲目读取失败，请重试。')),
+                if (_playFailed) Text(tr('本地播放失败，请检查文件和目录访问状态。')),
+                if (!_loading && !_failed && _rows.isEmpty) Text(tr('本页没有曲目')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    MiuixTextButton(
+                      tr(_failed ? '重试' : '刷新'),
+                      minHeight: 48,
+                      onPressed: _loading ? null : () => _load(reset: !_failed),
+                    ),
+                    if (_previous.isNotEmpty)
+                      MiuixTextButton(
+                        tr('上一页'),
+                        minHeight: 48,
+                        onPressed: _loading
+                            ? null
+                            : () {
+                                _cursor = _previous.removeLast();
+                                _load();
+                              },
+                      ),
+                    if (!_failed && _rows.length == _pageSize)
+                      MiuixTextButton(
+                        tr('下一页'),
+                        minHeight: 48,
+                        onPressed: _loading
+                            ? null
+                            : () {
+                                _previous.add(_cursor);
+                                _cursor = _rows.last.asset.id;
+                                _load();
+                              },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (!_loading && !_failed)
+          for (final entry in _rows)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: BakaCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.metadata?.title ?? tr('未读取标题'),
+                        style: theme.textStyles.body1,
+                      ),
+                      if (entry.metadata?.artists.isNotEmpty ?? false)
+                        Text(entry.metadata!.artists.join(' / ')),
+                      if (!entry.asset.available)
+                        Text(tr('文件缺失'))
+                      else if (entry.metadata == null)
+                        Text(tr('标签尚未解析'))
+                      else if (entry.stale)
+                        Text(tr('标签待更新')),
+                      MiuixTextButton(
+                        tr('播放'),
+                        minHeight: 48,
+                        onPressed:
+                            !_playing &&
+                                entry.asset.available &&
+                                _source?.availability ==
+                                    LocalSourceAvailability.available
+                            ? () => _play(entry)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
