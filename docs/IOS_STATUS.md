@@ -1,6 +1,11 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-09-20（Asia/Shanghai）。
+最后更新：2026-09-21（Asia/Shanghai）。
+
+## 本地扫描根绑定（2026-09-21）
+
+- 已实现（this commit，Windows host）：共享 native owner/Dart 增加来源、grantRef、generation 与 canonical 根目录绑定，Rust 专项 6 项、Flutter 5 项、native build/定向 analyze 通过。
+- 此绑定不替代 iOS OS 授权、安全作用域引用解析与生命周期；Apple 链接、真实设备、免费账户签名/续签及 parity 待办不变。无新平台权限/ABI 符号，生产启动不变。
 
 ## 扫描进度重试（2026-09-20）
 

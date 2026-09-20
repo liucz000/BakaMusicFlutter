@@ -39,12 +39,21 @@ void main() {
         generation: source.generation,
         availability: LocalSourceAvailability.available,
       );
-      final session = await library.startDirectoryImport(
+      var boundDirectory = await library.bindDirectoryImport(
         source: source.id,
+        generation: (await library.source(source.id)).generation,
+        grantRef: 'fixture-reference',
         directory: media.path,
       );
+      final session = await library.startDirectoryImport(
+        source: source.id,
+        directory: boundDirectory,
+      );
       await expectLater(
-        library.startDirectoryImport(source: source.id, directory: media.path),
+        library.startDirectoryImport(
+          source: source.id,
+          directory: boundDirectory,
+        ),
         throwsA(isA<RustBridgeException>()),
       );
       await library.pauseDirectoryImport(session);
@@ -85,7 +94,7 @@ void main() {
       await library.releaseDirectoryImport(session);
       final cancelled = await library.startDirectoryImport(
         source: source.id,
-        directory: media.path,
+        directory: boundDirectory,
       );
       await expectLater(
         library.stepDirectoryImport(session, sequence: '0'),
@@ -101,7 +110,7 @@ void main() {
       expect((await library.page(source.id)).single.available, isTrue);
       final pending = await library.startDirectoryImport(
         source: source.id,
-        directory: media.path,
+        directory: boundDirectory,
       );
       final step = library.stepDirectoryImport(
         pending,
@@ -123,9 +132,15 @@ void main() {
         library.stepDirectoryImport(pending, sequence: '0'),
         throwsStateError,
       );
+      boundDirectory = await library.bindDirectoryImport(
+        source: source.id,
+        generation: (await library.source(source.id)).generation,
+        grantRef: 'fixture-reference',
+        directory: media.path,
+      );
       final restarted = await library.startDirectoryImport(
         source: source.id,
-        directory: media.path,
+        directory: boundDirectory,
       );
       expect(restarted.generation, isNot(pending.generation));
       await library.cancelDirectoryImport(restarted);

@@ -1,6 +1,6 @@
 # 本地音乐正式开发进度
 
-更新：2026-09-20。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
+更新：2026-09-21。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
 
 ## 当前交付边界
 
@@ -375,7 +375,7 @@ RustBridge.ensureCore()
 
 ## 切片 15：扫描 step 响应重放
 
-状态：native + Dart 序号契约已实现（this commit）；仍非生产导入 UI。
+状态：native + Dart 序号契约已实现（`eca90d7`）；仍非生产导入 UI。
 
 - directoryStep 必须携带十进制 sequence，从 "0" 开始；成功返回 nextSequence。Dart 调用方仅在收到确认后推进序号，响应丢失时以原序号/原 budget 重试。
 - native 会话最多保留最近一次成功响应，包括空进度批次与最终完成响应；重放不继续枚举、不再次写入。过旧、跳号、相同序号但 budget 改变均报错；失败不消耗请求序号。
@@ -388,3 +388,14 @@ RustBridge.ensureCore()
 下一步仍是来源引用→根目录绑定、网络路径约束、选择器/进度 UI 与本地播放。响应重试基础不代表授权或播放器实现；Apple/Android 构建、设备及导航专项本轮未执行。
 
 Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart`：6 项通过，既有 lazy_plugin 用例 30 秒超时；原样执行 `flutter test --no-pub --concurrency=1 test/lazy_plugin_bridge_test.dart` 单独重跑 1 项通过。未放宽超时或新增 ignore，不声明全批次稳定通过。真实目录集成测试逐批重复同序号，验证最终响应重放与入库计数不重复。`git diff --check` 通过。
+
+## 切片 16：扫描来源与根目录绑定
+
+状态：native/Dart 绑定接口完成，Windows host 验证通过（this commit），尚未接真实平台选择器。
+
+- 显式 directoryBind 校验来源 kind/availability、grantRef 与 generation，记录 canonical 根目录。directoryStart 只接受该 owner 已绑定且代际有效的精确根目录；不同目录在遍历前报错。
+- 绑定仅在内存；close 清空，重开需调用方重新确认。扫描启动成功同步绑定代际，外部新扫描/来源状态变更使旧绑定失效。活动会话同来源不允许重绑定。
+- 文本 UNC/device 前缀与相对路径在文件访问前拒绝；根目录须为普通非符号链接目录。映射盘、挂载点、祖先 reparse、TOCTOU 与真实 OS 授权检查尚未覆盖，不声明零联网或安全作用域授权已完成。
+- Dart bindDirectoryImport 返回 canonical directory，后续 start 必须使用返回值。此接口绑定调用方声称已确认的引用与路径，本身不证明 OS 授权或引用解析正确。
+
+验证：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1` 6 项通过；native build 和定向 Dart analyze 通过。`flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 5 项通过。host DLL 旧版在忽略目录 `artifacts/local-directory-binding/`。`git diff --check` 通过。无移动端/转场/实际音频播放证明，未修改生产 main。

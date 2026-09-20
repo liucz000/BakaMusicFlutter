@@ -197,8 +197,14 @@ fn directory_protocol_imports_real_files_and_isolates_released_handles() {
         "generation":"0","availability":"available"}),
         ))
         .unwrap();
+    let bound = owner
+        .command(request(
+            json!({"op":"directoryBind","handle":handle,"source":source,
+        "generation":"1","grantRef":"fixture-grant","directory":media.path()}),
+        ))
+        .unwrap();
     let begin = request(
-        json!({"op":"directoryStart","handle":handle,"source":source,"directory":media.path()}),
+        json!({"op":"directoryStart","handle":handle,"source":source,"directory":bound["directory"]}),
     );
     let start = owner.command(begin.clone()).unwrap();
     assert!(owner.command(begin.clone()).is_err());
@@ -283,9 +289,15 @@ fn step_replay_is_invalidated_by_cancel_or_new_source_generation() {
             "generation":"0","availability":"available"}),
             ))
             .unwrap();
+        let bound = owner
+            .command(request(
+                json!({"op":"directoryBind","handle":handle,"source":source,
+            "generation":"1","grantRef":"fixture","directory":media.path()}),
+            ))
+            .unwrap();
         let started = owner
             .command(request(json!({"op":"directoryStart","handle":handle,
-            "source":source,"directory":media.path()})))
+            "source":source,"directory":bound["directory"]})))
             .unwrap();
         let step = request(json!({"op":"directoryStep","handle":handle,
             "session":started["session"],"budget":1,"sequence":"0"}));
@@ -321,4 +333,60 @@ fn step_replay_is_invalidated_by_cancel_or_new_source_generation() {
             1
         );
     }
+}
+
+#[test]
+fn root_binding_rejects_wrong_reference_root_and_generation_without_starting_scan() {
+    let db = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, db.path());
+    let source = owner
+        .command(action(
+            &handle,
+            json!({"op":"registerSource","label":"Music",
+        "kind":"directory","grantRef":"grant-key"}),
+        ))
+        .unwrap()["id"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"setSourceAvailability","source":source,
+        "generation":"0","availability":"available"}),
+        ))
+        .unwrap();
+    let bind = request(json!({"op":"directoryBind","handle":handle,"source":source,
+        "generation":"1","grantRef":"grant-key","directory":media.path()}));
+    let mut wrong = bind.clone();
+    wrong["command"]["grantRef"] = json!("wrong");
+    assert!(owner.command(wrong).is_err());
+    let mut network = bind.clone();
+    network["command"]["directory"] = json!("//host/share");
+    assert!(owner.command(network).is_err());
+    let start = request(
+        json!({"op":"directoryStart","handle":handle,"source":source,"directory":media.path()}),
+    );
+    assert!(owner.command(start.clone()).is_err());
+    let bound = owner.command(bind).unwrap();
+    let mut wrong = start.clone();
+    wrong["command"]["directory"] = json!(other.path());
+    assert!(owner.command(wrong).is_err());
+    assert_eq!(
+        owner
+            .command(action(&handle, json!({"op":"progress","source":source})))
+            .unwrap()["generation"],
+        "1"
+    );
+    owner
+        .command(action(&handle, json!({"op":"startScan","source":source})))
+        .unwrap();
+    let mut expired = start;
+    expired["command"]["directory"] = bound["directory"].clone();
+    assert!(owner.command(expired).is_err());
+    owner
+        .command(request(json!({"op":"close","handle":handle})))
+        .unwrap();
+    assert!(owner.roots.is_empty());
 }

@@ -183,6 +183,24 @@ class LocalLibraryService {
     }
   }
 
+  /// Bind after the platform adapter has verified the OS grant and local path.
+  /// Returns the canonical directory required by startDirectoryImport.
+  /// Owner close or a source generation change requires a new binding.
+  Future<String> bindDirectoryImport({
+    required String source,
+    required String generation,
+    required String grantRef,
+    required String directory,
+  }) async =>
+      (await _directoryCommand({
+            'op': 'directoryBind',
+            'source': source,
+            'generation': generation,
+            'grantRef': grantRef,
+            'directory': directory,
+          }) as Map)['directory']
+          as String;
+
   /// Internal path-adapter API: caller must resolve an explicitly selected and
   /// authorized source to its matching directory. No OS grant is acquired here.
   Future<LocalDirectorySession> startDirectoryImport({

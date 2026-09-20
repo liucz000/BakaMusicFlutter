@@ -14,6 +14,13 @@ static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 pub(super) struct Owner {
     opened: Option<(String, Library)>,
     scan: Option<ScanSession>,
+    roots: std::collections::HashMap<String, RootBinding>,
+}
+
+struct RootBinding {
+    directory: std::path::PathBuf,
+    grant_ref: String,
+    generation: u64,
 }
 
 struct ScanSession {
@@ -43,6 +50,14 @@ enum Command {
     Execute {
         handle: String,
         action: Action,
+    },
+    DirectoryBind {
+        handle: String,
+        source: String,
+        directory: String,
+        generation: String,
+        #[serde(rename = "grantRef")]
+        grant_ref: String,
     },
     DirectoryStart {
         handle: String,
@@ -166,8 +181,59 @@ impl Owner {
             Command::Close { handle } => {
                 self.library(&handle)?;
                 self.scan = None;
+                self.roots.clear();
                 self.opened = None;
                 Ok(Value::Null)
+            }
+            Command::DirectoryBind {
+                handle,
+                source,
+                directory,
+                generation,
+                grant_ref,
+            } => {
+                let descriptor = self
+                    .library(&handle)?
+                    .source(&source)
+                    .map_err(|e| e.to_string())?;
+                let generation = counter(&generation).map_err(|e| e.to_string())?;
+                if descriptor.kind != "directory"
+                    || descriptor.availability != "available"
+                    || descriptor.grant_ref.as_deref() != Some(grant_ref.as_str())
+                    || descriptor.generation != generation.to_string()
+                {
+                    return Err("local_library_directory_binding_mismatch".into());
+                }
+                if self.scan.as_ref().is_some_and(|scan| scan.source == source) {
+                    return Err("local_library_scan_already_open".into());
+                }
+                // Reject textual UNC/device roots before any filesystem access.
+                // Mapped drives/mounts still require the platform adapter's check.
+                if directory.starts_with("\\") || directory.starts_with("//") {
+                    return Err("local_library_directory_network_path".into());
+                }
+                let path = Path::new(&directory);
+                if !path.is_absolute() {
+                    return Err("local_library_invalid_directory".into());
+                }
+                let metadata = std::fs::symlink_metadata(path)
+                    .map_err(|_| "local_library_invalid_directory")?;
+                if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                    return Err("local_library_invalid_directory".into());
+                }
+                let directory = path
+                    .canonicalize()
+                    .map_err(|_| "local_library_invalid_directory")?;
+                let result = json!({"directory":directory});
+                self.roots.insert(
+                    source,
+                    RootBinding {
+                        directory,
+                        grant_ref,
+                        generation,
+                    },
+                );
+                Ok(result)
             }
             Command::DirectoryStart {
                 handle,
@@ -177,6 +243,24 @@ impl Owner {
                 self.library(&handle)?;
                 if self.scan.is_some() {
                     return Err("local_library_scan_already_open".into());
+                }
+                let descriptor = self
+                    .library(&handle)?
+                    .source(&source)
+                    .map_err(|e| e.to_string())?;
+                let binding = self
+                    .roots
+                    .get(&source)
+                    .ok_or("local_library_directory_not_bound")?;
+                if binding.generation.to_string() != descriptor.generation
+                    || descriptor.grant_ref.as_deref() != Some(binding.grant_ref.as_str())
+                {
+                    return Err("local_library_directory_binding_expired".into());
+                }
+                // Compare lexical input to the already canonical root before I/O.
+                // No second caller-provided root is traversed here.
+                if Path::new(&directory) != binding.directory {
+                    return Err("local_library_directory_root_mismatch".into());
                 }
                 let token = NEXT_HANDLE
                     .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
@@ -189,6 +273,7 @@ impl Owner {
                 )
                 .map_err(|e| e.to_string())?;
                 let generation = scan.generation().to_string();
+                self.roots.get_mut(&source).unwrap().generation = scan.generation();
                 self.scan = Some(ScanSession {
                     token: token.clone(),
                     source,
