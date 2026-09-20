@@ -1,7 +1,19 @@
 import '../rust/bridge.dart';
 
-/// Platform adapters provide locators verbatim; Dart performs no path matching,
-/// indexing or identity policy. This is an observation, not a file permission.
+/// Native-resolved local identity and URI; not a decoder/playability guarantee.
+class LocalMediaSource {
+  LocalMediaSource.fromJson(Map<String, dynamic> json)
+    : assetId = json['assetId'] as String,
+      trackId = json['trackId'] as String,
+      sourceId = json['sourceId'] as String,
+      uri = Uri.parse(json['uri'] as String);
+  final String assetId;
+  final String trackId;
+  final String sourceId;
+  final Uri uri;
+}
+
+/// Platform adapters provide locators verbatim; Rust owns identity policy.
 class LocalObservation {
   const LocalObservation({
     required this.locator,
@@ -304,6 +316,13 @@ class LocalLibraryService {
       'availability': availability.name,
     }) as Map<String, dynamic>,
   );
+
+  /// Resolves only a bound local file. No plugin or online substitution.
+  Future<LocalMediaSource> resolveAsset(String assetId) async =>
+      LocalMediaSource.fromJson(
+        await _directoryCommand({'op': 'resolveAsset', 'assetId': assetId})
+            as Map<String, dynamic>,
+      );
 
   Future<String> createSource() async =>
       ((await _action({'op': 'createSource'})) as Map)['sourceId'] as String;

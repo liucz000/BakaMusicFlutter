@@ -390,3 +390,157 @@ fn root_binding_rejects_wrong_reference_root_and_generation_without_starting_sca
         .unwrap();
     assert!(owner.roots.is_empty());
 }
+
+#[test]
+fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
+    let db = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, db.path());
+    let source = owner
+        .command(action(
+            &handle,
+            json!({"op":"registerSource",
+        "label":"Music","kind":"directory","grantRef":"fixture"}),
+        ))
+        .unwrap()["id"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"setSourceAvailability","source":source,
+        "generation":"0","availability":"available"}),
+        ))
+        .unwrap();
+    let bound = owner
+        .command(request(json!({"op":"directoryBind","handle":handle,
+        "source":source,"generation":"1","grantRef":"fixture","directory":media.path()})))
+        .unwrap();
+    let root = Path::new(bound["directory"].as_str().unwrap());
+    let file = root.join("曲 # 1.flac");
+    std::fs::write(&file, b"fixture").unwrap();
+    let started = owner
+        .command(request(json!({"op":"directoryStart","handle":handle,
+        "source":source,"directory":bound["directory"]})))
+        .unwrap();
+    loop {
+        let sequence = owner.scan.as_ref().unwrap().next.to_string();
+        let result = owner
+            .command(request(json!({"op":"directoryStep","handle":handle,
+            "session":started["session"],"sequence":sequence,"budget":128})))
+            .unwrap();
+        if result["complete"] == true {
+            break;
+        }
+    }
+    let asset = owner
+        .command(action(
+            &handle,
+            json!({"op":"page","source":source,"limit":1}),
+        ))
+        .unwrap()[0]
+        .clone();
+    let resolve = request(json!({"op":"resolveAsset","handle":handle,"assetId":asset["id"]}));
+    let resolved = owner.command(resolve.clone()).unwrap();
+    assert_eq!(resolved["trackId"], asset["trackId"]);
+    let uri = reqwest::Url::parse(resolved["uri"].as_str().unwrap()).unwrap();
+    assert_eq!(uri.scheme(), "file");
+    assert_eq!(uri.to_file_path().unwrap().canonicalize().unwrap(), file);
+    assert!(uri.as_str().contains("%23"));
+    assert_eq!(
+        owner
+            .command(request(
+                json!({"op":"resolveAsset","handle":handle,"assetId":"unknown"})
+            ))
+            .unwrap_err(),
+        "local_library_asset_missing"
+    );
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        owner.command(resolve.clone()).unwrap_err(),
+        "local_library_asset_file_missing"
+    );
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(
+        owner.command(resolve.clone()).unwrap_err(),
+        "local_library_asset_not_file"
+    );
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"setSourceAvailability","source":source,
+        "generation":started["generation"],"availability":"offline"}),
+        ))
+        .unwrap();
+    assert_eq!(
+        owner.command(resolve).unwrap_err(),
+        "local_library_source_unavailable"
+    );
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset(asset["id"].as_str().unwrap())
+            .unwrap()
+            .available,
+        true
+    );
+}
+
+#[test]
+fn resolve_asset_rejects_outside_and_parent_paths_before_file_access() {
+    let db = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, db.path());
+    let source = owner
+        .command(action(
+            &handle,
+            json!({"op":"registerSource",
+        "label":"Music","kind":"directory","grantRef":"fixture"}),
+        ))
+        .unwrap()["id"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"setSourceAvailability","source":source,
+        "generation":"0","availability":"available"}),
+        ))
+        .unwrap();
+    let generation = owner
+        .command(action(&handle, json!({"op":"startScan","source":source})))
+        .unwrap()["generation"]
+        .clone();
+    let root = media.path().canonicalize().unwrap();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"commitBatch","source":source,
+        "generation":generation,"sequence":"0","complete":true,"observations":[
+        {"locator":db.path().join("outside.flac"),"size":1},
+        {"locator":root.join("..").join("outside.flac"),"size":1}]}),
+        ))
+        .unwrap();
+    owner
+        .command(request(
+            json!({"op":"directoryBind","handle":handle,"source":source,
+        "generation":generation,"grantRef":"fixture","directory":media.path()}),
+        ))
+        .unwrap();
+    let assets = owner
+        .command(action(
+            &handle,
+            json!({"op":"page","source":source,"limit":10}),
+        ))
+        .unwrap();
+    for asset in assets.as_array().unwrap() {
+        assert_eq!(
+            owner
+                .command(request(json!({"op":"resolveAsset","handle":handle,
+            "assetId":asset["id"]})))
+                .unwrap_err(),
+            "local_library_asset_outside_root"
+        );
+    }
+}

@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地文件解析（2026-09-21）
+
+- 已实现（this commit，Windows host）：共享 Rust 按 assetId 解析已绑定目录中的普通文件，检查身份、来源/绑定代际、路径范围和文件状态；Dart 仅接收本地 URI。存储 25 项、FFI 专项 8 项、Flutter 回归 5 项、native build/定向 analyze 通过。
+- 尚未接入播放器，不是音频播放证明。iOS security-scoped 生命周期、平台选择器、Apple 构建及设备验证未覆盖；免费账户签名/续签与 parity 待办保持开放。返回 URI 不提供持有文件句柄的竞态保证。
+
 ## 本地扫描根绑定（2026-09-21）
 
-- 已实现（this commit，Windows host）：共享 native owner/Dart 增加来源、grantRef、generation 与 canonical 根目录绑定，Rust 专项 6 项、Flutter 5 项、native build/定向 analyze 通过。
+- 已实现（`8c1f971`，Windows host）：共享 native owner/Dart 增加来源、grantRef、generation 与 canonical 根目录绑定，Rust 专项 6 项、Flutter 5 项、native build/定向 analyze 通过。
 - 此绑定不替代 iOS OS 授权、安全作用域引用解析与生命周期；Apple 链接、真实设备、免费账户签名/续签及 parity 待办不变。无新平台权限/ABI 符号，生产启动不变。
 
 ## 扫描进度重试（2026-09-20）

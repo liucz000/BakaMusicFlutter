@@ -391,7 +391,7 @@ Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directo
 
 ## 切片 16：扫描来源与根目录绑定
 
-状态：native/Dart 绑定接口完成，Windows host 验证通过（this commit），尚未接真实平台选择器。
+状态：native/Dart 绑定接口完成，Windows host 验证通过（`8c1f971`），尚未接真实平台选择器。
 
 - 显式 directoryBind 校验来源 kind/availability、grantRef 与 generation，记录 canonical 根目录。directoryStart 只接受该 owner 已绑定且代际有效的精确根目录；不同目录在遍历前报错。
 - 绑定仅在内存；close 清空，重开需调用方重新确认。扫描启动成功同步绑定代际，外部新扫描/来源状态变更使旧绑定失效。活动会话同来源不允许重绑定。
@@ -399,3 +399,19 @@ Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directo
 - Dart bindDirectoryImport 返回 canonical directory，后续 start 必须使用返回值。此接口绑定调用方声称已确认的引用与路径，本身不证明 OS 授权或引用解析正确。
 
 验证：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1` 6 项通过；native build 和定向 Dart analyze 通过。`flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 5 项通过。host DLL 旧版在忽略目录 `artifacts/local-directory-binding/`。`git diff --check` 通过。无移动端/转场/实际音频播放证明，未修改生产 main。
+
+
+## 切片 17：按 assetId 解析本地目录文件
+
+状态：Rust 解析与 Dart 薄适配完成，Windows host 验证通过（this commit）；仅为 LocalMediaResolver 的目录文件基础，不代表播放器已接入。
+
+- SQLite 按稳定 assetId 查询原 track/source；未知 ID 明确报错，不替换资源。native resolveAsset 检查资源/来源可用性、当前 owner 的根绑定与 generation/ref。
+- 文件访问前检查 locator 位于绑定根内且无父级路径组件；逐级检查根及其后代为普通目录/文件，拒绝符号链接及 Windows reparse 属性。canonical 路径再次检查范围，输出正确转义的 file URI，保留 assetId/trackId/sourceId。
+- 文件删除、权限错误、目录冒充文件、来源离线等显式报错，不调用插件或在线换源，也不因一次读取失败永久修改数据库可用标记。Dart 仅传递 ID/反序列化结果，执行仍走 worker isolate 串行队列。
+- 这是时点检查，URI 返回后仍可能被替换；尚非持有文件句柄的 TOCTOU 保证。根目录祖先、映射盘/网络挂载、真实 OS 权限与平台引用解析仍待实现。Android content URI/iOS security-scoped 资源不走此目录实现。
+
+验证（Windows host）：`cargo test -p baka-local-library --manifest-path rust/Cargo.toml` 25 项；`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1` 8 项均通过。覆盖稳定 ID、未知 ID、中文/空格/# URI 转义、文件删除/非文件、离线、根外/父级路径；Flutter 覆盖实际 C ABI 解析与重开后绑定失效。
+
+`cargo build -p baka-ffi --manifest-path rust/Cargo.toml`、`flutter analyze --no-pub lib/services/local_library_service.dart test/local_directory_import_test.dart` 通过；`flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 5 项通过。旧 DLL 备份在忽略目录 `artifacts/local-media-resolver/`。`git diff --check` 通过。
+
+测试使用短字节文件，不是解码/播放证明；链接/reparse 分支、移动端和导航专项本轮未验证。未改生产启动或导航。下一步接平台选择器、导入交互和现有播放引擎，补真实音频闭环。

@@ -91,6 +91,16 @@ void main() {
       final imported = (await library.page(source.id)).single;
       expect(imported.observation.size, 3);
       expect(imported.observation.locator, endsWith('短曲.FLAC'));
+      final resolved = await library.resolveAsset(imported.id);
+      expect(resolved.assetId, imported.id);
+      expect(resolved.trackId, imported.trackId);
+      expect(resolved.sourceId, source.id);
+      expect(resolved.uri.scheme, 'file');
+      expect(await File.fromUri(resolved.uri).readAsBytes(), [0, 1, 2]);
+      await expectLater(
+        library.resolveAsset('unknown'),
+        throwsA(isA<RustBridgeException>()),
+      );
       await library.releaseDirectoryImport(session);
       final cancelled = await library.startDirectoryImport(
         source: source.id,
@@ -131,6 +141,10 @@ void main() {
       await expectLater(
         library.stepDirectoryImport(pending, sequence: '0'),
         throwsStateError,
+      );
+      await expectLater(
+        library.resolveAsset(imported.id),
+        throwsA(isA<RustBridgeException>()),
       );
       boundDirectory = await library.bindDirectoryImport(
         source: source.id,

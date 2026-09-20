@@ -51,6 +51,11 @@ enum Command {
         handle: String,
         action: Action,
     },
+    ResolveAsset {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+    },
     DirectoryBind {
         handle: String,
         source: String,
@@ -184,6 +189,57 @@ impl Owner {
                 self.roots.clear();
                 self.opened = None;
                 Ok(Value::Null)
+            }
+            Command::ResolveAsset { handle, asset_id } => {
+                let library = self.library(&handle)?;
+                let asset = library.asset(&asset_id).map_err(|e| e.to_string())?;
+                let source = library
+                    .source(&asset.source_id)
+                    .map_err(|e| e.to_string())?;
+                if source.availability != "available" {
+                    return Err("local_library_source_unavailable".into());
+                }
+                if !asset.available {
+                    return Err("local_library_asset_unavailable".into());
+                }
+                let root = self
+                    .roots
+                    .get(&asset.source_id)
+                    .ok_or("local_library_directory_unbound")?;
+                if source.kind != "directory"
+                    || source.generation != root.generation.to_string()
+                    || source.grant_ref.as_deref() != Some(root.grant_ref.as_str())
+                {
+                    return Err("local_library_directory_binding_mismatch".into());
+                }
+                let path = Path::new(&asset.observed.locator);
+                let relative = path
+                    .strip_prefix(&root.directory)
+                    .map_err(|_| "local_library_asset_outside_root")?;
+                if relative.as_os_str().is_empty()
+                    || relative
+                        .components()
+                        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+                {
+                    return Err("local_library_asset_outside_root".into());
+                }
+                // Recheck root and descendants without following links. This is
+                // a point-in-time check, not an open-handle/TOCTOU guarantee.
+                let mut checked = root.directory.clone();
+                check_media_path(&checked, true)?;
+                let count = relative.components().count();
+                for (index, component) in relative.components().enumerate() {
+                    checked.push(component);
+                    check_media_path(&checked, index + 1 < count)?;
+                }
+                let canonical = path.canonicalize().map_err(|_| "local_library_asset_io")?;
+                if !canonical.starts_with(&root.directory) {
+                    return Err("local_library_asset_outside_root".into());
+                }
+                let uri = reqwest::Url::from_file_path(canonical)
+                    .map_err(|_| "local_library_asset_invalid_uri")?;
+                Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
+                    "sourceId":asset.source_id,"uri":uri.as_str()}))
             }
             Command::DirectoryBind {
                 handle,
@@ -444,3 +500,26 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
 
 #[cfg(test)]
 mod tests;
+
+// No decoder probing or online fallback; the playback layer must handle errors.
+fn check_media_path(path: &Path, directory: bool) -> Result<(), String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => "local_library_asset_file_missing",
+        std::io::ErrorKind::PermissionDenied => "local_library_asset_permission_denied",
+        _ => "local_library_asset_io",
+    })?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err("local_library_asset_link".into());
+        }
+    }
+    if metadata.file_type().is_symlink() {
+        return Err("local_library_asset_link".into());
+    }
+    if (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
+        return Err("local_library_asset_not_file".into());
+    }
+    Ok(())
+}

@@ -28,6 +28,8 @@ pub enum Error {
     InvalidInput,
     #[error("local_library_source_missing")]
     SourceMissing,
+    #[error("local_library_asset_missing")]
+    AssetMissing,
     #[error("local_library_source_unavailable")]
     SourceUnavailable,
     #[error("local_library_replayed_batch_differs")]
@@ -280,6 +282,14 @@ impl Library {
         )?;
         tx.commit()?;
         Ok(Commit::Applied)
+    }
+
+    /// Stable identity lookup; never substitutes another asset.
+    pub fn asset(&self, id: &str) -> Result<Asset> {
+        self.db.query_row(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
+             FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.id=?1",
+            [id], row_asset).optional()?.ok_or(Error::AssetMissing)
     }
 
     /// Keyset pagination, including missing assets. No full-library fetch/sort.
