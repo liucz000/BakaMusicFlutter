@@ -1,0 +1,217 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../rust/bridge.dart';
+
+enum WorkspaceMode { local, online }
+
+enum WorkspaceStartupMode { local, rememberLast }
+
+enum WorkspaceNetworkCapability {
+  plugin,
+  artwork,
+  lyrics,
+  stream,
+  download,
+  update,
+  cloudLibrary,
+}
+
+/// Immutable presentation of Rust-owned policy. No duplicated transition logic.
+@immutable
+class WorkspaceSnapshot {
+  WorkspaceSnapshot.fromJson(Map<String, dynamic> json)
+    : ready = json['ready'] as bool,
+      activeMode = WorkspaceMode.values.byName(json['activeMode'] as String),
+      revision = json['revision'] as String,
+      epoch = json['epoch'] as String,
+      networkAllowed = json['networkAllowed'] as bool,
+      recoveredInvalidPreferences = json['recoveredInvalidPreferences'] as bool,
+      preferences = Map<String, dynamic>.unmodifiable(
+        json['preferences'] as Map<String, dynamic>,
+      );
+
+  final bool ready;
+  final WorkspaceMode activeMode;
+  final String revision;
+  final String epoch;
+  final bool networkAllowed;
+  final bool recoveredInvalidPreferences;
+  final Map<String, dynamic> preferences;
+
+  bool get onlineUnlocked => preferences['onlineUnlocked'] as bool;
+  WorkspaceStartupMode get startupMode =>
+      WorkspaceStartupMode.values.byName(preferences['startupMode'] as String);
+}
+
+/// A volatile, capability-scoped permit, never persisted or included in backups.
+@immutable
+class WorkspacePermit {
+  WorkspacePermit._(Map<String, dynamic> json)
+    : _json = Map<String, dynamic>.unmodifiable(json);
+  final Map<String, dynamic> _json;
+}
+
+/// Device preferences + serialized Rust commands. Deliberately not installed in
+/// main yet: all network producers must adopt the policy before changing the
+/// app's default shell. This service alone does not stop existing transports.
+class WorkspaceService extends ChangeNotifier {
+  WorkspaceService({
+    required this.invoke,
+    required this.read,
+    required this.write,
+  });
+
+  static const preferenceKey = 'workspace.device.v1';
+
+  factory WorkspaceService.native(RustBridge bridge) => WorkspaceService(
+    invoke: (command) => bridge.callEntry('', '__workspace', [
+      {'version': 1, 'command': command},
+    ]),
+    read: () async {
+      final value = (await SharedPreferences.getInstance()).get(preferenceKey);
+      return value == null ? null : (value is String ? value : 'invalid');
+    },
+    write: (value) async {
+      if (!await (await SharedPreferences.getInstance()).setString(
+        preferenceKey,
+        value,
+      )) {
+        throw StateError('workspace_preferences_not_saved');
+      }
+    },
+  );
+
+  final Future<Object?> Function(Map<String, Object?>) invoke;
+  final Future<String?> Function() read;
+  final Future<void> Function(String) write;
+  Future<void> _pending = Future.value();
+  WorkspaceSnapshot? _snapshot;
+  bool _faulted = false;
+  bool _disposed = false;
+
+  WorkspaceSnapshot? get snapshot => _snapshot;
+  bool get operational => !_disposed && !_faulted && _snapshot?.ready == true;
+
+  Future<T> _serialize<T>(Future<T> Function() operation) {
+    final next = _pending.then((_) {
+      if (_disposed) throw StateError('workspace_service_disposed');
+      return operation();
+    });
+    _pending = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
+  Future<WorkspaceSnapshot> _call(Map<String, Object?> command) async =>
+      WorkspaceSnapshot.fromJson(
+        Map<String, dynamic>.from(await invoke(command) as Map),
+      );
+
+  void _publish(WorkspaceSnapshot value) {
+    _snapshot = value;
+    if (!_disposed) notifyListeners();
+  }
+
+  void _requireReady() {
+    if (!operational) throw StateError('workspace_service_not_ready');
+  }
+
+  /// One device store, no backup payload parameter. Repeated calls are harmless.
+  Future<void> restore() => _serialize(() async {
+    if (operational) return;
+    if (_faulted) throw StateError('workspace_service_faulted');
+    final raw = await read();
+    Object? preferences;
+    try {
+      preferences = raw == null ? null : jsonDecode(raw);
+      // A stored JSON null is corrupt, unlike absence of the preference key.
+      if (raw != null && preferences == null) preferences = 'invalid';
+    } on FormatException {
+      preferences = 'invalid';
+    }
+    final current = await _call({'op': 'snapshot'});
+    // A previous store write may have failed after native restoration. Reuse
+    // authoritative state rather than replaying restore into an active engine.
+    final restored = current.ready
+        ? current
+        : await _call({'op': 'restore', 'preferences': preferences});
+    await write(jsonEncode(restored.preferences));
+    _publish(restored);
+  });
+
+  Future<void> unlock({required bool confirmed}) =>
+      _transition({'type': 'unlock', 'confirmed': confirmed});
+  Future<void> switchMode(WorkspaceMode mode) =>
+      _transition({'type': 'switch', 'mode': mode.name});
+  Future<void> setStartupMode(WorkspaceStartupMode mode) =>
+      _transition({'type': 'startup', 'mode': mode.name});
+  Future<void> restoreLocalOnly() => _transition({'type': 'relock'});
+
+  Future<void> _transition(Map<String, Object?> transition) => _serialize(
+    () async {
+      _requireReady();
+      // Refresh revision in case another in-process client touched the policy.
+      final previous = await _call({'op': 'snapshot'});
+      final prepared = await _call({'op': 'prepare', 'transition': transition});
+      if (prepared.revision == previous.revision) {
+        _publish(previous);
+        return;
+      }
+      // Persistence failure leaves native state and the visible UI untouched.
+      await write(jsonEncode(prepared.preferences));
+      try {
+        final committed = await _call({
+          'op': 'commit',
+          'revision': previous.revision,
+          'transition': transition,
+        });
+        _publish(committed);
+      } catch (_) {
+        // A response could be lost after commit. Query instead of assuming
+        // rollback; reconcile the store with the authoritative native state.
+        try {
+          final actual = await _call({'op': 'snapshot'});
+          await write(jsonEncode(actual.preferences));
+          _publish(actual);
+        } catch (_) {
+          _faulted = true;
+          if (!_disposed) notifyListeners();
+        }
+        rethrow;
+      }
+    },
+  );
+
+  Future<WorkspacePermit> acquire(WorkspaceNetworkCapability capability) =>
+      _serialize(() async {
+        _requireReady();
+        return WorkspacePermit._(
+          Map<String, dynamic>.from(
+            await invoke({'op': 'permit', 'capability': capability.name})
+                as Map,
+          ),
+        );
+      });
+
+  /// Check at each transport boundary, not just when constructing a widget.
+  Future<bool> isCurrent(
+    WorkspacePermit permit,
+    WorkspaceNetworkCapability capability,
+  ) => _serialize(() async {
+    if (!operational) return false;
+    return await invoke({
+          'op': 'check',
+          'permit': permit._json,
+          'capability': capability.name,
+        }) ==
+        true;
+  });
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

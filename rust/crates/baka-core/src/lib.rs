@@ -22,3 +22,4 @@ pub use media_source::{MediaSource, Quality};
 pub use track::{Album, Artist, RawId, Track};
 
 pub mod playlist_sync;
+pub mod workspace;

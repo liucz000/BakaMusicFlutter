@@ -2,6 +2,8 @@
 
 2026-09-20 · 设计提案，尚未接入生产应用。配套原型：[prototype.html](prototype.html)。
 
+正式开发已启动，模块实现、验证结果与未接线范围见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。
+
 ## 1. 产品决策
 
 **打开就是一台好用的私人音乐播放器；主动开启后，才拥有通往在线音乐的另一面。**
