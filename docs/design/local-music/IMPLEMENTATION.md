@@ -480,7 +480,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 21：目录导入交互控制器
 
-状态：LocalImportController 共享服务完成（this commit），Windows host 回归通过；尚未接生产页面或系统目录选择器。
+状态：LocalImportController 共享服务完成（`e3117a5`），Windows host 回归通过；尚未接生产页面或系统目录选择器。
 
 - ChangeNotifier 暴露只读阶段、错误、已检查/跳过/已导入计数，供 UI 订阅；不估算未知总量，不把扩展名候选计数称作可播放曲目数。Rust 继续负责枚举、身份协调和事务。
 - 固定每批预算 1–256、每次成功才推进 nextSequence，批间让出事件循环；控制器串行执行控制命令，最多一个待执行扫描批次。暂停/取消先停止安排下一批，再等待在途批次与 native 状态确认。
@@ -490,3 +490,17 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`flutter analyze --no-pub lib/services/local_import_controller.dart test/local_import_controller_test.dart` 零问题；`flutter test --no-pub --concurrency=1 test/local_import_controller_test.dart test/local_directory_import_test.dart test/local_playback_test.dart` 3 项通过。新增测试直接使用真实 Rust/SQLite/worker isolate，覆盖错误目录后重启、启动期间暂停、首批后暂停/继续、完整计数、取消保留已有资产、重复 shutdown 和关闭后拒绝新任务，并确认会话释放后可创建新扫描。未新增 DLL 或修改 native 逻辑。`git diff --check` 通过。
 
 边界：控制器失败/重试协议依赖已有 native 重放，未做本轮传输丢包注入；尚未接页面卸载/后台生命周期、平台选择器、全库标签索引及移动设备。生产启动、导航/主题不变；无真实出声和设备证明。下一步将该控制器及分页读取接口接入导入/曲目界面。
+
+
+## 切片 22：导入进度面板组件
+
+状态：LocalImportPanel 组件与交互测试完成（this commit）；尚未挂入生产页面，不是用户可操作的完整导入入口。
+
+- 复用 BakaCard/Miuix 语义主题，显示扫描阶段、检查/导入/跳过计数和候选文件说明，不伪造总量/百分比；取消明确保留已入库文件。状态文本支持 liveRegion。
+- 按阶段接控制器暂停、继续、取消和会话重试；启动失败且无会话时通过 onRestart 请求上层重新选择目录。控制器新增只读 hasSession，不复制 Rust 扫描状态机。
+- 等待操作确认期间禁用重复提交；异常留在卡片内，不直接展示可能含私有路径的 native 错误。按钮最小 48dp，Wrap 适应窄屏与大字体。组件卸载不处置外部控制器，owner 仍须负责 shutdown。
+- 使用现有 tr 入口；新增文案的非中文翻译尚待补齐。未新增路由/主题变更，未执行导航专项；未接平台选择器、页面生命周期或生产 main。
+
+验证：`flutter analyze --no-pub lib/features/local_music/local_import_panel.dart lib/services/local_import_controller.dart test/local_import_panel_test.dart` 最终零问题（首次测试 helper 可见性提示已修正）。`flutter test --no-pub --concurrency=1 test/local_import_panel_test.dart test/local_import_controller_test.dart test/local_directory_import_test.dart test/local_playback_test.dart` 9 项通过；显式设置系统明暗主题后单独面板 6 项复跑通过。覆盖重复点击、操作确认、异常提示、无路径泄露、会话/无会话重试和取消，以及 320/844 宽度、200% 字体下所有阶段无溢出。组件测试使用控制器替身，另有既有真实 Rust 控制器/目录/播放服务回归；不是截图视觉验收或设备证明。`git diff --check` 通过。
+
+下一步仍是来源选择/授权、生产入口和分页曲目列表接线；本轮不宣称真实出声、完整本地模式或移动端能力已交付。

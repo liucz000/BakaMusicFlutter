@@ -32,6 +32,7 @@ class LocalImportController extends ChangeNotifier {
   int get skipped => _skipped;
   int get imported => _imported;
   Object? get error => _error;
+  bool get hasSession => _session != null;
   LocalDirectorySession? _session;
   String _sequence = '0';
   Future<void> _tail = Future.value();

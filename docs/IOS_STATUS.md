@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地导入进度组件（2026-09-21）
+
+- 已实现（this commit，Windows host）：共享 Miuix 导入进度卡片，支持进度、暂停/继续/取消/重试，错误隐藏原始路径；定向 analyze 零问题，组件/服务回归 9 项通过，显式系统明暗设置后面板 6 项复跑通过，覆盖 200% 字体和窄/宽布局。
+- 未接系统选择器/生产路由，不是用户完整入口或设备证明；Apple 构建、security-scoped、真机、免费账户签名续签及 parity 待办保持开放。
+
 ## 本地导入交互控制（2026-09-21）
 
-- 已实现（this commit，Windows host）：共享 LocalImportController 串行驱动既有 Rust 扫描，提供进度、暂停/继续/取消、显式重试和 shutdown 生命周期；定向 analyze 零问题，Flutter 控制器/导入/播放 3 项通过。
+- 已实现（`e3117a5`，Windows host）：共享 LocalImportController 串行驱动既有 Rust 扫描，提供进度、暂停/继续/取消、显式重试和 shutdown 生命周期；定向 analyze 零问题，Flutter 控制器/导入/播放 3 项通过。
 - 尚未接生产页面、iOS 选择器或后台任务，不是移动设备证明；调用方需等待 shutdown 后关闭库。Apple 构建、security-scoped 授权、真机、免费账户签名续签及 parity 待办不变。
 
 ## 本地元数据持久化（2026-09-21）
