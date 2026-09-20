@@ -463,7 +463,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 20：本地标签持久化与分页查询
 
-状态：Rust SQLite v3、持久化写入屏障及共享分页接口完成（this commit），Windows host 验证通过。当前只保存已按需解析的曲目，尚未自动遍历全库填充标签或建立全文搜索索引。
+状态：Rust SQLite v3、持久化写入屏障及共享分页接口完成（`bb5c0c1`），Windows host 验证通过。当前只保存已按需解析的曲目，尚未自动遍历全库填充标签或建立全文搜索索引。
 
 - v1/v2 在同一 IMMEDIATE 事务内迁移至 v3，新增 track_metadata 表，以 assetId 外键保存已解析标签 JSON，保留曲目身份和原 metadata_revision。迁移出错整体回滚，未知高版本继续拒绝。
 - 解析入口比较读前/读后的文件大小、完整修改时间，并要求匹配扫描保存的大小/毫秒时间；未知时间不写入。数据库事务再次核对来源 generation/availability、完整资产快照及元数据版本；过期任务不覆盖新版本。
@@ -476,3 +476,17 @@ PlayerService.instance.setLocalMediaResolver(null);
 `flutter analyze --no-pub lib/services/local_library_service.dart lib/services/local_media_resolver.dart test/local_playback_test.dart test/local_directory_import_test.dart` 零问题。`flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_directory_import_test.dart test/local_library_service_test.dart test/playback_loading_test.dart test/playback_restore_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart` 11 项通过，包含有效 WAV 解析入库、重复解析 revision 不增长、未解析页及关闭/重开后无根绑定读取标签。旧 DLL 备份在忽略目录 `artifacts/local-metadata-store/`；`git diff --check` 通过。
 
 边界：尚未接标签列表 UI、平台选择器、全库后台标签索引、搜索、用户标签覆盖与真实音频出声验证；Apple/Android 构建与设备本轮未跑。未改生产启动、导航或主题；导航专项未运行。下一步仍需将来源选择/导入控制与分页曲目展示接成用户可操作流程。
+
+
+## 切片 21：目录导入交互控制器
+
+状态：LocalImportController 共享服务完成（this commit），Windows host 回归通过；尚未接生产页面或系统目录选择器。
+
+- ChangeNotifier 暴露只读阶段、错误、已检查/跳过/已导入计数，供 UI 订阅；不估算未知总量，不把扩展名候选计数称作可播放曲目数。Rust 继续负责枚举、身份协调和事务。
+- 固定每批预算 1–256、每次成功才推进 nextSequence，批间让出事件循环；控制器串行执行控制命令，最多一个待执行扫描批次。暂停/取消先停止安排下一批，再等待在途批次与 native 状态确认。
+- 支持启动、暂停、继续、取消及错误后显式重试；失败批次沿用原 sequence/budget，不自动循环重试。完成释放 native 会话；释放失败可再次 resume，且不重复计数。取消时检查代际，不取消别的扫描。
+- 调用方先完成真实平台授权与目录绑定，再把 canonical 路径传入 start。owner 必须 await shutdown 后再关闭库；shutdown 成功幂等，失败保留重试机会。dispose 仅停止调度与通知，不冒充已完成异步 native 清理。控制器不修改播放器或播放队列。
+
+验证：`flutter analyze --no-pub lib/services/local_import_controller.dart test/local_import_controller_test.dart` 零问题；`flutter test --no-pub --concurrency=1 test/local_import_controller_test.dart test/local_directory_import_test.dart test/local_playback_test.dart` 3 项通过。新增测试直接使用真实 Rust/SQLite/worker isolate，覆盖错误目录后重启、启动期间暂停、首批后暂停/继续、完整计数、取消保留已有资产、重复 shutdown 和关闭后拒绝新任务，并确认会话释放后可创建新扫描。未新增 DLL 或修改 native 逻辑。`git diff --check` 通过。
+
+边界：控制器失败/重试协议依赖已有 native 重放，未做本轮传输丢包注入；尚未接页面卸载/后台生命周期、平台选择器、全库标签索引及移动设备。生产启动、导航/主题不变；无真实出声和设备证明。下一步将该控制器及分页读取接口接入导入/曲目界面。

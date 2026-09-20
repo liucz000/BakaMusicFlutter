@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地导入交互控制（2026-09-21）
+
+- 已实现（this commit，Windows host）：共享 LocalImportController 串行驱动既有 Rust 扫描，提供进度、暂停/继续/取消、显式重试和 shutdown 生命周期；定向 analyze 零问题，Flutter 控制器/导入/播放 3 项通过。
+- 尚未接生产页面、iOS 选择器或后台任务，不是移动设备证明；调用方需等待 shutdown 后关闭库。Apple 构建、security-scoped 授权、真机、免费账户签名续签及 parity 待办不变。
+
 ## 本地元数据持久化（2026-09-21）
 
-- 已实现（this commit，Windows host）：共享 SQLite v3 标签持久化、generation/资产快照写入屏障和分页查询。Rust 存储 30 项、FFI 专项 10 项、Flutter 回归 11 项、native build/定向 analyze 通过；旧库迁移及故障回滚、重开读取已覆盖。
+- 已实现（`bb5c0c1`，Windows host）：共享 SQLite v3 标签持久化、generation/资产快照写入屏障和分页查询。Rust 存储 30 项、FFI 专项 10 项、Flutter 回归 11 项、native build/定向 analyze 通过；旧库迁移及故障回滚、重开读取已覆盖。
 - 仅保存按需解析结果，未接全库标签扫描/列表 UI；本轮无 Apple 构建或真实出声证明。security-scoped 授权、设备验证、免费账户签名续签及 parity 待办不变。
 
 ## 本地音频元数据（2026-09-21）
