@@ -2,9 +2,14 @@
 
 最后更新：2026-09-20（Asia/Shanghai）。
 
+## Dart 目录扫描控制（2026-09-20）
+
+- 已实现（this commit，Windows host）：共享目录扫描协议的 worker-isolate Dart 控制与真实目录集成测试；7 项 Flutter 桥接/启动回归通过，定向 analyze 零问题，Windows native 构建通过。暂不接 iOS 选择器或安全作用域引用，不把路径接口当作平台授权。
+- Apple 构建/真机、根目录绑定和免费账户签名/续签及既有 parity 待办不变。
+
 ## 目录扫描内部协议（2026-09-20）
 
-- 已实现（this commit，Windows Rust host）：共享 native owner 增加目录扫描启动/逐批推进/释放协议，专项 4 项通过；未新增导出 ABI、依赖或平台权限。
+- 已实现（`7e04820`，Windows Rust host）：共享 native owner 增加目录扫描启动/逐批推进/释放协议，专项 4 项通过；未新增导出 ABI、依赖或平台权限。
 - 此接口仅为路径适配内部接线，iOS 安全作用域授权与根目录绑定、Dart 生命周期、Apple 构建和设备验证仍待完成。未更新 host DLL，不将 Rust 测试视为 iOS 证明；免费账户签名/续签及既有 parity 待办不变。
 
 ## 本地来源登记（2026-09-20）

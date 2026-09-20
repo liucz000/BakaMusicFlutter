@@ -87,6 +87,32 @@ class LocalSource {
   final String generation;
 }
 
+/// Process-local token. Never persist or send it to a different service owner.
+class LocalDirectorySession {
+  LocalDirectorySession._(
+    this._owner,
+    this._token,
+    this.source,
+    this.generation,
+  );
+  final LocalLibraryService _owner;
+  final String _token;
+  final String source;
+  final String generation;
+}
+
+class LocalDirectoryStep {
+  LocalDirectoryStep.fromJson(Map<String, dynamic> json)
+    : examined = json['examined'] as int,
+      skipped = json['skipped'] as int,
+      imported = json['imported'] as int,
+      complete = json['complete'] as bool;
+  final int examined;
+  final int skipped;
+  final int imported;
+  final bool complete;
+}
+
 /// Explicit, lazy database owner over the existing worker-isolate bridge.
 /// Call with ensureCore's bridge and an existing application support directory.
 /// This service does not activate plugins, request permissions or scan files.
@@ -133,6 +159,86 @@ class LocalLibraryService {
         },
       ]),
     );
+  }
+
+  Future<Object?> _directoryCommand(Map<String, Object?> command) {
+    if (_closing != null) {
+      return Future.error(StateError('local_library_service_closed'));
+    }
+    return _enqueue(
+      () => _bridge.callEntry('', '__localLibrary', [
+        {
+          'version': 1,
+          'command': {...command, 'handle': _handle},
+        },
+      ]),
+    );
+  }
+
+  void _checkSession(LocalDirectorySession session) {
+    if (!identical(session._owner, this)) {
+      throw StateError('local_library_session_owner_mismatch');
+    }
+  }
+
+  /// Internal path-adapter API: caller must resolve an explicitly selected and
+  /// authorized source to its matching directory. No OS grant is acquired here.
+  Future<LocalDirectorySession> startDirectoryImport({
+    required String source,
+    required String directory,
+  }) async {
+    final json = await _directoryCommand({
+      'op': 'directoryStart',
+      'source': source,
+      'directory': directory,
+    }) as Map<String, dynamic>;
+    return LocalDirectorySession._(
+      this,
+      json['session'] as String,
+      source,
+      json['generation'] as String,
+    );
+  }
+
+  /// One bounded pull; no background loop and no automatic retry on lost replies.
+  /// On uncertain completion inspect progress before deciding to restart a scan.
+  Future<LocalDirectoryStep> stepDirectoryImport(
+    LocalDirectorySession session, {
+    int budget = 128,
+  }) async {
+    _checkSession(session);
+    return LocalDirectoryStep.fromJson(
+      await _directoryCommand({
+        'op': 'directoryStep',
+        'session': session._token,
+        'budget': budget,
+      }) as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> pauseDirectoryImport(LocalDirectorySession session) async {
+    _checkSession(session);
+    await pause(session.source, session.generation);
+  }
+
+  Future<void> resumeDirectoryImport(LocalDirectorySession session) async {
+    _checkSession(session);
+    await resume(session.source, session.generation);
+  }
+
+  Future<void> cancelDirectoryImport(LocalDirectorySession session) async {
+    _checkSession(session);
+    await cancel(session.source, session.generation);
+  }
+
+  /// Releases the iterator only. Cancel active imports first; completed imports
+  /// can be released directly. Native rejects stale tokens after release/reopen.
+  Future<void> releaseDirectoryImport(LocalDirectorySession session) async {
+    _checkSession(session);
+    await _directoryCommand({
+      'op': 'directoryRelease',
+      'session': session._token,
+    });
   }
 
   Future<LocalSource> registerSource({

@@ -342,7 +342,7 @@ RustBridge.ensureCore()
 
 ## 切片 13：native 目录扫描会话协议
 
-状态：native owner 接线完成，Rust 专项主机测试通过（this commit）；Dart 扫描封装、目录选择器与生产入口尚未接入。
+状态：native owner 接线完成，Rust 专项主机测试通过（`7e04820`）；Dart 扫描封装、目录选择器与生产入口尚未接入。
 
 - `__localLibrary` v1 新增 `directoryStart(handle, source, directory)`、`directoryStep(handle, session, budget)`、`directoryRelease(handle, session)`；每个 owner 最多一个目录会话，重复启动返回错误。来源状态/类型检查、批次事务继续复用 Rust 模块。
 - 会话句柄与数据库句柄分别校验，释放后新会话使用新句柄，旧请求被拦截；step 每次推进一个受预算限制的批次。pause/resume/cancel 复用原有来源/代际动作，下一次 step 检查持久化状态。
@@ -353,3 +353,22 @@ RustBridge.ensureCore()
 验证：`cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1`：4 项通过（新增 1 项真实目录→native owner→SQLite 会话测试），覆盖重复启动、暂停继续、入库、释放重开及旧句柄拒绝。`git diff --check` 通过。
 
 未重跑 FFI 全量或 Flutter/转场测试，未更新 host DLL，无移动端构建/设备/音频播放证明。下一步是授权根绑定、响应恢复与 Dart 扫描控制，随后接目录选择 UI。
+
+## 切片 14：Dart 目录扫描控制与真实路径集成
+
+状态：worker-isolate 服务封装已实现，Windows host 集成验证通过（this commit）；目录选择 UI、授权根目录绑定、标签读取和播放仍待接入。
+
+- `LocalDirectorySession` 保存服务 owner、会话句柄、来源与代际；会话不持久化，跨服务对象调用直接返回错误。`LocalDirectoryStep` 提供该批 examined/skipped/imported/complete，不伪装成整库唯一曲目计数。
+- `LocalLibraryService` 新增 start/step/pause/resume/cancel/releaseDirectoryImport；复用原服务串行队列与 close 排空，所有实际枚举/写盘在 worker isolate 的 native 调用中执行，Dart 不复制枚举/身份规则。
+- 使用显式逐批 pull，没有后台循环或自动重试；暂停/取消按原代际提交，release 仅释放迭代器，取消后或完成后均需显式 release。close 释放 native owner 但不伪造持久化 cancelled；中断恢复用新代际重扫。
+- 此 API 仍面向内部路径适配器。目录必须由调用方从明确选择并经真实授权的来源解析；目前未绑定 grant_ref 与 root，也未约束 UNC/网络盘，不开放为生产本地零联网入口。
+- 响应丢失的自动恢复仍未实现，step 不自动重试以免重复推进；调用方应查询进度，再决定是否新代际重扫。此限制在服务注释中明确记录。
+
+验证：
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过，host DLL 已更新，旧版本备份到忽略目录 `artifacts/local-directory-service/`；二进制未提交。
+- `flutter analyze --no-pub lib/services/local_library_service.dart test/local_directory_import_test.dart`：零问题。
+- `flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart`：7 项通过。
+- 新增真实临时目录 + C ABI + SQLite 集成用例覆盖未授权状态拒绝、重复启动、暂停不消费、中文候选入库、逐批进度、旧句柄拒绝、取消保留、关闭排空及服务重开。fixture 文件不是可解码音频，不作为播放证明。
+- `git diff --check` 通过。未修改 native 逻辑/UI/导航/主题，未重跑 Rust 全量和转场专项；未执行 Apple/Android 构建或设备测试。
+
+下一步：完成桌面来源授权引用→根路径绑定和网络路径约束，再接目录选择/导入进度 UI；随后补标签与本地媒体解析/播放。移动端仍需平台文件句柄适配。

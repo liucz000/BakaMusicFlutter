@@ -1,0 +1,112 @@
+import 'dart:io';
+
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'real directory imports through worker isolate with lifecycle barriers',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await Directory.systemTemp.createTemp('baka-dir-db-');
+      final media = await Directory.systemTemp.createTemp('baka-dir-media-');
+      final bridge = await RustBridge.ensureCore();
+      var library = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: storage.path,
+      );
+      addTearDown(() async {
+        await library.close();
+        await media.delete(recursive: true);
+        await storage.delete(recursive: true);
+      });
+      await File('${media.path}/短曲.FLAC').writeAsBytes([0, 1, 2]);
+      await File('${media.path}/cover.png').writeAsBytes([0]);
+      final source = await library.registerSource(
+        label: 'Selected directory',
+        kind: LocalSourceKind.directory,
+        grantRef: 'fixture-reference',
+      );
+      await expectLater(
+        library.startDirectoryImport(source: source.id, directory: media.path),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await library.setSourceAvailability(
+        source: source.id,
+        generation: source.generation,
+        availability: LocalSourceAvailability.available,
+      );
+      final session = await library.startDirectoryImport(
+        source: source.id,
+        directory: media.path,
+      );
+      await expectLater(
+        library.startDirectoryImport(source: source.id, directory: media.path),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await library.pauseDirectoryImport(session);
+      await expectLater(
+        library.stepDirectoryImport(session),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(await library.page(source.id), isEmpty);
+      await library.resumeDirectoryImport(session);
+      var examined = 0;
+      for (var i = 0; i < 10; i++) {
+        final step = await library.stepDirectoryImport(session, budget: 1);
+        examined += step.examined;
+        if (step.complete) break;
+      }
+      expect(examined, 2);
+      expect(
+        (await library.progress(source.id)).state,
+        LocalScanState.complete,
+      );
+      final imported = (await library.page(source.id)).single;
+      expect(imported.observation.size, 3);
+      expect(imported.observation.locator, endsWith('短曲.FLAC'));
+      await library.releaseDirectoryImport(session);
+      final cancelled = await library.startDirectoryImport(
+        source: source.id,
+        directory: media.path,
+      );
+      await expectLater(
+        library.stepDirectoryImport(session),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await library.cancelDirectoryImport(cancelled);
+      await expectLater(
+        library.stepDirectoryImport(cancelled),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await library.releaseDirectoryImport(cancelled);
+      expect((await library.page(source.id)).single.id, imported.id);
+      expect((await library.page(source.id)).single.available, isTrue);
+      final pending = await library.startDirectoryImport(
+        source: source.id,
+        directory: media.path,
+      );
+      final step = library.stepDirectoryImport(pending, budget: 1);
+      final close = library.close();
+      await expectLater(library.stepDirectoryImport(pending), throwsStateError);
+      await step;
+      await close;
+      library = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: storage.path,
+      );
+      await expectLater(library.stepDirectoryImport(pending), throwsStateError);
+      final restarted = await library.startDirectoryImport(
+        source: source.id,
+        directory: media.path,
+      );
+      expect(restarted.generation, isNot(pending.generation));
+      await library.cancelDirectoryImport(restarted);
+      await library.releaseDirectoryImport(restarted);
+      expect((await library.page(source.id)).single.trackId, imported.trackId);
+    },
+  );
+}
