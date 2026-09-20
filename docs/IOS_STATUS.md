@@ -2,9 +2,13 @@
 
 最后更新：2026-09-20（Asia/Shanghai）。
 
+## 扫描进度重试（2026-09-20）
+
+- 已实现（this commit，Windows host）：共享扫描 step 协议新增请求序号和最近成功响应重放，防止同请求重试继续枚举。Rust 专项 5 项、构建、定向 Dart analyze 通过；Flutter 批次 6 项通过、既有 lazy_plugin 30 秒超时，单独原样重跑通过；未放宽超时。iOS 授权根绑定、Apple 构建/设备及免费账户续签限制仍待验证。
+
 ## Dart 目录扫描控制（2026-09-20）
 
-- 已实现（this commit，Windows host）：共享目录扫描协议的 worker-isolate Dart 控制与真实目录集成测试；7 项 Flutter 桥接/启动回归通过，定向 analyze 零问题，Windows native 构建通过。暂不接 iOS 选择器或安全作用域引用，不把路径接口当作平台授权。
+- 已实现（`ae364f7`，Windows host）：共享目录扫描协议的 worker-isolate Dart 控制与真实目录集成测试；7 项 Flutter 桥接/启动回归通过，定向 analyze 零问题，Windows native 构建通过。暂不接 iOS 选择器或安全作用域引用，不把路径接口当作平台授权。
 - Apple 构建/真机、根目录绑定和免费账户签名/续签及既有 parity 待办不变。
 
 ## 目录扫描内部协议（2026-09-20）

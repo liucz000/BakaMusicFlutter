@@ -49,14 +49,28 @@ void main() {
       );
       await library.pauseDirectoryImport(session);
       await expectLater(
-        library.stepDirectoryImport(session),
+        library.stepDirectoryImport(session, sequence: '0'),
         throwsA(isA<RustBridgeException>()),
       );
       expect(await library.page(source.id), isEmpty);
       await library.resumeDirectoryImport(session);
       var examined = 0;
+      var sequence = "0";
       for (var i = 0; i < 10; i++) {
-        final step = await library.stepDirectoryImport(session, budget: 1);
+        final step = await library.stepDirectoryImport(
+          session,
+          sequence: sequence,
+          budget: 1,
+        );
+        final replay = await library.stepDirectoryImport(
+          session,
+          sequence: sequence,
+          budget: 1,
+        );
+        expect(replay.nextSequence, step.nextSequence);
+        expect(replay.imported, step.imported);
+        expect(replay.complete, step.complete);
+        sequence = step.nextSequence;
         examined += step.examined;
         if (step.complete) break;
       }
@@ -74,12 +88,12 @@ void main() {
         directory: media.path,
       );
       await expectLater(
-        library.stepDirectoryImport(session),
+        library.stepDirectoryImport(session, sequence: '0'),
         throwsA(isA<RustBridgeException>()),
       );
       await library.cancelDirectoryImport(cancelled);
       await expectLater(
-        library.stepDirectoryImport(cancelled),
+        library.stepDirectoryImport(cancelled, sequence: '0'),
         throwsA(isA<RustBridgeException>()),
       );
       await library.releaseDirectoryImport(cancelled);
@@ -89,16 +103,26 @@ void main() {
         source: source.id,
         directory: media.path,
       );
-      final step = library.stepDirectoryImport(pending, budget: 1);
+      final step = library.stepDirectoryImport(
+        pending,
+        sequence: '0',
+        budget: 1,
+      );
       final close = library.close();
-      await expectLater(library.stepDirectoryImport(pending), throwsStateError);
+      await expectLater(
+        library.stepDirectoryImport(pending, sequence: '0'),
+        throwsStateError,
+      );
       await step;
       await close;
       library = await LocalLibraryService.open(
         bridge: bridge,
         directory: storage.path,
       );
-      await expectLater(library.stepDirectoryImport(pending), throwsStateError);
+      await expectLater(
+        library.stepDirectoryImport(pending, sequence: '0'),
+        throwsStateError,
+      );
       final restarted = await library.startDirectoryImport(
         source: source.id,
         directory: media.path,

@@ -356,7 +356,7 @@ RustBridge.ensureCore()
 
 ## 切片 14：Dart 目录扫描控制与真实路径集成
 
-状态：worker-isolate 服务封装已实现，Windows host 集成验证通过（this commit）；目录选择 UI、授权根目录绑定、标签读取和播放仍待接入。
+状态：worker-isolate 服务封装已实现，Windows host 集成验证通过（`ae364f7`）；目录选择 UI、授权根目录绑定、标签读取和播放仍待接入。
 
 - `LocalDirectorySession` 保存服务 owner、会话句柄、来源与代际；会话不持久化，跨服务对象调用直接返回错误。`LocalDirectoryStep` 提供该批 examined/skipped/imported/complete，不伪装成整库唯一曲目计数。
 - `LocalLibraryService` 新增 start/step/pause/resume/cancel/releaseDirectoryImport；复用原服务串行队列与 close 排空，所有实际枚举/写盘在 worker isolate 的 native 调用中执行，Dart 不复制枚举/身份规则。
@@ -372,3 +372,19 @@ RustBridge.ensureCore()
 - `git diff --check` 通过。未修改 native 逻辑/UI/导航/主题，未重跑 Rust 全量和转场专项；未执行 Apple/Android 构建或设备测试。
 
 下一步：完成桌面来源授权引用→根路径绑定和网络路径约束，再接目录选择/导入进度 UI；随后补标签与本地媒体解析/播放。移动端仍需平台文件句柄适配。
+
+## 切片 15：扫描 step 响应重放
+
+状态：native + Dart 序号契约已实现（this commit）；仍非生产导入 UI。
+
+- directoryStep 必须携带十进制 sequence，从 "0" 开始；成功返回 nextSequence。Dart 调用方仅在收到确认后推进序号，响应丢失时以原序号/原 budget 重试。
+- native 会话最多保留最近一次成功响应，包括空进度批次与最终完成响应；重放不继续枚举、不再次写入。过旧、跳号、相同序号但 budget 改变均报错；失败不消耗请求序号。
+- 重放前复查来源代际和状态，取消/失败/新代际阻止旧成功响应回灌。暂停允许重放已完成的读取结果，但不允许推进下一批。释放/关闭丢弃缓存。
+- 请求序号与 SQLite 的数据批次序号不同，空进度也消耗请求序号。缓存仅在进程内，不提供跨进程恢复；多个不同序号并发请求由调用方避免，服务仍串行执行。
+- 内部 v1 扫描动作收紧为 sequence 必填，Rust/Dart 同步更新；旧调用缺字段显式报错，不默默继续推进。未新增 ABI 符号或数据库迁移。
+
+验证：Rust `cargo test -p baka-ffi --lib --manifest-path rust/Cargo.toml local_library::tests -- --test-threads=1` 5 项通过，覆盖重放、budget 冲突、最终响应重放、过期/跳号以及取消/新代际屏障；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过。定向 `flutter analyze --no-pub lib/services/local_library_service.dart test/local_directory_import_test.dart` 零问题。host DLL 旧版备份于忽略目录 `artifacts/local-directory-replay/`，二进制不提交。
+
+下一步仍是来源引用→根目录绑定、网络路径约束、选择器/进度 UI 与本地播放。响应重试基础不代表授权或播放器实现；Apple/Android 构建、设备及导航专项本轮未执行。
+
+Flutter 验证记录：`flutter test --no-pub --concurrency=1 test/local_directory_import_test.dart test/local_library_service_test.dart test/workspace_startup_test.dart test/workspace_online_startup_test.dart test/startup_bridge_test.dart test/lazy_plugin_bridge_test.dart`：6 项通过，既有 lazy_plugin 用例 30 秒超时；原样执行 `flutter test --no-pub --concurrency=1 test/lazy_plugin_bridge_test.dart` 单独重跑 1 项通过。未放宽超时或新增 ignore，不声明全批次稳定通过。真实目录集成测试逐批重复同序号，验证最终响应重放与入库计数不重复。`git diff --check` 通过。

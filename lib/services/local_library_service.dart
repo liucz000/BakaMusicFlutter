@@ -106,11 +106,13 @@ class LocalDirectoryStep {
     : examined = json['examined'] as int,
       skipped = json['skipped'] as int,
       imported = json['imported'] as int,
-      complete = json['complete'] as bool;
+      complete = json['complete'] as bool,
+      nextSequence = json['nextSequence'] as String;
   final int examined;
   final int skipped;
   final int imported;
   final bool complete;
+  final String nextSequence;
 }
 
 /// Explicit, lazy database owner over the existing worker-isolate bridge.
@@ -200,10 +202,13 @@ class LocalLibraryService {
     );
   }
 
-  /// One bounded pull; no background loop and no automatic retry on lost replies.
-  /// On uncertain completion inspect progress before deciding to restart a scan.
+  /// Start with sequence "0"; advance only to the acknowledged nextSequence.
+  /// Retry a lost response using the SAME sequence and budget. Native caches
+  /// only the most recent success, including the final completion response.
+  /// This is not cross-process recovery; after owner loss start a new scan.
   Future<LocalDirectoryStep> stepDirectoryImport(
     LocalDirectorySession session, {
+    required String sequence,
     int budget = 128,
   }) async {
     _checkSession(session);
@@ -212,6 +217,7 @@ class LocalLibraryService {
         'op': 'directoryStep',
         'session': session._token,
         'budget': budget,
+        'sequence': sequence,
       }) as Map<String, dynamic>,
     );
   }

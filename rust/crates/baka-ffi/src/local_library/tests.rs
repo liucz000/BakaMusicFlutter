@@ -206,12 +206,21 @@ fn directory_protocol_imports_real_files_and_isolates_released_handles() {
     assert!(
         owner
             .command(request(
-                json!({"op":"directoryStep","handle":handle,"session":"wrong","budget":1})
+                json!({"op":"directoryStep","handle":handle,"session":"wrong","budget":1,"sequence":"0"})
             ))
             .is_err()
     );
-    let step = request(json!({"op":"directoryStep","handle":handle,"session":session,"budget":1}));
+    let mut step = request(
+        json!({"op":"directoryStep","handle":handle,"session":session,"budget":1,"sequence":"0"}),
+    );
     assert_eq!(owner.command(step.clone()).unwrap()["imported"], 1);
+    let replay = owner.command(step.clone()).unwrap();
+    assert_eq!(replay["imported"], 1);
+    assert_eq!(replay["nextSequence"], "1");
+    let mut wrong = step.clone();
+    wrong["command"]["budget"] = json!(2);
+    assert!(owner.command(wrong).is_err());
+    step["command"]["sequence"] = json!("1");
     owner
         .command(action(
             &handle,
@@ -226,6 +235,10 @@ fn directory_protocol_imports_real_files_and_isolates_released_handles() {
         ))
         .unwrap();
     assert_eq!(owner.command(step.clone()).unwrap()["complete"], true);
+    assert_eq!(owner.command(step.clone()).unwrap()["complete"], true);
+    let mut obsolete = step.clone();
+    obsolete["command"]["sequence"] = json!("0");
+    assert!(owner.command(obsolete).is_err());
     let rows = owner
         .command(action(
             &handle,
@@ -245,4 +258,67 @@ fn directory_protocol_imports_real_files_and_isolates_released_handles() {
         .command(request(json!({"op":"close","handle":handle})))
         .unwrap();
     assert!(owner.scan.is_none());
+}
+
+#[test]
+fn step_replay_is_invalidated_by_cancel_or_new_source_generation() {
+    for change_generation in [false, true] {
+        let db = tempfile::tempdir().unwrap();
+        let media = tempfile::tempdir().unwrap();
+        std::fs::write(media.path().join("a.mp3"), [0]).unwrap();
+        let mut owner = Owner::default();
+        let handle = open(&mut owner, db.path());
+        let source = owner
+            .command(action(
+                &handle,
+                json!({"op":"registerSource",
+            "label":"Music","kind":"directory","grantRef":"fixture"}),
+            ))
+            .unwrap()["id"]
+            .clone();
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"setSourceAvailability","source":source,
+            "generation":"0","availability":"available"}),
+            ))
+            .unwrap();
+        let started = owner
+            .command(request(json!({"op":"directoryStart","handle":handle,
+            "source":source,"directory":media.path()})))
+            .unwrap();
+        let step = request(json!({"op":"directoryStep","handle":handle,
+            "session":started["session"],"budget":1,"sequence":"0"}));
+        let mut skipped = step.clone();
+        skipped["command"]["sequence"] = json!("1");
+        assert!(owner.command(skipped).is_err());
+        let result = owner.command(step.clone()).unwrap();
+        assert_eq!(result["imported"], 1);
+        if change_generation {
+            owner
+                .command(action(&handle, json!({"op":"startScan","source":source})))
+                .unwrap();
+        } else {
+            owner
+                .command(action(
+                    &handle,
+                    json!({"op":"cancel","source":source,
+                "generation":started["generation"]}),
+                ))
+                .unwrap();
+        }
+        assert!(owner.command(step).is_err());
+        assert_eq!(
+            owner
+                .command(action(
+                    &handle,
+                    json!({"op":"page","source":source,"limit":1})
+                ))
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
 }

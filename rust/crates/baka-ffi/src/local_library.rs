@@ -13,10 +13,15 @@ static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub(super) struct Owner {
     opened: Option<(String, Library)>,
-    scan: Option<(
-        String,
-        baka_local_library::directory_import::DirectoryImport,
-    )>,
+    scan: Option<ScanSession>,
+}
+
+struct ScanSession {
+    token: String,
+    source: String,
+    scan: baka_local_library::directory_import::DirectoryImport,
+    next: u64,
+    last: Option<(u64, usize, Value)>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +53,7 @@ enum Command {
         handle: String,
         session: String,
         budget: usize,
+        sequence: String,
     },
     DirectoryRelease {
         handle: String,
@@ -183,27 +189,66 @@ impl Owner {
                 )
                 .map_err(|e| e.to_string())?;
                 let generation = scan.generation().to_string();
-                self.scan = Some((token.clone(), scan));
+                self.scan = Some(ScanSession {
+                    token: token.clone(),
+                    source,
+                    scan,
+                    next: 0,
+                    last: None,
+                });
                 Ok(json!({"session":token,"generation":generation}))
             }
             Command::DirectoryStep {
                 handle,
                 session,
                 budget,
+                sequence,
             } => {
                 self.library(&handle)?;
-                let (token, scan) = self.scan.as_mut().ok_or("local_library_scan_not_open")?;
-                if token != &session {
+                let sequence = counter(&sequence).map_err(|e| e.to_string())?;
+                let active = self.scan.as_mut().ok_or("local_library_scan_not_open")?;
+                if active.token != session {
                     return Err("local_library_stale_scan".into());
                 }
                 let library = &mut self.opened.as_mut().unwrap().1;
-                let step = scan.step(library, budget).map_err(|e| e.to_string())?;
-                Ok(json!({"examined":step.examined,"skipped":step.skipped,
-                    "imported":step.imported,"complete":step.complete}))
+                let progress = library
+                    .progress(&active.source)
+                    .map_err(|e| e.to_string())?;
+                if progress.generation != active.scan.generation() {
+                    return Err("local_import_stale_generation".into());
+                }
+                if !matches!(progress.state.as_str(), "running" | "paused" | "complete") {
+                    return Err("local_import_not_running".into());
+                }
+                if let Some((previous, previous_budget, response)) = &active.last {
+                    if sequence == *previous {
+                        if budget != *previous_budget {
+                            return Err("local_library_step_replay_mismatch".into());
+                        }
+                        return Ok(response.clone());
+                    }
+                }
+                if sequence != active.next {
+                    return Err("local_library_step_sequence_mismatch".into());
+                }
+                let next = active
+                    .next
+                    .checked_add(1)
+                    .ok_or("local_library_step_exhausted")?;
+                let step = active
+                    .scan
+                    .step(library, budget)
+                    .map_err(|e| e.to_string())?;
+                let response = json!({"examined":step.examined,"skipped":step.skipped,
+                    "imported":step.imported,"complete":step.complete,"nextSequence":next.to_string()});
+                active.last = Some((sequence, budget, response.clone()));
+                active.next = next;
+                Ok(response)
             }
+
             Command::DirectoryRelease { handle, session } => {
                 self.library(&handle)?;
-                if self.scan.as_ref().map(|s| s.0.as_str()) != Some(session.as_str()) {
+                if self.scan.as_ref().map(|s| s.token.as_str()) != Some(session.as_str()) {
                     return Err("local_library_stale_scan".into());
                 }
                 // Resource release is not durable cancellation. Call cancel
