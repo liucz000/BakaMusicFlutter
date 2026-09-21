@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import '../rust/bridge.dart';
+import 'android_local_directory.dart';
 import 'local_library_service.dart';
 import 'local_music_session.dart';
 import 'player_service.dart';
@@ -20,8 +21,15 @@ class AndroidLocalMusicRuntime {
     if (!Platform.isAndroid) throw UnsupportedError('android_local_music_only');
     final support = await getApplicationSupportDirectory();
     final session = await openLibrary(support);
-    PlayerService.instance.setLocalMediaResolver(session.resolver);
-    return session;
+    try {
+      await AndroidLocalDirectory().restore(session);
+      PlayerService.instance.setLocalMediaResolver(session.resolver);
+      return session;
+    } catch (_) {
+      await session.close();
+      session.dispose();
+      rethrow;
+    }
   }
 
   /// Attach to the production engine; this entry must never change startup mode.
@@ -73,6 +81,7 @@ class AndroidLocalMusicRuntime {
 
   /// Explicit rescan also recovers copies published before an interrupted import.
   static Future<void> rescan(LocalMusicSession session) async {
+    if (await AndroidLocalDirectory().rescan(session)) return;
     final support = await getApplicationSupportDirectory();
     final copies = Directory('${support.path}/local_music_imports');
     if (!await copies.exists()) return;

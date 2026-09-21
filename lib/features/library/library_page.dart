@@ -576,7 +576,7 @@ class _LibraryPageState extends State<LibraryPage> {
           BakaCard(
             child: MiuixBasicComponent(
               title: tr('本地音频'),
-              summary: tr('导入音频文件并播放应用内副本'),
+              summary: tr('选择音乐目录，扫描并播放本地音频'),
               startAction: const Icon(Icons.folder_open),
               onClick: () => Navigator.of(context).push(
                 AdaptivePageRoute<void>(

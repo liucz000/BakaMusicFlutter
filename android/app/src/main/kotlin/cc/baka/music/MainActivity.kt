@@ -144,12 +144,33 @@ class MainActivity : AudioServiceActivity() {
                 ).absolutePath,
                 "sdk" to android.os.Build.VERSION.SDK_INT,
             ))
-            "pickDownloadDirectory" -> {
+            "verifyLocalMusicDirectory" -> {
+                val access = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+                    else checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!access) {
+                    result.success(mapOf("availability" to "permissionRequired"))
+                    return
+                }
+                val path = call.argument<String>("directory")
+                try {
+                    require(path != null && File(path).isAbsolute)
+                    val root = File(path).canonicalFile
+                    result.success(if (root.isDirectory && root.canRead())
+                        mapOf("availability" to "available", "directory" to root.path)
+                        else mapOf("availability" to "offline"))
+                } catch (_: Exception) {
+                    result.success(mapOf("availability" to "offline"))
+                }
+            }
+            "pickDownloadDirectory", "pickLocalMusicDirectory" -> {
                 pendingResult = result
                 try {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (call.method == "pickDownloadDirectory") {
+                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        }
                         putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                     }
                     startActivityForResult(intent, REQUEST_PICK_DIRECTORY)

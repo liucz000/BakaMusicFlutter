@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
-import '../../services/android_local_audio_import.dart';
+import '../../services/android_local_directory.dart';
 import '../../services/android_local_music_runtime.dart';
 import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
@@ -58,11 +58,11 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
               if (session == null) return Center(child: Text(tr('正在打开本地曲库…')));
               return LocalMusicView(
                 session: session,
-                importLabel: '导入音频文件',
-                sourceLabel: '重新扫描副本',
-                description: '所选文件会复制到应用，原文件不变；卸载应用会删除副本。',
+                importLabel: '选择音乐目录',
+                sourceLabel: '重新扫描当前来源',
+                description: '扫描内部存储或 SD 卡目录并原地播放，不复制、不修改音频。需要存储访问权限。',
                 onChooseDirectory: () async {
-                  await AndroidLocalAudioImport.chooseAndImport(session);
+                  await AndroidLocalDirectory().chooseAndScan(session);
                 },
                 onChooseSource: () => AndroidLocalMusicRuntime.rescan(session),
                 onPlay: (track) async {
