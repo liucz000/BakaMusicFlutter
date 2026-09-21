@@ -4,6 +4,9 @@ import 'package:baka_music/widgets/baka_card.dart';
 // BakaMusic - 音乐库（M5）：我喜欢 / 自建歌单 / 播放历史。
 
 import 'dart:async';
+import 'dart:io';
+
+import '../local_music/android_local_music_page.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -569,6 +572,20 @@ class _LibraryPageState extends State<LibraryPage> {
         bottom: widget.padding.bottom + 24,
       ),
       children: [
+        if (Platform.isAndroid) ...[
+          BakaCard(
+            child: MiuixBasicComponent(
+              title: tr('本地音频'),
+              summary: tr('导入音频文件并播放应用内副本'),
+              startAction: const Icon(Icons.folder_open),
+              onClick: () => Navigator.of(context).push(
+                AdaptivePageRoute<void>(
+                  builder: (_) => const AndroidLocalMusicPage(),
+                ),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         IntrinsicHeight(
           child: Row(

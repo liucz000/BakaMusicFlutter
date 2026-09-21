@@ -17,8 +17,12 @@ class LocalMusicView extends StatefulWidget {
     required this.onChooseDirectory,
     required this.onChooseSource,
     required this.onPlay,
+    this.importLabel = '选择音乐目录',
+    this.sourceLabel = '切换来源',
+    this.description = '选择音乐目录后导入；已有来源可直接浏览。',
   });
   final LocalMusicSession session;
+  final String importLabel, sourceLabel, description;
   final Future<void> Function() onChooseDirectory;
   final Future<void> Function() onChooseSource;
   final Future<void> Function(Track) onPlay;
@@ -74,7 +78,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     style: MiuixTheme.of(context).textStyles.title3,
                   ),
                   const SizedBox(height: 8),
-                  Text(tr('选择音乐目录后导入；已有来源可直接浏览。')),
+                  Text(tr(widget.description)),
                   if (_failed || session.error != null) ...[
                     const SizedBox(height: 8),
                     Text(tr('操作失败，请检查目录访问状态后重试。')),
@@ -86,14 +90,14 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     runSpacing: 8,
                     children: [
                       MiuixTextButton(
-                        tr('选择音乐目录'),
+                        tr(widget.importLabel),
                         minHeight: 48,
                         onPressed: disabled
                             ? null
                             : () => _run(widget.onChooseDirectory),
                       ),
                       MiuixTextButton(
-                        tr('切换来源'),
+                        tr(widget.sourceLabel),
                         minHeight: 48,
                         onPressed: disabled
                             ? null

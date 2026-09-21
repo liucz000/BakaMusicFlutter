@@ -565,7 +565,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 27：Android SAF 单音频文件导入适配
 
-状态：Android 插件与 Dart 会话适配完成（this commit），Kotlin 编译及 host 桥接测试通过；尚未接正式按钮、未在设备运行选择器，不是实际出声闭环。
+状态：Android 插件与 Dart 会话适配完成（`3124571`），Kotlin 编译及 host 桥接测试通过；尚未接正式按钮、未在设备运行选择器，不是实际出声闭环。
 
 - MainActivity 注册 LocalAudioImportPlugin，独立 local_music channel 的 pickAudioCopy 启动 ACTION_OPEN_DOCUMENT/audio/*/CATEGORY_OPENABLE，附 LOCAL_ONLY 提示；单次选择一个文件，不申请整盘存储权限。系统提供者是否严格遵守 LOCAL_ONLY 仍需设备验证，不宣称零网络。
 - Android 平台线程负责 contentResolver 流读取和复制，Rust 仍负责音频探测、资产身份和索引；content URI 不转成真实文件路径。复制进入应用 filesDir/local_music_imports，返回 canonical 根目录与固定内部引用 android-managed-audio-v1；无外部持久授权依赖。
@@ -576,3 +576,18 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`./android/gradlew.bat -p android :app:compileDebugKotlin --console=plain` 通过（最终源复跑 BUILD SUCCESSFUL；既有 AGP/Kotlin 废弃警告保留）。日志在忽略目录 artifacts/local-audio-android-compile-final.log。定向 `flutter analyze --no-pub lib/services/android_local_audio_import.dart test/android_local_audio_import_test.dart` 零问题。`flutter test --no-pub --concurrency=1 test/android_local_audio_import_test.dart test/local_music_session_test.dart` 4 项通过，覆盖取消、有效托管目录接线、坏响应、平台错误和已关闭 owner；MethodChannel 为替身，不证明 Android 系统选择器/复制运行成功。会话回归使用真实 Rust/SQLite。`git diff --check` 通过。
 
 后续紧接：生产本地入口调用该适配器，文案应为“导入音频文件（复制到应用）”而非“连接目录”；绑定单 owner 与 PlayerService，并用有效音频在 Android 验证选择、复制、导入、播放、重启。目录树/MediaStore、iOS security-scoped、实际出声和完整网络隔离仍待实现/验收。本轮未改导航/主题，导航专项未运行；未新增 Apple 平台能力。
+
+
+## 切片 28：Android 正式本地音频入口
+
+状态：生产音乐库入口与播放器接线已实现（this commit）；主机测试及 Kotlin 编译通过，Android 运行闭环待设备验证。
+
+- Android 音乐库新增本地音频卡片，经 AdaptivePageRoute 打开组合工作区；其他平台不显示此入口。复用既有透明工作区及根转场配置。
+- 单个应用生命周期 owner 延迟打开 Rust/SQLite 库，失败允许重试；退出页面保留会话与解析器，避免现有本地队列因页面释放而失效。进程结束由系统释放资源。
+- 系统单文件选择成功后扫描应用内副本；明确原件不变及卸载删除副本。支持显式重新扫描，找回已发布但导入响应中断的副本；未选择文件不启动扫描。
+- 重新打开运行时仅核验并绑定应用自有副本目录，恢复来源列表，不把数据库记录当作外部权限，也不自动扫描。点击曲目绑定本地解析器并以单曲队列调用 PlayerService；仅点击播放替换当前队列。
+- LocalMusicView 支持自定义操作文案，保留既有目录工作区默认值。生产 legacy 启动未切换，不宣称纯离线启动或零网络。
+
+验证：定向 flutter analyze（两个新增文件、共享视图、LibraryPage、视图测试）零问题。导航三专项 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test 加 local_music_view_test、local_music_session_test、android_local_audio_import_test 共 30 项通过；新增托管副本文案/按钮回调测试后，local_music_view_test 单独复跑 4 项通过。`./android/gradlew.bat -p android :app:compileDebugKotlin --console=plain` BUILD SUCCESSFUL，既有 Gradle 废弃警告保留；日志位于忽略目录 artifacts/local-entry-android-compile.log。`git diff --check` 通过。
+
+边界与下一步：未重建完整 ARM64 Rust/APK 发布产物；需先用 scripts/build-arm64-v8a.bat debug 构建匹配当前 native 的安装包，再在 Android 验证选择/取消、复制、扫描、真实出声、页面退出后播放、杀进程重启后重新绑定与重扫。主机测试不证明设备路径/选择器行为、实际出声或视觉效果。单文件 512 MiB/MIME 限制、原始文件名保留、目录树/MediaStore、多来源管理、多语言新增文案及 iOS security-scoped 尚待完成。

@@ -1,0 +1,69 @@
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+import '../rust/bridge.dart';
+import 'local_library_service.dart';
+import 'local_music_session.dart';
+import 'player_service.dart';
+
+/// One application-lifetime owner, opened only by the Android local entry.
+/// Page disposal does not close the resolver used by the installed queue.
+class AndroidLocalMusicRuntime {
+  static Future<LocalMusicSession>? _opening;
+  static Future<LocalMusicSession> open() =>
+      _opening ??= _open().catchError((Object error) {
+        _opening = null;
+        throw error;
+      });
+  static Future<LocalMusicSession> _open() async {
+    if (!Platform.isAndroid) throw UnsupportedError('android_local_music_only');
+    final support = await getApplicationSupportDirectory();
+    final database = await Directory('${support.path}/local_library')
+        .create(recursive: true);
+    final session = await LocalMusicSession.open(
+      bridge: await RustBridge.ensureCore(),
+      directory: database.path,
+    );
+    try {
+      final copies = Directory('${support.path}/local_music_imports');
+      if (await copies.exists()) {
+        var source = await session.library.registerSource(
+          label: '导入的音频',
+          kind: LocalSourceKind.directory,
+          grantRef: 'android-managed-audio-v1',
+        );
+        source = await session.library.setSourceAvailability(
+          source: source.id,
+          generation: source.generation,
+          availability: LocalSourceAvailability.available,
+        );
+        await session.library.bindDirectoryImport(
+          source: source.id,
+          generation: source.generation,
+          grantRef: 'android-managed-audio-v1',
+          directory: copies.path,
+        );
+        await session.selectSource(source.id);
+      }
+      PlayerService.instance.setLocalMediaResolver(session.resolver);
+      return session;
+    } catch (_) {
+      await session.close();
+      session.dispose();
+      rethrow;
+    }
+  }
+
+  /// Explicit rescan also recovers copies published before an interrupted import.
+  static Future<void> rescan(LocalMusicSession session) async {
+    final support = await getApplicationSupportDirectory();
+    final copies = Directory('${support.path}/local_music_imports');
+    if (!await copies.exists()) return;
+    await session.importDirectory(
+      label: '导入的音频',
+      grantRef: 'android-managed-audio-v1',
+      directory: copies.path,
+    );
+  }
+}

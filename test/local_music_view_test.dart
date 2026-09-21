@@ -89,6 +89,45 @@ Widget _host(
 );
 
 void main() {
+  testWidgets('managed copy labels and rescan action are configurable', (
+    tester,
+  ) async {
+    final session = _Session();
+    var imports = 0, rescans = 0;
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: Scaffold(
+            body: LocalMusicView(
+              session: session,
+              importLabel: '导入音频文件',
+              sourceLabel: '重新扫描副本',
+              description: '副本保存在应用内',
+              onChooseDirectory: () async {
+                imports++;
+              },
+              onChooseSource: () async {
+                rescans++;
+              },
+              onPlay: (_) async {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('副本保存在应用内'), findsOneWidget);
+    expect(find.text('选择音乐目录'), findsNothing);
+    await tester.tap(find.text('导入音频文件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新扫描副本'));
+    await tester.pumpAndSettle();
+    expect(imports, 1);
+    expect(rescans, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
+
   testWidgets(
     'directory action is explicit debounced and leads to source list',
     (tester) async {

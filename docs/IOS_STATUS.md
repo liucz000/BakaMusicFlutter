@@ -842,3 +842,10 @@
 - 主机验证：Windows/PowerShell，Flutter 3.47.2、Dart 3.13.2；`flutter analyze --no-pub` 零问题；`flutter test --no-pub --concurrency=1` **540 项通过**；`python -m unittest discover -s scripts -p test_ios_shell.py -v` **5 项通过**（更新照片用途声明断言，仍禁止相机/麦克风/通讯录/照片写入权限）。
 - `flutter build apk --debug --target-platform android-arm64 --no-pub` 成功；保留既有 package_info_plus KGP 未来迁移警告。主壳层 8 张横竖屏截图以 Noto Sans SC/Material Icons 主机字体复核；二级页覆盖窄屏、短高和 2 倍文字，照片平台参数使用 mock 测试。均不作为设备证明。
 - Apple 编译、照片选择及真机视觉验证待执行；免费账户签名/续签限制及既有 parity 待办不变。
+
+
+## 2026-09-21：共享本地音乐视图文案与 Android 入口
+
+- 已实现（this commit）：共享 LocalMusicView 支持托管文件副本操作文案；正式入口和应用级 owner 仅在 Android 使用，未开放 iOS 文件导入。
+- Windows 主机验证：导航三专项及本地视图/session/平台适配共 30 项通过；新增共享文案测试后视图 4 项复跑通过，定向 analyze 零问题，Android Kotlin 编译通过。均非 Apple 编译或设备证明。
+- 下一步仍为 iOS security-scoped 访问及导入/播放设备闭环；既有 parity 工作、免费账户签名和续签限制保持待办。Android 完整 native 安装包与设备出声也仍待验证。
