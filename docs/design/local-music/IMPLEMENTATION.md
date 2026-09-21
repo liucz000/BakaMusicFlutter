@@ -615,3 +615,17 @@ PlayerService.instance.setLocalMediaResolver(null);
 - 新增 legacy 启动回归：常规引擎启动后 ensureCore 仍被拒绝，本地入口可成功创建 SQLite 库并读取空来源，且继续复用同一 bridge。连同恢复、导入适配及 session 测试共 6 项通过；定向 analyze 零问题，git diff --check 通过。
 - scripts/build-arm64-v8a.bat debug 成功，修复 APK 位于 build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk；既有 KGP 警告保留。adb install -r 返回 Success，保留应用数据；未执行卸载或清理数据。构建/设备日志仅留忽略目录，不提交设备标识。
 - 当前证明为主机初始化回归、构建和设备安装；安装后页面、选择器及实际出声仍待复验。本轮未修改页面导航/主题、Apple 能力或纯离线启动策略。
+
+
+## 切片 31：Android 提供者 MIME 兼容与首次出声反馈
+
+状态：用户在 `4adbbe3` 修复版安装后明确反馈“已经可以出声了”（2026-09-21），记录为用户确认的 Android 本地播放成功；未获得音频格式、完整操作录像或重启恢复证明，不扩大为全格式/全生命周期验收。
+
+- Android SAF 传输适配增加独立可测试的 MIME 规范化：忽略大小写、空白和参数，稳定映射常用音频 MIME/别名，不依赖设备默认语言。
+- MIME 为空、通用二进制或未知 audio 类型时，查询 OpenableColumns.DISPLAY_NAME，仅允许既有支持集合中的末尾扩展名；拒绝路径分隔符、控制字符、过长名称、只有扩展名和双扩展伪装。明确非音频 MIME 不因 .mp3 文件名而放行；已知音频 MIME 优先。
+- 文件名仅作为传输扩展名提示，不用作输出路径或资产身份；仍以 URI 哈希生成托管文件名。同一 URI + 同一推断扩展名保持稳定；提供者类型变化导致扩展名变化仍可能产生第二份副本。流复制上限、后台线程、原子发布和 Rust 索引/探测保持不变，不把 MIME/扩展名当作可解码证明。
+- 选择器仍限定 audio/*；本轮只修复已返回文件的元数据适配，不保证通用 MIME 文件会被每个系统提供者显示。未新增目录或批量选择，原始显示名展示仍待做。
+
+验证：`:app:testDebugUnitTest :app:compileDebugKotlin` 成功，新增 JVM 4 项全部通过（MIME 优先、受限回退、非音频拒绝、土耳其语设备 locale）；Flutter 导入适配、legacy 初始化和恢复 5 项通过；git diff --check 通过。未修改 Flutter 页面、导航、Rust 业务逻辑或 iOS。新的 MIME 回退未作设备提供者实测；不覆盖刚收到的上一版本出声证据。
+
+完整构建：scripts/build-arm64-v8a.bat debug 成功，产物 build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk；保留既有 KGP 警告，日志 artifacts/local-import-format-build.log。本轮未覆盖安装设备，避免中断用户正在验证的播放。下一步优先原始文件名展示与多文件导入；设备重启恢复仍待验收。

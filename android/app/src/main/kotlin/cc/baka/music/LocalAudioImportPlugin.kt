@@ -7,7 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.system.Os
-import android.webkit.MimeTypeMap
+import android.provider.OpenableColumns
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -112,18 +112,18 @@ class LocalAudioImportPlugin : FlutterPlugin, ActivityAware,
     }
     private fun copy(uri: Uri, epoch: Long): Map<String, Any> {
         require(uri.scheme == "content")
-        val mime = context.contentResolver.getType(uri).orEmpty()
-        require(mime.startsWith("audio/"))
-        val extension = when (mime.lowercase()) {
-            "audio/mpeg", "audio/mp3" -> "mp3"
-            "audio/mp4", "audio/x-m4a" -> "m4a"
-            "audio/ogg", "audio/x-ogg" -> "ogg"
-            "audio/x-aiff" -> "aiff"
-            "audio/x-flac" -> "flac"
-            "audio/x-wav", "audio/wave" -> "wav"
-            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime.lowercase())
-        }
-        require(extension in setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aiff", "aif", "alac", "ape", "wv", "wma", "dsf", "dff"))
+        val mime = context.contentResolver.getType(uri)
+        val extension = LocalAudioImportFormat.extension(mime, null)
+            ?: run {
+                val name = context.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                }
+                LocalAudioImportFormat.extension(mime, name)
+            }
+        requireNotNull(extension)
         val root = File(context.filesDir, "local_music_imports")
         check(root.isDirectory || root.mkdirs())
         val key = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray(Charsets.UTF_8))

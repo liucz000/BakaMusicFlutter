@@ -223,3 +223,8 @@ tasks.matching { it.name == "packageRelease" }.configureEach {
         }
     }
 }
+
+// Pure JVM checks for SAF provider metadata normalization.
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
