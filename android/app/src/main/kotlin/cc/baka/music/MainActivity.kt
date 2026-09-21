@@ -44,6 +44,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(LocalAudioImportPlugin::class.java)) {
+            flutterEngine.plugins.add(LocalAudioImportPlugin())
+        }
         if (!flutterEngine.plugins.has(AppIconPlugin::class.java)) {
             flutterEngine.plugins.add(AppIconPlugin())
         }

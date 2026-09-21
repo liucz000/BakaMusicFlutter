@@ -551,7 +551,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 26：本地工作区视图组合
 
-状态：LocalMusicView 可复用视图完成（this commit），Windows host 测试通过；尚未接生产导航/系统目录选择器，不宣称正式入口已开放。
+状态：LocalMusicView 可复用视图完成（`1fe59d9`），Windows host 测试通过；尚未接生产导航/系统目录选择器，不宣称正式入口已开放。
 
 - 组合来源操作卡片、LocalImportPanel 和 LocalTrackList；选择/切换来源由显式异步回调触发，不在 mount 时打开选择器或授予权限。选中来源后展示曲目，session.revision 推进自动重读列表。
 - LocalTrackList 增加可选 header，使操作、导入进度和曲目使用同一滚动视口，避免固定上方面板挤占列表高度。进度仅在 session.showImportProgress 为真时显示。
@@ -561,3 +561,18 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：定向 analyze 覆盖 local_music_view.dart、local_track_list.dart、local_music_view_test.dart，零问题。`flutter test --no-pub --concurrency=1 test/local_music_view_test.dart test/local_track_list_test.dart test/local_import_panel_test.dart test/local_music_session_test.dart` 13 项通过；补充完成进度面板同屏断言后，新视图 3 项单独复跑通过。覆盖选择防抖/取消/重试、空状态到来源列表、revision 刷新、来源按钮回调及 owner 替换后的迟到错误隔离。视图使用替身，另有真实 Rust session 回归；首轮替身字段推断类型导致测试编译失败，显式类型修正后重跑通过。`git diff --check` 通过。
 
 无截图或设备视觉证明；非中文新增文案待补。未修改导航/主题，未跑导航专项。平台目录选择、应用级单 owner 与生产入口、真实音频出声/移动端仍待交付。
+
+
+## 切片 27：Android SAF 单音频文件导入适配
+
+状态：Android 插件与 Dart 会话适配完成（this commit），Kotlin 编译及 host 桥接测试通过；尚未接正式按钮、未在设备运行选择器，不是实际出声闭环。
+
+- MainActivity 注册 LocalAudioImportPlugin，独立 local_music channel 的 pickAudioCopy 启动 ACTION_OPEN_DOCUMENT/audio/*/CATEGORY_OPENABLE，附 LOCAL_ONLY 提示；单次选择一个文件，不申请整盘存储权限。系统提供者是否严格遵守 LOCAL_ONLY 仍需设备验证，不宣称零网络。
+- Android 平台线程负责 contentResolver 流读取和复制，Rust 仍负责音频探测、资产身份和索引；content URI 不转成真实文件路径。复制进入应用 filesDir/local_music_imports，返回 canonical 根目录与固定内部引用 android-managed-audio-v1；无外部持久授权依赖。
+- 流复制在单 worker 上进行，64 KiB buffer、512 MiB 上限，空文件/非 content URI/不支持 MIME/读取失败报错。完成 fsync 后以 Os.rename 原子发布；失败清理本次 .part，不改提供者原件。同一 URI 的 SHA-256 + MIME 扩展名作为稳定托管文件名，可替换副本保留 Rust locator 身份。不同 URI 即使内容相同也可能重复；原始显示名、内容去重、MIME 缺失回退、批量/目录授权尚未实现。
+- 同插件串行防重入，Activity 配置变更保留请求；永久分离/engine detach 失效代际并尝试中断 worker，旧操作不得在失效后发布副本。已经发布但响应丢失/后续扫描失败的副本保留供重扫；崩溃遗留 .part 清理、阻塞提供者读取消和设备旋转需后续实测。
+- AndroidLocalAudioImport.chooseAndImport 将成功复制结果接 session.importDirectory；取消不登记来源、不开始扫描，响应字段校验后才调用会话。内部以 directory 类型扫描应用自有目录，不冒充直接访问外部文档树。关闭会话后的迟到结果报错，磁盘副本仍保留。
+
+验证：`./android/gradlew.bat -p android :app:compileDebugKotlin --console=plain` 通过（最终源复跑 BUILD SUCCESSFUL；既有 AGP/Kotlin 废弃警告保留）。日志在忽略目录 artifacts/local-audio-android-compile-final.log。定向 `flutter analyze --no-pub lib/services/android_local_audio_import.dart test/android_local_audio_import_test.dart` 零问题。`flutter test --no-pub --concurrency=1 test/android_local_audio_import_test.dart test/local_music_session_test.dart` 4 项通过，覆盖取消、有效托管目录接线、坏响应、平台错误和已关闭 owner；MethodChannel 为替身，不证明 Android 系统选择器/复制运行成功。会话回归使用真实 Rust/SQLite。`git diff --check` 通过。
+
+后续紧接：生产本地入口调用该适配器，文案应为“导入音频文件（复制到应用）”而非“连接目录”；绑定单 owner 与 PlayerService，并用有效音频在 Android 验证选择、复制、导入、播放、重启。目录树/MediaStore、iOS security-scoped、实际出声和完整网络隔离仍待实现/验收。本轮未改导航/主题，导航专项未运行；未新增 Apple 平台能力。
