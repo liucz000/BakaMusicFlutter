@@ -604,3 +604,14 @@ PlayerService.instance.setLocalMediaResolver(null);
 - ADB 检测到 Android 16 / arm64-v8a 设备；本轮未安装/启动应用或操作选择器，不记录设备标识，也不视作出声证明。未修改导航或 Apple 代码。
 
 下一步：设备安装该完整安装包，验证文件选择取消/成功、导入列表、点击播放、退出页面继续播放、进程重启后恢复与显式重扫。目录树/MediaStore、文件原名与 MIME 回退、多语言和 iOS 权限适配仍待完成。
+
+
+## 切片 30：修复常规启动后本地页面仅显示重试
+
+状态：初始化模式冲突已修复（this commit）；回归与 ARM64 构建通过，已覆盖安装到连接设备，页面复验待用户确认。
+
+- 用户反馈已安装版本进入本地音频只显示重试。排查发现 main 使用 RustBridge.ensure(sources) 初始化 legacy 引擎，而 AndroidLocalMusicRuntime 再调用 ensureCore，必然命中 bridge_startup_mode_conflict；此前测试仅从 core-only 启动，遗漏正式启动组合。设备应用目录存在但本地数据库尚未创建，与失败发生在打开数据库之前一致；日志未直接记录被 FutureBuilder 捕获的异常。
+- 本地入口改用 RustBridge.instance 复用已完成启动的引擎；不放宽启动模式冲突守卫，不重启引擎或清空数据。提取 openLibrary 供正式入口和真实 Rust 回归共用。
+- 新增 legacy 启动回归：常规引擎启动后 ensureCore 仍被拒绝，本地入口可成功创建 SQLite 库并读取空来源，且继续复用同一 bridge。连同恢复、导入适配及 session 测试共 6 项通过；定向 analyze 零问题，git diff --check 通过。
+- scripts/build-arm64-v8a.bat debug 成功，修复 APK 位于 build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk；既有 KGP 警告保留。adb install -r 返回 Success，保留应用数据；未执行卸载或清理数据。构建/设备日志仅留忽略目录，不提交设备标识。
+- 当前证明为主机初始化回归、构建和设备安装；安装后页面、选择器及实际出声仍待复验。本轮未修改页面导航/主题、Apple 能力或纯离线启动策略。

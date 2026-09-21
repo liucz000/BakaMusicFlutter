@@ -19,15 +19,22 @@ class AndroidLocalMusicRuntime {
   static Future<LocalMusicSession> _open() async {
     if (!Platform.isAndroid) throw UnsupportedError('android_local_music_only');
     final support = await getApplicationSupportDirectory();
+    final session = await openLibrary(support);
+    PlayerService.instance.setLocalMediaResolver(session.resolver);
+    return session;
+  }
+
+  /// Attach to the production engine; this entry must never change startup mode.
+  static Future<LocalMusicSession> openLibrary(Directory support) async {
+    final bridge = RustBridge.instance;
     final database = await Directory('${support.path}/local_library')
         .create(recursive: true);
     final session = await LocalMusicSession.open(
-      bridge: await RustBridge.ensureCore(),
+      bridge: bridge,
       directory: database.path,
     );
     try {
       await restoreManagedCopies(session, support);
-      PlayerService.instance.setLocalMediaResolver(session.resolver);
       return session;
     } catch (_) {
       await session.close();
