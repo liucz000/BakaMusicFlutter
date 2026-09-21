@@ -1,4 +1,6 @@
 import '../data/model/models.dart';
+import '../data/lyric/lyric_line.dart';
+import '../rust/bridge.dart';
 import 'local_library_service.dart';
 
 class LocalPlaybackMedia {
@@ -22,6 +24,27 @@ class LocalMediaResolver {
 
   Future<MediaSource> resolve(Track track) async =>
       (await resolveDetailed(track)).source;
+
+  Future<LyricText> resolveLyrics(Track track) async {
+    final assetId = track.raw['assetId'];
+    if (!track.isLocal || assetId is! String || assetId.isEmpty) {
+      throw StateError('local_playback_invalid_identity');
+    }
+    final result = await library.resolveLyrics(assetId);
+    if (result['trackId'] != track.id || result['assetId'] != assetId) {
+      throw StateError('local_playback_identity_mismatch');
+    }
+    final lyrics = result['lyrics'] as Map<String, dynamic>;
+    return LyricText(
+      rawLrc: lyrics['rawLrc'] as String,
+      parsedLines: (lyrics['parsedLines'] as List)
+          .map(
+            (line) =>
+                LyricLine.fromAmll(Map<String, dynamic>.from(line as Map)),
+          )
+          .toList(growable: false),
+    );
+  }
 
   Future<LocalPlaybackMedia> resolveDetailed(Track track) async {
     final assetId = track.raw['assetId'];

@@ -1249,9 +1249,24 @@ class RustBridge {
   /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。
   static final _lyricRequests = <String, Future<LyricText>>{};
 
+  /// Bound by the local library owner; local lyrics never use online routing.
+  Future<LyricText> Function(Track)? localLyricLoader;
+
+  Future<LyricText> _getLocalLyric(Track track) async {
+    final loader = localLyricLoader;
+    if (loader == null) {
+      return const LyricText(rawLrc: '', parsedLines: []);
+    }
+    final result = await loader(track);
+    if (!identical(loader, localLyricLoader)) {
+      throw StateError('local_lyric_library_changed');
+    }
+    return result;
+  }
+
   Future<LyricText> getLyric(Track track, {bool useAssociatedSource = true}) {
-    // Local sidecar/embedded lyrics are pending; never use online associations.
-    if (track.isLocal) return Future.value(const LyricText(rawLrc: ''));
+    // Read afresh: sidecars can change without a media rescan or queue mutation.
+    if (track.isLocal) return _getLocalLyric(track);
     final source = useAssociatedSource
         ? playbackQueue({
             'command': 'lyricSourceGet',

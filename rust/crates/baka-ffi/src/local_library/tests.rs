@@ -442,6 +442,12 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         .clone();
     let resolve = request(json!({"op":"resolveAsset","handle":handle,"assetId":asset["id"]}));
     let resolved = owner.command(resolve.clone()).unwrap();
+    let resolve_lyrics = request(json!({"op":"resolveLyrics","handle":handle,"assetId":asset["id"]}));
+    std::fs::write(file.with_extension("lrc"), "[00:01.00]原目录歌词").unwrap();
+    let lyric = owner.command(resolve_lyrics.clone()).unwrap();
+    assert_eq!(lyric["trackId"], asset["trackId"]);
+    assert_eq!(lyric["lyrics"]["source"], "sidecar");
+    assert_eq!(lyric["lyrics"]["parsedLines"][0]["lrc"], "原目录歌词");
     assert_eq!(resolved["trackId"], asset["trackId"]);
     let uri = reqwest::Url::parse(resolved["uri"].as_str().unwrap()).unwrap();
     assert_eq!(uri.scheme(), "file");
@@ -456,6 +462,8 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         "local_library_asset_missing"
     );
     std::fs::remove_file(&file).unwrap();
+    assert_eq!(owner.command(resolve_lyrics.clone()).unwrap_err(),
+        "local_library_asset_file_missing");
     assert_eq!(
         owner.command(resolve.clone()).unwrap_err(),
         "local_library_asset_file_missing"
@@ -476,6 +484,8 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         owner.command(resolve).unwrap_err(),
         "local_library_source_unavailable"
     );
+    assert_eq!(owner.command(resolve_lyrics).unwrap_err(),
+        "local_library_source_unavailable");
     assert_eq!(
         owner
             .library(&handle)

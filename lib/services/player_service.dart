@@ -722,6 +722,7 @@ class PlayerService {
   /// anew at playback; changing workspace does not touch the installed source.
   void setLocalMediaResolver(LocalMediaResolver? resolver) {
     _resolver.localResolver = resolver;
+    RustBridge.instance.localLyricLoader = resolver?.resolveLyrics;
   }
 
   // ---- 队列操作 ----

@@ -6,7 +6,7 @@
 
 - **已实现 / 主机已验证**：Rust 工作区策略、设备偏好与部分网络准入；Rust 分批目录扫描、独立 SQLite v3 资产/标签存储、来源代际及文件解析；Flutter 曲目列表与播放器接线。Android 正式入口现以原目录扫描为主（切片 32），旧单文件托管副本仍可恢复。
 - **用户确认**：2026-09-21 用户确认 Android 修复版已实际出声；该证据对应单文件副本播放，不扩大为新目录入口、全格式或重启/后台验收。
-- **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、搜索/分类、收藏和歌单仍有接线缺口。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面和侧车/内嵌歌词读取及播放器接线仍待交付。
+- **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、搜索/分类、收藏和歌单仍有接线缺口。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面仍待交付；同名侧车/内嵌歌词读取与播放器接线已完成主机回归（切片 34），设备验证和歌词覆盖层仍待完成。
 - **待设备验证**：新 Android 原目录扫描、权限撤销/外置卷移除、进程重启恢复、后台行为；iOS 文件权限及出声闭环仍待验证。host 测试和 APK 安装不替代设备运行证明。
 
 ## 切片 1：工作区策略与持久化基础
@@ -659,3 +659,22 @@ PlayerService.instance.setLocalMediaResolver(null);
 - 构建：cargo build -p baka-ffi（host）通过；scripts/build-arm64-v8a.bat debug 的 Rust ARM64 阶段成功，但 :app:compressDebugAssets 报宿主磁盘空间不足。Flutter 首轮也因 C 盘临时目录不足失败，将本轮 TEMP/TMP 指向 artifacts/local-artwork-temp 后主机测试通过，Gradle 压缩仍受 C 盘空间影响。未清理用户文件，未安装旧 APK 冒充新版本。
 
 下一步：释放宿主构建空间并重建/验证内嵌封面；继续实现同名侧车→内嵌歌词读取、复用 Rust 歌词解析和现有 Flutter 展示。曲库封面批量补全、目录图片匹配、图库封面布局仍待完成，不宣称封面/歌词全部交付。本轮未修改导航/主题；Apple 编译及设备验证仍待执行。
+
+## 切片 34：原目录侧车与内嵌歌词播放接线
+
+状态：本切片代码、主机专项回归及完整 ARM64 构建完成（this commit）；未安装设备，歌词展示待设备验证。
+
+- 保持切片 32 原目录引用与 Rust 扫描主入口；本片不增加单文件复制导入，也不复制、重命名或写回源音频/侧车。旧副本仅保留既有兼容恢复。
+- 新增 `resolveLyrics` 批次桥协议命令，复用播放解析的来源可用性、assetId、代际、目录绑定及逐级非链接路径检查；歌词查询独立于封面/音频标签解析，不写标签库、不修改队列。
+- Rust 按同名 `.lrc` → `.ttml` → `.yrc` → `.qrc` 文本候选读取，优先有效侧车，其后读取 Lofty Lyrics / UnsyncLyrics（包括 MP3 USLT）；复用既有 Rust 歌词解析、修复与时间模型，Flutter 仅转换现有展示模型。未命中返回显式空 parsedLines，避免播放器误报解析器缺少结果。
+- 侧车为 UTF-8（支持 BOM），每份最多 256 KiB；空白、非法 UTF-8、NUL、超限、非普通文件跳过；路径 canonical 后仍限定在绑定根目录。内嵌探测沿用 8 MiB/16,384 次读取预算，最多检查 32 个歌词字段。现有逐时路径检查仍不是打开句柄级 TOCTOU 保证；解析预算不是完整内存/实时性能保证。
+- PlayerService 绑定本地解析器时同步绑定 bridge 本地歌词入口，播放器/既有歌词消费者复用 getLyric；本地分支在在线关联、插件和在线缓存之前返回。每次读取最新侧车，库 owner 更换后丢弃迟到结果，曲目与资产身份不匹配报错。来源失联仍保留曲库记录。
+- Rust 真实 MP3/FLAC 标签 fixture 覆盖内嵌读取、侧车优先与时间解析、空/损坏/超限回退和源音频字节保持；FFI 覆盖原目录歌词与缺文件/来源离线。Flutter 实际 C ABI 回归覆盖歌词读取、侧车更新不需重扫、错误身份及 owner 更换后的迟到结果。
+
+验证：`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1` 13 项通过；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过，测试 DLL 已备份至忽略目录后更新。`cargo test -p baka-local-library --manifest-path rust/Cargo.toml` 30 项通过。Flutter 本地播放/session/Android 目录/runtime 四文件回归 8 项通过，五个变更 Dart 文件定向 analyze 零问题。首轮 MP3 fixture 暴露通用 Lyrics 字段不对应 ID3 USLT，修正读取与 fixture 写入为 UnsyncLyrics 后全部重跑通过。
+
+边界：用户歌词覆盖层、目录候选确认、独立翻译/罗马音侧车关联、UTF-16/GB 系编码与二进制加密侧车、大小写混合扩展名发现、歌词全文索引及设备渲染验收尚待实现/验证。同步二进制 ID3 SYLT 不作为此次已支持声明。普通无时间文本沿用既有解析/展示语义，不据此声明精确歌词跳转。未修改 iOS 平台能力或默认工作区壳层，不宣称完整本地播放器/零联网已交付。
+
+导航回归：三个规定转场专项共 23 项通过；未改导航/主题，结果仅作主机回归，不扩展为设备全矩阵证明。
+
+补充验证：cargo test -p baka-plugin-host --lib lyric_native --manifest-path rust/Cargo.toml 11 项通过。scripts/build-arm64-v8a.bat debug 成功，Rust ARM64 release 与 Flutter APK 均重建，产物 uild/app/outputs/flutter-apk/app-arm64-v8a-debug.apk，日志 rtifacts/local-lyrics-arm64-build.log。既有 package_info_plus KGP 警告保留；此次宿主空间足够，上一片封面改动也包含于新包，但封面/歌词实际显示尚待验证。未安装或中断设备播放；git diff --check 通过。

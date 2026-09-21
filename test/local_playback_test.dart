@@ -254,6 +254,39 @@ void main() {
       );
       expect(audio.installed, isEmpty);
       player.setLocalMediaResolver(local);
+      final lyricFile = File(
+        assets.first.observation.locator.replaceFirst(
+          RegExp(r'\.[^.]+$'),
+          '.lrc',
+        ),
+      );
+      await lyricFile.writeAsString('[00:02.00]Local lyric');
+      final localLyric = await bridge.getLyric(tracks.first);
+      expect(localLyric.rawLrc, '[00:02.00]Local lyric');
+      expect(localLyric.parsedLines, hasLength(1));
+      await lyricFile.writeAsString('[00:03.00]Changed lyric');
+      expect(
+        (await bridge.getLyric(tracks.first)).rawLrc,
+        '[00:03.00]Changed lyric',
+      );
+      await expectLater(
+        local.resolveLyrics(
+          Track(
+            platform: Track.localPlatform,
+            id: 'wrong',
+            title: 'Wrong',
+            raw: tracks.first.raw,
+          ),
+        ),
+        throwsStateError,
+      );
+      final lyricPending = Completer<LyricText>();
+      bridge.localLyricLoader = (_) => lyricPending.future;
+      final lateLyric = bridge.getLyric(tracks.first);
+      final lateRejected = expectLater(lateLyric, throwsStateError);
+      player.setLocalMediaResolver(local);
+      lyricPending.complete(localLyric);
+      await lateRejected;
       await player.playAt(0);
       expect(player.playbackError.value, isNull);
       expect(player.currentTrack.value?.id, assets.first.trackId);
@@ -275,6 +308,10 @@ void main() {
       );
       expect((await local.resolve(restored)).url, detailed.source.url);
       await File.fromUri(Uri.parse(detailed.source.url)).delete();
+      await expectLater(
+        bridge.getLyric(tracks.first),
+        throwsA(isA<RustBridgeException>()),
+      );
       await player.playAt(0);
       expect(
         player.playbackError.value,

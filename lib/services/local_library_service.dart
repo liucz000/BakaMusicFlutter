@@ -363,6 +363,10 @@ class LocalLibraryService {
   );
 
   /// Resolves only a bound local file. No plugin or online substitution.
+  Future<Map<String, dynamic>> resolveLyrics(String assetId) async =>
+      await _directoryCommand({'op': 'resolveLyrics', 'assetId': assetId})
+          as Map<String, dynamic>;
+
   Future<LocalMediaSource> resolveAsset(String assetId) async =>
       LocalMediaSource.fromJson(
         await _directoryCommand({'op': 'resolveAsset', 'assetId': assetId})
