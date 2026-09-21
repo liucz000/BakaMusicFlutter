@@ -26,32 +26,41 @@ class AndroidLocalMusicRuntime {
       directory: database.path,
     );
     try {
-      final copies = Directory('${support.path}/local_music_imports');
-      if (await copies.exists()) {
-        var source = await session.library.registerSource(
-          label: '导入的音频',
-          kind: LocalSourceKind.directory,
-          grantRef: 'android-managed-audio-v1',
-        );
-        source = await session.library.setSourceAvailability(
-          source: source.id,
-          generation: source.generation,
-          availability: LocalSourceAvailability.available,
-        );
-        await session.library.bindDirectoryImport(
-          source: source.id,
-          generation: source.generation,
-          grantRef: 'android-managed-audio-v1',
-          directory: copies.path,
-        );
-        await session.selectSource(source.id);
-      }
+      await restoreManagedCopies(session, support);
       PlayerService.instance.setLocalMediaResolver(session.resolver);
       return session;
     } catch (_) {
       await session.close();
       session.dispose();
       rethrow;
+    }
+  }
+
+  /// Rebind only the app-owned directory; never scan or alter the queue here.
+  /// [support] must be the application support directory supplied by the OS.
+  static Future<void> restoreManagedCopies(
+    LocalMusicSession session,
+    Directory support,
+  ) async {
+    final copies = Directory('${support.path}/local_music_imports');
+    if (await copies.exists()) {
+      var source = await session.library.registerSource(
+        label: '导入的音频',
+        kind: LocalSourceKind.directory,
+        grantRef: 'android-managed-audio-v1',
+      );
+      source = await session.library.setSourceAvailability(
+        source: source.id,
+        generation: source.generation,
+        availability: LocalSourceAvailability.available,
+      );
+      await session.library.bindDirectoryImport(
+        source: source.id,
+        generation: source.generation,
+        grantRef: 'android-managed-audio-v1',
+        directory: copies.path,
+      );
+      await session.selectSource(source.id);
     }
   }
 

@@ -1,0 +1,85 @@
+import 'dart:io';
+
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/android_local_music_runtime.dart';
+import 'package:baka_music/services/local_import_controller.dart';
+import 'package:baka_music/services/local_media_resolver.dart';
+import 'package:baka_music/services/local_music_session.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'managed copies rebind after reopen without scanning or queue changes',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final support = await Directory.systemTemp.createTemp(
+        'baka-managed-restore-',
+      );
+      final db = await Directory('${support.path}/db').create();
+      final bridge = await RustBridge.ensureCore();
+      var session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: db.path,
+      );
+      addTearDown(() async {
+        await session.close();
+        session.dispose();
+        await support.delete(recursive: true);
+      });
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected, isNull);
+      expect(await session.library.sourcePage(), isEmpty);
+      final copies = await Directory('${support.path}/local_music_imports')
+          .create();
+      await File('${copies.path}/first.wav').writeAsBytes([1]);
+      await session.importDirectory(
+        label: 'Copy',
+        grantRef: 'android-managed-audio-v1',
+        directory: copies.path,
+      );
+      for (
+        var i = 0;
+        i < 500 && session.importer.phase != LocalImportPhase.complete;
+        i++
+      ) {
+        if (session.importer.phase == LocalImportPhase.error) {
+          throw session.importer.error!;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(session.importer.phase, LocalImportPhase.complete);
+      final id = session.selected!.id;
+      final asset = (await session.library.page(id)).single;
+      final track = LocalMediaResolver.track(asset, title: 'Copy');
+      final queue = bridge.playbackQueue({'command': 'snapshot'});
+      await session.close();
+      session.dispose();
+      session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: db.path,
+      );
+      await expectLater(
+        session.resolver.resolve(track),
+        throwsA(isA<RustBridgeException>()),
+      );
+      // A newly published copy must not be indexed as a side effect of restoration.
+      await File('${copies.path}/later.wav').writeAsBytes([2]);
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected!.id, id);
+      expect(session.importer.hasSession, isFalse);
+      expect((await session.library.page(id)).single.trackId, asset.trackId);
+      expect(
+        await FileSystemEntity.identical(
+          Uri.parse((await session.resolver.resolve(track)).url).toFilePath(),
+          '${copies.path}/first.wav',
+        ),
+        isTrue,
+      );
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(await session.library.sourcePage(), hasLength(1));
+      expect(bridge.playbackQueue({'command': 'snapshot'}), queue);
+    },
+  );
+}

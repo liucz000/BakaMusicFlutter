@@ -580,7 +580,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 28：Android 正式本地音频入口
 
-状态：生产音乐库入口与播放器接线已实现（this commit）；主机测试及 Kotlin 编译通过，Android 运行闭环待设备验证。
+状态：生产音乐库入口与播放器接线已实现（`fd5c226`）；主机测试及 Kotlin 编译通过，Android 运行闭环待设备验证。
 
 - Android 音乐库新增本地音频卡片，经 AdaptivePageRoute 打开组合工作区；其他平台不显示此入口。复用既有透明工作区及根转场配置。
 - 单个应用生命周期 owner 延迟打开 Rust/SQLite 库，失败允许重试；退出页面保留会话与解析器，避免现有本地队列因页面释放而失效。进程结束由系统释放资源。
@@ -591,3 +591,16 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：定向 flutter analyze（两个新增文件、共享视图、LibraryPage、视图测试）零问题。导航三专项 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test 加 local_music_view_test、local_music_session_test、android_local_audio_import_test 共 30 项通过；新增托管副本文案/按钮回调测试后，local_music_view_test 单独复跑 4 项通过。`./android/gradlew.bat -p android :app:compileDebugKotlin --console=plain` BUILD SUCCESSFUL，既有 Gradle 废弃警告保留；日志位于忽略目录 artifacts/local-entry-android-compile.log。`git diff --check` 通过。
 
 边界与下一步：未重建完整 ARM64 Rust/APK 发布产物；需先用 scripts/build-arm64-v8a.bat debug 构建匹配当前 native 的安装包，再在 Android 验证选择/取消、复制、扫描、真实出声、页面退出后播放、杀进程重启后重新绑定与重扫。主机测试不证明设备路径/选择器行为、实际出声或视觉效果。单文件 512 MiB/MIME 限制、原始文件名保留、目录树/MediaStore、多来源管理、多语言新增文案及 iOS security-scoped 尚待完成。
+
+
+## 切片 29：Android 托管副本恢复回归与完整 ARM64 构建
+
+状态：恢复路径主机回归、Rust ARM64 与完整 debug APK 构建通过（this commit）；设备运行验证仍待执行。
+
+- 将 AndroidLocalMusicRuntime 的应用自有副本恢复过程提取为 restoreManagedCopies，生产 open 调用相同方法；调用者仅传入 OS 提供的 application support 目录，不用于恢复外部权限。行为保持不变。
+- 新增真实 Rust/SQLite 测试：目录尚不存在时不创建来源；导入后关闭/重开库，未绑定时解析报错；恢复后稳定来源/曲目身份和文件解析可用；未扫描的新文件不自动进入索引；重复恢复不新增来源；不启动扫描会话、不改变播放队列。测试文件为索引夹具，不作为解码/出声证据。
+- `flutter test --no-pub --concurrency=1 test/android_local_music_runtime_test.dart test/android_local_audio_import_test.dart test/local_music_session_test.dart` 5 项通过。首轮路径字符串断言遇到 Windows 短路径/长路径差异，改用 FileSystemEntity.identical 核验真实文件身份后通过。定向 analyze 两个变更 Dart 文件零问题，git diff --check 通过。
+- `scripts/build-arm64-v8a.bat debug` 成功：重新编译 baka-local-library、rusqlite/libsqlite3-sys 与 baka-ffi 的 aarch64-linux-android release 库，复制 jniLibs 后完成 Flutter assembleDebug。APK：build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk；归档包含 lib/arm64-v8a/libbaka_ffi.so（12,277,056 bytes）。构建日志在忽略目录 artifacts/local-music-arm64-build.log；不提交二进制或设备诊断。既有 package_info_plus KGP 迁移警告保留。
+- ADB 检测到 Android 16 / arm64-v8a 设备；本轮未安装/启动应用或操作选择器，不记录设备标识，也不视作出声证明。未修改导航或 Apple 代码。
+
+下一步：设备安装该完整安装包，验证文件选择取消/成功、导入列表、点击播放、退出页面继续播放、进程重启后恢复与显式重扫。目录树/MediaStore、文件原名与 MIME 回退、多语言和 iOS 权限适配仍待完成。
