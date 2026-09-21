@@ -15,6 +15,7 @@ class LocalTrackList extends StatefulWidget {
     required this.source,
     required this.onPlay,
     this.revision = 0,
+    this.header,
   });
   final LocalLibraryService library;
   final String source;
@@ -22,6 +23,9 @@ class LocalTrackList extends StatefulWidget {
 
   /// Owner increments after import/metadata updates; returns to the first page.
   final int revision;
+
+  /// Shares the list scroll viewport with source/import controls.
+  final Widget? header;
   @override
   State<LocalTrackList> createState() => _LocalTrackListState();
 }
@@ -133,6 +137,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
       controller: _scroll,
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.header != null) ...[
+          widget.header!,
+          const SizedBox(height: 12),
+        ],
         BakaCard(
           child: Padding(
             padding: const EdgeInsets.all(16),

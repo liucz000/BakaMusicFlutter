@@ -1,0 +1,134 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../../data/model/models.dart';
+import '../../l10n/strings.dart';
+import '../../services/local_music_session.dart';
+import '../../widgets/baka_card.dart';
+import 'local_import_panel.dart';
+import 'local_track_list.dart';
+
+/// Shared local workspace body. Parent owns the session, platform picker and
+/// playback binding. No native grants or sources are created merely by mounting.
+class LocalMusicView extends StatefulWidget {
+  const LocalMusicView({
+    super.key,
+    required this.session,
+    required this.onChooseDirectory,
+    required this.onChooseSource,
+    required this.onPlay,
+  });
+  final LocalMusicSession session;
+  final Future<void> Function() onChooseDirectory;
+  final Future<void> Function() onChooseSource;
+  final Future<void> Function(Track) onPlay;
+  @override
+  State<LocalMusicView> createState() => _LocalMusicViewState();
+}
+
+class _LocalMusicViewState extends State<LocalMusicView> {
+  bool _busy = false, _failed = false;
+  int _operation = 0;
+  @override
+  void didUpdateWidget(LocalMusicView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      _operation++;
+      _busy = _failed = false;
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    final operation = ++_operation;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    try {
+      await action();
+    } catch (_) {
+      if (mounted && operation == _operation) setState(() => _failed = true);
+    } finally {
+      if (mounted && operation == _operation) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.session,
+    builder: (context, _) {
+      final session = widget.session;
+      final disabled = _busy || session.busy;
+      final header = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BakaCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr('本地音乐'),
+                    style: MiuixTheme.of(context).textStyles.title3,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(tr('选择音乐目录后导入；已有来源可直接浏览。')),
+                  if (_failed || session.error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(tr('操作失败，请检查目录访问状态后重试。')),
+                  ],
+                  if (_busy) Text(tr('正在处理…')),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      MiuixTextButton(
+                        tr('选择音乐目录'),
+                        minHeight: 48,
+                        onPressed: disabled
+                            ? null
+                            : () => _run(widget.onChooseDirectory),
+                      ),
+                      MiuixTextButton(
+                        tr('切换来源'),
+                        minHeight: 48,
+                        onPressed: disabled
+                            ? null
+                            : () => _run(widget.onChooseSource),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (session.showImportProgress) ...[
+            const SizedBox(height: 12),
+            LocalImportPanel(
+              controller: session.importer,
+              onRestart: disabled ? null : () => _run(widget.onChooseDirectory),
+            ),
+          ],
+        ],
+      );
+      final selected = session.selected;
+      if (selected == null) {
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [header, const SizedBox(height: 24), Text(tr('尚未选择本地来源'))],
+        );
+      }
+      return LocalTrackList(
+        key: ObjectKey(session),
+        library: session.library,
+        source: selected.id,
+        revision: session.revision,
+        header: header,
+        onPlay: widget.onPlay,
+      );
+    },
+  );
+}

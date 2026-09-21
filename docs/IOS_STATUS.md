@@ -2,9 +2,14 @@
 
 最后更新：2026-09-21（Asia/Shanghai）。
 
+## 本地工作区视图组合（2026-09-21）
+
+- 已实现（this commit，Windows host）：LocalMusicView 组合来源操作、导入进度和分页曲目，单一滚动视口，订阅 revision 刷新；定向 analyze 零问题，视图/组件/session 13 项回归通过，补充组合断言后视图 3 项复跑通过。
+- 目录选择/来源选择仍为父级回调，未接 iOS 平台授权或生产路由，无设备/出声证明。Apple 构建、security-scoped、免费账户签名续签及 parity 待办不变。
+
 ## 本地库会话管理（2026-09-21）
 
-- 已实现（this commit，Windows host）：LocalMusicSession 组合共享库、导入控制器、解析器和来源选择，统一串行操作/关闭并提供列表 revision；定向 analyze 零问题，真实 Rust 会话/导入/播放 3 项回归通过。
+- 已实现（`bbfc739`，Windows host）：LocalMusicSession 组合共享库、导入控制器、解析器和来源选择，统一串行操作/关闭并提供列表 revision；定向 analyze 零问题，真实 Rust 会话/导入/播放 3 项回归通过。
 - 未接 iOS 系统选择器、security-scoped 引用、生产页面或 PlayerService owner。Apple 构建/设备、真实出声、免费账户签名续签及 parity 待办保持开放。
 
 ## 本地导入关闭竞态（2026-09-21）

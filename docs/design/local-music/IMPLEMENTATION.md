@@ -536,7 +536,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 
 ## 切片 25：本地库会话 owner 组合
 
-状态：LocalMusicSession 服务组合完成（this commit），Windows host 回归通过；尚未接生产入口或系统选择器。
+状态：LocalMusicSession 服务组合完成（`bbfc739`），Windows host 回归通过；尚未接生产入口或系统选择器。
 
 - 显式 open 创建 library/importer/resolver，统一目录导入、来源选择、选中描述符、busy/error 与列表 revision 通知。来源选择不等于授权，不自动激活插件或改变播放队列。
 - importDirectory 仅供已完成平台授权核验的适配器调用：串行取消/释放旧扫描，登记来源、确认 availability、绑定 canonical 目录，再开始扫描。绑定失败不替换选中来源；登记记录可能已存在，非跨平台原子事务。
@@ -547,3 +547,17 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`flutter analyze --no-pub lib/services/local_music_session.dart test/local_music_session_test.dart` 零问题；`flutter test --no-pub --concurrency=1 test/local_music_session_test.dart test/local_import_controller_test.dart test/local_playback_test.dart` 3 项通过。新测试用真实 Rust/SQLite/临时目录，覆盖两来源导入/切换、无效目录、显示进度归属、解析器、错误恢复、关闭/重开/重新绑定、稳定身份、队列快照不变以及提前 dispose/关闭抢先于排队导入。首次样式提示已修正；队列断言初版比较 replace 的 action=play 与 snapshot 的 action=none，改成两次 snapshot 对比后重跑通过，并未改变业务实现。`git diff --check` 通过。
 
 边界：会话不是 OS 授权适配器，不支持将 content URI 冒充本地目录。系统选择器、页面组合、应用级单 owner 接线、跨进程授权恢复和真实出声仍待完成。未改导航/主题/生产 main，未跑导航专项或移动构建/设备。
+
+
+## 切片 26：本地工作区视图组合
+
+状态：LocalMusicView 可复用视图完成（this commit），Windows host 测试通过；尚未接生产导航/系统目录选择器，不宣称正式入口已开放。
+
+- 组合来源操作卡片、LocalImportPanel 和 LocalTrackList；选择/切换来源由显式异步回调触发，不在 mount 时打开选择器或授予权限。选中来源后展示曲目，session.revision 推进自动重读列表。
+- LocalTrackList 增加可选 header，使操作、导入进度和曲目使用同一滚动视口，避免固定上方面板挤占列表高度。进度仅在 session.showImportProgress 为真时显示。
+- 选择操作未完成时防重复点击，取消不生成来源；错误用通用提示，不泄露路径。session 被替换后旧选择器返回的错误不覆盖新视图。父级仍负责真实授权、回调中的 importDirectory/selectSource、PlayerService 绑定与 close 生命周期，旧回调自身副作用也须由父级协调。
+- 视图不拥有/释放 session，不自动改变播放队列；onPlay 传给既有本地列表。生产 main、路由和系统平台插件本轮未修改。
+
+验证：定向 analyze 覆盖 local_music_view.dart、local_track_list.dart、local_music_view_test.dart，零问题。`flutter test --no-pub --concurrency=1 test/local_music_view_test.dart test/local_track_list_test.dart test/local_import_panel_test.dart test/local_music_session_test.dart` 13 项通过；补充完成进度面板同屏断言后，新视图 3 项单独复跑通过。覆盖选择防抖/取消/重试、空状态到来源列表、revision 刷新、来源按钮回调及 owner 替换后的迟到错误隔离。视图使用替身，另有真实 Rust session 回归；首轮替身字段推断类型导致测试编译失败，显式类型修正后重跑通过。`git diff --check` 通过。
+
+无截图或设备视觉证明；非中文新增文案待补。未修改导航/主题，未跑导航专项。平台目录选择、应用级单 owner 与生产入口、真实音频出声/移动端仍待交付。
