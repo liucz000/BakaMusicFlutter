@@ -40,6 +40,7 @@ class LocalMediaResolver {
         title: metadata.title ?? track.title,
         artists: metadata.artists,
         album: metadata.album,
+        artwork: resolved.artwork,
         durationMs: metadata.durationMs,
         raw: {'assetId': resolved.assetId},
       ),

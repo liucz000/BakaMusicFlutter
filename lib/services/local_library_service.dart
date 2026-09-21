@@ -30,6 +30,7 @@ class LocalMediaSource {
       trackId = json['trackId'] as String,
       sourceId = json['sourceId'] as String,
       metadataPersistence = json['metadataPersistence'] as String,
+      artwork = json['artwork'] as String?,
       uri = Uri.parse(json['uri'] as String),
       metadata = LocalAudioMetadata.fromJson(
         json['metadata'] as Map<String, dynamic>,
@@ -40,6 +41,7 @@ class LocalMediaSource {
   final Uri uri;
   final LocalAudioMetadata metadata;
   final String metadataPersistence;
+  final String? artwork;
 }
 
 class LocalMetadataEntry {

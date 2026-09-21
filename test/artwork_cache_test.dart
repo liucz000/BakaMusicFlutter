@@ -4,6 +4,27 @@ import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('local artwork is bounded and shared without HTTP', () async {
+    final directory = await Directory.systemTemp.createTemp('baka-artwork-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/cover.png');
+    await file.writeAsBytes([1, 2, 3]);
+    final url = file.uri.toString();
+    expect(await fetchArtworkBytesCached(url), [1, 2, 3]);
+    expect(peekArtworkBytes(url), [1, 2, 3]);
+    await expectLater(fetchArtworkBytes(url, maxBytes: 2), throwsStateError);
+    await file.writeAsBytes([]);
+    await expectLater(fetchArtworkBytes(url), throwsFormatException);
+    await expectLater(
+      fetchArtworkBytes('file://server/share/cover.png'),
+      throwsFormatException,
+    );
+    await expectLater(
+      fetchArtworkBytes('data:image/png;base64,AA=='),
+      throwsFormatException,
+    );
+  });
+
   test(
     'completed cover is synchronously available and requests are shared',
     () async {

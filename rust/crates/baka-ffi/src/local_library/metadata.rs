@@ -116,10 +116,161 @@ pub(super) fn read(path: &Path) -> Value {
         "channels":properties.channels(),"bitDepth":properties.bit_depth()})
 }
 
+/// Read embedded art only after the caller has validated the source/root.
+/// Artwork is best effort: malformed tags or cache failures never block playback.
+pub(super) fn artwork(path: &Path, cache: &Path) -> Option<String> {
+    use lofty::picture::PictureType;
+    let mut reader = Budget {
+        inner: File::open(path).ok()?,
+        bytes: BYTE_BUDGET,
+        ops: OP_BUDGET,
+        exhausted: false,
+    };
+    let file = Probe::new(&mut reader)
+        .guess_file_type()
+        .ok()?
+        .options(
+            ParseOptions::new()
+                .read_properties(false)
+                .read_cover_art(true),
+        )
+        .read()
+        .ok()?;
+    if reader.exhausted {
+        return None;
+    }
+    let pictures: Vec<_> = file
+        .tags()
+        .iter()
+        .flat_map(|tag| tag.pictures())
+        .take(32)
+        .collect();
+    let picture = pictures
+        .iter()
+        .find(|p| p.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures.first())?;
+    cache_artwork(picture.data(), cache)
+}
+
+fn cache_artwork(bytes: &[u8], cache: &Path) -> Option<String> {
+    use image::{ImageFormat, ImageReader, Limits};
+    use sha2::{Digest, Sha256};
+    use std::io::{Cursor, Write};
+    if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let format = image::guess_format(bytes).ok()?;
+    let extension = match format {
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Png => "png",
+        ImageFormat::WebP => "webp",
+        _ => return None,
+    };
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().ok()?;
+    std::fs::create_dir_all(cache).ok()?;
+    let hash: String = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let name = format!("{hash}.{extension}");
+    let target = cache.join(name);
+    if !target.exists() {
+        // Bounded cache: evict oldest regular artwork files, never source media.
+        let mut entries: Vec<_> = std::fs::read_dir(cache)
+            .ok()?
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let m = e.metadata().ok()?;
+                if !m.is_file()
+                    || e.path()
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .is_none_or(|x| !["jpg", "png", "webp"].contains(&x))
+                {
+                    return None;
+                }
+                Some((m.modified().ok()?, m.len(), e.path()))
+            })
+            .collect();
+        entries.sort_by_key(|e| e.0);
+        let mut total: u64 = entries.iter().map(|e| e.1).sum();
+        for (_, size, path) in entries {
+            if total + bytes.len() as u64 <= 64 * 1024 * 1024 {
+                break;
+            }
+            std::fs::remove_file(path).ok()?;
+            total = total.saturating_sub(size);
+        }
+        let mut temporary = tempfile::NamedTempFile::new_in(cache).ok()?;
+        temporary.write_all(bytes).ok()?;
+        temporary.as_file().sync_all().ok()?;
+        if temporary.persist_noclobber(&target).is_err() && !target.is_file() {
+            return None;
+        }
+    }
+    reqwest::Url::from_file_path(target)
+        .ok()
+        .map(|u| u.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn embedded_front_cover_is_cached_without_mutating_audio() {
+        use lofty::{
+            config::WriteOptions,
+            picture::{Picture, PictureType},
+            prelude::TagExt,
+            tag::{Tag, TagType},
+        };
+        for (name, input, kind) in [
+            (
+                "tone.mp3",
+                include_bytes!("../../tests/tag_fixtures/tone.mp3").as_slice(),
+                TagType::Id3v2,
+            ),
+            (
+                "tone.flac",
+                include_bytes!("../../tests/tag_fixtures/tone.flac").as_slice(),
+                TagType::VorbisComments,
+            ),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join(name);
+            std::fs::write(&path, input).unwrap();
+            assert!(artwork(&path, &temp.path().join("cache")).is_none());
+            let png = include_bytes!("../../tests/tag_fixtures/cover.png");
+            let mut picture = Picture::from_reader(&mut Cursor::new(png)).unwrap();
+            picture.set_pic_type(PictureType::CoverFront);
+            let mut tag = Tag::new(kind);
+            tag.push_picture(picture);
+            tag.save_to_path(&path, WriteOptions::default()).unwrap();
+            let original = std::fs::read(&path).unwrap();
+            let cache = temp.path().join("cache");
+            let uri = artwork(&path, &cache).unwrap();
+            let cached = reqwest::Url::parse(&uri).unwrap().to_file_path().unwrap();
+            assert_eq!(std::fs::read(cached).unwrap(), png);
+            assert_eq!(artwork(&path, &cache).unwrap(), uri);
+            assert_eq!(std::fs::read_dir(cache).unwrap().count(), 1);
+            assert_eq!(std::fs::read(path).unwrap(), original);
+        }
+    }
+    #[test]
+    fn artwork_rejects_invalid_and_oversized_images() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(cache_artwork(b"not an image", temp.path()).is_none());
+        assert!(cache_artwork(&vec![0; 4 * 1024 * 1024 + 1], temp.path()).is_none());
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    }
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
         let mut bytes = id.to_vec();

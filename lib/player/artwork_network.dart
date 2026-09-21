@@ -71,6 +71,27 @@ Future<Uint8List> fetchArtworkBytes(
   String url, {
   int maxBytes = 10 * 1024 * 1024,
 }) async {
+  final uri = Uri.parse(url);
+  if (uri.scheme == 'file') {
+    if (uri.host.isNotEmpty) throw const FormatException('remote artwork file');
+    final file = File.fromUri(uri);
+    if (await file.length() > maxBytes) {
+      throw StateError('artwork exceeds byte limit');
+    }
+    final output = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead()) {
+      if (output.length + chunk.length > maxBytes) {
+        throw StateError('artwork exceeds byte limit');
+      }
+      output.add(chunk);
+    }
+    final result = output.takeBytes();
+    if (result.isEmpty) throw const FormatException('empty artwork file');
+    return result;
+  }
+  if (uri.scheme != 'http' && uri.scheme != 'https') {
+    throw const FormatException('unsupported artwork scheme');
+  }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   try {
     final uri = Uri.parse(url);

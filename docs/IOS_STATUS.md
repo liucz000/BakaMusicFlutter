@@ -849,3 +849,10 @@
 - 已实现（this commit）：共享 LocalMusicView 支持托管文件副本操作文案；正式入口和应用级 owner 仅在 Android 使用，未开放 iOS 文件导入。
 - Windows 主机验证：导航三专项及本地视图/session/平台适配共 30 项通过；新增共享文案测试后视图 4 项复跑通过，定向 analyze 零问题，Android Kotlin 编译通过。均非 Apple 编译或设备证明。
 - 下一步仍为 iOS security-scoped 访问及导入/播放设备闭环；既有 parity 工作、免费账户签名和续签限制保持待办。Android 完整 native 安装包与设备出声也仍待验证。
+
+## 2026-09-21：共享本地内嵌封面链路
+
+- 已实现（this commit，主机验证）：Rust 读取内嵌封面并校验/缓存，本地解析器传递 file URI，共享 Flutter 封面加载器增加本地读取。未增加 iOS 平台授权或生产入口。
+- 主机阶段：Rust 本地库专项 12 项、Flutter 封面/解析器/播放回归 5 项通过，定向 analyze 零问题。Apple 编译、设备封面效果、免费账户签名续签及既有 parity 仍待验证。
+
+- 收尾：Android Rust 库构建成功，APK 资源压缩受宿主 C 盘空间不足阻碍，未新安装。曲库批量封面、目录图和歌词仍待完成；共享实现不代表 iOS 已接平台导入或通过设备验证。

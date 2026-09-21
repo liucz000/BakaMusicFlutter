@@ -15,6 +15,7 @@ static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub(super) struct Owner {
     opened: Option<(String, Library)>,
+    artwork_cache: Option<std::path::PathBuf>,
     scan: Option<ScanSession>,
     roots: std::collections::HashMap<String, RootBinding>,
 }
@@ -187,6 +188,7 @@ impl Owner {
                     })
                     .map_err(|_| "local_library_handle_exhausted")?
                     .to_string();
+                self.artwork_cache = Some(directory.join("artwork"));
                 self.opened = Some((handle.clone(), library));
                 Ok(json!({"handle":handle}))
             }
@@ -195,6 +197,7 @@ impl Owner {
                 self.scan = None;
                 self.roots.clear();
                 self.opened = None;
+                self.artwork_cache = None;
                 Ok(Value::Null)
             }
             Command::ResolveAsset { handle, asset_id } => {
@@ -272,10 +275,14 @@ impl Owner {
                         Err(_) => "failed",
                     }
                 };
+                let artwork = self
+                    .artwork_cache
+                    .as_deref()
+                    .and_then(|cache| metadata::artwork(&canonical, cache));
                 let uri = reqwest::Url::from_file_path(canonical)
                     .map_err(|_| "local_library_asset_invalid_uri")?;
                 Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
-                    "sourceId":asset.source_id,"uri":uri.as_str(),"metadata":metadata,"metadataPersistence":persistence}))
+                    "sourceId":asset.source_id,"uri":uri.as_str(),"artwork":artwork,"metadata":metadata,"metadataPersistence":persistence}))
             }
             Command::DirectoryBind {
                 handle,
