@@ -266,7 +266,19 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                 (&mut l.romanization, &mut partner.romanization),
             ] {
                 if let Some(text) = own.clone() {
-                    let captures: Vec<_> = pair.captures_iter(&text).collect();
+                    let captures: Vec<_> = pair
+                        .captures_iter(&text)
+                        .filter(|c| {
+                            !c[1].trim().is_empty()
+                                && (c.get(0).unwrap().as_str().trim() == text.trim()
+                                    || !c[1].chars().any(|ch| {
+                                        matches!(
+                                            ch,
+                                            '\u{3040}'..='\u{30ff}' | '\u{ac00}'..='\u{d7af}'
+                                        )
+                                    }))
+                        })
+                        .collect();
                     if captures.is_empty() {
                         *other = None;
                     } else {
@@ -277,7 +289,15 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                                 .collect::<Vec<_>>()
                                 .join(" "),
                         );
-                        *own = Some(pair.replace_all(&text, "").trim().into());
+                        let mut main = String::new();
+                        let mut cursor = 0;
+                        for capture in &captures {
+                            let range = capture.get(0).unwrap();
+                            main.push_str(&text[cursor..range.start()]);
+                            cursor = range.end();
+                        }
+                        main.push_str(&text[cursor..]);
+                        *own = Some(main.split_whitespace().collect::<Vec<_>>().join(" "));
                     }
                 }
             }

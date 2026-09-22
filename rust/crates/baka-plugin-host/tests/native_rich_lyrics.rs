@@ -1,4 +1,42 @@
 use baka_plugin_host::lyric_native::{parse, parse_core};
+
+#[test]
+fn duet_keeps_secondary_kana_annotations_on_primary() {
+    let lines = parse(
+        "[1000,2000]Main (1000,800)(reply)(1800,1200)",
+        Some("[00:01.00]主唱(かな)"),
+        None,
+        Some("A / B"),
+    )
+    .unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].translation.as_deref(), Some("主唱(かな)"));
+    assert!(lines[1].translation.is_none());
+}
+
+#[test]
+fn local_lrc_background_inference_does_not_steal_a2_translation() {
+    let plain = parse(
+        "[00:01.00](Reply)\n[00:03.00]Next",
+        None,
+        None,
+        Some("Solo"),
+    )
+    .unwrap();
+    assert!(plain[0].is_bg);
+    assert_eq!(plain[0].lrc, "Reply");
+    let rich = parse(
+        "[00:01.00]<00:01.00>Hello<00:02.00>\n[00:01.00](你好)",
+        None,
+        None,
+        Some("Solo"),
+    )
+    .unwrap();
+    assert_eq!(rich.len(), 1);
+    assert!(rich[0].has_word_timeline);
+    assert_eq!(rich[0].translation.as_deref(), Some("(你好)"));
+    assert!(!rich[0].is_bg);
+}
 #[test]
 fn unlabeled_dialogue_requires_multiple_questions() {
     let lines = parse(

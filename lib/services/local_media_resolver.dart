@@ -37,6 +37,9 @@ class LocalMediaResolver {
     final lyrics = result['lyrics'] as Map<String, dynamic>;
     return LyricText(
       rawLrc: lyrics['rawLrc'] as String,
+      translation: lyrics['translation'] as String?,
+      romanization: lyrics['romanization'] as String?,
+      downloadLrc: lyrics['downloadLrc'] as String?,
       parsedLines: (lyrics['parsedLines'] as List)
           .map(
             (line) =>

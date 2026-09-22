@@ -44,7 +44,7 @@ mod crypto;
 mod http;
 pub mod js;
 mod lx_http;
-mod qrc;
+pub(crate) mod qrc;
 mod timers;
 mod web;
 

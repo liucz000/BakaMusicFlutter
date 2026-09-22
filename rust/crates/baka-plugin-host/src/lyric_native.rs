@@ -236,6 +236,36 @@ pub fn parse_core(raw: &str) -> Result<Vec<Line>, String> {
     formats::parse(raw)
 }
 
+/// Same bounded QRC/XML decoder used by online lyrics, without a JS runtime.
+pub fn decode_text(raw: &str) -> Result<String, String> {
+    crate::shim::qrc::decode(raw)
+}
+
+/// Attach explicit local companion tracks to an already parsed rich document.
+/// Never flatten/reparse the primary: TTML ruby and vocal roles must survive.
+pub fn attach_secondary(
+    lines: &mut [Line],
+    translation: Option<&str>,
+    romanization: Option<&str>,
+    artist: Option<&str>,
+) -> Result<(), String> {
+    let mut tracks = Vec::new();
+    for (raw, roman) in [(translation, false), (romanization, true)] {
+        if let Some(raw) = raw {
+            let mut source = parse_core(raw)?;
+            for l in &mut source {
+                formats::compact_words(&mut l.words);
+            }
+            speakers::apply(&mut source, artist, false);
+            tracks.push((source, roman));
+        }
+    }
+    for (source, roman) in tracks {
+        rules::merge(lines, &source, roman);
+    }
+    Ok(())
+}
+
 /// Native production entry. All application-side lyric work stays in Rust.
 pub fn parse(
     raw: &str,
@@ -268,10 +298,11 @@ pub fn parse_desktop(
         formats::compact_words(&mut l.words);
     }
     if artist.is_none_or(|a| !a.contains([',', '，', '、', '/', '&', ';', '；']))
-        && HEADER.is_match(primary.lines().find(|l| HEADER.is_match(l)).unwrap_or(""))
+        && (HEADER.is_match(primary.lines().find(|l| HEADER.is_match(l)).unwrap_or(""))
+            || (STAMP.is_match(primary) && !ANGLE.is_match(primary)))
     {
         for l in &mut lines {
-            if formats::wraps(&l.lrc) {
+            if !l.structured && formats::wraps(&l.lrc) {
                 formats::strip_edges(l);
                 l.is_bg = true;
                 l.structured = true;

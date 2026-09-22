@@ -15,42 +15,9 @@ use std::{
 
 const BYTE_BUDGET: usize = 8 * 1024 * 1024;
 const OP_BUDGET: usize = 16_384;
-const LYRIC_BUDGET: usize = 256 * 1024;
-
-/// Exact-name sidecars only. No directory guesses, networking or media copies.
-/// The caller has already checked every component of the media/root path.
-pub(super) fn lyrics(path: &Path, root: &Path) -> Value {
-    for extension in ["lrc", "ttml", "yrc", "qrc"] {
-        let candidate = path.with_extension(extension);
-        if super::check_media_path(&candidate, false).is_err() {
-            continue;
-        }
-        let Some(canonical) = candidate
-            .canonicalize()
-            .ok()
-            .filter(|p| p.starts_with(root))
-        else {
-            continue;
-        };
-        let raw = (|| {
-            let file = File::open(canonical).ok()?;
-            if file.metadata().ok()?.len() > LYRIC_BUDGET as u64 {
-                return None;
-            }
-            let mut bytes = Vec::new();
-            file.take((LYRIC_BUDGET + 1) as u64)
-                .read_to_end(&mut bytes)
-                .ok()?;
-            if bytes.len() > LYRIC_BUDGET {
-                return None;
-            }
-            String::from_utf8(bytes).ok()
-        })();
-        if let Some(parsed) = raw.as_deref().and_then(|raw| parse_lyrics(raw, "sidecar")) {
-            return parsed;
-        }
-    }
-    let embedded = (|| {
+/// One bounded tag read supplies both lyrics and artist context for vocal rules.
+pub(super) fn embedded_lyrics(path: &Path) -> (Vec<String>, Option<String>) {
+    let read = || {
         let mut reader = Budget {
             inner: File::open(path).ok()?,
             bytes: BYTE_BUDGET,
@@ -70,31 +37,31 @@ pub(super) fn lyrics(path: &Path, root: &Path) -> Value {
         if reader.exhausted {
             return None;
         }
-        file.tags()
+        let artist = file
+            .primary_tag()
+            .or_else(|| file.first_tag())
+            .map(|tag| {
+                tag.get_strings(ItemKey::TrackArtist)
+                    .take(32)
+                    .filter_map(text)
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            })
+            .filter(|s| !s.is_empty());
+        let raw = file
+            .tags()
             .iter()
             .flat_map(|tag| {
                 tag.get_strings(ItemKey::Lyrics)
                     .chain(tag.get_strings(ItemKey::UnsyncLyrics))
             })
             .take(32)
-            .find_map(|raw| parse_lyrics(raw, "embedded"))
-    })();
-    embedded.unwrap_or_else(|| json!({"rawLrc":"","parsedLines":[],"source":"none"}))
-}
-
-fn parse_lyrics(raw: &str, source: &str) -> Option<Value> {
-    if raw.len() > LYRIC_BUDGET {
-        return None;
-    }
-    let raw = raw.trim_start_matches('\u{feff}');
-    if raw.trim().is_empty() || raw.contains('\0') {
-        return None;
-    }
-    let lines = baka_plugin_host::lyric_native::parse(raw, None, None, None).ok()?;
-    if lines.is_empty() {
-        return None;
-    }
-    Some(json!({"rawLrc":raw,"parsedLines":lines,"source":source}))
+            .filter(|raw| raw.len() <= super::lyrics::BYTE_LIMIT)
+            .map(str::to_owned)
+            .collect();
+        Some((raw, artist))
+    };
+    read().unwrap_or_default()
 }
 
 struct Budget<R> {
@@ -303,6 +270,7 @@ fn cache_artwork(bytes: &[u8], cache: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::lyrics::{BYTE_LIMIT as LYRIC_BUDGET, read as lyrics};
     use super::*;
     use std::io::Cursor;
 

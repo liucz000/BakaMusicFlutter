@@ -6,7 +6,7 @@
 
 - **已实现 / 主机已验证**：Rust 工作区策略、设备偏好与部分网络准入；Rust 分批目录扫描、独立 SQLite v3 资产/标签存储、来源代际及文件解析；Flutter 曲目列表与播放器接线。Android 正式入口现以原目录扫描为主（切片 32），旧单文件托管副本仍可恢复。
 - **用户确认**：2026-09-21 用户确认 Android 修复版已实际出声；该证据对应单文件副本播放，不扩大为新目录入口、全格式或重启/后台验收。
-- **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、搜索/分类、收藏和歌单仍有接线缺口。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面仍待交付；同名侧车/内嵌歌词读取与播放器接线已完成主机回归（切片 34），设备验证和歌词覆盖层仍待完成。
+- **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、搜索/分类、收藏和歌单仍有接线缺口。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面仍待交付；同名侧车/内嵌富歌词接线及真实曲库对照已推进（切片 34/35），设备渲染、完整 parity 和歌词覆盖层仍待完成。
 - **待设备验证**：新 Android 原目录扫描、权限撤销/外置卷移除、进程重启恢复、后台行为；iOS 文件权限及出声闭环仍待验证。host 测试和 APK 安装不替代设备运行证明。
 
 ## 切片 1：工作区策略与持久化基础
@@ -678,3 +678,38 @@ PlayerService.instance.setLocalMediaResolver(null);
 导航回归：三个规定转场专项共 23 项通过；未改导航/主题，结果仅作主机回归，不扩展为设备全矩阵证明。
 
 补充验证：cargo test -p baka-plugin-host --lib lyric_native --manifest-path rust/Cargo.toml 11 项通过。scripts/build-arm64-v8a.bat debug 成功，Rust ARM64 release 与 Flutter APK 均重建，产物 uild/app/outputs/flutter-apk/app-arm64-v8a-debug.apk，日志 rtifacts/local-lyrics-arm64-build.log。既有 package_info_plus KGP 警告保留；此次宿主空间足够，上一片封面改动也包含于新包，但封面/歌词实际显示尚待验证。未安装或中断设备播放；git diff --check 通过。
+
+## 切片 35：真实设备曲库审计与富歌词接线修复
+
+状态：实现与主机回归进行中（this commit）；尚未宣称歌词 parity 完成。纠正切片 34 只覆盖行级读取、不足以验收逐字/翻译/罗马音的验证范围。
+
+### 真实样本与桌面参考
+
+- 按用户要求，ADB 只读枚举 `/sdcard/Music`，共发现 12 首音频（9 FLAC、3 M4A）与 10 份 LRC。仅将审计样本拉到主机忽略目录 `artifacts/local-lyrics-audit/media`，不复制进入 App、不改写或移动设备音乐。未读取目录中的备份 JSON。设备现有安装包的 Rust 库与切片 34 构建包 SHA-256 一致，排除单纯装错旧 native 库。
+- 对照桌面仓库 `D:/Github/Music/BakaMusic` / `9dd5bfc`：实际运行 `src/renderer/utils/lyric-parser.ts`，同时检查 AMLL 适配、`embedded-lyric.ts`、下载歌词序列化和 TagLib 入口；仅作行为参考，未引入 JS 运行时实现本地业务。
+- 主机通过实际 C ABI 的本地库扫描/解析核查全部 12 首；ffprobe 独立提取内嵌标签作为交叉证据；另对全部 10 份侧车运行桌面与 Rust 解析。原始文件、完整歌词、设备诊断与结果 JSON 仅留忽略目录，不加入 Git。
+- 查到实际缺口：本地未传入内嵌歌手上下文，影响 echo 合唱拆分；普通 LRC 独唱括号背景人声未处理；同名 `.lrc` 优先返回会遮住富格式；独立翻译/罗马音附加轨未接入；本地 QRC 文本未经过已有解密/XML 提取；对唱拆分曾把翻译中的假名注音误拆给另一声部。
+- 源文件事实需单独区分：两首中文 M4A 有行级拼音但无真实逐字时间；Tales of Luria 源标签只有行级原文；大家免着惊没有歌词标签。`我不曾忘记` 的音频与增强 LRC 名称在分隔符空格上不一致，严格同名规则未选中，仍读取内嵌行级歌词；按设计保留待确认候选，不凭标题自动关联。其余多个侧车在本目录没有对应音频。
+
+### 实现
+
+- Rust `local_library/lyrics.rs` 独立负责候选选择及解析。仍为同名侧车优先于内嵌；同一来源内优先真实逐字、其次附加字段，固定格式次序打破同分，不靠目录枚举顺序。文本候选包括 TTML/YRC/QRC/KRC/LYS/LQE/LRC；这里 KRC 指明文内容，未增加二进制 krc1 解码。
+- 内嵌歌词与 TrackArtist 一次有预算地读取，歌手上下文传给现有 Rust 修复/人声布局逻辑；内容本身的逐字时间、翻译、罗马音、注音、对唱/背景人声保留。只将时间到毫秒、文本及声部均一致的同名候选用于补充缺失字段，不按同名歌曲强行合并。
+- 显式同名翻译伴随文件 `.translation.lrc` / `.trans.lrc` / `.tlrc`；罗马音 `.romanization.yrc` / `.romanization.lrc` / `.romaji.lrc` / `.roma.lrc` / `.romalrc`。共享 Rust 时间对齐规则挂接，直接操作已解析模型，避免先扁平化导致 TTML ruby/声部丢失。
+- 复用 Rust QRC 有界解码及 XML LyricContent 提取，不通过插件/网络；每份输入/解码后文本继续限制 256 KiB。源路径、权限、代际和侧车非链接/根目录边界检查保留。UTF-16/GB 编码、二进制加密容器和模糊文件候选仍未接线。
+- Flutter LocalMediaResolver 同步返回 translation、romanization、downloadLrc；parsedLines 的逐字起止、罗马音词时间、翻译和 ruby 直接进入既有展示模型，未在 Flutter 新写解析算法。
+- 增加真实 MP3/FLAC 标签合成测试、逐字侧车胜过行级 LRC、附加轨时间、坏候选回退、QRC 解码、TTML ruby/背景人声保持、歌手上下文和假名注音保护回归。Flutter 通过实际 Rust/SQLite/FFI 断言原词 1000–1800ms、罗马音词终点 3000ms、译文及导出，不再以“有文本”代替富歌词验收。
+
+### 未完项与审计差异
+
+- 真实样本对照不是全格式完成证明。echo 的少量拆分词边界仍需 parity 收口；部分尾随空格的增强 LRC，桌面 AMLL 将行尾空格建成 0 时间词，随后用下一行补行尾，Rust 保留真实最后一词结束时间。这是已定位的桌面/移动行为差异，不把逐字词时间错误延长作为修复；后续需明确行级结束策略再验收。
+- 设备截图/原包读取仅是调查证据，不等同新修复版实际渲染、后台及全曲播放证明。无 iOS 平台变更；没有切换默认壳层或声明全应用零联网。
+
+验证记录（Windows host）：
+- `cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：18 项通过。
+- `cargo test -p baka-plugin-host --lib --test native_rich_lyrics --test desktop_lyric_parity --test amll_lyric --manifest-path rust/Cargo.toml`：60 项通过，1 项既有在线 smoke test 保持 ignore；未新增忽略项。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过，host DLL 备份到忽略目录后更新。
+- `flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/local_music_session_test.dart test/android_local_directory_test.dart test/flutter_lyric_rendering_test.dart test/lyric_presentation_test.dart test/lyric_display_settings_test.dart`：20 项通过。两个修改 Dart 文件定向 analyze 零问题。
+- 真实 12 首音频对照：全部行数与桌面一致；9 首在检查的文本、行起止、翻译/罗马音、声部及真实原词时间字段无差异（含 1 首空歌词）。另外 3 首差异限于上述行尾策略与 echo 1 行拆分词边界；最终主文、翻译、罗马音及声部字段均一致。10 份侧车均已实际解析；行数/翻译行数与桌面一致，不扩大为全部逐字段 parity。
+- 首轮 Rust 编译发现候选关联表的借用键阻碍字段更新，换成拥有所有权的键后通过；普通 LRC 背景规则初稿误伤 A2 括号翻译，对真实侧车对照定位后收窄并新增回归，通过后重建。没有将中间失败结果写成通过。
+- 原音频及完整歌词不作为测试 fixture 提交；新增回归使用合成文本和既有短音频 fixture。未变更导航/主题，本片未重跑三个导航专项；先前结果不作为本片新增验证。

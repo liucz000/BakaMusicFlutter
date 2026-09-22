@@ -269,6 +269,25 @@ void main() {
         (await bridge.getLyric(tracks.first)).rawLrc,
         '[00:03.00]Changed lyric',
       );
+      final stem = lyricFile.path.substring(0, lyricFile.path.length - 4);
+      await File('$stem.yrc')
+          .writeAsString('[1000,2000](1000,800,0)そ(1800,1200,0)ら');
+      await File('$stem.translation.lrc').writeAsString('[00:01.00]天空');
+      await File('$stem.romanization.yrc')
+          .writeAsString('[1000,2000](1000,800,0)so (1800,1200,0)ra');
+      final rich = await bridge.getLyric(tracks.first);
+      final line = rich.parsedLines!.single;
+      expect(line.text, 'そら');
+      expect(line.hasWordByWord, isTrue);
+      expect(line.words!.first.startTime, const Duration(seconds: 1));
+      expect(line.words!.first.endTime, const Duration(milliseconds: 1800));
+      expect(line.translation, '天空');
+      expect(line.romanization, 'so ra');
+      expect(line.romanizationWords, hasLength(2));
+      expect(line.romanizationWords.last.endTime, const Duration(seconds: 3));
+      expect(rich.translation, '[00:01.00]天空');
+      expect(rich.romanization, contains('so '));
+      expect(rich.downloadLrc, contains('天空'));
       await expectLater(
         local.resolveLyrics(
           Track(

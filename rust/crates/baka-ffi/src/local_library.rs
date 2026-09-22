@@ -8,6 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod lyrics;
 mod metadata;
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
@@ -255,7 +256,7 @@ impl Owner {
                 }
                 if lyrics_only {
                     return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
-                        "lyrics":metadata::lyrics(&canonical, &root.directory)}));
+                        "lyrics":lyrics::read(&canonical, &root.directory)}));
                 }
                 let before = file_stamp(&canonical);
                 let metadata = metadata::read(&canonical);
