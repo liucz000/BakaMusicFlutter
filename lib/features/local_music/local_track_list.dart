@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -33,10 +35,13 @@ class LocalTrackList extends StatefulWidget {
 class _LocalTrackListState extends State<LocalTrackList> {
   static const _pageSize = 50;
   final _scroll = ScrollController();
+  final _search = TextEditingController();
   List<LocalMetadataEntry> _rows = const [];
   final List<String?> _previous = [];
+  Timer? _searchTimer;
   String? _cursor;
   LocalSource? _source;
+  String _query = '';
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
 
@@ -49,6 +54,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
   @override
   void didUpdateWidget(LocalTrackList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final sourceChanged =
+        oldWidget.library != widget.library || oldWidget.source != widget.source;
+    if (sourceChanged) {
+      _searchTimer?.cancel();
+      _search.clear();
+      _query = '';
+    }
     if (oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
         oldWidget.revision != widget.revision) {
@@ -59,12 +71,33 @@ class _LocalTrackListState extends State<LocalTrackList> {
   @override
   void dispose() {
     _request++;
+    _searchTimer?.cancel();
+    _search.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool reset = false}) async {
+  void _onSearchChanged(String value) {
+    _searchTimer?.cancel();
+    _query = value.trim();
+    _request++;
+    _cursor = null;
+    _previous.clear();
+    setState(() {
+      _rows = const [];
+      _loading = true;
+      _failed = false;
+      _playFailed = false;
+    });
+    final query = _query;
+    _searchTimer = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _load(reset: true, query: query);
+    });
+  }
+
+  Future<void> _load({bool reset = false, String? query}) async {
     final request = ++_request;
+    if (query != null) _query = query.trim();
     if (reset) {
       _cursor = null;
       _previous.clear();
@@ -81,11 +114,18 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final sourceId = widget.source;
       final source = await library.source(sourceId);
       if (!mounted || request != _request) return;
-      final rows = await library.metadataPage(
-        sourceId,
-        afterId: _cursor,
-        limit: _pageSize,
-      );
+      final rows = _query.isEmpty
+          ? await library.metadataPage(
+              sourceId,
+              afterId: _cursor,
+              limit: _pageSize,
+            )
+          : await library.searchMetadata(
+              sourceId,
+              _query,
+              afterId: _cursor,
+              limit: _pageSize,
+            );
       if (!mounted || request != _request) return;
       setState(() {
         _source = source;
@@ -159,7 +199,28 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 if (_loading) Text(tr('正在读取曲目…')),
                 if (_failed) Text(tr('曲目读取失败，请重试。')),
                 if (_playFailed) Text(tr('本地播放失败，请检查文件和目录访问状态。')),
-                if (!_loading && !_failed && _rows.isEmpty) Text(tr('本页没有曲目')),
+                TextField(
+                  key: const ValueKey('local-library-search'),
+                  controller: _search,
+                  onChanged: _onSearchChanged,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: tr('搜索本地曲库'),
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: tr('清除'),
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _search.clear();
+                              _onSearchChanged('');
+                            },
+                          ),
+                  ),
+                ),
+                if (!_loading && !_failed && _rows.isEmpty)
+                  Text(tr(_query.isEmpty ? '本页没有曲目' : '没有找到匹配项')),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,

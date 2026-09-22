@@ -153,6 +153,12 @@ enum Action {
         after_id: Option<String>,
         limit: u32,
     },
+    Search {
+        source: String,
+        query: String,
+        after_id: Option<String>,
+        limit: u32,
+    },
     Page {
         source: String,
         after_id: Option<String>,
@@ -526,6 +532,12 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             after_id,
             limit,
         } => json!(library.metadata_page(&source, after_id.as_deref(), limit)?),
+        Action::Search {
+            source,
+            query,
+            after_id,
+            limit,
+        } => json!(library.search(&source, &query, after_id.as_deref(), limit)?),
         Action::Page {
             source,
             after_id,

@@ -78,7 +78,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2, 3].contains(&version) || app != APPLICATION_ID {
+        } else if ![1, 2, 3, 4].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -88,6 +88,10 @@ impl Library {
         if version < 3 {
             tx.execute_batch(include_str!("migration_v3.sql"))?;
             tx.pragma_update(None, "user_version", 3)?;
+        }
+        if version < 4 {
+            tx.execute_batch(include_str!("migration_v4.sql"))?;
+            tx.pragma_update(None, "user_version", 4)?;
         }
         tx.commit()?;
         Ok(Self { db })

@@ -106,6 +106,19 @@ void main() {
         )).single.id,
         assets.last.id,
       );
+      final contentSearch = await service.searchMetadata(
+        source,
+        'a%2fb',
+        limit: 1,
+      );
+      expect(
+        contentSearch.single.asset.observation.locator,
+        'content://provider/A%2FB',
+      );
+      await expectLater(
+        service.searchMetadata(source, '', limit: 1),
+        throwsA(isA<RustBridgeException>()),
+      );
       final pending = service.progress(source);
       final closing = service.close();
       await expectLater(service.sources(), throwsStateError);

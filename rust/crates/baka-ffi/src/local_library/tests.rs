@@ -139,6 +139,95 @@ fn batch_protocol_reopens_persisted_sources_and_rejects_invalid_nested_inputs() 
 }
 
 #[test]
+fn search_protocol_supports_keyset_pages_and_rejects_invalid_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, dir.path());
+    let source = owner
+        .command(action(&handle, json!({"op":"createSource"})))
+        .unwrap()["sourceId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let generation = owner
+        .command(action(&handle, json!({"op":"startScan","source":source})))
+        .unwrap()["generation"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"commitBatch","source":source,"generation":generation,
+                "sequence":"0","complete":true,"observations":[
+                    {"locator":"Music/Alpha.flac","size":1,"modifiedMs":1},
+                    {"locator":"Music/Beta.flac","size":2,"modifiedMs":1},
+                    {"locator":"Other/Untouched.flac","size":3,"modifiedMs":1}
+                ]}),
+        ))
+        .unwrap();
+
+    let first = owner
+        .command(action(
+            &handle,
+            json!({"op":"search","source":source,"query":"MUSIC","limit":1}),
+        ))
+        .unwrap();
+    assert_eq!(first.as_array().unwrap().len(), 1);
+    let first_locator = first[0]["asset"]["observed"]["locator"].as_str().unwrap();
+    assert!(matches!(
+        first_locator,
+        "Music/Alpha.flac" | "Music/Beta.flac"
+    ));
+    let second = owner
+        .command(action(
+            &handle,
+            json!({"op":"search","source":source,"query":"music",
+                "afterId":first[0]["asset"]["id"],"limit":1}),
+        ))
+        .unwrap();
+    let second_locator = second[0]["asset"]["observed"]["locator"].as_str().unwrap();
+    assert!(matches!(
+        second_locator,
+        "Music/Alpha.flac" | "Music/Beta.flac"
+    ));
+    assert_ne!(first_locator, second_locator);
+    let by_path = owner
+        .command(action(
+            &handle,
+            json!({"op":"search","source":source,"query":"untouched","limit":10}),
+        ))
+        .unwrap();
+    assert_eq!(
+        by_path[0]["asset"]["observed"]["locator"],
+        "Other/Untouched.flac"
+    );
+
+    assert!(
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"search","source":source,"query":"music","limit":0}),
+            ))
+            .is_err()
+    );
+    assert!(
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"search","source":source,"query":"","limit":10}),
+            ))
+            .is_err()
+    );
+    assert!(
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"search","source":source,"query":"music","limit":10,"extra":true}),
+            ))
+            .is_err()
+    );
+}
+
+#[test]
 fn actual_c_abi_works_on_empty_engine_and_rejects_platform_envelope() {
     unsafe {
         let sources = CString::new("{}").unwrap();

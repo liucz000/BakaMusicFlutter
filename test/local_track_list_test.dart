@@ -23,6 +23,7 @@ LocalMetadataEntry entry(String id, {bool available = true}) =>
 
 class Library extends Fake implements LocalLibraryService {
   final requests = <(String, String?, int)>[];
+  final searchRequests = <(String, String, String?, int)>[];
   bool failing = false;
   bool offline = false;
   Completer<List<LocalMetadataEntry>>? pending;
@@ -47,6 +48,18 @@ class Library extends Fake implements LocalLibraryService {
     if (source == 'other') return [entry('other')];
     if (afterId != null) return [entry('last', available: false)];
     return List.generate(50, (i) => entry('$i'));
+  }
+
+  @override
+  Future<List<LocalMetadataEntry>> searchMetadata(
+    String source,
+    String query, {
+    String? afterId,
+    int limit = 100,
+  }) async {
+    searchRequests.add((source, query, afterId, limit));
+    if (afterId != null) return [entry('search-next', available: false)];
+    return List.generate(50, (i) => entry('search-$i'));
   }
 }
 
@@ -137,6 +150,31 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('search is debounced and preserves the keyset cursor', (
+    tester,
+  ) async {
+    final library = Library();
+    await tester.pumpWidget(host(library));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const ValueKey('local-library-search')), 'music');
+    await tester.pump(const Duration(milliseconds: 249));
+    expect(library.searchRequests, isEmpty);
+    await tester.pump(const Duration(milliseconds: 2));
+    await tester.pumpAndSettle();
+    expect(library.searchRequests, [('s', 'music', null, 50)]);
+
+    await tester.tap(find.text('下一页'));
+    await tester.pumpAndSettle();
+    expect(library.searchRequests.last, ('s', 'music', 'search-49', 50));
+    expect(find.text('文件缺失'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pump(const Duration(milliseconds: 251));
+    await tester.pumpAndSettle();
+    expect(library.requests.last, ('s', null, 50));
+  });
 
   testWidgets('play errors stay inline and 200 percent narrow layout fits', (
     tester,

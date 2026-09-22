@@ -420,12 +420,32 @@ class LocalLibraryService {
   /// Stored metadata is readable without an active root binding; honor stale.
   Future<List<LocalMetadataEntry>> metadataPage(
     String source, {
-    String? afterId,
-    int limit = 100,
+      String? afterId,
+      int limit = 100,
   }) async => List<LocalMetadataEntry>.unmodifiable(
     (await _action({
       'op': 'metadataPage',
       'source': source,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
+  /// Searches indexed title/artist/album fields and the original locator.
+  /// Lyrics and transliteration are not included until their native index is
+  /// available. Results use the same asset-id keyset as metadataPage.
+  Future<List<LocalMetadataEntry>> searchMetadata(
+    String source,
+    String query, {
+    String? afterId,
+    int limit = 100,
+  }) async => List<LocalMetadataEntry>.unmodifiable(
+    (await _action({
+      'op': 'search',
+      'source': source,
+      'query': query,
       'afterId': afterId,
       'limit': limit,
     }) as List).map(

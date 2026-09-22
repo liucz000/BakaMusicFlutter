@@ -47,6 +47,7 @@ impl Library {
             return Err(Error::InvalidInput);
         }
         let serialized = serde_json::to_string(payload)?;
+        let search_text = searchable_text(&metadata);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -81,9 +82,10 @@ impl Library {
                 .checked_add(1)
                 .ok_or(Error::InvalidInput)?;
             tx.execute(
-                "INSERT INTO track_metadata(asset_id,payload) VALUES(?1,?2)
-                ON CONFLICT(asset_id) DO UPDATE SET payload=excluded.payload",
-                params![expected.id, serialized],
+                "INSERT INTO track_metadata(asset_id,payload,search_text) VALUES(?1,?2,?3)
+                ON CONFLICT(asset_id) DO UPDATE SET payload=excluded.payload,
+                search_text=excluded.search_text",
+                params![expected.id, serialized, search_text],
             )?;
             tx.execute(
                 "UPDATE tracks SET metadata_revision=?1 WHERE asset_id=?2",
@@ -131,4 +133,77 @@ impl Library {
         })
         .collect()
     }
+
+    /// Bounded local search over indexed metadata and the original locator.
+    /// Lyrics and transliteration are intentionally absent until their own
+    /// persistent index is built.
+    pub fn search(
+        &self,
+        source: &str,
+        query: &str,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MetadataEntry>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let pattern = search_pattern(query)?;
+        let mut statement = self.db.prepare(
+            r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+                m.payload,t.metadata_stale
+             FROM assets a JOIN tracks t ON t.asset_id=a.id
+             LEFT JOIN track_metadata m ON m.asset_id=a.id
+             WHERE a.source_id=?1 AND a.id>?2 AND (
+                lower(a.locator) LIKE ?3 ESCAPE '\'
+                OR COALESCE(m.search_text,'') LIKE ?3 ESCAPE '\'
+             )
+             ORDER BY a.id LIMIT ?4"#,
+        )?;
+        let rows = statement.query_map(
+            params![source, after_id.unwrap_or(""), pattern, limit],
+            |r| {
+                Ok((
+                    row_asset(r)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, bool>(9)?,
+                ))
+            },
+        )?;
+        rows.map(|row| {
+            let (asset, payload, stale) = row?;
+            Ok(MetadataEntry {
+                asset,
+                metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
+                stale,
+            })
+        })
+        .collect()
+    }
+}
+
+fn searchable_text(metadata: &Metadata) -> String {
+    metadata
+        .title
+        .iter()
+        .chain(metadata.artists.iter())
+        .chain(metadata.album.iter())
+        .map(|value| value.to_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn search_pattern(query: &str) -> Result<String> {
+    let query = query.trim();
+    if query.is_empty() || query.chars().count() > 256 {
+        return Err(Error::InvalidInput);
+    }
+    let mut pattern = String::from("%");
+    for ch in query.to_lowercase().chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    Ok(pattern)
 }

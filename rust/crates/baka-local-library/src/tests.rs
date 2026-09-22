@@ -405,7 +405,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        3
+        4
     );
     drop(library);
     assert_eq!(
@@ -721,11 +721,66 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                3
+                4
             );
         }
     }
 }
+
+#[test]
+fn search_matches_indexed_metadata_and_locator_with_keyset() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(
+        &source,
+        generation,
+        0,
+        vec![
+            obs("Music/Alpha.flac"),
+            obs("Music/Beta.flac"),
+            obs("Other/Untouched.flac"),
+        ],
+        true,
+    )
+    .unwrap();
+    let assets = lib.page(&source, None, 10).unwrap();
+    for asset in &assets {
+        let title = match asset.observed.locator.as_str() {
+            "Music/Alpha.flac" => "Song One",
+            "Music/Beta.flac" => "Song Two",
+            _ => "Night Flight",
+        };
+        let mut payload = parsed_metadata(title);
+        payload["artists"] = if title == "Night Flight" {
+            serde_json::json!(["Another Singer"])
+        } else {
+            serde_json::json!(["The Singer"])
+        };
+        lib.store_metadata(asset, generation, &payload).unwrap();
+    }
+
+    let first = lib.search(&source, "song", None, 1).unwrap();
+    assert_eq!(first.len(), 1);
+    let second = lib
+        .search(&source, "song", Some(&first[0].asset.id), 1)
+        .unwrap();
+    assert_eq!(second.len(), 1);
+    assert_ne!(first[0].asset.id, second[0].asset.id);
+    assert_eq!(
+        first[0].metadata.as_ref().unwrap()["artists"],
+        serde_json::json!(["The Singer"])
+    );
+    assert_eq!(lib.search(&source, "the singer", None, 10).unwrap().len(), 2);
+    assert_eq!(lib.search(&source, "album", None, 10).unwrap().len(), 3);
+
+    let by_path = lib.search(&source, "untouched", None, 10).unwrap();
+    assert_eq!(by_path.len(), 1);
+    assert!(by_path[0].metadata.is_some());
+    assert!(lib.search(&source, "missing", None, 10).unwrap().is_empty());
+    assert!(lib.search(&source, "", None, 10).is_err());
+    assert!(lib.search(&source, "song", None, 257).is_err());
+}
+
 #[test]
 fn metadata_rejects_old_generation_even_when_file_observation_is_unchanged() {
     let (dir, mut lib, source) = setup();

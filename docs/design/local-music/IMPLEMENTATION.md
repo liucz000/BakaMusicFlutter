@@ -713,3 +713,14 @@ PlayerService.instance.setLocalMediaResolver(null);
 - 真实 12 首音频对照：全部行数与桌面一致；9 首在检查的文本、行起止、翻译/罗马音、声部及真实原词时间字段无差异（含 1 首空歌词）。另外 3 首差异限于上述行尾策略与 echo 1 行拆分词边界；最终主文、翻译、罗马音及声部字段均一致。10 份侧车均已实际解析；行数/翻译行数与桌面一致，不扩大为全部逐字段 parity。
 - 首轮 Rust 编译发现候选关联表的借用键阻碍字段更新，换成拥有所有权的键后通过；普通 LRC 背景规则初稿误伤 A2 括号翻译，对真实侧车对照定位后收窄并新增回归，通过后重建。没有将中间失败结果写成通过。
 - 原音频及完整歌词不作为测试 fixture 提交；新增回归使用合成文本和既有短音频 fixture。未变更导航/主题，本片未重跑三个导航专项；先前结果不作为本片新增验证。
+
+## 切片 36：本地曲库基础搜索
+
+状态：本地搜索代码、协议接线和 Windows host 回归完成（this commit）；搜索尚未覆盖歌词全文、拼音/首字母或繁简归一化索引。
+
+- SQLite 升至 v4，为 `track_metadata` 增加持久化 `search_text`。新写入或更新的 parsed 标签把标题、艺术家和专辑以小写索引；旧库迁移保留已有 JSON 标签并建立回填索引。原始 locator 作为独立搜索字段参与查询。
+- Rust `search` 使用 source + assetId keyset 分页，限制 query 不能为空、长度不超过 256，单页 1–256；LIKE 通配符按字面转义。结果包含未解析和 stale 资产的当前元数据，不改变路径身份或播放校验。
+- FFI 增加严格的 `search` action；Dart `LocalLibraryService.searchMetadata` 复用 `LocalMetadataEntry` 模型。`LocalTrackList` 增加 250ms 防抖搜索、清除按钮、搜索结果 keyset 上一页/下一页，并用请求序号丢弃旧查询结果。
+- 搜索范围当前明确为标题、艺术家、专辑和原始路径。歌词全文、命中行/时间、拼音/首字母、繁简归一化、筛选排序和智能歌单条件仍需独立索引/规则实现，不应由当前 `search_text` 代替。
+
+验证（Windows host）：`cargo test -p baka-local-library --manifest-path rust/Cargo.toml -- --test-threads=1`：31 项通过；`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：19 项通过；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过。`flutter test --no-pub --concurrency=1 test/local_track_list_test.dart test/local_library_service_test.dart`：6 项通过，覆盖防抖、keyset 游标、清除、实际 C ABI 搜索及空 query 拒绝。导航/主题未改，本片不扩展为导航或设备证明。
