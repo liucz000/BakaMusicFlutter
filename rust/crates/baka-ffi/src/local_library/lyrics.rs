@@ -55,7 +55,49 @@ fn sidecar(path: &Path, root: &Path) -> Option<String> {
     if bytes.len() > BYTE_LIMIT {
         return None;
     }
-    String::from_utf8(bytes).ok()
+    decode_sidecar(&bytes)
+}
+
+/// Decode only explicit Unicode encodings; never guess a legacy code page or
+/// replace malformed code units with plausible-looking lyric text.
+fn decode_sidecar(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > BYTE_LIMIT
+        || bytes.starts_with(&[0xff, 0xfe, 0, 0])
+        || bytes.starts_with(&[0, 0, 0xfe, 0xff])
+    {
+        return None;
+    }
+    let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+        let little_endian = bytes[0] == 0xff;
+        let payload = &bytes[2..];
+        if payload.len() % 2 != 0 {
+            return None;
+        }
+        let units = payload.chunks_exact(2).map(|pair| {
+            if little_endian {
+                u16::from_le_bytes([pair[0], pair[1]])
+            } else {
+                u16::from_be_bytes([pair[0], pair[1]])
+            }
+        });
+        let mut text = String::new();
+        for character in char::decode_utf16(units) {
+            let character = character.ok()?;
+            if text.len() + character.len_utf8() > BYTE_LIMIT {
+                return None;
+            }
+            text.push(character);
+        }
+        text
+    } else {
+        std::str::from_utf8(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
+            .ok()?
+            .to_owned()
+    };
+    if text.contains('\0') || text.trim().is_empty() {
+        return None;
+    }
+    Some(text)
 }
 
 fn candidates(path: &Path, root: &Path, suffixes: &[&str], artist: Option<&str>) -> Vec<Candidate> {
@@ -164,6 +206,74 @@ mod tests {
     const ROMAN: &str = "[1000,2000](1000,800,0)so (1800,1200,0)ra";
     const TRANSLATION: &str = "[00:01.00]天空";
 
+    fn utf16(text: &str, little: bool) -> Vec<u8> {
+        let mut bytes = if little {
+            vec![0xff, 0xfe]
+        } else {
+            vec![0xfe, 0xff]
+        };
+        for unit in text.encode_utf16() {
+            bytes.extend(if little {
+                unit.to_le_bytes()
+            } else {
+                unit.to_be_bytes()
+            });
+        }
+        bytes
+    }
+
+    #[test]
+    fn unicode_sidecars_preserve_text_times_and_companions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let media = root.join("song.flac");
+        let raw = "[00:01.00]天空🎵";
+        for little in [true, false] {
+            let bytes = utf16(raw, little);
+            std::fs::write(media.with_extension("lrc"), &bytes).unwrap();
+            std::fs::write(
+                media.with_extension("translation.lrc"),
+                utf16(TRANSLATION, !little),
+            )
+            .unwrap();
+            let result = read(&media, &root);
+            assert_eq!(result["source"], "sidecar");
+            assert_eq!(result["rawLrc"], raw);
+            assert_eq!(result["parsedLines"][0]["lrc"], "天空🎵");
+            assert_eq!(result["parsedLines"][0]["time"], 1.0);
+            assert_eq!(result["parsedLines"][0]["translation"], "天空");
+            assert_eq!(std::fs::read(media.with_extension("lrc")).unwrap(), bytes);
+        }
+        assert_eq!(
+            decode_sidecar(format!("\u{feff}{raw}").as_bytes()).as_deref(),
+            Some(raw)
+        );
+        assert_eq!(decode_sidecar(raw.as_bytes()).as_deref(), Some(raw));
+    }
+
+    #[test]
+    fn malformed_unicode_and_decode_expansion_are_rejected() {
+        for bytes in [
+            vec![0xff, 0xfe, 1],                 // Odd byte count.
+            vec![0xff, 0xfe, 0, 0xd8],           // Unpaired high surrogate.
+            vec![0xfe, 0xff, 0xdc, 0],           // Unpaired low surrogate.
+            vec![0xff, 0xfe, 0, 0, 65, 0, 0, 0], // UTF-32 LE.
+            vec![0, 0, 0xfe, 0xff, 0, 0, 0, 65], // UTF-32 BE.
+            vec![0xc3, 0x28],                    // Invalid UTF-8.
+            utf16("a\0b", true),
+            utf16("  ", false),
+            utf16(&"天".repeat(BYTE_LIMIT / 3 + 1), true),
+            vec![b'a'; BYTE_LIMIT + 1],
+        ] {
+            assert!(decode_sidecar(&bytes).is_none());
+        }
+        let boundary = "a".repeat(BYTE_LIMIT);
+        assert_eq!(
+            decode_sidecar(boundary.as_bytes()).unwrap().len(),
+            BYTE_LIMIT
+        );
+    }
+
     #[test]
     fn rich_sidecar_and_explicit_companions_keep_word_times() {
         let temp = tempfile::tempdir().unwrap();
@@ -230,13 +340,21 @@ mod tests {
             tag.insert_text(key, raw.into());
             tag.save_to_path(&path, WriteOptions::default()).unwrap();
             let original = std::fs::read(&path).unwrap();
+            // A malformed Unicode sidecar must not hide valid embedded lyrics.
+            let malformed = [0xff, 0xfe, 0, 0xd8];
+            std::fs::write(path.with_extension("lrc"), malformed).unwrap();
             let result = read(&path, &root);
+            assert_eq!(result["source"], "embedded");
             let l = &result["parsedLines"][0];
             assert_eq!(l["lrc"], "そら");
             assert_eq!(l["romanization"], "so ra");
             assert_eq!(l["translation"], "天空");
             assert_eq!(l["hasRomanizationWordTimeline"], true);
             assert_eq!(l["words"][1]["endTime"], 3.0);
+            assert_eq!(
+                std::fs::read(path.with_extension("lrc")).unwrap(),
+                malformed
+            );
             assert_eq!(std::fs::read(path).unwrap(), original);
         }
     }

@@ -1,6 +1,6 @@
 # 本地音乐正式开发进度
 
-更新：2026-09-21。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
+更新：2026-09-26。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
 
 ## 当前交付边界
 
@@ -724,3 +724,15 @@ PlayerService.instance.setLocalMediaResolver(null);
 - 搜索范围当前明确为标题、艺术家、专辑和原始路径。歌词全文、命中行/时间、拼音/首字母、繁简归一化、筛选排序和智能歌单条件仍需独立索引/规则实现，不应由当前 `search_text` 代替。
 
 验证（Windows host）：`cargo test -p baka-local-library --manifest-path rust/Cargo.toml -- --test-threads=1`：31 项通过；`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：19 项通过；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml`：通过。`flutter test --no-pub --concurrency=1 test/local_track_list_test.dart test/local_library_service_test.dart`：6 项通过，覆盖防抖、keyset 游标、清除、实际 C ABI 搜索及空 query 拒绝。导航/主题未改，本片不扩展为导航或设备证明。
+
+## 切片 37：Unicode 本地歌词侧车解码
+
+状态：Rust 实现与 Windows host 专项回归完成（this commit）；未构建或安装新 APK，设备展示待验证。
+
+- 同名歌词及显式翻译/罗马音伴随文件共用 Rust 编码入口，支持 UTF-8（有/无 BOM）与带 BOM 的 UTF-16 LE/BE，保留中日文和代理对字符。无 BOM 的 UTF-16、GB 系编码及 UTF-32 不作为支持范围，不猜测编码或用替换字符掩盖损坏。
+- 输入文件和解码后的 UTF-8 文本分别受 256 KiB 限制；逐字符解码时检查膨胀预算，拒绝奇数字节、孤立代理项、NUL、空白文档与非法 UTF-8。沿用根目录、非链接路径校验、候选排序和坏候选回退，不修改媒体或侧车。
+- 新增两项测试覆盖两种字节序、emoji、翻译伴随轨、时间戳、UTF-8 BOM、损坏编码与预算边界；扩展真实 MP3/FLAC 标签 fixture，验证损坏 UTF-16 侧车回退内嵌富歌词，音频及侧车字节保持不变。
+
+验证：`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：21 项通过、0 失败、0 忽略；修改文件 rustfmt 完成，`git diff --check` 通过。未修改 Flutter 导航/主题或 iOS 平台能力，未运行导航专项，不扩大为设备或完整歌词 parity 证明。
+
+下一步：GB 系编码策略、大小写扩展名发现、用户确认的歌词候选/覆盖层及设备富歌词渲染仍待实现或验证；本地四页壳层、分类、收藏/歌单接线和全链网络隔离继续保留未完成状态。
