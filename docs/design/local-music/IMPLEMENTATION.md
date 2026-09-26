@@ -736,3 +736,17 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：21 项通过、0 失败、0 忽略；修改文件 rustfmt 完成，`git diff --check` 通过。未修改 Flutter 导航/主题或 iOS 平台能力，未运行导航专项，不扩大为设备或完整歌词 parity 证明。
 
 下一步：GB 系编码策略、大小写扩展名发现、用户确认的歌词候选/覆盖层及设备富歌词渲染仍待实现或验证；本地四页壳层、分类、收藏/歌单接线和全链网络隔离继续保留未完成状态。
+
+## 切片 38：大小写混合歌词扩展名发现
+
+状态：Rust 实现、Windows host 专项回归与主机库构建完成（this commit）；未构建或安装 Android APK，大小写敏感设备文件系统与实际渲染仍待验证。
+
+- 本地歌词请求在已校验媒体的同一目录中枚举一次，识别 `.LRC`、`.YrC` 等 ASCII 大小写混合格式扩展名；显式伴随文件如 `.translation.LRC`、`.romanization.YRC` 同样生效。复用已有解码、富格式优先排序、翻译/罗马音挂接及坏候选回退，不引入 Flutter 解析逻辑。
+- 只忽略最后一个格式扩展名的大小写；歌曲文件名主体、空格、Unicode 以及 `translation` / `romanization` 等伴随标记仍要求完全一致，不自动关联近似名称。同一后缀优先标准小写文件名；没有标准名且存在多个大小写变体时跳过该后缀，避免目录枚举顺序决定歌词。候选确认界面仍待实现。
+- 最多处理 16,384 个目录项，额外读取一项判断是否超限；只保存固定 15 个支持后缀的候选状态，不递归、不读取无关文件内容。枚举中断或超限时丢弃部分匹配结果，仅保留精确标准文件名读取；超大单目录中的混合大小写发现不在本片支持范围。该预算不是设备延迟保证。
+- 继续核验父目录/候选根目录边界和非链接文件路径，保留每份文件及解码后的 256 KiB 限制；请求间不缓存目录快照，侧车原地更新后下次读取即可生效。源文件只读，既有路径检查不扩大为打开句柄级 TOCTOU 保证。
+- 新增四项测试：混合扩展名逐字/翻译/罗马音保留与文件更新、歧义及枚举顺序独立、目录项预算与读取错误、拒绝递归/根目录外/伪装为文件的目录。大小写冲突通过合成目录条目在 Windows host 验证，不宣称已实测 Android 文件系统；既有 FFI 身份/权限回归改用 `.LrC` 侧车验证协议接线。
+
+验证：`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：25 项通过、0 失败、0 忽略；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过；修改的歌词模块 rustfmt 完成，`git diff --check` 通过。未修改 Flutter 导航/主题、iOS 平台能力，未运行导航专项或新增设备验收。
+
+下一步：歌词候选确认/覆盖层、GB 系编码策略及设备富歌词渲染仍待推进；本地四页壳层、分类、收藏/歌单和全链网络隔离继续保留未完成状态，不以本片歌词兼容性改进代替完整本地播放器交付。

@@ -1,10 +1,129 @@
 //! Local lyric selection, decoding and rich parsing; never fetches online data.
 use baka_plugin_host::lyric_native::{self, Line};
 use serde_json::{Value, json};
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 pub(super) const BYTE_LIMIT: usize = 256 * 1024;
 const FORMATS: &[&str] = &["ttml", "yrc", "qrc", "krc", "lys", "lqe", "lrc"];
+const TRANSLATIONS: &[&str] = &["translation.lrc", "trans.lrc", "tlrc"];
+const ROMANIZATIONS: &[&str] = &[
+    "romanization.yrc",
+    "romanization.lrc",
+    "romaji.lrc",
+    "roma.lrc",
+    "romalrc",
+];
+const DIRECTORY_ENTRY_LIMIT: usize = 16_384;
+
+/// Only the final format extension is case-insensitive. The track stem and
+/// explicit companion marker remain exact, including whitespace and Unicode.
+struct Sidecars {
+    paths: HashMap<&'static str, PathBuf>,
+}
+
+impl Sidecars {
+    fn discover(media: &Path, root: &Path) -> Self {
+        let Some(parent) = media.parent() else {
+            return Self {
+                paths: HashMap::new(),
+            };
+        };
+        if super::check_media_path(parent, true).is_err()
+            || !parent
+                .canonicalize()
+                .is_ok_and(|path| path.starts_with(root))
+        {
+            return Self {
+                paths: HashMap::new(),
+            };
+        }
+        let paths = std::fs::read_dir(parent).ok().and_then(|entries| {
+            Self::select(
+                media,
+                entries.map(|entry| entry.map(|entry| entry.file_name())),
+            )
+        });
+        Self {
+            paths: paths.unwrap_or_else(|| {
+                // An incomplete enumeration cannot establish uniqueness. Preserve
+                // exact-name lookup, but do not use partial case-insensitive results.
+                all_suffixes()
+                    .filter_map(|suffix| {
+                        let requested = media.with_extension(suffix);
+                        let actual = requested.canonicalize().ok()?;
+                        (actual.file_name() == requested.file_name()).then_some((suffix, requested))
+                    })
+                    .collect()
+            }),
+        }
+    }
+
+    fn select(
+        media: &Path,
+        names: impl IntoIterator<Item = std::io::Result<OsString>>,
+    ) -> Option<HashMap<&'static str, PathBuf>> {
+        let expected: Vec<_> = all_suffixes()
+            .map(|suffix| (suffix, media.with_extension(suffix)))
+            .collect();
+        let mut matches: HashMap<&str, (bool, Option<PathBuf>)> = HashMap::new();
+        for (index, name) in names.into_iter().enumerate() {
+            if index == DIRECTORY_ENTRY_LIMIT {
+                return None;
+            }
+            let name = name.ok()?;
+            let candidate = Path::new(&name);
+            for (suffix, target) in &expected {
+                if candidate.file_stem() != target.file_stem()
+                    || !candidate
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| {
+                            target
+                                .extension()
+                                .and_then(|ext| ext.to_str())
+                                .is_some_and(|wanted| ext.eq_ignore_ascii_case(wanted))
+                        })
+                {
+                    continue;
+                }
+                let exact = candidate.file_name() == target.file_name();
+                let path = target.with_file_name(&name);
+                match matches.entry(suffix) {
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert((exact, Some(path)));
+                    }
+                    std::collections::hash_map::Entry::Occupied(mut entry) => {
+                        if exact {
+                            entry.insert((true, Some(path)));
+                        } else if !entry.get().0 {
+                            entry.insert((false, None));
+                        }
+                    }
+                }
+            }
+        }
+        Some(
+            matches
+                .into_iter()
+                .filter_map(|(suffix, (_, path))| path.map(|path| (suffix, path)))
+                .collect(),
+        )
+    }
+}
+
+fn all_suffixes() -> impl Iterator<Item = &'static str> {
+    FORMATS
+        .iter()
+        .chain(TRANSLATIONS)
+        .chain(ROMANIZATIONS)
+        .copied()
+}
 
 struct Candidate {
     raw: String,
@@ -100,11 +219,16 @@ fn decode_sidecar(bytes: &[u8]) -> Option<String> {
     Some(text)
 }
 
-fn candidates(path: &Path, root: &Path, suffixes: &[&str], artist: Option<&str>) -> Vec<Candidate> {
+fn candidates(
+    sidecars: &Sidecars,
+    root: &Path,
+    suffixes: &[&str],
+    artist: Option<&str>,
+) -> Vec<Candidate> {
     suffixes
         .iter()
         .filter_map(|suffix| {
-            sidecar(&path.with_extension(suffix), root)
+            sidecar(sidecars.paths.get(suffix)?, root)
                 .and_then(|raw| Candidate::parse(&raw, artist))
         })
         .collect()
@@ -125,7 +249,8 @@ fn best(candidates: &[Candidate]) -> Option<usize> {
 pub(super) fn read(path: &Path, root: &Path) -> Value {
     let (embedded, artist) = super::metadata::embedded_lyrics(path);
     let artist = artist.as_deref();
-    let mut options = candidates(path, root, FORMATS, artist);
+    let sidecars = Sidecars::discover(path, root);
+    let mut options = candidates(&sidecars, root, FORMATS, artist);
     let source = if options.is_empty() {
         options = embedded
             .iter()
@@ -161,24 +286,8 @@ pub(super) fn read(path: &Path, root: &Path) -> Value {
     }
     // Explicit companion names only. Nearby/loosely similar filenames require
     // user confirmation and are deliberately not searched or guessed here.
-    let translations = candidates(
-        path,
-        root,
-        &["translation.lrc", "trans.lrc", "tlrc"],
-        artist,
-    );
-    let romanizations = candidates(
-        path,
-        root,
-        &[
-            "romanization.yrc",
-            "romanization.lrc",
-            "romaji.lrc",
-            "roma.lrc",
-            "romalrc",
-        ],
-        artist,
-    );
+    let translations = candidates(&sidecars, root, TRANSLATIONS, artist);
+    let romanizations = candidates(&sidecars, root, ROMANIZATIONS, artist);
     let translation = best(&translations).map(|i| translations[i].raw.as_str());
     let romanization = best(&romanizations).map(|i| romanizations[i].raw.as_str());
     if translation.is_some() || romanization.is_some() {
@@ -205,6 +314,118 @@ mod tests {
     const ORIGINAL: &str = "[1000,2000](1000,800,0)そ(1800,1200,0)ら";
     const ROMAN: &str = "[1000,2000](1000,800,0)so (1800,1200,0)ra";
     const TRANSLATION: &str = "[00:01.00]天空";
+
+    #[test]
+    fn mixed_case_extensions_preserve_rich_lyrics_and_explicit_companions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let media = root.join("曲 # 1.flac");
+        let files = [
+            ("lrc", "[00:01.00]そら"),
+            ("YrC", ORIGINAL),
+            ("translation.LRC", TRANSLATION),
+            ("romanization.YRC", ROMAN),
+        ];
+        for (suffix, text) in files {
+            std::fs::write(media.with_extension(suffix), text).unwrap();
+        }
+        let result = read(&media, &root);
+        assert_eq!(result["source"], "sidecar");
+        assert_eq!(result["rawLrc"], ORIGINAL);
+        let line = &result["parsedLines"][0];
+        assert_eq!(line["translation"], "天空");
+        assert_eq!(line["romanization"], "so ra");
+        assert_eq!(line["words"][0]["endTime"], 1.8);
+        assert_eq!(line["romanizationWords"][1]["endTime"], 3.0);
+        for (suffix, text) in files {
+            assert_eq!(
+                std::fs::read_to_string(media.with_extension(suffix)).unwrap(),
+                text
+            );
+        }
+        // Do not cache a directory snapshot across lyric requests.
+        std::fs::write(media.with_extension("YrC"), "[1000,2000](1000,2000,0)new").unwrap();
+        assert_eq!(read(&media, &root)["parsedLines"][0]["lrc"], "new");
+    }
+
+    #[test]
+    fn case_collisions_are_order_independent_and_stems_remain_exact() {
+        // Synthetic directory entries exercise case-sensitive filesystem rules
+        // on Windows hosts as well; no dependence on the host's case folding.
+        let media = Path::new("music/song.flac");
+        let names = [
+            "song.LRC",
+            "song.LrC", // Ambiguous without an exact lowercase name.
+            "song.YRC",
+            "song.yrc", // Exact name always wins.
+            "Song.ttml",
+            "song .ttml",
+            "song-other.ttml",
+            "song.translation.LrC",
+            "song.Translation.lrc",
+            "song.ROMANIZATION.yrc",
+            "song.lrc.bak",
+        ];
+        let select = |names: Vec<&str>| {
+            Sidecars::select(
+                media,
+                names.into_iter().map(|name| Ok(OsString::from(name))),
+            )
+            .unwrap()
+        };
+        let forward = select(names.to_vec());
+        let reverse = select(names.into_iter().rev().collect());
+        assert_eq!(forward, reverse);
+        assert_eq!(forward.len(), 2);
+        assert_eq!(forward["yrc"], Path::new("music/song.yrc"));
+        assert_eq!(
+            forward["translation.lrc"],
+            Path::new("music/song.translation.LrC")
+        );
+        let exact = select(vec!["song.LRC", "song.LrC", "song.lrc"]);
+        assert_eq!(exact["lrc"], Path::new("music/song.lrc"));
+        assert_eq!(exact, select(vec!["song.lrc", "song.LrC", "song.LRC"]));
+    }
+
+    #[test]
+    fn incomplete_enumeration_never_publishes_partial_case_matches() {
+        let media = Path::new("music/song.flac");
+        let complete = std::iter::once(Ok(OsString::from("song.LRC")))
+            .chain((1..DIRECTORY_ENTRY_LIMIT).map(|_| Ok(OsString::from("other.flac"))));
+        assert!(
+            Sidecars::select(media, complete)
+                .unwrap()
+                .contains_key("lrc")
+        );
+        let incomplete = std::iter::once(Ok(OsString::from("song.LRC")))
+            .chain((0..DIRECTORY_ENTRY_LIMIT).map(|_| Ok(OsString::from("other.flac"))));
+        assert!(Sidecars::select(media, incomplete).is_none());
+        assert!(
+            Sidecars::select(
+                media,
+                [
+                    Ok(OsString::from("song.LRC")),
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+                ]
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn discovery_does_not_recurse_or_read_outside_root_or_directories() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let media = root.join("song.flac");
+        std::fs::create_dir(root.join("nested")).unwrap();
+        std::fs::write(root.join("nested/song.LRC"), TRANSLATION).unwrap();
+        std::fs::create_dir(media.with_extension("YRC")).unwrap();
+        assert_eq!(read(&media, &root)["source"], "none");
+        let outside = tempfile::tempdir().unwrap();
+        let outside_media = outside.path().canonicalize().unwrap().join("song.flac");
+        std::fs::write(outside_media.with_extension("LRC"), TRANSLATION).unwrap();
+        assert!(Sidecars::discover(&outside_media, &root).paths.is_empty());
+    }
 
     fn utf16(text: &str, little: bool) -> Vec<u8> {
         let mut bytes = if little {

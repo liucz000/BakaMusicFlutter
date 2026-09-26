@@ -532,7 +532,7 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
     let resolve = request(json!({"op":"resolveAsset","handle":handle,"assetId":asset["id"]}));
     let resolved = owner.command(resolve.clone()).unwrap();
     let resolve_lyrics = request(json!({"op":"resolveLyrics","handle":handle,"assetId":asset["id"]}));
-    std::fs::write(file.with_extension("lrc"), "[00:01.00]原目录歌词").unwrap();
+    std::fs::write(file.with_extension("LrC"), "[00:01.00]原目录歌词").unwrap();
     let lyric = owner.command(resolve_lyrics.clone()).unwrap();
     assert_eq!(lyric["trackId"], asset["trackId"]);
     assert_eq!(lyric["lyrics"]["source"], "sidecar");
