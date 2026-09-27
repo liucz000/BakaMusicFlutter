@@ -68,12 +68,115 @@ class Session extends Fake implements LocalMusicSession {
   }
 }
 
+class MultipleLibrary extends Library {
+  final roots = <String, LocalSource>{
+    for (final id in ['a', 'b'])
+      id: LocalSource.fromJson({
+        'id': id,
+        'label': id,
+        'kind': 'directory',
+        'grantRef': '${AndroidLocalDirectory.prefix}/storage/$id',
+        'generation': '1',
+        'availability': 'available',
+      }),
+  };
+  @override
+  Future<List<LocalSource>> sourcePage({
+    String? afterId,
+    int limit = 100,
+  }) async => afterId == null
+      ? [roots['a']!]
+      : afterId == 'a'
+      ? [roots['b']!]
+      : [];
+  @override
+  Future<LocalSource> setSourceAvailability({
+    required String source,
+    required String generation,
+    required LocalSourceAvailability availability,
+  }) async {
+    final updated = LocalSource.fromJson({
+      'id': source,
+      'label': source,
+      'kind': 'directory',
+      'grantRef': '${AndroidLocalDirectory.prefix}/storage/$source',
+      'generation': generation,
+      'availability': availability.name,
+    });
+    roots[source] = updated;
+    return updated;
+  }
+}
+
+class MultipleSession extends Session {
+  final _library = MultipleLibrary();
+  @override
+  MultipleLibrary get library => _library;
+  @override
+  Future<void> selectSource(String id) async {
+    selected = library.roots[id];
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('cc.baka.music/documents');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  test('failed volume probe preserves root and restores subsequent pages; retry recovers', () async {
+    final session = MultipleSession();
+    var broken = true;
+    final adapter = AndroidLocalDirectory(
+      requestAccess: () async {
+        fail('unexpected prompt');
+      },
+    );
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      final path = (call.arguments as Map)['directory'];
+      if (path == '/storage/a' && broken) {
+        throw PlatformException(code: 'volume_io', message: 'private path');
+      }
+      return {'availability': 'available', 'directory': path};
+    });
+    await adapter.restore(session);
+    expect(
+      session.library.roots['a']!.availability,
+      LocalSourceAvailability.offline,
+    );
+    expect(
+      session.library.roots['b']!.availability,
+      LocalSourceAvailability.available,
+    );
+    expect(session.library.bindings, ['/storage/b']);
+    expect(session.selected!.id, 'b');
+    expect(session.imports, isEmpty);
+    broken = false;
+    await adapter.restore(session);
+    expect(
+      session.library.roots['a']!.availability,
+      LocalSourceAvailability.available,
+    );
+    expect(session.library.bindings, [
+      '/storage/b',
+      '/storage/a',
+      '/storage/b',
+    ]);
+    expect(session.imports, isEmpty);
+  });
+  test('restore does not hide malformed platform protocol responses', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => {'availability': 'unknown'},
+    );
+    final session = Session();
+    await expectLater(
+      AndroidLocalDirectory().restore(session),
+      throwsFormatException,
+    );
+    expect(session.library.bindings, isEmpty);
+  });
+
   test('cancel does not request access; selection scans original canonical directory', () async {
     final session = Session();
     var requests = 0;

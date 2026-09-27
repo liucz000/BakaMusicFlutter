@@ -840,3 +840,15 @@ P0 尚未退出：普通本地歌单、跨来源浏览/收藏总览、冷启动�
 - 两个变更 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未修改 native 代码、导航主题或 iOS 实现。
 
 下一步仍为 P0 的默认纯本地壳层、全链网络隔离、来源恢复交互及 Android 冷启动/后台设备验收。
+
+
+## 切片 44：P0 单来源探测异常隔离
+
+状态：实现与 Windows host 验证完成（this commit），Android 设备待验。
+
+- Android 目录恢复逐来源捕获平台探测的 `PlatformException`，通过既有 Rust 来源事务标记离线，继续恢复后续分页中的目录。一个卷探测失败不再使整个本地 session 打开失败；来源引用保留，下次恢复探测成功可重新绑定。
+- 仅处理平台探测异常；未知响应格式、数据库错误和绑定失败仍向上传递，未把所有故障静默吞掉。没有新增扫描、权限请求或队列修改；来源代际与失效策略沿用 Rust。
+- `flutter test --no-pub --concurrency=1 test/android_local_directory_test.dart test/android_local_music_runtime_test.dart test/local_playback_test.dart`：9 项通过。新增失败来源/后续分页恢复、下次重试恢复与非法协议响应拒绝回归；平台探测为 mock，播放测试音频 sink 为 fake。
+- 两个变更 Dart 文件定向 analyze 零问题，`git diff --check` 通过；未改导航、主题、native 代码或 iOS 实现。
+
+范围仍为 P0 的故障恢复增量；默认纯本地壳层、全链网络隔离、来源恢复交互及设备验收未完成，暂不推进 P1。

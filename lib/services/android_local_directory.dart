@@ -64,7 +64,15 @@ class AndroidLocalDirectory {
       for (final source in page) {
         if (!(source.grantRef?.startsWith(prefix) ?? false)) continue;
         final path = source.grantRef!.substring(prefix.length);
-        final (availability, canonical) = await _verify(path);
+        LocalSourceAvailability availability;
+        String? canonical;
+        try {
+          (availability, canonical) = await _verify(path);
+        } on PlatformException {
+          // A failed volume probe must not prevent other roots from restoring.
+          // Persist unavailable status through Rust so stale bindings fail closed.
+          availability = LocalSourceAvailability.offline;
+        }
         var effective = availability;
         // A replaced mount/symlink must not silently retarget a saved source.
         if (canonical != null && canonical != path) {
