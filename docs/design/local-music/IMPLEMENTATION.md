@@ -852,3 +852,15 @@ P0 尚未退出：普通本地歌单、跨来源浏览/收藏总览、冷启动�
 - 两个变更 Dart 文件定向 analyze 零问题，`git diff --check` 通过；未改导航、主题、native 代码或 iOS 实现。
 
 范围仍为 P0 的故障恢复增量；默认纯本地壳层、全链网络隔离、来源恢复交互及设备验收未完成，暂不推进 P1。
+
+
+## 切片 45：P0 主动重扫探测失败状态修复
+
+状态：实现与 Windows host 回归完成（this commit）；Android 实机待验。
+
+- 主动重扫现与启动恢复共用已保存目录探测处理。平台探测抛出异常时，调用原有 Rust 来源事务标记离线，刷新选中来源并报告不可用，不进入扫描；保留再次主动重扫的路径。
+- 探测恢复后，重试可进入原有目录导入/扫描流程。新目录选择仍严格报错，未知平台响应/相对路径不会被转换为正常离线结果。业务状态与代际管理继续复用 Rust，未添加 Dart 曲库规则。
+- `flutter test --no-pub --concurrency=1 test/android_local_directory_test.dart test/android_local_music_runtime_test.dart test/local_playback_test.dart`：11 项通过。新增重扫异常标记离线、再次点击重试、非法平台路径拒绝测试；已有目录恢复与真实 Rust/SQLite 播放回归通过，平台探测及音频输出仍为 host fake。
+- 两个 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未修改导航/主题或 iOS 实现。
+
+P0 仍缺默认纯本地壳层、全链网络隔离、完整来源恢复交互及设备验收；本片不宣称 P0 完成。

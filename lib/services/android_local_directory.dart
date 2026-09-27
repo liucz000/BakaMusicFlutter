@@ -35,6 +35,16 @@ class AndroidLocalDirectory {
     }
   }
 
+  /// Existing roots stay visible but unavailable after an OS probe failure.
+  /// Protocol errors still propagate; selecting a new root uses strict verification.
+  Future<(LocalSourceAvailability, String?)> _verifySaved(String path) async {
+    try {
+      return await _verify(path);
+    } on PlatformException {
+      return (LocalSourceAvailability.offline, null);
+    }
+  }
+
   Future<bool> chooseAndScan(LocalMusicSession session) async {
     final path = await _channel.invokeMethod<String>('pickLocalMusicDirectory');
     if (path == null) return false;
@@ -64,15 +74,7 @@ class AndroidLocalDirectory {
       for (final source in page) {
         if (!(source.grantRef?.startsWith(prefix) ?? false)) continue;
         final path = source.grantRef!.substring(prefix.length);
-        LocalSourceAvailability availability;
-        String? canonical;
-        try {
-          (availability, canonical) = await _verify(path);
-        } on PlatformException {
-          // A failed volume probe must not prevent other roots from restoring.
-          // Persist unavailable status through Rust so stale bindings fail closed.
-          availability = LocalSourceAvailability.offline;
-        }
+        final (availability, canonical) = await _verifySaved(path);
         var effective = availability;
         // A replaced mount/symlink must not silently retarget a saved source.
         if (canonical != null && canonical != path) {
@@ -110,7 +112,7 @@ class AndroidLocalDirectory {
       // Still refresh source availability after a declined permission request.
     }
     final path = source.grantRef!.substring(prefix.length);
-    final (availability, canonical) = await _verify(path);
+    final (availability, canonical) = await _verifySaved(path);
     if (availability != LocalSourceAvailability.available ||
         canonical != path) {
       await session.library.setSourceAvailability(

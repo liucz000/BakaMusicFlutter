@@ -252,6 +252,52 @@ void main() {
     },
   );
   test(
+    'failed rescan probe marks source offline and explicit retry starts scan',
+    () async {
+      final session = Session()
+        ..selected = source(LocalSourceAvailability.available);
+      var failed = true;
+      var requests = 0;
+      final adapter = AndroidLocalDirectory(
+        requestAccess: () async {
+          requests++;
+        },
+      );
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        if (failed) throw PlatformException(code: 'volume_io');
+        return {'availability': 'available', 'directory': '/storage/Music'};
+      });
+      await expectLater(adapter.rescan(session), throwsStateError);
+      expect(session.selected!.id, 's');
+      expect(session.selected!.availability, LocalSourceAvailability.offline);
+      expect(session.imports, isEmpty);
+      expect(session.library.bindings, isEmpty);
+      failed = false;
+      expect(await adapter.rescan(session), isTrue);
+      expect(session.imports, ['/storage/Music']);
+      expect(requests, 2);
+    },
+  );
+  test(
+    'rescan rejects malformed platform data without starting a scan',
+    () async {
+      final session = Session()
+        ..selected = source(LocalSourceAvailability.available);
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => {
+          'availability': 'available',
+          'directory': 'relative/path',
+        },
+      );
+      await expectLater(
+        AndroidLocalDirectory(requestAccess: () async {}).rescan(session),
+        throwsFormatException,
+      );
+      expect(session.imports, isEmpty);
+    },
+  );
+  test(
     'rescan refreshes denied permission without starting a destructive scan',
     () async {
       final session = Session()
