@@ -114,6 +114,8 @@ class Library extends Fake implements LocalLibraryService {
 }
 
 class MixedFavorites extends Library {
+  Completer<LocalSource>? sourcePending;
+  bool revoked = false;
   @override
   Future<List<LocalMetadataEntry>> allFavoritesPage({
     String? query,
@@ -124,14 +126,19 @@ class MixedFavorites extends Library {
     entry('b', sourceId: 'denied-root', favorite: true),
   ];
   @override
-  Future<LocalSource> source(String id) async => LocalSource.fromJson({
-    'id': id,
-    'label': id,
-    'kind': 'directory',
-    'grantRef': 'private',
-    'generation': '1',
-    'availability': id == 'denied-root' ? 'permissionRequired' : 'available',
-  });
+  Future<LocalSource> source(String id) async {
+    if (sourcePending != null) return sourcePending!.future;
+    return LocalSource.fromJson({
+      'id': id,
+      'label': id,
+      'kind': 'directory',
+      'grantRef': 'private',
+      'generation': '1',
+      'availability': revoked || id == 'denied-root'
+          ? 'permissionRequired'
+          : 'available',
+    });
+  }
 }
 
 Widget host(
@@ -153,6 +160,60 @@ Widget host(
 );
 
 void main() {
+  testWidgets('revoked source at click does not replace playback queue', (
+    tester,
+  ) async {
+    final library = MixedFavorites();
+    var plays = 0;
+    await tester.pumpWidget(
+      host(
+        library,
+        source: null,
+        play: (_) async {
+          plays++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    library.revoked = true;
+    final button = find.widgetWithText(MiuixTextButton, '播放').first;
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(plays, 0);
+    expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
+    expect(tester.widget<MiuixTextButton>(button).onPressed, isNull);
+  });
+  testWidgets('leaving during source recheck prevents late playback', (
+    tester,
+  ) async {
+    final library = MixedFavorites();
+    var plays = 0;
+    await tester.pumpWidget(
+      host(
+        library,
+        source: null,
+        play: (_) async {
+          plays++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final source = await library.source('online-root');
+    library.sourcePending = Completer<LocalSource>();
+    final button = find.widgetWithText(MiuixTextButton, '播放').first;
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    library.sourcePending!.complete(source);
+    await tester.pumpAndSettle();
+    expect(plays, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'global favorites check availability for each source and send stable identity',
     (tester) async {

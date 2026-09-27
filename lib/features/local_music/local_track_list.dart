@@ -231,8 +231,21 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _playFailed = false;
     });
     final metadata = entry.metadata;
+    final library = widget.library;
+    final onPlay = widget.onPlay;
     try {
-      await widget.onPlay(
+      final source = await library.source(entry.asset.sourceId);
+      if (!mounted || request != _request) return;
+      setState(() {
+        _sources[source.id] = source;
+        if (widget.source != null) _source = source;
+      });
+      if (!entry.asset.available ||
+          source.availability != LocalSourceAvailability.available) {
+        setState(() => _playFailed = true);
+        return;
+      }
+      await onPlay(
         Track(
           platform: Track.localPlatform,
           id: entry.asset.trackId,
