@@ -160,6 +160,69 @@ impl Library {
         Ok(())
     }
 
+    /// Swap with a neighbor across page boundaries, without touching playback.
+    /// The observed position prevents a stale/replayed move from moving twice.
+    pub fn move_playlist_track(
+        &mut self,
+        playlist: &str,
+        track: &str,
+        asset: &str,
+        expected_position: u64,
+        direction: &str,
+    ) -> Result<bool> {
+        let neighbor_sql = match direction {
+            "up" => {
+                "SELECT track_id,position FROM playlist_entries WHERE playlist_id=?1 AND position<?2 ORDER BY position DESC LIMIT 1"
+            }
+            "down" => {
+                "SELECT track_id,position FROM playlist_entries WHERE playlist_id=?1 AND position>?2 ORDER BY position LIMIT 1"
+            }
+            _ => return Err(Error::InvalidInput),
+        };
+        let expected = signed(expected_position)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let spare: i64 = tx
+            .query_row(
+                "SELECT next_position FROM playlists WHERE id=?1",
+                [playlist],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::PlaylistMissing)?;
+        let current: i64 = tx.query_row(
+            "SELECT e.position FROM playlist_entries e JOIN tracks t ON t.id=e.track_id WHERE e.playlist_id=?1 AND e.track_id=?2 AND t.asset_id=?3",
+            params![playlist, track, asset], |r| r.get(0),
+        ).optional()?.ok_or(Error::AssetMissing)?;
+        if current != expected {
+            return Err(Error::InvalidInput);
+        }
+        let neighbor: Option<(String, i64)> = tx
+            .query_row(neighbor_sql, params![playlist, current], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let Some((other, position)) = neighbor else {
+            return Ok(false);
+        };
+        // Positive spare slot respects UNIQUE and CHECK constraints throughout.
+        tx.execute(
+            "UPDATE playlist_entries SET position=?3 WHERE playlist_id=?1 AND track_id=?2",
+            params![playlist, track, spare],
+        )?;
+        tx.execute(
+            "UPDATE playlist_entries SET position=?3 WHERE playlist_id=?1 AND track_id=?2",
+            params![playlist, other, current],
+        )?;
+        tx.execute(
+            "UPDATE playlist_entries SET position=?3 WHERE playlist_id=?1 AND track_id=?2",
+            params![playlist, track, position],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn playlist_page(
         &self,
         playlist: &str,
@@ -222,6 +285,82 @@ mod tests {
         )
         .unwrap();
         lib.page(source, None, 1).unwrap().remove(0)
+    }
+
+    #[test]
+    fn reorder_is_atomic_identity_checked_and_durable() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let first_source = lib.create_source().unwrap();
+        let second_source = lib.create_source().unwrap();
+        let a = import(&mut lib, &first_source);
+        let b = import(&mut lib, &second_source);
+        let list = lib.create_playlist("Order").unwrap();
+        for asset in [&a, &b] {
+            lib.set_playlist_track(&list.id, &asset.track_id, &asset.id, true)
+                .unwrap();
+        }
+        let snapshot = lib.playlist_playback(&list.id).unwrap();
+        assert!(
+            !lib.move_playlist_track(&list.id, &a.track_id, &a.id, 1, "up")
+                .unwrap()
+        );
+        assert!(
+            !lib.move_playlist_track(&list.id, &b.track_id, &b.id, 2, "down")
+                .unwrap()
+        );
+        assert!(
+            lib.move_playlist_track(&list.id, &a.track_id, &b.id, 1, "down")
+                .is_err()
+        );
+        assert!(
+            lib.move_playlist_track(&list.id, &a.track_id, &a.id, 1, "invalid")
+                .is_err()
+        );
+        assert!(
+            lib.move_playlist_track(&list.id, &a.track_id, &a.id, 1, "down")
+                .unwrap()
+        );
+        assert!(
+            lib.move_playlist_track(&list.id, &a.track_id, &a.id, 1, "down")
+                .is_err()
+        );
+        assert_eq!(
+            lib.playlist_page(&list.id, 0, 1).unwrap()[0].entry.asset.id,
+            b.id
+        );
+        assert_eq!(
+            lib.playlist_page(&list.id, 1, 1).unwrap()[0].entry.asset.id,
+            a.id
+        );
+        assert_eq!(snapshot["tracks"][0]["asset"]["id"], a.id);
+        assert_eq!(
+            lib.playlist_playback(&list.id).unwrap()["tracks"][0]["asset"]["id"],
+            b.id
+        );
+        lib.db.execute_batch("CREATE TEMP TRIGGER fail_reorder BEFORE UPDATE OF position ON playlist_entries WHEN NEW.position=2 BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            lib.move_playlist_track(&list.id, &a.track_id, &a.id, 2, "up")
+                .is_err()
+        );
+        assert_eq!(
+            lib.playlist_page(&list.id, 0, 1).unwrap()[0].entry.asset.id,
+            b.id
+        );
+        lib.db.execute_batch("DROP TRIGGER fail_reorder;").unwrap();
+        lib.set_source_availability(&first_source, 1, "offline")
+            .unwrap();
+        assert!(
+            lib.move_playlist_track(&list.id, &a.track_id, &a.id, 2, "up")
+                .unwrap()
+        );
+        drop(lib);
+        let lib = Library::open(path).unwrap();
+        let entries = lib.playlist_page(&list.id, 0, 50).unwrap();
+        assert_eq!(entries[0].entry.asset.id, a.id);
+        assert_eq!(entries[1].entry.asset.id, b.id);
+        assert_eq!(entries[0].source_availability, "offline");
     }
 
     #[test]

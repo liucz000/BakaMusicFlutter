@@ -30,6 +30,20 @@ class Playlists extends Fake implements LocalLibraryService {
   final titles = <String, String>{};
   final members = <String>{'a', 'b'};
   final changes = <(String, String, bool)>[];
+  final moves = <(String, String, String, bool)>[];
+  @override
+  Future<bool> movePlaylistTrack(
+    String id, {
+    required String trackId,
+    required String assetId,
+    required String expectedPosition,
+    required bool up,
+  }) async {
+    if (failing) throw StateError('private/path');
+    moves.add((trackId, assetId, expectedPosition, up));
+    return true;
+  }
+
   bool failing = false;
   bool emptySnapshot = false;
   bool sourceOffline = false;
@@ -162,6 +176,33 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('reorder sends stable identity even offline without playback', (
+    tester,
+  ) async {
+    final library = Playlists()..titles['p'] = 'Saved';
+    await tester.pumpWidget(
+      host(
+        LocalPlaylistsPage(
+          library: library,
+          onPlay: (_) async {
+            fail('reorder must not play');
+          },
+          onPlayQueue: (_) async {
+            fail('reorder must not replace queue');
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tapText(tester, '打开歌单');
+    await tapText(tester, '上移');
+    expect(library.moves.single, ('track-b', 'b', '2', true));
+    library.failing = true;
+    await tapText(tester, '下移');
+    expect(library.moves, hasLength(1));
+    expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
+  });
+
   testWidgets(
     'playlist source changes block single and confirmed whole playback',
     (tester) async {

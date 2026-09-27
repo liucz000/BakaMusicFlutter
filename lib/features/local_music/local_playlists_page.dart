@@ -412,6 +412,23 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                     );
                                   }),
                           ),
+                          for (final up in [true, false])
+                            MiuixTextButton(
+                              tr(up ? '上移' : '下移'),
+                              minHeight: 48,
+                              onPressed: disabled
+                                  ? null
+                                  : () => _run(() async {
+                                      await widget.library.movePlaylistTrack(
+                                        selected.id,
+                                        trackId: item.track.asset.trackId,
+                                        assetId: item.track.asset.id,
+                                        expectedPosition: item.position,
+                                        up: up,
+                                      );
+                                      if (mounted) await _load();
+                                    }),
+                            ),
                           MiuixTextButton(
                             tr('移出歌单'),
                             minHeight: 48,

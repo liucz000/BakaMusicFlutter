@@ -74,6 +74,42 @@ void main() {
       ),
       throwsA(isA<RustBridgeException>()),
     );
+    expect(
+      await library.movePlaylistTrack(
+        playlist.id,
+        trackId: first.track.asset.trackId,
+        assetId: first.track.asset.id,
+        expectedPosition: first.position,
+        up: false,
+      ),
+      isTrue,
+    );
+    expect(
+      (await library.playlistPage(playlist.id)).first.track.asset.id,
+      assets.first.id,
+    );
+    await expectLater(
+      library.movePlaylistTrack(
+        playlist.id,
+        trackId: first.track.asset.trackId,
+        assetId: first.track.asset.id,
+        expectedPosition: first.position,
+        up: false,
+      ),
+      throwsA(isA<RustBridgeException>()),
+    );
+    expect(snapshot.tracks.first.asset.id, assets.last.id);
+    final moved = (await library.playlistPage(playlist.id)).last;
+    expect(
+      await library.movePlaylistTrack(
+        playlist.id,
+        trackId: moved.track.asset.trackId,
+        assetId: moved.track.asset.id,
+        expectedPosition: moved.position,
+        up: true,
+      ),
+      isTrue,
+    );
     await library.renamePlaylist(playlist.id, 'Renamed');
     await library.close();
     library = await LocalLibraryService.open(

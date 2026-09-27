@@ -179,6 +179,13 @@ enum Action {
         asset_id: String,
         present: bool,
     },
+    MovePlaylistTrack {
+        id: String,
+        track_id: String,
+        asset_id: String,
+        expected_position: String,
+        direction: String,
+    },
     PlaylistPlayback {
         id: String,
     },
@@ -605,6 +612,19 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.set_playlist_track(&id, &track_id, &asset_id, present)?;
             Value::Null
         }
+        Action::MovePlaylistTrack {
+            id,
+            track_id,
+            asset_id,
+            expected_position,
+            direction,
+        } => json!(library.move_playlist_track(
+            &id,
+            &track_id,
+            &asset_id,
+            counter(&expected_position)?,
+            &direction
+        )?),
         Action::PlaylistPlayback { id } => library.playlist_playback(&id)?,
         Action::PlaylistPage {
             id,

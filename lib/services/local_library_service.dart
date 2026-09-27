@@ -487,6 +487,21 @@ class LocalLibraryService {
     });
   }
 
+  Future<bool> movePlaylistTrack(
+    String id, {
+    required String trackId,
+    required String assetId,
+    required String expectedPosition,
+    required bool up,
+  }) async => await _action({
+    'op': 'movePlaylistTrack',
+    'id': id,
+    'trackId': trackId,
+    'assetId': assetId,
+    'expectedPosition': expectedPosition,
+    'direction': up ? 'up' : 'down',
+  }) as bool;
+
   Future<LocalPlaylistPlayback> playlistPlayback(String id) async =>
       LocalPlaylistPlayback.fromJson(
         await _action({'op': 'playlistPlayback', 'id': id})

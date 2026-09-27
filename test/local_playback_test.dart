@@ -323,7 +323,6 @@ void main() {
         );
       }
       final snapshot = await library.playlistPlayback(playlist.id);
-      await library.deletePlaylist(playlist.id);
       await player.playQueue(
         snapshot.tracks
             .map(
@@ -345,6 +344,16 @@ void main() {
       expect(handler.mediaItem.value?.artist, 'Artist / Duo');
       expect(handler.mediaItem.value?.duration, const Duration(seconds: 1));
       expect(audio.plays, 1);
+      final queueBeforeReorder = bridge.playbackQueue({'command': 'snapshot'});
+      final firstEntry = (await library.playlistPage(playlist.id)).first;
+      await library.movePlaylistTrack(playlist.id,
+        trackId: firstEntry.track.asset.trackId,
+        assetId: firstEntry.track.asset.id,
+        expectedPosition: firstEntry.position, up: false);
+      expect((await library.playlistPage(playlist.id)).first.track.asset.id, assets.last.id);
+      expect(bridge.playbackQueue({'command': 'snapshot'}), queueBeforeReorder);
+      expect(audio.installed, hasLength(1));
+      await library.deletePlaylist(playlist.id);
       // Adopt only valid legacy local identities; online/orphaned/corrupt rows
       // remain untouched. Playback and notification actions share native state.
       final legacyFavorite = tracks.first;
