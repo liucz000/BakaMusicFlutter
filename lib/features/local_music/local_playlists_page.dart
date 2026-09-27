@@ -3,6 +3,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
+import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
@@ -13,10 +14,12 @@ class LocalPlaylistsPage extends StatefulWidget {
     super.key,
     required this.library,
     required this.onPlay,
+    this.onPlayQueue,
     this.addEntry,
   });
   final LocalLibraryService library;
   final Future<void> Function(Track) onPlay;
+  final Future<void> Function(List<Track>)? onPlayQueue;
   final LocalMetadataEntry? addEntry;
 
   @override
@@ -33,6 +36,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   String? _cursor;
   bool _loading = true, _busy = false, _failed = false;
   int _request = 0;
+  bool _tooLarge = false;
 
   @override
   void initState() {
@@ -57,6 +61,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     setState(() {
       _loading = true;
       _failed = false;
+      _tooLarge = false;
     });
     try {
       final selected = _selected;
@@ -89,11 +94,19 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     setState(() {
       _busy = true;
       _failed = false;
+      _tooLarge = false;
     });
     try {
       await action();
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          _tooLarge =
+              error is RustBridgeException &&
+              error.message.contains('local_library_playlist_too_large');
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -119,6 +132,65 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       await _load(reset: true);
     }
   }
+
+  Future<void> _playAll() => _run(() async {
+    final snapshot = await widget.library.playlistPlayback(_selected!.id);
+    if (!mounted) return;
+    if (snapshot.tracks.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('暂无可播放曲目')),
+          content: Text(tr('歌单为空或来源暂不可用，当前队列保持不变。')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(tr('确定')),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('播放全部')),
+        content: Text(
+          tr('将替换当前队列并播放 {0} 首歌曲，跳过 {1} 首暂不可用曲目。', [
+            snapshot.tracks.length,
+            snapshot.skipped,
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('取消')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('开始播放')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await widget.onPlayQueue!(
+      snapshot.tracks
+          .map(
+            (entry) => Track(
+              platform: Track.localPlatform,
+              id: entry.asset.trackId,
+              title: entry.metadata?.title ?? tr('未读取标题'),
+              artists: entry.metadata?.artists ?? const [],
+              album: entry.metadata?.album,
+              durationMs: entry.metadata?.durationMs,
+              raw: {'assetId': entry.asset.id},
+            ),
+          )
+          .toList(growable: false),
+    );
+  });
 
   Future<void> _delete() async {
     final playlist = _selected!;
@@ -189,7 +261,14 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                     ),
                   if (selected != null)
                     Text(tr('{0} 首', [selected.trackCount])),
-                  if (_failed) Text(tr('歌单操作失败，请重试。')),
+                  if (_failed)
+                    Text(
+                      tr(
+                        _tooLarge
+                            ? '歌单过大，无法整单播放。请拆分歌单后重试，当前队列保持不变。'
+                            : '歌单操作失败，请重试。',
+                      ),
+                    ),
                   if (_loading || _busy) Text(tr('正在处理…')),
                   TextField(
                     key: const ValueKey('local-playlist-name'),
@@ -239,6 +318,12 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                   _name.clear();
                                   _load(reset: true);
                                 },
+                        ),
+                      if (selected != null && widget.onPlayQueue != null)
+                        MiuixTextButton(
+                          tr('播放全部'),
+                          minHeight: 48,
+                          onPressed: disabled ? null : _playAll,
                         ),
                       if (selected != null)
                         MiuixTextButton(

@@ -487,6 +487,12 @@ class LocalLibraryService {
     });
   }
 
+  Future<LocalPlaylistPlayback> playlistPlayback(String id) async =>
+      LocalPlaylistPlayback.fromJson(
+        await _action({'op': 'playlistPlayback', 'id': id})
+            as Map<String, dynamic>,
+      );
+
   Future<List<LocalPlaylistEntry>> playlistPage(
     String id, {
     String afterPosition = '0',
@@ -609,4 +615,17 @@ class LocalLibraryService {
       },
     ]);
   });
+}
+
+/// Immutable native snapshot unaffected by later playlist edits.
+class LocalPlaylistPlayback {
+  LocalPlaylistPlayback.fromJson(Map<String, dynamic> json)
+    : tracks = List.unmodifiable(
+        (json['tracks'] as List).map(
+          (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+        ),
+      ),
+      skipped = json['skipped'] as int;
+  final List<LocalMetadataEntry> tracks;
+  final int skipped;
 }

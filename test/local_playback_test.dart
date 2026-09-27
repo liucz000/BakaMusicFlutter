@@ -306,7 +306,30 @@ void main() {
       player.setLocalMediaResolver(local);
       lyricPending.complete(localLyric);
       await lateRejected;
-      await player.playAt(0);
+      final playlist = await library.createPlaylist('Queue fixture');
+      for (final asset in assets) {
+        await library.setPlaylistTrack(
+          playlist.id,
+          trackId: asset.trackId,
+          assetId: asset.id,
+          present: true,
+        );
+      }
+      final snapshot = await library.playlistPlayback(playlist.id);
+      await library.deletePlaylist(playlist.id);
+      await player.playQueue(
+        snapshot.tracks
+            .map(
+              (entry) => Track(
+                platform: Track.localPlatform,
+                id: entry.asset.trackId,
+                title: entry.metadata?.title ?? 'Unknown',
+                artists: entry.metadata?.artists ?? const [],
+                raw: {'assetId': entry.asset.id},
+              ),
+            )
+            .toList(),
+      );
       expect(player.playbackError.value, isNull);
       expect(player.currentTrack.value?.id, assets.first.trackId);
       expect(player.activeQualityNotifier.value, 'local');

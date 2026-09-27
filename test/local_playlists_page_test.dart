@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
@@ -29,6 +31,18 @@ class Playlists extends Fake implements LocalLibraryService {
   final members = <String>{'a', 'b'};
   final changes = <(String, String, bool)>[];
   bool failing = false;
+  bool emptySnapshot = false;
+  Completer<LocalPlaylistPlayback>? pending;
+  @override
+  Future<LocalPlaylistPlayback> playlistPlayback(String id) async {
+    if (failing) throw StateError('private/path');
+    if (pending != null) return pending!.future;
+    return LocalPlaylistPlayback.fromJson({
+      'tracks': emptySnapshot ? [] : List.generate(60, (i) => trackJson('$i')),
+      'skipped': 1,
+    });
+  }
+
   @override
   Future<LocalPlaylist> createPlaylist(String title) async {
     if (failing || title.trim().isEmpty) throw StateError('private/path');
@@ -142,6 +156,83 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('leaving while snapshot loads does not play or open a dialog', (
+    tester,
+  ) async {
+    final library = Playlists()..titles['p'] = 'Evening';
+    library.pending = Completer<LocalPlaylistPlayback>();
+    var calls = 0;
+    await tester.pumpWidget(
+      host(
+        LocalPlaylistsPage(
+          library: library,
+          onPlay: (_) async {},
+          onPlayQueue: (_) async {
+            calls++;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tapText(tester, '打开歌单');
+    await tapText(tester, '播放全部');
+    await tester.pumpWidget(host(const SizedBox()));
+    library.pending!.complete(
+      LocalPlaylistPlayback.fromJson({
+        'tracks': [trackJson('a')],
+        'skipped': 0,
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 0);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'whole snapshot requires confirmation and preserves queue on cancel empty or failure',
+    (tester) async {
+      final library = Playlists()..titles['p'] = 'Evening';
+      final queues = <List<Track>>[];
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: library,
+            onPlay: (_) async {},
+            onPlayQueue: (tracks) async {
+              queues.add(tracks);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, '打开歌单');
+      await tapText(tester, '播放全部');
+      expect(find.textContaining('60 首歌曲，跳过 1 首'), findsOneWidget);
+      expect(queues, isEmpty);
+      await tapText(tester, '取消');
+      expect(queues, isEmpty);
+      await tapText(tester, '播放全部');
+      await tapText(tester, '开始播放');
+      expect(
+        queues.single.map((t) => t.id),
+        List.generate(60, (i) => 'track-$i'),
+      );
+      expect(
+        queues.single.every((t) => t.platform == Track.localPlatform),
+        isTrue,
+      );
+      library.emptySnapshot = true;
+      await tapText(tester, '播放全部');
+      expect(find.text('暂无可播放曲目'), findsOneWidget);
+      await tapText(tester, '确定');
+      library.failing = true;
+      await tapText(tester, '播放全部');
+      expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
+      expect(queues, hasLength(1));
+    },
+  );
+
   testWidgets(
     'create rename play remove and confirmed delete use native commands',
     (tester) async {

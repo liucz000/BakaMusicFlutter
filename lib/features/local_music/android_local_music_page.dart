@@ -65,6 +65,14 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                   await AndroidLocalDirectory().chooseAndScan(session);
                 },
                 onChooseSource: () => AndroidLocalMusicRuntime.rescan(session),
+                onPlayQueue: (tracks) async {
+                  final player = PlayerService.instance;
+                  player.setLocalMediaResolver(session.resolver);
+                  await player.playQueue(tracks);
+                  if (player.playbackError.value != null) {
+                    throw StateError('local_playback_failed');
+                  }
+                },
                 onPlay: (track) async {
                   final player = PlayerService.instance;
                   player.setLocalMediaResolver(session.resolver);

@@ -37,6 +37,8 @@ pub enum Error {
     AssetMissing,
     #[error("local_library_playlist_missing")]
     PlaylistMissing,
+    #[error("local_library_playlist_too_large")]
+    PlaylistTooLarge,
     #[error("local_library_source_unavailable")]
     SourceUnavailable,
     #[error("local_library_replayed_batch_differs")]

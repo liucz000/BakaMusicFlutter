@@ -28,6 +28,39 @@ fn title(value: &str) -> Result<&str> {
 }
 
 impl Library {
+    /// Fixed queue candidate; playback still revalidates each file.
+    pub fn playlist_playback(&self, id: &str) -> Result<serde_json::Value> {
+        let tx = self.db.unchecked_transaction()?;
+        if self.playlist(id)?.track_count > 10_000 {
+            return Err(Error::PlaylistTooLarge);
+        }
+        let mut tracks = Vec::new();
+        let mut skipped = 0;
+        let mut cursor = 0;
+        let mut bytes = 0;
+        loop {
+            let page = self.playlist_page(id, cursor, 256)?;
+            if page.is_empty() {
+                break;
+            }
+            for item in page {
+                cursor = item.position.parse().map_err(|_| Error::InvalidInput)?;
+                if !item.entry.asset.available || item.source_availability != "available" {
+                    skipped += 1;
+                    continue;
+                }
+                bytes += serde_json::to_vec(&item.entry)?.len();
+                // Fail the whole request rather than silently truncating a queue.
+                if bytes > 8 * 1024 * 1024 {
+                    return Err(Error::PlaylistTooLarge);
+                }
+                tracks.push(item.entry);
+            }
+        }
+        tx.commit()?;
+        Ok(serde_json::json!({"tracks": tracks, "skipped": skipped}))
+    }
+
     pub fn create_playlist(&mut self, name: &str) -> Result<Playlist> {
         let name = title(name)?;
         let id = Uuid::new_v4().to_string();
@@ -189,6 +222,66 @@ mod tests {
         )
         .unwrap();
         lib.page(source, None, 1).unwrap().remove(0)
+    }
+
+    #[test]
+    fn playback_snapshot_crosses_pages_and_skips_unavailable() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(temp.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        for batch in 0..3 {
+            let observations = (0..100)
+                .map(|i| Observation {
+                    locator: format!("{:03}.flac", batch * 100 + i),
+                    size: 42,
+                    modified_ms: None,
+                })
+                .collect();
+            lib.commit_batch(&source, generation, batch, observations, batch == 2)
+                .unwrap();
+        }
+        let playlist = lib.create_playlist("Snapshot").unwrap();
+        let mut assets = lib.page(&source, None, 256).unwrap();
+        assets.extend(
+            lib.page(&source, Some(&assets.last().unwrap().id), 256)
+                .unwrap(),
+        );
+        for asset in &assets {
+            lib.set_playlist_track(&playlist.id, &asset.track_id, &asset.id, true)
+                .unwrap();
+        }
+        lib.db
+            .execute("UPDATE assets SET available=0 WHERE id=?1", [&assets[0].id])
+            .unwrap();
+        let snapshot = lib.playlist_playback(&playlist.id).unwrap();
+        let tracks = snapshot["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 299);
+        assert_eq!(snapshot["skipped"], 1);
+        for (track, asset) in tracks.iter().zip(&assets[1..]) {
+            assert_eq!(track["asset"]["trackId"], asset.track_id);
+        }
+        let payload = serde_json::json!({"title": "x".repeat(30_000)}).to_string();
+        lib.db
+            .execute(
+                "INSERT INTO track_metadata(asset_id,payload) SELECT id,?1 FROM assets",
+                [payload],
+            )
+            .unwrap();
+        assert!(matches!(
+            lib.playlist_playback(&playlist.id),
+            Err(Error::PlaylistTooLarge)
+        ));
+        // A failed snapshot releases its read transaction and changes no membership.
+        assert_eq!(lib.playlist(&playlist.id).unwrap().track_count, 300);
+        lib.set_source_availability(&source, generation, "offline")
+            .unwrap();
+        let offline = lib.playlist_playback(&playlist.id).unwrap();
+        assert!(offline["tracks"].as_array().unwrap().is_empty());
+        assert_eq!(offline["skipped"], 300);
+        lib.delete_playlist(&playlist.id).unwrap();
+        assert!(lib.playlist_playback(&playlist.id).is_err());
+        assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 299);
     }
 
     #[test]

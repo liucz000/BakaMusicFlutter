@@ -47,6 +47,12 @@ void main() {
       );
     }
     expect((await library.playlist(playlist.id)).trackCount, 2);
+    final snapshot = await library.playlistPlayback(playlist.id);
+    expect(snapshot.tracks.map((e) => e.asset.id), [
+      assets.last.id,
+      assets.first.id,
+    ]);
+    expect(snapshot.skipped, 0);
     final first = (await library.playlistPage(playlist.id, limit: 1)).single;
     expect(first.track.asset.id, assets.last.id);
     final second = (await library.playlistPage(
@@ -90,6 +96,10 @@ void main() {
       )).every((e) => e.sourceAvailability == LocalSourceAvailability.offline),
       isTrue,
     );
+    final offline = await library.playlistPlayback(playlist.id);
+    expect(offline.tracks, isEmpty);
+    expect(offline.skipped, 2);
+    expect(snapshot.tracks, hasLength(2));
     await library.setPlaylistTrack(
       playlist.id,
       trackId: assets.last.trackId,

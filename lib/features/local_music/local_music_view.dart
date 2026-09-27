@@ -19,6 +19,7 @@ class LocalMusicView extends StatefulWidget {
     required this.onChooseDirectory,
     required this.onChooseSource,
     required this.onPlay,
+    this.onPlayQueue,
     this.importLabel = '选择音乐目录',
     this.sourceLabel = '切换来源',
     this.description = '选择音乐目录后导入；已有来源可直接浏览。',
@@ -28,6 +29,7 @@ class LocalMusicView extends StatefulWidget {
   final Future<void> Function() onChooseDirectory;
   final Future<void> Function() onChooseSource;
   final Future<void> Function(Track) onPlay;
+  final Future<void> Function(List<Track>)? onPlayQueue;
   @override
   State<LocalMusicView> createState() => _LocalMusicViewState();
 }
@@ -113,6 +115,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                             builder: (_) => LocalPlaylistsPage(
                               library: session.library,
                               onPlay: widget.onPlay,
+                              onPlayQueue: widget.onPlayQueue,
                             ),
                           ),
                         ),

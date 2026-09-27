@@ -179,6 +179,9 @@ enum Action {
         asset_id: String,
         present: bool,
     },
+    PlaylistPlayback {
+        id: String,
+    },
     PlaylistPage {
         id: String,
         after_position: String,
@@ -597,6 +600,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.set_playlist_track(&id, &track_id, &asset_id, present)?;
             Value::Null
         }
+        Action::PlaylistPlayback { id } => library.playlist_playback(&id)?,
         Action::PlaylistPage {
             id,
             after_position,
