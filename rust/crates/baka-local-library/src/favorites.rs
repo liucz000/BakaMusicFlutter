@@ -2,6 +2,50 @@
 use super::*;
 
 impl Library {
+    /// Bounded read transaction, preserving the same order/filter as the browser.
+    pub fn favorites_playback(&self, query: Option<&str>) -> Result<serde_json::Value> {
+        let tx = self.db.unchecked_transaction()?;
+        let mut tracks = Vec::new();
+        let mut skipped = 0;
+        let mut count = 0;
+        let mut bytes = 0;
+        let mut cursor: Option<String> = None;
+        let mut availability = std::collections::HashMap::new();
+        loop {
+            let page = self.all_favorites_page(query, cursor.as_deref(), 256)?;
+            if page.is_empty() {
+                break;
+            }
+            count += page.len();
+            if count > 10_000 {
+                return Err(Error::FavoritesTooLarge);
+            }
+            for entry in page {
+                cursor = Some(entry.asset.id.clone());
+                let available = match availability.get(&entry.asset.source_id) {
+                    Some(value) => *value,
+                    None => {
+                        let value =
+                            self.source(&entry.asset.source_id)?.availability == "available";
+                        availability.insert(entry.asset.source_id.clone(), value);
+                        value
+                    }
+                };
+                if !entry.asset.available || !available {
+                    skipped += 1;
+                    continue;
+                }
+                bytes += serde_json::to_vec(&entry)?.len();
+                if bytes > 8 * 1024 * 1024 {
+                    return Err(Error::FavoritesTooLarge);
+                }
+                tracks.push(entry);
+            }
+        }
+        tx.commit()?;
+        Ok(serde_json::json!({"tracks": tracks, "skipped": skipped}))
+    }
+
     pub fn is_favorite(&self, track_id: &str) -> Result<bool> {
         Ok(self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM favorites WHERE track_id=?1)",
@@ -97,5 +141,69 @@ impl Library {
             })
         })
         .collect()
+    }
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+    #[test]
+    fn snapshot_crosses_pages_retains_order_and_rolls_back_budget_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        for batch in 0..3 {
+            lib.commit_batch(
+                &source,
+                generation,
+                batch,
+                (0..100)
+                    .map(|i| Observation {
+                        locator: format!("song{}.flac", batch * 100 + i),
+                        size: 10,
+                        modified_ms: None,
+                    })
+                    .collect(),
+                batch == 2,
+            )
+            .unwrap();
+        }
+        lib.db
+            .execute("INSERT INTO favorites(track_id) SELECT id FROM tracks", [])
+            .unwrap();
+        let snapshot = lib.favorites_playback(None).unwrap();
+        let tracks = snapshot["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 300);
+        assert!(
+            tracks
+                .windows(2)
+                .all(|w| w[0]["asset"]["id"].as_str() < w[1]["asset"]["id"].as_str())
+        );
+        assert_eq!(
+            lib.favorites_playback(Some("song299")).unwrap()["tracks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(lib.favorites_playback(Some("")).is_err());
+        let payload = serde_json::json!({"title":"x".repeat(30_000)}).to_string();
+        lib.db
+            .execute(
+                "INSERT INTO track_metadata(asset_id,payload) SELECT id,?1 FROM assets",
+                [payload],
+            )
+            .unwrap();
+        assert!(matches!(
+            lib.favorites_playback(None),
+            Err(Error::FavoritesTooLarge)
+        ));
+        lib.set_source_availability(&source, generation, "offline")
+            .unwrap();
+        let unavailable = lib.favorites_playback(None).unwrap();
+        assert_eq!(unavailable["skipped"], 300);
+        assert!(unavailable["tracks"].as_array().unwrap().is_empty());
+        assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 300);
     }
 }

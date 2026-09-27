@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
+import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -18,6 +19,7 @@ class LocalTrackList extends StatefulWidget {
     required this.library,
     required this.source,
     required this.onPlay,
+    this.onPlayQueue,
     this.revision = 0,
     this.header,
   });
@@ -26,6 +28,7 @@ class LocalTrackList extends StatefulWidget {
   /// Null selects the cross-source favorites overview.
   final String? source;
   final Future<void> Function(Track track) onPlay;
+  final Future<void> Function(List<Track>)? onPlayQueue;
 
   /// Owner increments after import/metadata updates; returns to the first page.
   final int revision;
@@ -48,7 +51,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Map<String, LocalSource> _sources = {};
   String _query = '';
   bool _favoritesOnly = false, _favoriteFailed = false;
-  bool _playlistAdded = false;
+  bool _playlistAdded = false, _favoritesTooLarge = false;
   final _favoriteBusy = <String>{};
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
@@ -106,6 +109,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _loading = true;
       _failed = false;
       _playFailed = false;
+      _favoritesTooLarge = false;
     });
     final query = _query;
     _searchTimer = Timer(const Duration(milliseconds: 250), () {
@@ -168,6 +172,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (!preserveScroll) _loading = true;
       _failed = false;
       _playFailed = false;
+      _favoritesTooLarge = false;
     });
     try {
       final library = widget.library;
@@ -223,12 +228,101 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
+  Future<void> _playFavorites() async {
+    if (_playing || _loading) return;
+    final request = _request;
+    final library = widget.library;
+    final onPlayQueue = widget.onPlayQueue!;
+    setState(() {
+      _playing = true;
+      _playFailed = false;
+      _favoritesTooLarge = false;
+    });
+    try {
+      final snapshot = await library.favoritesPlayback(
+        query: _query.isEmpty ? null : _query,
+      );
+      if (!mounted || request != _request) return;
+      if (snapshot.tracks.isEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tr('暂无可播放曲目')),
+            content: Text(tr('收藏结果为空或来源暂不可用，当前队列保持不变。')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(tr('确定')),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('播放收藏结果')),
+          content: Text(
+            tr('将替换当前队列并播放 {0} 首歌曲，跳过 {1} 首暂不可用曲目。', [
+              snapshot.tracks.length,
+              snapshot.skipped,
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr('取消')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('开始播放')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || request != _request || confirmed != true) return;
+      final source = await library.source(snapshot.tracks.first.asset.sourceId);
+      if (!mounted || request != _request) return;
+      if (source.availability != LocalSourceAvailability.available) {
+        throw StateError('local_favorites_source_unavailable');
+      }
+      await onPlayQueue(
+        snapshot.tracks
+            .map(
+              (entry) => Track(
+                platform: Track.localPlatform,
+                id: entry.asset.trackId,
+                title: entry.metadata?.title ?? tr('未读取标题'),
+                artists: entry.metadata?.artists ?? const [],
+                album: entry.metadata?.album,
+                durationMs: entry.metadata?.durationMs,
+                raw: {'assetId': entry.asset.id},
+              ),
+            )
+            .toList(growable: false),
+      );
+    } catch (error) {
+      if (mounted && request == _request) {
+        setState(() {
+          _playFailed = true;
+          _favoritesTooLarge =
+              error is RustBridgeException &&
+              error.message.contains('local_library_favorites_too_large');
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _playing = false);
+    }
+  }
+
   Future<void> _play(LocalMetadataEntry entry) async {
     if (_playing) return;
     final request = _request;
     setState(() {
       _playing = true;
       _playFailed = false;
+      _favoritesTooLarge = false;
     });
     final metadata = entry.metadata;
     final library = widget.library;
@@ -311,7 +405,20 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   Text(tr('请重新授予目录访问权限')),
                 if (_loading) Text(tr('正在读取曲目…')),
                 if (_failed) Text(tr('曲目读取失败，请重试。')),
-                if (_playFailed) Text(tr('本地播放失败，请检查文件和目录访问状态。')),
+                if (_playFailed)
+                  Text(
+                    tr(
+                      _favoritesTooLarge
+                          ? '收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。'
+                          : '本地播放失败，请检查文件和目录访问状态。',
+                    ),
+                  ),
+                if (widget.source == null && widget.onPlayQueue != null)
+                  MiuixTextButton(
+                    tr(_query.isEmpty ? '播放全部收藏' : '播放收藏结果'),
+                    minHeight: 48,
+                    onPressed: _loading || _playing ? null : _playFavorites,
+                  ),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
                 if (_playlistAdded) Text(tr('已添加到歌单')),
                 if (widget.source != null)

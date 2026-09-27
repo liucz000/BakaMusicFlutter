@@ -199,6 +199,9 @@ enum Action {
         asset_id: String,
         favorite: bool,
     },
+    FavoritesPlayback {
+        query: Option<String>,
+    },
     AllFavoritesPage {
         query: Option<String>,
         after_id: Option<String>,
@@ -639,6 +642,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.set_favorite(&track_id, &asset_id, favorite)?;
             Value::Null
         }
+        Action::FavoritesPlayback { query } => library.favorites_playback(query.as_deref())?,
         Action::AllFavoritesPage {
             query,
             after_id,

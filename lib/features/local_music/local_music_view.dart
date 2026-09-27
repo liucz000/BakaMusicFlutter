@@ -174,6 +174,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
         revision: session.revision,
         header: header,
         onPlay: widget.onPlay,
+        onPlayQueue: widget.onPlayQueue,
       );
     },
   );

@@ -45,6 +45,23 @@ void main() {
           availability: LocalSourceAvailability.offline,
         );
       }
+      final offline = await library.favoritesPlayback();
+      expect(offline.tracks, isEmpty);
+      expect(offline.skipped, 2);
+      for (final id in ids) {
+        final source = await library.source(id);
+        await library.setSourceAvailability(
+          source: id,
+          generation: source.generation,
+          availability: LocalSourceAvailability.available,
+        );
+      }
+      final snapshot = await library.favoritesPlayback();
+      expect(snapshot.tracks, hasLength(2));
+      expect(snapshot.skipped, 0);
+      final filtered = await library.favoritesPlayback(query: 'song0');
+      expect(filtered.tracks.single.asset.sourceId, ids.first);
+      expect((await library.favoritesPlayback(query: '%')).tracks, isEmpty);
       final first = (await library.allFavoritesPage(limit: 1)).single;
       final second = (await library.allFavoritesPage(
         afterId: first.asset.id,
@@ -75,6 +92,8 @@ void main() {
         assetId: first.asset.id,
         favorite: false,
       );
+      expect(snapshot.tracks, hasLength(2));
+      expect((await library.favoritesPlayback()).tracks, hasLength(1));
       expect(
         (await library.allFavoritesPage()).single.asset.id,
         second.asset.id,

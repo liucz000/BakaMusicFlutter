@@ -558,6 +558,12 @@ class LocalLibraryService {
     ),
   );
 
+  Future<LocalPlaylistPlayback> favoritesPlayback({String? query}) async =>
+      LocalPlaylistPlayback.fromJson(
+        await _action({'op': 'favoritesPlayback', 'query': query})
+            as Map<String, dynamic>,
+      );
+
   /// Cross-source stored favorites; callers must check source availability before playback.
   Future<List<LocalMetadataEntry>> allFavoritesPage({
     String? query,

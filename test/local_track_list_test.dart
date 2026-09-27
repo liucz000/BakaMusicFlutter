@@ -27,6 +27,40 @@ LocalMetadataEntry entry(
 });
 
 class Library extends Fake implements LocalLibraryService {
+  String? snapshotQuery;
+  Completer<LocalPlaylistPlayback>? snapshotPending;
+  bool emptySnapshot = false;
+  @override
+  Future<LocalPlaylistPlayback> favoritesPlayback({String? query}) async {
+    snapshotQuery = query;
+    if (snapshotPending != null) return snapshotPending!.future;
+    return LocalPlaylistPlayback.fromJson({
+      'tracks': emptySnapshot
+          ? []
+          : List.generate(
+              60,
+              (i) => {
+                'asset': {
+                  'id': '$i',
+                  'trackId': 'track-$i',
+                  'sourceId': 's',
+                  'available': true,
+                  'metadataRevision': 0,
+                  'observed': {
+                    'locator': '$i.flac',
+                    'size': 1,
+                    'modifiedMs': 0,
+                  },
+                },
+                'metadata': null,
+                'stale': true,
+                'favorite': true,
+              },
+            ),
+      'skipped': 2,
+    });
+  }
+
   final favorites = <String>{};
   bool favoriteFailing = false;
   Completer<void>? favoritePending;
@@ -145,6 +179,7 @@ Widget host(
   Library library, {
   String? source = 's',
   Future<void> Function(Track)? play,
+  Future<void> Function(List<Track>)? playQueue,
   int revision = 0,
 }) => MiuixSystemTheme(
   child: MaterialApp(
@@ -154,12 +189,88 @@ Widget host(
         source: source,
         revision: revision,
         onPlay: play ?? (_) async {},
+        onPlayQueue: playQueue,
       ),
     ),
   ),
 );
 
 void main() {
+  testWidgets('late favorites snapshot cannot play after leaving', (
+    tester,
+  ) async {
+    final library = Library()
+      ..snapshotPending = Completer<LocalPlaylistPlayback>();
+    var calls = 0;
+    await tester.pumpWidget(
+      host(
+        library,
+        source: null,
+        playQueue: (_) async {
+          calls++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放全部收藏'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    library.snapshotPending!.complete(
+      LocalPlaylistPlayback.fromJson({'tracks': [], 'skipped': 0}),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'favorites snapshot requires confirmation and includes all pages',
+    (tester) async {
+      final library = Library();
+      final queues = <List<Track>>[];
+      await tester.pumpWidget(
+        host(
+          library,
+          source: null,
+          playQueue: (tracks) async {
+            queues.add(tracks);
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放全部收藏'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(queues, isEmpty);
+      await tester.tap(find.text('播放全部收藏'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('开始播放'));
+      await tester.pumpAndSettle();
+      expect(
+        queues.single.map((t) => t.id),
+        List.generate(60, (i) => 'track-$i'),
+      );
+      expect(queues.single.every((t) => t.isLocal), isTrue);
+      library.emptySnapshot = true;
+      await tester.tap(find.text('播放全部收藏'));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无可播放曲目'), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(queues, hasLength(1));
+      await tester.enterText(find.byType(TextField), 'filtered');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放收藏结果'));
+      await tester.pumpAndSettle();
+      expect(library.snapshotQuery, 'filtered');
+      expect(find.text('暂无可播放曲目'), findsOneWidget);
+      expect(queues, hasLength(1));
+    },
+  );
+
   testWidgets('revoked source at click does not replace playback queue', (
     tester,
   ) async {
