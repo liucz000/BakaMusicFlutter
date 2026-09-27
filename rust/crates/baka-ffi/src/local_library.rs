@@ -192,6 +192,11 @@ enum Action {
         asset_id: String,
         favorite: bool,
     },
+    AllFavoritesPage {
+        query: Option<String>,
+        after_id: Option<String>,
+        limit: u32,
+    },
     FavoritePage {
         source: String,
         query: Option<String>,
@@ -614,6 +619,11 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.set_favorite(&track_id, &asset_id, favorite)?;
             Value::Null
         }
+        Action::AllFavoritesPage {
+            query,
+            after_id,
+            limit,
+        } => json!(library.all_favorites_page(query.as_deref(), after_id.as_deref(), limit)?),
         Action::FavoritePage {
             source,
             query,

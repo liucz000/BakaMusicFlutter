@@ -543,6 +543,22 @@ class LocalLibraryService {
     ),
   );
 
+  /// Cross-source stored favorites; callers must check source availability before playback.
+  Future<List<LocalMetadataEntry>> allFavoritesPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'allFavoritesPage',
+      'query': query,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
   /// Stored metadata is readable without an active root binding; honor stale.
   Future<List<LocalMetadataEntry>> metadataPage(
     String source, {

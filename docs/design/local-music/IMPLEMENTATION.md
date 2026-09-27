@@ -889,3 +889,16 @@ P0 仍缺默认纯本地壳层、全链网络隔离、完整来源恢复交互�
 - 三个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未改变导航、主题或 iOS 平台实现；host 测试不代表 Android 实机验证。
 
 继续 P0；默认纯本地壳层、全链网络隔离及冷启动/后台设备验收仍未完成。
+
+
+## 切片 48：P0 跨来源收藏查询接口
+
+状态：Rust/C ABI/Dart 服务接口及 Windows host 验证完成（this commit）；总览 UI 尚未接线，不能视为用户可用的跨来源收藏功能。
+
+- 新增 `allFavoritesPage`，复用 Rust 收藏查询、搜索转义和元数据映射，去掉单来源限制。按稳定 assetId keyset 分页，上限 256，Dart 默认每页 50；不在 Flutter 拉取全库再过滤。
+- 离线来源与缺失文件引用不被排除，保留恢复/整理入口；响应携带 asset.sourceId。查询结果不是可播放保证，总览 UI 后续须读取来源状态并复用本地解析校验。现有 `favoritePage` 仍限定原来源，未改变在线收藏或数据库 schema。
+- `cargo test -p baka-local-library --manifest-path rust/Cargo.toml`：37 项通过；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过。host DLL 备份至忽略目录后更新，不提交二进制。
+- `flutter test --no-pub --concurrency=1 test/local_all_favorites_test.dart test/local_library_service_test.dart test/local_track_list_test.dart`：9 项通过。新增实际 C ABI 测试覆盖两来源分页、游标结束、搜索/通配符转义、非法上限/空搜索、离线与重开保留、取消收藏及原来源隔离。
+- 两个 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未变更导航、主题或 iOS 实现，无设备证明。
+
+下一步接跨来源收藏总览 UI 和来源可用性呈现；默认纯本地壳层、全链网络隔离及设备验收仍属 P0 未完成项。

@@ -44,6 +44,26 @@ impl Library {
         after_id: Option<&str>,
         limit: u32,
     ) -> Result<Vec<MetadataEntry>> {
+        self.favorite_page_filtered(Some(source), query, after_id, limit)
+    }
+
+    /// Cross-source favorites retain offline and missing assets for recovery.
+    pub fn all_favorites_page(
+        &self,
+        query: Option<&str>,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MetadataEntry>> {
+        self.favorite_page_filtered(None, query, after_id, limit)
+    }
+
+    fn favorite_page_filtered(
+        &self,
+        source: Option<&str>,
+        query: Option<&str>,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MetadataEntry>> {
         if limit == 0 || limit > 256 {
             return Err(Error::InvalidInput);
         }
@@ -54,7 +74,7 @@ impl Library {
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              JOIN favorites f ON f.track_id=t.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
-             WHERE a.source_id=?1 AND a.id>?2 AND (?3 IS NULL OR
+             WHERE (?1 IS NULL OR a.source_id=?1) AND a.id>?2 AND (?3 IS NULL OR
                 lower(a.locator) LIKE ?3 ESCAPE '\' OR COALESCE(m.search_text,'') LIKE ?3 ESCAPE '\')
              ORDER BY a.id LIMIT ?4"#)?;
         let rows = statement.query_map(
