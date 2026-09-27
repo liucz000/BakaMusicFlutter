@@ -13,6 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 class _Library extends Fake implements LocalLibraryService {
   int reads = 0;
   @override
+  Future<List<LocalSource>> sourcePage({
+    String? afterId,
+    int limit = 100,
+  }) async => [await source('saved')];
+  @override
   Future<LocalSource> source(String id) async => LocalSource.fromJson({
     'id': id,
     'label': 'Music',
@@ -62,6 +67,12 @@ class _Session extends ChangeNotifier implements LocalMusicSession {
   bool get showImportProgress => selected != null;
   @override
   final _Importer importer = _Importer();
+  @override
+  Future<void> selectSource(String id) async {
+    selected = await library.source(id);
+    update();
+  }
+
   void update() {
     revision++;
     notifyListeners();
@@ -89,6 +100,35 @@ Widget _host(
 );
 
 void main() {
+  testWidgets(
+    'saved source browser selects without directory picker or rescan',
+    (tester) async {
+      final session = _Session();
+      await tester.pumpWidget(
+        _host(
+          session,
+          choose: () async {
+            fail('unexpected picker');
+          },
+          source: () async {
+            fail('unexpected rescan');
+          },
+        ),
+      );
+      await tester.tap(find.text('浏览来源'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('查看来源'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看来源'));
+      await tester.pumpAndSettle();
+      expect(session.selected!.id, 'saved');
+      expect(find.byType(LocalTrackList), findsOneWidget);
+      expect(session.library.reads, 1);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+
   testWidgets('managed copy labels and rescan action are configurable', (
     tester,
   ) async {

@@ -9,6 +9,7 @@ import '../../ui/adaptive/adaptive_page_route.dart';
 import 'local_playlists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
+import 'local_source_browser.dart';
 
 /// Shared local workspace body. Parent owns the session, platform picker and
 /// playback binding. No native grants or sources are created merely by mounting.
@@ -121,6 +122,13 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                         ),
                       ),
                     ],
+                  ),
+                  LocalSourceBrowser(
+                    key: ObjectKey(session),
+                    library: session.library,
+                    selectedId: session.selected?.id,
+                    disabled: disabled,
+                    onSelect: (id) => _run(() => session.selectSource(id)),
                   ),
                 ],
               ),

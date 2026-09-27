@@ -1,0 +1,101 @@
+import 'dart:async';
+
+import 'package:baka_music/features/local_music/local_source_browser.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+LocalSource source(int n) => LocalSource.fromJson({
+  'id': '$n',
+  'label': 'Directory $n',
+  'kind': 'directory',
+  'grantRef': 'private/path/$n',
+  'generation': '1',
+  'availability': n == 0
+      ? 'offline'
+      : n == 1
+      ? 'permissionRequired'
+      : 'available',
+});
+
+class Library extends Fake implements LocalLibraryService {
+  final cursors = <String?>[];
+  bool failing = false;
+  Completer<List<LocalSource>>? pending;
+  @override
+  Future<List<LocalSource>> sourcePage({
+    String? afterId,
+    int limit = 100,
+  }) async {
+    expect(limit, 50);
+    cursors.add(afterId);
+    if (pending != null) return pending!.future;
+    if (failing) throw StateError('private/path');
+    return afterId == null ? List.generate(50, source) : [source(50)];
+  }
+}
+
+Widget host(Library library, Future<void> Function(String) select) =>
+    MiuixSystemTheme(
+      child: MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LocalSourceBrowser(library: library, onSelect: select),
+          ),
+        ),
+      ),
+    );
+Future<void> tap(WidgetTester tester, String text) async {
+  await tester.ensureVisible(find.text(text).first);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(text).first);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'lazy bounded source pages allow offline selection and retry same cursor',
+    (tester) async {
+      final library = Library();
+      final selected = <String>[];
+      await tester.pumpWidget(
+        host(library, (id) async {
+          selected.add(id);
+        }),
+      );
+      expect(library.cursors, isEmpty);
+      await tap(tester, '浏览来源');
+      expect(find.text('来源离线'), findsOneWidget);
+      expect(find.text('需要目录访问权限'), findsOneWidget);
+      expect(find.textContaining('private/path'), findsNothing);
+      await tap(tester, '查看来源');
+      expect(selected, ['0']);
+      library.failing = true;
+      await tap(tester, '下一页来源');
+      expect(find.text('来源读取失败，请重试。'), findsOneWidget);
+      library.failing = false;
+      await tap(tester, '刷新来源');
+      expect(find.text('Directory 50'), findsOneWidget);
+      expect(library.cursors, [null, '49', '49']);
+      await tap(tester, '上一页来源');
+      expect(find.text('Directory 0'), findsOneWidget);
+      expect(selected, ['0']);
+    },
+  );
+  testWidgets('old owner completion cannot replace new source browser', (
+    tester,
+  ) async {
+    final old = Library()..pending = Completer<List<LocalSource>>();
+    await tester.pumpWidget(host(old, (_) async {}));
+    await tap(tester, '浏览来源');
+    final next = Library();
+    await tester.pumpWidget(host(next, (_) async {}));
+    old.pending!.complete([source(999)]);
+    await tester.pumpAndSettle();
+    expect(find.text('Directory 999'), findsNothing);
+    expect(find.text('浏览来源'), findsOneWidget);
+    await tap(tester, '浏览来源');
+    expect(find.text('Directory 0'), findsOneWidget);
+  });
+}

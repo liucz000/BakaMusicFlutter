@@ -864,3 +864,16 @@ P0 尚未退出：普通本地歌单、跨来源浏览/收藏总览、冷启动�
 - 两个 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未修改导航/主题或 iOS 实现。
 
 P0 仍缺默认纯本地壳层、全链网络隔离、完整来源恢复交互及设备验收；本片不宣称 P0 完成。
+
+
+## 切片 46：P0 已保存来源浏览与切换
+
+状态：Flutter 接线及 Windows host 回归完成（this commit）；Android 设备待验。
+
+- 本地工具卡新增可展开的「浏览来源」，直接复用 Rust `sourcePage` keyset 查询，每页 50 项，提供上一页/下一页及原游标刷新重试。仅展开时读取，不全量拉取来源；展示来源名称和可用/离线/待授权状态，不展示内部 grantRef。
+- 离线和待授权来源仍可选中查看，使用既有 `LocalMusicSession.selectSource`；不启动目录选择、授权或重扫，也不修改播放队列。沿用 session 取消当前扫描的行为，并在入口明确提示；需要更新文件时使用独立的重扫按钮。
+- 复用现有卡片、Miuix 48dp 按钮与可滚动布局，无新增路由或主题变更。读取有请求代际保护，更换曲库 owner 后旧响应不能覆盖新视图；操作忙时禁用选择。首次从无来源视图进入曲目视图会重建头部并收起来源区域。
+- `flutter test --no-pub --concurrency=1 test/local_source_browser_test.dart test/local_music_view_test.dart test/local_music_session_test.dart` 初轮 7 项通过；新增页面接线测试后重跑前两文件，7 项通过（另 session 测试 1 项已通过）。覆盖惰性读取、离线选择、50 项分页及原游标重试、旧 owner 响应隔离，以及选择已保存来源后显示曲目列表且不调用目录选择/重扫。已有真实 Rust session 测试验证队列不变。
+- 四个 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未修改 native 或 iOS 平台实现；host 测试不替代设备证明。
+
+仍处于 P0：此入口不是来源删除/搬家关联管理器；默认纯本地壳层、全链网络隔离及设备冷启动/后台验收继续待完成。
