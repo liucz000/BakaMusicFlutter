@@ -430,6 +430,7 @@ class PlayerService {
   PlayerService._(
     this.handler,
     this._resolver, {
+    this.prepareLocalPlayback,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
@@ -693,10 +694,15 @@ class PlayerService {
     const PlayerQueueSnapshot(),
   );
 
+  /// Lazily opens the platform library for an explicit local playback request.
+  /// The application owner deduplicates concurrent opens and permits retries.
+  final Future<void> Function()? prepareLocalPlayback;
+
   static void init(
     BakaAudioHandler handler,
     RustBridge bridge, {
     QualityResolver? resolver,
+    Future<void> Function()? prepareLocalPlayback,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
@@ -704,6 +710,7 @@ class PlayerService {
     _instance = PlayerService._(
       handler,
       resolver ?? QualityResolver(bridge),
+      prepareLocalPlayback: prepareLocalPlayback,
       audioRouteEvents: audioRouteEvents,
       audioInterruptionEvents: audioInterruptionEvents,
     );
@@ -1027,6 +1034,11 @@ class PlayerService {
       unawaited(_persist());
       resolvedTrack.value = null;
       currentTrack.value = track;
+      // Reopen/rebind only after explicit playback; never during cold restore.
+      if (track.isLocal && _resolver.localResolver == null) {
+        await prepareLocalPlayback?.call();
+        if (token != _playToken) return;
+      }
       // Start lyrics independently, even when the player page is closed.
       unawaited(
         RustBridge.instance
@@ -1310,10 +1322,12 @@ class PlayerService {
     };
   }
 
-  /// Restore local state first; opt-in playback resolves in the background so
+  /// Restore saved state silently for local music. Legacy online opt-in playback
+  /// resolves in the background so
   /// a slow/unavailable source never holds up application startup.
   Future<void> restoreFromPrefs() async {
     var restoredQueue = false;
+    var startupAutoplayAllowed = false;
     try {
       final prefs = await SharedPreferences.getInstance();
       autoPlayOnStartupNotifier.value =
@@ -1356,7 +1370,12 @@ class PlayerService {
         'loopMode': state['loopMode'],
         'shuffle': state['shuffle'],
       });
-      final posMs = (state['positionMs'] as num? ?? 0).toInt();
+      _needsSelectedSource = true;
+      final policy = RustBridge.instance.playbackQueue({'command': 'snapshot'});
+      startupAutoplayAllowed = policy['startupAutoplayAllowed'] == true;
+      final posMs = policy['resumeFromStart'] == true
+          ? 0
+          : (state['positionMs'] as num? ?? 0).toInt();
       _resumePositionMs = Duration(milliseconds: posMs < 0 ? 0 : posMs);
 
       loopModeNotifier.value = _loopMode;
@@ -1369,7 +1388,9 @@ class PlayerService {
     } finally {
       _restored = true;
     }
-    if (restoredQueue && autoPlayOnStartupNotifier.value) {
+    if (restoredQueue &&
+        startupAutoplayAllowed &&
+        autoPlayOnStartupNotifier.value) {
       unawaited(
         _playCurrent(seekTo: _resumePositionMs).catchError((Object error) {
           playbackError.value = error.toString();

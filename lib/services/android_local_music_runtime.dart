@@ -9,7 +9,7 @@ import 'library_service.dart';
 import 'local_music_session.dart';
 import 'player_service.dart';
 
-/// One application-lifetime owner, opened only by the Android local entry.
+/// One application-lifetime owner, opened by the local entry or explicit local playback.
 /// Page disposal does not close the resolver used by the installed queue.
 class AndroidLocalMusicRuntime {
   static Future<LocalMusicSession>? _opening;

@@ -6,6 +6,7 @@
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'rust/bridge.dart';
 import 'download/download_service.dart';
 import 'services/library_service.dart';
 import 'services/player_service.dart';
+import 'services/android_local_music_runtime.dart';
 import 'services/quality_resolver.dart';
 import 'ui/app.dart';
 import 'ui/appearance.dart';
@@ -134,7 +136,16 @@ Future<void> _startup() async {
   failures.throwFirst();
 
   final resolver = QualityResolver(bridge!);
-  PlayerService.init(handler!, bridge, resolver: resolver);
+  PlayerService.init(
+    handler!,
+    bridge,
+    resolver: resolver,
+    prepareLocalPlayback: Platform.isAndroid
+        ? () async {
+            await AndroidLocalMusicRuntime.open();
+          }
+        : null,
+  );
   bridge.startLxUpdates();
 
   // Restore required state concurrently; desktop lyrics start afterwards so

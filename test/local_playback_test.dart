@@ -10,6 +10,7 @@ import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/playback_state_persistence.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,8 +128,14 @@ void main() {
       );
       final audio = _Audio();
       final handler = BakaAudioHandler(audioPlayer: audio);
-      PlayerService.init(handler, bridge);
+      Future<void> Function()? prepare;
+      var preparations = 0;
+      PlayerService.init(handler, bridge, prepareLocalPlayback: () async {
+        preparations++;
+        await prepare?.call();
+      });
       final player = PlayerService.instance;
+      await player.restoreFromPrefs();
       addTearDown(() async {
         await player.clearQueue();
         player.setLocalMediaResolver(null);
@@ -430,6 +437,63 @@ void main() {
         library.resolveAsset(assets.last.id),
         throwsA(isA<RustBridgeException>()),
       );
+      // Recreate cold state from durable queue, without opening a local page.
+      final prefs = await SharedPreferences.getInstance();
+      final saved = jsonDecode(
+        prefs.getString(PlaybackStatePersistence.prefsKey)!,
+      ) as Map<String, dynamic>;
+      saved['index'] = 1;
+      saved['positionMs'] = 42000;
+      await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
+      await prefs.setBool(PlayerService.autoPlayOnStartupKey, true);
+      final attemptsBefore = preparations;
+      await player.restoreFromPrefs();
+      expect(player.currentTrack.value?.id, assets.last.trackId);
+      expect(player.currentTrack.value?.raw['assetId'], assets.last.id);
+      expect(player.queueNotifier.value.tracks, hasLength(2));
+      expect(player.position, Duration.zero);
+      expect(preparations, attemptsBefore);
+      expect(audio.plays, 2);
+      prepare = () async {
+        throw StateError('local_rebind_failed');
+      };
+      await handler.play();
+      expect(player.playbackError.value, contains('local_rebind_failed'));
+      expect(audio.installed, hasLength(2));
+      expect(player.queueNotifier.value.tracks, hasLength(2));
+      prepare = () async {
+        final latest = await library.source(source.id);
+        await library.bindDirectoryImport(
+          source: latest.id,
+          generation: latest.generation,
+          grantRef: 'fixture',
+          directory: media.path,
+        );
+        player.setLocalMediaResolver(LocalMediaResolver(library));
+      };
+      await handler.play();
+      expect(player.playbackError.value, isNull);
+      expect(audio.plays, 3);
+      expect(player.currentTrack.value?.id, assets.last.trackId);
+      // A late reopen may bind the owner, but cannot revive a cleared selection.
+      await player.stop();
+      player.setLocalMediaResolver(null);
+      await player.restoreFromPrefs();
+      final gate = Completer<void>();
+      prepare = () async {
+        await gate.future;
+        player.setLocalMediaResolver(LocalMediaResolver(library));
+      };
+      final pendingPlay = handler.play();
+      for (var i = 0; i < 100 && preparations < attemptsBefore + 3; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(preparations, attemptsBefore + 3);
+      await player.clearQueue();
+      gate.complete();
+      await pendingPlay;
+      expect(audio.plays, 3);
+      expect(player.currentTrack.value, isNull);
     },
   );
 }

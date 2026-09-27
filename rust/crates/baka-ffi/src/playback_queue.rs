@@ -57,6 +57,11 @@ impl Queue {
         let mut result = json!({"index":self.index.map(|i| i as i64).unwrap_or(-1),
             "shuffle":self.shuffle,"loopMode":(["off","one","all"][self.repeat as usize]),
             "nextIndex":self.next_index(true),"action":action});
+        // Local music is restored silently, even with a legacy autoplay setting.
+        // Mixed legacy queues also cannot trigger startup network/audio work.
+        result["startupAutoplayAllowed"] = json!(!self.tracks.iter().any(|t| t["platform"] == "__local_library__"));
+        result["resumeFromStart"] = json!(self.index.and_then(|i| self.tracks.get(i))
+            .is_some_and(|t| t["platform"] == "__local_library__"));
         if include_tracks {
             result["lyricOffsets"] = json!(self.lyric_offsets);
             result["lyricSources"] = json!(self.lyric_sources);
@@ -298,6 +303,25 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_restore_is_silent_and_music_resumes_from_start() {
+        let mut q = Queue::default();
+        let local = json!({"platform":"__local_library__","raw":{"id":"track","assetId":"asset"}});
+        let online = json!({"platform":"test","raw":{"id":1}});
+        for (tracks, index, allowed, from_start) in [
+            (vec![local.clone()], 0, false, true),
+            (vec![online.clone(), local.clone()], 0, false, false),
+            (vec![online.clone(), local.clone()], 1, false, true),
+            (vec![online], 0, true, false),
+        ] {
+            let state = q.command(&json!({"command":"restore", "tracks":tracks, "index":index})).unwrap();
+            assert_eq!(state["startupAutoplayAllowed"], allowed);
+            assert_eq!(state["resumeFromStart"], from_start);
+            assert_eq!(state["action"], "none");
+            assert_eq!(state["tracks"], json!(tracks));
+        }
+    }
+
     #[test]
     fn insert_waits_for_completion_and_preserves_playback_order() {
         for shuffle in [false, true] {
