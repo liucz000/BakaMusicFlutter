@@ -22,7 +22,9 @@ class LocalTrackList extends StatefulWidget {
     this.header,
   });
   final LocalLibraryService library;
-  final String source;
+
+  /// Null selects the cross-source favorites overview.
+  final String? source;
   final Future<void> Function(Track track) onPlay;
 
   /// Owner increments after import/metadata updates; returns to the first page.
@@ -43,6 +45,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Timer? _searchTimer;
   String? _cursor;
   LocalSource? _source;
+  Map<String, LocalSource> _sources = {};
   String _query = '';
   bool _favoritesOnly = false, _favoriteFailed = false;
   bool _playlistAdded = false;
@@ -55,6 +58,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void initState() {
     super.initState();
     LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
+    _favoritesOnly = widget.source == null;
     _load(reset: true);
   }
 
@@ -65,6 +69,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         oldWidget.library != widget.library ||
         oldWidget.source != widget.source;
     if (sourceChanged) {
+      _favoritesOnly = widget.source == null;
       _ownerRevision++;
       _searchTimer?.cancel();
       _search.clear();
@@ -167,9 +172,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
     try {
       final library = widget.library;
       final sourceId = widget.source;
-      final source = await library.source(sourceId);
+      final source = sourceId == null ? null : await library.source(sourceId);
       if (!mounted || request != _request) return;
-      final rows = _favoritesOnly
+      final rows = sourceId == null
+          ? await library.allFavoritesPage(
+              query: _query.isEmpty ? null : _query,
+              afterId: _cursor,
+              limit: _pageSize,
+            )
+          : _favoritesOnly
           ? await library.favoritePage(
               sourceId,
               query: _query.isEmpty ? null : _query,
@@ -189,7 +200,14 @@ class _LocalTrackListState extends State<LocalTrackList> {
               limit: _pageSize,
             );
       if (!mounted || request != _request) return;
+      final sources = sourceId == null
+          ? await Future.wait(
+              rows.map((e) => e.asset.sourceId).toSet().map(library.source),
+            )
+          : <LocalSource>[source!];
+      if (!mounted || request != _request) return;
       setState(() {
+        _sources = {for (final item in sources) item.id: item};
         _source = source;
         _rows = rows;
         _loading = false;
@@ -268,7 +286,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _source?.label ?? tr('本地曲目'),
+                  widget.source == null
+                      ? tr('全部本地收藏')
+                      : _source?.label ?? tr('本地曲目'),
                   style: theme.textStyles.title3,
                 ),
                 if (_source?.availability == LocalSourceAvailability.offline)
@@ -281,33 +301,34 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 if (_playFailed) Text(tr('本地播放失败，请检查文件和目录访问状态。')),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
                 if (_playlistAdded) Text(tr('已添加到歌单')),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: Text(tr('全部曲目')),
-                      selected: !_favoritesOnly,
-                      onSelected: _loading
-                          ? null
-                          : (_) {
-                              _searchTimer?.cancel();
-                              _favoritesOnly = false;
-                              _load(reset: true);
-                            },
-                    ),
-                    ChoiceChip(
-                      label: Text(tr('我喜欢')),
-                      selected: _favoritesOnly,
-                      onSelected: _loading
-                          ? null
-                          : (_) {
-                              _searchTimer?.cancel();
-                              _favoritesOnly = true;
-                              _load(reset: true);
-                            },
-                    ),
-                  ],
-                ),
+                if (widget.source != null)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(tr('全部曲目')),
+                        selected: !_favoritesOnly,
+                        onSelected: _loading
+                            ? null
+                            : (_) {
+                                _searchTimer?.cancel();
+                                _favoritesOnly = false;
+                                _load(reset: true);
+                              },
+                      ),
+                      ChoiceChip(
+                        label: Text(tr('我喜欢')),
+                        selected: _favoritesOnly,
+                        onSelected: _loading
+                            ? null
+                            : (_) {
+                                _searchTimer?.cancel();
+                                _favoritesOnly = true;
+                                _load(reset: true);
+                              },
+                      ),
+                    ],
+                  ),
                 TextField(
                   key: const ValueKey('local-library-search'),
                   controller: _search,
@@ -390,6 +411,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
                       ),
                       if (entry.metadata?.artists.isNotEmpty ?? false)
                         Text(entry.metadata!.artists.join(' / ')),
+                      if (widget.source == null) ...[
+                        Text(_sources[entry.asset.sourceId]?.label ?? ''),
+                        if (_sources[entry.asset.sourceId]?.availability ==
+                            LocalSourceAvailability.offline)
+                          Text(tr('来源离线')),
+                        if (_sources[entry.asset.sourceId]?.availability ==
+                            LocalSourceAvailability.permissionRequired)
+                          Text(tr('需要重新授予目录访问权限')),
+                      ],
                       IconButton(
                         key: ValueKey('local-favorite-${entry.asset.trackId}'),
                         tooltip: tr(entry.favorite ? '取消收藏' : '收藏'),
@@ -421,7 +451,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
                         onPressed:
                             !_playing &&
                                 entry.asset.available &&
-                                _source?.availability ==
+                                (widget.source == null
+                                            ? _sources[entry.asset.sourceId]
+                                            : _source)
+                                        ?.availability ==
                                     LocalSourceAvailability.available
                             ? () => _play(entry)
                             : null,

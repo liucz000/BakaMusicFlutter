@@ -12,6 +12,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Library extends Fake implements LocalLibraryService {
   int reads = 0;
+  int globalReads = 0;
+  @override
+  Future<List<LocalMetadataEntry>> allFavoritesPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async {
+    globalReads++;
+    return [];
+  }
+
   @override
   Future<List<LocalSource>> sourcePage({
     String? afterId,
@@ -100,6 +111,30 @@ Widget _host(
 );
 
 void main() {
+  testWidgets(
+    'global favorites open without a selected source and return to source view',
+    (tester) async {
+      final session = _Session();
+      await tester.pumpWidget(
+        _host(
+          session,
+          choose: () async {
+            fail('unexpected picker');
+          },
+        ),
+      );
+      await tester.tap(find.text('全部本地收藏'));
+      await tester.pumpAndSettle();
+      expect(session.library.globalReads, 1);
+      expect(find.text('本页没有收藏曲目'), findsOneWidget);
+      await tester.tap(find.text('返回来源曲目'));
+      await tester.pumpAndSettle();
+      expect(find.text('尚未选择本地来源'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+
   testWidgets(
     'saved source browser selects without directory picker or rescan',
     (tester) async {

@@ -38,11 +38,13 @@ class LocalMusicView extends StatefulWidget {
 class _LocalMusicViewState extends State<LocalMusicView> {
   bool _busy = false, _failed = false;
   int _operation = 0;
+  bool _allFavorites = false;
   @override
   void didUpdateWidget(LocalMusicView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _operation++;
+      _allFavorites = false;
       _busy = _failed = false;
     }
   }
@@ -109,6 +111,15 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                             : () => _run(widget.onChooseSource),
                       ),
                       MiuixTextButton(
+                        tr(_allFavorites ? '返回来源曲目' : '全部本地收藏'),
+                        minHeight: 48,
+                        onPressed: disabled
+                            ? null
+                            : () => setState(
+                                () => _allFavorites = !_allFavorites,
+                              ),
+                      ),
+                      MiuixTextButton(
                         tr('本地歌单'),
                         minHeight: 48,
                         onPressed: () => Navigator.of(context).push(
@@ -129,7 +140,12 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     selectedId: session.selected?.id,
                     revision: session.revision,
                     disabled: disabled,
-                    onSelect: (id) => _run(() => session.selectSource(id)),
+                    onSelect: (id) => _run(() async {
+                      await session.selectSource(id);
+                      if (mounted && identical(session, widget.session)) {
+                        setState(() => _allFavorites = false);
+                      }
+                    }),
                   ),
                 ],
               ),
@@ -145,7 +161,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
         ],
       );
       final selected = session.selected;
-      if (selected == null) {
+      if (selected == null && !_allFavorites) {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [header, const SizedBox(height: 24), Text(tr('尚未选择本地来源'))],
@@ -154,7 +170,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
       return LocalTrackList(
         key: ObjectKey(session),
         library: session.library,
-        source: selected.id,
+        source: _allFavorites ? null : selected!.id,
         revision: session.revision,
         header: header,
         onPlay: widget.onPlay,

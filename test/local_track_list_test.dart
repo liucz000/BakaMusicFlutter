@@ -9,13 +9,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 LocalMetadataEntry entry(
   String id, {
+  String sourceId = 's',
   bool available = true,
   bool favorite = false,
 }) => LocalMetadataEntry.fromJson({
   'asset': {
     'id': id,
     'trackId': 'track-$id',
-    'sourceId': 's',
+    'sourceId': sourceId,
     'available': available,
     'metadataRevision': 0,
     'observed': {'locator': 'private/$id.flac', 'size': 1, 'modifiedMs': 0},
@@ -60,6 +61,12 @@ class Library extends Fake implements LocalLibraryService {
         .toList();
   }
 
+  @override
+  Future<List<LocalMetadataEntry>> allFavoritesPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) => favoritePage('all', query: query, afterId: afterId, limit: limit);
   final requests = <(String, String?, int)>[];
   final searchRequests = <(String, String, String?, int)>[];
   bool failing = false;
@@ -106,9 +113,30 @@ class Library extends Fake implements LocalLibraryService {
   }
 }
 
+class MixedFavorites extends Library {
+  @override
+  Future<List<LocalMetadataEntry>> allFavoritesPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async => [
+    entry('a', sourceId: 'online-root', favorite: true),
+    entry('b', sourceId: 'denied-root', favorite: true),
+  ];
+  @override
+  Future<LocalSource> source(String id) async => LocalSource.fromJson({
+    'id': id,
+    'label': id,
+    'kind': 'directory',
+    'grantRef': 'private',
+    'generation': '1',
+    'availability': id == 'denied-root' ? 'permissionRequired' : 'available',
+  });
+}
+
 Widget host(
   Library library, {
-  String source = 's',
+  String? source = 's',
   Future<void> Function(Track)? play,
   int revision = 0,
 }) => MiuixSystemTheme(
@@ -125,6 +153,62 @@ Widget host(
 );
 
 void main() {
+  testWidgets(
+    'global favorites check availability for each source and send stable identity',
+    (tester) async {
+      Track? played;
+      await tester.pumpWidget(
+        host(
+          MixedFavorites(),
+          source: null,
+          play: (track) async {
+            played = track;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final buttons = find.widgetWithText(MiuixTextButton, '播放');
+      expect(
+        tester.widget<MiuixTextButton>(buttons.at(0)).onPressed,
+        isNotNull,
+      );
+      expect(tester.widget<MiuixTextButton>(buttons.at(1)).onPressed, isNull);
+      expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
+      await tester.ensureVisible(buttons.first);
+      await tester.pumpAndSettle();
+      await tester.tap(buttons.first);
+      await tester.pumpAndSettle();
+      expect(played!.id, 'track-a');
+      expect(played!.raw['assetId'], 'a');
+      expect(played!.platform, Track.localPlatform);
+    },
+  );
+
+  testWidgets(
+    'global favorites show source and prevent offline playback while allowing removal',
+    (tester) async {
+      final library = Library()..offline = true;
+      library.favorites.add('saved');
+      await tester.pumpWidget(host(library, source: null));
+      await tester.pumpAndSettle();
+      expect(find.text('全部本地收藏'), findsOneWidget);
+      expect(find.text('Source s'), findsOneWidget);
+      expect(find.text('来源离线'), findsOneWidget);
+      expect(find.text('全部曲目'), findsNothing);
+      expect(library.favoriteRequests.single.$1, 'all');
+      final button = tester.widget<MiuixTextButton>(
+        find.widgetWithText(MiuixTextButton, '播放'),
+      );
+      expect(button.onPressed, isNull);
+      await tester.tap(
+        find.byKey(const ValueKey('local-favorite-track-saved')),
+      );
+      await tester.pumpAndSettle();
+      expect(library.favorites, isEmpty);
+      expect(find.text('本页没有收藏曲目'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'pending favorite disables repeats and late failure cannot taint another source',
     (tester) async {
