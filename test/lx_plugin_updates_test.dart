@@ -152,9 +152,36 @@ void main() {
     release = Completer<void>();
     final pending = bridge.processLxUpdates();
     await accepted.future.timeout(const Duration(seconds: 5));
-    await bridge.removePlugin(id);
+    final beforeStop = prefs.getString('plugins.sources.v1');
+    final errorBeforeStop = bridge.lxUpdateError.value;
+    bridge.stopLxUpdates();
+    bridge.startLxUpdates(); // Restart must not revive the old generation.
     release.complete();
     await pending;
+    bridge.stopLxUpdates();
+    expect(prefs.getString('plugins.sources.v1'), beforeStop);
+    expect(bridge.installedPluginInfo(id)!.version, '2');
+    expect(bridge.lxUpdateError.value, errorBeforeStop);
+    final requestsBeforeStoppedPoll = requests;
+    await bridge.processLxUpdates();
+    expect(requests, requestsBeforeStoppedPoll);
+    accepted = null;
+    release = null;
+    bridge.startLxUpdates();
+    addTearDown(bridge.stopLxUpdates);
+    await bridge.importPlugin(
+      'fixture.js',
+      script('Fixture', '2', url),
+      srcUrl: url,
+      kind: 'lx',
+    );
+    accepted = Completer<void>();
+    release = Completer<void>();
+    final removedPending = bridge.processLxUpdates();
+    await accepted.future.timeout(const Duration(seconds: 5));
+    await bridge.removePlugin(id);
+    release.complete();
+    await removedPending;
     expect(bridge.installedPlugins, isEmpty);
   });
 }

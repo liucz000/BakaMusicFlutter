@@ -234,28 +234,37 @@ class RustBridge {
 
   Timer? _lxUpdateTimer;
   bool _checkingLxUpdates = false;
+  bool _lxUpdatesStopped = false;
+  int _lxUpdateGeneration = 0;
   final List<Map<String, dynamic>> _pendingLxUpdates = [];
   final ValueNotifier<String?> lxUpdateError = ValueNotifier(null);
 
   /// Production lifecycle hook; tests can call processLxUpdates explicitly.
   void startLxUpdates() {
+    _lxUpdatesStopped = false;
     _lxUpdateTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
       unawaited(processLxUpdates());
     });
   }
 
   void stopLxUpdates() {
+    _lxUpdatesStopped = true;
+    _lxUpdateGeneration++;
+    _pendingLxUpdates.clear();
     _lxUpdateTimer?.cancel();
     _lxUpdateTimer = null;
   }
 
   Future<void> processLxUpdates() async {
-    if (_checkingLxUpdates || _mutating) return;
+    if (_lxUpdatesStopped || _checkingLxUpdates || _mutating) return;
+    final generation = _lxUpdateGeneration;
+    bool isCurrent() => !_lxUpdatesStopped && generation == _lxUpdateGeneration;
     _checkingLxUpdates = true;
     try {
       final events = await callEntry('', '__lxUpdates', const []);
+      if (!isCurrent()) return;
       _pendingLxUpdates.addAll((events as List).cast<Map<String, dynamic>>());
-      while (_pendingLxUpdates.isNotEmpty && !_mutating) {
+      while (isCurrent() && _pendingLxUpdates.isNotEmpty && !_mutating) {
         final event = _pendingLxUpdates.removeAt(0);
         final id = event['id'] as String;
         final current = _installed
@@ -290,12 +299,16 @@ class RustBridge {
               },
             },
           );
-          lxUpdateError.value = null;
+          if (isCurrent()) {
+            lxUpdateError.value = null;
+          }
         } catch (error) {
+          if (!isCurrent()) return;
           lxUpdateError.value = '${current['name']}: $error';
         }
       }
     } catch (error) {
+      if (!isCurrent()) return;
       lxUpdateError.value = '$error';
     } finally {
       _checkingLxUpdates = false;

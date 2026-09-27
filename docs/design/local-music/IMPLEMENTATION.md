@@ -996,3 +996,15 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 - `flutter test --no-pub --concurrency=1 test/workspace_startup_coordinator_test.dart test/workspace_startup_test.dart`：7 项通过，覆盖逆序、部分失败、清理失败继续、失败重入不重复和原有策略启动探针；两个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。初轮测试参数替换误及 jsonEncode 已修复并重跑。
 
 下一步仍须把策略先行入口、在线生产服务生命周期和纯本地壳层接入生产启动；本片不是零联网或 P0 完成证明。
+
+
+## 切片 55：P0 生产 LX 更新轮询停止语义
+
+状态：生产 RustBridge 生命周期修复与 Windows host 回归完成（this commit）；工作区主入口仍未接线，不能宣称默认纯本地或零联网。
+
+- `stopLxUpdates` 除取消定时器外，递增检查代际并清空 Dart 待处理事件；停止期间显式轮询直接返回。旧检查返回后不得提交更新或发布错误；立即重新启动也不能复活旧检查结果。
+- 复用已有生产更新路径，没有新增插件执行机制或业务解析。正在 native 内执行的 HTTP 请求不会因此被取消，已进入 `_commit` 的提交也不回滚；这些边界仍需要 Rust 工作区许可与服务停止接线。本片只保证停止后迟到检查结果不再进入新的提交。
+- `flutter test --no-pub --concurrency=1 test/lx_plugin_updates_test.dart`：通过。真实本机 HTTP 服务延迟响应，验证停止/立即重启后不写插件配置、不替换版本、不覆盖错误；停止期间显式轮询无新增请求，原有更新验证/保存回滚/移除来源竞态仍通过。
+- 两个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未改路由/主题或 iOS 平台实现，无设备证明。
+
+下一步仍是纯本地壳层与 main 接线、在线生产服务停止清理及全链许可控制；本片不替代该闭环。
