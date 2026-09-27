@@ -133,6 +133,16 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
   }
 
+  Future<bool> _checkPlaybackSource(LocalMetadataEntry entry) async {
+    final source = await widget.library.source(entry.asset.sourceId);
+    if (!mounted) return false;
+    if (!entry.asset.available ||
+        source.availability != LocalSourceAvailability.available) {
+      throw StateError('local_playlist_source_unavailable');
+    }
+    return true;
+  }
+
   Future<void> _playAll() => _run(() async {
     final snapshot = await widget.library.playlistPlayback(_selected!.id);
     if (!mounted) return;
@@ -175,6 +185,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       ),
     );
     if (!mounted || confirmed != true) return;
+    if (!await _checkPlaybackSource(snapshot.tracks.first)) return;
     await widget.onPlayQueue!(
       snapshot.tracks
           .map(
@@ -382,6 +393,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                 ? null
                                 : () => _run(() async {
                                     final entry = item.track;
+                                    if (!await _checkPlaybackSource(entry)) {
+                                      return;
+                                    }
                                     await widget.onPlay(
                                       Track(
                                         platform: Track.localPlatform,

@@ -927,3 +927,15 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 - 两个 Dart 文件定向 analyze 零问题，`git diff --check` 通过；未修改导航、主题、native 或 iOS 平台实现。
 
 仍在 P0；默认纯本地壳层、全链网络隔离及设备验收继续待完成。
+
+
+## 切片 51：P0 歌单播放前来源复查
+
+状态：实现与 Windows host 回归完成（this commit）；Android 设备待验。
+
+- 歌单单曲入口在提交播放回调前重新读取对应来源；整单播放在确认框返回后复查快照首曲来源。来源已标记不可用/读取失败时不提交新队列，页面显示操作失败并允许重试。
+- 检查期间离页不触发迟到播放。确认后仍使用原快照顺序，不重新生成歌单或静默修改已确认曲目数量；后续曲目的来源与文件变化继续由播放器本地 resolver 校验。本片不实现后续失联曲目自动跳过，也不保证检查后文件仍存在。
+- `flutter test --no-pub --concurrency=1 test/local_playlists_page_test.dart test/local_playlist_service_test.dart test/local_playback_test.dart`：12 项通过。新增单曲来源变化、确认期间首曲离线、恢复后重试和检查期间离页覆盖；实际 C ABI 歌单及本地播放器回归通过，音频 sink 为 fake。
+- 两个 Dart 文件定向 analyze 零问题（初轮括号样式提示已修正），`git diff --check` 通过。未改路由/主题、native 或 iOS 平台实现。
+
+继续 P0；默认纯本地壳层、全链网络隔离和设备验收仍待完成。

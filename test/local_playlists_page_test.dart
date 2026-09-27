@@ -32,6 +32,8 @@ class Playlists extends Fake implements LocalLibraryService {
   final changes = <(String, String, bool)>[];
   bool failing = false;
   bool emptySnapshot = false;
+  bool sourceOffline = false;
+  Completer<LocalSource>? sourcePending;
   Completer<LocalPlaylistPlayback>? pending;
   @override
   Future<LocalPlaylistPlayback> playlistPlayback(String id) async {
@@ -103,14 +105,18 @@ class Playlists extends Fake implements LocalLibraryService {
       )
       .toList();
   @override
-  Future<LocalSource> source(String id) async => LocalSource.fromJson({
-    'id': id,
-    'label': 'Music',
-    'kind': 'directory',
-    'grantRef': 'fixture',
-    'availability': 'available',
-    'generation': '1',
-  });
+  Future<LocalSource> source(String id) async {
+    if (sourcePending != null) return sourcePending!.future;
+    return LocalSource.fromJson({
+      'id': id,
+      'label': 'Music',
+      'kind': 'directory',
+      'grantRef': 'fixture',
+      'availability': sourceOffline ? 'offline' : 'available',
+      'generation': '1',
+    });
+  }
+
   @override
   Future<List<LocalMetadataEntry>> metadataPage(
     String source, {
@@ -156,6 +162,76 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'playlist source changes block single and confirmed whole playback',
+    (tester) async {
+      final library = Playlists()..titles['p'] = 'Saved';
+      var singles = 0, queues = 0;
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: library,
+            onPlay: (_) async {
+              singles++;
+            },
+            onPlayQueue: (_) async {
+              queues++;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, '打开歌单');
+      library.sourceOffline = true;
+      final play = find.widgetWithText(MiuixTextButton, '播放').first;
+      await tester.ensureVisible(play);
+      await tester.pumpAndSettle();
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(singles, 0);
+      expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
+      library.sourceOffline = false;
+      await tapText(tester, '播放全部');
+      library.sourceOffline = true;
+      await tapText(tester, '开始播放');
+      expect(queues, 0);
+      expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
+      library.sourceOffline = false;
+      await tapText(tester, '播放全部');
+      await tapText(tester, '开始播放');
+      expect(queues, 1);
+    },
+  );
+  testWidgets(
+    'leaving during confirmed playlist source check cannot start playback',
+    (tester) async {
+      final library = Playlists()..titles['p'] = 'Saved';
+      final source = await library.source('s');
+      var queues = 0;
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: library,
+            onPlay: (_) async {},
+            onPlayQueue: (_) async {
+              queues++;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tapText(tester, '打开歌单');
+      await tapText(tester, '播放全部');
+      library.sourcePending = Completer<LocalSource>();
+      await tapText(tester, '开始播放');
+      await tester.pumpWidget(host(const SizedBox()));
+      library.sourcePending!.complete(source);
+      await tester.pumpAndSettle();
+      expect(queues, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('leaving while snapshot loads does not play or open a dialog', (
     tester,
   ) async {
