@@ -1,0 +1,330 @@
+//! Manual collections contain stable local identities, never media copies.
+use super::*;
+use serde::Serialize;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    pub title: String,
+    pub track_count: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistEntry {
+    #[serde(flatten)]
+    pub entry: MetadataEntry,
+    pub position: String,
+    pub source_availability: String,
+}
+
+fn title(value: &str) -> Result<&str> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > 120 || value.chars().any(char::is_control) {
+        return Err(Error::InvalidInput);
+    }
+    Ok(value)
+}
+
+impl Library {
+    pub fn create_playlist(&mut self, name: &str) -> Result<Playlist> {
+        let name = title(name)?;
+        let id = Uuid::new_v4().to_string();
+        self.db.execute(
+            "INSERT INTO playlists(id,title) VALUES(?1,?2)",
+            params![id, name],
+        )?;
+        self.playlist(&id)
+    }
+
+    pub fn playlist(&self, id: &str) -> Result<Playlist> {
+        self.db.query_row(
+            "SELECT id,title,(SELECT count(*) FROM playlist_entries e WHERE e.playlist_id=p.id) FROM playlists p WHERE id=?1",
+            [id], |r| Ok(Playlist { id: r.get(0)?, title: r.get(1)?, track_count: r.get(2)? }),
+        ).optional()?.ok_or(Error::PlaylistMissing)
+    }
+
+    pub fn playlists(&self, after_id: Option<&str>, limit: u32) -> Result<Vec<Playlist>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let mut stmt = self.db.prepare("SELECT id,title,(SELECT count(*) FROM playlist_entries e WHERE e.playlist_id=p.id) FROM playlists p WHERE id>?1 ORDER BY id LIMIT ?2")?;
+        Ok(stmt
+            .query_map(params![after_id.unwrap_or(""), limit], |r| {
+                Ok(Playlist {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    track_count: r.get(2)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    pub fn rename_playlist(&mut self, id: &str, name: &str) -> Result<()> {
+        if self.db.execute(
+            "UPDATE playlists SET title=?2 WHERE id=?1",
+            params![id, title(name)?],
+        )? == 0
+        {
+            return Err(Error::PlaylistMissing);
+        }
+        Ok(())
+    }
+
+    pub fn delete_playlist(&mut self, id: &str) -> Result<()> {
+        // Idempotent deletion removes collection references only.
+        self.db.execute("DELETE FROM playlists WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    pub fn set_playlist_track(
+        &mut self,
+        playlist: &str,
+        track: &str,
+        asset: &str,
+        present: bool,
+    ) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let next: i64 = tx
+            .query_row(
+                "SELECT next_position FROM playlists WHERE id=?1",
+                [playlist],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::PlaylistMissing)?;
+        let valid: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tracks WHERE id=?1 AND asset_id=?2)",
+            params![track, asset],
+            |r| r.get(0),
+        )?;
+        if !valid {
+            return Err(Error::AssetMissing);
+        }
+        if present {
+            let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM playlist_entries WHERE playlist_id=?1 AND track_id=?2)", params![playlist, track], |r| r.get(0))?;
+            if !exists {
+                let following = next.checked_add(1).ok_or(Error::InvalidInput)?;
+                tx.execute(
+                    "INSERT INTO playlist_entries(playlist_id,track_id,position) VALUES(?1,?2,?3)",
+                    params![playlist, track, next],
+                )?;
+                tx.execute(
+                    "UPDATE playlists SET next_position=?2 WHERE id=?1",
+                    params![playlist, following],
+                )?;
+            }
+        } else {
+            tx.execute(
+                "DELETE FROM playlist_entries WHERE playlist_id=?1 AND track_id=?2",
+                params![playlist, track],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn playlist_page(
+        &self,
+        playlist: &str,
+        after_position: u64,
+        limit: u32,
+    ) -> Result<Vec<PlaylistEntry>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        self.playlist(playlist)?;
+        let mut stmt = self.db.prepare(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+                    m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id),e.position,s.availability
+             FROM playlist_entries e JOIN tracks t ON t.id=e.track_id JOIN assets a ON a.id=t.asset_id
+             JOIN sources s ON s.id=a.source_id LEFT JOIN track_metadata m ON m.asset_id=a.id
+             WHERE e.playlist_id=?1 AND e.position>?2 ORDER BY e.position LIMIT ?3")?;
+        let rows = stmt.query_map(params![playlist, signed(after_position)?, limit], |r| {
+            Ok((
+                row_asset(r)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, bool>(9)?,
+                r.get::<_, bool>(10)?,
+                r.get::<_, i64>(11)?,
+                r.get::<_, String>(12)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (asset, payload, stale, favorite, position, source_availability) = row?;
+            Ok(PlaylistEntry {
+                entry: MetadataEntry {
+                    asset,
+                    metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
+                    stale,
+                    favorite,
+                },
+                position: position.to_string(),
+                source_availability,
+            })
+        })
+        .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn import(lib: &mut Library, source: &str) -> Asset {
+        let generation = lib.start_scan(source).unwrap();
+        lib.commit_batch(
+            source,
+            generation,
+            0,
+            vec![Observation {
+                locator: "song.flac".into(),
+                size: 42,
+                modified_ms: Some(100),
+            }],
+            true,
+        )
+        .unwrap();
+        lib.page(source, None, 1).unwrap().remove(0)
+    }
+
+    #[test]
+    fn playlist_identity_order_and_missing_entries_survive_reopen() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let source = lib.create_source().unwrap();
+        let other_source = lib.create_source().unwrap();
+        let a = import(&mut lib, &source);
+        let b = import(&mut lib, &other_source);
+        let playlist = lib.create_playlist("  Night 音乐  ").unwrap();
+        assert_eq!(playlist.title, "Night 音乐");
+        for asset in [&b, &a, &b] {
+            lib.set_playlist_track(&playlist.id, &asset.track_id, &asset.id, true)
+                .unwrap();
+        }
+        assert_eq!(lib.playlist(&playlist.id).unwrap().track_count, 2);
+        assert!(
+            lib.set_playlist_track(&playlist.id, &a.track_id, &b.id, false)
+                .is_err()
+        );
+        let first = lib.playlist_page(&playlist.id, 0, 1).unwrap().remove(0);
+        assert_eq!(first.entry.asset.track_id, b.track_id);
+        let second = lib
+            .playlist_page(&playlist.id, first.position.parse().unwrap(), 1)
+            .unwrap()
+            .remove(0);
+        assert_eq!(second.entry.asset.track_id, a.track_id);
+        lib.set_playlist_track(&playlist.id, &a.track_id, &a.id, false)
+            .unwrap();
+        lib.set_playlist_track(&playlist.id, &a.track_id, &a.id, true)
+            .unwrap();
+        assert_eq!(
+            lib.playlist_page(&playlist.id, second.position.parse().unwrap(), 1)
+                .unwrap()[0]
+                .entry
+                .asset
+                .track_id,
+            a.track_id
+        );
+        let generation = lib.start_scan(&source).unwrap();
+        lib.commit_batch(&source, generation, 0, vec![], true)
+            .unwrap();
+        lib.set_source_availability(&other_source, 1, "offline")
+            .unwrap();
+        lib.set_favorite(&a.track_id, &a.id, true).unwrap();
+        lib.rename_playlist(&playlist.id, "Renamed").unwrap();
+        drop(lib);
+        let mut lib = Library::open(path).unwrap();
+        assert_eq!(lib.playlist(&playlist.id).unwrap().title, "Renamed");
+        let entries = lib.playlist_page(&playlist.id, 0, 10).unwrap();
+        assert_eq!(entries[0].source_availability, "offline");
+        assert!(!entries[1].entry.asset.available);
+        assert!(entries[1].entry.favorite);
+        lib.delete_playlist(&playlist.id).unwrap();
+        lib.delete_playlist(&playlist.id).unwrap();
+        assert!(lib.playlists(None, 10).unwrap().is_empty());
+        assert!(lib.playlist_page(&playlist.id, 0, 10).is_err());
+        assert!(lib.is_favorite(&a.track_id).unwrap());
+        assert_eq!(lib.page(&source, None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn playlist_validation_pagination_and_transaction_rollback() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(temp.path().join("library.db")).unwrap();
+        for invalid in [
+            "".to_owned(),
+            "  ".to_owned(),
+            "a\nb".to_owned(),
+            "曲".repeat(121),
+        ] {
+            assert!(lib.create_playlist(&invalid).is_err());
+        }
+        let playlist = lib.create_playlist("First").unwrap();
+        lib.create_playlist("Second").unwrap();
+        let first = lib.playlists(None, 1).unwrap().remove(0);
+        assert_eq!(lib.playlists(Some(&first.id), 1).unwrap().len(), 1);
+        assert!(lib.playlists(None, 257).is_err());
+        assert!(lib.rename_playlist(&playlist.id, "\0").is_err());
+        assert!(lib.rename_playlist("absent", "Valid").is_err());
+        assert!(lib.playlist_page(&playlist.id, u64::MAX, 1).is_err());
+        assert!(lib.playlist_page(&playlist.id, 0, 0).is_err());
+        let source = lib.create_source().unwrap();
+        let asset = import(&mut lib, &source);
+        lib.db.execute_batch("CREATE TRIGGER fail_position BEFORE UPDATE OF next_position ON playlists BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            lib.set_playlist_track(&playlist.id, &asset.track_id, &asset.id, true)
+                .is_err()
+        );
+        assert_eq!(lib.playlist(&playlist.id).unwrap().track_count, 0);
+        lib.db.execute_batch("DROP TRIGGER fail_position;").unwrap();
+        lib.set_playlist_track(&playlist.id, &asset.track_id, &asset.id, true)
+            .unwrap();
+        assert_eq!(
+            lib.playlist_page(&playlist.id, 0, 1).unwrap()[0].position,
+            "1"
+        );
+    }
+
+    #[test]
+    fn v5_migration_is_atomic_and_keeps_favorites() {
+        for conflict in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("library.db");
+            let mut lib = Library::open(&path).unwrap();
+            let source = lib.create_source().unwrap();
+            let asset = import(&mut lib, &source);
+            lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
+            lib.db
+                .execute_batch(
+                    "DROP TABLE playlist_entries; DROP TABLE playlists; PRAGMA user_version=5;",
+                )
+                .unwrap();
+            if conflict {
+                lib.db
+                    .execute_batch("CREATE TABLE playlist_entries(keep TEXT);")
+                    .unwrap();
+            }
+            drop(lib);
+            if conflict {
+                assert!(Library::open(&path).is_err());
+                let db = Connection::open(&path).unwrap();
+                assert_eq!(
+                    db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                        .unwrap(),
+                    5
+                );
+                assert!(db.prepare("SELECT title FROM playlists").is_err());
+                assert!(db.prepare("SELECT keep FROM playlist_entries").is_ok());
+            } else {
+                let lib = Library::open(&path).unwrap();
+                assert!(lib.is_favorite(&asset.track_id).unwrap());
+                assert!(lib.playlists(None, 1).unwrap().is_empty());
+            }
+        }
+    }
+}

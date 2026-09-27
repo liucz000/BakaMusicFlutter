@@ -156,6 +156,34 @@ enum Action {
     IsFavorite {
         track_id: String,
     },
+    CreatePlaylist {
+        title: String,
+    },
+    Playlist {
+        id: String,
+    },
+    Playlists {
+        after_id: Option<String>,
+        limit: u32,
+    },
+    RenamePlaylist {
+        id: String,
+        title: String,
+    },
+    DeletePlaylist {
+        id: String,
+    },
+    SetPlaylistTrack {
+        id: String,
+        track_id: String,
+        asset_id: String,
+        present: bool,
+    },
+    PlaylistPage {
+        id: String,
+        after_position: String,
+        limit: u32,
+    },
     SetFavorite {
         track_id: String,
         asset_id: String,
@@ -547,6 +575,33 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             limit,
         } => json!(library.metadata_page(&source, after_id.as_deref(), limit)?),
         Action::IsFavorite { track_id } => json!(library.is_favorite(&track_id)?),
+        Action::CreatePlaylist { title } => json!(library.create_playlist(&title)?),
+        Action::Playlist { id } => json!(library.playlist(&id)?),
+        Action::Playlists { after_id, limit } => {
+            json!(library.playlists(after_id.as_deref(), limit)?)
+        }
+        Action::RenamePlaylist { id, title } => {
+            library.rename_playlist(&id, &title)?;
+            Value::Null
+        }
+        Action::DeletePlaylist { id } => {
+            library.delete_playlist(&id)?;
+            Value::Null
+        }
+        Action::SetPlaylistTrack {
+            id,
+            track_id,
+            asset_id,
+            present,
+        } => {
+            library.set_playlist_track(&id, &track_id, &asset_id, present)?;
+            Value::Null
+        }
+        Action::PlaylistPage {
+            id,
+            after_position,
+            limit,
+        } => json!(library.playlist_page(&id, counter(&after_position)?, limit)?),
         Action::SetFavorite {
             track_id,
             asset_id,

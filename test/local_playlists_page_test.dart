@@ -1,0 +1,267 @@
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/local_music/local_playlists_page.dart';
+import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
+import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Map<String, dynamic> trackJson(String id, {bool available = true}) => {
+  'asset': {
+    'id': id,
+    'trackId': 'track-$id',
+    'sourceId': 's',
+    'available': available,
+    'metadataRevision': 0,
+    'observed': {'locator': '$id.flac', 'size': 10, 'modifiedMs': 0},
+  },
+  'metadata': null,
+  'stale': true,
+  'favorite': false,
+  'position': id == 'a' ? '1' : '2',
+  'sourceAvailability': available ? 'available' : 'offline',
+};
+
+class Playlists extends Fake implements LocalLibraryService {
+  final titles = <String, String>{};
+  final members = <String>{'a', 'b'};
+  final changes = <(String, String, bool)>[];
+  bool failing = false;
+  @override
+  Future<LocalPlaylist> createPlaylist(String title) async {
+    if (failing || title.trim().isEmpty) throw StateError('private/path');
+    titles['p'] = title.trim();
+    return playlist('p');
+  }
+
+  @override
+  Future<LocalPlaylist> playlist(String id) async => LocalPlaylist.fromJson({
+    'id': id,
+    'title': titles[id]!,
+    'trackCount': members.length,
+  });
+  @override
+  Future<List<LocalPlaylist>> playlists({
+    String? afterId,
+    int limit = 50,
+  }) async {
+    if (failing) throw StateError('private/path');
+    return Future.wait(titles.keys.map(playlist));
+  }
+
+  @override
+  Future<void> renamePlaylist(String id, String title) async {
+    titles[id] = title;
+  }
+
+  @override
+  Future<void> deletePlaylist(String id) async {
+    titles.remove(id);
+  }
+
+  @override
+  Future<void> setPlaylistTrack(
+    String id, {
+    required String trackId,
+    required String assetId,
+    required bool present,
+  }) async {
+    if (failing) throw StateError('private/path');
+    changes.add((id, trackId, present));
+    if (present) {
+      members.add(assetId);
+    } else {
+      members.remove(assetId);
+    }
+  }
+
+  @override
+  Future<List<LocalPlaylistEntry>> playlistPage(
+    String id, {
+    String afterPosition = '0',
+    int limit = 50,
+  }) async => members
+      .map(
+        (id) =>
+            LocalPlaylistEntry.fromJson(trackJson(id, available: id == 'a')),
+      )
+      .toList();
+  @override
+  Future<LocalSource> source(String id) async => LocalSource.fromJson({
+    'id': id,
+    'label': 'Music',
+    'kind': 'directory',
+    'grantRef': 'fixture',
+    'availability': 'available',
+    'generation': '1',
+  });
+  @override
+  Future<List<LocalMetadataEntry>> metadataPage(
+    String source, {
+    String? afterId,
+    int limit = 100,
+  }) async => [LocalMetadataEntry.fromJson(trackJson('a'))];
+}
+
+class Routes extends NavigatorObserver {
+  Route<dynamic>? last;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    last = route;
+  }
+}
+
+Widget host(
+  Widget child, {
+  double scale = 1,
+  Brightness brightness = Brightness.light,
+  NavigatorObserver? observer,
+}) => MiuixSystemTheme(
+  child: MaterialApp(
+    theme: ThemeData(
+      brightness: brightness,
+      pageTransitionsTheme: appPageTransitionsTheme,
+    ),
+    navigatorObservers: [?observer],
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
+    home: child,
+  ),
+);
+
+Future<void> tapText(WidgetTester tester, String text) async {
+  await tester.ensureVisible(find.text(text).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(text).last);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'create rename play remove and confirmed delete use native commands',
+    (tester) async {
+      final library = Playlists();
+      Track? played;
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: library,
+            onPlay: (track) async {
+              played = track;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Evening',
+      );
+      library.failing = true;
+      await tapText(tester, '创建歌单');
+      expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
+      expect(find.textContaining('private/path'), findsNothing);
+      library.failing = false;
+      await tapText(tester, '创建歌单');
+      await tapText(tester, '打开歌单');
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Renamed',
+      );
+      await tapText(tester, '保存名称');
+      expect(library.titles['p'], 'Renamed');
+      final buttons = tester
+          .widgetList<MiuixTextButton>(
+            find.widgetWithText(MiuixTextButton, '播放'),
+          )
+          .toList();
+      expect(buttons.last.onPressed, isNull);
+      await tester.ensureVisible(find.text('播放').first);
+      await tester.tap(find.text('播放').first);
+      await tester.pumpAndSettle();
+      expect(played?.id, 'track-a');
+      expect(played?.raw['assetId'], 'a');
+      await tapText(tester, '移出歌单');
+      expect(library.changes.last, ('p', 'track-b', false));
+      await tapText(tester, '删除歌单');
+      await tapText(tester, '取消');
+      expect(library.titles, isNotEmpty);
+      await tapText(tester, '删除歌单');
+      await tapText(tester, '删除');
+      expect(library.titles, isEmpty);
+      expect(find.text('还没有本地歌单'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'track picker uses adaptive route and returns without changing playback',
+    (tester) async {
+      final library = Playlists()..titles['p'] = 'Evening';
+      final observer = Routes();
+      var plays = 0;
+      await tester.pumpWidget(
+        host(
+          Scaffold(
+            body: LocalTrackList(
+              library: library,
+              source: 's',
+              onPlay: (_) async {
+                plays++;
+              },
+            ),
+          ),
+          observer: observer,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('添加到歌单'));
+      await tester.tap(find.text('添加到歌单'));
+      await tester.pump();
+      expect(observer.last, isA<AdaptivePageRoute<bool>>());
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      await tapText(tester, '添加到此歌单');
+      expect(library.changes.single, ('p', 'track-a', true));
+      expect(find.byType(LocalTrackList), findsOneWidget);
+      expect(find.text('已添加到歌单'), findsOneWidget);
+      expect(plays, 0);
+    },
+  );
+
+  for (final size in [const Size(320, 900), const Size(844, 390)]) {
+    for (final brightness in Brightness.values) {
+      testWidgets('playlist controls fit 200 percent at $size / $brightness', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final library = Playlists();
+        await tester.pumpWidget(
+          host(
+            LocalPlaylistsPage(library: library, onPlay: (_) async {}),
+            scale: 2,
+            brightness: brightness,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('local-playlist-name')),
+          'Playlist',
+        );
+        await tapText(tester, '创建歌单');
+        await tapText(tester, '打开歌单');
+        await tapText(tester, '删除歌单');
+        await tapText(tester, '取消');
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+}

@@ -97,7 +97,7 @@ fn v4_favorites_migration_preserves_tracks_and_rolls_back_conflicts() {
     for conflict in [false, true] {
         let (dir, lib, source) = setup();
         lib.db
-            .execute_batch("DROP TABLE favorites; PRAGMA user_version=4;")
+            .execute_batch("DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
             .unwrap();
         if conflict {
             lib.db
@@ -525,7 +525,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        5
+        6
     );
     drop(library);
     assert_eq!(
@@ -841,7 +841,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                5
+                6
             );
         }
     }

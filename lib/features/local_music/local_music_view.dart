@@ -5,6 +5,8 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_music_session.dart';
 import '../../widgets/baka_card.dart';
+import '../../ui/adaptive/adaptive_page_route.dart';
+import 'local_playlists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
 
@@ -102,6 +104,18 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                         onPressed: disabled
                             ? null
                             : () => _run(widget.onChooseSource),
+                      ),
+                      MiuixTextButton(
+                        tr('本地歌单'),
+                        minHeight: 48,
+                        onPressed: () => Navigator.of(context).push(
+                          AdaptivePageRoute<void>(
+                            builder: (_) => LocalPlaylistsPage(
+                              library: session.library,
+                              onPlay: widget.onPlay,
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),

@@ -9,8 +9,10 @@ pub mod directory;
 pub mod directory_import;
 mod favorites;
 mod metadata;
+mod playlists;
 mod sources;
 pub use metadata::MetadataEntry;
+pub use playlists::{Playlist, PlaylistEntry};
 pub use sources::Source;
 
 const APPLICATION_ID: i64 = 0x42414b4c;
@@ -33,6 +35,8 @@ pub enum Error {
     SourceMissing,
     #[error("local_library_asset_missing")]
     AssetMissing,
+    #[error("local_library_playlist_missing")]
+    PlaylistMissing,
     #[error("local_library_source_unavailable")]
     SourceUnavailable,
     #[error("local_library_replayed_batch_differs")]
@@ -79,7 +83,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2, 3, 4, 5].contains(&version) || app != APPLICATION_ID {
+        } else if ![1, 2, 3, 4, 5, 6].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -97,6 +101,10 @@ impl Library {
         if version < 5 {
             tx.execute_batch(include_str!("migration_v5.sql"))?;
             tx.pragma_update(None, "user_version", 5)?;
+        }
+        if version < 6 {
+            tx.execute_batch(include_str!("migration_v6.sql"))?;
+            tx.pragma_update(None, "user_version", 6)?;
         }
         tx.commit()?;
         Ok(Self { db })

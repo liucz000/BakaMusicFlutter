@@ -7,6 +7,8 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
+import '../../ui/adaptive/adaptive_page_route.dart';
+import 'local_playlists_page.dart';
 
 /// Bounded source browser with native favorites. Parent owns grants and playback.
 /// Requires a bounded viewport. Loading or changing pages never changes a queue.
@@ -43,6 +45,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   LocalSource? _source;
   String _query = '';
   bool _favoritesOnly = false, _favoriteFailed = false;
+  bool _playlistAdded = false;
   final _favoriteBusy = <String>{};
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
@@ -68,6 +71,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _query = '';
       _favoriteBusy.clear();
       _favoriteFailed = false;
+      _playlistAdded = false;
     }
     if (oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
@@ -228,6 +232,24 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
+  Future<void> _addToPlaylist(LocalMetadataEntry entry) async {
+    final ownerRevision = _ownerRevision;
+    final library = widget.library;
+    final onPlay = widget.onPlay;
+    final added = await Navigator.of(context).push<bool>(
+      AdaptivePageRoute<bool>(
+        builder: (_) => LocalPlaylistsPage(
+          library: library,
+          onPlay: onPlay,
+          addEntry: entry,
+        ),
+      ),
+    );
+    if (mounted && ownerRevision == _ownerRevision && added == true) {
+      setState(() => _playlistAdded = true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = MiuixTheme.of(context);
@@ -258,6 +280,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 if (_failed) Text(tr('曲目读取失败，请重试。')),
                 if (_playFailed) Text(tr('本地播放失败，请检查文件和目录访问状态。')),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
+                if (_playlistAdded) Text(tr('已添加到歌单')),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -387,6 +410,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
                         Text(tr('标签尚未解析'))
                       else if (entry.stale)
                         Text(tr('标签待更新')),
+                      MiuixTextButton(
+                        tr('添加到歌单'),
+                        minHeight: 48,
+                        onPressed: () => _addToPlaylist(entry),
+                      ),
                       MiuixTextButton(
                         tr('播放'),
                         minHeight: 48,

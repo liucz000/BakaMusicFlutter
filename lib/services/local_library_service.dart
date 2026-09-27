@@ -62,6 +62,27 @@ class LocalMetadataEntry {
   final bool favorite;
 }
 
+class LocalPlaylist {
+  LocalPlaylist.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      title = json['title'] as String,
+      trackCount = json['trackCount'] as int;
+  final String id, title;
+  final int trackCount;
+}
+
+class LocalPlaylistEntry {
+  LocalPlaylistEntry.fromJson(Map<String, dynamic> json)
+    : track = LocalMetadataEntry.fromJson(json),
+      position = json['position'] as String,
+      sourceAvailability = LocalSourceAvailability.values.byName(
+        json['sourceAvailability'] as String,
+      );
+  final LocalMetadataEntry track;
+  final String position;
+  final LocalSourceAvailability sourceAvailability;
+}
+
 /// Platform adapters provide locators verbatim; Rust owns identity policy.
 class LocalObservation {
   const LocalObservation({
@@ -422,6 +443,64 @@ class LocalLibraryService {
             'complete': complete,
           })) as Map)['replayed']
           as bool;
+
+  /// Manual playlists belong to the independent native local database.
+  Future<LocalPlaylist> createPlaylist(String title) async =>
+      LocalPlaylist.fromJson(
+        await _action({'op': 'createPlaylist', 'title': title})
+            as Map<String, dynamic>,
+      );
+
+  Future<LocalPlaylist> playlist(String id) async => LocalPlaylist.fromJson(
+    await _action({'op': 'playlist', 'id': id}) as Map<String, dynamic>,
+  );
+
+  Future<List<LocalPlaylist>> playlists({
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({'op': 'playlists', 'afterId': afterId, 'limit': limit})
+            as List)
+        .map((json) => LocalPlaylist.fromJson(json as Map<String, dynamic>)),
+  );
+
+  Future<void> renamePlaylist(String id, String title) async {
+    await _action({'op': 'renamePlaylist', 'id': id, 'title': title});
+  }
+
+  Future<void> deletePlaylist(String id) async {
+    await _action({'op': 'deletePlaylist', 'id': id});
+  }
+
+  Future<void> setPlaylistTrack(
+    String id, {
+    required String trackId,
+    required String assetId,
+    required bool present,
+  }) async {
+    await _action({
+      'op': 'setPlaylistTrack',
+      'id': id,
+      'trackId': trackId,
+      'assetId': assetId,
+      'present': present,
+    });
+  }
+
+  Future<List<LocalPlaylistEntry>> playlistPage(
+    String id, {
+    String afterPosition = '0',
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'playlistPage',
+      'id': id,
+      'afterPosition': afterPosition,
+      'limit': limit,
+    }) as List).map(
+      (json) => LocalPlaylistEntry.fromJson(json as Map<String, dynamic>),
+    ),
+  );
 
   /// Favorites remain readable without a root binding or an available file.
   Future<bool> isFavorite(String trackId) async =>
