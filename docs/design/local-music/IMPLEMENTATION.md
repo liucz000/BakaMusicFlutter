@@ -825,3 +825,18 @@ P0 尚未退出：普通本地歌单、跨来源浏览/收藏总览、冷启动�
 - 四个变更 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未改导航/主题或 iOS 平台实现。
 
 下一步继续 P0：默认纯本地壳层、全链网络隔离、独立播放上下文及来源恢复体验；再做 Android 冷启动/后台设备闭环。P1 暂后置。
+
+
+## 切片 43：P0 托管音频来源离线恢复
+
+状态：实现与 Windows host 回归完成（this commit）；无新增 Android 设备证明。
+
+- 修复旧托管目录 `local_music_imports` 消失后恢复流程直接跳过、来源仍显示可用的问题。平台适配层分页查找已注册的托管来源，调用既有 Rust 事务标记离线并保留浏览入口；全新安装不创建空来源。
+- 来源代际、旧任务失效与引用保留仍由 Rust 管理。本片不删除资产或收藏/歌单，不扫描媒体、不改队列。重复离线恢复保持同一代际；目录回来后原恢复路径重新绑定既有来源和稳定身份。
+- 此处是恢复时检查，不是目录实时监控；已打开会话期间的自动检测/重新授权入口仍待完善。继续 P0，不扩展为完整故障恢复或 P1 交付。
+
+验证：
+- `flutter test --no-pub --concurrency=1 test/android_local_music_runtime_test.dart test/android_local_directory_test.dart test/local_playback_test.dart`：7 项通过。扩展真实 Rust/SQLite 生命周期测试，覆盖目录暂移、来源离线、解析拒绝、收藏/歌单保留、重复恢复幂等、数据库重开、目录回归重新绑定且不扫描/不改队列；平台音频仍为 host fake。
+- 两个变更 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未修改 native 代码、导航主题或 iOS 实现。
+
+下一步仍为 P0 的默认纯本地壳层、全链网络隔离、来源恢复交互及 Android 冷启动/后台设备验收。

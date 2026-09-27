@@ -4,6 +4,7 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/android_local_music_runtime.dart';
 import 'package:baka_music/services/local_import_controller.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
+import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,6 +80,61 @@ void main() {
       );
       await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
       expect(await session.library.sourcePage(), hasLength(1));
+      expect(bridge.playbackQueue({'command': 'snapshot'}), queue);
+
+      await session.library.setFavorite(
+        trackId: asset.trackId,
+        assetId: asset.id,
+        favorite: true,
+      );
+      final playlist = await session.library.createPlaylist('Saved copies');
+      await session.library.setPlaylistTrack(
+        playlist.id,
+        trackId: asset.trackId,
+        assetId: asset.id,
+        present: true,
+      );
+      // Move only this test fixture inside its temporary support directory.
+      final moved = await copies.rename(
+        '${support.path}/temporarily-unmounted',
+      );
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected!.id, id);
+      expect(session.selected!.availability, LocalSourceAvailability.offline);
+      final offline = await session.library.source(id);
+      expect((await session.library.page(id)).single.id, asset.id);
+      expect(await session.library.isFavorite(asset.trackId), isTrue);
+      expect((await session.library.playlist(playlist.id)).trackCount, 1);
+      expect((await session.library.playlistPlayback(playlist.id)).skipped, 1);
+      await expectLater(
+        session.resolver.resolve(track),
+        throwsA(isA<RustBridgeException>()),
+      );
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect((await session.library.source(id)).generation, offline.generation);
+      await session.close();
+      session.dispose();
+      session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: db.path,
+      );
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected!.availability, LocalSourceAvailability.offline);
+      await moved.rename(copies.path);
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected!.availability, LocalSourceAvailability.available);
+      expect((await session.library.page(id)).single.trackId, asset.trackId);
+      expect(
+        (await session.library.playlistPlayback(playlist.id))
+            .tracks
+            .single
+            .asset
+            .id,
+        asset.id,
+      );
+      expect(await session.library.isFavorite(asset.trackId), isTrue);
+      expect((await session.resolver.resolve(track)).url, isNotEmpty);
+      expect(session.importer.hasSession, isFalse);
       expect(bridge.playbackQueue({'command': 'snapshot'}), queue);
     },
   );

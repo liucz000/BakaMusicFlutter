@@ -78,6 +78,24 @@ class AndroidLocalMusicRuntime {
         directory: copies.path,
       );
       await session.selectSource(source.id);
+    } else {
+      // Preserve the existing source and its references when its root is gone.
+      // Do not register a phantom source on a fresh installation.
+      String? after;
+      while (true) {
+        final page = await session.library.sourcePage(afterId: after);
+        if (page.isEmpty) break;
+        for (final source in page) {
+          if (source.grantRef != 'android-managed-audio-v1') continue;
+          await session.library.setSourceAvailability(
+            source: source.id,
+            generation: source.generation,
+            availability: LocalSourceAvailability.offline,
+          );
+          await session.selectSource(source.id);
+        }
+        after = page.last.id;
+      }
     }
   }
 
