@@ -984,3 +984,15 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 - `flutter test --no-pub --concurrency=1 test/workspace_startup_coordinator_test.dart test/workspace_service_test.dart` 初轮 30 项通过；补充两项失败/切换测试后单独重跑启动测试 4 项通过。两个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未修改 native、导航主题或 iOS 实现，无设备证明。
 
 下一步必须接线：替换 main 的无条件插件/更新/下载恢复初始化，建立纯本地壳层与在线惰性生命周期，逐请求路径补能力校验并验证请求计数；不能仅调用协调器后继续无条件启动 legacy 在线服务。
+
+
+## 切片 54：P0 启动失败的逆序清理
+
+状态：协调器模块实现与 Windows host 验证完成（this commit）；仍未接 main，不改变当前产品启动行为。
+
+- 在线启动步骤必须提供 stop 回调，启动前先登记，因此启动中途失败或许可失效会逆序清理所有已尝试步骤。未开始的步骤不清理，本地初始化不被在线回滚影响。
+- 一个 stop 抛错后继续清理其他步骤；全部清理成功时保留原启动异常，清理失败时抛出带原始原因和清理错误列表的 `WorkspaceStartupFailure`。调用者不得把清理失败当成网络隔离成功。失败启动不自动重放。
+- stop 必须支持部分初始化；本片不提供各生产服务的具体清理实现，不处理成功启动后的模式切换或悬挂 stop 超时，也不能撤销已发送请求。传输层仍需 Rust 能力许可复查。
+- `flutter test --no-pub --concurrency=1 test/workspace_startup_coordinator_test.dart test/workspace_startup_test.dart`：7 项通过，覆盖逆序、部分失败、清理失败继续、失败重入不重复和原有策略启动探针；两个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。初轮测试参数替换误及 jsonEncode 已修复并重跑。
+
+下一步仍须把策略先行入口、在线生产服务生命周期和纯本地壳层接入生产启动；本片不是零联网或 P0 完成证明。

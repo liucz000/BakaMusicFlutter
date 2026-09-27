@@ -7,6 +7,80 @@ import 'package:flutter_test/flutter_test.dart';
 import 'workspace_service_test.dart' show NativeWorkspaceFixture;
 
 void main() {
+  for (final cleanupFails in [false, true]) {
+    test(
+      'partial startup rolls back all attempted steps; cleanup failure=$cleanupFails',
+      () async {
+        final native = NativeWorkspaceFixture();
+        final service = WorkspaceService(
+          invoke: (command) async => native.call(command),
+          read: () async => jsonEncode({
+            'version': 1,
+            'onlineUnlocked': true,
+            'startupMode': 'rememberLast',
+            'lastMode': 'online',
+          }),
+          write: (_) async {},
+        );
+        addTearDown(() {
+          service.dispose();
+          native.dispose();
+        });
+        final events = <String>[];
+        final failure = StateError('start failed');
+        final cleanupFailure = StateError('stop failed');
+        final startup = WorkspaceStartup(
+          openPolicy: () async {
+            await service.restore();
+            return service;
+          },
+          openLocal: () async {},
+          onlineSteps: [
+            WorkspaceStartupStep(
+              WorkspaceNetworkCapability.plugin,
+              (_, _) async {
+                events.add('start A');
+              },
+              stop: () async {
+                events.add('stop A');
+              },
+            ),
+            WorkspaceStartupStep(
+              WorkspaceNetworkCapability.update,
+              (_, _) async {
+                events.add('start B');
+                throw failure;
+              },
+              stop: () async {
+                events.add('stop B');
+                if (cleanupFails) throw cleanupFailure;
+              },
+            ),
+            WorkspaceStartupStep(
+              WorkspaceNetworkCapability.download,
+              (_, _) async {
+                fail('must not start C');
+              },
+              stop: () async {
+                fail('must not stop unstarted C');
+              },
+            ),
+          ],
+        );
+        final matcher = cleanupFails
+            ? isA<WorkspaceStartupFailure>()
+                  .having((e) => e.cause, 'cause', same(failure))
+                  .having((e) => e.cleanupErrors, 'cleanup errors', [
+                    cleanupFailure,
+                  ])
+            : same(failure);
+        await expectLater(startup.open(), throwsA(matcher));
+        await expectLater(startup.open(), throwsA(matcher));
+        expect(events, ['start A', 'start B', 'stop B', 'stop A']);
+      },
+    );
+  }
+
   test(
     'mode change during producer startup stops subsequent producers and replay',
     () async {
@@ -39,10 +113,10 @@ void main() {
           ) async {
             starts++;
             await policy.restoreLocalOnly();
-          }),
+          }, stop: () async {}),
           WorkspaceStartupStep(WorkspaceNetworkCapability.update, (_, _) async {
             fail('must not start updates after relock');
-          }),
+          }, stop: () async {}),
         ],
       );
       await expectLater(startup.open(), throwsStateError);
@@ -62,7 +136,7 @@ void main() {
       onlineSteps: [
         WorkspaceStartupStep(WorkspaceNetworkCapability.plugin, (_, _) async {
           fail('unexpected online');
-        }),
+        }, stop: () async {}),
       ],
     );
     await expectLater(startup.open(), throwsStateError);
@@ -104,7 +178,7 @@ void main() {
               isTrue,
             );
             events.add('plugins');
-          }),
+          }, stop: () async {}),
         ],
       );
       final first = startup.open();
