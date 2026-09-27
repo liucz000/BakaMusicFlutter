@@ -6,6 +6,126 @@ fn obs(locator: &str) -> Observation {
         modified_ms: Some(100),
     }
 }
+
+#[test]
+fn favorites_survive_reopen_rescan_missing_files_and_isolate_sources() {
+    let (dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(
+        &source,
+        generation,
+        0,
+        vec![obs("one.flac"), obs("two.flac")],
+        true,
+    )
+    .unwrap();
+    let assets = lib.page(&source, None, 10).unwrap();
+    for asset in &assets {
+        lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
+        lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
+    }
+    assert!(
+        lib.set_favorite(&assets[0].track_id, &assets[1].id, false)
+            .is_err()
+    );
+    assert!(lib.set_favorite("unknown", &assets[0].id, true).is_err());
+    assert!(
+        lib.metadata_page(&source, None, 10)
+            .unwrap()
+            .iter()
+            .all(|e| e.favorite)
+    );
+    assert_eq!(lib.favorite_page(&source, None, None, 10).unwrap().len(), 2);
+    let first = lib.favorite_page(&source, None, None, 1).unwrap().remove(0);
+    let second = lib
+        .favorite_page(&source, None, Some(&first.asset.id), 1)
+        .unwrap()
+        .remove(0);
+    assert_ne!(first.asset.id, second.asset.id);
+    assert_eq!(
+        lib.favorite_page(&source, Some("one"), None, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        lib.favorite_page(&source, Some("%"), None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(lib.favorite_page(&source, Some(""), None, 10).is_err());
+    assert!(lib.favorite_page(&source, None, None, 257).is_err());
+    let other = lib.create_source().unwrap();
+    assert!(
+        lib.favorite_page(&other, None, None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    drop(lib);
+    let mut lib = Library::open(dir.path().join("local_library.db")).unwrap();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(
+        &source,
+        generation,
+        0,
+        vec![obs("one.flac"), obs("two.flac")],
+        true,
+    )
+    .unwrap();
+    assert!(lib.is_favorite(&assets[0].track_id).unwrap());
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![], true)
+        .unwrap();
+    assert!(
+        lib.favorite_page(&source, None, None, 10)
+            .unwrap()
+            .iter()
+            .all(|e| !e.asset.available && e.favorite)
+    );
+    lib.set_source_availability(&source, generation, "offline")
+        .unwrap();
+    lib.set_favorite(&assets[0].track_id, &assets[0].id, false)
+        .unwrap();
+    lib.set_favorite(&assets[0].track_id, &assets[0].id, false)
+        .unwrap();
+    assert!(!lib.is_favorite(&assets[0].track_id).unwrap());
+    assert_eq!(lib.favorite_page(&source, None, None, 10).unwrap().len(), 1);
+}
+
+#[test]
+fn v4_favorites_migration_preserves_tracks_and_rolls_back_conflicts() {
+    for conflict in [false, true] {
+        let (dir, lib, source) = setup();
+        lib.db
+            .execute_batch("DROP TABLE favorites; PRAGMA user_version=4;")
+            .unwrap();
+        if conflict {
+            lib.db
+                .execute_batch("CREATE TABLE favorites(keep TEXT);")
+                .unwrap();
+        }
+        drop(lib);
+        let path = dir.path().join("local_library.db");
+        if conflict {
+            assert!(Library::open(&path).is_err());
+            let db = Connection::open(path).unwrap();
+            assert_eq!(
+                db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                    .unwrap(),
+                4
+            );
+            assert!(db.prepare("SELECT keep FROM favorites").is_ok());
+        } else {
+            let lib = Library::open(path).unwrap();
+            assert!(
+                lib.favorite_page(&source, None, None, 10)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(lib.sources(None, 10).unwrap(), vec![source]);
+        }
+    }
+}
 fn setup() -> (tempfile::TempDir, Library, String) {
     let dir = tempfile::tempdir().unwrap();
     let mut lib = Library::open(dir.path().join("local_library.db")).unwrap();
@@ -405,7 +525,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        4
+        5
     );
     drop(library);
     assert_eq!(
@@ -721,7 +841,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                4
+                5
             );
         }
     }
@@ -770,7 +890,10 @@ fn search_matches_indexed_metadata_and_locator_with_keyset() {
         first[0].metadata.as_ref().unwrap()["artists"],
         serde_json::json!(["The Singer"])
     );
-    assert_eq!(lib.search(&source, "the singer", None, 10).unwrap().len(), 2);
+    assert_eq!(
+        lib.search(&source, "the singer", None, 10).unwrap().len(),
+        2
+    );
     assert_eq!(lib.search(&source, "album", None, 10).unwrap().len(), 3);
 
     let by_path = lib.search(&source, "untouched", None, 10).unwrap();

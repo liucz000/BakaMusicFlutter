@@ -19,6 +19,7 @@ import '../data/backup/backup_v3.dart';
 import '../data/db/library_db.dart';
 import '../data/model/models.dart';
 import 'collection_sort_preferences.dart';
+import 'local_library_service.dart';
 
 // Explicit worker entry points keep database/notifier/PlayerService listeners
 // out of the isolate message. A closure in a service method can capture the
@@ -104,7 +105,70 @@ class LibraryImportResult {
 }
 
 class LibraryService {
-  LibraryService._(this._db);
+  LibraryService._(this._db) {
+    LocalLibraryService.favoritesRevision.addListener(
+      () => favoritesRevision.value++,
+    );
+  }
+
+  static LocalLibraryService? _localLibrary;
+  static void bindLocalLibrary(LocalLibraryService? library) {
+    _localLibrary = library;
+    _instance?.favoritesRevision.value++;
+  }
+
+  Future<LocalLibraryService> _localFavorites(Track track) async {
+    final library = _localLibrary;
+    final assetId = track.raw['assetId'];
+    if (library == null || assetId is! String || track.id is! String) {
+      throw StateError('local_favorite_library_unavailable');
+    }
+    return library;
+  }
+
+  /// Bounded adoption at local startup. Orphaned legacy records remain intact;
+  /// only Rust-confirmed track/asset pairs are removed from the legacy store.
+  Future<void> adoptLocalFavorites(LocalLibraryService library) async {
+    String cursor = '';
+    while (true) {
+      final rows = await _database.query(
+        'favorites',
+        where: 'platform = ? AND track_key > ?',
+        whereArgs: [Track.localPlatform, cursor],
+        orderBy: 'track_key',
+        limit: 100,
+      );
+      if (rows.isEmpty) return;
+      for (final row in rows) {
+        cursor = row['track_key'] as String;
+        Object? json;
+        try {
+          json = jsonDecode(row['track_json'] as String);
+        } on FormatException {
+          continue;
+        }
+        final assetId = json is Map ? json['assetId'] : null;
+        if (assetId is! String) continue;
+        try {
+          await library.setFavorite(
+            trackId: cursor,
+            assetId: assetId,
+            favorite: true,
+          );
+        } on RustBridgeException catch (error) {
+          if (!error.message.contains('local_library_asset_missing')) {
+            rethrow;
+          }
+          continue;
+        }
+        await _database.delete(
+          'favorites',
+          where: 'platform = ? AND track_key = ?',
+          whereArgs: [Track.localPlatform, cursor],
+        );
+      }
+    }
+  }
 
   final LibraryDb _db;
   static LibraryService? _instance;
@@ -142,6 +206,9 @@ class LibraryService {
   // ---- 收藏 ----
 
   Future<bool> isFavorite(Track track) async {
+    if (track.isLocal) {
+      return (await _localFavorites(track)).isFavorite(track.id as String);
+    }
     final rows = await _database.query(
       'favorites',
       where: 'platform = ? AND track_key = ?',
@@ -153,6 +220,16 @@ class LibraryService {
 
   /// 返回切换后的状态（true = 已收藏）。
   Future<bool> toggleFavorite(Track track) async {
+    if (track.isLocal) {
+      final library = await _localFavorites(track);
+      final favorite = !await library.isFavorite(track.id as String);
+      await library.setFavorite(
+        trackId: track.id as String,
+        assetId: track.raw['assetId'] as String,
+        favorite: favorite,
+      );
+      return favorite;
+    }
     final db = _database;
     final key = _trackKey(track);
     final exists = await db.query(
@@ -193,6 +270,15 @@ class LibraryService {
   }
 
   Future<void> removeFavorite(Track track) async {
+    if (track.isLocal) {
+      final library = await _localFavorites(track);
+      await library.setFavorite(
+        trackId: track.id as String,
+        assetId: track.raw['assetId'] as String,
+        favorite: false,
+      );
+      return;
+    }
     await _database.delete(
       'favorites',
       where: 'platform = ? AND track_key = ?',

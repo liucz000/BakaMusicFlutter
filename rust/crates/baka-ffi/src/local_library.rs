@@ -153,6 +153,20 @@ enum Action {
         after_id: Option<String>,
         limit: u32,
     },
+    IsFavorite {
+        track_id: String,
+    },
+    SetFavorite {
+        track_id: String,
+        asset_id: String,
+        favorite: bool,
+    },
+    FavoritePage {
+        source: String,
+        query: Option<String>,
+        after_id: Option<String>,
+        limit: u32,
+    },
     Search {
         source: String,
         query: String,
@@ -532,6 +546,21 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             after_id,
             limit,
         } => json!(library.metadata_page(&source, after_id.as_deref(), limit)?),
+        Action::IsFavorite { track_id } => json!(library.is_favorite(&track_id)?),
+        Action::SetFavorite {
+            track_id,
+            asset_id,
+            favorite,
+        } => {
+            library.set_favorite(&track_id, &asset_id, favorite)?;
+            Value::Null
+        }
+        Action::FavoritePage {
+            source,
+            query,
+            after_id,
+            limit,
+        } => json!(library.favorite_page(&source, query.as_deref(), after_id.as_deref(), limit)?),
         Action::Search {
             source,
             query,

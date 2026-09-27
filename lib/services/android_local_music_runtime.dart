@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import '../rust/bridge.dart';
 import 'android_local_directory.dart';
 import 'local_library_service.dart';
+import 'library_service.dart';
 import 'local_music_session.dart';
 import 'player_service.dart';
 
@@ -23,6 +24,7 @@ class AndroidLocalMusicRuntime {
     final session = await openLibrary(support);
     try {
       await AndroidLocalDirectory().restore(session);
+      await LibraryService.instance.adoptLocalFavorites(session.library);
       PlayerService.instance.setLocalMediaResolver(session.resolver);
       return session;
     } catch (_) {

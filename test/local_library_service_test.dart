@@ -93,6 +93,30 @@ void main() {
       );
       final assets = await service.page(source);
       expect(assets, hasLength(2));
+      await service.setFavorite(
+        trackId: assets.first.trackId,
+        assetId: assets.first.id,
+        favorite: true,
+      );
+      await service.setFavorite(
+        trackId: assets.first.trackId,
+        assetId: assets.first.id,
+        favorite: true,
+      );
+      expect(await service.isFavorite(assets.first.trackId), isTrue);
+      expect(
+        (await service.favoritePage(source)).single.asset.trackId,
+        assets.first.trackId,
+      );
+      expect((await service.metadataPage(source)).first.favorite, isTrue);
+      await expectLater(
+        service.setFavorite(
+          trackId: assets.first.trackId,
+          assetId: assets.last.id,
+          favorite: false,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
       expect(
         assets.map((a) => a.observation.locator),
         contains('content://provider/A%2FB'),
@@ -130,6 +154,7 @@ void main() {
         directory: directory.path,
       );
       current = reopened;
+      expect(await reopened.isFavorite(assets.first.trackId), isTrue);
       expect(await reopened.sources(), [source]);
       expect(
         (await reopened.page(source)).map((a) => a.id),
@@ -158,6 +183,16 @@ void main() {
         complete: true,
       );
       expect((await reopened.page(source)).every((a) => !a.available), isTrue);
+      expect(
+        (await reopened.favoritePage(source)).single.asset.available,
+        isFalse,
+      );
+      await reopened.setFavorite(
+        trackId: assets.first.trackId,
+        assetId: assets.first.id,
+        favorite: false,
+      );
+      expect(await reopened.favoritePage(source), isEmpty);
       final profile =
           await bridge.callEntry('', '__startupProfile', const []) as Map;
       expect(profile['runtimeStates'], isEmpty);

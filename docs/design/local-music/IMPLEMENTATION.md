@@ -1,12 +1,12 @@
 # 本地音乐正式开发进度
 
-更新：2026-09-26。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
+更新：2026-09-27。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
 
 ## 当前交付边界
 
-- **已实现 / 主机已验证**：Rust 工作区策略、设备偏好与部分网络准入；Rust 分批目录扫描、独立 SQLite v3 资产/标签存储、来源代际及文件解析；Flutter 曲目列表与播放器接线。Android 正式入口现以原目录扫描为主（切片 32），旧单文件托管副本仍可恢复。
+- **已实现 / 主机已验证**：Rust 工作区策略、设备偏好与部分网络准入；Rust 分批目录扫描、独立 SQLite v5 资产/标签/收藏存储、来源代际及文件解析；Flutter 曲目列表、基础搜索、当前来源收藏筛选与播放器接线。Android 正式入口现以原目录扫描为主（切片 32），旧单文件托管副本仍可恢复；本地收藏与播放器/通知栏共用 native 状态（切片 39）。
 - **用户确认**：2026-09-21 用户确认 Android 修复版已实际出声；该证据对应单文件副本播放，不扩大为新目录入口、全格式或重启/后台验收。
-- **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、搜索/分类、收藏和歌单仍有接线缺口。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面仍待交付；同名侧车/内嵌富歌词接线及真实曲库对照已推进（切片 34/35），设备渲染、完整 parity 和歌词覆盖层仍待完成。
+- **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、分类、跨来源收藏总览、普通歌单和本地备份仍有缺口；搜索尚缺歌词全文等高级索引。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面仍待交付；同名侧车/内嵌富歌词接线及真实曲库对照已推进（切片 34/35），设备渲染、完整 parity 和歌词覆盖层仍待完成。
 - **待设备验证**：新 Android 原目录扫描、权限撤销/外置卷移除、进程重启恢复、后台行为；iOS 文件权限及出声闭环仍待验证。host 测试和 APK 安装不替代设备运行证明。
 
 ## 切片 1：工作区策略与持久化基础
@@ -750,3 +750,24 @@ PlayerService.instance.setLocalMediaResolver(null);
 验证：`cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：25 项通过、0 失败、0 忽略；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过；修改的歌词模块 rustfmt 完成，`git diff --check` 通过。未修改 Flutter 导航/主题、iOS 平台能力，未运行导航专项或新增设备验收。
 
 下一步：歌词候选确认/覆盖层、GB 系编码策略及设备富歌词渲染仍待推进；本地四页壳层、分类、收藏/歌单和全链网络隔离继续保留未完成状态，不以本片歌词兼容性改进代替完整本地播放器交付。
+
+## 切片 39：P0 本地收藏与播放器统一接线
+
+状态：Rust/Flutter 实现与 Windows host 验证完成（this commit）；未构建或安装 Android APK，无新增真机证明。继续完善 P0，不以歌词兼容性切片数量作为进入 P1 的依据。
+
+- 独立本地库升级 SQLite v5，收藏外键引用稳定 `trackId`。Rust 在事务中核对 trackId/assetId 对应关系，写入显式目标状态，重复请求幂等；扫描不会覆盖收藏，文件缺失或来源离线时仍能浏览/取消收藏。版本迁移失败回滚，不触碰源音频。
+- `isFavorite` / `setFavorite` / `favoritePage` 经严格 FFI 与既有串行 Dart owner 接线；普通列表和搜索结果附带收藏状态。收藏页按来源和 assetId keyset 分页（每页上限 256，UI 50），可继续搜索标题/艺术家/专辑/路径，不在 Flutter 全量拉库过滤。
+- 当前本地列表增加 48dp 心形收藏按钮及「全部曲目 / 我喜欢」筛选，沿用共享卡片；离线不禁用收藏。写入完成才更新显示，失败内联提示，重复点击禁用；外部收藏变更刷新当前页且不主动跳回顶部；切换来源后丢弃旧操作的错误提示。当前「我喜欢」只覆盖选中来源，跨来源总览和独立歌单页仍待完成。
+- `PlayerService.setLocalMediaResolver` 同步绑定本地收藏 owner，既有 `LibraryService` 的本地收藏查询/切换/移除路由到 Rust；播放器、通知栏和本地列表共享修订通知。没有打开本地 owner 时不回退写入 legacy 收藏；在线曲目仍走原存储。收藏操作不改变队列、播放源或位置。
+- Android 本地入口在显示前按每批 100 条读取 legacy 本地收藏，只凭稳定 trackId/assetId 让 Rust 核对并迁入；native 成功后才移除对应 legacy 行。中断后幂等重试，无法对应、损坏 JSON 记录保留，在线记录不迁移。两个数据库不是跨库原子事务；该迁入发生在本地页面可用之前，失败显示既有入口重试，不假装迁移已完成。
+- 新 native 收藏不属于旧在线「我喜欢」全量列表或备份 v3；本地备份需按设计增加独立版本化区块，仍未交付。不得将旧备份导出描述为已覆盖新本地收藏。
+
+验证（Windows host）：
+- `cargo test -p baka-local-library --manifest-path rust/Cargo.toml -- --test-threads=1`：33 项通过，含新增收藏生命周期与 v4→v5 迁移/冲突回滚；覆盖缺失、来源离线、重复扫描、分页、搜索、错误身份与重开。
+- `cargo test -p baka-ffi --lib local_library --manifest-path rust/Cargo.toml -- --test-threads=1`：25 项通过；`cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过。主机 DLL 备份到忽略目录后更新，不提交二进制。
+- `flutter test --no-pub --concurrency=1 test/local_track_list_test.dart test/local_library_service_test.dart test/local_music_view_test.dart test/local_playback_test.dart test/android_local_music_runtime_test.dart test/library_playlist_actions_test.dart`：23 项通过。实际 C ABI 验证收藏及重开；播放器回归验证通知栏取消收藏、共享按钮再收藏、旧数据迁入与在线记录保留，音频 sink 仍为 host fake，不能替代设备出声。
+- 8 个修改 Dart 文件定向 analyze 零问题；初轮样式提示已修正。`git diff --check` 通过。未变更导航/主题或 iOS 平台能力，未运行导航三专项，不扩展为完整导航/设备矩阵证明。
+
+### 阶段判断与下一步
+
+P0 尚未退出：普通本地歌单、跨来源浏览/收藏总览、冷启动队列恢复与来源重绑定、默认四页本地壳层、全链联网隔离及设备验收仍需完成。下一片优先普通歌单与稳定本地 ID 接线，随后收口启动恢复/壳层及隔离。P1 的重逢、智能歌单、CUE、搬家关联、整理撤销和高级歌词索引暂后置；设备发现的阻断播放问题继续优先修复。

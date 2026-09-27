@@ -8,7 +8,7 @@ import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 
-/// Bounded, read-only library browser. Parent owns grants, library and playback.
+/// Bounded source browser with native favorites. Parent owns grants and playback.
 /// Requires a bounded viewport. Loading or changing pages never changes a queue.
 class LocalTrackList extends StatefulWidget {
   const LocalTrackList({
@@ -42,12 +42,16 @@ class _LocalTrackListState extends State<LocalTrackList> {
   String? _cursor;
   LocalSource? _source;
   String _query = '';
+  bool _favoritesOnly = false, _favoriteFailed = false;
+  final _favoriteBusy = <String>{};
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
+  int _ownerRevision = 0;
 
   @override
   void initState() {
     super.initState();
+    LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
     _load(reset: true);
   }
 
@@ -55,11 +59,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void didUpdateWidget(LocalTrackList oldWidget) {
     super.didUpdateWidget(oldWidget);
     final sourceChanged =
-        oldWidget.library != widget.library || oldWidget.source != widget.source;
+        oldWidget.library != widget.library ||
+        oldWidget.source != widget.source;
     if (sourceChanged) {
+      _ownerRevision++;
       _searchTimer?.cancel();
       _search.clear();
       _query = '';
+      _favoriteBusy.clear();
+      _favoriteFailed = false;
     }
     if (oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
@@ -70,6 +78,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   @override
   void dispose() {
+    LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
     _request++;
     _searchTimer?.cancel();
     _search.dispose();
@@ -95,7 +104,49 @@ class _LocalTrackListState extends State<LocalTrackList> {
     });
   }
 
-  Future<void> _load({bool reset = false, String? query}) async {
+  void _favoritesChanged() {
+    if (_searchTimer?.isActive ?? false) return;
+    _load(preserveScroll: true);
+  }
+
+  Future<void> _setFavorite(LocalMetadataEntry entry) async {
+    final library = widget.library;
+    final source = widget.source;
+    final ownerRevision = _ownerRevision;
+    final id = entry.asset.trackId;
+    if (!_favoriteBusy.add(id)) return;
+    setState(() => _favoriteFailed = false);
+    try {
+      await library.setFavorite(
+        trackId: id,
+        assetId: entry.asset.id,
+        favorite: !entry.favorite,
+      );
+      if (mounted && ownerRevision == _ownerRevision) {
+        await _load(preserveScroll: true);
+      }
+    } catch (_) {
+      if (mounted &&
+          ownerRevision == _ownerRevision &&
+          identical(widget.library, library) &&
+          widget.source == source) {
+        setState(() => _favoriteFailed = true);
+      }
+    } finally {
+      if (mounted &&
+          ownerRevision == _ownerRevision &&
+          identical(widget.library, library) &&
+          widget.source == source) {
+        setState(() => _favoriteBusy.remove(id));
+      }
+    }
+  }
+
+  Future<void> _load({
+    bool reset = false,
+    String? query,
+    bool preserveScroll = false,
+  }) async {
     final request = ++_request;
     if (query != null) _query = query.trim();
     if (reset) {
@@ -105,7 +156,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _source = null;
     }
     setState(() {
-      _loading = true;
+      if (!preserveScroll) _loading = true;
       _failed = false;
       _playFailed = false;
     });
@@ -114,7 +165,14 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final sourceId = widget.source;
       final source = await library.source(sourceId);
       if (!mounted || request != _request) return;
-      final rows = _query.isEmpty
+      final rows = _favoritesOnly
+          ? await library.favoritePage(
+              sourceId,
+              query: _query.isEmpty ? null : _query,
+              afterId: _cursor,
+              limit: _pageSize,
+            )
+          : _query.isEmpty
           ? await library.metadataPage(
               sourceId,
               afterId: _cursor,
@@ -132,7 +190,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _rows = rows;
         _loading = false;
       });
-      if (_scroll.hasClients) _scroll.jumpTo(0);
+      if (!preserveScroll && _scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) {
         setState(() {
@@ -199,6 +257,34 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 if (_loading) Text(tr('正在读取曲目…')),
                 if (_failed) Text(tr('曲目读取失败，请重试。')),
                 if (_playFailed) Text(tr('本地播放失败，请检查文件和目录访问状态。')),
+                if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: Text(tr('全部曲目')),
+                      selected: !_favoritesOnly,
+                      onSelected: _loading
+                          ? null
+                          : (_) {
+                              _searchTimer?.cancel();
+                              _favoritesOnly = false;
+                              _load(reset: true);
+                            },
+                    ),
+                    ChoiceChip(
+                      label: Text(tr('我喜欢')),
+                      selected: _favoritesOnly,
+                      onSelected: _loading
+                          ? null
+                          : (_) {
+                              _searchTimer?.cancel();
+                              _favoritesOnly = true;
+                              _load(reset: true);
+                            },
+                    ),
+                  ],
+                ),
                 TextField(
                   key: const ValueKey('local-library-search'),
                   controller: _search,
@@ -220,7 +306,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   ),
                 ),
                 if (!_loading && !_failed && _rows.isEmpty)
-                  Text(tr(_query.isEmpty ? '本页没有曲目' : '没有找到匹配项')),
+                  Text(
+                    tr(
+                      _query.isEmpty
+                          ? (_favoritesOnly ? '本页没有收藏曲目' : '本页没有曲目')
+                          : '没有找到匹配项',
+                    ),
+                  ),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -275,6 +367,20 @@ class _LocalTrackListState extends State<LocalTrackList> {
                       ),
                       if (entry.metadata?.artists.isNotEmpty ?? false)
                         Text(entry.metadata!.artists.join(' / ')),
+                      IconButton(
+                        key: ValueKey('local-favorite-${entry.asset.trackId}'),
+                        tooltip: tr(entry.favorite ? '取消收藏' : '收藏'),
+                        isSelected: entry.favorite,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        icon: const Icon(Icons.favorite_border),
+                        selectedIcon: const Icon(Icons.favorite),
+                        onPressed: _favoriteBusy.contains(entry.asset.trackId)
+                            ? null
+                            : () => _setFavorite(entry),
+                      ),
                       if (!entry.asset.available)
                         Text(tr('文件缺失'))
                       else if (entry.metadata == null)

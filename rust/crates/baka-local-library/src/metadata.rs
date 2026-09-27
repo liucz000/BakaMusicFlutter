@@ -21,6 +21,7 @@ pub struct MetadataEntry {
     pub asset: Asset,
     pub metadata: Option<Value>,
     pub stale: bool,
+    pub favorite: bool,
 }
 impl Library {
     /// False means stale input. Failed transactions leave both payload and revision intact.
@@ -112,7 +113,7 @@ impl Library {
         }
         let mut query = self.db.prepare(
             "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-                m.payload,t.metadata_stale
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.source_id=?1 AND a.id>?2 ORDER BY a.id LIMIT ?3")?;
@@ -121,14 +122,16 @@ impl Library {
                 row_asset(r)?,
                 r.get::<_, Option<String>>(8)?,
                 r.get::<_, bool>(9)?,
+                r.get::<_, bool>(10)?,
             ))
         })?;
         rows.map(|row| {
-            let (asset, payload, stale) = row?;
+            let (asset, payload, stale, favorite) = row?;
             Ok(MetadataEntry {
                 asset,
                 metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
                 stale,
+                favorite,
             })
         })
         .collect()
@@ -150,7 +153,7 @@ impl Library {
         let pattern = search_pattern(query)?;
         let mut statement = self.db.prepare(
             r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-                m.payload,t.metadata_stale
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.source_id=?1 AND a.id>?2 AND (
@@ -166,15 +169,17 @@ impl Library {
                     row_asset(r)?,
                     r.get::<_, Option<String>>(8)?,
                     r.get::<_, bool>(9)?,
+                    r.get::<_, bool>(10)?,
                 ))
             },
         )?;
         rows.map(|row| {
-            let (asset, payload, stale) = row?;
+            let (asset, payload, stale, favorite) = row?;
             Ok(MetadataEntry {
                 asset,
                 metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
                 stale,
+                favorite,
             })
         })
         .collect()
@@ -192,7 +197,7 @@ fn searchable_text(metadata: &Metadata) -> String {
         .join("\n")
 }
 
-fn search_pattern(query: &str) -> Result<String> {
+pub(super) fn search_pattern(query: &str) -> Result<String> {
     let query = query.trim();
     if query.is_empty() || query.chars().count() > 256 {
         return Err(Error::InvalidInput);

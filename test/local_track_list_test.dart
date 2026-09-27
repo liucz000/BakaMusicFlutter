@@ -7,21 +7,59 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-LocalMetadataEntry entry(String id, {bool available = true}) =>
-    LocalMetadataEntry.fromJson({
-      'asset': {
-        'id': id,
-        'trackId': 'track-$id',
-        'sourceId': 's',
-        'available': available,
-        'metadataRevision': 0,
-        'observed': {'locator': 'private/$id.flac', 'size': 1, 'modifiedMs': 0},
-      },
-      'metadata': null,
-      'stale': true,
-    });
+LocalMetadataEntry entry(
+  String id, {
+  bool available = true,
+  bool favorite = false,
+}) => LocalMetadataEntry.fromJson({
+  'asset': {
+    'id': id,
+    'trackId': 'track-$id',
+    'sourceId': 's',
+    'available': available,
+    'metadataRevision': 0,
+    'observed': {'locator': 'private/$id.flac', 'size': 1, 'modifiedMs': 0},
+  },
+  'metadata': null,
+  'stale': true,
+  'favorite': favorite,
+});
 
 class Library extends Fake implements LocalLibraryService {
+  final favorites = <String>{};
+  bool favoriteFailing = false;
+  Completer<void>? favoritePending;
+  final favoriteRequests = <(String, String?, String?, int)>[];
+  @override
+  Future<void> setFavorite({
+    required String trackId,
+    required String assetId,
+    required bool favorite,
+  }) async {
+    if (favoritePending != null) await favoritePending!.future;
+    if (favoriteFailing) throw StateError('private/path');
+    if (favorite) {
+      favorites.add(assetId);
+    } else {
+      favorites.remove(assetId);
+    }
+    LocalLibraryService.favoritesRevision.value++;
+  }
+
+  @override
+  Future<List<LocalMetadataEntry>> favoritePage(
+    String source, {
+    String? query,
+    String? afterId,
+    int limit = 100,
+  }) async {
+    favoriteRequests.add((source, query, afterId, limit));
+    return favorites
+        .where((id) => query == null || id.contains(query))
+        .map((id) => entry(id, favorite: true))
+        .toList();
+  }
+
   final requests = <(String, String?, int)>[];
   final searchRequests = <(String, String, String?, int)>[];
   bool failing = false;
@@ -45,9 +83,14 @@ class Library extends Fake implements LocalLibraryService {
     requests.add((source, afterId, limit));
     if (failing) throw StateError('private/path');
     if (pending != null) return pending!.future;
-    if (source == 'other') return [entry('other')];
+    if (source == 'other') {
+      return [entry('other', favorite: favorites.contains('other'))];
+    }
     if (afterId != null) return [entry('last', available: false)];
-    return List.generate(50, (i) => entry('$i'));
+    return List.generate(
+      50,
+      (i) => entry('$i', favorite: favorites.contains('$i')),
+    );
   }
 
   @override
@@ -82,6 +125,68 @@ Widget host(
 );
 
 void main() {
+  testWidgets(
+    'pending favorite disables repeats and late failure cannot taint another source',
+    (tester) async {
+      final library = Library()..favoritePending = Completer<void>();
+      await tester.pumpWidget(host(library));
+      await tester.pumpAndSettle();
+      final favorite = find.byKey(const ValueKey('local-favorite-track-0'));
+      await tester.ensureVisible(favorite);
+      await tester.tap(favorite);
+      await tester.pump();
+      expect(tester.widget<IconButton>(favorite).onPressed, isNull);
+      await tester.pumpWidget(host(library, source: 'other'));
+      await tester.pumpAndSettle();
+      library.favoriteFailing = true;
+      library.favoritePending!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('收藏更新失败，请重试。'), findsNothing);
+      expect(find.text('Source other'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'favorite persists in filtered browser, works offline and errors are inline',
+    (tester) async {
+      final library = Library()..offline = true;
+      var played = 0;
+      await tester.pumpWidget(
+        host(
+          library,
+          source: 'other',
+          play: (_) async {
+            played++;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      library.favoriteFailing = true;
+      await tester.tap(find.byTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(find.text('收藏更新失败，请重试。'), findsOneWidget);
+      expect(find.textContaining('private/path'), findsNothing);
+      expect(library.favorites, isEmpty);
+      library.favoriteFailing = false;
+      await tester.tap(find.byTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('取消收藏'), findsOneWidget);
+      expect(library.favorites, {'other'});
+      await tester.tap(find.text('我喜欢'));
+      await tester.pumpAndSettle();
+      expect(library.favoriteRequests.last, ('other', null, null, 50));
+      await tester.enterText(
+        find.byKey(const ValueKey('local-library-search')),
+        'other',
+      );
+      await tester.pump(const Duration(milliseconds: 251));
+      await tester.pumpAndSettle();
+      expect(library.favoriteRequests.last, ('other', 'other', null, 50));
+      await tester.tap(find.byTooltip('取消收藏'));
+      await tester.pumpAndSettle();
+      expect(find.text('没有找到匹配项'), findsOneWidget);
+      expect(played, 0);
+    },
+  );
   testWidgets(
     'bounded paging retries same cursor and sends stable local identity',
     (tester) async {
@@ -158,7 +263,10 @@ void main() {
     await tester.pumpWidget(host(library));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const ValueKey('local-library-search')), 'music');
+    await tester.enterText(
+      find.byKey(const ValueKey('local-library-search')),
+      'music',
+    );
     await tester.pump(const Duration(milliseconds: 249));
     expect(library.searchRequests, isEmpty);
     await tester.pump(const Duration(milliseconds: 2));

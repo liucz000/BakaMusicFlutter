@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../rust/bridge.dart';
 
 /// Best-effort native tags/properties; status is parsed, limited or unavailable.
@@ -52,10 +54,12 @@ class LocalMetadataEntry {
           : LocalAudioMetadata.fromJson(
               json['metadata'] as Map<String, dynamic>,
             ),
-      stale = json['stale'] as bool;
+      stale = json['stale'] as bool,
+      favorite = json['favorite'] as bool? ?? false;
   final LocalAsset asset;
   final LocalAudioMetadata? metadata;
   final bool stale;
+  final bool favorite;
 }
 
 /// Platform adapters provide locators verbatim; Rust owns identity policy.
@@ -177,6 +181,8 @@ class LocalDirectoryStep {
 /// This service does not activate plugins, request permissions or scan files.
 /// Native code rejects a second open on the same engine until close completes.
 class LocalLibraryService {
+  /// Shared invalidation only; persisted state is owned by Rust, never Dart.
+  static final favoritesRevision = ValueNotifier<int>(0);
   LocalLibraryService._(this._bridge, this._handle);
   final RustBridge _bridge;
   final String _handle;
@@ -417,11 +423,46 @@ class LocalLibraryService {
           })) as Map)['replayed']
           as bool;
 
+  /// Favorites remain readable without a root binding or an available file.
+  Future<bool> isFavorite(String trackId) async =>
+      await _action({'op': 'isFavorite', 'trackId': trackId}) as bool;
+
+  Future<void> setFavorite({
+    required String trackId,
+    required String assetId,
+    required bool favorite,
+  }) async {
+    await _action({
+      'op': 'setFavorite',
+      'trackId': trackId,
+      'assetId': assetId,
+      'favorite': favorite,
+    });
+    favoritesRevision.value++;
+  }
+
+  Future<List<LocalMetadataEntry>> favoritePage(
+    String source, {
+    String? query,
+    String? afterId,
+    int limit = 100,
+  }) async => List<LocalMetadataEntry>.unmodifiable(
+    (await _action({
+      'op': 'favoritePage',
+      'source': source,
+      'query': query,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
   /// Stored metadata is readable without an active root binding; honor stale.
   Future<List<LocalMetadataEntry>> metadataPage(
     String source, {
-      String? afterId,
-      int limit = 100,
+    String? afterId,
+    int limit = 100,
   }) async => List<LocalMetadataEntry>.unmodifiable(
     (await _action({
       'op': 'metadataPage',

@@ -315,6 +315,55 @@ void main() {
       expect(handler.mediaItem.value?.artist, 'Artist / Duo');
       expect(handler.mediaItem.value?.duration, const Duration(seconds: 1));
       expect(audio.plays, 1);
+      // Adopt only valid legacy local identities; online/orphaned/corrupt rows
+      // remain untouched. Playback and notification actions share native state.
+      final legacyFavorite = tracks.first;
+      for (final row in [
+        {
+          'platform': Track.localPlatform,
+          'track_key': legacyFavorite.id.toString(),
+          'track_json': jsonEncode(legacyFavorite.raw),
+          'added_at': 1,
+        },
+        {
+          'platform': Track.localPlatform,
+          'track_key': 'orphan',
+          'track_json': jsonEncode({'assetId': 'unknown'}),
+          'added_at': 2,
+        },
+        {
+          'platform': Track.localPlatform,
+          'track_key': 'broken',
+          'track_json': '{',
+          'added_at': 3,
+        },
+        {
+          'platform': 'online-fixture',
+          'track_key': '7',
+          'track_json': jsonEncode({'id': 7, 'title': 'Online'}),
+          'added_at': 4,
+        },
+      ]) {
+        await db.database.insert('favorites', row);
+      }
+      final shared = LibraryService.instance;
+      await shared.adoptLocalFavorites(library);
+      await shared.adoptLocalFavorites(library);
+      expect(await library.isFavorite(assets.first.trackId), isTrue);
+      expect(await shared.isFavorite(legacyFavorite), isTrue);
+      expect(await db.database.query('favorites'), hasLength(3));
+      expect(
+        await shared.isFavorite(
+          Track(platform: 'online-fixture', id: 7, title: 'Online'),
+        ),
+        isTrue,
+      );
+      await handler.customAction('toggleFavorite');
+      expect(await library.isFavorite(assets.first.trackId), isFalse);
+      expect(await shared.toggleFavorite(legacyFavorite), isTrue);
+      expect(await shared.isFavorite(legacyFavorite), isTrue);
+      expect(audio.plays, 1);
+      expect(audio.installed, hasLength(1));
       await player.switchQuality('128k');
       expect(audio.installed, hasLength(1));
       await player.next();
@@ -346,6 +395,7 @@ void main() {
         directory: temp.path,
       );
       final reopened = await library.metadataPage(source.id);
+      expect(await library.isFavorite(assets.first.trackId), isTrue);
       expect(reopened, hasLength(2));
       expect(reopened.first.metadata?.title, expectedTitle);
       expect(
