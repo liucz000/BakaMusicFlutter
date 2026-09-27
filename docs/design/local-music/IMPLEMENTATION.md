@@ -877,3 +877,15 @@ P0 仍缺默认纯本地壳层、全链网络隔离、完整来源恢复交互�
 - 四个 Dart 文件定向 analyze 零问题；`git diff --check` 通过。未修改 native 或 iOS 平台实现；host 测试不替代设备证明。
 
 仍处于 P0：此入口不是来源删除/搬家关联管理器；默认纯本地壳层、全链网络隔离及设备冷启动/后台验收继续待完成。
+
+
+## 切片 47：P0 来源浏览状态同步
+
+状态：实现及 Windows host 回归完成（this commit），设备待验。
+
+- 来源浏览接入现有 session 修订号。已展开时，扫描终止、来源切换等 session 更新触发当前页重新查询，避免重扫失败后仍展示旧可用状态；保留游标和上一页历史，不跳回第一页。收起时保持惰性读取。
+- 查询沿用 Rust 分页，Flutter 仅处理 UI 失效通知；连续修订复用请求代际隔离，旧结果不能覆盖最新来源状态。未引入全库查询、扫描、权限请求或队列修改。
+- `flutter test --no-pub --concurrency=1 test/local_source_browser_test.dart test/local_music_view_test.dart test/local_music_session_test.dart`：9 项通过。新增第二页连续修订、乱序返回保留最新离线状态、游标保持及收起不查询回归。
+- 三个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未改变导航、主题或 iOS 平台实现；host 测试不代表 Android 实机验证。
+
+继续 P0；默认纯本地壳层、全链网络隔离及冷启动/后台设备验收仍未完成。

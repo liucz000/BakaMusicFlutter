@@ -36,16 +36,23 @@ class Library extends Fake implements LocalLibraryService {
   }
 }
 
-Widget host(Library library, Future<void> Function(String) select) =>
-    MiuixSystemTheme(
-      child: MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: LocalSourceBrowser(library: library, onSelect: select),
-          ),
+Widget host(
+  Library library,
+  Future<void> Function(String) select, {
+  int revision = 0,
+}) => MiuixSystemTheme(
+  child: MaterialApp(
+    home: Scaffold(
+      body: SingleChildScrollView(
+        child: LocalSourceBrowser(
+          library: library,
+          onSelect: select,
+          revision: revision,
         ),
       ),
-    );
+    ),
+  ),
+);
 Future<void> tap(WidgetTester tester, String text) async {
   await tester.ensureVisible(find.text(text).first);
   await tester.pumpAndSettle();
@@ -54,6 +61,34 @@ Future<void> tap(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('revision refresh keeps cursor and ignores superseded results', (
+    tester,
+  ) async {
+    final library = Library();
+    await tester.pumpWidget(host(library, (_) async {}));
+    await tap(tester, '浏览来源');
+    await tap(tester, '下一页来源');
+    final stale = Completer<List<LocalSource>>();
+    library.pending = stale;
+    await tester.pumpWidget(host(library, (_) async {}, revision: 1));
+    await tester.pump();
+    final fresh = Completer<List<LocalSource>>();
+    library.pending = fresh;
+    await tester.pumpWidget(host(library, (_) async {}, revision: 2));
+    fresh.complete([source(0)]);
+    await tester.pumpAndSettle();
+    expect(find.text('来源离线'), findsOneWidget);
+    stale.complete([source(999)]);
+    await tester.pumpAndSettle();
+    expect(find.text('Directory 999'), findsNothing);
+    expect(find.text('来源离线'), findsOneWidget);
+    expect(library.cursors, [null, '49', '49', '49']);
+    await tap(tester, '收起来源');
+    await tester.pumpWidget(host(library, (_) async {}, revision: 3));
+    await tester.pumpAndSettle();
+    expect(library.cursors, hasLength(4));
+  });
+
   testWidgets(
     'lazy bounded source pages allow offline selection and retry same cursor',
     (tester) async {

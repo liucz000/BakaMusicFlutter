@@ -127,6 +127,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     key: ObjectKey(session),
                     library: session.library,
                     selectedId: session.selected?.id,
+                    revision: session.revision,
                     disabled: disabled,
                     onSelect: (id) => _run(() => session.selectSource(id)),
                   ),
