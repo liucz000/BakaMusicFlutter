@@ -196,6 +196,16 @@ void main() {
       expect(persisted.asset.metadataRevision, 1);
       expect(persisted.stale, isFalse);
       expect(persisted.metadata?.status, 'parsed');
+      final groups = await library.albumGroupsPage(source.id, limit: 1);
+      expect(groups.single.trackCount, 1);
+      expect(groups.single.candidate.sourceId, source.id);
+      final members = await library.albumGroupTracks(source.id, groups.single.key, limit: 1);
+      expect(members.single.asset.id, groups.single.candidate.assetId);
+      expect(await library.albumGroupTracks(source.id, groups.single.key, afterId: members.single.asset.id), isEmpty);
+      expect(await library.albumGroupTracks('other', groups.single.key), isEmpty);
+      expect((await library.albumGroupsPage(source.id, afterKey: groups.single.key)).length, 1);
+      await expectLater(library.albumGroupsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
+      await expectLater(library.albumGroupTracks(source.id, '', limit: 1), throwsA(isA<RustBridgeException>()));
       final candidatePage = await library.albumCandidatesPage(source.id, limit: 1);
       expect(candidatePage.single.entry.asset.trackId, persisted.asset.trackId);
       expect(candidatePage.single.candidate.kind, 'asset');

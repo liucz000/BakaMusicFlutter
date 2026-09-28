@@ -1297,3 +1297,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：baka-local-library 47 项通过，新增跨 128 项回填、第二批非法负载回滚、索引失败时标签/修订号回滚及恢复、删除级联测试，扩充分组游标/计数和标签变化断言；baka-ffi 构建通过；新主机 DLL 下 local_library_service/local_playback 3 项通过；git diff --check 通过。
 
 后续：接通分组查询与成员查询的 FFI/Dart，再推进专辑 UI、稳定专辑身份和手动覆盖。无新增设备或大库耗时/内存证据；继续 P0，不启动 P1。
+
+## 切片 78：专辑分类与成员查询服务接线
+
+状态：原生分组/精确成员查询经 FFI 接入 Dart（this commit），继续 P0；专辑 UI 尚未接线。
+
+- albumGroupsPage 暴露索引分组、候选、曲目数及不透明 keyset 游标；albumGroupTracks 以来源和完整候选键精确查询成员，复用复合索引并限制 1–256 项。
+- 成员查询 LEFT JOIN 元数据，保留未解析资产、过期状态、收藏及稳定资产/曲目 ID。失联/离线不隐藏目录内容，调用播放仍需复查可用性。
+- Dart 提供不可变列表与 LocalAlbumGroup 模型，不做全库分组。候选键不是永久专辑 ID，成员当前按 assetId 分页，不声称已支持 discNumber/trackNumber 的专辑播放排序。
+- 扩展 Rust 测试验证精确键、来源隔离、成员翻页、参数错误、未解析成员，以及标签变化后原组成员减少。真实 C ABI 测试验证分组/成员传输、游标、来源和参数错误。
+
+验证：baka-local-library 47 项通过；baka-ffi 构建通过；新主机 DLL 的 local_library_service/local_playback 3 项通过；服务定向 analyze 无问题；git diff --check 通过。
+
+下一步接专辑目录与详情 UI；整专辑播放排序、永久专辑身份、手动覆盖、目录/版本线索仍待实现。没有新增设备或大库性能证据，P1 暂不启动。

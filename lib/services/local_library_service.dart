@@ -616,6 +616,40 @@ class LocalLibraryService {
     ),
   );
 
+  /// Indexed candidate groups; keys are opaque cursors, not permanent album IDs.
+  Future<List<LocalAlbumGroup>> albumGroupsPage(
+    String source, {
+    String? afterKey,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'albumGroupsPage',
+      'source': source,
+      'afterKey': afterKey,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalAlbumGroup.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
+  /// Exact group members in asset-ID order, not disc/track playback order.
+  Future<List<LocalMetadataEntry>> albumGroupTracks(
+    String source,
+    String key, {
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'albumGroupTracks',
+      'source': source,
+      'key': key,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
   /// Per-asset candidates, not grouped albums or permanent album identities.
   Future<List<LocalAlbumCandidateEntry>> albumCandidatesPage(
     String source, {
@@ -792,4 +826,16 @@ class LocalAlbumCandidate {
   final List<String> albumArtists;
   final String? edition;
   final String? releaseDate;
+}
+
+class LocalAlbumGroup {
+  LocalAlbumGroup.fromJson(Map<String, dynamic> json)
+    : key = json['key'] as String,
+      candidate = LocalAlbumCandidate.fromJson(
+        json['candidate'] as Map<String, dynamic>,
+      ),
+      trackCount = (json['trackCount'] as num).toInt();
+  final String key;
+  final LocalAlbumCandidate candidate;
+  final int trackCount;
 }

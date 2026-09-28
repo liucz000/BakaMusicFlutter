@@ -123,6 +123,44 @@ impl Library {
         .collect()
     }
 
+    /// Exact opaque candidate key, asset-ID order (not album playback order).
+    pub fn album_group_tracks(
+        &self,
+        source: &str,
+        key: &str,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MetadataEntry>> {
+        if key.is_empty() || limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let mut stmt = self.db.prepare(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
+             FROM album_memberships am JOIN assets a ON a.id=am.asset_id
+             JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id
+             WHERE am.source_id=?1 AND am.candidate_key=?2 COLLATE BINARY AND am.asset_id>?3
+             ORDER BY am.asset_id LIMIT ?4")?;
+        let rows = stmt.query_map(params![source, key, after_id.unwrap_or(""), limit], |r| {
+            Ok((
+                row_asset(r)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, bool>(9)?,
+                r.get::<_, bool>(10)?,
+            ))
+        })?;
+        rows.map(|r| {
+            let (asset, payload, stale, favorite) = r?;
+            Ok(MetadataEntry {
+                asset,
+                metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
+                stale,
+                favorite,
+            })
+        })
+        .collect()
+    }
+
     /// Asset ID keyset; includes missing, stale and never-parsed assets.
     /// No filesystem I/O, scan mutation, persistent album ID or whole-library grouping.
     pub fn album_candidates_page(
@@ -308,6 +346,32 @@ mod tests {
             .unwrap();
         let page = lib.album_candidates_page(&source, None, 2).unwrap();
         assert_eq!(page[0].candidate, page[1].candidate);
+        let key = serde_json::to_string(&page[0].candidate).unwrap();
+        let members = lib.album_group_tracks(&source, &key, None, 1).unwrap();
+        assert_eq!(members[0].asset.id, assets[0].id);
+        assert!(members[0].favorite);
+        let second = lib
+            .album_group_tracks(&source, &key, Some(&members[0].asset.id), 1)
+            .unwrap();
+        assert_eq!(second[0].asset.id, assets[1].id);
+        assert!(
+            lib.album_group_tracks(&source, &key, Some(&second[0].asset.id), 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            lib.album_group_tracks("other", &key, None, 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            lib.album_group_tracks(&source, &format!("{key}extra"), None, 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(lib.album_group_tracks(&source, "", None, 1).is_err());
+        assert!(lib.album_group_tracks(&source, &key, None, 0).is_err());
+        assert!(lib.album_group_tracks(&source, &key, None, 257).is_err());
         let first_group = lib.album_groups_page(&source, None, 1).unwrap();
         let next_group = lib
             .album_groups_page(&source, Some(&first_group[0].key), 1)
@@ -339,6 +403,18 @@ mod tests {
         let lib = Library::open(&path).unwrap();
         let page = lib.album_candidates_page(&source, None, 3).unwrap();
         assert_ne!(page[0].candidate, page[1].candidate);
+        assert_eq!(
+            lib.album_group_tracks(&source, &key, None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        let fallback_key = serde_json::to_string(&page[2].candidate).unwrap();
+        let unparsed = lib
+            .album_group_tracks(&source, &fallback_key, None, 1)
+            .unwrap();
+        assert!(unparsed[0].metadata.is_none());
+        assert!(unparsed[0].stale);
         assert_eq!(lib.album_groups_page(&source, None, 10).unwrap().len(), 3);
         assert!(page[0].entry.favorite);
         assert_eq!(page.len(), 3);
