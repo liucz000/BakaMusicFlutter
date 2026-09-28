@@ -830,5 +830,8 @@
   "曲库与文件": "Library and files",
   "音乐目录、扫描与来源状态": "Music folders, scanning and source status",
   "暂无艺术家标签": "No artist tags yet",
-  "艺术家": "Artists"
+  "艺术家": "Artists",
+  "播放艺术家全部曲目": "Play all artist tracks",
+  "艺术家曲目为空或来源暂不可用，当前队列保持不变。": "No playable artist tracks or the source is unavailable. Your queue is unchanged.",
+  "艺术家曲目过多，请选择单曲播放。当前队列保持不变。": "Too many artist tracks. Choose a single track to play. Your queue is unchanged."
 }

@@ -54,7 +54,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Map<String, LocalSource> _sources = {};
   String _query = '';
   bool _favoritesOnly = false, _favoriteFailed = false;
-  bool _playlistAdded = false, _favoritesTooLarge = false;
+  bool _playlistAdded = false, _snapshotTooLarge = false;
   final _favoriteBusy = <String>{};
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
@@ -114,7 +114,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _loading = true;
       _failed = false;
       _playFailed = false;
-      _favoritesTooLarge = false;
+      _snapshotTooLarge = false;
     });
     final query = _query;
     _searchTimer = Timer(const Duration(milliseconds: 250), () {
@@ -177,7 +177,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (!preserveScroll) _loading = true;
       _failed = false;
       _playFailed = false;
-      _favoritesTooLarge = false;
+      _snapshotTooLarge = false;
     });
     try {
       final library = widget.library;
@@ -240,28 +240,38 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
-  Future<void> _playFavorites() async {
+  Future<void> _playSnapshot() async {
     if (_playing || _loading) return;
     final request = _request;
     final isCurrentIntent = LocalPlaybackIntent.capture(context);
     final library = widget.library;
     final onPlayQueue = widget.onPlayQueue!;
+    final artist = widget.artist;
+    final sourceId = widget.source;
     setState(() {
       _playing = true;
       _playFailed = false;
-      _favoritesTooLarge = false;
+      _snapshotTooLarge = false;
     });
     try {
-      final snapshot = await library.favoritesPlayback(
-        query: _query.isEmpty ? null : _query,
-      );
+      final snapshot = sourceId != null && artist != null
+          ? await library.artistPlayback(sourceId, artist)
+          : await library.favoritesPlayback(
+              query: _query.isEmpty ? null : _query,
+            );
       if (!mounted || !isCurrentIntent() || request != _request) return;
       if (snapshot.tracks.isEmpty) {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
             title: Text(tr('暂无可播放曲目')),
-            content: Text(tr('收藏结果为空或来源暂不可用，当前队列保持不变。')),
+            content: Text(
+              tr(
+                artist == null
+                    ? '收藏结果为空或来源暂不可用，当前队列保持不变。'
+                    : '艺术家曲目为空或来源暂不可用，当前队列保持不变。',
+              ),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
@@ -275,7 +285,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(tr('播放收藏结果')),
+          title: Text(artist == null ? tr('播放收藏结果') : tr('播放艺术家全部曲目')),
           content: Text(
             tr('将替换当前队列并播放 {0} 首歌曲，跳过 {1} 首暂不可用曲目。', [
               snapshot.tracks.length,
@@ -303,7 +313,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final source = await library.source(snapshot.tracks.first.asset.sourceId);
       if (!mounted || !isCurrentIntent() || request != _request) return;
       if (source.availability != LocalSourceAvailability.available) {
-        throw StateError('local_favorites_source_unavailable');
+        throw StateError('local_snapshot_source_unavailable');
       }
       await onPlayQueue(
         snapshot.tracks
@@ -324,9 +334,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (mounted && isCurrentIntent() && request == _request) {
         setState(() {
           _playFailed = true;
-          _favoritesTooLarge =
+          _snapshotTooLarge =
               error is RustBridgeException &&
-              error.message.contains('local_library_favorites_too_large');
+              (error.message.contains('local_library_favorites_too_large') ||
+                  error.message.contains('local_library_artist_too_large'));
         });
       }
     } finally {
@@ -341,7 +352,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     setState(() {
       _playing = true;
       _playFailed = false;
-      _favoritesTooLarge = false;
+      _snapshotTooLarge = false;
     });
     final metadata = entry.metadata;
     final library = widget.library;
@@ -429,16 +440,23 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 if (_playFailed)
                   Text(
                     tr(
-                      _favoritesTooLarge
-                          ? '收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。'
+                      _snapshotTooLarge
+                          ? (widget.artist == null
+                                ? '收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。'
+                                : '艺术家曲目过多，请选择单曲播放。当前队列保持不变。')
                           : '本地播放失败，请检查文件和目录访问状态。',
                     ),
                   ),
-                if (widget.source == null && widget.onPlayQueue != null)
+                if ((widget.source == null || widget.artist != null) &&
+                    widget.onPlayQueue != null)
                   MiuixTextButton(
-                    tr(_query.isEmpty ? '播放全部收藏' : '播放收藏结果'),
+                    tr(
+                      widget.artist != null
+                          ? '播放艺术家全部曲目'
+                          : (_query.isEmpty ? '播放全部收藏' : '播放收藏结果'),
+                    ),
                     minHeight: 48,
-                    onPressed: _loading || _playing ? null : _playFavorites,
+                    onPressed: _loading || _playing ? null : _playSnapshot,
                   ),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
                 if (_playlistAdded) Text(tr('已添加到歌单')),

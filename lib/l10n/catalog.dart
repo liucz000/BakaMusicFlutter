@@ -832,6 +832,9 @@ const english = <String, String>{
   "音乐目录、扫描与来源状态": "Music folders, scanning and source status",
   "暂无艺术家标签": "No artist tags yet",
   "艺术家": "Artists",
+  "播放艺术家全部曲目": "Play all artist tracks",
+  "艺术家曲目为空或来源暂不可用，当前队列保持不变。": "No playable artist tracks or the source is unavailable. Your queue is unchanged.",
+  "艺术家曲目过多，请选择单曲播放。当前队列保持不变。": "Too many artist tracks. Choose a single track to play. Your queue is unchanged.",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1666,4 +1669,7 @@ const traditionalChinese = <String, String>{
   "音乐目录、扫描与来源状态": "音樂目錄、掃描與來源狀態",
   "暂无艺术家标签": "暫無藝術家標籤",
   "艺术家": "藝術家",
+  "播放艺术家全部曲目": "播放藝術家全部曲目",
+  "艺术家曲目为空或来源暂不可用，当前队列保持不变。": "藝術家曲目為空或來源暫不可用，目前佇列保持不變。",
+  "艺术家曲目过多，请选择单曲播放。当前队列保持不变。": "藝術家曲目過多，請選擇單曲播放。目前佇列保持不變。",
 };

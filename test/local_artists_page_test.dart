@@ -4,6 +4,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_artists_page.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'local_track_list_test.dart' show Library, entry;
 
 class Artists extends Library {
+  final snapshots = <(String, String)>[];
+  bool tooLarge = false;
+  @override
+  Future<LocalPlaylistPlayback> artistPlayback(String source, String artist) {
+    snapshots.add((source, artist));
+    if (tooLarge) throw RustBridgeException('local_library_artist_too_large');
+    return super.favoritesPlayback();
+  }
+
   final cursors = <String?>[];
   String? selected;
   bool populated = false;
@@ -58,6 +68,100 @@ class Artists extends Library {
 }
 
 void main() {
+  testWidgets('artist whole queue confirms cancels and rechecks source', (
+    tester,
+  ) async {
+    final library = Artists();
+    final queues = <List<Track>>[];
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: LocalArtistsPage(
+            library: library,
+            source: 's',
+            onPlay: (_) async {},
+            onPlayQueue: (tracks) async => queues.add(tracks),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Artist 0'));
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(MiuixTextButton, '播放艺术家全部曲目');
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(library.snapshots.single, ('s', 'Artist 0'));
+    expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(queues, isEmpty);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始播放'));
+    await tester.pumpAndSettle();
+    expect(
+      queues.single.map((t) => t.id),
+      List.generate(60, (i) => 'track-$i'),
+    );
+    expect(queues.single.every((t) => t.isLocal), isTrue);
+    expect(queues.single.last.raw['assetId'], '59');
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    library.offline = true;
+    await tester.tap(find.text('开始播放'));
+    await tester.pumpAndSettle();
+    expect(queues, hasLength(1));
+    expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
+    library.emptySnapshot = true;
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('艺术家曲目为空或来源暂不可用，当前队列保持不变。'), findsOneWidget);
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    library.tooLarge = true;
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('艺术家曲目过多，请选择单曲播放。当前队列保持不变。'), findsOneWidget);
+    expect(queues, hasLength(1));
+  });
+
+  testWidgets(
+    'late artist snapshot cannot replace queue after category change',
+    (tester) async {
+      final library = Artists()
+        ..snapshotPending = Completer<LocalPlaylistPlayback>();
+      var plays = 0;
+      Widget host(String artist) => MiuixSystemTheme(
+        child: MaterialApp(
+          home: Scaffold(
+            body: LocalTrackList(
+              library: library,
+              source: 's',
+              artist: artist,
+              onPlay: (_) async {},
+              onPlayQueue: (_) async {
+                plays++;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(host('Ann'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放艺术家全部曲目'));
+      await tester.pump();
+      await tester.pumpWidget(host('Anna'));
+      await tester.pumpAndSettle();
+      library.snapshotPending!.completeError(StateError('private/path'));
+      await tester.pumpAndSettle();
+      expect(plays, 0);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'artist detail preserves exact category across paging favorites and playback',
     (tester) async {
