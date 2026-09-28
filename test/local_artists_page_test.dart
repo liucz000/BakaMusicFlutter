@@ -123,7 +123,7 @@ void main() {
       expect(library.cursors.last, 'Artist 49');
       expect(find.textContaining('private/path'), findsNothing);
       library.failPage = false;
-      await tester.tap(find.text('刷新'));
+      await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(library.cursors.last, 'Artist 49');
       await tester.tap(find.text('Last artist'));
@@ -138,6 +138,20 @@ void main() {
       await tester.tap(find.text('上一页'));
       await tester.pumpAndSettle();
       expect(library.cursors.last, isNull);
+      await tester.tap(find.text('下一页'));
+      await tester.pumpAndSettle();
+      expect(library.cursors.last, 'Artist 49');
+      await tester.tap(find.text('刷新'));
+      await tester.pumpAndSettle();
+      expect(library.cursors.last, isNull);
+      expect(
+        tester
+            .widget<MiuixTextButton>(
+              find.widgetWithText(MiuixTextButton, '上一页'),
+            )
+            .onPressed,
+        isNull,
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -109,8 +109,16 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
                     spacing: 8,
                     children: [
                       MiuixTextButton(
-                        tr('刷新'),
-                        onPressed: _loading ? null : _load,
+                        tr(_failed ? '重试' : '刷新'),
+                        onPressed: _loading
+                            ? null
+                            : () {
+                                if (!_failed) {
+                                  _cursor = null;
+                                  _previous.clear();
+                                }
+                                _load();
+                              },
                       ),
                       MiuixTextButton(
                         tr('上一页'),
