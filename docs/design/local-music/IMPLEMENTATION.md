@@ -1121,3 +1121,15 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 验证：local_playlists_page、local_track_list、local_workspace_shell 及三个导航专项共 53 项通过。新增真实壳层回归：延迟来源检查→切页再返回→同一 State 保留→旧请求不播放→重新主动点击可播放。local_music 与变更测试定向 analyze 零问题，git diff --check 通过。无新设备证据。
 
 仍继续 P0：分类浏览、在线解锁生命周期与 Android 冷启动/离线验收尚未完成。
+
+## 切片 64：听听续播卡片的播放状态
+
+状态：续播控制与共享播放器状态同步完成（this commit），继续 P0。
+
+- “继续听”卡片订阅 PlayerService.playingStream，初帧读取 isPlaying；按钮随实际状态显示播放/暂停，调用既有 togglePlayPause，挂载不发起播放。
+- 异步命令未完成时禁用该按钮，避免重复提交；完成后恢复，异常显示既有通用本地错误文案，不展示路径。底部播放器控制仍独立可用。
+- 播放业务、来源解析和队列规则沿用既有实现；本次仅改 Flutter 交互，不扩展最近入库或推荐功能。
+
+验证：local_playback_button 与 queue_panel 共 24 项通过，覆盖状态切换、命令防重、失败重试、销毁后的迟到错误和生产首页静默挂载；三个 Dart 文件定向 analyze 零问题，git diff --check 通过。未改路由/主题，无 Android 实机验证新增。
+
+P0 分类浏览、在线解锁生命周期和设备验收仍待完成，P1 暂不启动。

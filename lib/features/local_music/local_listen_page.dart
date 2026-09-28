@@ -5,6 +5,7 @@ import '../../l10n/strings.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
+import 'local_playback_button.dart';
 
 class LocalListenPage extends StatelessWidget {
   const LocalListenPage({super.key, required this.onOpenLibrary});
@@ -39,9 +40,10 @@ class LocalListenPage extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(queue.current!.title),
                       Text(tr('队列共 {0} 首', [queue.tracks.length])),
-                      MiuixTextButton(
-                        tr('播放'),
-                        onPressed: () => PlayerService.instance.handler.play(),
+                      LocalPlaybackButton(
+                        playing: PlayerService.instance.playingStream,
+                        initialPlaying: PlayerService.instance.isPlaying,
+                        onToggle: PlayerService.instance.togglePlayPause,
                       ),
                     ],
                   ),
