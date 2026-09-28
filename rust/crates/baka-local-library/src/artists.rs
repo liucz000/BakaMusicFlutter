@@ -10,6 +10,41 @@ pub struct ArtistSummary {
 }
 
 impl Library {
+    /// Capture the complete exact category in one bounded read transaction.
+    pub fn artist_playback(&self, source: &str, artist: &str) -> Result<serde_json::Value> {
+        let tx = self.db.unchecked_transaction()?;
+        let available = self.source(source)?.availability == "available";
+        let mut tracks = Vec::new();
+        let mut skipped = 0;
+        let mut count = 0;
+        let mut bytes = 0;
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = self.artist_tracks(source, artist, cursor.as_deref(), 256)?;
+            if page.is_empty() {
+                break;
+            }
+            count += page.len();
+            if count > 10_000 {
+                return Err(Error::ArtistTooLarge);
+            }
+            for entry in page {
+                cursor = Some(entry.asset.id.clone());
+                if !available || !entry.asset.available {
+                    skipped += 1;
+                    continue;
+                }
+                bytes += serde_json::to_vec(&entry)?.len();
+                if bytes > 8 * 1024 * 1024 {
+                    return Err(Error::ArtistTooLarge);
+                }
+                tracks.push(entry);
+            }
+        }
+        tx.commit()?;
+        Ok(serde_json::json!({"tracks": tracks, "skipped": skipped}))
+    }
+
     /// Exact tag spelling, SQLite BINARY order, bounded keyset output.
     /// Keep offline and stale metadata visible, as in metadata_page.
     pub fn artists_page(
@@ -77,5 +112,95 @@ impl Library {
             })
         })
         .collect()
+    }
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::*;
+
+    #[test]
+    fn exact_snapshot_crosses_pages_and_recovers_after_budget_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        for batch in 0..3 {
+            lib.commit_batch(
+                &source,
+                generation,
+                batch,
+                (0..100)
+                    .map(|i| Observation {
+                        locator: format!("song{}.flac", batch * 100 + i),
+                        size: 10,
+                        modified_ms: None,
+                    })
+                    .collect(),
+                batch == 2,
+            )
+            .unwrap();
+        }
+        lib.db
+            .execute(
+                "INSERT INTO track_metadata(asset_id,payload) SELECT id,'{}' FROM assets",
+                [],
+            )
+            .unwrap();
+        lib.db.execute("INSERT INTO artist_memberships(source_id,name,asset_id) SELECT source_id,'Ann',id FROM assets", []).unwrap();
+        let snapshot = lib.artist_playback(&source, "Ann").unwrap();
+        let tracks = snapshot["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 300);
+        assert!(
+            tracks
+                .windows(2)
+                .all(|w| w[0]["asset"]["id"].as_str() < w[1]["asset"]["id"].as_str())
+        );
+        assert!(
+            lib.artist_playback(&source, "Anna").unwrap()["tracks"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            lib.artist_playback(&source, ""),
+            Err(Error::InvalidInput)
+        ));
+        assert!(matches!(
+            lib.artist_playback("missing", "Ann"),
+            Err(Error::SourceMissing)
+        ));
+        let payload = serde_json::json!({"title": "x".repeat(30_000)}).to_string();
+        lib.db
+            .execute("UPDATE track_metadata SET payload=?1", [payload])
+            .unwrap();
+        assert!(matches!(
+            lib.artist_playback(&source, "Ann"),
+            Err(Error::ArtistTooLarge)
+        ));
+        lib.set_source_availability(&source, generation, "offline")
+            .unwrap();
+        let offline = lib.artist_playback(&source, "Ann").unwrap();
+        assert_eq!(offline["skipped"], 300);
+        assert!(offline["tracks"].as_array().unwrap().is_empty());
+        lib.set_source_availability(
+            &source,
+            lib.source(&source).unwrap().generation.parse().unwrap(),
+            "available",
+        )
+        .unwrap();
+        lib.db
+            .execute("UPDATE track_metadata SET payload='{}'", [])
+            .unwrap();
+        lib.db
+            .execute(
+                "UPDATE assets SET available=0 WHERE id=(SELECT MIN(id) FROM assets)",
+                [],
+            )
+            .unwrap();
+        let restored = lib.artist_playback(&source, "Ann").unwrap();
+        assert_eq!(restored["skipped"], 1);
+        assert_eq!(restored["tracks"].as_array().unwrap().len(), 299);
+        assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 300);
     }
 }

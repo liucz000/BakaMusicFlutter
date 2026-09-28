@@ -216,6 +216,10 @@ void main() {
       expect(await library.artistsPage(source.id, afterName: artists.single.name), isEmpty);
       final byArtist = await library.artistTracks(source.id, artists.single.name);
       expect(byArtist.single.asset.id, persisted.asset.id);
+      final artistSnapshot = await library.artistPlayback(source.id, artists.single.name);
+      expect(artistSnapshot.tracks.single.asset.id, persisted.asset.id);
+      expect(artistSnapshot.skipped, 0);
+      expect((await library.artistPlayback(source.id, 'Artist')).tracks, isEmpty);
       expect(await library.artistTracks(source.id, 'Artist'), isEmpty);
       expect(await library.artistTracks(source.id, artists.single.name, afterId: persisted.asset.id), isEmpty);
       await expectLater(library.artistsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));

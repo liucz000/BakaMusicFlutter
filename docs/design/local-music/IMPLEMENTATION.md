@@ -1206,3 +1206,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml：42 项通过；baka-ffi 构建通过；使用新主机 DLL 的 local_library_service/local_playback 共 3 项通过；git diff --check 通过。无 Android 设备或大库耗时/内存证据，升级首次回填耗时仍需规模测试。
 
 下一步仍为 P0 专辑/文件夹分类、在线解锁生命周期与设备验收；P1 暂不启动。
+
+## 切片 71：艺术家整单播放快照接口
+
+状态：Rust 快照、FFI 命令与 Dart 服务接口完成（this commit），继续 P0；艺术家详情的播放全部按钮尚未接线。
+
+- artist_playback 在同一读事务内按来源与精确标签读取全部分页，保持 assetId 顺序及稳定曲目身份；跳过数据库标记不可用的资产与离线来源，返回 skipped 数量。
+- 限制扫描成员 10,000 首、可播放条目序列化负载 8 MiB；超限返回专用错误，事务退出，不返回半份队列。此负载预算不等于进程峰值内存上限。
+- 新增 artistPlayback 命令和服务方法，沿用 LocalPlaylistPlayback 数据契约。调用方仍须在确认替换队列时复查来源，文件实际可读性由播放解析器检查。
+- Rust 用例覆盖 300 首跨页顺序、精确匹配、空参数/缺失来源、负载超限、离线跳过与恢复；真实 C ABI 测试验证服务反序列化和稳定资产 ID。
+
+验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml：43 项通过；baka-ffi 构建通过；使用新主机 DLL 的 local_library_service/local_playback 共 3 项通过；git diff --check 通过。无新增设备或大库性能证据。
+
+下一步接线艺术家播放全部及替换确认，再继续 P0 专辑/文件夹分类与设备验收；P1 暂不启动。

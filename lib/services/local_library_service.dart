@@ -569,6 +569,15 @@ class LocalLibraryService {
     ),
   );
 
+  /// Bounded exact artist snapshot; recheck source availability before playback.
+  Future<LocalPlaylistPlayback> artistPlayback(
+    String source,
+    String artist,
+  ) async => LocalPlaylistPlayback.fromJson(
+    await _action({'op': 'artistPlayback', 'source': source, 'artist': artist})
+        as Map<String, dynamic>,
+  );
+
   Future<LocalPlaylistPlayback> favoritesPlayback({String? query}) async =>
       LocalPlaylistPlayback.fromJson(
         await _action({'op': 'favoritesPlayback', 'query': query})
