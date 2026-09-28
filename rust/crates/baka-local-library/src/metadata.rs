@@ -88,6 +88,13 @@ impl Library {
                 search_text=excluded.search_text",
                 params![expected.id, serialized, search_text],
             )?;
+            tx.execute("DELETE FROM artist_memberships WHERE asset_id=?1", [&expected.id])?;
+            for artist in &metadata.artists {
+                tx.execute(
+                    "INSERT OR IGNORE INTO artist_memberships(source_id,name,asset_id) VALUES(?1,?2,?3)",
+                    params![expected.source_id, artist, expected.id],
+                )?;
+            }
             tx.execute(
                 "UPDATE tracks SET metadata_revision=?1 WHERE asset_id=?2",
                 params![signed(revision)?, expected.id],

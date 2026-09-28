@@ -22,12 +22,10 @@ impl Library {
             return Err(Error::InvalidInput);
         }
         let mut stmt = self.db.prepare(
-            "SELECT j.value,COUNT(DISTINCT a.id)
-             FROM assets a JOIN track_metadata m ON m.asset_id=a.id,
-                  json_each(m.payload,'$.artists') j
-             WHERE a.source_id=?1 AND j.type='text' AND j.value>?2 COLLATE BINARY
-             GROUP BY j.value COLLATE BINARY
-             ORDER BY j.value COLLATE BINARY LIMIT ?3",
+            "SELECT name,COUNT(*) FROM artist_memberships
+             WHERE source_id=?1 AND name>?2 COLLATE BINARY
+             GROUP BY name COLLATE BINARY
+             ORDER BY name COLLATE BINARY LIMIT ?3",
         )?;
         let rows = stmt.query_map(params![source, after_name.unwrap_or(""), limit], |r| {
             Ok(ArtistSummary {
@@ -52,12 +50,11 @@ impl Library {
         let mut stmt = self.db.prepare(
             "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
                     m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
-             FROM assets a JOIN tracks t ON t.asset_id=a.id
+             FROM artist_memberships am JOIN assets a ON a.id=am.asset_id
+             JOIN tracks t ON t.asset_id=a.id
              JOIN track_metadata m ON m.asset_id=a.id
-             WHERE a.source_id=?1 AND a.id>?2 AND EXISTS(
-                 SELECT 1 FROM json_each(m.payload,'$.artists') j
-                 WHERE j.type='text' AND j.value=?3 COLLATE BINARY)
-             ORDER BY a.id LIMIT ?4",
+             WHERE am.source_id=?1 AND am.asset_id>?2 AND am.name=?3 COLLATE BINARY
+             ORDER BY am.asset_id LIMIT ?4",
         )?;
         let rows = stmt.query_map(
             params![source, after_id.unwrap_or(""), artist, limit],

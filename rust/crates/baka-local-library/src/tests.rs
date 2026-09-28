@@ -97,7 +97,7 @@ fn v4_favorites_migration_preserves_tracks_and_rolls_back_conflicts() {
     for conflict in [false, true] {
         let (dir, lib, source) = setup();
         lib.db
-            .execute_batch("DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
+            .execute_batch("DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
             .unwrap();
         if conflict {
             lib.db
@@ -525,7 +525,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        6
+        7
     );
     drop(library);
     assert_eq!(
@@ -841,7 +841,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                6
+                7
             );
         }
     }
@@ -973,4 +973,66 @@ fn artist_categories_use_exact_membership_and_bounded_keysets() {
     let offline = lib.artist_tracks(&source, "王菲", None, 10).unwrap();
     assert!(!offline[0].asset.available);
     assert_eq!(lib.artists_page(&source, None, 10).unwrap().len(), 3);
+}
+
+#[test]
+fn artist_index_migration_backfills_and_rolls_back_on_failure() {
+    for conflict in [false, true] {
+        let (dir, mut lib, source) = setup();
+        let generation = lib.start_scan(&source).unwrap();
+        lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true).unwrap();
+        let asset = lib.page(&source, None, 1).unwrap().remove(0);
+        let mut payload = parsed_metadata("Saved");
+        payload["artists"] = serde_json::json!(["Same", "Same", "Other"]);
+        lib.store_metadata(&asset, generation, &payload).unwrap();
+        lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
+        lib.db.execute_batch("DROP TABLE artist_memberships; PRAGMA user_version=6;").unwrap();
+        if conflict {
+            lib.db.execute_batch("CREATE INDEX artist_memberships_asset ON assets(id);").unwrap();
+        }
+        drop(lib);
+        let path = dir.path().join("local_library.db");
+        if conflict {
+            assert!(Library::open(&path).is_err());
+            let db = Connection::open(&path).unwrap();
+            assert_eq!(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 6);
+            assert_eq!(db.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='artist_memberships'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+            db.execute_batch("DROP INDEX artist_memberships_asset;").unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        let artists = lib.artists_page(&source, None, 10).unwrap();
+        assert_eq!(artists.len(), 2);
+        assert!(artists.iter().all(|a| a.track_count == 1));
+        let tracks = lib.artist_tracks(&source, "Same", None, 10).unwrap();
+        assert_eq!(tracks[0].asset.id, asset.id);
+        assert!(tracks[0].favorite);
+        assert_eq!(lib.db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 7);
+        drop(lib);
+        assert_eq!(Library::open(&path).unwrap().artists_page(&source, None, 10).unwrap(), artists);
+    }
+}
+
+#[test]
+fn artist_index_and_metadata_change_atomically() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true).unwrap();
+    let asset = lib.page(&source, None, 1).unwrap().remove(0);
+    lib.store_metadata(&asset, generation, &parsed_metadata("Old")).unwrap();
+    let current = lib.page(&source, None, 1).unwrap().remove(0);
+    lib.db.execute_batch("CREATE TRIGGER reject_artist BEFORE INSERT ON artist_memberships
+        BEGIN SELECT RAISE(ABORT,'index failure'); END;").unwrap();
+    let mut changed = parsed_metadata("New");
+    changed["artists"] = serde_json::json!(["New Artist"]);
+    assert!(lib.store_metadata(&current, generation, &changed).is_err());
+    assert_eq!(lib.page(&source, None, 1).unwrap()[0], current);
+    assert_eq!(lib.artist_tracks(&source, "Artist", None, 10).unwrap()[0].metadata.as_ref().unwrap()["title"], "Old");
+    assert!(lib.artist_tracks(&source, "New Artist", None, 10).unwrap().is_empty());
+    lib.db.execute_batch("DROP TRIGGER reject_artist;").unwrap();
+    lib.store_metadata(&current, generation, &changed).unwrap();
+    assert!(lib.artist_tracks(&source, "Artist", None, 10).unwrap().is_empty());
+    assert_eq!(lib.artist_tracks(&source, "New Artist", None, 10).unwrap().len(), 1);
+    lib.db.execute("DELETE FROM tracks WHERE asset_id=?1", [&asset.id]).unwrap();
+    lib.db.execute("DELETE FROM assets WHERE id=?1", [&asset.id]).unwrap();
+    assert!(lib.artists_page(&source, None, 10).unwrap().is_empty());
 }

@@ -1193,3 +1193,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 - 本测试使用 fake library 验证 UI 命令接线，不作为 native 查询或设备播放证明；真实 C ABI 查询验证沿用切片 66。
 
 验证：local_artists_page 三项测试通过，定向 analyze 零问题，git diff --check 通过。下一阶段仍需完成专辑/文件夹分类、分类索引和设备验收。
+
+## 切片 70：艺术家独立索引与 v7 迁移
+
+状态：原生艺术家索引及旧库迁移完成（this commit），继续 P0。
+
+- SQLite v7 增加 artist_memberships，以 source_id/name/asset_id 复合主键支持目录和精确成员分页，asset_id 辅助索引用于标签更新。分类读取不再逐行展开 JSON。
+- 升级在现有 IMMEDIATE 事务中回填已存标签，去除同曲重复姓名，保留原姓名和稳定资产身份。版本号、建表、索引及回填一起提交，失败完整回滚。
+- Rust store_metadata 在既有事务中同步更新成员索引；标签未变化不重写索引，索引写入失败同时回滚标签和修订号。失联曲目仍保留分类，删除资产时外键清理索引。
+- 新增 v6 回填、重复姓名、收藏/身份保留、重复打开、迁移失败回滚，以及索引写失败回滚/恢复测试。旧版本迁移测试同步验证最终 v7。
+
+验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml：42 项通过；baka-ffi 构建通过；使用新主机 DLL 的 local_library_service/local_playback 共 3 项通过；git diff --check 通过。无 Android 设备或大库耗时/内存证据，升级首次回填耗时仍需规模测试。
+
+下一步仍为 P0 专辑/文件夹分类、在线解锁生命周期与设备验收；P1 暂不启动。
