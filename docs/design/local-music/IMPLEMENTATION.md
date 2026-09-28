@@ -1357,3 +1357,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：local_albums_page/local_artists_page/local_track_list 共 19 项通过，新增从专辑目录到详情的整单确认、取消、60 首顺序/身份传递、确认期间离线、空结果与超限覆盖；4 份变更 Dart 文件定向 analyze 无问题；git diff --check 通过。未改变导航或主题实现，无新增设备证据。
 
 剩余 P0：文件夹分类、默认本地入口与在线解锁生命周期、设备离线验收；专辑永久身份、目录/版本线索与手动覆盖仍待完善，P1 暂不启动。
+
+## 切片 83：路径扫描器返回父目录信息
+
+状态：Rust 路径枚举批次新增目录信息（this commit），继续 P0；目录持久化、分类接口和 UI 尚未实现。
+
+- DirectoryBatch.locations 与 observations 一一对应，返回原 locator、绝对父目录 directory_id 和选择根内的 relative_directory；根目录用空相对路径表示。信息来自实际枚举路径，不拆解 content URI。
+- 保存 canonical root 以验证父目录相对范围；仍沿用不跟随符号链接、有限深度及每批预算。已有 TOCTOU 限制不变，不宣称新的安全边界。未来持久化必须以 sourceId 与 directory_id 联合隔离。
+- 资产 locator/身份与导入事务保持原有语义；DirectoryImport 尚未持久化新增 locations，但待提交批次整体保留它们，后续可接原子目录索引。
+- 新增同名中文子目录隔离测试，扩展根目录/子目录、逐批数量与 locator 对应断言。Android SAF 父目录身份须由对应适配器提供，不能使用本路径适配器代替。
+
+验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml 49 项通过，包含现有导入暂停/恢复与 SQL 失败重试；git diff --check 通过。无新增设备证明。
+
+下一步将扫描目录信息与资产批次原子持久化，再实现来源内目录分页/成员查询。仍属 P0 前置工作，P1 暂不启动。

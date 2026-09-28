@@ -4,15 +4,27 @@ use baka_core::local_library::{MAX_BATCH_SIZE, Observation};
 use std::{
     fs::{self, ReadDir},
     io,
-    path::Path,
+    path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
 const MAX_DEPTH: usize = 64;
 
+/// Path-adapter evidence captured during enumeration, not parsed from a URI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryLocation {
+    pub locator: String,
+    /// Absolute parent path. Scope with source ID when persisting membership.
+    pub directory_id: String,
+    /// Relative display path; empty denotes the selected root itself.
+    pub relative_directory: String,
+}
+
 #[derive(Debug)]
 pub struct DirectoryBatch {
     pub observations: Vec<Observation>,
+    /// One entry per observation, in the same order; never includes skipped files.
+    pub locations: Vec<DirectoryLocation>,
     /// True only after every directory iterator finished successfully.
     pub complete: bool,
     pub examined: usize,
@@ -21,6 +33,7 @@ pub struct DirectoryBatch {
 
 pub struct DirectoryScan {
     stack: Vec<ReadDir>,
+    root: PathBuf,
     terminal: bool,
 }
 impl DirectoryScan {
@@ -42,7 +55,8 @@ impl DirectoryScan {
         }
         let root = root.canonicalize()?;
         Ok(Self {
-            stack: vec![fs::read_dir(root)?],
+            stack: vec![fs::read_dir(&root)?],
+            root,
             terminal: false,
         })
     }
@@ -74,6 +88,7 @@ impl DirectoryScan {
     fn next_inner(&mut self, budget: usize) -> io::Result<DirectoryBatch> {
         let mut batch = DirectoryBatch {
             observations: Vec::new(),
+            locations: Vec::new(),
             complete: false,
             examined: 0,
             skipped: 0,
@@ -123,6 +138,27 @@ impl DirectoryScan {
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .and_then(|d| i64::try_from(d.as_millis()).ok());
+            let parent = path
+                .parent()
+                .ok_or_else(|| io::Error::other("missing parent"))?;
+            let relative = parent
+                .strip_prefix(&self.root)
+                .map_err(|_| io::Error::other("directory outside selected root"))?;
+            let directory_id = parent
+                .to_str()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "non-UTF8 directory"))?
+                .to_owned();
+            let relative_directory = relative
+                .to_str()
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "non-UTF8 relative directory")
+                })?
+                .to_owned();
+            batch.locations.push(DirectoryLocation {
+                locator: locator.clone(),
+                directory_id,
+                relative_directory,
+            });
             batch.observations.push(Observation {
                 locator,
                 size: metadata.len(),
@@ -160,6 +196,35 @@ fn audio_candidate(path: &Path) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn directory_evidence_preserves_unicode_and_separates_equal_leaf_names() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["first/合集", "second/合集"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+            fs::write(dir.path().join(folder).join("01.flac"), [0]).unwrap();
+        }
+        let mut scan = DirectoryScan::open(dir.path()).unwrap();
+        let mut locations = Vec::new();
+        loop {
+            let batch = scan.next_batch(2).unwrap();
+            assert_eq!(batch.observations.len(), batch.locations.len());
+            locations.extend(batch.locations);
+            if batch.complete {
+                break;
+            }
+        }
+        assert_eq!(locations.len(), 2);
+        assert_ne!(locations[0].directory_id, locations[1].directory_id);
+        assert_ne!(
+            locations[0].relative_directory,
+            locations[1].relative_directory
+        );
+        for location in locations {
+            assert!(Path::new(&location.relative_directory).ends_with("合集"));
+            assert!(!Path::new(&location.relative_directory).is_absolute());
+        }
+    }
+
+    #[test]
     fn real_tree_is_incremental_and_preserves_short_and_unicode_candidates() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("album")).unwrap();
@@ -168,12 +233,29 @@ mod tests {
         fs::write(dir.path().join("cover.png"), [0]).unwrap();
         let mut scan = DirectoryScan::open(dir.path()).unwrap();
         let mut found = Vec::new();
+        let mut locations = Vec::new();
         let mut examined = 0;
         loop {
             let batch = scan.next_batch(1).unwrap();
             assert!(batch.examined <= 1);
             assert!(batch.observations.len() <= 1);
             examined += batch.examined;
+            assert_eq!(batch.locations.len(), batch.observations.len());
+            for (location, observation) in batch.locations.iter().zip(&batch.observations) {
+                assert_eq!(location.locator, observation.locator);
+                assert_eq!(
+                    Path::new(&location.locator).parent().unwrap(),
+                    Path::new(&location.directory_id)
+                );
+                assert_eq!(
+                    dir.path()
+                        .canonicalize()
+                        .unwrap()
+                        .join(&location.relative_directory),
+                    PathBuf::from(&location.directory_id)
+                );
+            }
+            locations.extend(batch.locations);
             found.extend(batch.observations);
             if batch.complete {
                 break;
@@ -181,6 +263,20 @@ mod tests {
         }
         assert_eq!(examined, 4);
         assert_eq!(found.len(), 2);
+        assert_eq!(
+            locations
+                .iter()
+                .filter(|l| l.relative_directory.is_empty())
+                .count(),
+            1
+        );
+        assert_eq!(
+            locations
+                .iter()
+                .filter(|l| l.relative_directory == "album")
+                .count(),
+            1
+        );
         assert!(
             found
                 .iter()
