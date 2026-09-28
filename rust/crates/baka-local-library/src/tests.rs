@@ -1036,3 +1036,40 @@ fn artist_index_and_metadata_change_atomically() {
     lib.db.execute("DELETE FROM assets WHERE id=?1", [&asset.id]).unwrap();
     assert!(lib.artists_page(&source, None, 10).unwrap().is_empty());
 }
+
+#[test]
+fn album_context_is_optional_validated_and_durable() {
+    let (dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("album")], true).unwrap();
+    let initial = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    let mut payload = parsed_metadata("Song");
+    assert!(lib.store_metadata(&initial.asset, generation, &payload).unwrap());
+    let before = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    payload["albumArtists"] = serde_json::json!(["Various Artists"]);
+    payload["discNumber"] = serde_json::json!(2);
+    payload["trackNumber"] = serde_json::json!(7);
+    assert!(lib.store_metadata(&before.asset, generation, &payload).unwrap());
+    let stored = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+    assert_eq!(stored.asset.track_id, before.asset.track_id);
+    assert_eq!(stored.asset.metadata_revision, before.asset.metadata_revision + 1);
+    assert!(lib.store_metadata(&stored.asset, generation, &payload).unwrap());
+    for (key, value) in [
+        ("albumArtists", serde_json::json!([" "])),
+        ("albumArtists", serde_json::json!(["x".repeat(4097)])),
+        ("albumArtists", serde_json::json!(vec!["a"; 33])),
+        ("discNumber", serde_json::json!(0)),
+        ("trackNumber", serde_json::json!(-1)),
+        ("trackNumber", serde_json::json!(4294967296u64)),
+    ] {
+        let mut invalid = payload.clone();
+        invalid[key] = value;
+        assert!(lib.store_metadata(&stored.asset, generation, &invalid).is_err());
+    }
+    drop(lib);
+    let reopened = Library::open(dir.path().join("local_library.db")).unwrap();
+    let after = reopened.metadata_page(&source, None, 1).unwrap().remove(0);
+    assert_eq!(after.metadata, Some(payload));
+    assert_eq!(after.asset, stored.asset);
+    assert_eq!(reopened.artists_page(&source, None, 10).unwrap()[0].name, "Artist");
+}

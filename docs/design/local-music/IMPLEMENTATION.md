@@ -1232,3 +1232,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：local_artists_page/local_track_list 共 17 项测试通过；两份变更 Dart 文件定向 analyze 无问题；git diff --check 通过。未变更路由或主题实现，无新增设备播放证明。
 
 下一步继续 P0 专辑/文件夹分类、默认本地入口与在线解锁生命周期，以及设备离线验收；P1 暂不启动。
+
+## 切片 73：专辑分类所需的原生元数据
+
+状态：专辑艺术家、碟号与曲序的解析/持久化/服务数据契约完成（this commit），继续 P0，专辑聚合与页面尚未实现。
+
+- Rust 有界标签读取新增 albumArtists、discNumber、trackNumber；专辑艺术家仅取 AlbumArtist，不回退到 TrackArtist，避免合辑按单曲演唱者拆分。未知/零序号保留为 null，不猜测曲序。
+- SQLite 现有 JSON 负载接纳新字段，无需表结构迁移；缺字段旧负载仍有效。保存前校验艺术家数量/文本长度及正整数曲序，非法输入不改变已保存元数据或修订号；更新仍沿用既有身份与事务约束。
+- Dart LocalAudioMetadata 暴露新字段，旧库缺失时返回空专辑艺术家列表和未知曲序；列表不可变。现有解析路径写入新字段，不在打开旧库时自动全库重读文件。
+- MP3 ID3v2 与 FLAC Vorbis 实体文件测试验证标签读取、缺失值不回退和只读不改音频；数据库测试覆盖旧负载、修订号、幂等更新、非法值拒绝及重开持久化。
+
+验证：baka-local-library 44 项通过；baka-ffi 的 local_library::metadata::tests 6 项通过；baka-ffi 构建通过；新主机 DLL 下 local_audio_metadata/local_library_service/local_playback 共 5 项通过；定向 Dart analyze 无问题；git diff --check 通过。
+
+剩余：专辑候选身份仍需规范化名称、版本/发行线索、未知标签的来源/目录回退、多碟/合辑聚合与手动覆盖；旧曲目补读策略待实现。此切片不代表专辑分类完成，也没有新增设备证据。文件夹分类、默认本地入口与在线解锁生命周期、设备离线验收仍为 P0，暂不启动 P1。

@@ -11,6 +11,11 @@ class LocalAudioMetadata {
         (json['artists'] as List).cast<String>(),
       ),
       album = json['album'] as String?,
+      albumArtists = List<String>.unmodifiable(
+        (json['albumArtists'] as List? ?? const []).cast<String>(),
+      ),
+      discNumber = json['discNumber'] as int?,
+      trackNumber = json['trackNumber'] as int?,
       durationMs = json['durationMs'] as int?,
       sampleRate = json['sampleRate'] as int?,
       channels = json['channels'] as int?,
@@ -19,6 +24,9 @@ class LocalAudioMetadata {
   final String? title;
   final List<String> artists;
   final String? album;
+  final List<String> albumArtists;
+  final int? discNumber;
+  final int? trackNumber;
   final int? durationMs;
   final int? sampleRate;
   final int? channels;

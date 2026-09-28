@@ -10,6 +10,10 @@ struct Metadata {
     title: Option<String>,
     artists: Vec<String>,
     album: Option<String>,
+    #[serde(default)]
+    album_artists: Vec<String>,
+    disc_number: Option<u32>,
+    track_number: Option<u32>,
     duration_ms: Option<u64>,
     sample_rate: Option<u32>,
     channels: Option<u8>,
@@ -34,6 +38,10 @@ impl Library {
         let metadata: Metadata = serde_json::from_value(payload.clone())?;
         let valid_text = |s: &str| !s.trim().is_empty() && s.chars().count() <= 4096;
         if metadata.status != "parsed"
+            || metadata.album_artists.len() > 32
+            || metadata.album_artists.iter().any(|s| !valid_text(s))
+            || metadata.disc_number == Some(0)
+            || metadata.track_number == Some(0)
             || metadata.artists.len() > 32
             || metadata.artists.iter().any(|s| !valid_text(s))
             || metadata.title.as_deref().is_some_and(|s| !valid_text(s))

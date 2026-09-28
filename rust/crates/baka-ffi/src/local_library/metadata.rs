@@ -115,7 +115,7 @@ pub(super) fn read(path: &Path) -> Value {
     let fallback = path.file_stem().and_then(|s| s.to_str()).and_then(text);
     let unavailable = |status| {
         json!({"status":status,"title":fallback,"artists":[],
-        "album":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
+        "album":null,"albumArtists":[],"discNumber":null,"trackNumber":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
     };
     let Ok(file) = File::open(path) else {
         return unavailable("unavailable");
@@ -156,11 +156,23 @@ pub(super) fn read(path: &Path) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    // AlbumArtist must never fall back to TrackArtist: compilations would split.
+    let album_artists: Vec<String> = tag
+        .map(|tag| {
+            tag.get_strings(ItemKey::AlbumArtist)
+                .take(32)
+                .filter_map(text)
+                .collect()
+        })
+        .unwrap_or_default();
+    let disc_number = tag.and_then(|tag| tag.disk()).filter(|n| *n > 0);
+    let track_number = tag.and_then(|tag| tag.track()).filter(|n| *n > 0);
     let properties = file.properties();
     let duration = u64::try_from(properties.duration().as_millis())
         .ok()
         .filter(|v| *v > 0);
     json!({"status":"parsed","title":title,"artists":artists,"album":album,
+        "albumArtists":album_artists,"discNumber":disc_number,"trackNumber":track_number,
         "durationMs":duration,"sampleRate":properties.sample_rate(),
         "channels":properties.channels(),"bitDepth":properties.bit_depth()})
 }
@@ -273,6 +285,50 @@ mod tests {
     use super::super::lyrics::{BYTE_LIMIT as LYRIC_BUDGET, read as lyrics};
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn album_context_reads_real_id3_and_vorbis_without_artist_fallback() {
+        use lofty::{
+            config::WriteOptions,
+            prelude::TagExt,
+            tag::{Tag, TagType},
+        };
+        for (name, bytes, kind) in [
+            (
+                "album.mp3",
+                include_bytes!("../../tests/tag_fixtures/tone.mp3").as_slice(),
+                TagType::Id3v2,
+            ),
+            (
+                "album.flac",
+                include_bytes!("../../tests/tag_fixtures/tone.flac").as_slice(),
+                TagType::VorbisComments,
+            ),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let mut tag = Tag::new(kind);
+            tag.set_artist("Guest singer".into());
+            tag.set_album("Compilation".into());
+            tag.save_to_path(&path, WriteOptions::default()).unwrap();
+            let missing = read(&path);
+            assert_eq!(missing["albumArtists"], json!([]));
+            assert!(missing["discNumber"].is_null());
+            assert!(missing["trackNumber"].is_null());
+            tag.insert_text(ItemKey::AlbumArtist, " Various Artists ".into());
+            tag.set_disk(2);
+            tag.set_track(7);
+            tag.save_to_path(&path, WriteOptions::default()).unwrap();
+            let original = std::fs::read(&path).unwrap();
+            let parsed = read(&path);
+            assert_eq!(parsed["albumArtists"], json!(["Various Artists"]));
+            assert_eq!(parsed["artists"], json!(["Guest singer"]));
+            assert_eq!(parsed["discNumber"], 2);
+            assert_eq!(parsed["trackNumber"], 7);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+        }
+    }
 
     #[test]
     fn lyrics_prefer_sidecar_then_embedded_without_writing_media() {
