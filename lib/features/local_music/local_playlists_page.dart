@@ -16,7 +16,9 @@ class LocalPlaylistsPage extends StatefulWidget {
     required this.onPlay,
     this.onPlayQueue,
     this.addEntry,
+    this.root = false,
   });
+  final bool root;
   final LocalLibraryService library;
   final Future<void> Function(Track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
@@ -247,12 +249,16 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         (selected == null ? _playlists.length : _entries.length) == 50;
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: tr(widget.addEntry == null ? '本地歌单' : '添加到本地歌单'),
-        navigationIcon: IconButton(
-          tooltip: tr('返回'),
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.arrow_back),
+        title: tr(
+          widget.addEntry == null ? (widget.root ? '歌单' : '本地歌单') : '添加到本地歌单',
         ),
+        navigationIcon: widget.root
+            ? null
+            : IconButton(
+                tooltip: tr('返回'),
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.arrow_back),
+              ),
       ),
       content: (padding) => AdaptivePageBody(
         padding: padding,

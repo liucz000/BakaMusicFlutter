@@ -5,6 +5,7 @@
 ## 当前交付边界
 
 - **已实现 / 主机已验证**：Rust 工作区策略、设备偏好与部分网络准入；Rust 分批目录扫描、独立 SQLite v6 资产/标签/收藏/普通歌单存储、来源代际及文件解析；Flutter 曲目列表、基础搜索、当前来源收藏筛选、跨来源收藏总览与播放器接线，支持收藏/收藏搜索结果整单快照播放（切片 53）。Android 正式入口现以原目录扫描为主（切片 32），旧单文件托管副本仍可恢复；本地收藏与播放器/通知栏共用 native 状态（切片 39）；普通歌单基础管理、跨来源曲目引用和单曲播放已接线（切片 40），上移/下移排序已接线（切片 52）；Android 歌单整单快照播放已接共享队列（切片 41）；本地队列静默恢复及点击播放时惰性重绑定已接线（切片 42）。
+- **可选本地入口**：Android `BAKA_LOCAL_STARTUP=true` 已具备“听听 / 曲库 / 歌单 / 设置”四页基础壳层（切片 60），按需创建、保留页面状态，共享本地队列控件；尚未替换默认入口，不等于四页全部设计内容完成。
 - **用户确认**：2026-09-21 用户确认 Android 修复版已实际出声；该证据对应单文件副本播放，不扩大为新目录入口、全格式或重启/后台验收。
 - **待完成**：默认纯本地四页工作区尚未替换 legacy main；全链网络隔离、分类、拖动排序、播放上下文书签、冷启动设备验收和本地备份仍有缺口；搜索尚缺歌词全文等高级索引。播放时内嵌封面提取/展示链路已接线（切片 33，设备待验证）；曲库封面批量补全、目录封面仍待交付；同名侧车/内嵌富歌词接线及真实曲库对照已推进（切片 34/35），设备渲染、完整 parity 和歌词覆盖层仍待完成。
 - **待设备验证**：新 Android 原目录扫描、权限撤销/外置卷移除、进程重启恢复、后台行为；iOS 文件权限及出声闭环仍待验证。host 测试和 APK 安装不替代设备运行证明。
@@ -1066,3 +1067,20 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 - playback_loading、local_playback、playback_restore 共 7 项通过；定向本地队列测试 1 项通过。
 - 4 个 Dart 文件定向 analyze 零问题，git diff --check 通过。
 - 这是主机 Dart/媒体字段证据，不是 Android 系统媒体服务实机请求计数；四页壳层、在线解锁生命周期及完整设备验收仍未完成，P1 暂不启动。
+
+## 切片 60：四页本地工作区基础接线
+
+状态：Android 可选本地启动分支的四页基础壳层完成（this commit），主机验证通过；继续 P0，未替换默认 legacy 入口。
+
+- 底栏固定“听听 / 曲库 / 歌单 / 设置”。首次仅创建听听页，访问后保留页面 State/输入和滚动控制器，隐藏页暂停 ticker；切页释放输入焦点，非首个 tab 的系统返回先回听听。现有二级详情仍走共享根导航，不宣称已实现每个 tab 独立详情栈。
+- 听听从共享播放器的真实队列展示当前曲目及数量，用户点播放才恢复；没有伪造推荐/入库数量。曲库入口打开既有目录授权、扫描、搜索、来源状态及收藏界面。
+- 歌单成为独立 tab，复用既有 native 歌单管理、播放和排序；tab 根页隐藏路由返回按钮，详情中的“全部歌单”仍可返回。曲库与歌单共用 AndroidLocalMusicRuntime 的应用级会话；没有在每次切页重开数据库或扫描。
+- 设置不构建 legacy SettingsPage。曲库与文件入口、既有语言/主题/本地外观控件、来自 PackageInfo 的版本信息均放在 BakaCard 中；不显示插件、下载或云配置。补充新增文案的英文和繁体中文。
+- 原底部播放器和本地队列入口保留，切页不替换播放队列。待续播时仍由已有 prepareLocalPlayback 惰性重绑定来源。
+
+验证：
+- `flutter test --no-pub --concurrency=1 test/local_workspace_shell_test.dart test/local_playlists_page_test.dart test/local_music_view_test.dart test/queue_panel_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：65 项通过。新增覆盖惰性创建、输入保留/旋转、返回首页、设置卡片、歌单 tab 无路由返回按钮，以及生产本地首页静默挂载/打开本地队列。
+- local_music 目录及三个变更/新增测试文件定向 analyze 零问题；git diff --check 通过。
+- `flutter build bundle --no-pub --dart-define=BAKA_LOCAL_STARTUP=true` 通过，仅 Dart/assets 构建证明；未做 APK 安装或 Android 设备验收。未开展新 iOS 平台工作。
+
+剩余范围：听听的入库批次/专辑展示、曲库专辑/艺术家分类、歌单 tab 的收藏整合、完整本地设置与在线解锁生命周期、默认入口迁移及设备验收。重逢/智能歌单等 P1 功能仍不启动。

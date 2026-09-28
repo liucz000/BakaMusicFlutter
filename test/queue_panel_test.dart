@@ -4,6 +4,8 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureType, DisplayFeatureState;
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/features/queue/player_queue_page.dart';
+import 'package:baka_music/features/local_music/local_startup_home.dart';
+import 'package:baka_music/features/local_music/android_local_music_page.dart';
 import 'package:baka_music/features/queue/player_queue_presenter.dart';
 import 'package:baka_music/features/queue/queue_swipe_tile.dart';
 import 'package:baka_music/l10n/strings.dart';
@@ -150,6 +152,55 @@ void main() {
     await tester.tap(find.text('Open queue'));
     await tester.pumpAndSettle();
   }
+
+  queueWidgetTest(
+    'production local home starts silently and opens local queue without library initialization',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'player.state.v1',
+        jsonEncode({
+          'queue': [
+            {
+              'platform': '__local_library__',
+              'raw': {
+                'id': 'local-home',
+                'assetId': 'home-asset',
+                'title': 'Saved local song',
+              },
+            },
+          ],
+          'index': 0,
+        }),
+      );
+      await PlayerService.instance.restoreFromPrefs();
+      final plays = audio.plays;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        const MiuixSystemTheme(child: MaterialApp(home: LocalStartupHome())),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AndroidLocalMusicPage), findsNothing);
+      expect(find.text('继续听'), findsOneWidget);
+      expect(find.text('Saved local song'), findsNWidgets(2));
+      expect(audio.plays, plays);
+      await tester.tap(find.byTooltip('播放队列'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<PlayerQueuePage>(find.byType(PlayerQueuePage))
+            .localWorkspace,
+        isTrue,
+      );
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(find.text('继续听'), findsOneWidget);
+      expect(audio.plays, plays);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   queueWidgetTest(
     'local queue excludes remote presentation and supports removal and clear',

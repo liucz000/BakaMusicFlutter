@@ -8,10 +8,17 @@ import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import 'local_music_view.dart';
+import 'local_playlists_page.dart';
+import '../../data/model/models.dart';
 
 class AndroidLocalMusicPage extends StatefulWidget {
-  const AndroidLocalMusicPage({super.key, this.root = false});
+  const AndroidLocalMusicPage({
+    super.key,
+    this.root = false,
+    this.playlists = false,
+  });
   final bool root;
+  final bool playlists;
   @override
   State<AndroidLocalMusicPage> createState() => _AndroidLocalMusicPageState();
 }
@@ -24,12 +31,47 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
     _session = AndroidLocalMusicRuntime.open();
   }
 
+  Future<void> _play(LocalMusicSession session, List<Track> tracks) async {
+    final player = PlayerService.instance;
+    player.setLocalMediaResolver(session.resolver);
+    await player.playQueue(tracks);
+    if (player.playbackError.value != null) {
+      throw StateError('local_playback_failed');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    if (widget.playlists) {
+      return FutureBuilder<LocalMusicSession>(
+        future: _session,
+        builder: (context, snapshot) {
+          final session = snapshot.data;
+          if (session != null) {
+            return LocalPlaylistsPage(
+              root: widget.root,
+              library: session.library,
+              onPlay: (track) => _play(session, [track]),
+              onPlayQueue: (tracks) => _play(session, tracks),
+            );
+          }
+          return Center(
+            child: snapshot.hasError
+                ? MiuixTextButton(
+                    tr('重试'),
+                    onPressed: () => setState(
+                      () => _session = AndroidLocalMusicRuntime.open(),
+                    ),
+                  )
+                : Text(tr('正在打开本地曲库…')),
+          );
+        },
+      );
+    }
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
-        title: tr('本地音频'),
+        title: tr(widget.root ? '曲库' : '本地音频'),
         navigationIcon: widget.root
             ? null
             : MiuixIconButton(

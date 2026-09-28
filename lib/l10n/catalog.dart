@@ -822,6 +822,14 @@ const english = <String, String>{
   "歌单同步完成：新增 {0} 首，移除 {1} 首": "Playlist synced: {0} added, {1} removed",
   "歌单同步失败：{0}": "Playlist sync failed: {0}",
   "导入插件未安装或已停用": "The import plugin is missing or disabled",
+  "听听": "Listen",
+  "曲库": "Library",
+  "留一点时间给喜欢的声音": "Make time for the sounds you love",
+  "继续听": "Continue listening",
+  "队列共 {0} 首": "{0} tracks in queue",
+  "打开曲库": "Open library",
+  "曲库与文件": "Library and files",
+  "音乐目录、扫描与来源状态": "Music folders, scanning and source status",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1646,4 +1654,12 @@ const traditionalChinese = <String, String>{
   "歌单同步完成：新增 {0} 首，移除 {1} 首": "歌單同步完成：新增 {0} 首，移除 {1} 首",
   "歌单同步失败：{0}": "歌單同步失敗：{0}",
   "导入插件未安装或已停用": "匯入外掛未安裝或已停用",
+  "听听": "聽聽",
+  "曲库": "曲庫",
+  "留一点时间给喜欢的声音": "留一點時間給喜歡的聲音",
+  "继续听": "繼續聽",
+  "队列共 {0} 首": "佇列共 {0} 首",
+  "打开曲库": "開啟曲庫",
+  "曲库与文件": "曲庫與檔案",
+  "音乐目录、扫描与来源状态": "音樂目錄、掃描與來源狀態",
 };

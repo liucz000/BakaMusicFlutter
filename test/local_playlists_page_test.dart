@@ -176,6 +176,24 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('playlist tab root has no route back action', (tester) async {
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: LocalPlaylistsPage(
+            root: true,
+            library: Playlists(),
+            onPlay: (_) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('歌单'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(find.text('创建歌单'), findsOneWidget);
+  });
+
   testWidgets('reorder sends stable identity even offline without playback', (
     tester,
   ) async {

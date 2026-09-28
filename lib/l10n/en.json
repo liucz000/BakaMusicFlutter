@@ -820,5 +820,13 @@
   "正在同步…": "Syncing…",
   "歌单同步完成：新增 {0} 首，移除 {1} 首": "Playlist synced: {0} added, {1} removed",
   "歌单同步失败：{0}": "Playlist sync failed: {0}",
-  "导入插件未安装或已停用": "The import plugin is missing or disabled"
+  "导入插件未安装或已停用": "The import plugin is missing or disabled",
+  "听听": "Listen",
+  "曲库": "Library",
+  "留一点时间给喜欢的声音": "Make time for the sounds you love",
+  "继续听": "Continue listening",
+  "队列共 {0} 首": "{0} tracks in queue",
+  "打开曲库": "Open library",
+  "曲库与文件": "Library and files",
+  "音乐目录、扫描与来源状态": "Music folders, scanning and source status"
 }
