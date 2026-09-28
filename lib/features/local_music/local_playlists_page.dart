@@ -41,22 +41,33 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   bool _loading = true, _busy = false, _failed = false;
   int _request = 0;
   bool _tooLarge = false;
+  bool _refreshPending = false;
 
   @override
   void initState() {
     super.initState();
+    LocalLibraryService.playlistsRevision.addListener(_playlistsChanged);
     _load(reset: true);
   }
 
   @override
   void dispose() {
+    LocalLibraryService.playlistsRevision.removeListener(_playlistsChanged);
     _request++;
     _name.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool reset = false}) async {
+  void _playlistsChanged() {
+    if (_busy) {
+      _refreshPending = true;
+      return;
+    }
+    _load(preserveScroll: true);
+  }
+
+  Future<void> _load({bool reset = false, bool preserveScroll = false}) async {
     final request = ++_request;
     if (reset) {
       _cursor = null;
@@ -85,7 +96,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           _entries = items;
         });
       }
-      if (_scroll.hasClients) _scroll.jumpTo(0);
+      if (!preserveScroll && _scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) setState(() => _failed = true);
     } finally {
@@ -112,7 +123,13 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         });
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        if (_refreshPending) {
+          _refreshPending = false;
+          await _load(preserveScroll: true);
+        }
+      }
     }
   }
 

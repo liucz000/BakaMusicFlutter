@@ -204,6 +204,7 @@ class LocalDirectoryStep {
 class LocalLibraryService {
   /// Shared invalidation only; persisted state is owned by Rust, never Dart.
   static final favoritesRevision = ValueNotifier<int>(0);
+  static final playlistsRevision = ValueNotifier<int>(0);
   LocalLibraryService._(this._bridge, this._handle);
   final RustBridge _bridge;
   final String _handle;
@@ -445,11 +446,14 @@ class LocalLibraryService {
           as bool;
 
   /// Manual playlists belong to the independent native local database.
-  Future<LocalPlaylist> createPlaylist(String title) async =>
-      LocalPlaylist.fromJson(
-        await _action({'op': 'createPlaylist', 'title': title})
-            as Map<String, dynamic>,
-      );
+  Future<LocalPlaylist> createPlaylist(String title) async {
+    final playlist = LocalPlaylist.fromJson(
+      await _action({'op': 'createPlaylist', 'title': title})
+          as Map<String, dynamic>,
+    );
+    playlistsRevision.value++;
+    return playlist;
+  }
 
   Future<LocalPlaylist> playlist(String id) async => LocalPlaylist.fromJson(
     await _action({'op': 'playlist', 'id': id}) as Map<String, dynamic>,
@@ -466,10 +470,12 @@ class LocalLibraryService {
 
   Future<void> renamePlaylist(String id, String title) async {
     await _action({'op': 'renamePlaylist', 'id': id, 'title': title});
+    playlistsRevision.value++;
   }
 
   Future<void> deletePlaylist(String id) async {
     await _action({'op': 'deletePlaylist', 'id': id});
+    playlistsRevision.value++;
   }
 
   Future<void> setPlaylistTrack(
@@ -485,6 +491,7 @@ class LocalLibraryService {
       'assetId': assetId,
       'present': present,
     });
+    playlistsRevision.value++;
   }
 
   Future<bool> movePlaylistTrack(
@@ -493,14 +500,18 @@ class LocalLibraryService {
     required String assetId,
     required String expectedPosition,
     required bool up,
-  }) async => await _action({
-    'op': 'movePlaylistTrack',
-    'id': id,
-    'trackId': trackId,
-    'assetId': assetId,
-    'expectedPosition': expectedPosition,
-    'direction': up ? 'up' : 'down',
-  }) as bool;
+  }) async {
+    final moved = await _action({
+      'op': 'movePlaylistTrack',
+      'id': id,
+      'trackId': trackId,
+      'assetId': assetId,
+      'expectedPosition': expectedPosition,
+      'direction': up ? 'up' : 'down',
+    }) as bool;
+    if (moved) playlistsRevision.value++;
+    return moved;
+  }
 
   Future<LocalPlaylistPlayback> playlistPlayback(String id) async =>
       LocalPlaylistPlayback.fromJson(

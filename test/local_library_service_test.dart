@@ -121,6 +121,62 @@ void main() {
         assets.map((a) => a.observation.locator),
         contains('content://provider/A%2FB'),
       );
+      var revision = LocalLibraryService.playlistsRevision.value;
+      await expectLater(
+        service.createPlaylist(''),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      final playlist = await service.createPlaylist('Shared');
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      await service.renamePlaylist(playlist.id, 'Renamed');
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      for (final asset in assets) {
+        await service.setPlaylistTrack(
+          playlist.id,
+          trackId: asset.trackId,
+          assetId: asset.id,
+          present: true,
+        );
+        expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      }
+      final members = await service.playlistPage(playlist.id);
+      final last = members.last;
+      expect(
+        await service.movePlaylistTrack(
+          playlist.id,
+          trackId: last.track.asset.trackId,
+          assetId: last.track.asset.id,
+          expectedPosition: last.position,
+          up: true,
+        ),
+        isTrue,
+      );
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      final top = (await service.playlistPage(playlist.id)).first;
+      expect(
+        await service.movePlaylistTrack(
+          playlist.id,
+          trackId: top.track.asset.trackId,
+          assetId: top.track.asset.id,
+          expectedPosition: top.position,
+          up: true,
+        ),
+        isFalse,
+      );
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      await expectLater(
+        service.setPlaylistTrack(
+          playlist.id,
+          trackId: assets.first.trackId,
+          assetId: assets.last.id,
+          present: true,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      await service.deletePlaylist(playlist.id);
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
       final first = await service.page(source, limit: 1);
       expect(
         (await service.page(

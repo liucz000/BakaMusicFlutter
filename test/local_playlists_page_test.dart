@@ -209,6 +209,48 @@ Future<void> tapText(WidgetTester tester, String text) async {
 
 void main() {
   testWidgets(
+    'retained playlist page refreshes committed changes without losing draft or playing',
+    (tester) async {
+      final library = Playlists();
+      var plays = 0;
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            root: true,
+            library: library,
+            onPlay: (_) async => plays++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Unsaved draft',
+      );
+      library.titles['external'] = 'Created from library';
+      LocalLibraryService.playlistsRevision.value++;
+      await tester.pumpAndSettle();
+      expect(find.text('Created from library'), findsOneWidget);
+      expect(find.text('Unsaved draft'), findsOneWidget);
+      await tapText(tester, '打开歌单');
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Rename draft',
+      );
+      library.members.add('c');
+      LocalLibraryService.playlistsRevision.value++;
+      await tester.pumpAndSettle();
+      expect(find.text('3 首'), findsOneWidget);
+      expect(find.text('Rename draft'), findsOneWidget);
+      expect(plays, 0);
+      await tester.pumpWidget(const SizedBox());
+      LocalLibraryService.playlistsRevision.value++;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'playlist favorites use global search, refresh and retain manual draft on return',
     (tester) async {
       final library = Playlists();
