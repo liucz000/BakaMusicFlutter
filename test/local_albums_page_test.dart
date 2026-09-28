@@ -26,9 +26,11 @@ class Albums extends Library {
         'candidate': {
           'kind': 'tagged',
           'sourceId': source,
-          'album': afterKey == null ? 'Album $i' : 'Last album',
-          'albumArtists': ['Various'],
+          'album': afterKey == null ? 'album $i' : 'last album',
+          'albumArtists': ['various'],
         },
+        'displayAlbum': afterKey == null ? 'Album $i' : 'Last album',
+        'displayAlbumArtists': ['Various'],
         'trackCount': 51,
       }),
     );

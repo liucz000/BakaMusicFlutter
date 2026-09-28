@@ -439,7 +439,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   widget.source == null
                       ? tr('全部本地收藏')
                       : widget.album != null
-                      ? widget.album!.candidate.album ?? tr('未知专辑')
+                      ? widget.album!.displayAlbum ?? tr('未知专辑')
                       : widget.artist ?? _source?.label ?? tr('本地曲目'),
                   style: theme.textStyles.title3,
                 ),

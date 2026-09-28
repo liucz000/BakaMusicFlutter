@@ -149,9 +149,9 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
                 padding: const EdgeInsets.only(top: 12),
                 child: BakaCard(
                   child: MiuixArrowPreference(
-                    title: (album.candidate.album ?? tr('未知专辑')),
+                    title: (album.displayAlbum ?? tr('未知专辑')),
                     summary: [
-                      ...album.candidate.albumArtists,
+                      ...album.displayAlbumArtists,
                       if (album.candidate.releaseDate != null)
                         album.candidate.releaseDate!,
                       tr('{0} 首', [album.trackCount]),
@@ -160,7 +160,7 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
                       AdaptivePageRoute<void>(
                         builder: (context) => MiuixScaffold(
                           topBar: MiuixSmallTopAppBar(
-                            title: (album.candidate.album ?? tr('未知专辑')),
+                            title: (album.displayAlbum ?? tr('未知专辑')),
                             navigationIcon: IconButton(
                               tooltip: tr('返回'),
                               onPressed: () => Navigator.of(context).pop(),

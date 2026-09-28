@@ -91,6 +91,8 @@ pub struct AlbumGroup {
     pub key: String,
     pub candidate: AlbumCandidate,
     pub track_count: u64,
+    pub display_album: Option<String>,
+    pub display_album_artists: Vec<String>,
 }
 
 impl Library {
@@ -105,19 +107,32 @@ impl Library {
             return Err(Error::InvalidInput);
         }
         let mut stmt = self.db.prepare(
-            "SELECT candidate_key,COUNT(*) FROM album_memberships
-            WHERE source_id=?1 AND candidate_key>?2 COLLATE BINARY
-            GROUP BY candidate_key ORDER BY candidate_key LIMIT ?3",
+            "SELECT g.candidate_key,g.track_count,m.payload FROM (
+                SELECT candidate_key,COUNT(*) AS track_count,MIN(asset_id) AS representative
+                FROM album_memberships WHERE source_id=?1 AND candidate_key>?2 COLLATE BINARY
+                GROUP BY candidate_key ORDER BY candidate_key LIMIT ?3
+             ) g LEFT JOIN track_metadata m ON m.asset_id=g.representative
+             ORDER BY g.candidate_key",
         )?;
         let rows = stmt.query_map(params![source, after_key.unwrap_or(""), limit], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
         })?;
         rows.map(|r| {
-            let (key, count) = r?;
+            let (key, count, payload) = r?;
+            let tags = payload
+                .map(|p| serde_json::from_str::<Tags>(&p))
+                .transpose()?
+                .unwrap_or_default();
             Ok(AlbumGroup {
                 candidate: serde_json::from_str(&key)?,
                 key,
                 track_count: count as u64,
+                display_album: tags.album,
+                display_album_artists: tags.album_artists,
             })
         })
         .collect()
@@ -377,6 +392,13 @@ mod tests {
             .album_groups_page(&source, Some(&first_group[0].key), 1)
             .unwrap();
         assert_eq!(first_group.len(), 1);
+        let all_groups = lib.album_groups_page(&source, None, 10).unwrap();
+        let tagged = all_groups.iter().find(|g| g.track_count == 2).unwrap();
+        assert_eq!(tagged.display_album.as_deref(), Some(" Compilation "));
+        assert_eq!(tagged.display_album_artists, vec!["Various Artists"]);
+        let unknown = all_groups.iter().find(|g| g.track_count == 1).unwrap();
+        assert!(unknown.display_album.is_none());
+        assert!(unknown.display_album_artists.is_empty());
         assert_eq!(next_group.len(), 1);
         assert_eq!(first_group[0].track_count + next_group[0].track_count, 3);
         assert!(lib.album_groups_page("other", None, 1).unwrap().is_empty());

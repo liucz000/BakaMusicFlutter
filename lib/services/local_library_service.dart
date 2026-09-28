@@ -834,7 +834,13 @@ class LocalAlbumGroup {
       candidate = LocalAlbumCandidate.fromJson(
         json['candidate'] as Map<String, dynamic>,
       ),
+      displayAlbum = json['displayAlbum'] as String?,
+      displayAlbumArtists = List<String>.unmodifiable(
+        (json['displayAlbumArtists'] as List? ?? const []).cast<String>(),
+      ),
       trackCount = (json['trackCount'] as num).toInt();
+  final String? displayAlbum;
+  final List<String> displayAlbumArtists;
   final String key;
   final LocalAlbumCandidate candidate;
   final int trackCount;
