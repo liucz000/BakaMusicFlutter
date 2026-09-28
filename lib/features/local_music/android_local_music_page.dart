@@ -10,7 +10,8 @@ import '../../ui/adaptive/adaptive_page_body.dart';
 import 'local_music_view.dart';
 
 class AndroidLocalMusicPage extends StatefulWidget {
-  const AndroidLocalMusicPage({super.key});
+  const AndroidLocalMusicPage({super.key, this.root = false});
+  final bool root;
   @override
   State<AndroidLocalMusicPage> createState() => _AndroidLocalMusicPageState();
 }
@@ -29,10 +30,12 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
     return MiuixScaffold(
       topBar: MiuixSmallTopAppBar(
         title: tr('本地音频'),
-        navigationIcon: MiuixIconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Icon(Icons.arrow_back),
-        ),
+        navigationIcon: widget.root
+            ? null
+            : MiuixIconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Icon(Icons.arrow_back),
+              ),
       ),
       content: (padding) => AdaptivePageBody(
         padding: padding,

@@ -1,6 +1,6 @@
 # 本地音乐正式开发进度
 
-更新：2026-09-27。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
+更新：2026-09-28。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。
 
 ## 当前交付边界
 
@@ -1008,3 +1008,20 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 - 两个 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未改路由/主题或 iOS 平台实现，无设备证明。
 
 下一步仍是纯本地壳层与 main 接线、在线生产服务停止清理及全链许可控制；本片不替代该闭环。
+
+
+## 切片 56：Android 本地启动验证入口
+
+状态：生产 main 的可选分支、最小本地根页面与主机验证完成（this commit）；不是默认入口，四页壳层和在线解锁流程未完成，未进行 Android 安装/设备零联网验收。
+
+- Android 使用 `flutter run --dart-define=BAKA_LOCAL_STARTUP=true` 启用。启动 Rust 核心，恢复工作区并切换到 local，再初始化共享音频和数据库；此分支跳过插件脚本加载、LX 更新轮询、DownloadService 恢复，以及蓝牙/桌面歌词附加服务。非 Android 使用该开关明确报不支持。
+- 直接进入已有本地目录/来源/收藏/歌单界面，根页不显示返回按钮；底部提供当前标题、播放暂停、前后曲和通用错误提示。使用既有 BakaApp 主题与导航过渡；不挂载 legacy 在线 AppShell。尚无四页分类、完整播放器详情、在线解锁入口或设置页面，不把最小入口当作完整设计交付。
+- PlayerService 支持注入持久化键：本地验证分支使用 `player.local.state.v1`，legacy 使用原 `player.state.v1`。不迁移旧混合/在线队列，不覆盖其记录；本地启动偏好切换沿用 Rust 工作区持久化语义，可能将已保存 lastMode 更新为 local，但不清除解锁状态和在线数据。
+- 启动协调器在线步骤暂未被此分支使用，因为该入口不启动在线服务。保留 legacy 默认启动，后续需要把默认本地壳层、在线惰性初始化/停止和解锁流程整体接入。该开关不等同于全传输层网络防火墙。
+
+验证：
+- `flutter test --no-pub --concurrency=1 test/playback_restore_test.dart test/local_playback_test.dart test/workspace_startup_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：26 项通过。恢复测试使用独立键并验证原在线队列哨兵不被改写；三个导航专项通过，host 音频 sink 为 fake。
+- `flutter build bundle --no-pub --dart-define=BAKA_LOCAL_STARTUP=true` 通过；这只证明 Dart/assets 构建，不是 APK/native ABI 或设备运行证明。
+- 六个变更/新增 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未实现或验证新的 iOS 能力。
+
+下一步：Android 安装并记录请求计数/冷启动播放证据；把最小入口扩成设计要求的四页本地壳层，完成在线解锁与生命周期后再替换默认入口。继续 P0。

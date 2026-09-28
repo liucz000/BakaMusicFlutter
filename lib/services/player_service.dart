@@ -431,6 +431,7 @@ class PlayerService {
     this.handler,
     this._resolver, {
     this.prepareLocalPlayback,
+    this.persistenceKey = PlaybackStatePersistence.prefsKey,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
@@ -474,6 +475,10 @@ class PlayerService {
     handler.onSkipPrevious = () => previous();
     handler.onBeforeSeek = _onBeforeStatsSeek;
     _persistence = PlaybackStatePersistence(
+      write: (encoded) async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(persistenceKey, encoded);
+      },
       snapshot: _persistenceSnapshot,
       playingStream: handler.player.playingStream,
     );
@@ -697,11 +702,13 @@ class PlayerService {
   /// Lazily opens the platform library for an explicit local playback request.
   /// The application owner deduplicates concurrent opens and permits retries.
   final Future<void> Function()? prepareLocalPlayback;
+  final String persistenceKey;
 
   static void init(
     BakaAudioHandler handler,
     RustBridge bridge, {
     QualityResolver? resolver,
+    String persistenceKey = PlaybackStatePersistence.prefsKey,
     Future<void> Function()? prepareLocalPlayback,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
@@ -711,6 +718,7 @@ class PlayerService {
       handler,
       resolver ?? QualityResolver(bridge),
       prepareLocalPlayback: prepareLocalPlayback,
+      persistenceKey: persistenceKey,
       audioRouteEvents: audioRouteEvents,
       audioInterruptionEvents: audioInterruptionEvents,
     );
@@ -1342,7 +1350,7 @@ class PlayerService {
         _resolver.preferredQuality = savedQuality;
         preferredQualityNotifier.value = savedQuality;
       }
-      final raw = prefs.getString(PlaybackStatePersistence.prefsKey);
+      final raw = prefs.getString(persistenceKey);
       if (raw == null) return;
       final state = jsonDecode(raw) as Map<String, dynamic>;
       final queueJson = state['queue'] as List? ?? [];

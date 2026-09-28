@@ -15,6 +15,8 @@ import 'rust/bridge.dart';
 import 'download/download_service.dart';
 import 'services/library_service.dart';
 import 'services/player_service.dart';
+import 'services/workspace_service.dart';
+import 'features/local_music/local_startup_home.dart';
 import 'services/android_local_music_runtime.dart';
 import 'services/quality_resolver.dart';
 import 'ui/app.dart';
@@ -32,6 +34,8 @@ import 'services/bluetooth_lyric_service.dart';
 import 'services/audio_mixing_settings.dart';
 import 'services/external_document_inbox.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
+
+const _localStartup = bool.fromEnvironment('BAKA_LOCAL_STARTUP');
 
 @pragma('vm:entry-point')
 void desktopLyricsMain() {
@@ -59,7 +63,7 @@ Future<void> main() async {
 
   try {
     await _startup();
-    runApp(const BakaApp());
+    runApp(BakaApp(home: _localStartup ? const LocalStartupHome() : null));
     StartupTrace.mark('appRunApp');
     if (StartupTrace.enabled) {
       // Diagnostics must not extend the measured bootstrap path or fail the UI.
@@ -98,6 +102,9 @@ Future<void> main() async {
 
 /// runApp(BakaApp()) 之前的全部启动工作。
 Future<void> _startup() async {
+  if (_localStartup && !Platform.isAndroid) {
+    throw UnsupportedError('local_startup_android_only');
+  }
   final failures = StartupTasks();
 
   // 四组互不依赖的工作立刻起飞。
@@ -109,6 +116,11 @@ Future<void> _startup() async {
     ]);
   });
   final engine = failures.guard('engineAndPlugins', () async {
+    if (_localStartup) {
+      final policy = await WorkspaceService.open();
+      await policy.switchMode(WorkspaceMode.local);
+      return RustBridge.instance;
+    }
     final sources = await loadScriptSources();
     final bridge = await RustBridge.ensure(sources);
     return bridge;
@@ -140,13 +152,14 @@ Future<void> _startup() async {
     handler!,
     bridge,
     resolver: resolver,
+    persistenceKey: _localStartup ? 'player.local.state.v1' : 'player.state.v1',
     prepareLocalPlayback: Platform.isAndroid
         ? () async {
             await AndroidLocalMusicRuntime.open();
           }
         : null,
   );
-  bridge.startLxUpdates();
+  if (!_localStartup) bridge.startLxUpdates();
 
   // Restore required state concurrently; desktop lyrics start afterwards so
   // their first snapshot sees the restored queue, without delaying the app.
@@ -154,12 +167,18 @@ Future<void> _startup() async {
     'playbackRestore',
     PlayerService.instance.restoreFromPrefs,
   );
-  final download = failures.guard(
-    'downloadService',
-    () => DownloadService.open(resolver, bridge),
-  );
+  final download = _localStartup
+      ? Future<void>.value()
+      : failures.guard(
+          'downloadService',
+          () => DownloadService.open(resolver, bridge),
+        );
   await restore;
   await download;
+  if (_localStartup) {
+    failures.throwFirst();
+    return;
+  }
   await failures.guard(
     'bluetoothLyrics',
     BluetoothLyricService.instance.initialize,

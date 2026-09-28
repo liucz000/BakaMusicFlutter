@@ -19,7 +19,8 @@ import 'adaptive/app_page_transitions.dart';
 import 'system_bars.dart';
 
 class BakaApp extends StatelessWidget {
-  const BakaApp({super.key});
+  const BakaApp({super.key, this.home});
+  final Widget? home;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +59,7 @@ class BakaApp extends StatelessWidget {
                 // 只会静默回落到系统字体，反而让人以为字体已经生效。
                 // 要用 MiSans 就先把字体文件加进 pubspec 的 fonts 段。
               ),
-              home: const AppShell(),
+              home: home ?? const AppShell(),
             );
           },
         ),

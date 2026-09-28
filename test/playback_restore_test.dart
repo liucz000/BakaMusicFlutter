@@ -6,7 +6,6 @@ import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
-import 'package:baka_music/services/playback_state_persistence.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:flutter/services.dart';
@@ -42,6 +41,8 @@ class StartupResolver extends QualityResolver {
   }
 }
 
+const isolatedKey = 'player.local.state.v1';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -49,7 +50,8 @@ void main() {
     'restored position survives mode changes, stop and another restore',
     () async {
       SharedPreferences.setMockInitialValues({
-        PlaybackStatePersistence.prefsKey: jsonEncode({
+        'player.state.v1': 'legacy online queue untouched',
+        isolatedKey: jsonEncode({
           'queue': [
             {
               'platform': 'test',
@@ -78,7 +80,12 @@ void main() {
       audio.loaded.complete(const Duration(minutes: 3));
       final handler = BakaAudioHandler(audioPlayer: audio);
       final resolver = StartupResolver(bridge);
-      PlayerService.init(handler, bridge, resolver: resolver);
+      PlayerService.init(
+        handler,
+        bridge,
+        resolver: resolver,
+        persistenceKey: isolatedKey,
+      );
       final player = PlayerService.instance;
       await player.restoreFromPrefs();
       expect(player.position.inMilliseconds, 42000);
@@ -89,9 +96,7 @@ void main() {
       await player.toggleShuffle();
       await player.stop();
       final prefs = await SharedPreferences.getInstance();
-      final saved = jsonDecode(
-        prefs.getString(PlaybackStatePersistence.prefsKey)!,
-      );
+      final saved = jsonDecode(prefs.getString(isolatedKey)!);
       expect(saved['positionMs'], 42000);
       await player.restoreFromPrefs();
       expect(player.position.inMilliseconds, 42000);
@@ -109,22 +114,21 @@ void main() {
       await player.setAutoPlayOnStartup(false);
       expect(prefs.getBool(PlayerService.autoPlayOnStartupKey), false);
       await player.clearQueue();
-      expect(
-        jsonDecode(
-          prefs.getString(PlaybackStatePersistence.prefsKey)!,
-        )['positionMs'],
-        0,
-      );
+      expect(jsonDecode(prefs.getString(isolatedKey)!)['positionMs'], 0);
       await player.setAutoPlayOnStartup(true);
       await player.restoreFromPrefs();
       expect(resolver.calls, 1); // Empty queues never start playback.
-      await prefs.setString(PlaybackStatePersistence.prefsKey, '{broken');
+      await prefs.setString(isolatedKey, '{broken');
       await player.restoreFromPrefs();
       expect(resolver.calls, 1);
-      await prefs.remove(PlaybackStatePersistence.prefsKey);
+      await prefs.remove(isolatedKey);
       await player.restoreFromPrefs();
       expect(player.autoPlayOnStartupNotifier.value, true);
       expect(resolver.calls, 1);
+      expect(
+        prefs.getString('player.state.v1'),
+        'legacy online queue untouched',
+      );
       await audio.dispose();
       await db.database.close();
       await directory.delete(recursive: true);
