@@ -152,6 +152,7 @@ Future<void> _startup() async {
     handler!,
     bridge,
     resolver: resolver,
+    localOnlyRestore: _localStartup,
     persistenceKey: _localStartup ? 'player.local.state.v1' : 'player.state.v1',
     prepareLocalPlayback: Platform.isAndroid
         ? () async {

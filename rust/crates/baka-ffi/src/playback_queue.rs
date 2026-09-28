@@ -127,7 +127,7 @@ impl Queue {
                 self.artwork_overrides
                     .push(json!({"platform":platform,"id":id,"artwork":url}));
             }
-            "replace" | "restore" => {
+            "replace" | "restore" | "restoreLocal" => {
                 let tracks = input["tracks"].as_array().ok_or("missing tracks")?;
                 if tracks
                     .iter()
@@ -135,13 +135,26 @@ impl Queue {
                 {
                     return Err("invalid queue track".into());
                 }
+                // Validate before mutating any queue or playback preferences.
+                if input["command"] == "restoreLocal"
+                    && tracks.iter().any(|t| {
+                        t["platform"] != "__local_library__"
+                            || ["id", "assetId"].iter().any(|key| {
+                                t["raw"][*key]
+                                    .as_str()
+                                    .is_none_or(|id| id.trim().is_empty())
+                            })
+                    })
+                {
+                    return Err("invalid local queue track".into());
+                }
                 self.tracks = tracks.clone();
                 self.index = if tracks.is_empty() {
                     None
                 } else {
                     Some(index.min(tracks.len() - 1))
                 };
-                if input["command"] == "restore" {
+                if input["command"] == "restore" || input["command"] == "restoreLocal" {
                     self.lyric_sources = input["lyricSources"].as_array().cloned().unwrap_or_default();
                     self.lyric_offsets = input["lyricOffsets"].as_array().cloned().unwrap_or_default();
                     self.artwork_overrides = input["artworkOverrides"]
@@ -437,6 +450,39 @@ mod tests {
         assert!(other["tracks"][0]["raw"]["artwork"].is_null());
         assert!(other["tracks"][1]["raw"]["artwork"].is_null());
     }
+    #[test]
+    fn local_restore_rejects_contamination_atomically() {
+        let local = json!({"platform":"__local_library__","raw":{"id":"track","assetId":"asset"}});
+        let remote = json!({"platform":"online","raw":{"id":"remote"}});
+        let mut q = queue();
+        let before = q.snapshot("none", true);
+        for tracks in [
+            json!([remote]),
+            json!([local, remote]),
+            json!([{"platform":"__local_library__","raw":{"id":"track"}}]),
+            json!([{"platform":"__local_library__","raw":{"id":"","assetId":"asset"}}]),
+            json!([{"platform":"__local_library__","raw":{"id":"track","assetId":42}}]),
+        ] {
+            assert!(q.command(&json!({"command":"restoreLocal","tracks":tracks,"shuffle":true,"loopMode":"one"})).is_err());
+            assert_eq!(q.snapshot("none", true), before);
+        }
+        let restored = q
+            .command(
+                &json!({"command":"restoreLocal","tracks":[local],"loopMode":"all","shuffle":true}),
+            )
+            .unwrap();
+        assert_eq!(restored["action"], "none");
+        assert_eq!(restored["startupAutoplayAllowed"], false);
+        assert_eq!(restored["resumeFromStart"], true);
+        assert_eq!(restored["loopMode"], "all");
+        assert_eq!(restored["shuffle"], true);
+        let empty = q
+            .command(&json!({"command":"restoreLocal","tracks":[]}))
+            .unwrap();
+        assert_eq!(empty["index"], -1);
+        assert_eq!(empty["action"], "none");
+    }
+
     fn queue() -> Queue {
         let mut q = Queue::default();
         q.command(&json!({"command":"replace","tracks":(0..4).map(|id| json!({"platform":"test","raw":{"id":id}})).collect::<Vec<_>>(),"index":1})).unwrap();

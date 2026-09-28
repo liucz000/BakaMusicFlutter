@@ -1025,3 +1025,20 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 - 六个变更/新增 Dart 文件定向 analyze 零问题，`git diff --check` 通过。未实现或验证新的 iOS 能力。
 
 下一步：Android 安装并记录请求计数/冷启动播放证据；把最小入口扩成设计要求的四页本地壳层，完成在线解锁与生命周期后再替换默认入口。继续 P0。
+
+## 切片 57：本地启动队列恢复边界
+
+状态：Rust 校验与 Android 可选本地启动分支接线完成（this commit），主机回归通过；继续 P0，尚无设备验收证据。
+
+- 新增 Rust `restoreLocal` 队列命令：仅接受本地平台、非空字符串 track id/assetId；在线、混合或身份缺失存档整体拒绝，在修改队列、循环/随机状态及覆盖项之前返回错误，不过滤后重排曲目。
+- PlayerService 的 localOnlyRestore 由 main 的 BAKA_LOCAL_STARTUP 分支启用，保持独立存储键；正常本地恢复仍静默并从曲首开始，坏档不阻塞启动。legacy 恢复行为保持原样。
+- Rust 回归覆盖拒绝时原队列保持不变、有效本地队列与空队列恢复。Flutter 回归覆盖自动播放偏好已开启时拒绝在线/混合存档，不安装音源、不开始播放；既有在线恢复及独立存储键测试通过。
+- 身份校验不替代播放时的数据库、授权和文件可用性检查，也不构成所有网络传输路径的隔离证明。
+
+验证：
+- `cargo test -p baka-ffi playback_queue --manifest-path rust/Cargo.toml --lib`：12 项通过。
+- `cargo build -p baka-ffi --manifest-path rust/Cargo.toml` 通过；使用新构建主机 DLL 执行 `flutter test --no-pub --concurrency=1 test/local_playback_test.dart test/playback_restore_test.dart`：2 项通过（fake 音频 sink）。
+- main、player_service、local_playback_test 定向 analyze 零问题；git diff --check 通过。
+- 本轮 flutter devices 未发现 Android 设备，未安装 APK，未取得设备播放或请求计数证据；未开展 iOS 工作。
+
+下一步仍是 Android 冷启动/离线/零联网验收与四页本地壳层、在线解锁生命周期接线；P1 暂不启动。

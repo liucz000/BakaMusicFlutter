@@ -432,6 +432,7 @@ class PlayerService {
     this._resolver, {
     this.prepareLocalPlayback,
     this.persistenceKey = PlaybackStatePersistence.prefsKey,
+    this.localOnlyRestore = false,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
@@ -704,11 +705,15 @@ class PlayerService {
   final Future<void> Function()? prepareLocalPlayback;
   final String persistenceKey;
 
+  /// Ask Rust to reject saved queues containing non-local or unstable identities.
+  final bool localOnlyRestore;
+
   static void init(
     BakaAudioHandler handler,
     RustBridge bridge, {
     QualityResolver? resolver,
     String persistenceKey = PlaybackStatePersistence.prefsKey,
+    bool localOnlyRestore = false,
     Future<void> Function()? prepareLocalPlayback,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
@@ -719,6 +724,7 @@ class PlayerService {
       resolver ?? QualityResolver(bridge),
       prepareLocalPlayback: prepareLocalPlayback,
       persistenceKey: persistenceKey,
+      localOnlyRestore: localOnlyRestore,
       audioRouteEvents: audioRouteEvents,
       audioInterruptionEvents: audioInterruptionEvents,
     );
@@ -1367,7 +1373,7 @@ class PlayerService {
         }
       }
 
-      _queueCommand('restore', {
+      _queueCommand(localOnlyRestore ? 'restoreLocal' : 'restore', {
         'lyricSources': state['lyricSources'],
         'lyricOffsets': state['lyricOffsets'],
         'artworkOverrides': state['artworkOverrides'],

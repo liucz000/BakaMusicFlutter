@@ -130,7 +130,7 @@ void main() {
       final handler = BakaAudioHandler(audioPlayer: audio);
       Future<void> Function()? prepare;
       var preparations = 0;
-      PlayerService.init(handler, bridge, prepareLocalPlayback: () async {
+      PlayerService.init(handler, bridge, localOnlyRestore: true, prepareLocalPlayback: () async {
         preparations++;
         await prepare?.call();
       });
@@ -503,6 +503,34 @@ void main() {
       await pendingPlay;
       expect(audio.plays, 3);
       expect(player.currentTrack.value, isNull);
+      // A contaminated local save must never install or autoplay a remote URL.
+      final installedBefore = audio.installed.length;
+      for (final queue in [
+        [
+          {
+            'platform': 'online',
+            'raw': {'id': 'remote'},
+          },
+        ],
+        [
+          ...saved['queue'] as List,
+          {
+            'platform': 'online',
+            'raw': {'id': 'remote'},
+          },
+        ],
+      ]) {
+        await prefs.setString(
+          PlaybackStatePersistence.prefsKey,
+          jsonEncode({...saved, 'queue': queue}),
+        );
+        await player.restoreFromPrefs();
+        await Future<void>.delayed(Duration.zero);
+        expect(player.currentTrack.value, isNull);
+        expect(player.queueNotifier.value.tracks, isEmpty);
+        expect(audio.installed.length, installedBefore);
+        expect(audio.plays, 3);
+      }
     },
   );
 }
