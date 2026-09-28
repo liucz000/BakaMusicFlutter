@@ -27,6 +27,26 @@ Map<String, dynamic> trackJson(String id, {bool available = true}) => {
 };
 
 class Playlists extends Fake implements LocalLibraryService {
+  final favoriteIds = <String>{'a', 'b'};
+  String? favoriteQuery;
+  int favoriteReads = 0;
+  @override
+  Future<List<LocalMetadataEntry>> allFavoritesPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async {
+    favoriteReads++;
+    favoriteQuery = query;
+    return favoriteIds
+        .where((id) => query == null || id.contains(query))
+        .map(
+          (id) =>
+              LocalMetadataEntry.fromJson({...trackJson(id), 'favorite': true}),
+        )
+        .toList();
+  }
+
   final titles = <String, String>{};
   final members = <String>{'a', 'b'};
   final changes = <(String, String, bool)>[];
@@ -169,6 +189,18 @@ Widget host(
 );
 
 Future<void> tapText(WidgetTester tester, String text) async {
+  if (find.text(text).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      find.text(text),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+  }
   await tester.ensureVisible(find.text(text).last);
   await tester.pumpAndSettle();
   await tester.tap(find.text(text).last);
@@ -176,6 +208,69 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'playlist favorites use global search, refresh and retain manual draft on return',
+    (tester) async {
+      final library = Playlists();
+      final routes = Routes();
+      var plays = 0;
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            root: true,
+            library: library,
+            onPlay: (_) async => plays++,
+          ),
+          observer: routes,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Draft playlist',
+      );
+      await tapText(tester, '我喜欢');
+      expect(routes.last, isA<AdaptivePageRoute<void>>());
+      expect(
+        tester.widget<LocalTrackList>(find.byType(LocalTrackList)).source,
+        isNull,
+      );
+      expect(library.favoriteReads, 1);
+      expect(plays, 0);
+      await tester.enterText(find.byType(TextField), 'a');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(library.favoriteQuery, 'a');
+      final reads = library.favoriteReads;
+      library.favoriteIds.clear();
+      LocalLibraryService.favoritesRevision.value++;
+      await tester.pumpAndSettle();
+      expect(library.favoriteReads, greaterThan(reads));
+      expect(library.favoriteQuery, 'a');
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      expect(find.text('Draft playlist'), findsOneWidget);
+      expect(plays, 0);
+    },
+  );
+
+  testWidgets(
+    'add-to-playlist picker does not offer favorites as a manual destination',
+    (tester) async {
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            library: Playlists(),
+            onPlay: (_) async {},
+            addEntry: LocalMetadataEntry.fromJson(trackJson('a')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('我喜欢'), findsNothing);
+    },
+  );
+
   testWidgets('playlist tab root has no route back action', (tester) async {
     await tester.pumpWidget(
       MiuixSystemTheme(

@@ -6,6 +6,8 @@ import '../../l10n/strings.dart';
 import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/adaptive/adaptive_page_route.dart';
+import 'local_track_list.dart';
 import '../../widgets/baka_card.dart';
 
 /// Bounded native collection browser, also used as an explicit add destination.
@@ -267,6 +269,39 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           controller: _scroll,
           padding: insets + const EdgeInsets.all(16),
           children: [
+            if (selected == null && widget.addEntry == null)
+              _card(
+                MiuixArrowPreference(
+                  title: tr('我喜欢'),
+                  onClick: () => Navigator.of(context).push(
+                    AdaptivePageRoute<void>(
+                      builder: (context) => MiuixScaffold(
+                        topBar: MiuixSmallTopAppBar(
+                          title: tr('我喜欢'),
+                          navigationIcon: IconButton(
+                            tooltip: tr('返回'),
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.arrow_back),
+                          ),
+                        ),
+                        content: (padding) => AdaptivePageBody(
+                          padding: padding,
+                          maxWidth: 960,
+                          builder: (context, insets) => Padding(
+                            padding: insets,
+                            child: LocalTrackList(
+                              library: widget.library,
+                              source: null,
+                              onPlay: widget.onPlay,
+                              onPlayQueue: widget.onPlayQueue,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             _card(
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
