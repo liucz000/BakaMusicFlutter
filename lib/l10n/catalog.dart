@@ -837,6 +837,9 @@ const english = <String, String>{
   "艺术家曲目过多，请选择单曲播放。当前队列保持不变。": "Too many artist tracks. Choose a single track to play. Your queue is unchanged.",
   "暂无专辑": "No albums yet",
   "未知专辑": "Unknown album",
+  "播放整张专辑": "Play entire album",
+  "专辑曲目为空或来源暂不可用，当前队列保持不变。": "No playable album tracks or the source is unavailable. Your queue is unchanged.",
+  "专辑曲目过多，请选择单曲播放。当前队列保持不变。": "Too many album tracks. Choose a single track to play. Your queue is unchanged.",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1676,4 +1679,7 @@ const traditionalChinese = <String, String>{
   "艺术家曲目过多，请选择单曲播放。当前队列保持不变。": "藝術家曲目過多，請選擇單曲播放。目前佇列保持不變。",
   "暂无专辑": "暫無專輯",
   "未知专辑": "未知專輯",
+  "播放整张专辑": "播放整張專輯",
+  "专辑曲目为空或来源暂不可用，当前队列保持不变。": "專輯曲目為空或來源暫不可用，目前佇列保持不變。",
+  "专辑曲目过多，请选择单曲播放。当前队列保持不变。": "專輯曲目過多，請選擇單曲播放。目前佇列保持不變。",
 };

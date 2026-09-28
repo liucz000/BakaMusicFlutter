@@ -1,3 +1,4 @@
+import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/features/local_music/local_albums_page.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -8,6 +9,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'local_track_list_test.dart' show Library, entry;
 
 class Albums extends Library {
+  final snapshots = <(String, String)>[];
+  bool tooLarge = false;
+  @override
+  Future<LocalPlaylistPlayback> albumPlayback(String source, String key) {
+    snapshots.add((source, key));
+    if (tooLarge) throw RustBridgeException('local_library_album_too_large');
+    return super.favoritesPlayback();
+  }
+
   final cursors = <String?>[];
   final members = <(String, String, String?)>[];
   bool failPage = false;
@@ -51,6 +61,64 @@ class Albums extends Library {
 }
 
 void main() {
+  testWidgets(
+    'album queue confirmation preserves native order and blocks offline or empty playback',
+    (tester) async {
+      final lib = Albums();
+      final queues = <List<Track>>[];
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalAlbumsPage(
+              library: lib,
+              source: 's',
+              onPlay: (_) async {},
+              onPlayQueue: (tracks) async => queues.add(tracks),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Album 0'));
+      await tester.pumpAndSettle();
+      final button = find.widgetWithText(MiuixTextButton, '播放整张专辑');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(lib.snapshots.single, ('s', 'opaque-0'));
+      expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(queues, isEmpty);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('开始播放'));
+      await tester.pumpAndSettle();
+      expect(
+        queues.single.map((t) => t.id),
+        List.generate(60, (i) => 'track-$i'),
+      );
+      expect(queues.single.every((t) => t.isLocal), isTrue);
+      expect(queues.single.last.raw['assetId'], '59');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      lib.offline = true;
+      await tester.tap(find.text('开始播放'));
+      await tester.pumpAndSettle();
+      expect(queues, hasLength(1));
+      lib.emptySnapshot = true;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('专辑曲目为空或来源暂不可用，当前队列保持不变。'), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      lib.tooLarge = true;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('专辑曲目过多，请选择单曲播放。当前队列保持不变。'), findsOneWidget);
+      expect(queues, hasLength(1));
+    },
+  );
+
   testWidgets(
     'album directory pages and detail retains exact group for favorite and play',
     (tester) async {
