@@ -1,3 +1,5 @@
+import 'local_albums_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -120,6 +122,22 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                                 () => _allFavorites = !_allFavorites,
                               ),
                       ),
+                      if (session.selected != null)
+                        MiuixTextButton(
+                          tr('专辑'),
+                          minHeight: 48,
+                          onPressed: disabled
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  AdaptivePageRoute<void>(
+                                    builder: (_) => LocalAlbumsPage(
+                                      library: session.library,
+                                      source: session.selected!.id,
+                                      onPlay: widget.onPlay,
+                                    ),
+                                  ),
+                                ),
+                        ),
                       if (session.selected != null)
                         MiuixTextButton(
                           tr('艺术家'),

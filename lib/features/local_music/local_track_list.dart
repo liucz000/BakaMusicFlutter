@@ -24,12 +24,14 @@ class LocalTrackList extends StatefulWidget {
     this.revision = 0,
     this.header,
     this.artist,
+    this.album,
   });
   final LocalLibraryService library;
 
   /// Null selects the cross-source favorites overview.
   final String? source;
   final String? artist;
+  final LocalAlbumGroup? album;
   final Future<void> Function(Track track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
 
@@ -74,7 +76,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
     final sourceChanged =
         oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
-        oldWidget.artist != widget.artist;
+        oldWidget.artist != widget.artist ||
+        oldWidget.album?.key != widget.album?.key;
     if (sourceChanged) {
       _favoritesOnly = widget.source == null;
       _ownerRevision++;
@@ -88,7 +91,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
     if (oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
         oldWidget.revision != widget.revision ||
-        oldWidget.artist != widget.artist) {
+        oldWidget.artist != widget.artist ||
+        oldWidget.album?.key != widget.album?.key) {
       _load(reset: true);
     }
   }
@@ -187,6 +191,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final rows = sourceId == null
           ? await library.allFavoritesPage(
               query: _query.isEmpty ? null : _query,
+              afterId: _cursor,
+              limit: _pageSize,
+            )
+          : widget.album != null
+          ? await library.albumGroupTracks(
+              sourceId,
+              widget.album!.key,
               afterId: _cursor,
               limit: _pageSize,
             )
@@ -427,6 +438,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 Text(
                   widget.source == null
                       ? tr('全部本地收藏')
+                      : widget.album != null
+                      ? widget.album!.candidate.album ?? tr('未知专辑')
                       : widget.artist ?? _source?.label ?? tr('本地曲目'),
                   style: theme.textStyles.title3,
                 ),
@@ -460,7 +473,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   ),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
                 if (_playlistAdded) Text(tr('已添加到歌单')),
-                if (widget.source != null && widget.artist == null)
+                if (widget.source != null &&
+                    widget.artist == null &&
+                    widget.album == null)
                   Wrap(
                     spacing: 8,
                     children: [
@@ -488,7 +503,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                       ),
                     ],
                   ),
-                if (widget.artist == null)
+                if (widget.artist == null && widget.album == null)
                   TextField(
                     key: const ValueKey('local-library-search'),
                     controller: _search,
