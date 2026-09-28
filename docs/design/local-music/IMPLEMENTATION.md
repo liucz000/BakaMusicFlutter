@@ -1183,3 +1183,13 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：local_artists_page、local_track_list 共 14 项通过；两个 Dart 文件定向 analyze 零问题，git diff --check 通过。无新 Android 设备证据。
 
 仍属 P0：专辑/文件夹分类、独立分类索引、在线解锁生命周期和设备验收待完成。
+
+## 切片 69：艺术家详情操作回归
+
+状态：艺术家分类详情的分页/收藏/播放交互回归补齐（this commit）；本轮未改生产逻辑，继续 P0。
+
+- 新增从艺术家目录进入详情、翻到第二页、收藏后刷新仍保持精确艺术家和 asset cursor 的验证；确保未调用全来源列表、通用搜索或收藏列表替代分类查询。
+- 验证单曲回调携带 localPlatform、稳定 trackId 和 assetId；来源状态在页面加载后变为离线时，点击播放重新检查并阻止新增播放。
+- 本测试使用 fake library 验证 UI 命令接线，不作为 native 查询或设备播放证明；真实 C ABI 查询验证沿用切片 66。
+
+验证：local_artists_page 三项测试通过，定向 analyze 零问题，git diff --check 通过。下一阶段仍需完成专辑/文件夹分类、分类索引和设备验收。
