@@ -1133,3 +1133,16 @@ P0 仍未结束：默认纯本地壳层、全链网络隔离、分类/歌单排�
 验证：local_playback_button 与 queue_panel 共 24 项通过，覆盖状态切换、命令防重、失败重试、销毁后的迟到错误和生产首页静默挂载；三个 Dart 文件定向 analyze 零问题，git diff --check 通过。未改路由/主题，无 Android 实机验证新增。
 
 P0 分类浏览、在线解锁生命周期和设备验收仍待完成，P1 暂不启动。
+
+## 切片 65：Rust 艺术家分类查询基础
+
+状态：原生分类 API 与数据库回归完成（this commit）；尚未接 C ABI、Dart adapter 或 Flutter 分类入口，不属于用户可用分类浏览，继续 P0。
+
+- 新增 Library.artists_page：来源内按标签原始姓名精确分组、统计去重曲目数，以 SQLite BINARY 姓名顺序进行 keyset 分页，每页 1–256 项。多艺术家分别归组，同一曲目内重复姓名不重复计数；无艺术家标签不伪造人物。
+- 新增 artist_tracks：精确姓名成员匹配，按稳定 asset id 分页，返回既有 metadata/stale/favorite 信息；不会把 Ann 与 Anna 混为同一分类，也不把通配符当搜索语法。
+- 标签更新立即改变分类结果；失联资产仍可浏览，实际播放仍须经过已有来源检查。不解析同名人物身份，不进行大小写/Unicode 别名归并，不声称具备专辑身份模型。
+- 当前通过 SQLite json_each 查询已存标签，返回数量有限，但聚合可能遍历来源全部标签，尚无独立艺术家索引或大库性能证明。未增加 schema migration。
+
+验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml：40 项通过，覆盖精确分类、多艺术家去重、跨页不重复、来源隔离、非法分页参数、中文标签更新及文件失联。git diff --check 通过。
+
+下一步：分类协议与 Flutter 页面接线、索引及大库验证；P0 在线解锁生命周期和 Android 设备验收仍待完成，P1 暂不启动。

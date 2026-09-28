@@ -7,10 +7,12 @@ use uuid::Uuid;
 
 pub mod directory;
 pub mod directory_import;
+mod artists;
 mod favorites;
 mod metadata;
 mod playlists;
 mod sources;
+pub use artists::ArtistSummary;
 pub use metadata::MetadataEntry;
 pub use playlists::{Playlist, PlaylistEntry};
 pub use sources::Source;

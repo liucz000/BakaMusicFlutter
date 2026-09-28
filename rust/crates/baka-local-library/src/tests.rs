@@ -924,3 +924,53 @@ fn metadata_rejects_old_generation_even_when_file_observation_is_unchanged() {
             .is_none()
     );
 }
+
+#[test]
+fn artist_categories_use_exact_membership_and_bounded_keysets() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0,
+        vec![obs("one.flac"), obs("two.flac"), obs("three.flac")], true).unwrap();
+    let assets = lib.page(&source, None, 10).unwrap();
+    for (i, asset) in assets.iter().enumerate() {
+        let mut payload = parsed_metadata("Title");
+        payload["artists"] = match i {
+            0 => serde_json::json!(["Ann", "Ann", "Bob"]),
+            1 => serde_json::json!(["Ann", "Anna"]),
+            _ => serde_json::json!([]),
+        };
+        lib.store_metadata(asset, generation, &payload).unwrap();
+    }
+    let first = lib.artists_page(&source, None, 1).unwrap();
+    assert_eq!(first, vec![ArtistSummary { name: "Ann".into(), track_count: 2 }]);
+    let rest = lib.artists_page(&source, Some(&first[0].name), 10).unwrap();
+    assert_eq!(rest.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Anna", "Bob"]);
+    assert!(rest.iter().all(|a| a.track_count == 1));
+    let tracks = lib.artist_tracks(&source, "Ann", None, 1).unwrap();
+    let next = lib.artist_tracks(&source, "Ann", Some(&tracks[0].asset.id), 1).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_ne!(tracks[0].asset.id, next[0].asset.id);
+    assert_eq!(lib.artist_tracks(&source, "Anna", None, 10).unwrap().len(), 1);
+    assert!(lib.artist_tracks(&source, "ann", None, 10).unwrap().is_empty());
+    assert!(lib.artist_tracks(&source, "%", None, 10).unwrap().is_empty());
+    assert!(lib.artists_page("other-source", None, 10).unwrap().is_empty());
+    assert!(lib.artist_tracks("other-source", "Ann", None, 10).unwrap().is_empty());
+    assert!(lib.artists_page(&source, None, 0).is_err());
+    assert!(lib.artists_page(&source, None, 257).is_err());
+    assert!(lib.artist_tracks(&source, "", None, 10).is_err());
+    assert!(lib.artist_tracks(&source, "Ann", None, 257).is_err());
+
+    // A metadata edit changes both category counts and exact membership.
+    let current = lib.page(&source, None, 10).unwrap();
+    let mut payload = parsed_metadata("Edited");
+    payload["artists"] = serde_json::json!(["王菲"]);
+    lib.store_metadata(&current[0], generation, &payload).unwrap();
+    assert_eq!(lib.artist_tracks(&source, "Ann", None, 10).unwrap().len(), 1);
+    assert_eq!(lib.artist_tracks(&source, "王菲", None, 10).unwrap().len(), 1);
+    // Missing files remain browsable; classification must not destroy references.
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![], true).unwrap();
+    let offline = lib.artist_tracks(&source, "王菲", None, 10).unwrap();
+    assert!(!offline[0].asset.available);
+    assert_eq!(lib.artists_page(&source, None, 10).unwrap().len(), 3);
+}
