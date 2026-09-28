@@ -40,6 +40,18 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
   }
 
   @override
+  void didUpdateWidget(LocalArtistsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source ||
+        oldWidget.library != widget.library) {
+      _cursor = null;
+      _previous.clear();
+      _artists = const [];
+      _load();
+    }
+  }
+
+  @override
   void dispose() {
     _request++;
     _scroll.dispose();

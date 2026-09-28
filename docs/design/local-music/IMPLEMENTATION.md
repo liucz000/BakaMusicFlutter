@@ -1160,3 +1160,14 @@ P0 分类浏览、在线解锁生命周期和设备验收仍待完成，P1 暂�
 - local_artists_page、local_playback、local_track_list、local_music_view 及三个导航专项共 43 项通过。真实 C ABI 验证艺术家名称/计数、精确成员、分页边界及非法页大小；UI 验证翻页失败重试、详情参数和返回，不触发自动播放。
 - local_music、local_library_service 及两个变更/新增测试定向 analyze 零问题；git diff --check 通过。
 - 未取得 Android 设备运行或大曲库性能证据。专辑/文件夹分类、在线解锁生命周期、默认入口迁移与设备验收仍属 P0 待办。
+
+## 切片 67：艺术家页面来源替换一致性
+
+状态：艺术家页 State 复用时的来源/数据库实例更新已处理（this commit），继续 P0。
+
+- source 或 library 参数改变时清空艺术家列表、游标与历史页，重新读取首批；新请求序号使旧查询的迟到结果及错误失效。
+- 新增回归覆盖第二页加载中切换来源，以及刷新中替换曲库实例；旧数据不进入新页面、旧错误不污染新状态，分页从第一页恢复。
+
+验证：local_artists_page、local_track_list 共 14 项通过；两个 Dart 文件定向 analyze 零问题，git diff --check 通过。未改导航/主题或 native 查询，无设备验证新增。
+
+P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及设备验收仍未完成。

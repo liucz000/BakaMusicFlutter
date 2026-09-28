@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:baka_music/features/local_music/local_artists_page.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -11,6 +13,8 @@ class Artists extends Library {
   final cursors = <String?>[];
   String? selected;
   bool failPage = false;
+  Completer<List<LocalArtist>>? artistPending;
+  final artistSources = <String>[];
   @override
   Future<List<LocalArtist>> artistsPage(
     String source, {
@@ -18,6 +22,8 @@ class Artists extends Library {
     int limit = 50,
   }) async {
     cursors.add(afterName);
+    artistSources.add(source);
+    if (artistPending != null) return artistPending!.future;
     if (failPage) throw StateError('private/path');
     return afterName == null
         ? List.generate(
@@ -42,6 +48,58 @@ class Artists extends Library {
 }
 
 void main() {
+  testWidgets(
+    'source and owner changes reset cursors and reject late results',
+    (tester) async {
+      final first = Artists();
+      final second = Artists();
+      Widget host(Artists library, String source) => MiuixSystemTheme(
+        child: MaterialApp(
+          home: LocalArtistsPage(
+            library: library,
+            source: source,
+            onPlay: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpWidget(host(first, 'one'));
+      await tester.pumpAndSettle();
+      first.artistPending = Completer<List<LocalArtist>>();
+      await tester.tap(find.text('下一页'));
+      await tester.pump();
+      expect(first.cursors.last, 'Artist 49');
+      final old = first.artistPending!;
+      first.artistPending = null;
+      await tester.pumpWidget(host(first, 'two'));
+      await tester.pumpAndSettle();
+      expect(first.artistSources.last, 'two');
+      expect(first.cursors.last, isNull);
+      old.complete([
+        LocalArtist.fromJson({'name': 'Stale', 'trackCount': 1}),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('Stale'), findsNothing);
+      expect(
+        tester
+            .widget<MiuixTextButton>(
+              find.widgetWithText(MiuixTextButton, '上一页'),
+            )
+            .onPressed,
+        isNull,
+      );
+      first.artistPending = Completer<List<LocalArtist>>();
+      await tester.tap(find.text('刷新'));
+      await tester.pump();
+      await tester.pumpWidget(host(second, 'two'));
+      await tester.pumpAndSettle();
+      first.artistPending!.completeError(StateError('old owner'));
+      await tester.pumpAndSettle();
+      expect(second.cursors, [null]);
+      expect(find.text('曲目读取失败，请重试。'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'artist paging retries cursor and exact detail never uses search',
     (tester) async {
