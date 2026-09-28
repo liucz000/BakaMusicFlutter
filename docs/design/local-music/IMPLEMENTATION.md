@@ -1271,3 +1271,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：baka-local-library 44 项、baka-ffi local_library::metadata::tests 6 项、Dart 模型 2 项测试通过；baka-ffi 构建通过，更新主机 DLL 后 local_library_service/local_playback 3 项通过；定向 analyze 无问题；git diff --check 通过。
 
 下一步仍需平台目录身份、专辑候选索引/永久身份与分类页面，以及旧曲目补读策略。未新增设备或大库性能证据；P1 暂不启动。
+
+## 切片 76：已存元数据的专辑候选分页接口
+
+状态：SQLite 元数据 → Rust 候选策略 → FFI → Dart 服务接线完成（this commit），继续 P0；不是聚合专辑目录，也没有新增专辑页面。
+
+- album_candidates_page 复用已有来源/assetId keyset 查询与 1–256 条页限制，对单页已保存元数据生成结构化候选，携带完整 MetadataEntry，保留收藏、过期和稳定资产/曲目身份。无文件读取、数据库改写或 Flutter 全库聚合。
+- albumCandidatesPage 命令与 LocalAlbumCandidateEntry/LocalAlbumCandidate 模型暴露结果。完整专辑标签使用已实现 Rust 策略和 releaseDate；缺专辑艺术家/未解析元数据回退资产候选，不把单曲艺术家代入。
+- 当前目录身份和 edition 尚未接入，明确传 None，不从 locator 或标题猜测。候选不是永久专辑 ID，后续聚合索引不能直接把可变候选当用户收藏身份。
+- Rust 测试覆盖同候选、跨页、未解析资产、发行标签更新、离线重开、收藏/ID 保留和非法页大小；真实 C ABI 测试覆盖 Dart 解码、来源/资产身份、后续页和非法参数。
+
+验证：baka-local-library 共 45 项测试通过；baka-ffi 构建通过；更新主机 DLL 后 local_library_service/local_playback 共 3 项通过；服务定向 analyze 无问题；git diff --check 通过。
+
+剩余：目录身份与版本标签、持久化聚合索引及稳定专辑 ID、手动覆盖和专辑 UI。此接口只是有界索引输入，不可在 Flutter 全量拉取后代替数据库分类查询；无新增大库性能或设备证据。

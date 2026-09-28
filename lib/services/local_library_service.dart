@@ -28,6 +28,7 @@ class LocalAudioMetadata {
   final List<String> artists;
   final String? album;
   final List<String> albumArtists;
+
   /// Raw tag dates retain their precision; unknown values are never inferred.
   final String? releaseDate;
   final String? recordingDate;
@@ -615,6 +616,22 @@ class LocalLibraryService {
     ),
   );
 
+  /// Per-asset candidates, not grouped albums or permanent album identities.
+  Future<List<LocalAlbumCandidateEntry>> albumCandidatesPage(
+    String source, {
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'albumCandidatesPage',
+      'source': source,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalAlbumCandidateEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
   Future<List<LocalArtist>> artistsPage(
     String source, {
     String? afterName,
@@ -740,4 +757,39 @@ class LocalArtist {
       trackCount = (json['trackCount'] as num).toInt();
   final String name;
   final int trackCount;
+}
+
+/// Current native projection supports tagged and asset fallback candidates.
+class LocalAlbumCandidateEntry {
+  LocalAlbumCandidateEntry.fromJson(Map<String, dynamic> json)
+    : entry = LocalMetadataEntry.fromJson(
+        json['entry'] as Map<String, dynamic>,
+      ),
+      candidate = LocalAlbumCandidate.fromJson(
+        json['candidate'] as Map<String, dynamic>,
+      );
+  final LocalMetadataEntry entry;
+  final LocalAlbumCandidate candidate;
+}
+
+class LocalAlbumCandidate {
+  LocalAlbumCandidate.fromJson(Map<String, dynamic> json)
+    : kind = json['kind'] as String,
+      sourceId = json['sourceId'] as String,
+      assetId = json['assetId'] as String?,
+      directoryId = json['directoryId'] as String?,
+      album = json['album'] as String?,
+      albumArtists = List<String>.unmodifiable(
+        (json['albumArtists'] as List? ?? const []).cast<String>(),
+      ),
+      edition = json['edition'] as String?,
+      releaseDate = json['releaseDate'] as String?;
+  final String kind;
+  final String sourceId;
+  final String? assetId;
+  final String? directoryId;
+  final String? album;
+  final List<String> albumArtists;
+  final String? edition;
+  final String? releaseDate;
 }

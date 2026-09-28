@@ -196,6 +196,13 @@ void main() {
       expect(persisted.asset.metadataRevision, 1);
       expect(persisted.stale, isFalse);
       expect(persisted.metadata?.status, 'parsed');
+      final candidatePage = await library.albumCandidatesPage(source.id, limit: 1);
+      expect(candidatePage.single.entry.asset.trackId, persisted.asset.trackId);
+      expect(candidatePage.single.candidate.kind, 'asset');
+      expect(candidatePage.single.candidate.assetId, persisted.asset.id);
+      expect(candidatePage.single.candidate.sourceId, source.id);
+      expect((await library.albumCandidatesPage(source.id, afterId: persisted.asset.id)).length, 1);
+      await expectLater(library.albumCandidatesPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
       expect(
         (await library.metadataPage(
           source.id,
