@@ -8,6 +8,7 @@ import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'local_track_list.dart';
+import 'local_playback_intent.dart';
 import '../../widgets/baka_card.dart';
 
 /// Bounded native collection browser, also used as an explicit add destination.
@@ -154,9 +155,12 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
   }
 
-  Future<bool> _checkPlaybackSource(LocalMetadataEntry entry) async {
+  Future<bool> _checkPlaybackSource(
+    LocalMetadataEntry entry,
+    bool Function() isCurrentIntent,
+  ) async {
     final source = await widget.library.source(entry.asset.sourceId);
-    if (!mounted) return false;
+    if (!mounted || !isCurrentIntent()) return false;
     if (!entry.asset.available ||
         source.availability != LocalSourceAvailability.available) {
       throw StateError('local_playlist_source_unavailable');
@@ -165,8 +169,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   }
 
   Future<void> _playAll() => _run(() async {
+    final isCurrentIntent = LocalPlaybackIntent.capture(context);
     final snapshot = await widget.library.playlistPlayback(_selected!.id);
-    if (!mounted) return;
+    if (!mounted || !isCurrentIntent()) return;
     if (snapshot.tracks.isEmpty) {
       await showDialog<void>(
         context: context,
@@ -205,8 +210,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
-    if (!await _checkPlaybackSource(snapshot.tracks.first)) return;
+    if (!mounted || !isCurrentIntent() || confirmed != true) return;
+    if (!await _checkPlaybackSource(snapshot.tracks.first, isCurrentIntent)) {
+      return;
+    }
     await widget.onPlayQueue!(
       snapshot.tracks
           .map(
@@ -450,8 +457,13 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                         LocalSourceAvailability.available
                                 ? null
                                 : () => _run(() async {
+                                    final isCurrentIntent =
+                                        LocalPlaybackIntent.capture(context);
                                     final entry = item.track;
-                                    if (!await _checkPlaybackSource(entry)) {
+                                    if (!await _checkPlaybackSource(
+                                      entry,
+                                      isCurrentIntent,
+                                    )) {
                                       return;
                                     }
                                     await widget.onPlay(

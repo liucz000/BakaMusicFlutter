@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
@@ -208,6 +209,50 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'switching tabs and returning cancels pending playlist playback without disposing page',
+    (tester) async {
+      final library = Playlists()..titles['p'] = 'Saved';
+      final source = await library.source('s');
+      var plays = 0;
+      await tester.pumpWidget(
+        host(
+          LocalWorkspaceShell(
+            miniPlayer: const SizedBox(),
+            pageBuilder: (_, index, select) => index == 2
+                ? LocalPlaylistsPage(
+                    root: true,
+                    library: library,
+                    onPlay: (_) async => plays++,
+                    onPlayQueue: (_) async => plays++,
+                  )
+                : const SizedBox(),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('local-tab-2')));
+      await tester.pumpAndSettle();
+      await tapText(tester, '打开歌单');
+      final state = tester.state(find.byType(LocalPlaylistsPage));
+      await tapText(tester, '播放全部');
+      library.sourcePending = Completer<LocalSource>();
+      await tapText(tester, '开始播放');
+      await tester.tap(find.byKey(const ValueKey('local-tab-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('local-tab-2')));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(LocalPlaylistsPage)), same(state));
+      library.sourcePending!.complete(source);
+      await tester.pumpAndSettle();
+      expect(plays, 0);
+      library.sourcePending = null;
+      await tapText(tester, '播放全部');
+      await tapText(tester, '开始播放');
+      expect(plays, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'retained playlist page refreshes committed changes without losing draft or playing',
     (tester) async {

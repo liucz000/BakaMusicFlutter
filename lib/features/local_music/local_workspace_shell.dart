@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
+import 'local_playback_intent.dart';
 
 /// Builds only visited local pages and keeps their editing/scroll state alive.
 class LocalWorkspaceShell extends StatefulWidget {
@@ -19,6 +20,7 @@ class LocalWorkspaceShell extends StatefulWidget {
 
 class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
   int _selected = 0;
+  int _playIntentRevision = 0;
   final _visited = <int>{0};
 
   void _select(int index) {
@@ -26,6 +28,7 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _selected = index;
+      _playIntentRevision++;
       _visited.add(index);
     });
   }
@@ -49,17 +52,20 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
         child: Column(
           children: [
             Expanded(
-              child: IndexedStack(
-                index: _selected,
-                children: [
-                  for (var index = 0; index < labels.length; index++)
-                    TickerMode(
-                      enabled: index == _selected,
-                      child: _visited.contains(index)
-                          ? widget.pageBuilder(context, index, _select)
-                          : const SizedBox.shrink(),
-                    ),
-                ],
+              child: LocalPlaybackIntent(
+                revision: _playIntentRevision,
+                child: IndexedStack(
+                  index: _selected,
+                  children: [
+                    for (var index = 0; index < labels.length; index++)
+                      TickerMode(
+                        enabled: index == _selected,
+                        child: _visited.contains(index)
+                            ? widget.pageBuilder(context, index, _select)
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
               ),
             ),
             widget.miniPlayer,

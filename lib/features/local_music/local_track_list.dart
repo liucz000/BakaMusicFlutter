@@ -10,6 +10,7 @@ import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'local_playlists_page.dart';
+import 'local_playback_intent.dart';
 
 /// Bounded source browser with native favorites. Parent owns grants and playback.
 /// Requires a bounded viewport. Loading or changing pages never changes a queue.
@@ -231,6 +232,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Future<void> _playFavorites() async {
     if (_playing || _loading) return;
     final request = _request;
+    final isCurrentIntent = LocalPlaybackIntent.capture(context);
     final library = widget.library;
     final onPlayQueue = widget.onPlayQueue!;
     setState(() {
@@ -242,7 +244,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final snapshot = await library.favoritesPlayback(
         query: _query.isEmpty ? null : _query,
       );
-      if (!mounted || request != _request) return;
+      if (!mounted || !isCurrentIntent() || request != _request) return;
       if (snapshot.tracks.isEmpty) {
         await showDialog<void>(
           context: context,
@@ -281,9 +283,14 @@ class _LocalTrackListState extends State<LocalTrackList> {
           ],
         ),
       );
-      if (!mounted || request != _request || confirmed != true) return;
+      if (!mounted ||
+          !isCurrentIntent() ||
+          request != _request ||
+          confirmed != true) {
+        return;
+      }
       final source = await library.source(snapshot.tracks.first.asset.sourceId);
-      if (!mounted || request != _request) return;
+      if (!mounted || !isCurrentIntent() || request != _request) return;
       if (source.availability != LocalSourceAvailability.available) {
         throw StateError('local_favorites_source_unavailable');
       }
@@ -303,7 +310,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
             .toList(growable: false),
       );
     } catch (error) {
-      if (mounted && request == _request) {
+      if (mounted && isCurrentIntent() && request == _request) {
         setState(() {
           _playFailed = true;
           _favoritesTooLarge =
@@ -319,6 +326,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Future<void> _play(LocalMetadataEntry entry) async {
     if (_playing) return;
     final request = _request;
+    final isCurrentIntent = LocalPlaybackIntent.capture(context);
     setState(() {
       _playing = true;
       _playFailed = false;
@@ -329,7 +337,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     final onPlay = widget.onPlay;
     try {
       final source = await library.source(entry.asset.sourceId);
-      if (!mounted || request != _request) return;
+      if (!mounted || !isCurrentIntent() || request != _request) return;
       setState(() {
         _sources[source.id] = source;
         if (widget.source != null) _source = source;
@@ -351,7 +359,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
         ),
       );
     } catch (_) {
-      if (mounted && request == _request) setState(() => _playFailed = true);
+      if (mounted && isCurrentIntent() && request == _request) {
+        setState(() => _playFailed = true);
+      }
     } finally {
       if (mounted) setState(() => _playing = false);
     }
