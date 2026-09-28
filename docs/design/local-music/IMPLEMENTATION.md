@@ -1333,3 +1333,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：baka-local-library 47 项通过；baka-ffi 构建通过；新主机 DLL 下 local_library_service/local_playback 3 项通过；local_albums_page 1 项通过；4 份 Dart 文件定向 analyze 无问题；git diff --check 通过。仅修改显示字段，未修改导航/主题。无新增设备验收。
 
 继续 P0：整专辑碟号/曲序排序与播放、文件夹分类、默认本地入口/在线解锁生命周期、设备离线验收仍未完成；P1 暂不启动。
+
+## 切片 81：按碟号/曲序排序的专辑播放快照
+
+状态：原生专辑播放快照及 FFI/Dart 服务接口完成（this commit），继续 P0；页面整专辑播放按钮尚未接线。
+
+- albumPlayback 在同一读事务内读取来源/精确候选的全部分页，按 discNumber、trackNumber 数值升序及 assetId 稳定兜底排序；未知序号排在对应已知序号之后，不推断缺失碟号为 1。浏览成员分页仍采用 assetId，不改变已有游标。
+- 跳过数据库标记不可用的资产和离线来源，返回 skipped；最多检查 10,000 个成员、可播放条目序列化负载最多 8 MiB，超限返回 local_library_album_too_large，不返回部分队列。此预算不是进程峰值内存保证。
+- Dart 返回既有 LocalPlaylistPlayback；页面接线时仍须确认替换队列、复查来源和检查过期播放意图。实际文件可读性由播放解析器检查。
+
+验证：baka-local-library 48 项通过，新增 300 首跨页、多碟数值排序、未知序号、超限回滚后离线读取与快照独立性测试；baka-ffi 构建通过；新主机 DLL 下 local_library_service/local_playback 3 项通过，覆盖 albumPlayback 解码与空分组；服务 analyze 无问题；git diff --check 通过。
+
+下一步接专辑详情播放全部、替换确认和专用错误提示；无新增设备证明，P1 暂不启动。

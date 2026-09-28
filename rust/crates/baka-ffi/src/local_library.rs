@@ -226,6 +226,10 @@ enum Action {
         asset_id: String,
         favorite: bool,
     },
+    AlbumPlayback {
+        source: String,
+        key: String,
+    },
     ArtistPlayback {
         source: String,
         artist: String,
@@ -683,6 +687,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.set_favorite(&track_id, &asset_id, favorite)?;
             Value::Null
         }
+        Action::AlbumPlayback { source, key } => library.album_playback(&source, &key)?,
         Action::ArtistPlayback { source, artist } => library.artist_playback(&source, &artist)?,
         Action::FavoritesPlayback { query } => library.favorites_playback(query.as_deref())?,
         Action::AllFavoritesPage {

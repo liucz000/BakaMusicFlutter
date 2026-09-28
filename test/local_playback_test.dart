@@ -198,6 +198,10 @@ void main() {
       expect(persisted.metadata?.status, 'parsed');
       final groups = await library.albumGroupsPage(source.id, limit: 1);
       expect(groups.single.trackCount, 1);
+      final albumSnapshot = await library.albumPlayback(source.id, groups.single.key);
+      expect(albumSnapshot.tracks.single.asset.id, groups.single.candidate.assetId);
+      expect(albumSnapshot.skipped, 0);
+      expect((await library.albumPlayback(source.id, 'missing-key')).tracks, isEmpty);
       expect(groups.single.candidate.sourceId, source.id);
       final members = await library.albumGroupTracks(source.id, groups.single.key, limit: 1);
       expect(members.single.asset.id, groups.single.candidate.assetId);

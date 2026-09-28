@@ -47,6 +47,8 @@ pub enum Error {
     FavoritesTooLarge,
     #[error("local_library_artist_too_large")]
     ArtistTooLarge,
+    #[error("local_library_album_too_large")]
+    AlbumTooLarge,
     #[error("local_library_source_unavailable")]
     SourceUnavailable,
     #[error("local_library_replayed_batch_differs")]

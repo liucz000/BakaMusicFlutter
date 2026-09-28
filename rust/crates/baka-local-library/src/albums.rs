@@ -96,6 +96,63 @@ pub struct AlbumGroup {
 }
 
 impl Library {
+    /// Capture the complete exact category in one bounded read transaction.
+    pub fn album_playback(&self, source: &str, key: &str) -> Result<serde_json::Value> {
+        let tx = self.db.unchecked_transaction()?;
+        let available = self.source(source)?.availability == "available";
+        let mut tracks = Vec::new();
+        let mut skipped = 0;
+        let mut count = 0;
+        let mut bytes = 0;
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = self.album_group_tracks(source, key, cursor.as_deref(), 256)?;
+            if page.is_empty() {
+                break;
+            }
+            count += page.len();
+            if count > 10_000 {
+                return Err(Error::AlbumTooLarge);
+            }
+            for entry in page {
+                cursor = Some(entry.asset.id.clone());
+                if !available || !entry.asset.available {
+                    skipped += 1;
+                    continue;
+                }
+                bytes += serde_json::to_vec(&entry)?.len();
+                if bytes > 8 * 1024 * 1024 {
+                    return Err(Error::AlbumTooLarge);
+                }
+                tracks.push(entry);
+            }
+        }
+        // Missing numbers sort after known numbers; never infer disc 1.
+        tracks.sort_by(|a, b| {
+            let number = |entry: &MetadataEntry, field: &str| {
+                entry
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get(field))
+                    .and_then(|v| v.as_u64())
+                    .filter(|n| *n > 0)
+                    .unwrap_or(u64::MAX)
+            };
+            (
+                number(a, "discNumber"),
+                number(a, "trackNumber"),
+                &a.asset.id,
+            )
+                .cmp(&(
+                    number(b, "discNumber"),
+                    number(b, "trackNumber"),
+                    &b.asset.id,
+                ))
+        });
+        tx.commit()?;
+        Ok(serde_json::json!({"tracks": tracks, "skipped": skipped}))
+    }
+
     /// Indexed grouped candidates including missing/offline assets; no JSON scan.
     pub fn album_groups_page(
         &self,
@@ -201,6 +258,74 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_crosses_pages_sorts_numbers_and_recovers_after_budget_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        for batch in 0..3 {
+            lib.commit_batch(
+                &source,
+                generation,
+                batch,
+                (0..100)
+                    .map(|i| Observation {
+                        locator: format!("{}.flac", batch * 100 + i),
+                        size: 1,
+                        modified_ms: Some(1),
+                    })
+                    .collect(),
+                batch == 2,
+            )
+            .unwrap();
+        }
+        let mut cursor = None;
+        let mut assets = Vec::new();
+        loop {
+            let page = lib.page(&source, cursor.as_deref(), 256).unwrap();
+            if page.is_empty() {
+                break;
+            }
+            cursor = Some(page.last().unwrap().id.clone());
+            assets.extend(page);
+        }
+        for (i, asset) in assets.iter().enumerate() {
+            let payload = serde_json::json!({"status":"parsed","artists":[],"album":"Album",
+                "albumArtists":["Various"], "discNumber": if i < 298 { Some(if i % 2 == 0 {2} else {1}) } else {None},
+                "trackNumber": if i == 297 {None} else {Some((300-i) as u32)}});
+            lib.store_metadata(asset, generation, &payload).unwrap();
+        }
+        let key = lib
+            .album_groups_page(&source, None, 1)
+            .unwrap()
+            .remove(0)
+            .key;
+        let snapshot = lib.album_playback(&source, &key).unwrap();
+        let tracks = snapshot["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 300);
+        assert_eq!(tracks[0]["asset"]["id"], assets[295].id);
+        assert_eq!(tracks[148]["asset"]["id"], assets[297].id); // unknown track last in disc 1
+        assert_eq!(tracks[149]["asset"]["id"], assets[296].id);
+        assert_eq!(tracks[298]["asset"]["id"], assets[299].id); // unknown disc last
+        assert_eq!(tracks[299]["asset"]["id"], assets[298].id);
+        let huge = serde_json::json!({"title":"x".repeat(30_000)}).to_string();
+        lib.db
+            .execute("UPDATE track_metadata SET payload=?1", [huge])
+            .unwrap();
+        assert!(matches!(
+            lib.album_playback(&source, &key),
+            Err(Error::AlbumTooLarge)
+        ));
+        lib.set_source_availability(&source, generation, "offline")
+            .unwrap();
+        let offline = lib.album_playback(&source, &key).unwrap();
+        assert_eq!(offline["skipped"], 300);
+        assert!(offline["tracks"].as_array().unwrap().is_empty());
+        assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 300);
+        assert!(lib.album_playback(&source, "").is_err());
+    }
 
     #[test]
     fn migration_backfills_multiple_pages_and_rolls_back_on_bad_payload() {

@@ -616,6 +616,13 @@ class LocalLibraryService {
     ),
   );
 
+  /// Bounded full group snapshot in native disc/track order. Recheck availability before play.
+  Future<LocalPlaylistPlayback> albumPlayback(String source, String key) async =>
+      LocalPlaylistPlayback.fromJson(
+        await _action({'op': 'albumPlayback', 'source': source, 'key': key})
+            as Map<String, dynamic>,
+      );
+
   /// Indexed candidate groups; keys are opaque cursors, not permanent album IDs.
   Future<List<LocalAlbumGroup>> albumGroupsPage(
     String source, {
