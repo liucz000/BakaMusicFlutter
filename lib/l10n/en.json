@@ -828,5 +828,7 @@
   "队列共 {0} 首": "{0} tracks in queue",
   "打开曲库": "Open library",
   "曲库与文件": "Library and files",
-  "音乐目录、扫描与来源状态": "Music folders, scanning and source status"
+  "音乐目录、扫描与来源状态": "Music folders, scanning and source status",
+  "暂无艺术家标签": "No artist tags yet",
+  "艺术家": "Artists"
 }

@@ -148,6 +148,17 @@ enum Action {
         observations: Vec<Input>,
         complete: bool,
     },
+    ArtistsPage {
+        source: String,
+        after_name: Option<String>,
+        limit: u32,
+    },
+    ArtistTracks {
+        source: String,
+        artist: String,
+        after_id: Option<String>,
+        limit: u32,
+    },
     MetadataPage {
         source: String,
         after_id: Option<String>,
@@ -587,6 +598,10 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.fail(&source, counter(&generation)?)?;
             Value::Null
         }
+        Action::ArtistsPage { source, after_name, limit } =>
+            json!(library.artists_page(&source, after_name.as_deref(), limit)?),
+        Action::ArtistTracks { source, artist, after_id, limit } =>
+            json!(library.artist_tracks(&source, &artist, after_id.as_deref(), limit)?),
         Action::MetadataPage {
             source,
             after_id,

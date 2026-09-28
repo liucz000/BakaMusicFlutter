@@ -7,6 +7,7 @@ import '../../services/local_music_session.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'local_playlists_page.dart';
+import 'local_artists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
 import 'local_source_browser.dart';
@@ -119,6 +120,23 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                                 () => _allFavorites = !_allFavorites,
                               ),
                       ),
+                      if (session.selected != null)
+                        MiuixTextButton(
+                          tr('艺术家'),
+                          minHeight: 48,
+                          onPressed: disabled
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  AdaptivePageRoute<void>(
+                                    builder: (_) => LocalArtistsPage(
+                                      library: session.library,
+                                      source: session.selected!.id,
+                                      onPlay: widget.onPlay,
+                                      onPlayQueue: widget.onPlayQueue,
+                                    ),
+                                  ),
+                                ),
+                        ),
                       MiuixTextButton(
                         tr('本地歌单'),
                         minHeight: 48,

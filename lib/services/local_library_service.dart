@@ -591,6 +591,38 @@ class LocalLibraryService {
     ),
   );
 
+  Future<List<LocalArtist>> artistsPage(
+    String source, {
+    String? afterName,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'artistsPage',
+      'source': source,
+      'afterName': afterName,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalArtist.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
+  Future<List<LocalMetadataEntry>> artistTracks(
+    String source,
+    String artist, {
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'artistTracks',
+      'source': source,
+      'artist': artist,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
   /// Stored metadata is readable without an active root binding; honor stale.
   Future<List<LocalMetadataEntry>> metadataPage(
     String source, {
@@ -676,4 +708,12 @@ class LocalPlaylistPlayback {
       skipped = json['skipped'] as int;
   final List<LocalMetadataEntry> tracks;
   final int skipped;
+}
+
+class LocalArtist {
+  LocalArtist.fromJson(Map<String, dynamic> json)
+    : name = json['name'] as String,
+      trackCount = (json['trackCount'] as num).toInt();
+  final String name;
+  final int trackCount;
 }

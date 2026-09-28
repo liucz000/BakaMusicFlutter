@@ -830,6 +830,8 @@ const english = <String, String>{
   "打开曲库": "Open library",
   "曲库与文件": "Library and files",
   "音乐目录、扫描与来源状态": "Music folders, scanning and source status",
+  "暂无艺术家标签": "No artist tags yet",
+  "艺术家": "Artists",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1662,4 +1664,6 @@ const traditionalChinese = <String, String>{
   "打开曲库": "開啟曲庫",
   "曲库与文件": "曲庫與檔案",
   "音乐目录、扫描与来源状态": "音樂目錄、掃描與來源狀態",
+  "暂无艺术家标签": "暫無藝術家標籤",
+  "艺术家": "藝術家",
 };

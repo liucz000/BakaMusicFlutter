@@ -1146,3 +1146,17 @@ P0 分类浏览、在线解锁生命周期和设备验收仍待完成，P1 暂�
 验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml：40 项通过，覆盖精确分类、多艺术家去重、跨页不重复、来源隔离、非法分页参数、中文标签更新及文件失联。git diff --check 通过。
 
 下一步：分类协议与 Flutter 页面接线、索引及大库验证；P0 在线解锁生命周期和 Android 设备验收仍待完成，P1 暂不启动。
+
+## 切片 66：艺术家分类应用接线
+
+状态：Rust 分类查询经现有 worker/C ABI 协议、Dart adapter 接入曲库 UI（this commit），主机验证通过，继续 P0。
+
+- 当前来源的曲库新增“艺术家”入口。目录每页 50 项，按原生姓名 cursor 翻页，支持上一页、刷新、失败重试及空标签提示；不在 Flutter 拉取全库分组。
+- 点击艺术家通过 AdaptivePageRoute 打开精确分类详情，复用 LocalTrackList 分页、收藏、加入歌单及单曲播放前来源检查。分类详情暂不显示通用搜索/收藏筛选，防止条件混用后跳出艺术家范围；未提供艺术家整单播放。
+- 标签解析后可通过刷新查看目录；无标签时不伪造艺术家。范围是当前来源，尚非跨来源艺术家身份聚合；原始标签姓名匹配、独立索引和大库性能限制沿用切片 65。
+
+验证：
+- cargo build -p baka-ffi --manifest-path rust/Cargo.toml 通过；主机回归使用新 DLL。
+- local_artists_page、local_playback、local_track_list、local_music_view 及三个导航专项共 43 项通过。真实 C ABI 验证艺术家名称/计数、精确成员、分页边界及非法页大小；UI 验证翻页失败重试、详情参数和返回，不触发自动播放。
+- local_music、local_library_service 及两个变更/新增测试定向 analyze 零问题；git diff --check 通过。
+- 未取得 Android 设备运行或大曲库性能证据。专辑/文件夹分类、在线解锁生命周期、默认入口迁移与设备验收仍属 P0 待办。

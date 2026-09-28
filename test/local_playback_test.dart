@@ -210,6 +210,16 @@ void main() {
           : 'Second title';
       expect(detailed.resolvedTrack.title, expectedTitle);
       expect(detailed.resolvedTrack.artists, ['Artist / Duo']);
+      final artists = await library.artistsPage(source.id, limit: 1);
+      expect(artists.single.name, 'Artist / Duo');
+      expect(artists.single.trackCount, 1);
+      expect(await library.artistsPage(source.id, afterName: artists.single.name), isEmpty);
+      final byArtist = await library.artistTracks(source.id, artists.single.name);
+      expect(byArtist.single.asset.id, persisted.asset.id);
+      expect(await library.artistTracks(source.id, 'Artist'), isEmpty);
+      expect(await library.artistTracks(source.id, artists.single.name, afterId: persisted.asset.id), isEmpty);
+      await expectLater(library.artistsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
+
       expect(detailed.resolvedTrack.album, 'Local album');
       expect(detailed.resolvedTrack.durationMs, 1000);
       expect(detailed.resolvedTrack.toPluginJson()['duration'], 1);

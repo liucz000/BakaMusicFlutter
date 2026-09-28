@@ -23,11 +23,13 @@ class LocalTrackList extends StatefulWidget {
     this.onPlayQueue,
     this.revision = 0,
     this.header,
+    this.artist,
   });
   final LocalLibraryService library;
 
   /// Null selects the cross-source favorites overview.
   final String? source;
+  final String? artist;
   final Future<void> Function(Track track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
 
@@ -71,7 +73,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
     super.didUpdateWidget(oldWidget);
     final sourceChanged =
         oldWidget.library != widget.library ||
-        oldWidget.source != widget.source;
+        oldWidget.source != widget.source ||
+        oldWidget.artist != widget.artist;
     if (sourceChanged) {
       _favoritesOnly = widget.source == null;
       _ownerRevision++;
@@ -84,7 +87,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
     if (oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
-        oldWidget.revision != widget.revision) {
+        oldWidget.revision != widget.revision ||
+        oldWidget.artist != widget.artist) {
       _load(reset: true);
     }
   }
@@ -183,6 +187,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final rows = sourceId == null
           ? await library.allFavoritesPage(
               query: _query.isEmpty ? null : _query,
+              afterId: _cursor,
+              limit: _pageSize,
+            )
+          : widget.artist != null
+          ? await library.artistTracks(
+              sourceId,
+              widget.artist!,
               afterId: _cursor,
               limit: _pageSize,
             )
@@ -405,7 +416,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 Text(
                   widget.source == null
                       ? tr('全部本地收藏')
-                      : _source?.label ?? tr('本地曲目'),
+                      : widget.artist ?? _source?.label ?? tr('本地曲目'),
                   style: theme.textStyles.title3,
                 ),
                 if (_source?.availability == LocalSourceAvailability.offline)
@@ -431,7 +442,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   ),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
                 if (_playlistAdded) Text(tr('已添加到歌单')),
-                if (widget.source != null)
+                if (widget.source != null && widget.artist == null)
                   Wrap(
                     spacing: 8,
                     children: [
@@ -459,26 +470,27 @@ class _LocalTrackListState extends State<LocalTrackList> {
                       ),
                     ],
                   ),
-                TextField(
-                  key: const ValueKey('local-library-search'),
-                  controller: _search,
-                  onChanged: _onSearchChanged,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: tr('搜索本地曲库'),
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: tr('清除'),
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _search.clear();
-                              _onSearchChanged('');
-                            },
-                          ),
+                if (widget.artist == null)
+                  TextField(
+                    key: const ValueKey('local-library-search'),
+                    controller: _search,
+                    onChanged: _onSearchChanged,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: tr('搜索本地曲库'),
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: tr('清除'),
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                _search.clear();
+                                _onSearchChanged('');
+                              },
+                            ),
+                    ),
                   ),
-                ),
                 if (!_loading && !_failed && _rows.isEmpty)
                   Text(
                     tr(

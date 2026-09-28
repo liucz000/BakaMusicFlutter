@@ -1,0 +1,86 @@
+import 'package:baka_music/features/local_music/local_artists_page.dart';
+import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'local_track_list_test.dart' show Library;
+
+class Artists extends Library {
+  final cursors = <String?>[];
+  String? selected;
+  bool failPage = false;
+  @override
+  Future<List<LocalArtist>> artistsPage(
+    String source, {
+    String? afterName,
+    int limit = 50,
+  }) async {
+    cursors.add(afterName);
+    if (failPage) throw StateError('private/path');
+    return afterName == null
+        ? List.generate(
+            50,
+            (i) => LocalArtist.fromJson({'name': 'Artist $i', 'trackCount': 2}),
+          )
+        : [
+            LocalArtist.fromJson({'name': 'Last artist', 'trackCount': 1}),
+          ];
+  }
+
+  @override
+  Future<List<LocalMetadataEntry>> artistTracks(
+    String source,
+    String artist, {
+    String? afterId,
+    int limit = 50,
+  }) async {
+    selected = artist;
+    return [];
+  }
+}
+
+void main() {
+  testWidgets(
+    'artist paging retries cursor and exact detail never uses search',
+    (tester) async {
+      final library = Artists();
+      var plays = 0;
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalArtistsPage(
+              library: library,
+              source: 's',
+              onPlay: (_) async => plays++,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      library.failPage = true;
+      await tester.tap(find.text('下一页'));
+      await tester.pumpAndSettle();
+      expect(library.cursors.last, 'Artist 49');
+      expect(find.textContaining('private/path'), findsNothing);
+      library.failPage = false;
+      await tester.tap(find.text('刷新'));
+      await tester.pumpAndSettle();
+      expect(library.cursors.last, 'Artist 49');
+      await tester.tap(find.text('Last artist'));
+      await tester.pumpAndSettle();
+      expect(library.selected, 'Last artist');
+      expect(find.byType(LocalTrackList), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(library.searchRequests, isEmpty);
+      expect(plays, 0);
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('上一页'));
+      await tester.pumpAndSettle();
+      expect(library.cursors.last, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
