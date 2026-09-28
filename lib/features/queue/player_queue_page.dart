@@ -20,9 +20,17 @@ import '../../widgets/track_artwork.dart';
 import '../../services/player_service.dart';
 
 class PlayerQueuePage extends StatefulWidget {
-  const PlayerQueuePage({super.key, this.sidePanel = false});
+  const PlayerQueuePage({
+    super.key,
+    this.sidePanel = false,
+    this.localWorkspace = false,
+  });
 
   final bool sidePanel;
+
+  /// Local entry exposes queue operations only; never load remote artwork or
+  /// open the legacy track menu from this workspace.
+  final bool localWorkspace;
 
   @override
   State<PlayerQueuePage> createState() => _PlayerQueuePageState();
@@ -220,7 +228,12 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                               Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  TrackArtwork(url: track.artwork, size: 48),
+                                  TrackArtwork(
+                                    url: widget.localWorkspace
+                                        ? null
+                                        : track.artwork,
+                                    size: 48,
+                                  ),
                                   if (isCurrent)
                                     Container(
                                       width: 48,
@@ -267,16 +280,25 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                                   ],
                                 ),
                               ),
-                              MusicVideoBadge(track: track),
-                              IconButton(
-                                tooltip: tr("歌曲选项"),
-                                onPressed: () => showTrackActions(
-                                  context,
-                                  track,
-                                  onRemove: () => player.removeAt(index),
+                              if (widget.localWorkspace)
+                                IconButton(
+                                  tooltip: tr('从列表移除'),
+                                  onPressed: () =>
+                                      unawaited(player.removeAt(index)),
+                                  icon: const Icon(Icons.remove_circle_outline),
+                                )
+                              else ...[
+                                MusicVideoBadge(track: track),
+                                IconButton(
+                                  tooltip: tr("歌曲选项"),
+                                  onPressed: () => showTrackActions(
+                                    context,
+                                    track,
+                                    onRemove: () => player.removeAt(index),
+                                  ),
+                                  icon: const Icon(Icons.more_vert_rounded),
                                 ),
-                                icon: const Icon(Icons.more_vert_rounded),
-                              ),
+                              ],
                               ReorderableDragStartListener(
                                 index: index,
                                 child: Padding(

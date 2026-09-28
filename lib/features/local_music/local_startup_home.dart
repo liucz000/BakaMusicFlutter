@@ -4,6 +4,7 @@ import '../../l10n/strings.dart';
 
 import '../../services/player_service.dart';
 import 'android_local_music_page.dart';
+import '../queue/player_queue_presenter.dart';
 
 /// Minimal Android local entry for integration testing; the four-tab shell is pending.
 class LocalStartupHome extends StatelessWidget {
@@ -57,6 +58,12 @@ class LocalStartupHome extends StatelessWidget {
                           tooltip: tr('下一曲'),
                           onPressed: track == null ? null : () => player.next(),
                           icon: const Icon(Icons.skip_next),
+                        ),
+                        IconButton(
+                          tooltip: tr('播放队列'),
+                          onPressed: () =>
+                              openPlayerQueue(context, localWorkspace: true),
+                          icon: const Icon(Icons.queue_music_rounded),
                         ),
                       ],
                     ),

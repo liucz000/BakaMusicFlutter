@@ -10,10 +10,14 @@ import 'player_queue_page.dart';
 
 /// One modal route at every size, including calls from a nested detail pane.
 /// The framework owns back/Esc, the modal focus loop and origin focus restore.
-Future<void> openPlayerQueue(BuildContext context) {
+Future<void> openPlayerQueue(
+  BuildContext context, {
+  bool localWorkspace = false,
+}) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(
     _PlayerQueueRoute(
+      localWorkspace: localWorkspace,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       dismissLabel: tr('关闭'),
       reduceMotion: MediaQuery.disableAnimationsOf(context),
@@ -77,6 +81,7 @@ class _PlayerQueueRoute extends PopupRoute<void> {
   _PlayerQueueRoute({
     required this.themes,
     required this.dismissLabel,
+    required this.localWorkspace,
     required this.reduceMotion,
   }) : super(
          settings: const RouteSettings(name: 'player-queue'),
@@ -85,6 +90,7 @@ class _PlayerQueueRoute extends PopupRoute<void> {
          directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
        );
 
+  final bool localWorkspace;
   final CapturedThemes themes;
   final String dismissLabel;
   final bool reduceMotion;
@@ -147,7 +153,10 @@ class _PlayerQueueRoute extends PopupRoute<void> {
                       namesRoute: true,
                       label: tr('播放队列'),
                       explicitChildNodes: true,
-                      child: PlayerQueuePage(sidePanel: layout.sidePanel),
+                      child: PlayerQueuePage(
+                        sidePanel: layout.sidePanel,
+                        localWorkspace: localWorkspace,
+                      ),
                     ),
                   ),
                 ),

@@ -14,6 +14,7 @@ import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_display_region.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
 import 'package:baka_music/widgets/mini_player_bar.dart';
+import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -113,6 +114,7 @@ void main() {
     FocusNode? origin,
     bool nested = false,
     bool shell = false,
+    bool localWorkspace = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -133,7 +135,11 @@ void main() {
           ),
           home: shell
               ? const AppShell()
-              : _Opener(focus: origin, nested: nested),
+              : _Opener(
+                  focus: origin,
+                  nested: nested,
+                  localWorkspace: localWorkspace,
+                ),
         ),
       ),
     );
@@ -144,6 +150,79 @@ void main() {
     await tester.tap(find.text('Open queue'));
     await tester.pumpAndSettle();
   }
+
+  queueWidgetTest(
+    'local queue excludes remote presentation and supports removal and clear',
+    (tester) async {
+      final player = PlayerService.instance;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'player.state.v1',
+        jsonEncode({
+          'index': 0,
+          'queue': [
+            for (var i = 0; i < 3; i++)
+              {
+                'platform': '__local_library__',
+                'raw': {
+                  'id': 'local-$i',
+                  'assetId': 'asset-$i',
+                  'title': 'Local $i',
+                  if (i > 0) 'artwork': 'https://example.invalid/remote.jpg',
+                },
+              },
+          ],
+        }),
+      );
+      await player.restoreFromPrefs();
+      for (final size in [const Size(390, 844), const Size(1000, 600)]) {
+        await mount(tester, size, localWorkspace: true);
+        await open(tester);
+        expect(
+          tester
+              .widget<PlayerQueuePage>(find.byType(PlayerQueuePage))
+              .localWorkspace,
+          isTrue,
+        );
+        expect(find.byTooltip('歌曲选项'), findsNothing);
+        expect(find.byTooltip('从列表移除'), findsNWidgets(3));
+        expect(
+          tester
+              .widgetList<TrackArtwork>(find.byType(TrackArtwork))
+              .every((art) => art.url == null),
+          isTrue,
+        );
+        expect(find.byType(ReorderableDragStartListener), findsNWidgets(3));
+        await tester.tap(find.byTooltip('随机播放'));
+        await tester.pumpAndSettle();
+        expect(player.shuffle, size.width < 500);
+        await tester.tap(find.byTooltip(size.width < 500 ? '返回' : '关闭'));
+        await tester.pumpAndSettle();
+      }
+      await open(tester);
+      await tester.tap(find.byTooltip('从列表移除').last);
+      await tester.pumpAndSettle();
+      expect(player.queueNotifier.value.tracks.map((t) => t.id), [
+        'local-0',
+        'local-1',
+      ]);
+      expect(player.currentTrack.value?.id, 'local-0');
+      await tester.tap(find.byTooltip('清空播放队列'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(player.queueNotifier.value.tracks, hasLength(2));
+      await tester.tap(find.byTooltip('清空播放队列'));
+      await tester.pumpAndSettle();
+      final stops = audio.stops;
+      await tester.tap(find.text('清空'));
+      await waitForQueueStop(tester, stops);
+      await tester.pumpAndSettle();
+      expect(find.text('播放队列为空'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   final scroll = find.byKey(const PageStorageKey('queue-scroll'));
   AutoScrollController controller(WidgetTester tester) =>
@@ -557,9 +636,14 @@ void main() {
 }
 
 class _Opener extends StatelessWidget {
-  const _Opener({this.focus, required this.nested});
+  const _Opener({
+    this.focus,
+    required this.nested,
+    this.localWorkspace = false,
+  });
   final FocusNode? focus;
   final bool nested;
+  final bool localWorkspace;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: nested
@@ -581,7 +665,8 @@ class _Opener extends StatelessWidget {
               child: OutlinedButton(
                 autofocus: true,
                 focusNode: focus,
-                onPressed: () => openPlayerQueue(context),
+                onPressed: () =>
+                    openPlayerQueue(context, localWorkspace: localWorkspace),
                 child: const Text('Open queue'),
               ),
             ),
