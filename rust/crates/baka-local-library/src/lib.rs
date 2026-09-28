@@ -13,7 +13,7 @@ mod favorites;
 mod metadata;
 mod playlists;
 mod sources;
-pub use albums::AlbumCandidateEntry;
+pub use albums::{AlbumCandidateEntry, AlbumGroup};
 pub use artists::ArtistSummary;
 pub use metadata::MetadataEntry;
 pub use playlists::{Playlist, PlaylistEntry};
@@ -93,7 +93,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2, 3, 4, 5, 6, 7].contains(&version) || app != APPLICATION_ID {
+        } else if ![1, 2, 3, 4, 5, 6, 7, 8].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -119,6 +119,10 @@ impl Library {
         if version < 7 {
             tx.execute_batch(include_str!("migration_v7.sql"))?;
             tx.pragma_update(None, "user_version", 7)?;
+        }
+        if version < 8 {
+            albums::migrate(&tx)?;
+            tx.pragma_update(None, "user_version", 8)?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -273,6 +277,7 @@ impl Library {
                         "INSERT INTO tracks(id,asset_id) VALUES(?1,?2)",
                         params![asset.track_id, asset.id],
                     )?;
+                    albums::index_asset(&tx, source, &asset.id, None)?;
                 }
                 AssetChange::Refresh {
                     asset_id,

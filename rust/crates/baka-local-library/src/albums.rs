@@ -1,4 +1,4 @@
-//! Bounded candidate projection for future album indexing, not a grouped album browser.
+//! Indexed album candidates and bounded projections; not permanent album identities.
 use super::*;
 use baka_core::local_album::{AlbumCandidate, AlbumContext, candidate};
 use serde::{Deserialize, Serialize};
@@ -19,7 +19,110 @@ struct Tags {
     release_date: Option<String>,
 }
 
+/// Reusable native policy for migration, scans and metadata transactions.
+fn build_candidate(
+    source: &str,
+    asset: &str,
+    payload: Option<&serde_json::Value>,
+) -> Result<AlbumCandidate> {
+    let tags = payload
+        .map(|value| serde_json::from_value::<Tags>(value.clone()))
+        .transpose()?
+        .unwrap_or_default();
+    candidate(&AlbumContext {
+        source_id: source.to_owned(),
+        asset_id: asset.to_owned(),
+        directory_id: None,
+        album: tags.album,
+        album_artists: tags.album_artists,
+        edition: None,
+        release_date: tags.release_date,
+    })
+    .map_err(|_| Error::InvalidInput)
+}
+
+pub(super) fn index_asset(
+    db: &Connection,
+    source: &str,
+    asset: &str,
+    payload: Option<&serde_json::Value>,
+) -> Result<()> {
+    let key = serde_json::to_string(&build_candidate(source, asset, payload)?)?;
+    db.execute("INSERT INTO album_memberships(asset_id,source_id,candidate_key) VALUES(?1,?2,?3)
+        ON CONFLICT(asset_id) DO UPDATE SET candidate_key=excluded.candidate_key,source_id=excluded.source_id",
+        params![asset, source, key])?;
+    Ok(())
+}
+
+/// Runs inside the owner's migration transaction, one bounded asset page at a time.
+pub(super) fn migrate(db: &Connection) -> Result<()> {
+    db.execute_batch(include_str!("migration_v8.sql"))?;
+    let mut cursor = String::new();
+    loop {
+        let mut stmt = db.prepare(
+            "SELECT a.id,a.source_id,m.payload FROM assets a
+            LEFT JOIN track_metadata m ON m.asset_id=a.id WHERE a.id>?1 ORDER BY a.id LIMIT 128",
+        )?;
+        let rows = stmt
+            .query_map([&cursor], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if rows.is_empty() {
+            break;
+        }
+        for (asset, source, payload) in rows {
+            let payload = payload.map(|p| serde_json::from_str(&p)).transpose()?;
+            index_asset(db, &source, &asset, payload.as_ref())?;
+            cursor = asset;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumGroup {
+    /// Opaque keyset cursor, not a persistent album ID or display label.
+    pub key: String,
+    pub candidate: AlbumCandidate,
+    pub track_count: u64,
+}
+
 impl Library {
+    /// Indexed grouped candidates including missing/offline assets; no JSON scan.
+    pub fn album_groups_page(
+        &self,
+        source: &str,
+        after_key: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<AlbumGroup>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let mut stmt = self.db.prepare(
+            "SELECT candidate_key,COUNT(*) FROM album_memberships
+            WHERE source_id=?1 AND candidate_key>?2 COLLATE BINARY
+            GROUP BY candidate_key ORDER BY candidate_key LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![source, after_key.unwrap_or(""), limit], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        rows.map(|r| {
+            let (key, count) = r?;
+            Ok(AlbumGroup {
+                candidate: serde_json::from_str(&key)?,
+                key,
+                track_count: count as u64,
+            })
+        })
+        .collect()
+    }
+
     /// Asset ID keyset; includes missing, stale and never-parsed assets.
     /// No filesystem I/O, scan mutation, persistent album ID or whole-library grouping.
     pub fn album_candidates_page(
@@ -31,23 +134,11 @@ impl Library {
         self.metadata_page(source, after_id, limit)?
             .into_iter()
             .map(|entry| {
-                let tags = entry
-                    .metadata
-                    .as_ref()
-                    .map(|value| serde_json::from_value::<Tags>(value.clone()))
-                    .transpose()?
-                    .unwrap_or_default();
-                let candidate = candidate(&AlbumContext {
-                    source_id: entry.asset.source_id.clone(),
-                    asset_id: entry.asset.id.clone(),
-                    // Locators are opaque. Only adapters may supply directory identities.
-                    directory_id: None,
-                    album: tags.album,
-                    album_artists: tags.album_artists,
-                    edition: None,
-                    release_date: tags.release_date,
-                })
-                .map_err(|_| Error::InvalidInput)?;
+                let candidate = build_candidate(
+                    &entry.asset.source_id,
+                    &entry.asset.id,
+                    entry.metadata.as_ref(),
+                )?;
                 Ok(AlbumCandidateEntry { entry, candidate })
             })
             .collect()
@@ -57,6 +148,133 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_backfills_multiple_pages_and_rolls_back_on_bad_payload() {
+        for corrupt in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("library.db");
+            let mut lib = Library::open(&path).unwrap();
+            let source = lib.create_source().unwrap();
+            let generation = lib.start_scan(&source).unwrap();
+            lib.commit_batch(
+                &source,
+                generation,
+                0,
+                (0..140)
+                    .map(|i| Observation {
+                        locator: format!("{i}.flac"),
+                        size: 1,
+                        modified_ms: Some(1),
+                    })
+                    .collect(),
+                true,
+            )
+            .unwrap();
+            let payload =
+                serde_json::json!({"album":"Compilation","albumArtists":["Various"]}).to_string();
+            lib.db
+                .execute(
+                    "INSERT INTO track_metadata(asset_id,payload) SELECT id,?1 FROM assets",
+                    [payload],
+                )
+                .unwrap();
+            lib.db
+                .execute_batch("DROP TABLE album_memberships; PRAGMA user_version=7;")
+                .unwrap();
+            if corrupt {
+                lib.db.execute("UPDATE track_metadata SET payload='null' WHERE asset_id=(SELECT MAX(id) FROM assets)", []).unwrap();
+            }
+            drop(lib);
+            if corrupt {
+                assert!(Library::open(&path).is_err());
+                let db = Connection::open(&path).unwrap();
+                assert_eq!(
+                    db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                        .unwrap(),
+                    7
+                );
+                assert!(db.prepare("SELECT * FROM album_memberships").is_err());
+                assert_eq!(
+                    db.query_row::<i64, _, _>("SELECT COUNT(*) FROM assets", [], |r| r.get(0))
+                        .unwrap(),
+                    140
+                );
+            } else {
+                let lib = Library::open(&path).unwrap();
+                let groups = lib.album_groups_page(&source, None, 1).unwrap();
+                assert_eq!(groups.len(), 1);
+                assert_eq!(groups[0].track_count, 140);
+                assert!(
+                    lib.album_groups_page(&source, Some(&groups[0].key), 1)
+                        .unwrap()
+                        .is_empty()
+                );
+                drop(lib);
+                assert_eq!(
+                    Library::open(&path)
+                        .unwrap()
+                        .album_groups_page(&source, None, 1)
+                        .unwrap()[0]
+                        .track_count,
+                    140
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn index_failure_rolls_back_metadata_and_recovers_then_cascades() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        lib.commit_batch(
+            &source,
+            generation,
+            0,
+            vec![Observation {
+                locator: "a.flac".into(),
+                size: 1,
+                modified_ms: Some(1),
+            }],
+            true,
+        )
+        .unwrap();
+        let before = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+        let fallback = lib.album_groups_page(&source, None, 1).unwrap().remove(0);
+        lib.db.execute_batch("CREATE TRIGGER deny_album BEFORE UPDATE ON album_memberships BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        let payload = serde_json::json!({"status":"parsed","artists":["Guest"],"album":"Album","albumArtists":["Various"]});
+        assert!(
+            lib.store_metadata(&before.asset, generation, &payload)
+                .is_err()
+        );
+        let unchanged = lib.metadata_page(&source, None, 1).unwrap().remove(0);
+        assert_eq!(unchanged.asset, before.asset);
+        assert!(unchanged.metadata.is_none());
+        assert_eq!(
+            lib.album_groups_page(&source, None, 1).unwrap()[0].key,
+            fallback.key
+        );
+        lib.db.execute_batch("DROP TRIGGER deny_album;").unwrap();
+        assert!(
+            lib.store_metadata(&before.asset, generation, &payload)
+                .unwrap()
+        );
+        assert_ne!(
+            lib.album_groups_page(&source, None, 1).unwrap()[0].key,
+            fallback.key
+        );
+        assert!(lib.album_groups_page(&source, None, 0).is_err());
+        assert!(lib.album_groups_page(&source, None, 257).is_err());
+        lib.db
+            .execute("DELETE FROM tracks WHERE asset_id=?1", [&before.asset.id])
+            .unwrap();
+        lib.db
+            .execute("DELETE FROM assets WHERE id=?1", [&before.asset.id])
+            .unwrap();
+        assert!(lib.album_groups_page(&source, None, 1).unwrap().is_empty());
+    }
 
     #[test]
     fn persisted_candidates_page_preserves_identity_and_tracks_tag_edits() {
@@ -90,6 +308,14 @@ mod tests {
             .unwrap();
         let page = lib.album_candidates_page(&source, None, 2).unwrap();
         assert_eq!(page[0].candidate, page[1].candidate);
+        let first_group = lib.album_groups_page(&source, None, 1).unwrap();
+        let next_group = lib
+            .album_groups_page(&source, Some(&first_group[0].key), 1)
+            .unwrap();
+        assert_eq!(first_group.len(), 1);
+        assert_eq!(next_group.len(), 1);
+        assert_eq!(first_group[0].track_count + next_group[0].track_count, 3);
+        assert!(lib.album_groups_page("other", None, 1).unwrap().is_empty());
         assert!(page[0].entry.favorite);
         assert!(!page[0].entry.stale);
         assert_eq!(page[0].entry.asset.track_id, assets[0].track_id);
@@ -113,6 +339,7 @@ mod tests {
         let lib = Library::open(&path).unwrap();
         let page = lib.album_candidates_page(&source, None, 3).unwrap();
         assert_ne!(page[0].candidate, page[1].candidate);
+        assert_eq!(lib.album_groups_page(&source, None, 10).unwrap().len(), 3);
         assert!(page[0].entry.favorite);
         assert_eq!(page.len(), 3);
         assert!(lib.album_candidates_page(&source, None, 0).is_err());

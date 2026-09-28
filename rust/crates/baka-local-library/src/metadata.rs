@@ -102,6 +102,7 @@ impl Library {
                 params![expected.id, serialized, search_text],
             )?;
             tx.execute("DELETE FROM artist_memberships WHERE asset_id=?1", [&expected.id])?;
+            albums::index_asset(&tx, &expected.source_id, &expected.id, Some(payload))?;
             for artist in &metadata.artists {
                 tx.execute(
                     "INSERT OR IGNORE INTO artist_memberships(source_id,name,asset_id) VALUES(?1,?2,?3)",

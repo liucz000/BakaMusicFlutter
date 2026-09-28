@@ -97,7 +97,7 @@ fn v4_favorites_migration_preserves_tracks_and_rolls_back_conflicts() {
     for conflict in [false, true] {
         let (dir, lib, source) = setup();
         lib.db
-            .execute_batch("DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
+            .execute_batch("DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
             .unwrap();
         if conflict {
             lib.db
@@ -525,7 +525,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        7
+        8
     );
     drop(library);
     assert_eq!(
@@ -841,7 +841,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                7
+                8
             );
         }
     }
@@ -986,7 +986,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
         payload["artists"] = serde_json::json!(["Same", "Same", "Other"]);
         lib.store_metadata(&asset, generation, &payload).unwrap();
         lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
-        lib.db.execute_batch("DROP TABLE artist_memberships; PRAGMA user_version=6;").unwrap();
+        lib.db.execute_batch("DROP TABLE album_memberships; DROP TABLE artist_memberships; PRAGMA user_version=6;").unwrap();
         if conflict {
             lib.db.execute_batch("CREATE INDEX artist_memberships_asset ON assets(id);").unwrap();
         }
@@ -1006,7 +1006,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
         let tracks = lib.artist_tracks(&source, "Same", None, 10).unwrap();
         assert_eq!(tracks[0].asset.id, asset.id);
         assert!(tracks[0].favorite);
-        assert_eq!(lib.db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 7);
+        assert_eq!(lib.db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 8);
         drop(lib);
         assert_eq!(Library::open(&path).unwrap().artists_page(&source, None, 10).unwrap(), artists);
     }
