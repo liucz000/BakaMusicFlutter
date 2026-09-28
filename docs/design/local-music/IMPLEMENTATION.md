@@ -1258,3 +1258,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：cargo test -p baka-core --manifest-path rust/Cargo.toml 共 47 项通过，其中新增 6 项覆盖合辑/多碟候选、同名不同艺术家、发行差异、来源与目录隔离、未知资产隔离、序列化及输入边界；git diff --check 通过。
 
 后续仍需发行线索的标签读取、平台目录身份接入、候选索引与稳定专辑身份、手动覆盖及专辑页面。没有新增设备验证，不宣称专辑功能或 P0 已完成。
+
+## 切片 75：专辑发行日期线索贯通
+
+状态：日期标签读取、持久化与 Dart 模型完成（this commit），继续 P0；专辑候选索引及页面尚未接线。
+
+- Rust 有界标签读取分别保留 releaseDate、recordingDate、originalReleaseDate，对应 Lofty ReleaseDate、RecordingDate、OriginalReleaseDate。发行日期缺失时不以录音日期或首次发行日期替代，不把重发行误标为首次发行。
+- 字段保留标签原始日期精度（去除首尾空白并沿用文本长度预算），不补月日、不进行日期猜测。版本名称 edition 的标签映射仍未实现，不从标题推断。
+- SQLite JSON 负载与 Dart LocalAudioMetadata 接纳独立可选字段；旧库缺字段仍兼容。原生存储验证非空、长度和类型，失败不覆盖既有负载；不在启动时全库补读。
+- 扩展 MP3/FLAC 真实标签测试，验证三种日期共存及不回退；数据库测试覆盖持久化、幂等和非法字段，Dart 测试覆盖旧数据默认值及日期精度。
+
+验证：baka-local-library 44 项、baka-ffi local_library::metadata::tests 6 项、Dart 模型 2 项测试通过；baka-ffi 构建通过，更新主机 DLL 后 local_library_service/local_playback 3 项通过；定向 analyze 无问题；git diff --check 通过。
+
+下一步仍需平台目录身份、专辑候选索引/永久身份与分类页面，以及旧曲目补读策略。未新增设备或大库性能证据；P1 暂不启动。

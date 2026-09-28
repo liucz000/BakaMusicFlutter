@@ -14,6 +14,9 @@ class LocalAudioMetadata {
       albumArtists = List<String>.unmodifiable(
         (json['albumArtists'] as List? ?? const []).cast<String>(),
       ),
+      releaseDate = json['releaseDate'] as String?,
+      recordingDate = json['recordingDate'] as String?,
+      originalReleaseDate = json['originalReleaseDate'] as String?,
       discNumber = json['discNumber'] as int?,
       trackNumber = json['trackNumber'] as int?,
       durationMs = json['durationMs'] as int?,
@@ -25,6 +28,10 @@ class LocalAudioMetadata {
   final List<String> artists;
   final String? album;
   final List<String> albumArtists;
+  /// Raw tag dates retain their precision; unknown values are never inferred.
+  final String? releaseDate;
+  final String? recordingDate;
+  final String? originalReleaseDate;
   final int? discNumber;
   final int? trackNumber;
   final int? durationMs;

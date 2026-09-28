@@ -115,6 +115,7 @@ pub(super) fn read(path: &Path) -> Value {
     let fallback = path.file_stem().and_then(|s| s.to_str()).and_then(text);
     let unavailable = |status| {
         json!({"status":status,"title":fallback,"artists":[],
+        "releaseDate":null,"recordingDate":null,"originalReleaseDate":null,
         "album":null,"albumArtists":[],"discNumber":null,"trackNumber":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
     };
     let Ok(file) = File::open(path) else {
@@ -167,12 +168,18 @@ pub(super) fn read(path: &Path) -> Value {
         .unwrap_or_default();
     let disc_number = tag.and_then(|tag| tag.disk()).filter(|n| *n > 0);
     let track_number = tag.and_then(|tag| tag.track()).filter(|n| *n > 0);
+    // Distinct tag semantics: never infer a release date from recording/original dates.
+    let date = |key| tag.and_then(|tag| tag.get_string(key)).and_then(text);
+    let release_date = date(ItemKey::ReleaseDate);
+    let recording_date = date(ItemKey::RecordingDate);
+    let original_release_date = date(ItemKey::OriginalReleaseDate);
     let properties = file.properties();
     let duration = u64::try_from(properties.duration().as_millis())
         .ok()
         .filter(|v| *v > 0);
     json!({"status":"parsed","title":title,"artists":artists,"album":album,
         "albumArtists":album_artists,"discNumber":disc_number,"trackNumber":track_number,
+        "releaseDate":release_date,"recordingDate":recording_date,"originalReleaseDate":original_release_date,
         "durationMs":duration,"sampleRate":properties.sample_rate(),
         "channels":properties.channels(),"bitDepth":properties.bit_depth()})
 }
@@ -311,12 +318,18 @@ mod tests {
             let mut tag = Tag::new(kind);
             tag.set_artist("Guest singer".into());
             tag.set_album("Compilation".into());
+            tag.insert_text(ItemKey::RecordingDate, "1999-03-04".into());
+            tag.insert_text(ItemKey::OriginalReleaseDate, "2000-01-02".into());
             tag.save_to_path(&path, WriteOptions::default()).unwrap();
             let missing = read(&path);
             assert_eq!(missing["albumArtists"], json!([]));
+            assert!(missing["releaseDate"].is_null());
+            assert_eq!(missing["recordingDate"], "1999-03-04");
+            assert_eq!(missing["originalReleaseDate"], "2000-01-02");
             assert!(missing["discNumber"].is_null());
             assert!(missing["trackNumber"].is_null());
             tag.insert_text(ItemKey::AlbumArtist, " Various Artists ".into());
+            tag.insert_text(ItemKey::ReleaseDate, "2026-09-28".into());
             tag.set_disk(2);
             tag.set_track(7);
             tag.save_to_path(&path, WriteOptions::default()).unwrap();
@@ -324,6 +337,9 @@ mod tests {
             let parsed = read(&path);
             assert_eq!(parsed["albumArtists"], json!(["Various Artists"]));
             assert_eq!(parsed["artists"], json!(["Guest singer"]));
+            assert_eq!(parsed["releaseDate"], "2026-09-28");
+            assert_eq!(parsed["recordingDate"], "1999-03-04");
+            assert_eq!(parsed["originalReleaseDate"], "2000-01-02");
             assert_eq!(parsed["discNumber"], 2);
             assert_eq!(parsed["trackNumber"], 7);
             assert_eq!(std::fs::read(&path).unwrap(), original);

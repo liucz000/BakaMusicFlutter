@@ -12,6 +12,9 @@ struct Metadata {
     album: Option<String>,
     #[serde(default)]
     album_artists: Vec<String>,
+    release_date: Option<String>,
+    recording_date: Option<String>,
+    original_release_date: Option<String>,
     disc_number: Option<u32>,
     track_number: Option<u32>,
     duration_ms: Option<u64>,
@@ -40,6 +43,8 @@ impl Library {
         if metadata.status != "parsed"
             || metadata.album_artists.len() > 32
             || metadata.album_artists.iter().any(|s| !valid_text(s))
+            || [&metadata.release_date, &metadata.recording_date, &metadata.original_release_date]
+                .into_iter().flatten().any(|s| !valid_text(s))
             || metadata.disc_number == Some(0)
             || metadata.track_number == Some(0)
             || metadata.artists.len() > 32

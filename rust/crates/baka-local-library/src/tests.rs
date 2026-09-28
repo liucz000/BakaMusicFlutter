@@ -1047,6 +1047,9 @@ fn album_context_is_optional_validated_and_durable() {
     assert!(lib.store_metadata(&initial.asset, generation, &payload).unwrap());
     let before = lib.metadata_page(&source, None, 1).unwrap().remove(0);
     payload["albumArtists"] = serde_json::json!(["Various Artists"]);
+    payload["releaseDate"] = serde_json::json!("2026-09-28");
+    payload["recordingDate"] = serde_json::json!("1999");
+    payload["originalReleaseDate"] = serde_json::json!("2000-01");
     payload["discNumber"] = serde_json::json!(2);
     payload["trackNumber"] = serde_json::json!(7);
     assert!(lib.store_metadata(&before.asset, generation, &payload).unwrap());
@@ -1058,6 +1061,9 @@ fn album_context_is_optional_validated_and_durable() {
         ("albumArtists", serde_json::json!([" "])),
         ("albumArtists", serde_json::json!(["x".repeat(4097)])),
         ("albumArtists", serde_json::json!(vec!["a"; 33])),
+        ("releaseDate", serde_json::json!(" ")),
+        ("recordingDate", serde_json::json!("x".repeat(4097))),
+        ("originalReleaseDate", serde_json::json!(2026)),
         ("discNumber", serde_json::json!(0)),
         ("trackNumber", serde_json::json!(-1)),
         ("trackNumber", serde_json::json!(4294967296u64)),
