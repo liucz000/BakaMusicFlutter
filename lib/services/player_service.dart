@@ -36,6 +36,11 @@ import 'audio_compatibility.dart';
 import 'audio_route_policy.dart';
 import 'ios_audio_route.dart';
 
+Uri? _artworkUri(Track track) {
+  final url = artworkUrlForTrack(track);
+  return url == null ? null : Uri.tryParse(url);
+}
+
 enum BakaLoopMode { off, one, all }
 
 @immutable
@@ -129,7 +134,9 @@ class BakaAudioHandler extends BaseAudioHandler {
         'video:${track.platform}:${track.raw['videoId'] ?? track.raw['mv'] ?? track.id}';
     final previous = mediaItem.value;
     if (previous?.id != id || previous?.duration != duration) {
-      final artwork = track.artwork ?? track.raw['coverImg']?.toString();
+      final artwork = track.isLocal
+          ? artworkUrlForTrack(track)
+          : track.artwork ?? track.raw['coverImg']?.toString();
       mediaItem.add(
         MediaItem(
           id: id,
@@ -292,7 +299,7 @@ class BakaAudioHandler extends BaseAudioHandler {
         title: _bluetoothLyric ?? track.title,
         artist: track.artists.join(', '),
         album: track.album ?? track.platform,
-        artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
+        artUri: _artworkUri(track),
         artHeaders: kArtworkRequestHeaders,
       ),
     );
@@ -315,7 +322,7 @@ class BakaAudioHandler extends BaseAudioHandler {
       title: track.title,
       artist: track.artists.join(', '),
       album: track.album ?? track.platform,
-      artUri: track.artwork == null ? null : Uri.tryParse(track.artwork!),
+      artUri: _artworkUri(track),
       artHeaders: kArtworkRequestHeaders,
       duration: track.durationMs == null || track.durationMs! <= 0
           ? null
@@ -497,7 +504,12 @@ class PlayerService {
     handler.onToggleFavorite = _toggleNotificationFavorite;
     currentTrack.addListener(_refreshNotificationFavorite);
     currentTrack.addListener(() {
-      unawaited(FlowingBackground.preload(currentTrack.value?.artwork));
+      final track = currentTrack.value;
+      unawaited(
+        FlowingBackground.preload(
+          track == null ? null : artworkUrlForTrack(track),
+        ),
+      );
     });
     LibraryService.instance.favoritesRevision.addListener(
       _refreshNotificationFavorite,
@@ -806,7 +818,7 @@ class PlayerService {
           current.platform == track.platform &&
           current.id == track.id) {
         handler.publishMusicMediaItem(
-          item.copyWith(artUri: Uri.tryParse(current.artwork ?? '')),
+          item.copyWith(artUri: _artworkUri(current)),
         );
       }
     }

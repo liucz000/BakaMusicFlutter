@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -130,6 +131,55 @@ void main() {
     expect(player.stops, 0);
     await player.dispose();
   });
+
+  test(
+    'local media artwork rejects remote metadata and preserves device covers',
+    () async {
+      Track local(String url) => Track(
+        platform: Track.localPlatform,
+        id: 'local-art',
+        title: 'Local',
+        artwork: url,
+      );
+      for (final url in [
+        'https://example.test/cover.jpg',
+        'http://example.test/cover.jpg',
+        '//example.test/cover.jpg',
+        'file://server/share/cover.jpg',
+        'file:////server/share/cover.jpg',
+        'file:///folder%5c%5cserver/cover.jpg',
+        'relative-cover.jpg',
+      ]) {
+        expect(artworkUrlForTrack(local(url)), isNull, reason: url);
+      }
+      const cover = 'file:///music/cover.jpg';
+      expect(artworkUrlForTrack(local(cover)), cover);
+      const remote = 'https://example.test/online.jpg';
+      expect(
+        artworkUrlForTrack(
+          Track(platform: 'test', id: 1, title: 'Online', artwork: remote),
+        ),
+        remote,
+      );
+
+      final player = ControlledAudioPlayer();
+      final handler = BakaAudioHandler(audioPlayer: player);
+      final loading = handler.playTrack(
+        local(remote),
+        MediaSource(url: 'file:///music/song.wav'),
+      );
+      await player.loadStarted.future;
+      player.loaded.complete(const Duration(minutes: 3));
+      await loading;
+      expect(handler.mediaItem.value?.artUri, isNull);
+      handler.updateTrackMetadata(local(cover));
+      expect(handler.mediaItem.value?.artUri, Uri.parse(cover));
+      handler.updateTrackMetadata(local(remote));
+      expect(handler.mediaItem.value?.artUri, isNull);
+      expect(player.plays, 1);
+      await player.dispose();
+    },
+  );
 
   test(
     'pending platform load can be interrupted without waiting for buffering',

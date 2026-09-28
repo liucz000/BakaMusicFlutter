@@ -4,6 +4,26 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../data/model/models.dart';
+
+/// Local tracks may publish an on-device cover, never a network URL from saved
+/// metadata. This also protects OS media clients, which fetch art independently.
+String? artworkUrlForTrack(Track track) {
+  final url = track.artwork;
+  if (!track.isLocal || url == null) return url;
+  final uri = Uri.tryParse(url);
+  return uri != null &&
+          uri.scheme == 'file' &&
+          uri.authority.isEmpty &&
+          uri.path.startsWith('/') &&
+          !uri.path.startsWith('//') &&
+          !uri.pathSegments.any(
+            (part) => part.contains(r'\') || part.contains('/'),
+          )
+      ? url
+      : null;
+}
+
 const Map<String, String> kArtworkRequestHeaders = {
   HttpHeaders.acceptHeader:
       'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',

@@ -168,13 +168,24 @@ void main() {
                   'id': 'local-$i',
                   'assetId': 'asset-$i',
                   'title': 'Local $i',
-                  if (i > 0) 'artwork': 'https://example.invalid/remote.jpg',
+                  'artwork': 'https://example.invalid/local-current.jpg',
                 },
               },
           ],
         }),
       );
-      await player.restoreFromPrefs();
+      var clients = 0;
+      await HttpOverrides.runZoned(
+        () async {
+          await player.restoreFromPrefs();
+          await Future<void>.delayed(Duration.zero);
+        },
+        createHttpClient: (_) {
+          clients++;
+          throw StateError('local artwork must not create an HTTP client');
+        },
+      );
+      expect(clients, 0);
       for (final size in [const Size(390, 844), const Size(1000, 600)]) {
         await mount(tester, size, localWorkspace: true);
         await open(tester);
