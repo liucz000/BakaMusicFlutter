@@ -148,6 +148,17 @@ enum Action {
         observations: Vec<Input>,
         complete: bool,
     },
+    FoldersPage {
+        source: String,
+        after_id: Option<String>,
+        limit: u32,
+    },
+    FolderTracks {
+        source: String,
+        directory_id: String,
+        after_id: Option<String>,
+        limit: u32,
+    },
     AlbumGroupsPage {
         source: String,
         after_key: Option<String>,
@@ -622,6 +633,10 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.fail(&source, counter(&generation)?)?;
             Value::Null
         }
+        Action::FoldersPage { source, after_id, limit } =>
+            json!(library.folders_page(&source, after_id.as_deref(), limit)?),
+        Action::FolderTracks { source, directory_id, after_id, limit } =>
+            json!(library.folder_tracks(&source, &directory_id, after_id.as_deref(), limit)?),
         Action::AlbumGroupsPage { source, after_key, limit } =>
             json!(library.album_groups_page(&source, after_key.as_deref(), limit)?),
         Action::AlbumGroupTracks { source, key, after_id, limit } =>

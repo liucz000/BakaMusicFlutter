@@ -210,6 +210,15 @@ void main() {
       expect((await library.albumGroupsPage(source.id, afterKey: groups.single.key)).length, 1);
       await expectLater(library.albumGroupsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
       await expectLater(library.albumGroupTracks(source.id, '', limit: 1), throwsA(isA<RustBridgeException>()));
+      final folders = await library.foldersPage(source.id, limit: 1);
+      expect(folders.single.relativeDirectory, '');
+      expect(folders.single.trackCount, 2);
+      expect(await library.foldersPage(source.id, afterId: folders.single.directoryId), isEmpty);
+      final folderMembers = await library.folderTracks(source.id, folders.single.directoryId, limit: 1);
+      expect(folderMembers.single.asset.id, persisted.asset.id);
+      expect((await library.folderTracks(source.id, folders.single.directoryId, afterId: persisted.asset.id)).length, 1);
+      expect(await library.folderTracks('other', folders.single.directoryId), isEmpty);
+      await expectLater(library.foldersPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
       final candidatePage = await library.albumCandidatesPage(source.id, limit: 1);
       expect(candidatePage.single.entry.asset.trackId, persisted.asset.trackId);
       expect(candidatePage.single.candidate.kind, 'asset');

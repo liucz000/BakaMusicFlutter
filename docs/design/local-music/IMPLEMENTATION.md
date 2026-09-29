@@ -1383,3 +1383,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：baka-local-library 52 项通过；baka-ffi 构建通过；新主机 DLL 下 local_library_service/local_playback 3 项通过；git diff --check 通过。无新增设备验收或大库性能证据。
 
 下一步实现来源内目录分页/精确成员查询，再接 UI 和 SAF 父目录信息。专辑目录回退尚未使用此表，避免在未设计稳定身份与回填策略前改变现有候选。P1 暂不启动。
+
+## 切片 85：来源内文件夹与成员分页接口
+
+状态：目录索引查询、FFI 与 Dart 服务完成（this commit），继续 P0；上一切片 84 已签名提交 9689df0。
+
+- folders_page 基于 sourceId/directoryId 索引聚合直接成员数量，以目录 ID 的 BINARY 顺序 keyset 分页，限制 1–256 项，返回根内相对目录供展示。空相对目录表示已知选择根，不表示未知父目录。
+- folder_tracks 按来源和完整 directoryId 精确匹配，assetId 分页；LEFT JOIN 元数据保留未解析、失联资产、收藏和过期状态。不是递归后代查询，也不做路径前缀猜测。
+- FoldersPage/FolderTracks 命令与 Dart foldersPage/folderTracks、LocalFolder 模型接通；没有 Flutter 全库聚合。仅有已保存目录信息的资产出现，旧库需重扫，SAF 尚未提供目录信息。
+
+验证：baka-local-library 53 项通过，新增真实扫描、根/子目录计数、精确成员与来源隔离、分页、参数错误、失联重开及收藏保留验证；baka-ffi 构建通过；新主机 DLL 下 local_library_service/local_playback 3 项通过，覆盖目录及成员真实 ABI；服务 analyze 无问题；git diff --check 通过。
+
+剩余：文件夹 UI、Android SAF 父目录、自然排序与递归导航策略。当前稳定 ID 顺序不等于设计要求的自然排序；无新增设备证据，P1 暂不启动。

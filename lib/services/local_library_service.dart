@@ -617,11 +617,46 @@ class LocalLibraryService {
   );
 
   /// Bounded full group snapshot in native disc/track order. Recheck availability before play.
-  Future<LocalPlaylistPlayback> albumPlayback(String source, String key) async =>
-      LocalPlaylistPlayback.fromJson(
-        await _action({'op': 'albumPlayback', 'source': source, 'key': key})
-            as Map<String, dynamic>,
-      );
+  Future<LocalPlaylistPlayback> albumPlayback(
+    String source,
+    String key,
+  ) async => LocalPlaylistPlayback.fromJson(
+    await _action({'op': 'albumPlayback', 'source': source, 'key': key})
+        as Map<String, dynamic>,
+  );
+
+  /// Persisted immediate parents, including unavailable assets. Not a recursive tree.
+  Future<List<LocalFolder>> foldersPage(
+    String source, {
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'foldersPage',
+      'source': source,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalFolder.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
+  Future<List<LocalMetadataEntry>> folderTracks(
+    String source,
+    String directoryId, {
+    String? afterId,
+    int limit = 50,
+  }) async => List.unmodifiable(
+    (await _action({
+      'op': 'folderTracks',
+      'source': source,
+      'directoryId': directoryId,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
 
   /// Indexed candidate groups; keys are opaque cursors, not permanent album IDs.
   Future<List<LocalAlbumGroup>> albumGroupsPage(
@@ -850,5 +885,15 @@ class LocalAlbumGroup {
   final List<String> displayAlbumArtists;
   final String key;
   final LocalAlbumCandidate candidate;
+  final int trackCount;
+}
+
+class LocalFolder {
+  LocalFolder.fromJson(Map<String, dynamic> json)
+    : directoryId = json['directoryId'] as String,
+      relativeDirectory = json['relativeDirectory'] as String,
+      trackCount = (json['trackCount'] as num).toInt();
+  final String directoryId;
+  final String relativeDirectory;
   final int trackCount;
 }
