@@ -838,5 +838,8 @@
   "未知专辑": "Unknown album",
   "播放整张专辑": "Play entire album",
   "专辑曲目为空或来源暂不可用，当前队列保持不变。": "No playable album tracks or the source is unavailable. Your queue is unchanged.",
-  "专辑曲目过多，请选择单曲播放。当前队列保持不变。": "Too many album tracks. Choose a single track to play. Your queue is unchanged."
+  "专辑曲目过多，请选择单曲播放。当前队列保持不变。": "Too many album tracks. Choose a single track to play. Your queue is unchanged.",
+  "文件夹": "Folders",
+  "根目录": "Root folder",
+  "暂无文件夹信息，已有曲目仍可在歌曲列表查看。": "No folder information yet. Existing tracks are still available in the song list."
 }

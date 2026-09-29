@@ -25,6 +25,7 @@ class LocalTrackList extends StatefulWidget {
     this.header,
     this.artist,
     this.album,
+    this.folder,
   });
   final LocalLibraryService library;
 
@@ -32,6 +33,7 @@ class LocalTrackList extends StatefulWidget {
   final String? source;
   final String? artist;
   final LocalAlbumGroup? album;
+  final LocalFolder? folder;
   final Future<void> Function(Track track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
 
@@ -77,7 +79,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
         oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
         oldWidget.artist != widget.artist ||
-        oldWidget.album?.key != widget.album?.key;
+        oldWidget.album?.key != widget.album?.key ||
+        oldWidget.folder?.directoryId != widget.folder?.directoryId;
     if (sourceChanged) {
       _favoritesOnly = widget.source == null;
       _ownerRevision++;
@@ -92,7 +95,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
         oldWidget.source != widget.source ||
         oldWidget.revision != widget.revision ||
         oldWidget.artist != widget.artist ||
-        oldWidget.album?.key != widget.album?.key) {
+        oldWidget.album?.key != widget.album?.key ||
+        oldWidget.folder?.directoryId != widget.folder?.directoryId) {
       _load(reset: true);
     }
   }
@@ -191,6 +195,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final rows = sourceId == null
           ? await library.allFavoritesPage(
               query: _query.isEmpty ? null : _query,
+              afterId: _cursor,
+              limit: _pageSize,
+            )
+          : widget.folder != null
+          ? await library.folderTracks(
+              sourceId,
+              widget.folder!.directoryId,
               afterId: _cursor,
               limit: _pageSize,
             )
@@ -450,6 +461,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 Text(
                   widget.source == null
                       ? tr('全部本地收藏')
+                      : widget.folder != null
+                      ? (widget.folder!.relativeDirectory.isEmpty
+                            ? tr('根目录')
+                            : widget.folder!.relativeDirectory)
                       : widget.album != null
                       ? widget.album!.displayAlbum ?? tr('未知专辑')
                       : widget.artist ?? _source?.label ?? tr('本地曲目'),
@@ -493,7 +508,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 if (_playlistAdded) Text(tr('已添加到歌单')),
                 if (widget.source != null &&
                     widget.artist == null &&
-                    widget.album == null)
+                    widget.album == null &&
+                    widget.folder == null)
                   Wrap(
                     spacing: 8,
                     children: [
@@ -521,7 +537,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
                       ),
                     ],
                   ),
-                if (widget.artist == null && widget.album == null)
+                if (widget.artist == null &&
+                    widget.album == null &&
+                    widget.folder == null)
                   TextField(
                     key: const ValueKey('local-library-search'),
                     controller: _search,
