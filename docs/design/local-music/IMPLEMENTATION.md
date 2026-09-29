@@ -1408,3 +1408,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：local_folders_page/local_albums_page/local_track_list 及三组规定导航回归共 38 项通过；新用例覆盖目录/成员分页、收藏保持游标、稳定播放身份、离线阻止播放和失败重试；4 份 Dart 文件定向 analyze 无问题；git diff --check 通过。导航回归是主机测试，不是设备证明。
 
 下一步继续 P0：Android SAF 父目录信息、自然排序/目录导航、默认本地启动与在线解锁生命周期、设备离线验收；P1 暂不启动。
+
+## 切片 87：Android 托管复制导入的目录端到端回归
+
+状态：补齐当前 Android 导入架构的主机集成验证（this commit），继续 P0；本切片不增加 SAF 目录树能力。
+
+- 重新核对实现：AndroidLocalAudioImport 使用 SAF 单文件选择，Kotlin 将流原子复制到私有 local_music_imports，Flutter 再启动 Rust 路径扫描。当前没有 SAF tree 枚举器，因此不能从原 provider URI 推断父目录。
+- 新测试 mock 仅限平台通道返回，用真实 LocalMusicSession、Rust C ABI、临时文件和 SQLite 验证托管根目录的 folder 查询与成员身份；同一托管文件替换后再导入保留来源/资产/曲目 ID 和收藏，关闭重开后目录及收藏保留。
+- 明确此前“SAF 父目录尚未接线”的范围：现有托管副本已使用真实私有根目录；待实现的是独立的 SAF 目录树授权/枚举/恢复，并非恢复单文件提供方的原父目录。文件夹页面展示副本位置符合当前复制导入语义。
+
+验证：android_local_audio_import/local_music_session 共 5 项通过；定向 analyze 无问题；git diff --check 通过。首次测试发现 Windows canonical 路径字符串有设备前缀差异，改用文件系统身份比较后通过。未运行 Android picker、provider 或设备，不能作为设备验收。
+
+下一步仍为 P0：SAF 目录树适配、自然排序、默认本地启动与在线解锁生命周期以及设备离线验证；P1 暂不启动。
