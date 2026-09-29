@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:baka_music/services/workspace_service.dart';
@@ -7,6 +8,94 @@ import 'package:flutter_test/flutter_test.dart';
 import 'workspace_service_test.dart' show NativeWorkspaceFixture;
 
 void main() {
+  for (final (duringStart, failStop) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    test(
+      'terminal close reverses producers and blocks reopening; duringStart=$duringStart failStop=$failStop',
+      () async {
+        final native = NativeWorkspaceFixture();
+        final service = WorkspaceService(
+          invoke: (command) async => native.call(command),
+          read: () async => jsonEncode({
+            'version': 1,
+            'onlineUnlocked': true,
+            'startupMode': 'rememberLast',
+            'lastMode': 'online',
+          }),
+          write: (_) async {},
+        );
+        addTearDown(() {
+          service.dispose();
+          native.dispose();
+        });
+        final started = Completer<void>();
+        final release = Completer<void>();
+        final events = <String>[];
+        final startup = WorkspaceStartup(
+          openPolicy: () async {
+            await service.restore();
+            return service;
+          },
+          openLocal: () async {},
+          onlineSteps: [
+            WorkspaceStartupStep(WorkspaceNetworkCapability.plugin, (
+              _,
+              _,
+            ) async {
+              events.add('start A');
+              started.complete();
+              if (duringStart) await release.future;
+            }, stop: () async => events.add('stop A')),
+            WorkspaceStartupStep(
+              WorkspaceNetworkCapability.update,
+              (_, _) async {
+                events.add('start B');
+              },
+              stop: () async {
+                events.add('stop B');
+                if (failStop) throw StateError('stop B failed');
+              },
+            ),
+          ],
+        );
+        final opening = startup.open();
+        final checked = duringStart
+            ? expectLater(opening, throwsStateError)
+            : opening;
+        await started.future;
+        if (!duringStart) await opening;
+        final closing = startup.close();
+        expect(identical(closing, startup.close()), isTrue);
+        release.complete();
+        await checked;
+        if (failStop) {
+          await expectLater(
+            closing,
+            throwsA(
+              isA<WorkspaceStartupFailure>().having(
+                (e) => e.cleanupErrors.length,
+                'cleanup errors',
+                1,
+              ),
+            ),
+          );
+        } else {
+          await closing;
+        }
+        expect(
+          events,
+          duringStart
+              ? ['start A', 'stop A']
+              : ['start A', 'start B', 'stop B', 'stop A'],
+        );
+        await expectLater(startup.open(), throwsStateError);
+      },
+    );
+  }
+
   for (final cleanupFails in [false, true]) {
     test(
       'partial startup rolls back all attempted steps; cleanup failure=$cleanupFails',

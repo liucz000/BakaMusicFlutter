@@ -1499,3 +1499,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：android_local_music_runtime/android_local_directory/android_local_music_legacy_startup 共 16 项通过；2 份 Dart 文件定向 analyze 无问题；git diff --check 通过。没有新增 Android 设备证明。
 
 默认本地启动、在线解锁生命周期及设备离线验收仍待完成，P1 暂不启动。
+
+## 切片 94：启动 owner 的对称关闭生命周期
+
+状态：WorkspaceStartup 增加终止关闭能力（this commit），推进 P0 服务生命周期主线；生产 main 和各服务步骤仍待接线。P0 总进度审计已提交 be07c3c。
+
+- close 合并并发调用，关闭后禁止重新 open；成功启动的在线步骤按逆序停止，本地初始化资源不由此关闭。
+- 启动过程中请求关闭会阻止后续步骤，等待当前 start 返回后走既有回滚；同一步骤不重复 stop。失败启动的清理错误在 close 时仍可见。
+- 某个 stop 失败时继续清理其余步骤，并通过 WorkspaceStartupFailure 汇总错误；不得据此声称网络已停止。失败关闭不自动重试，重新建立 owner 前需要调用方处理残留资源。
+- 此接口不改变 Rust 工作区模式，也不代替传输许可和 socket 取消。挂起的 start/stop 仍可能使关闭等待；生产服务必须提供可结束的生命周期契约。
+
+验证：workspace_startup_coordinator/workspace_startup 共 10 项通过，使用真实 Rust 工作区策略与受控服务回调，新增成功关闭、启动中关闭、重复关闭/禁止重开及停止失败继续清理验证；2 份 Dart 文件定向 analyze 无问题；git diff --check 通过。新增失败夹具首次未实际抛错，修正夹具后全部重跑通过。无设备或生产服务停止证明。
+
+下一步将具体生产服务适配为可启动/可停止步骤，并接工作区切换；默认入口和在线解锁尚未完成，P1 不启动。
