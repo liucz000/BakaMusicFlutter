@@ -7,6 +7,67 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('native missing-directory binding reports recoverable code and permits retry', () async {
+    final directory = await Directory.systemTemp.createTemp('baka-bind-retry-');
+    final bridge = await RustBridge.ensureCore();
+    final service = await LocalLibraryService.open(
+      bridge: bridge,
+      directory: directory.path,
+    );
+    addTearDown(() async {
+      await service.close();
+      await directory.delete(recursive: true);
+    });
+    var source = await service.registerSource(
+      label: 'Music',
+      kind: LocalSourceKind.directory,
+      grantRef: 'bind-retry',
+    );
+    source = await service.setSourceAvailability(
+      source: source.id,
+      generation: source.generation,
+      availability: LocalSourceAvailability.available,
+    );
+    final media = Directory('${directory.path}/missing-media');
+    await expectLater(
+      service.bindDirectoryImport(
+        source: source.id,
+        generation: source.generation,
+        grantRef: source.grantRef!,
+        directory: media.path,
+      ),
+      throwsA(
+        isA<RustBridgeException>().having(
+          (e) => e.message,
+          'message',
+          'local_library_invalid_directory',
+        ),
+      ),
+    );
+    source = await service.setSourceAvailability(
+      source: source.id,
+      generation: source.generation,
+      availability: LocalSourceAvailability.offline,
+    );
+    expect(
+      (await service.source(source.id)).availability,
+      LocalSourceAvailability.offline,
+    );
+    await media.create();
+    source = await service.setSourceAvailability(
+      source: source.id,
+      generation: source.generation,
+      availability: LocalSourceAvailability.available,
+    );
+    final bound = await service.bindDirectoryImport(
+      source: source.id,
+      generation: source.generation,
+      grantRef: source.grantRef!,
+      directory: media.path,
+    );
+    expect(await FileSystemEntity.identical(bound, media.path), isTrue);
+    expect(await service.page(source.id), isEmpty);
+  });
 
   test(
     'local batches use actual C ABI on core engine and survive reopen',

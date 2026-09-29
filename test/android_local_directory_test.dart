@@ -1,3 +1,4 @@
+import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/android_local_directory.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
@@ -69,6 +70,25 @@ class Session extends Fake implements LocalMusicSession {
 }
 
 class MultipleLibrary extends Library {
+  String? bindingFailure;
+  @override
+  Future<String> bindDirectoryImport({
+    required String source,
+    required String generation,
+    required String grantRef,
+    required String directory,
+  }) async {
+    if (source == 'a' && bindingFailure != null) {
+      throw RustBridgeException(bindingFailure!);
+    }
+    return super.bindDirectoryImport(
+      source: source,
+      generation: generation,
+      grantRef: grantRef,
+      directory: directory,
+    );
+  }
+
   final roots = <String, LocalSource>{
     for (final id in ['a', 'b'])
       id: LocalSource.fromJson({
@@ -124,6 +144,74 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  test('root disappearing between probe and bind stays offline while later roots restore', () async {
+    final session = MultipleSession();
+    session.library.bindingFailure = 'local_library_invalid_directory';
+    final adapter = AndroidLocalDirectory(
+      requestAccess: () async => fail('unexpected prompt'),
+    );
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => {
+        'availability': 'available',
+        'directory': (call.arguments as Map)['directory'],
+      },
+    );
+    await adapter.restore(session);
+    expect(
+      session.library.roots['a']!.availability,
+      LocalSourceAvailability.offline,
+    );
+    expect(
+      session.library.roots['b']!.availability,
+      LocalSourceAvailability.available,
+    );
+    expect(session.library.bindings, ['/storage/b']);
+    expect(session.selected!.id, 'b');
+    expect(session.imports, isEmpty);
+    session.library.bindingFailure = null;
+    await adapter.restore(session);
+    expect(
+      session.library.roots['a']!.availability,
+      LocalSourceAvailability.available,
+    );
+    expect(session.library.bindings, [
+      '/storage/b',
+      '/storage/a',
+      '/storage/b',
+    ]);
+    expect(session.imports, isEmpty);
+  });
+
+  test('binding protocol and storage failures are not disguised as offline volumes', () async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => {
+        'availability': 'available',
+        'directory': (call.arguments as Map)['directory'],
+      },
+    );
+    for (final failure in [
+      'local_library_binding_mismatch',
+      'database_failure',
+    ]) {
+      final session = MultipleSession();
+      session.library.bindingFailure = failure;
+      await expectLater(
+        AndroidLocalDirectory().restore(session),
+        throwsA(
+          isA<RustBridgeException>().having(
+            (e) => e.message,
+            'message',
+            failure,
+          ),
+        ),
+      );
+      expect(session.library.bindings, isEmpty);
+      expect(session.imports, isEmpty);
+    }
+  });
+
   test('failed volume probe preserves root and restores subsequent pages; retry recovers', () async {
     final session = MultipleSession();
     var broken = true;

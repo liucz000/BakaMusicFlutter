@@ -1459,3 +1459,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：local_folders_page/local_albums_page/local_track_list 共 17 个不同用例通过（新增迟到测试后文件夹套件 3 项重跑通过）；三组规定导航回归 23 项通过；4 份 Dart 文件定向 analyze 无问题；git diff --check 通过。均为主机测试，无新增设备验收。
 
 范围：整目录播放仅含当前目录直接成员，沿用 assetId 顺序；递归播放、文件名自然播放顺序及听书进度记忆未实现。默认本地启动、在线解锁生命周期、SAF 目录树与设备离线验收仍待完成，P1 暂不启动。
+
+## 切片 91：启动目录核验与原生绑定之间的失联恢复
+
+状态：修复 Android 原目录恢复时的文件系统竞态（this commit），继续 P0。
+
+- 启动恢复先由平台核验目录，再由 Rust 绑定；若卷在两步之间移除、路径失效或被替换为非目录，Rust 返回 local_library_invalid_directory。此前异常中断整个 runtime 恢复，后续正常来源无法绑定。
+- 现在仅对这一明确错误把该来源设为 offline，保留记录并继续后续来源分页；重连后再次恢复可以重新绑定。使用核验后返回的最新 generation 更新可用性，仍由 Rust 执行代际校验及失效处理。
+- 其他绑定协议、代际或数据库错误仍向上传递，不伪装成卷离线；不扫描、不弹权限、不更改队列。
+- 核对现有正式 Android 入口为 AndroidLocalDirectory 原目录路径适配，托管单文件导入是兼容路径；此修复针对原目录恢复，不增加通用 SAF tree 枚举。
+
+验证：android_local_directory 11 项通过，覆盖绑定失败后继续下一页、重连重试和非预期错误传播；local_library_service/android_local_music_runtime/android_local_music_legacy_startup 共 5 项通过，其中真实 Rust C ABI 验证精确错误码、离线持久状态及重建目录后的绑定恢复；3 份 Dart 文件定向 analyze 无问题；git diff --check 通过。没有 Android 拔盘或权限撤销设备证明。
+
+默认本地启动仍为 opt-in，在线解锁后的服务生命周期及工作区切换未接齐，本次未改变默认入口；P1 暂不启动。

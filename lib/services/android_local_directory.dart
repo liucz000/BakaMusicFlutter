@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../download/download_directory.dart';
+import '../rust/bridge.dart';
 import 'local_library_service.dart';
 import 'local_music_session.dart';
 
@@ -86,13 +87,24 @@ class AndroidLocalDirectory {
           availability: effective,
         );
         if (effective == LocalSourceAvailability.available) {
-          await session.library.bindDirectoryImport(
-            source: updated.id,
-            generation: updated.generation,
-            grantRef: updated.grantRef!,
-            directory: canonical!,
-          );
-          selected = updated.id;
+          try {
+            await session.library.bindDirectoryImport(
+              source: updated.id,
+              generation: updated.generation,
+              grantRef: updated.grantRef!,
+              directory: canonical!,
+            );
+            selected = updated.id;
+          } on RustBridgeException catch (error) {
+            // The volume can disappear after the platform probe. Only this
+            // native filesystem validation failure is recoverable here.
+            if (error.message != 'local_library_invalid_directory') rethrow;
+            await session.library.setSourceAvailability(
+              source: updated.id,
+              generation: updated.generation,
+              availability: LocalSourceAvailability.offline,
+            );
+          }
         }
         selected ??= updated.id;
       }
