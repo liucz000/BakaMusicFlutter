@@ -641,6 +641,18 @@ class LocalLibraryService {
     ),
   );
 
+  /// Full direct-member snapshot in native asset-ID order; recheck before play.
+  Future<LocalPlaylistPlayback> folderPlayback(
+    String source,
+    String directoryId,
+  ) async => LocalPlaylistPlayback.fromJson(
+    await _action({
+      'op': 'folderPlayback',
+      'source': source,
+      'directoryId': directoryId,
+    }) as Map<String, dynamic>,
+  );
+
   Future<List<LocalMetadataEntry>> folderTracks(
     String source,
     String directoryId, {

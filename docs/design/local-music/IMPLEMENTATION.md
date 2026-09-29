@@ -1433,3 +1433,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：baka-core 48 项、baka-local-library 54 项通过；baka-ffi 构建通过；更新主机 DLL 后 local_library_service/local_playback/local_folders_page 共 4 项通过；git diff --check 通过。无新增设备证明。
 
 下一步仍为 P0：SAF 目录树适配、目录导航策略、默认本地启动与在线解锁生命周期以及设备离线验证；P1 暂不启动。
+
+## 切片 89：完整目录播放快照接口
+
+状态：Rust、FFI 和 Dart 目录播放快照完成（this commit），继续 P0；目录详情的整目录播放按钮尚未接线。
+
+- folder_playback 在同一 SQLite 读取事务中按来源和完整 directoryId 获取全部直接成员，跨越查询分页，按 assetId 排序，与当前详情成员列表一致。不会按路径前缀混入子目录，也不跨来源。
+- 来源离线或资产失联时计入 skipped；最多检查 10,000 个成员，可播放条目的序列化累计预算为 8 MiB，超过时整体返回 local_library_folder_too_large，不返回截断队列。该预算不代表进程内存峰值上限。
+- 新增 FolderPlayback 命令和 Dart folderPlayback，复用既有播放快照模型。调用者仍需在实际播放前复查来源可用性，快照不保证稍后的文件仍存在。
+- 新增 300 项跨页、精确目录/来源隔离、子目录排除、离线/失联跳过、容量失败后恢复及空目录/无效输入测试；真实 C ABI 测试验证导入目录的完整成员身份和空结果。
+
+验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml 55 项通过；baka-ffi 构建通过；更新主机 DLL 后 local_library_service/local_playback 3 项通过；服务和测试定向 dart analyze 无问题；git diff --check 通过。
+
+下一步接目录详情的整目录播放与替换队列确认。文件名自然播放顺序、递归目录和听书进度不在本接口承诺内；P1 目录听书未启动。默认本地启动、在线解锁生命周期、SAF 目录树适配及设备离线验收仍待完成，本次无新增设备证明。

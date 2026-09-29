@@ -51,6 +51,8 @@ pub enum Error {
     ArtistTooLarge,
     #[error("local_library_album_too_large")]
     AlbumTooLarge,
+    #[error("local_library_folder_too_large")]
+    FolderTooLarge,
     #[error("local_library_source_unavailable")]
     SourceUnavailable,
     #[error("local_library_replayed_batch_differs")]

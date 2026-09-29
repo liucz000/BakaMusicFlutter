@@ -12,6 +12,42 @@ pub struct FolderSummary {
 }
 
 impl Library {
+    /// Snapshot direct members in asset-ID order, matching folder_tracks.
+    /// Not recursive, filename ordering, or an audiobook progress contract.
+    pub fn folder_playback(&self, source: &str, directory_id: &str) -> Result<serde_json::Value> {
+        let tx = self.db.unchecked_transaction()?;
+        let available = self.source(source)?.availability == "available";
+        let mut tracks = Vec::new();
+        let mut skipped = 0;
+        let mut count = 0;
+        let mut bytes = 0;
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = self.folder_tracks(source, directory_id, cursor.as_deref(), 256)?;
+            if page.is_empty() {
+                break;
+            }
+            count += page.len();
+            if count > 10_000 {
+                return Err(Error::FolderTooLarge);
+            }
+            for entry in page {
+                cursor = Some(entry.asset.id.clone());
+                if !available || !entry.asset.available {
+                    skipped += 1;
+                    continue;
+                }
+                bytes += serde_json::to_vec(&entry)?.len();
+                if bytes > 8 * 1024 * 1024 {
+                    return Err(Error::FolderTooLarge);
+                }
+                tracks.push(entry);
+            }
+        }
+        tx.commit()?;
+        Ok(serde_json::json!({"tracks": tracks, "skipped": skipped}))
+    }
+
     /// Natural relative-path order with exact directory-ID tie breaking.
     /// Only persisted parents with direct audio members appear, including missing assets.
     pub fn folders_page(
@@ -86,6 +122,129 @@ impl Library {
 mod tests {
     use super::*;
     use crate::directory_import::DirectoryImport;
+
+    #[test]
+    fn snapshot_crosses_pages_isolates_direct_members_and_recovers_after_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        for batch in 0..3 {
+            lib.commit_batch(
+                &source,
+                generation,
+                batch,
+                (0..100)
+                    .map(|i| Observation {
+                        locator: format!("song{}.flac", batch * 100 + i),
+                        size: 10,
+                        modified_ms: None,
+                    })
+                    .collect(),
+                batch == 2,
+            )
+            .unwrap();
+        }
+        lib.db
+            .execute(
+                "INSERT INTO track_metadata(asset_id,payload) SELECT id,'{}' FROM assets",
+                [],
+            )
+            .unwrap();
+        lib.db.execute("INSERT INTO asset_directories(source_id,directory_id,relative_directory,asset_id) SELECT source_id,'Ann','Music',id FROM assets", []).unwrap();
+        // A descendant and another source with the same ID are not direct members.
+        let other = lib.create_source().unwrap();
+        let other_generation = lib.start_scan(&other).unwrap();
+        lib.commit_batch(
+            &other,
+            other_generation,
+            0,
+            vec![Observation {
+                locator: "other.flac".into(),
+                size: 1,
+                modified_ms: None,
+            }],
+            true,
+        )
+        .unwrap();
+        lib.db.execute("INSERT INTO asset_directories(source_id,directory_id,relative_directory,asset_id) SELECT source_id,'Ann','Music',id FROM assets WHERE source_id=?1", [&other]).unwrap();
+        let snapshot = lib.folder_playback(&source, "Ann").unwrap();
+        let tracks = snapshot["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 300);
+        assert!(
+            tracks
+                .windows(2)
+                .all(|w| w[0]["asset"]["id"].as_str() < w[1]["asset"]["id"].as_str())
+        );
+        assert!(
+            lib.folder_playback(&source, "Anna").unwrap()["tracks"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            lib.folder_playback(&source, ""),
+            Err(Error::InvalidInput)
+        ));
+        assert!(matches!(
+            lib.folder_playback("missing", "Ann"),
+            Err(Error::SourceMissing)
+        ));
+        let payload = serde_json::json!({"title": "x".repeat(30_000)}).to_string();
+        lib.db
+            .execute("UPDATE track_metadata SET payload=?1", [payload])
+            .unwrap();
+        assert!(matches!(
+            lib.folder_playback(&source, "Ann"),
+            Err(Error::FolderTooLarge)
+        ));
+        lib.set_source_availability(&source, generation, "offline")
+            .unwrap();
+        let offline = lib.folder_playback(&source, "Ann").unwrap();
+        assert_eq!(offline["skipped"], 300);
+        assert!(offline["tracks"].as_array().unwrap().is_empty());
+        lib.set_source_availability(
+            &source,
+            lib.source(&source).unwrap().generation.parse().unwrap(),
+            "available",
+        )
+        .unwrap();
+        lib.db
+            .execute("UPDATE track_metadata SET payload='{}'", [])
+            .unwrap();
+        lib.db
+            .execute(
+                "UPDATE assets SET available=0 WHERE id=(SELECT MIN(asset_id) FROM asset_directories WHERE directory_id='Ann' AND source_id=?1)",
+                [&source],
+            )
+            .unwrap();
+        let restored = lib.folder_playback(&source, "Ann").unwrap();
+        assert_eq!(restored["skipped"], 1);
+        assert_eq!(restored["tracks"].as_array().unwrap().len(), 299);
+        assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 300);
+        lib.db.execute("UPDATE asset_directories SET directory_id='Ann/child' WHERE asset_id=(SELECT MAX(id) FROM assets WHERE source_id=?1)", [&source]).unwrap();
+        assert_eq!(
+            lib.folder_playback(&source, "Ann").unwrap()["tracks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            298
+        );
+        assert_eq!(
+            lib.folder_playback(&source, "Ann/child").unwrap()["tracks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            lib.folder_playback(&other, "Ann").unwrap()["tracks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
 
     #[test]
     fn natural_labels_page_without_duplicates_even_when_ids_sort_differently() {

@@ -213,6 +213,10 @@ void main() {
       final folders = await library.foldersPage(source.id, limit: 1);
       expect(folders.single.relativeDirectory, '');
       expect(folders.single.trackCount, 2);
+      final folderSnapshot = await library.folderPlayback(source.id, folders.single.directoryId);
+      expect(folderSnapshot.tracks.map((entry) => entry.asset.id), assets.map((asset) => asset.id));
+      expect(folderSnapshot.skipped, 0);
+      expect((await library.folderPlayback(source.id, 'missing-directory')).tracks, isEmpty);
       expect(await library.foldersPage(source.id, afterId: folders.single.directoryId), isEmpty);
       final folderMembers = await library.folderTracks(source.id, folders.single.directoryId, limit: 1);
       expect(folderMembers.single.asset.id, persisted.asset.id);
