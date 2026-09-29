@@ -80,6 +80,7 @@ pub struct Library {
 impl Library {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut db = Connection::open(path)?;
+        db.create_collation("baka_natural_v1", baka_core::natural_order::compare)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "foreign_keys", true)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

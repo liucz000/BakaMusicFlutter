@@ -27,3 +27,5 @@ pub mod workspace;
 pub mod local_library;
 
 pub mod local_album;
+
+pub mod natural_order;

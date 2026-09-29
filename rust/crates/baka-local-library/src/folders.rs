@@ -12,7 +12,7 @@ pub struct FolderSummary {
 }
 
 impl Library {
-    /// BINARY directory-ID keyset order, not natural filename order.
+    /// Natural relative-path order with exact directory-ID tie breaking.
     /// Only persisted parents with direct audio members appear, including missing assets.
     pub fn folders_page(
         &self,
@@ -24,11 +24,16 @@ impl Library {
             return Err(Error::InvalidInput);
         }
         let mut stmt = self.db.prepare(
-            "SELECT directory_id,MIN(relative_directory),COUNT(*)
-            FROM asset_directories WHERE source_id=?1 AND directory_id>?2 COLLATE BINARY
-            GROUP BY directory_id ORDER BY directory_id LIMIT ?3",
+            "WITH grouped AS (
+                SELECT directory_id,MIN(relative_directory) AS label,COUNT(*) AS count
+                FROM asset_directories WHERE source_id=?1 GROUP BY directory_id
+             ), cursor AS (SELECT label FROM grouped WHERE directory_id=?2)
+             SELECT directory_id,label,count FROM grouped
+             WHERE ?2 IS NULL OR label COLLATE baka_natural_v1 > (SELECT label FROM cursor)
+                OR (label COLLATE baka_natural_v1 = (SELECT label FROM cursor) AND directory_id>?2 COLLATE BINARY)
+             ORDER BY label COLLATE baka_natural_v1,directory_id COLLATE BINARY LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![source, after_id.unwrap_or(""), limit], |r| {
+        let rows = stmt.query_map(params![source, after_id, limit], |r| {
             Ok(FolderSummary {
                 directory_id: r.get(0)?,
                 relative_directory: r.get(1)?,
@@ -81,6 +86,65 @@ impl Library {
 mod tests {
     use super::*;
     use crate::directory_import::DirectoryImport;
+
+    #[test]
+    fn natural_labels_page_without_duplicates_even_when_ids_sort_differently() {
+        let storage = tempfile::tempdir().unwrap();
+        let path = storage.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        let labels = ["专辑10", "专辑2", "专辑1", "专辑2", ""];
+        let observations: Vec<_> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, _)| Observation {
+                locator: format!("file{i}"),
+                size: 1,
+                modified_ms: Some(1),
+            })
+            .collect();
+        let locations: Vec<_> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| crate::directory::DirectoryLocation {
+                locator: format!("file{i}"),
+                directory_id: format!("opaque{i}"),
+                relative_directory: label.to_string(),
+            })
+            .collect();
+        lib.commit_directory_batch(&source, generation, 0, observations, true, &locations)
+            .unwrap();
+        drop(lib);
+        let lib = Library::open(&path).unwrap();
+        let all = lib.folders_page(&source, None, 10).unwrap();
+        assert_eq!(
+            all.iter()
+                .map(|f| f.directory_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["opaque4", "opaque2", "opaque1", "opaque3", "opaque0"]
+        );
+        let mut cursor = None;
+        let mut seen = Vec::new();
+        loop {
+            let page = lib.folders_page(&source, cursor.as_deref(), 1).unwrap();
+            if page.is_empty() {
+                break;
+            }
+            cursor = Some(page[0].directory_id.clone());
+            seen.push(page[0].directory_id.clone());
+            assert!(seen.len() <= labels.len());
+        }
+        assert_eq!(
+            seen,
+            all.into_iter().map(|f| f.directory_id).collect::<Vec<_>>()
+        );
+        assert!(
+            lib.folders_page("other", Some("opaque1"), 1)
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[test]
     fn folders_page_exact_membership_and_missing_assets_survive_reopen() {
