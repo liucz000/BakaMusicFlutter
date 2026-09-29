@@ -358,7 +358,7 @@ mod tests {
                 )
                 .unwrap();
             lib.db
-                .execute_batch("DROP TABLE album_memberships; PRAGMA user_version=7;")
+                .execute_batch("DROP TABLE asset_directories; DROP TABLE album_memberships; PRAGMA user_version=7;")
                 .unwrap();
             if corrupt {
                 lib.db.execute("UPDATE track_metadata SET payload='null' WHERE asset_id=(SELECT MAX(id) FROM assets)", []).unwrap();

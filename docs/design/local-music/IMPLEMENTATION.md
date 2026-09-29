@@ -1370,3 +1370,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：cargo test -p baka-local-library --manifest-path rust/Cargo.toml 49 项通过，包含现有导入暂停/恢复与 SQL 失败重试；git diff --check 通过。无新增设备证明。
 
 下一步将扫描目录信息与资产批次原子持久化，再实现来源内目录分页/成员查询。仍属 P0 前置工作，P1 暂不启动。
+
+## 切片 84：目录信息与资产批次原子持久化
+
+状态：路径扫描目录信息接入 SQLite v9（this commit），继续 P0；目录查询/页面及 Android SAF 接线未完成。
+
+- 新增 asset_directories，按 assetId 引用资产，保存 sourceId、directoryId 和根内相对目录；来源/目录/资产复合索引供后续分页查询。升级仅建表，不拆解旧 locator 猜目录，已有文件需重新扫描填充。
+- DirectoryImport 将 locations 与 observations 一起提交，在原资产/专辑候选/批次/检查点事务内写入目录记录。SQL 失败保留原扫描批次重试，不提前推进枚举。
+- 目录批次重放签名包含目录内容，相同序号但不同目录数据被拒绝；普通 commit_batch 保留原有签名格式。失联扫描保留目录记录，资产删除由外键级联清理。
+- 新增目录写入故障回滚与重试、持久化重开、文件失联保留、输入配对、重放差异以及 v8 升级冲突回滚测试；同步旧版本迁移夹具至最终 v9。
+
+验证：baka-local-library 52 项通过；baka-ffi 构建通过；新主机 DLL 下 local_library_service/local_playback 3 项通过；git diff --check 通过。无新增设备验收或大库性能证据。
+
+下一步实现来源内目录分页/精确成员查询，再接 UI 和 SAF 父目录信息。专辑目录回退尚未使用此表，避免在未设计稳定身份与回填策略前改变现有候选。P1 暂不启动。

@@ -11,7 +11,8 @@ use std::{
 const MAX_DEPTH: usize = 64;
 
 /// Path-adapter evidence captured during enumeration, not parsed from a URI.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DirectoryLocation {
     pub locator: String,
     /// Absolute parent path. Scope with source ID when persisting membership.

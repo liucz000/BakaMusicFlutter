@@ -533,7 +533,7 @@ mod tests {
             lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
             lib.db
                 .execute_batch(
-                    "DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; PRAGMA user_version=5;",
+                    "DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; PRAGMA user_version=5;",
                 )
                 .unwrap();
             if conflict {

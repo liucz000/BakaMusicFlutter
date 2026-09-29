@@ -95,7 +95,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2, 3, 4, 5, 6, 7, 8].contains(&version) || app != APPLICATION_ID {
+        } else if ![1, 2, 3, 4, 5, 6, 7, 8, 9].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -125,6 +125,10 @@ impl Library {
         if version < 8 {
             albums::migrate(&tx)?;
             tx.pragma_update(None, "user_version", 8)?;
+        }
+        if version < 9 {
+            tx.execute_batch(include_str!("migration_v9.sql"))?;
+            tx.pragma_update(None, "user_version", 9)?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -221,11 +225,36 @@ impl Library {
         observations: Vec<Observation>,
         complete: bool,
     ) -> Result<Commit> {
+        self.commit_batch_inner(source, generation, sequence, observations, complete, None)
+    }
+
+    /// Only the path scanner supplies this evidence; no URI parent inference.
+    pub(crate) fn commit_directory_batch(
+        &mut self, source: &str, generation: u64, sequence: u64,
+        observations: Vec<Observation>, complete: bool,
+        locations: &[directory::DirectoryLocation],
+    ) -> Result<Commit> {
+        if observations.len() != locations.len() || observations.iter().zip(locations).any(|(o,l)|
+            o.locator != l.locator || l.directory_id.is_empty()) {
+            return Err(Error::InvalidInput);
+        }
+        self.commit_batch_inner(source, generation, sequence, observations, complete, Some(locations))
+    }
+
+    fn commit_batch_inner(
+        &mut self, source: &str, generation: u64, sequence: u64,
+        observations: Vec<Observation>, complete: bool,
+        locations: Option<&[directory::DirectoryLocation]>,
+    ) -> Result<Commit> {
         // Bound before serialization or opening a transaction.
         if observations.len() > baka_core::local_library::MAX_BATCH_SIZE {
             return Err(Error::InvalidInput);
         }
-        let payload = serde_json::to_string(&(complete, &observations))?;
+        // Preserve the existing generic batch replay format for older callers.
+        let payload = match locations {
+            Some(locations) => serde_json::to_string(&(complete, &observations, locations))?,
+            None => serde_json::to_string(&(complete, &observations))?,
+        };
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -308,6 +337,14 @@ impl Library {
                 "UPDATE assets SET available=0 WHERE source_id=?1 AND seen_generation<>?2",
                 params![source, current],
             )?;
+        }
+        if let Some(locations) = locations {
+            for location in locations {
+                tx.execute("INSERT INTO asset_directories(asset_id,source_id,directory_id,relative_directory)
+                    SELECT id,source_id,?3,?4 FROM assets WHERE source_id=?1 AND locator=?2
+                    ON CONFLICT(asset_id) DO UPDATE SET directory_id=excluded.directory_id,relative_directory=excluded.relative_directory",
+                    params![source, location.locator, location.directory_id, location.relative_directory])?;
+            }
         }
         scan.acknowledge(&batch)?;
         let next = next.checked_add(1).ok_or(Error::InvalidInput)?;

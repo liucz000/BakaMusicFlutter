@@ -92,12 +92,13 @@ impl DirectoryImport {
         if !batch.observations.is_empty() || batch.complete {
             // Keep the exact batch on any SQL error. Never advance read_dir
             // again until this transaction succeeds or the session is cancelled.
-            library.commit_batch(
+            library.commit_directory_batch(
                 &self.source,
                 self.generation,
                 self.sequence,
                 batch.observations.clone(),
                 batch.complete,
+                &batch.locations,
             )?;
             self.sequence += 1;
         }
@@ -150,6 +151,157 @@ mod tests {
             .unwrap();
         (media, storage, library, source.id)
     }
+    #[test]
+    fn directory_failure_retries_exact_batch_and_preserves_evidence_after_reopen() {
+        let (media, storage, mut library, source) = setup();
+        std::fs::write(media.path().join("one.flac"), [0]).unwrap();
+        let mut session = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+        library.db.execute_batch("CREATE TRIGGER deny_directory BEFORE INSERT ON asset_directories BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(session.step(&mut library, 1).is_err());
+        assert!(library.page(&source, None, 10).unwrap().is_empty());
+        assert_eq!(library.progress(&source).unwrap().next_sequence, 0);
+        assert_eq!(
+            library
+                .db
+                .query_row::<i64, _, _>("SELECT COUNT(*) FROM album_memberships", [], |r| r.get(0))
+                .unwrap(),
+            0
+        );
+        library
+            .db
+            .execute_batch("DROP TRIGGER deny_directory;")
+            .unwrap();
+        assert_eq!(session.step(&mut library, 1).unwrap().imported, 1);
+        while !session.step(&mut library, 1).unwrap().complete {}
+        let asset = library.page(&source, None, 1).unwrap().remove(0);
+        drop(session);
+        drop(library);
+        let mut library = Library::open(storage.path().join("local_library.db")).unwrap();
+        let (id, relative): (String, String) = library
+            .db
+            .query_row(
+                "SELECT directory_id,relative_directory FROM asset_directories WHERE asset_id=?1",
+                [&asset.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(id),
+            media.path().canonicalize().unwrap()
+        );
+        assert!(relative.is_empty());
+        std::fs::remove_file(media.path().join("one.flac")).unwrap();
+        let mut session = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+        assert!(session.step(&mut library, 1).unwrap().complete);
+        assert!(!library.asset(&asset.id).unwrap().available);
+        assert_eq!(
+            library
+                .db
+                .query_row::<i64, _, _>("SELECT COUNT(*) FROM asset_directories", [], |r| r.get(0))
+                .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn directory_replay_checks_evidence_and_invalid_pairing_is_rejected() {
+        let (media, _storage, mut library, source) = setup();
+        std::fs::write(media.path().join("one.flac"), [0]).unwrap();
+        let mut scan = DirectoryScan::open(media.path()).unwrap();
+        let batch = scan.next_batch(1).unwrap();
+        let generation = library.start_scan(&source).unwrap();
+        assert!(
+            library
+                .commit_directory_batch(
+                    &source,
+                    generation,
+                    0,
+                    batch.observations.clone(),
+                    false,
+                    &[]
+                )
+                .is_err()
+        );
+        assert_eq!(
+            library
+                .commit_directory_batch(
+                    &source,
+                    generation,
+                    0,
+                    batch.observations.clone(),
+                    false,
+                    &batch.locations
+                )
+                .unwrap(),
+            crate::Commit::Applied
+        );
+        assert_eq!(
+            library
+                .commit_directory_batch(
+                    &source,
+                    generation,
+                    0,
+                    batch.observations.clone(),
+                    false,
+                    &batch.locations
+                )
+                .unwrap(),
+            crate::Commit::Replayed
+        );
+        let mut different = batch.locations.clone();
+        different[0].relative_directory = "different".into();
+        assert!(matches!(
+            library.commit_directory_batch(
+                &source,
+                generation,
+                0,
+                batch.observations,
+                false,
+                &different
+            ),
+            Err(Error::ReplayMismatch)
+        ));
+    }
+
+    #[test]
+    fn v8_directory_migration_is_atomic_and_does_not_guess_old_parents() {
+        for conflict in [false, true] {
+            let (_media, storage, library, _source) = setup();
+            library
+                .db
+                .execute_batch("DROP TABLE asset_directories; PRAGMA user_version=8;")
+                .unwrap();
+            if conflict {
+                library
+                    .db
+                    .execute_batch("CREATE INDEX asset_directories_source ON assets(id);")
+                    .unwrap();
+            }
+            drop(library);
+            let path = storage.path().join("local_library.db");
+            if conflict {
+                assert!(Library::open(&path).is_err());
+                let db = rusqlite::Connection::open(path).unwrap();
+                assert_eq!(
+                    db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                        .unwrap(),
+                    8
+                );
+                assert!(db.prepare("SELECT * FROM asset_directories").is_err());
+            } else {
+                let library = Library::open(path).unwrap();
+                assert_eq!(
+                    library
+                        .db
+                        .query_row::<i64, _, _>("SELECT COUNT(*) FROM asset_directories", [], |r| r
+                            .get(0))
+                        .unwrap(),
+                    0
+                );
+            }
+        }
+    }
+
     #[test]
     fn real_tree_pause_resume_and_complete_are_transactional() {
         let (media, _storage, mut library, source) = setup();
