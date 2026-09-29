@@ -1472,3 +1472,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：android_local_directory 11 项通过，覆盖绑定失败后继续下一页、重连重试和非预期错误传播；local_library_service/android_local_music_runtime/android_local_music_legacy_startup 共 5 项通过，其中真实 Rust C ABI 验证精确错误码、离线持久状态及重建目录后的绑定恢复；3 份 Dart 文件定向 analyze 无问题；git diff --check 通过。没有 Android 拔盘或权限撤销设备证明。
 
 默认本地启动仍为 opt-in，在线解锁后的服务生命周期及工作区切换未接齐，本次未改变默认入口；P1 暂不启动。
+
+## 切片 92：托管副本启动绑定失联恢复
+
+状态：补齐旧托管单文件副本恢复路径的同类竞态处理（this commit），继续 P0。
+
+- restoreManagedCopies 在目录 exists 检查成功后遇到 Rust local_library_invalid_directory 时，将已注册来源标记为 offline 并保留选择及引用；不再因此中断 openLibrary，后续原目录恢复可以继续。
+- 仅捕获明确的目录失效错误；绑定协议和数据库错误仍上报。离线更新使用最新来源 generation，实际状态变化及身份保留继续由 Rust 管理。
+- 新增确定性故障注入，验证检查后绑定失败、来源离线可见、重新绑定恢复及非预期错误传播；沿用真实 FFI 的托管副本重开、收藏/歌单身份和队列不变回归。
+
+验证：android_local_music_runtime/android_local_directory/android_local_music_legacy_startup/local_library_service 共 18 项通过；2 份 Dart 文件定向 analyze 无问题；git diff --check 通过。首次新增 Fake 字段被接口推断为基类，补充显式类型后全部重跑通过。竞态注入为主机测试，没有新增 Android 设备证明。
+
+默认纯本地启动、在线解锁生命周期及设备离线验收仍未完成，P1 暂不启动。

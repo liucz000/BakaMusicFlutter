@@ -71,12 +71,23 @@ class AndroidLocalMusicRuntime {
         generation: source.generation,
         availability: LocalSourceAvailability.available,
       );
-      await session.library.bindDirectoryImport(
-        source: source.id,
-        generation: source.generation,
-        grantRef: 'android-managed-audio-v1',
-        directory: copies.path,
-      );
+      try {
+        await session.library.bindDirectoryImport(
+          source: source.id,
+          generation: source.generation,
+          grantRef: 'android-managed-audio-v1',
+          directory: copies.path,
+        );
+      } on RustBridgeException catch (error) {
+        // The app-owned root may disappear after exists(). Preserve its
+        // references and let the remaining original directories restore.
+        if (error.message != 'local_library_invalid_directory') rethrow;
+        await session.library.setSourceAvailability(
+          source: source.id,
+          generation: source.generation,
+          availability: LocalSourceAvailability.offline,
+        );
+      }
       await session.selectSource(source.id);
     } else {
       // Preserve the existing source and its references when its root is gone.

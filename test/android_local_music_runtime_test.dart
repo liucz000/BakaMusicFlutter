@@ -9,8 +9,109 @@ import 'package:baka_music/services/local_music_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// Deterministic fault injection between the filesystem probe and native bind.
+class BindingLibrary extends Fake implements LocalLibraryService {
+  String? failure = 'local_library_invalid_directory';
+  int generation = 1;
+  int bindings = 0;
+  LocalSourceAvailability availability = LocalSourceAvailability.offline;
+  LocalSource get current => LocalSource.fromJson({
+    'id': 'managed',
+    'label': 'Copies',
+    'kind': 'directory',
+    'grantRef': 'android-managed-audio-v1',
+    'generation': '$generation',
+    'availability': availability.name,
+  });
+  @override
+  Future<LocalSource> registerSource({
+    required String label,
+    required LocalSourceKind kind,
+    String? grantRef,
+  }) async => current;
+  @override
+  Future<LocalSource> setSourceAvailability({
+    required String source,
+    required String generation,
+    required LocalSourceAvailability availability,
+  }) async {
+    expect(source, 'managed');
+    expect(generation, '${this.generation}');
+    this.generation++;
+    this.availability = availability;
+    return current;
+  }
+
+  @override
+  Future<String> bindDirectoryImport({
+    required String source,
+    required String generation,
+    required String grantRef,
+    required String directory,
+  }) async {
+    expect(generation, '${this.generation}');
+    bindings++;
+    if (failure != null) throw RustBridgeException(failure!);
+    return directory;
+  }
+}
+
+class BindingSession extends Fake implements LocalMusicSession {
+  @override
+  final BindingLibrary library = BindingLibrary();
+  @override
+  LocalSource? selected;
+  @override
+  Future<void> selectSource(String id) async {
+    expect(id, 'managed');
+    selected = library.current;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'managed root lost after probe remains selectable offline and retries',
+    () async {
+      final support = await Directory.systemTemp.createTemp(
+        'baka-managed-bind-',
+      );
+      addTearDown(() => support.delete(recursive: true));
+      await Directory('${support.path}/local_music_imports').create();
+      final session = BindingSession();
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected!.availability, LocalSourceAvailability.offline);
+      expect(session.library.bindings, 1);
+      session.library.failure = null;
+      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      expect(session.selected!.id, 'managed');
+      expect(session.selected!.availability, LocalSourceAvailability.available);
+      expect(session.library.bindings, 2);
+    },
+  );
+
+  test('managed binding unexpected errors still abort restoration', () async {
+    final support = await Directory.systemTemp.createTemp(
+      'baka-managed-error-',
+    );
+    addTearDown(() => support.delete(recursive: true));
+    await Directory('${support.path}/local_music_imports').create();
+    for (final error in [
+      'local_library_binding_mismatch',
+      'database_failure',
+    ]) {
+      final session = BindingSession();
+      session.library.failure = error;
+      await expectLater(
+        AndroidLocalMusicRuntime.restoreManagedCopies(session, support),
+        throwsA(
+          isA<RustBridgeException>().having((e) => e.message, 'message', error),
+        ),
+      );
+      expect(session.selected, isNull);
+    }
+  });
+
   test(
     'managed copies rebind after reopen without scanning or queue changes',
     () async {
