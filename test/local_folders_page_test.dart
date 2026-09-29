@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/features/local_music/local_folders_page.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/data/model/models.dart';
@@ -8,6 +11,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'local_track_list_test.dart' show Library, entry;
 
 class Folders extends Library {
+  final snapshots = <(String, String)>[];
+  bool tooLarge = false;
+  @override
+  Future<LocalPlaylistPlayback> folderPlayback(
+    String source,
+    String directoryId,
+  ) {
+    snapshots.add((source, directoryId));
+    if (tooLarge) throw RustBridgeException('local_library_folder_too_large');
+    return super.favoritesPlayback();
+  }
+
   final cursors = <String?>[];
   final members = <(String, String, String?)>[];
   bool failPage = false;
@@ -46,6 +61,95 @@ class Folders extends Library {
 }
 
 void main() {
+  testWidgets('leaving folder while snapshot loads cannot replace queue', (
+    tester,
+  ) async {
+    final lib = Folders()..snapshotPending = Completer<LocalPlaylistPlayback>();
+    final queues = <List<Track>>[];
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: LocalFoldersPage(
+            library: lib,
+            source: 's',
+            onPlay: (_) async {},
+            onPlayQueue: (tracks) async => queues.add(tracks),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('根目录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(MiuixTextButton, '播放文件夹全部曲目'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    lib.snapshotPending!.complete(await Library().favoritesPlayback());
+    await tester.pumpAndSettle();
+    expect(queues, isEmpty);
+    expect(find.text('开始播放'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'folder queue confirmation preserves native order and blocks offline or empty playback',
+    (tester) async {
+      final lib = Folders();
+      final queues = <List<Track>>[];
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalFoldersPage(
+              library: lib,
+              source: 's',
+              onPlay: (_) async {},
+              onPlayQueue: (tracks) async => queues.add(tracks),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('根目录'));
+      await tester.pumpAndSettle();
+      final button = find.widgetWithText(MiuixTextButton, '播放文件夹全部曲目');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(lib.snapshots.single, ('s', 'opaque-0'));
+      expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(queues, isEmpty);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('开始播放'));
+      await tester.pumpAndSettle();
+      expect(
+        queues.single.map((t) => t.id),
+        List.generate(60, (i) => 'track-$i'),
+      );
+      expect(queues.single.every((t) => t.isLocal), isTrue);
+      expect(queues.single.last.raw['assetId'], '59');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      lib.offline = true;
+      await tester.tap(find.text('开始播放'));
+      await tester.pumpAndSettle();
+      expect(queues, hasLength(1));
+      lib.emptySnapshot = true;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('文件夹曲目为空或来源暂不可用，当前队列保持不变。'), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      lib.tooLarge = true;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('文件夹曲目过多，请选择单曲播放。当前队列保持不变。'), findsOneWidget);
+      expect(queues, hasLength(1));
+    },
+  );
+
   testWidgets(
     'folder directory pages and detail retains exact group for favorite and play',
     (tester) async {

@@ -15,10 +15,12 @@ class LocalFoldersPage extends StatefulWidget {
     required this.library,
     required this.source,
     required this.onPlay,
+    this.onPlayQueue,
   });
   final LocalLibraryService library;
   final String source;
   final Future<void> Function(Track) onPlay;
+  final Future<void> Function(List<Track>)? onPlayQueue;
   @override
   State<LocalFoldersPage> createState() => _LocalFoldersPageState();
 }
@@ -175,6 +177,7 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
                                 source: widget.source,
                                 folder: folder,
                                 onPlay: widget.onPlay,
+                                onPlayQueue: widget.onPlayQueue,
                               ),
                             ),
                           ),

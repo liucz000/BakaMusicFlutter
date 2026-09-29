@@ -843,6 +843,9 @@ const english = <String, String>{
   "文件夹": "Folders",
   "根目录": "Root folder",
   "暂无文件夹信息，已有曲目仍可在歌曲列表查看。": "No folder information yet. Existing tracks are still available in the song list.",
+  "播放文件夹全部曲目": "Play all folder tracks",
+  "文件夹曲目为空或来源暂不可用，当前队列保持不变。": "No playable folder tracks or the source is unavailable. Your queue is unchanged.",
+  "文件夹曲目过多，请选择单曲播放。当前队列保持不变。": "Too many folder tracks. Play individual tracks instead. Your queue is unchanged.",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1688,4 +1691,7 @@ const traditionalChinese = <String, String>{
   "文件夹": "資料夾",
   "根目录": "根目錄",
   "暂无文件夹信息，已有曲目仍可在歌曲列表查看。": "暫無資料夾資訊，已有曲目仍可在歌曲列表查看。",
+  "播放文件夹全部曲目": "播放資料夾全部曲目",
+  "文件夹曲目为空或来源暂不可用，当前队列保持不变。": "資料夾曲目為空或來源暫不可用，目前佇列保持不變。",
+  "文件夹曲目过多，请选择单曲播放。当前队列保持不变。": "資料夾曲目過多，請選擇單曲播放。目前佇列保持不變。",
 };

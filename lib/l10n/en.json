@@ -841,5 +841,8 @@
   "专辑曲目过多，请选择单曲播放。当前队列保持不变。": "Too many album tracks. Choose a single track to play. Your queue is unchanged.",
   "文件夹": "Folders",
   "根目录": "Root folder",
-  "暂无文件夹信息，已有曲目仍可在歌曲列表查看。": "No folder information yet. Existing tracks are still available in the song list."
+  "暂无文件夹信息，已有曲目仍可在歌曲列表查看。": "No folder information yet. Existing tracks are still available in the song list.",
+  "播放文件夹全部曲目": "Play all folder tracks",
+  "文件夹曲目为空或来源暂不可用，当前队列保持不变。": "No playable folder tracks or the source is unavailable. Your queue is unchanged.",
+  "文件夹曲目过多，请选择单曲播放。当前队列保持不变。": "Too many folder tracks. Play individual tracks instead. Your queue is unchanged."
 }

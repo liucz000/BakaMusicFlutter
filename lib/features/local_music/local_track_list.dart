@@ -270,6 +270,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     final onPlayQueue = widget.onPlayQueue!;
     final artist = widget.artist;
     final album = widget.album;
+    final folder = widget.folder;
     final sourceId = widget.source;
     setState(() {
       _playing = true;
@@ -277,7 +278,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _snapshotTooLarge = false;
     });
     try {
-      final snapshot = sourceId != null && album != null
+      final snapshot = sourceId != null && folder != null
+          ? await library.folderPlayback(sourceId, folder.directoryId)
+          : sourceId != null && album != null
           ? await library.albumPlayback(sourceId, album.key)
           : sourceId != null && artist != null
           ? await library.artistPlayback(sourceId, artist)
@@ -292,7 +295,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
             title: Text(tr('暂无可播放曲目')),
             content: Text(
               tr(
-                album != null
+                folder != null
+                    ? '文件夹曲目为空或来源暂不可用，当前队列保持不变。'
+                    : album != null
                     ? '专辑曲目为空或来源暂不可用，当前队列保持不变。'
                     : artist == null
                     ? '收藏结果为空或来源暂不可用，当前队列保持不变。'
@@ -313,7 +318,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            album != null
+            folder != null
+                ? tr('播放文件夹全部曲目')
+                : album != null
                 ? tr('播放整张专辑')
                 : artist == null
                 ? tr('播放收藏结果')
@@ -371,7 +378,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
               error is RustBridgeException &&
               (error.message.contains('local_library_favorites_too_large') ||
                   error.message.contains('local_library_artist_too_large') ||
-                  error.message.contains('local_library_album_too_large'));
+                  error.message.contains('local_library_album_too_large') ||
+                  error.message.contains('local_library_folder_too_large'));
         });
       }
     } finally {
@@ -481,7 +489,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   Text(
                     tr(
                       _snapshotTooLarge
-                          ? (widget.album != null
+                          ? (widget.folder != null
+                                ? '文件夹曲目过多，请选择单曲播放。当前队列保持不变。'
+                                : widget.album != null
                                 ? '专辑曲目过多，请选择单曲播放。当前队列保持不变。'
                                 : widget.artist == null
                                 ? '收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。'
@@ -491,11 +501,14 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   ),
                 if ((widget.source == null ||
                         widget.artist != null ||
-                        widget.album != null) &&
+                        widget.album != null ||
+                        widget.folder != null) &&
                     widget.onPlayQueue != null)
                   MiuixTextButton(
                     tr(
-                      widget.album != null
+                      widget.folder != null
+                          ? '播放文件夹全部曲目'
+                          : widget.album != null
                           ? '播放整张专辑'
                           : widget.artist != null
                           ? '播放艺术家全部曲目'
