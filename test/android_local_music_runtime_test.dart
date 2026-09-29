@@ -71,6 +71,47 @@ class BindingSession extends Fake implements LocalMusicSession {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'rescan refuses unselected and unrelated sources without importing copies',
+    () async {
+      final support = await Directory.systemTemp.createTemp(
+        'baka-rescan-scope-',
+      );
+      final bridge = await RustBridge.ensureCore();
+      final session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: support.path,
+      );
+      addTearDown(() async {
+        await session.close();
+        session.dispose();
+        await support.delete(recursive: true);
+      });
+      await Directory('${support.path}/local_music_imports').create();
+      await expectLater(
+        AndroidLocalMusicRuntime.rescan(session),
+        throwsStateError,
+      );
+      final other = await session.library.registerSource(
+        label: 'Other',
+        kind: LocalSourceKind.documentTree,
+        grantRef: 'other-tree',
+      );
+      await session.selectSource(other.id);
+      await expectLater(
+        AndroidLocalMusicRuntime.rescan(session),
+        throwsStateError,
+      );
+      await expectLater(
+        AndroidLocalMusicRuntime.rescanManagedCopies(session, support),
+        throwsStateError,
+      );
+      expect(session.selected!.id, other.id);
+      expect(await session.library.sourcePage(), hasLength(1));
+      expect(session.importer.hasSession, isFalse);
+    },
+  );
+
+  test(
     'managed root lost after probe remains selectable offline and retries',
     () async {
       final support = await Directory.systemTemp.createTemp(
@@ -199,7 +240,11 @@ void main() {
       final moved = await copies.rename(
         '${support.path}/temporarily-unmounted',
       );
-      await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+      await expectLater(
+        AndroidLocalMusicRuntime.rescanManagedCopies(session, support),
+        throwsA(isA<StateError>()),
+      );
+      expect(session.importer.hasSession, isFalse);
       expect(session.selected!.id, id);
       expect(session.selected!.availability, LocalSourceAvailability.offline);
       final offline = await session.library.source(id);

@@ -1484,3 +1484,16 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：android_local_music_runtime/android_local_directory/android_local_music_legacy_startup/local_library_service 共 18 项通过；2 份 Dart 文件定向 analyze 无问题；git diff --check 通过。首次新增 Fake 字段被接口推断为基类，补充显式类型后全部重跑通过。竞态注入为主机测试，没有新增 Android 设备证明。
 
 默认纯本地启动、在线解锁生命周期及设备离线验收仍未完成，P1 暂不启动。
+
+## 切片 93：重扫严格绑定当前来源并更新失联状态
+
+状态：修复 Android 托管副本重扫的错误回退与静默失联（this commit），继续 P0。
+
+- 原目录适配器未处理当前来源时，只允许 android-managed-audio-v1 进入托管副本重扫；未选择或其他类型来源明确失败，不再误导入另一个目录或改变来源选择。
+- 提取 rescanManagedCopies 供运行时使用与主机验证。托管目录缺失时按当前 generation 标记来源 offline、刷新选择并返回失败，不把缺失目录视为成功空扫描。
+- 成功导入沿用当前来源标签，避免重扫覆盖用户已有显示名称。来源身份、可用性与扫描事务仍由 Rust 处理。
+- 真实 Rust/SQLite 测试验证不支持来源不生成托管来源、不启动扫描；既有副本生命周期测试改为通过显式重扫触发离线，继续验证收藏、歌单、资产身份、队列及重连恢复。
+
+验证：android_local_music_runtime/android_local_directory/android_local_music_legacy_startup 共 16 项通过；2 份 Dart 文件定向 analyze 无问题；git diff --check 通过。没有新增 Android 设备证明。
+
+默认本地启动、在线解锁生命周期及设备离线验收仍待完成，P1 暂不启动。

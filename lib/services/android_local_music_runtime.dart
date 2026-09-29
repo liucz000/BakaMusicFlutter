@@ -113,11 +113,34 @@ class AndroidLocalMusicRuntime {
   /// Explicit rescan also recovers copies published before an interrupted import.
   static Future<void> rescan(LocalMusicSession session) async {
     if (await AndroidLocalDirectory().rescan(session)) return;
+    if (session.selected?.grantRef != 'android-managed-audio-v1') {
+      throw StateError('local_directory_unsupported_source');
+    }
     final support = await getApplicationSupportDirectory();
+    await rescanManagedCopies(session, support);
+  }
+
+  /// Rescan only the selected managed source; a missing root is not an empty scan.
+  static Future<void> rescanManagedCopies(
+    LocalMusicSession session,
+    Directory support,
+  ) async {
+    final source = session.selected;
+    if (source == null || source.grantRef != 'android-managed-audio-v1') {
+      throw StateError('local_directory_unsupported_source');
+    }
     final copies = Directory('${support.path}/local_music_imports');
-    if (!await copies.exists()) return;
+    if (!await copies.exists()) {
+      await session.library.setSourceAvailability(
+        source: source.id,
+        generation: source.generation,
+        availability: LocalSourceAvailability.offline,
+      );
+      await session.selectSource(source.id);
+      throw StateError('local_directory_unavailable');
+    }
     await session.importDirectory(
-      label: '导入的音频',
+      label: source.label,
       grantRef: 'android-managed-audio-v1',
       directory: copies.path,
     );
