@@ -239,8 +239,11 @@ class RustBridge {
   final List<Map<String, dynamic>> _pendingLxUpdates = [];
   final ValueNotifier<String?> lxUpdateError = ValueNotifier(null);
 
+  Future<bool> Function()? _lxUpdateAdmission;
+
   /// Production lifecycle hook; tests can call processLxUpdates explicitly.
-  void startLxUpdates() {
+  void startLxUpdates({Future<bool> Function()? admission}) {
+    _lxUpdateAdmission = admission;
     _lxUpdatesStopped = false;
     _lxUpdateTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
       unawaited(processLxUpdates());
@@ -249,6 +252,7 @@ class RustBridge {
 
   void stopLxUpdates() {
     _lxUpdatesStopped = true;
+    _lxUpdateAdmission = null;
     _lxUpdateGeneration++;
     _pendingLxUpdates.clear();
     _lxUpdateTimer?.cancel();
@@ -257,14 +261,21 @@ class RustBridge {
 
   Future<void> processLxUpdates() async {
     if (_lxUpdatesStopped || _checkingLxUpdates || _mutating) return;
+    final admission = _lxUpdateAdmission;
     final generation = _lxUpdateGeneration;
     bool isCurrent() => !_lxUpdatesStopped && generation == _lxUpdateGeneration;
     _checkingLxUpdates = true;
     try {
+      if (admission != null && !await admission()) return;
+      if (!isCurrent()) return;
       final events = await callEntry('', '__lxUpdates', const []);
+      if (!isCurrent()) return;
+      if (admission != null && !await admission()) return;
       if (!isCurrent()) return;
       _pendingLxUpdates.addAll((events as List).cast<Map<String, dynamic>>());
       while (isCurrent() && _pendingLxUpdates.isNotEmpty && !_mutating) {
+        if (admission != null && !await admission()) return;
+        if (!isCurrent()) return;
         final event = _pendingLxUpdates.removeAt(0);
         final id = event['id'] as String;
         final current = _installed

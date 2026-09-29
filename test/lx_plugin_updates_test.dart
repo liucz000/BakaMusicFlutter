@@ -74,6 +74,13 @@ void main() {
     final id = bridge.installedPlugins.single['platform']!;
     await bridge.setPluginEnabled(id, true);
     await bridge.callEntry(id, '__hostLogs', []); // Wake the lazy host.
+    bridge.startLxUpdates(admission: () async => false);
+    await bridge.processLxUpdates();
+    expect(requests, 0);
+    bridge.stopLxUpdates();
+    bridge.startLxUpdates();
+    addTearDown(bridge.stopLxUpdates);
+
     await Future.wait([bridge.processLxUpdates(), bridge.processLxUpdates()]);
     expect(requests, 1);
     expect(bridge.installedPlugins.single['platform'], id);

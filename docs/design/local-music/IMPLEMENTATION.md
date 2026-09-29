@@ -1512,3 +1512,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：workspace_startup_coordinator/workspace_startup 共 10 项通过，使用真实 Rust 工作区策略与受控服务回调，新增成功关闭、启动中关闭、重复关闭/禁止重开及停止失败继续清理验证；2 份 Dart 文件定向 analyze 无问题；git diff --check 通过。新增失败夹具首次未实际抛错，修正夹具后全部重跑通过。无设备或生产服务停止证明。
 
 下一步将具体生产服务适配为可启动/可停止步骤，并接工作区切换；默认入口和在线解锁尚未完成，P1 不启动。
+
+## 切片 95：生产 LX 更新轮询的工作区步骤适配
+
+状态：新增 workspaceLxUpdatesStep，连接真实 RustBridge 轮询启停接口（this commit）；尚未纳入 main 的生产步骤列表，继续 P0。
+
+- startLxUpdates 可接收异步 admission，轮询读取前、读取完成后和处理更新队列前复查。stop 清除回调、取消定时器并沿用代际失效，拒绝旧结果回写。
+- 适配器捕获 Rust update 能力许可，不自行刷新许可；切回本地再进入在线不会复活旧 epoch。启动前确认许可有效，stop 调用生产 stopLxUpdates。
+- 无参数调用保留 legacy 行为。许可检查不是原子提交屏障，不能中止已发送请求或已进入的提交；native 传输策略与其他生产服务生命周期仍须接齐，不宣称全应用零联网。
+
+验证：lx_plugin_updates/workspace_startup_coordinator 10 项通过，workspace_online_steps 1 项通过；调整拒绝许可用例至插件启用并唤醒后，LX 实际回环 HTTP 测试重跑通过，拒绝时更新请求数为 0；真实 Rust 策略加受控 poller 验证 epoch 失效与停止适配。相关 Dart 定向 analyze 无问题，git diff --check 通过。没有新增设备证明。
+
+下一步接其他生产服务及统一工作区生命周期；默认本地入口和解锁 UI 仍未完成，P1 不启动。
