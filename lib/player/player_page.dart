@@ -47,7 +47,8 @@ import 'now_playing_layout.dart';
 import 'package:flutter/services.dart';
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key});
+  const PlayerPage({super.key, this.localWorkspace = false});
+  final bool localWorkspace;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -557,20 +558,23 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-          IconButton(
-            tooltip: tr("歌曲选项"),
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: const Icon(Icons.more_vert_rounded),
-            onPressed: track == null
-                ? null
-                : () => showTrackActions(context, track, fromPlayer: true),
-          ),
+          if (!widget.localWorkspace)
+            IconButton(
+              tooltip: tr("歌曲选项"),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: const Icon(Icons.more_vert_rounded),
+              onPressed: track == null
+                  ? null
+                  : () => showTrackActions(context, track, fromPlayer: true),
+            ),
         ],
       ),
     );
   }
 
-  void _openQueue() => unawaited(openPlayerQueue(context));
+  void _openQueue() => unawaited(
+    openPlayerQueue(context, localWorkspace: widget.localWorkspace),
+  );
 
   Widget _lyrics(LyricPalette palette) => ShaderMask(
     blendMode: BlendMode.dstIn,
@@ -653,7 +657,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       const SizedBox(height: 2),
       Row(
         children: [
-          if (track != null)
+          if (track != null && !widget.localWorkspace)
             MusicVideoBadge(track: track, color: Colors.white60),
           Expanded(
             child: Text(
@@ -834,7 +838,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   Widget _bottomActions() => Row(
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
-      _qualityButton(),
+      if (!widget.localWorkspace) _qualityButton(),
       ValueListenableBuilder<bool>(
         valueListenable: _player.shuffleNotifier,
         builder: (_, active, _) => IconButton(
@@ -846,14 +850,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
         ),
       ),
-      IconButton(
-        tooltip: tr("歌曲评论"),
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        color: _actionColor,
-        disabledColor: _disabledActionColor,
-        onPressed: _player.currentTrack.value == null ? null : _openComments,
-        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 22),
-      ),
+      if (!widget.localWorkspace)
+        IconButton(
+          tooltip: tr("歌曲评论"),
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+          color: _actionColor,
+          disabledColor: _disabledActionColor,
+          onPressed: _player.currentTrack.value == null ? null : _openComments,
+          icon: const Icon(Icons.chat_bubble_outline_rounded, size: 22),
+        ),
       ValueListenableBuilder<BakaLoopMode>(
         valueListenable: _player.loopModeNotifier,
         builder: (_, mode, _) => IconButton(

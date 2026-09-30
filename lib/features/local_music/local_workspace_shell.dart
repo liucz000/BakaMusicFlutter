@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_miuix/miuix.dart';
+
+import '../../widgets/glass_dock.dart';
 
 import '../../l10n/app_locale.dart';
 import 'local_playback_intent.dart';
@@ -49,6 +50,7 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
         if (!didPop) _select(0);
       },
       child: Material(
+        color: Colors.transparent,
         child: Column(
           children: [
             Expanded(
@@ -68,18 +70,32 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                 ),
               ),
             ),
-            widget.miniPlayer,
-            MiuixNavigationBar(
-              children: [
-                for (var index = 0; index < labels.length; index++)
-                  MiuixNavigationBarItem(
-                    key: ValueKey('local-tab-$index'),
-                    selected: _selected == index,
-                    onPressed: () => _select(index),
-                    icon: Icon(icons[index]),
-                    label: tr(labels[index]),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: BackdropGroup(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          widget.miniPlayer,
+                          GlassNavigationBar(
+                            index: _selected,
+                            onSelected: _select,
+                            itemLabels: labels,
+                            itemIcons: icons,
+                            itemKeyPrefix: 'local-tab-',
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-              ],
+                ),
+              ),
             ),
           ],
         ),

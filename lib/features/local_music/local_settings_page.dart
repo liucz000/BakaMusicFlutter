@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'local_workspace_surface.dart';
 import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
@@ -22,6 +23,7 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
 
   @override
   Widget build(BuildContext context) => MiuixScaffold(
+    containerColor: localWorkspaceSurface(context),
     topBar: MiuixSmallTopAppBar(title: tr('设置')),
     content: (padding) => AdaptivePageBody(
       padding: padding,

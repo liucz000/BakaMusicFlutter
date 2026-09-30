@@ -64,7 +64,13 @@ class GlassNavigationBar extends StatefulWidget {
     super.key,
     required this.index,
     required this.onSelected,
+    this.itemLabels = labels,
+    this.itemIcons = icons,
+    this.itemKeyPrefix,
   });
+  final List<String> itemLabels;
+  final List<IconData> itemIcons;
+  final String? itemKeyPrefix;
   final int index;
   final ValueChanged<int> onSelected;
   static const labels = ['首页', '搜索', '音乐库', '设置'];
@@ -309,12 +315,15 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                                 return KeyEventResult.ignored;
                               },
                               child: Semantics(
+                                key: widget.itemKeyPrefix == null
+                                    ? null
+                                    : ValueKey('${widget.itemKeyPrefix}$i'),
                                 button: true,
                                 selected: widget.index == i,
-                                label: tr(GlassNavigationBar.labels[i]),
+                                label: tr(widget.itemLabels[i]),
                                 onTap: () => _activate(i),
                                 child: Tooltip(
-                                  message: tr(GlassNavigationBar.labels[i]),
+                                  message: tr(widget.itemLabels[i]),
                                   child: SizedBox(
                                     height: 56,
                                     child: Center(
@@ -330,7 +339,7 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                                                   (1 - (logical - i).abs())
                                                       .clamp(0.0, 1.0),
                                           child: Icon(
-                                            GlassNavigationBar.icons[i],
+                                            widget.itemIcons[i],
                                             size: 26,
                                             color: logical.round() == i
                                                 ? colors.primary

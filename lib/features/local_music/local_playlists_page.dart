@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import 'local_workspace_surface.dart';
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../rust/bridge.dart';
@@ -274,6 +275,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     final hasNext =
         (selected == null ? _playlists.length : _entries.length) == 50;
     return MiuixScaffold(
+      containerColor: localWorkspaceSurface(context),
       topBar: MiuixSmallTopAppBar(
         title: tr(
           widget.addEntry == null ? (widget.root ? '歌单' : '本地歌单') : '添加到本地歌单',
@@ -300,6 +302,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                   onClick: () => Navigator.of(context).push(
                     AdaptivePageRoute<void>(
                       builder: (context) => MiuixScaffold(
+                        containerColor: localWorkspaceSurface(context),
                         topBar: MiuixSmallTopAppBar(
                           title: tr('我喜欢'),
                           navigationIcon: IconButton(

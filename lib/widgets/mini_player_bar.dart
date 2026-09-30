@@ -10,9 +10,14 @@ import 'glass_dock.dart';
 import 'playback_progress.dart';
 
 class MiniPlayerBar extends StatelessWidget {
-  const MiniPlayerBar({super.key, this.compact = false});
+  const MiniPlayerBar({
+    super.key,
+    this.compact = false,
+    this.localWorkspace = false,
+  });
 
   final bool compact;
+  final bool localWorkspace;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +33,9 @@ class MiniPlayerBar extends StatelessWidget {
         child: ValueListenableBuilder(
           valueListenable: player.currentTrack,
           builder: (context, current, _) => InkWell(
-            onTap: current == null ? null : () => openPlayerPage(context),
+            onTap: current == null
+                ? null
+                : () => openPlayerPage(context, localWorkspace: localWorkspace),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -102,7 +109,10 @@ class MiniPlayerBar extends StatelessWidget {
                       IconButton(
                         tooltip: tr("播放队列"),
                         icon: const Icon(Icons.queue_music_rounded),
-                        onPressed: () => openPlayerQueue(context),
+                        onPressed: () => openPlayerQueue(
+                          context,
+                          localWorkspace: localWorkspace,
+                        ),
                       ),
                     ],
                   ),

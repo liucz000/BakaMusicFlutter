@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import 'local_workspace_surface.dart';
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
@@ -81,6 +82,7 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
 
   @override
   Widget build(BuildContext context) => MiuixScaffold(
+    containerColor: localWorkspaceSurface(context),
     topBar: MiuixSmallTopAppBar(
       title: tr('专辑'),
       navigationIcon: IconButton(
@@ -161,6 +163,7 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
                     onClick: () => Navigator.of(context).push(
                       AdaptivePageRoute<void>(
                         builder: (context) => MiuixScaffold(
+                          containerColor: localWorkspaceSurface(context),
                           topBar: MiuixSmallTopAppBar(
                             title: (album.displayAlbum ?? tr('未知专辑')),
                             navigationIcon: IconButton(

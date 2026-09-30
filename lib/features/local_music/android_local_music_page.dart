@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import 'local_workspace_surface.dart';
 import '../../l10n/app_locale.dart';
 import '../../services/android_local_directory.dart';
 import '../../services/android_local_music_runtime.dart';
@@ -70,6 +71,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
       );
     }
     return MiuixScaffold(
+      containerColor: localWorkspaceSurface(context),
       topBar: MiuixSmallTopAppBar(
         title: tr(widget.root ? '曲库' : '本地音频'),
         navigationIcon: widget.root

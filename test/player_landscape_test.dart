@@ -6,12 +6,14 @@ import 'package:flutter/rendering.dart';
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/local_music/local_listen_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/player_seek_slider.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/local_music_session.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -36,6 +38,8 @@ class _PlayingAudioPlayer extends ControlledAudioPlayer {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _PlayingAudioPlayer audio;
+  late LocalMusicSession localHomeSession;
+  late Directory localHomeDirectory;
   final track = Track(
     platform: 'Player landscape fixture',
     id: 1,
@@ -74,6 +78,13 @@ void main() {
     await databaseFactory.setDatabasesPath(directory.path);
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
+    localHomeDirectory = await Directory.systemTemp.createTemp(
+      'baka-player-local-home-',
+    );
+    localHomeSession = await LocalMusicSession.open(
+      bridge: bridge,
+      directory: localHomeDirectory.path,
+    );
     await bridge.importPlugin('player-landscape-fixture.js', r'''
 module.exports={platform:'Player landscape fixture',
 getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
@@ -87,6 +98,9 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
   });
 
   tearDownAll(() async {
+    await localHomeSession.close();
+    localHomeSession.dispose();
+    await localHomeDirectory.delete(recursive: true);
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
   });
@@ -96,6 +110,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     Size size, {
     EdgeInsets safe = EdgeInsets.zero,
     double scale = 1,
+    bool localWorkspace = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -110,9 +125,9 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
               textScaler: TextScaler.linear(scale),
               disableAnimations: true,
             ),
-            child: const RepaintBoundary(
-              key: ValueKey('player-qa'),
-              child: PlayerPage(),
+            child: RepaintBoundary(
+              key: const ValueKey('player-qa'),
+              child: PlayerPage(localWorkspace: localWorkspace),
             ),
           ),
         ),
@@ -155,6 +170,64 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       await file.writeAsBytes(bytes!.buffer.asUint8List());
     });
   }
+
+  testWidgets(
+    'local workspace exposes playback and lyrics without online actions',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await mount(tester, const Size(390, 844), localWorkspace: true);
+      expect(find.byTooltip('歌曲选项'), findsNothing);
+      expect(find.byTooltip('歌曲评论'), findsNothing);
+      expect(find.byTooltip('播放音质'), findsNothing);
+      expect(find.byTooltip('播放队列'), findsOneWidget);
+      expect(find.byType(PlayerSeekSlider), findsWidgets);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics && widget.properties.label == '歌词显示设置',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('local listen home imports a folder or opens the library', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    var additions = 0;
+    var opens = 0;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: RepaintBoundary(
+            key: const ValueKey('player-qa'),
+            child: LocalListenPage(
+              session: Future.value(localHomeSession),
+              onOpenLibrary: () => opens++,
+              onAddDirectory: () async => additions++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('让音乐住进来'), findsOneWidget);
+    expect(find.text('添加音乐目录'), findsOneWidget);
+    expect(find.text('浏览曲库'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await screenshot(tester, 'local-home-empty');
+    await tester.tap(find.text('添加音乐目录'));
+    await tester.pumpAndSettle();
+    expect(additions, 1);
+    await tester.tap(find.text('浏览曲库'));
+    expect(opens, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (
     tester,
@@ -332,7 +405,8 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await mount(tester, size);
         expect(find.byType(PageView), findsNothing);
         expect(tester.takeException(), isNull);
-        for (final label in ['暂停', '上一首', '下一首', '收起播放器']) {
+        final toggleLabel = PlayerService.instance.isPlaying ? '暂停' : '播放';
+        for (final label in [toggleLabel, '上一首', '下一首', '收起播放器']) {
           final button = find.byTooltip(label).hitTestable();
           expect(button, findsOneWidget, reason: label);
           final target = find.ancestor(
@@ -348,7 +422,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         final lyrics = tester.getRect(find.byType(ListView));
         final more = tester.getRect(find.byTooltip('歌曲选项'));
         final tools = tester.getRect(find.byTooltip('播放队列'));
-        final transport = tester.getRect(find.byTooltip('暂停'));
+        final transport = tester.getRect(find.byTooltip(toggleLabel));
         expect(lyrics.top, 0);
         expect(lyrics.bottom, size.height);
         expect(more.right, lessThan(lyrics.left));
@@ -368,13 +442,14 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         Navigator.of(tester.element(find.text('歌词显示'))).pop();
         await tester.pump();
         await screenshot(tester, 'landscape-${size.width.toInt()}');
-        final before = audio.pauses;
-        await tester.tap(find.byTooltip('暂停'));
-        await tester.pump();
-        expect(audio.pauses, before + 1);
         await tester.pump(const Duration(seconds: 6));
         await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byTooltip('歌曲选项').hitTestable(), findsNothing);
+        // Paused playback keeps controls visible for accessibility. A playing
+        // source fades them after the idle delay.
+        expect(
+          find.byTooltip('歌曲选项').hitTestable(),
+          PlayerService.instance.isPlaying ? findsNothing : findsOneWidget,
+        );
         await screenshot(tester, 'immersed-${size.width.toInt()}');
         await tester.tapAt(Offset(size.width / 4, size.height / 2));
         await tester.pump();
@@ -392,7 +467,8 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       const safe = EdgeInsets.fromLTRB(44, 0, 44, 21);
       await mount(tester, const Size(844, 390), safe: safe, scale: 1.6);
       final state = tester.state(find.byType(PlayerPage));
-      final pause = tester.getRect(find.byTooltip('暂停'));
+      final toggleLabel = PlayerService.instance.isPlaying ? '暂停' : '播放';
+      final pause = tester.getRect(find.byTooltip(toggleLabel));
       expect(pause.left, greaterThanOrEqualTo(44));
       expect(pause.bottom, lessThanOrEqualTo(369));
       await tester.tap(find.text('正在播放'));

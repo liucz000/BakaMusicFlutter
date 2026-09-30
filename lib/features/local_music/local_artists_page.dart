@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
+import 'local_workspace_surface.dart';
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
@@ -81,6 +82,7 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
 
   @override
   Widget build(BuildContext context) => MiuixScaffold(
+    containerColor: localWorkspaceSurface(context),
     topBar: MiuixSmallTopAppBar(
       title: tr('艺术家'),
       navigationIcon: IconButton(
@@ -156,6 +158,7 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
                     onClick: () => Navigator.of(context).push(
                       AdaptivePageRoute<void>(
                         builder: (context) => MiuixScaffold(
+                          containerColor: localWorkspaceSurface(context),
                           topBar: MiuixSmallTopAppBar(
                             title: artist.name,
                             navigationIcon: IconButton(

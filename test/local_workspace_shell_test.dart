@@ -47,9 +47,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<MiuixNavigationBarItem>(
-              find.byKey(const ValueKey('local-tab-0')),
-            )
+            .widget<Semantics>(find.byKey(const ValueKey('local-tab-0')))
+            .properties
             .selected,
         isTrue,
       );
