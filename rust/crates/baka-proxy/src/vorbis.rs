@@ -228,6 +228,7 @@ impl MediaProxy {
                 total: compatibility.total(),
                 mime: "audio/wav",
                 decoder: Decoder::Vorbis(compatibility),
+                policy: Mutex::new(None),
             });
             source["compatibilitySource"] = self.register(fallback, session, "wav")?;
         }
@@ -237,6 +238,7 @@ impl MediaProxy {
             total: layout.total(),
             mime: "audio/wav",
             decoder: Decoder::Vorbis(layout),
+            policy: Mutex::new(None),
         });
         let mut prepared = self.register(source, session, "wav")?;
         prepared["playbackDecoder"] = serde_json::json!("rust-vorbis-pcm");

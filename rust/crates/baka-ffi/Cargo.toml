@@ -49,3 +49,6 @@ native-lyric-renderer = ["dep:cosmic-text", "dep:jni", "dep:unicode-script"]
 
 [build-dependencies]
 sha2 = "0.11"
+
+[dev-dependencies]
+axum = "0.8"

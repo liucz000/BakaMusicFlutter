@@ -236,6 +236,7 @@ struct Request<'a> {
     lx: Option<String>,
     preferred: String,
     software_flac: bool,
+    guard: WorkspaceRequestGuard,
     started: Instant,
     timings: Vec<Value>,
 }
@@ -357,7 +358,8 @@ impl Request<'_> {
                     }
                     let started = Instant::now();
                     let prepared =
-                        if self.software_flac || baka_proxy::MediaProxy::needs_proxy(&source) {
+                        if self.software_flac || baka_proxy::MediaProxy::needs_proxy(&source)
+                            || !self.guard.cache_scope().is_null() {
                             match self
                                 .engine
                                 .media_proxy
@@ -377,7 +379,14 @@ impl Request<'_> {
                         };
                     self.timings.push(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
                     match prepared {
-                        Ok(source) => {
+                        Ok(mut source) => {
+                            if let Some(proxy) = self.engine.media_proxy.get() {
+                                if !self.guard.cache_scope().is_null() {
+                                    source = proxy.protect_playback(source, &self.guard)?;
+                                } else {
+                                    proxy.bind_playback_policy(&source, &self.guard)?;
+                                }
+                            }
                             return Ok(
                                 json!({"source":source,"quality":quality,"track":track,"platform":provider["platform"]}),
                             );
@@ -540,6 +549,7 @@ async fn resolve_admitted(
         lx: input["lx"].as_str().map(str::to_owned),
         preferred: preferred.to_owned(),
         software_flac: input["softwareFlac"] == true,
+        guard: guard.clone(),
         started: Instant::now(),
         timings: Vec::new(),
     };

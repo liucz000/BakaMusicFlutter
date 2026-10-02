@@ -162,6 +162,7 @@ impl MediaProxy {
             total: layout.total(),
             mime: "audio/wav",
             decoder: Decoder::Flac(layout),
+            policy: Mutex::new(None),
         });
         let mut prepared = self.register(source, session, "wav")?;
         prepared["playbackDecoder"] = serde_json::json!("rust-flac-pcm");
@@ -219,19 +220,27 @@ impl Read for RemoteReader {
                     biased;
                     _ = self.sender.closed() => Err(io::Error::other("PCM request cancelled")),
                     result = tokio::time::timeout(Duration::from_secs(15), async {
-                        let (mut response, total, skip) = upstream(&self.shared.client,
-                            &self.session.src, &self.session.headers, start, start + size - 1).await?;
-                        if total != self.total || skip != 0 {
-                            return Err("FLAC origin changed length or ignored Range".to_owned());
+                        let admission = self.session.admission()?;
+                        let read = async {
+                            let client = self.session.client(&self.shared.client);
+                            let (mut response, total, skip) = upstream(&client,
+                                &self.session.src, &self.session.headers, start, start + size - 1).await?;
+                            if total != self.total || skip != 0 {
+                                return Err("FLAC origin changed length or ignored Range".to_owned());
+                            }
+                            let mut bytes = Vec::with_capacity(size as usize);
+                            while bytes.len() < size as usize {
+                                let chunk = response.chunk().await.map_err(|_| "FLAC range read failed")?
+                                    .ok_or("Truncated FLAC range")?;
+                                let n = (size as usize - bytes.len()).min(chunk.len());
+                                bytes.extend_from_slice(&chunk[..n]);
+                            }
+                            Ok(bytes)
+                        };
+                        match admission {
+                            Some(request) => request.run(read).await,
+                            None => read.await,
                         }
-                        let mut bytes = Vec::with_capacity(size as usize);
-                        while bytes.len() < size as usize {
-                            let chunk = response.chunk().await.map_err(|_| "FLAC range read failed")?
-                                .ok_or("Truncated FLAC range")?;
-                            let n = (size as usize - bytes.len()).min(chunk.len());
-                            bytes.extend_from_slice(&chunk[..n]);
-                        }
-                        Ok(bytes)
                     }) => result.map_err(|_| io::Error::other("FLAC range timed out"))?
                         .map_err(io::Error::other),
                 }

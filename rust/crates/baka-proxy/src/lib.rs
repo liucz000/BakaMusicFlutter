@@ -3,6 +3,7 @@
 
 mod flac;
 mod vorbis;
+mod relay;
 
 use axum::{
     Router,
@@ -12,8 +13,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::any,
 };
+use baka_plugin_host::workspace_transport::{WorkspaceRequest, WorkspaceRequestGuard};
 use baka_crypto::{CencDecoder, Qmc2Decoder, decrypt_ekey};
 use reqwest::{Client, Url};
+use futures_util::StreamExt;
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -25,11 +28,12 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 const MAX_LAYOUT: u64 = 32 * 1024 * 1024;
 const MAX_MEDIA: u64 = 2 * 1024 * 1024 * 1024;
 const TTL: Duration = Duration::from_secs(30 * 60);
-const MAX_SESSIONS: usize = 256;
+const MAX_SESSIONS: usize = 1024;
 
 type Result<T> = std::result::Result<T, String>;
 
 enum Decoder {
+    Relay,
     Qmc(Qmc2Decoder),
     Flac(flac::Layout),
     Vorbis(vorbis::Layout),
@@ -45,6 +49,26 @@ struct Session {
     decoder: Decoder,
     total: u64,
     mime: &'static str,
+    policy: Mutex<Option<SessionPolicy>>,
+}
+
+#[derive(Clone)]
+struct SessionPolicy {
+    guard: WorkspaceRequestGuard,
+    client: Client,
+}
+
+impl Session {
+    fn admission(&self) -> Result<Option<WorkspaceRequest>> {
+        let guard = self.policy.lock().unwrap_or_else(|e| e.into_inner())
+            .as_ref().map(|policy| policy.guard.clone());
+        guard.map(|guard| guard.admit_followup()).transpose()
+    }
+
+    fn client(&self, fallback: &Client) -> Client {
+        self.policy.lock().unwrap_or_else(|e| e.into_inner())
+            .as_ref().map(|policy| policy.client.clone()).unwrap_or_else(|| fallback.clone())
+    }
 }
 
 struct Entry {
@@ -53,6 +77,7 @@ struct Entry {
 }
 
 struct Shared {
+    port: u16,
     client: Client,
     sessions: Mutex<HashMap<String, Entry>>,
     flac_workers: Arc<tokio::sync::Semaphore>,
@@ -88,11 +113,6 @@ impl MediaProxy {
             .redirect(reqwest::redirect::Policy::limited(5))
             .build()
             .map_err(|_| "Cannot create media client")?;
-        let shared = Arc::new(Shared {
-            client,
-            sessions: Mutex::new(HashMap::new()),
-            flac_workers: Arc::new(tokio::sync::Semaphore::new(4)),
-        });
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|_| "Cannot bind media proxy")?;
@@ -100,6 +120,12 @@ impl MediaProxy {
             .local_addr()
             .map_err(|_| "Cannot inspect media listener")?
             .port();
+        let shared = Arc::new(Shared {
+            port,
+            client,
+            sessions: Mutex::new(HashMap::new()),
+            flac_workers: Arc::new(tokio::sync::Semaphore::new(4)),
+        });
         let router = Router::new()
             .route("/stream/{token}", any(serve))
             .with_state(shared.clone());
@@ -225,52 +251,106 @@ impl MediaProxy {
             decoder,
             total,
             mime,
+            policy: Mutex::new(None),
         });
         self.register(source, session, extension)
     }
 
-    fn register(&self, mut source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
-        let mut random = [0u8; 16];
-        getrandom::getrandom(&mut random).map_err(|_| "Cannot create stream token")?;
-        let token = hex::encode(random);
-        {
-            let mut sessions = self
-                .shared
-                .sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            sessions.retain(|_, e| e.touched.elapsed() < TTL || Arc::strong_count(&e.session) > 1);
-            if sessions.len() >= MAX_SESSIONS {
-                let oldest = sessions
-                    .iter()
-                    .filter(|(_, e)| Arc::strong_count(&e.session) == 1)
-                    .min_by_key(|(_, e)| e.touched)
-                    .map(|(k, _)| k.clone())
-                    .ok_or("All media sessions are busy")?;
-                sessions.remove(&oldest);
+    /// Bind every decoder layer and compatibility variant before publishing its
+    /// URL. Credentials remain native, and old URLs can never be reauthorized.
+    pub fn bind_playback_policy(&self, source: &Value, guard: &WorkspaceRequestGuard) -> Result<()> {
+        let redirect_guard = guard.clone();
+        let client = Client::builder()
+            .no_proxy().no_gzip().no_brotli().no_deflate().no_zstd()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if !redirect_guard.is_current() {
+                    return attempt.error("workspace_request_expired");
+                }
+                if attempt.previous().len() >= 5 {
+                    return attempt.error("media_redirect_limit");
+                }
+                let url = attempt.url();
+                if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+                    return attempt.error("media_invalid_redirect");
+                }
+                attempt.follow()
+            }))
+            .build().map_err(|_| "Cannot create managed media client")?;
+        guard.publish(|| {
+            let sessions = self.shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            let mut urls = vec![source["url"].as_str().unwrap_or_default().to_owned()];
+            if let Some(url) = source["compatibilitySource"]["url"].as_str() {
+                urls.push(url.to_owned());
             }
-            sessions.insert(
-                token.clone(),
-                Entry {
-                    session,
-                    touched: Instant::now(),
-                },
-            );
-        }
-        let object = source.as_object_mut().ok_or("Invalid media source")?;
-        object.insert(
-            "url".into(),
-            Value::String(format!(
-                "http://127.0.0.1:{}/stream/{token}.{extension}",
-                self.port
-            )),
-        );
-        object.remove("ekey");
-        object.remove("cek");
-        object.remove("userAgent");
-        object.insert("headers".into(), serde_json::json!({}));
-        Ok(source)
+            let mut visited = std::collections::HashSet::new();
+            while let Some(raw) = urls.pop() {
+                let Ok(url) = Url::parse(&raw) else { continue };
+                if url.host_str() != Some("127.0.0.1") || url.port() != Some(self.port) { continue; }
+                let Some(path) = url.path().strip_prefix("/stream/") else { continue };
+                let token = path.split('.').next().unwrap_or_default();
+                if !visited.insert(token.to_owned()) { continue; }
+                let session = &sessions.get(token).ok_or("media_session_expired")?.session;
+                let mut policy = session.policy.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(existing) = policy.as_ref() {
+                    if existing.guard.cache_scope() != guard.cache_scope() {
+                        return Err("media_session_reauthorization_denied".into());
+                    }
+                } else {
+                    *policy = Some(SessionPolicy { guard: guard.clone(), client: client.clone() });
+                }
+                urls.push(session.src.to_string());
+            }
+            Ok(())
+        })
     }
+
+    fn register(&self, source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
+        register(&self.shared, source, session, extension)
+    }
+}
+
+fn register(shared: &Shared, mut source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
+    let mut random = [0u8; 16];
+    getrandom::getrandom(&mut random).map_err(|_| "Cannot create stream token")?;
+    let token = hex::encode(random);
+    {
+        let mut sessions = shared
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        sessions.retain(|_, e| e.touched.elapsed() < TTL || Arc::strong_count(&e.session) > 1);
+        if sessions.len() >= MAX_SESSIONS {
+            let oldest = sessions
+                .iter()
+                .filter(|(_, e)| Arc::strong_count(&e.session) == 1)
+                .min_by_key(|(_, e)| e.touched)
+                .map(|(k, _)| k.clone())
+                .ok_or("All media sessions are busy")?;
+            sessions.remove(&oldest);
+        }
+        sessions.insert(
+            token.clone(),
+            Entry {
+                session,
+                touched: Instant::now(),
+            },
+        );
+    }
+    let object = source.as_object_mut().ok_or("Invalid media source")?;
+    object.insert(
+        "url".into(),
+        Value::String(format!(
+            "http://127.0.0.1:{}/stream/{token}.{extension}",
+            shared.port
+        )),
+    );
+    object.remove("ekey");
+    object.remove("cek");
+    object.remove("userAgent");
+    object.insert("headers".into(), serde_json::json!({}));
+    Ok(source)
 }
 
 fn source_headers(source: &Value) -> Result<HeaderMap> {
@@ -553,6 +633,9 @@ async fn serve(
     let Some(session) = session else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    if matches!(session.decoder, Decoder::Relay) {
+        return relay::serve(shared, session, method, headers).await;
+    }
     let range = headers.get("range");
     let parsed = if range.is_some_and(|v| v.to_str().is_err()) {
         None
@@ -566,20 +649,38 @@ async fn serve(
         )
             .into_response();
     };
-    let body = if method == Method::HEAD {
-        Body::empty()
-    } else {
-        let result = if let Decoder::Flac(layout) = &session.decoder {
+    let admission = match session.admission() {
+        Ok(value) => value,
+        Err(_) => return StatusCode::FORBIDDEN.into_response(),
+    };
+    let stream_admission = match session.admission() {
+        Ok(value) => value,
+        Err(_) => return StatusCode::FORBIDDEN.into_response(),
+    };
+    let client = session.client(&shared.client);
+    let prepare = async {
+        if method == Method::HEAD {
+            return Ok(Body::empty());
+        }
+        let body = if let Decoder::Flac(layout) = &session.decoder {
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Vorbis(layout) = &session.decoder {
             vorbis::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else {
-            stream_body(&shared.client, session.clone(), start, end).await
-        };
-        match result {
-            Ok(body) => body,
-            Err(_) => return (StatusCode::BAD_GATEWAY, "Media upstream failed").into_response(),
-        }
+            stream_body(&client, session.clone(), start, end).await
+        }?;
+        Ok(match stream_admission {
+            Some(request) => guarded_body(request, body),
+            None => body,
+        })
+    };
+    let result = match admission {
+        Some(request) => request.run(prepare).await,
+        None => prepare.await,
+    };
+    let body = match result {
+        Ok(body) => body,
+        Err(_) => return (StatusCode::BAD_GATEWAY, "Media upstream failed").into_response(),
     };
     let mut response = Response::new(body);
     *response.status_mut() = if range.is_some() {
@@ -605,8 +706,44 @@ async fn serve(
     response
 }
 
+/// Drive revocation independently of HTTP consumer backpressure. Cancelling
+/// the producer drops its upstream body/PCM receiver even if the player has
+/// stopped polling. A bounded channel does not create an audio file cache.
+fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(2);
+    let output_guard = request.guard();
+    let producer_guard = output_guard.clone();
+    tokio::spawn(async move {
+        let result = request.run(async {
+            let stream = body.into_data_stream();
+            tokio::pin!(stream);
+            loop {
+                let next = tokio::select! {
+                    biased;
+                    _ = sender.closed() => return Ok(()),
+                    next = stream.next() => next,
+                };
+                let Some(chunk) = next else { return Ok(()) };
+                let chunk = producer_guard.publish(|| chunk.map_err(|error| error.to_string()))?;
+                if sender.send(Ok::<_, std::io::Error>(chunk)).await.is_err() { return Ok(()); }
+            }
+        }).await;
+        if let Err(error) = result {
+            let _ = sender.send(Err(std::io::Error::other(error))).await;
+        }
+    });
+    let stream = async_stream::stream! {
+        while let Some(chunk) = receiver.recv().await {
+            yield output_guard.publish(|| chunk.map_err(|error| error.to_string()))
+                .map_err(std::io::Error::other);
+        }
+    };
+    Body::from_stream(stream)
+}
+
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
+        Decoder::Relay => return Err("Relay audio uses its original HTTP response".into()),
         Decoder::Flac(_) | Decoder::Vorbis(_) => return Err("Decoded audio uses the PCM worker".into()),
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
         Decoder::Cenc {
@@ -652,6 +789,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             if n == 0 { continue; }
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
+                Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
                 Decoder::Flac(_) | Decoder::Vorbis(_) => unreachable!("Decoded audio uses the PCM worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),

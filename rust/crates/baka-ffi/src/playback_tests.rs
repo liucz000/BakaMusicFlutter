@@ -242,3 +242,57 @@ fn workspace_revocation_cancels_native_audio_preparation_before_response_headers
     server.join().unwrap();
     unsafe { baka_engine_free(engine) };
 }
+
+
+#[test]
+fn managed_ffi_playback_publishes_only_a_revocable_loopback_audio_source() {
+    use std::sync::{Arc, atomic::AtomicUsize};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = format!("http://{}/audio.wav", listener.local_addr().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async move {
+            let app = axum::Router::new().route("/audio.wav", axum::routing::get(
+                move |headers: axum::http::HeaderMap| async move {
+                    assert_eq!(headers.get("referer").unwrap(), "https://provider.test/");
+                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    ([("content-type", "audio/wav")], "testpcm")
+                }));
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), app)
+                .with_graceful_shutdown(async { let _ = stop_rx.await; }).await.unwrap();
+        });
+    });
+    let script = format!("module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({{url:{},headers:{{Referer:'https://provider.test/'}}}})}};", json!(endpoint));
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    workspace_command(engine, json!({"op":"restore","preferences":null}));
+    workspace_transition(engine, json!({"type":"unlock","confirmed":true}));
+    workspace_transition(engine, json!({"type":"switch","mode":"online"}));
+    let source = call(engine, "__playbackResolve", json!([{"platform":"test","track":{"id":1},
+        "preferred":"128k","fallback":false,"permit":stream_permit(engine)}]));
+    let media = &source["source"];
+    let url = media["url"].as_str().unwrap();
+    assert!(url.starts_with("http://127.0.0.1:"));
+    assert_ne!(url, endpoint);
+    assert_eq!(media["headers"], json!({}));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let native = unsafe { &*engine };
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let response = native.rt.block_on(async { client.get(url).send().await.unwrap() });
+    assert_eq!(response.status(), 200, "origin calls={}", calls.load(std::sync::atomic::Ordering::SeqCst));
+    let body = native.rt.block_on(async { response.bytes().await.unwrap() });
+    assert_eq!(body.as_ref(), b"testpcm");
+    stop_tx.send(()).unwrap();
+    server.join().unwrap();
+    workspace_transition(engine, json!({"type":"switch","mode":"local"}));
+    workspace_transition(engine, json!({"type":"switch","mode":"online"}));
+    assert_eq!(native.rt.block_on(async { client.get(url).send().await.unwrap().status() }), 403);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    unsafe { baka_engine_free(engine) };
+}

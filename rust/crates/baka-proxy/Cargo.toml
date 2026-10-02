@@ -8,9 +8,11 @@ publish.workspace = true
 
 [dependencies]
 baka-crypto.workspace = true
+baka-plugin-host.workspace = true
 axum = "0.8"
 async-stream = "0.3"
 futures-core = "0.3"
+futures-util = "0.3"
 getrandom = "0.2"
 hex = "0.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "stream"] }
@@ -21,4 +23,5 @@ lewton = "0.10.2"
 ogg = "0.8.0"
 
 [dev-dependencies]
+baka-core.workspace = true
 serde = { version = "1", features = ["derive"] }

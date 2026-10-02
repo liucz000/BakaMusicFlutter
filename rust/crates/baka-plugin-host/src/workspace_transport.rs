@@ -47,6 +47,16 @@ impl WorkspaceRequestGuard {
         serde_json::to_value(&self.request.permit).expect("permit is serializable")
     }
 
+    /// A stream range/decoder read retains this request's original capability
+    /// and epoch. It must never acquire a permit from the new active mode.
+    pub fn admit_followup(&self) -> Result<WorkspaceRequest, String> {
+        self.transport.admit_expected(
+            self.request.capability,
+            self.request.permit.as_ref(),
+            true,
+        )
+    }
+
     pub fn is_current(&self) -> bool {
         self.transport
             .0

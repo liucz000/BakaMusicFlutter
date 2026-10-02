@@ -1705,3 +1705,17 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 边界：这里完成的是“解析/预取/原生预处理”的许可，不是平台出声全链路。已交给 just_audio 的远程 URL、加密/软件解码 loopback 会话后续 Range 请求、播放地址返回到平台安装之间的切换竞态，以及正在播放时的暂停/当前曲租约仍需处理。旧 getMediaSource 单次 API、完整正式启动和所有其他生产者也不能据此视为全部迁移。没有 Android 新 APK、设备断网/后台播放或 Apple 构建证据。
 
 下一步接远程音频流传输与平台 source 安装/撤销边界，之后再连接默认本地启动、解锁与共享切换 UI；P0 仍未完成，P1 暂不启动。
+
+
+## 切片 108：受管理远程音频流与解码 Range 撤销
+
+状态：Rust 播放解析已把受管理远程源转换为原始 Stream 许可绑定的 loopback 会话（this commit）；继续 P0，平台播放器暂停和 source 安装竞态尚待接线。
+
+- 普通 HTTP(S) 音频不再把远端 URL 和请求凭据交给平台播放器；Rust 按需转发 HEAD/GET/Range，保留状态和长度/范围响应头。解析本身不读取普通音频，不落盘缓存音乐。本地文件解析路径没有改为代理或复制，Android 继续索引、播放原件，历史托管导入兼容路径保留。
+- 会话后续请求继承创建时的能力、session 和 epoch，不从当前在线模式重新取得许可。旧会话在切回本地后拒绝请求，重新进入在线也不能重新授权旧 URL；重定向检查原始许可。加密流和 FLAC/Vorbis 软件解码层、兼容源及嵌套 loopback 层共同绑定许可，PCM 后续原件 Range 读取也受撤销控制。
+- 通过两块缓冲的独立流生产任务响应撤销：即使播放器停止拉取响应，上游读取和 PCM 接收器仍会被取消；消费者断开同样释放流。平台或操作系统已经收到的音频缓冲不能由此撤回，需下一步播放器暂停/取消加载。
+- HLS 清单改写变体、分片、密钥及初始化片段的相对 URL 和 URI 属性，让子资源继承同一许可；跨源子资源去掉 Authorization/Cookie。兼顾错误 MIME 和分段 BOM/清单前缀。清单输入限制 1 MiB、512 个不同链接，改写输出限制 2 MiB；媒体流沿用 2 GiB 上限，会话数量上限 1024。无效/未加引号 URI、变量清单和 DASH/XML 路由显式拒绝，不退回未经管理的远端加载。复杂 HLS/DASH 完整协议兼容和设备端播放不能据此视为已验收。
+
+验证：`cargo test --manifest-path rust/Cargo.toml -p baka-proxy` 25 项通过，2 个外部样本用例按既有条件忽略；包括新增 6 个真实 HTTP 工作区流用例和 PCM 撤销回归，覆盖旧 URL 重入拒绝、Range 字节一致、HEAD、重定向、HLS 子资源以及背压下上游关闭。`cargo test --manifest-path rust/Cargo.toml -p baka-ffi playback --lib -- --test-threads=1` 24 项通过；`cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host workspace_transport --lib` 9 项通过；`cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功，并更新本机忽略的 baka_ffi.dll。Flutter 工作区播放绑定/加载/本地播放/Android 原件源测试 12 项通过。测试进程为 loopback 配置 NO_PROXY，未修改系统代理设置。C ABI 新测试最初在整组运行中出现 Windows 连接重置，手写 TCP 夹具修补后仍复现；替换为标准 axum HTTP 夹具后整组通过，没有放宽断言或忽略失败用例。git diff --check 通过。
+
+仍未完成：播放地址返回到平台 source 安装之间的竞态、切工作区暂停及当前曲租约；正式默认本地启动/版本解锁/共享切换 UI；旧 getMediaSource 及全应用其他生产者的收口；Android 系统媒体入口；专辑/歌单总览与目录侧车封面 UI 覆盖；断网、权限/外置盘变化、后台锁屏、大库性能与实际出声的设备验收。本轮没有 Android APK/真机或 Apple 构建证据。P0 仍在开发，P1 暂不启动。
