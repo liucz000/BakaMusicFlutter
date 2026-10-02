@@ -1577,3 +1577,19 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：baka-ffi local_library 26 项 Rust 测试通过，其中真实 FLAC 内嵌 PNG 验证独立命令输出、原音频字节不变、浏览封面不保存 metadata、文件缺失拒绝。Flutter local_track_artwork/local_track_list/local_playlists_page/player_landscape 共 41 项通过，覆盖行复用旧结果、普通重建、离线与错误回退；相关 Dart analyze 与 git diff --check 通过。cargo fmt --all --check 检出仓库既有广泛格式差异，没有执行全仓格式改写。未新增 APK 或设备封面证明。
 
 下一步仍为 P0：专辑/歌单封面与宽屏壳层、默认本地入口、在线解锁与生产生命周期接线，以及断网/权限/后台播放设备验收。完整本地音乐目标保持进行中。
+
+
+## 切片 100：本地工作区复用在线自适应导航
+
+状态：横屏/宽屏导航接入共享组件（this commit），继续 P0。
+
+- 将在线 AppShell 既有侧栏提取为 WorkspaceNavigationRail，在线与本地使用同一 Miuix 样式、选中态、展开控制、壁纸透明表面、间距及读屏标签；没有另建本地视觉体系。在线保留原控件键与布局行为。
+- 本地壳层使用既有 AdaptiveLayout：竖屏保留玻璃底部导航，横屏显示侧栏，大横屏可展开；短屏或键盘占据横屏时使用共享 BakaMenu。键盘展开时收起底栏和迷你播放器，给输入内容留空间；横屏本地迷你播放器使用既有 compact 模式。
+- 保持 Row/Expanded/IndexedStack 的页面祖先结构稳定，继续只实例化访问过的页面。旋转、导航形式变化和键盘菜单切页不重建已访问页面，不丢失编辑草稿；返回仍优先回到听听。
+- 核对默认入口后确认 main 仍通过 BAKA_LOCAL_STARTUP 预览进入本地。正式默认入口、在线解锁与下载/其他在线生产者的模式生命周期尚未完成，本轮没有改写默认入口或将这些接线称为已完成。
+
+验证：local_workspace_shell/workspace_page_scaffold/adaptive_layout/app_page_transitions/secondary_navigation/adaptive_detail_workspace_transition/local_music_view/player_landscape 共 75 项通过，含深浅色、200% 字体、横竖屏草稿保留、键盘菜单切换与规定的导航转场回归。另跑 local_workspace_shell/workspace_page_scaffold/search_landscape 时 12 项通过、1 项失败，失败仍为此前已验证的 folding preserves shell search and keeps chrome off the hinge（找不到 navigation-rail-1）；此次没有修复该既有问题。5 个相关 Dart 文件定向 analyze 无问题，git diff --check 通过。
+
+`flutter build apk --debug --target-platform android-arm64 --dart-define=BAKA_LOCAL_STARTUP=true` 成功。已安装到 Redmi Note 11T Pro（型号 22041216C）/ Android 16 / API 36，实际检查横屏听听、曲库、歌单、设置的侧栏切换与页面比例；截图保存于忽略目录 artifacts/local-ui-redesign/rail-device-*.png。临时旋转设置已恢复。本轮设备检查没有重新验收导入、音频出声、断网或权限恢复，也不证明平板/折叠屏/桌面/iOS 能力完成。
+
+下一步继续 P0：默认本地入口与完整在线模式生命周期，专辑/歌单总览封面，播放/歌词设置共享，以及断网/权限/后台播放设备验收。P1 尚未启动，完整本地音乐目标保持进行中。

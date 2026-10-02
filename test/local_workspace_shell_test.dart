@@ -43,6 +43,9 @@ void main() {
   testWidgets(
     'local tabs are lazy and retain drafts through switching and resize',
     (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final created = <int>[];
       await tester.pumpWidget(
         MiuixSystemTheme(
@@ -79,12 +82,106 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<Semantics>(find.byKey(const ValueKey('local-tab-0')))
-            .properties
+            .widget<MiuixNavigationRailItem>(
+              find.byKey(const ValueKey('local-navigation-rail-0')),
+            )
             .selected,
         isTrue,
       );
       expect(created, [0, 1, 2, 3]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final dark in [false, true]) {
+    for (final size in [const Size(1000, 600), const Size(1440, 900)]) {
+      testWidgets(
+        'local shared rail is usable at 200 percent: $size dark=$dark',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await tester.pumpWidget(
+            MiuixSystemTheme(
+              child: MaterialApp(
+                theme: ThemeData(brightness: Brightness.light),
+                darkTheme: ThemeData(brightness: Brightness.dark),
+                themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(2)),
+                  child: child!,
+                ),
+                home: LocalWorkspaceShell(
+                  miniPlayer: const Text('mini-player'),
+                  pageBuilder: (_, index, _) =>
+                      Center(child: Text('page $index')),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('local-navigation-rail')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('local-tab-0')), findsNothing);
+          for (final index in [1, 2, 3, 0]) {
+            await tester.tap(
+              find.byKey(ValueKey('local-navigation-rail-$index')),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('page $index'), findsOneWidget);
+          }
+          expect(find.text('mini-player'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'keyboard replaces rail with menu without resetting local drafts',
+    (tester) async {
+      tester.view.physicalSize = const Size(667, 375);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final created = <int>[];
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalWorkspaceShell(
+              miniPlayer: const Text('mini-player'),
+              pageBuilder: (_, index, _) => _DraftPage(
+                key: ValueKey(index),
+                index: index,
+                created: created,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('local-navigation-rail-1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'landscape draft');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('local-navigation-rail')), findsNothing);
+      expect(find.text('mini-player'), findsNothing);
+      expect(find.text('landscape draft'), findsOneWidget);
+      await tester.tap(find.byTooltip('导航'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('设置').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('local-navigation-rail-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('landscape draft'), findsOneWidget);
+      expect(created, [0, 1, 3]);
+      expect(find.text('mini-player'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
