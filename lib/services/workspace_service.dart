@@ -132,18 +132,28 @@ class WorkspaceService extends ChangeNotifier {
 
   Future<void> _faultNative() async {
     _faulted = true;
+    // Invalidate platform callbacks immediately, but never delay native network
+    // shutdown behind a platform pause that might hang or fail.
+    final playback = _settlePlayback().catchError((Object _) {});
     if (!_disposed) notifyListeners();
     // Idempotent native command: retry once if the first acknowledgement is lost.
+    WorkspaceSnapshot? confirmed;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         final state = await _call({'op': 'fault'});
         if (!state.faulted || state.networkAllowed) continue;
-        _nativeFaultConfirmed = true;
-        _publish(state);
-        return;
+        confirmed = state;
+        break;
       } catch (_) {
         // Keep the original transition failure; expose shutdown uncertainty.
       }
+    }
+    if (confirmed != null) {
+      _nativeFaultConfirmed = true;
+      // A confirmed native shutdown does not prove platform audio was paused.
+      // Surface a boundary failure rather than reporting a successful shutdown.
+      await _publish(confirmed);
+      await playback;
     }
   }
 
@@ -161,13 +171,32 @@ class WorkspaceService extends ChangeNotifier {
         Map<String, dynamic>.from(await invoke(command) as Map),
       );
 
-  void _publish(WorkspaceSnapshot value) {
+  final _playbackBoundaries = <Future<void> Function()>[];
+
+  /// Platform owners invalidate pending source installs synchronously, then
+  /// return the pause/cancel Future that must settle before a switch completes.
+  VoidCallback addPlaybackBoundary(Future<void> Function() boundary) {
+    if (_disposed) throw StateError('workspace_service_disposed');
+    _playbackBoundaries.add(boundary);
+    return () => _playbackBoundaries.remove(boundary);
+  }
+
+  Future<void> _settlePlayback() async {
+    final pending = [
+      for (final boundary in List.of(_playbackBoundaries)) boundary(),
+    ];
+    await Future.wait(pending);
+  }
+
+  Future<void> _publish(WorkspaceSnapshot value) async {
     _snapshot = value;
     if (value.faulted) {
       _faulted = true;
       _nativeFaultConfirmed = true;
     }
+    final playback = _settlePlayback();
     if (!_disposed) notifyListeners();
+    await playback;
   }
 
   void _requireReady() {
@@ -191,7 +220,7 @@ class WorkspaceService extends ChangeNotifier {
     if (current.faulted) {
       _faulted = true;
       _nativeFaultConfirmed = true;
-      _publish(current);
+      await _publish(current);
       throw StateError('workspace_native_faulted');
     }
     // A previous store write may have failed after native restoration. Reuse
@@ -205,7 +234,7 @@ class WorkspaceService extends ChangeNotifier {
       throw StateError('workspace_service_disposed');
     }
     if (!restored.activationPending) {
-      _publish(restored);
+      await _publish(restored);
       return;
     }
     try {
@@ -214,7 +243,7 @@ class WorkspaceService extends ChangeNotifier {
         'revision': restored.revision,
       });
       if (_disposed) throw StateError('workspace_service_disposed');
-      _publish(activated);
+      await _publish(activated);
     } catch (_) {
       // Activation may have committed despite losing its response. Close it,
       // rather than leaving an online engine behind a non-operational owner.
@@ -247,7 +276,7 @@ class WorkspaceService extends ChangeNotifier {
       final previous = await _call({'op': 'snapshot'});
       final prepared = await _call({'op': 'prepare', 'transition': transition});
       if (prepared.revision == previous.revision) {
-        _publish(previous);
+        await _publish(previous);
         return;
       }
       // Persistence failure leaves native state and the visible UI untouched.
@@ -258,14 +287,14 @@ class WorkspaceService extends ChangeNotifier {
           'revision': previous.revision,
           'transition': transition,
         });
-        _publish(committed);
+        await _publish(committed);
       } catch (_) {
         // A response could be lost after commit. Query instead of assuming
         // rollback; reconcile the store with the authoritative native state.
         try {
           final actual = await _call({'op': 'snapshot'});
           await write(jsonEncode(actual.preferences));
-          _publish(actual);
+          await _publish(actual);
         } catch (_) {
           await _faultNative();
         }

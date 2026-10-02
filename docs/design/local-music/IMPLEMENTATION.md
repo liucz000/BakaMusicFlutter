@@ -1719,3 +1719,17 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：`cargo test --manifest-path rust/Cargo.toml -p baka-proxy` 25 项通过，2 个外部样本用例按既有条件忽略；包括新增 6 个真实 HTTP 工作区流用例和 PCM 撤销回归，覆盖旧 URL 重入拒绝、Range 字节一致、HEAD、重定向、HLS 子资源以及背压下上游关闭。`cargo test --manifest-path rust/Cargo.toml -p baka-ffi playback --lib -- --test-threads=1` 24 项通过；`cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host workspace_transport --lib` 9 项通过；`cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功，并更新本机忽略的 baka_ffi.dll。Flutter 工作区播放绑定/加载/本地播放/Android 原件源测试 12 项通过。测试进程为 loopback 配置 NO_PROXY，未修改系统代理设置。C ABI 新测试最初在整组运行中出现 Windows 连接重置，手写 TCP 夹具修补后仍复现；替换为标准 axum HTTP 夹具后整组通过，没有放宽断言或忽略失败用例。git diff --check 通过。
 
 仍未完成：播放地址返回到平台 source 安装之间的竞态、切工作区暂停及当前曲租约；正式默认本地启动/版本解锁/共享切换 UI；旧 getMediaSource 及全应用其他生产者的收口；Android 系统媒体入口；专辑/歌单总览与目录侧车封面 UI 覆盖；断网、权限/外置盘变化、后台锁屏、大库性能与实际出声的设备验收。本轮没有 Android APK/真机或 Apple 构建证据。P0 仍在开发，P1 暂不启动。
+
+
+## 切片 109：工作区切换时的平台音频暂停与加载取消
+
+状态：默认暂停策略接入 Android 本地预览启动的 PlayerService（this commit）；继续 P0，正式入口和“只听完当前曲”临时租约仍待完成。
+
+- WorkspaceService 增加应用生命周期内的平台播放边界：Rust 提交新策略后同步通知播放器废弃旧请求，再等待暂停/取消加载完成，工作区切换 Future 才完成。存储失败仍保持原策略；遗失原生响应仍按既有机制查询、协调或进入 fault。终态 fault 先发出原生网络关闭，不被未完成的平台暂停阻塞；原生关闭确认与平台暂停失败分别记录/传播，不把网络关闭当作已经停止出声的证明。
+- PlayerService 绑定可选的工作区 owner。工作区 epoch 改变或策略失效时，远程当前曲立即递增播放代次、清除原生预取 token、保存当前位置，并暂停平台播放器、取消未完成加载；晚到的 provider、source 加载和元数据回调不能安装/自动播放旧源。本地曲目不重建会话，不因工作区切换暂停。
+- 系统播放按钮和共享播放入口等待暂停边界，纯本地或 fault 状态不恢复远程已安装源。重新进入在线保持静默，用户主动恢复时重新解析并从保存断点加载。Rust 仍拥有队列排序/重复/随机策略；Flutter 使用 Rust 返回的 nextIndex，在纯本地模式下阻止自动跳到远程项目并保留当前选择。
+- main 在已有 Android 本地预览启动路径把同一 WorkspaceService 传入播放器；既有未受管理启动保持兼容。没有新增本地音乐复制、托管导入或复制回退，也没有翻转正式默认入口。
+
+验证：Flutter 生命周期、工作区服务/播放绑定、平台加载、单曲音质、本地播放、Android 原件源、音频中断/路由、旧启动与工作区启动回归共 65 项通过；新增生命周期测试使用真实 Rust 工作区策略和可控平台播放器，依次覆盖播放中暂停等待/通知按钮/断点保存、静默在线重入、过期解析、安装中取消、本地会话连续性、混合队列自动续播限制及 fault 网络先撤销/暂停失败传播。首次断点断言失败是夹具缺少 restoreFromPrefs，补齐真实启动顺序后通过；扩大测试清单首次误写了不存在的 player_audio_interruption_test.dart，执行用例 46 项通过但命令失败，修正清单后整组通过，没有把失败命令记为成功。4 个 Dart 文件 analyze 无问题，git diff --check 通过。
+
+边界与下一步：这次是默认“暂停联网并切换”的播放器生命周期实现，未实现当前曲许可租约、继续下载决策及联合确认 UI；只听完当前曲必须绑定 session/trackId/请求链，并禁止预取及下一首，不能用重新开启全局网络替代。正式默认本地启动、版本解锁、共享工作区切换和全部生产者收口尚待接线；系统媒体入口、封面 UI 覆盖和 Android 断网/权限/外置盘/后台锁屏/实际出声的设备验收仍未完成。本轮仅为 host 回归，没有新 APK/设备或 Apple 构建证明。P0 未完成，P1 暂不启动。

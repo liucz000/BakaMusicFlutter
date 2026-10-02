@@ -108,6 +108,7 @@ Future<void> _startup() async {
     throw UnsupportedError('local_startup_android_only');
   }
   final failures = StartupTasks();
+  WorkspaceService? playbackWorkspace;
 
   // 四组互不依赖的工作立刻起飞。
   final appearance = failures.guard('appearanceRestore', () async {
@@ -120,6 +121,7 @@ Future<void> _startup() async {
   final engine = failures.guard('engineAndPlugins', () async {
     if (_localStartup) {
       final policy = await WorkspaceService.open();
+      playbackWorkspace = policy;
       await policy.switchMode(WorkspaceMode.local);
       ArtworkWorkspaceBinding(policy: policy, bridge: RustBridge.instance);
       WorkspacePlaybackBinding(policy: policy, bridge: RustBridge.instance);
@@ -157,6 +159,7 @@ Future<void> _startup() async {
     bridge,
     resolver: resolver,
     localOnlyRestore: _localStartup,
+    workspace: playbackWorkspace,
     persistenceKey: _localStartup ? 'player.local.state.v1' : 'player.state.v1',
     prepareLocalPlayback: Platform.isAndroid
         ? () async {

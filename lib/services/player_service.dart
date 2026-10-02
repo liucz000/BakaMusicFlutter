@@ -37,6 +37,7 @@ import 'audio_interruption_policy.dart';
 import 'audio_compatibility.dart';
 import 'audio_route_policy.dart';
 import 'ios_audio_route.dart';
+import 'workspace_service.dart';
 
 Uri? _artworkUri(Track track) {
   final url = artworkUrlForTrack(track);
@@ -463,9 +464,12 @@ class PlayerService {
     this.prepareLocalPlayback,
     this.persistenceKey = PlaybackStatePersistence.prefsKey,
     this.localOnlyRestore = false,
+    this.workspace,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
+    _workspaceEpoch = workspace?.snapshot?.epoch;
+    workspace?.addPlaybackBoundary(_workspaceChanged);
     // 播完自动接续（completed 是 just_audio 的可靠结束语义）。
     handler.player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) _onTrackEnded();
@@ -609,6 +613,7 @@ class PlayerService {
   /// 与队列顺序不同；_orderPos 是 _order 里「当前」的位置。
   final List<Track> _queue = [];
   int _queueIndex = -1;
+  int? _automaticNextIndex;
   int? _nativePlayToken;
   Future<void> _sourceTail = Future<void>.value();
 
@@ -644,7 +649,41 @@ class PlayerService {
     _finishListeningSession();
   }
 
+  final WorkspaceService? workspace;
+  String? _workspaceEpoch;
+  Future<void> _workspacePause = Future<void>.value();
+
+  bool get _remotePlaybackAllowed =>
+      workspace == null ||
+      (workspace!.operational && workspace!.snapshot!.networkAllowed);
+
+  Future<void> _workspaceChanged() {
+    final epoch = workspace?.snapshot?.epoch;
+    final changed = epoch != _workspaceEpoch || !_remotePlaybackAllowed;
+    _workspaceEpoch = epoch;
+    final track = _queueIndex >= 0 && _queueIndex < _queue.length
+        ? _queue[_queueIndex]
+        : currentTrack.value;
+    if (!changed || track == null || track.isLocal) return _workspacePause;
+    final savedPosition = position;
+    // This executes before yielding to the platform pause. Late provider/load
+    // callbacks cannot install or start a source from the previous workspace.
+    _invalidatePlayback();
+    _nativePlayToken = null;
+    _resumePositionMs = savedPosition;
+    _workspacePause = _workspacePause.then((_) async {
+      await _silenceForSelection();
+      await _persist();
+    });
+    return _workspacePause;
+  }
+
   Future<void> _requestPlay() async {
+    await _workspacePause;
+    if (currentTrack.value?.isLocal == false && !_remotePlaybackAllowed) {
+      _setDesiredPlaying(false);
+      return;
+    }
     if (_pendingPlaybackToken != null) {
       _setDesiredPlaying(true);
       return; // Never resume an old installed source while selecting another.
@@ -749,6 +788,7 @@ class PlayerService {
     QualityResolver? resolver,
     String persistenceKey = PlaybackStatePersistence.prefsKey,
     bool localOnlyRestore = false,
+    WorkspaceService? workspace,
     Future<void> Function()? prepareLocalPlayback,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
@@ -760,6 +800,7 @@ class PlayerService {
       prepareLocalPlayback: prepareLocalPlayback,
       persistenceKey: persistenceKey,
       localOnlyRestore: localOnlyRestore,
+      workspace: workspace,
       audioRouteEvents: audioRouteEvents,
       audioInterruptionEvents: audioInterruptionEvents,
     );
@@ -1047,6 +1088,16 @@ class PlayerService {
   }
 
   Future<void> next({bool auto = false}) async {
+    final next = _automaticNextIndex;
+    if (auto &&
+        !_remotePlaybackAllowed &&
+        next != null &&
+        next >= 0 &&
+        next < _queue.length &&
+        !_queue[next].isLocal) {
+      await stop();
+      return; // Rust owns nextIndex; retain selection rather than crossing modes.
+    }
     await _applyQueueAction(_queueCommand(auto ? 'ended' : 'next'));
   }
 
@@ -1078,6 +1129,11 @@ class PlayerService {
     _setDesiredPlaying(autoPlay);
     final started = Stopwatch()..start();
     try {
+      await _workspacePause;
+      if (token != _playToken) return;
+      if (!track.isLocal && !_remotePlaybackAllowed) {
+        throw StateError('playback_workspace_local_only');
+      }
       await _silenceForSelection();
       if (token != _playToken) return;
       unawaited(_persist());
@@ -1315,6 +1371,7 @@ class PlayerService {
         );
     }
     _queueIndex = state['index'] as int;
+    _automaticNextIndex = state['nextIndex'] as int?;
     lyricOffsetMs.value = state['lyricOffsetMs'] as int? ?? 0;
     _shuffle = state['shuffle'] as bool;
     _loopMode = BakaLoopMode.values.byName(state['loopMode'] as String);
