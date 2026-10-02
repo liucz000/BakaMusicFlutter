@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:baka_music/l10n/strings.dart' show tr;
 import 'package:flutter_miuix/miuix.dart';
 import 'package:baka_music/widgets/mini_player_bar.dart';
+import 'package:baka_music/widgets/workspace_mode_control.dart';
 import 'package:baka_music/features/local_music/local_workspace_mini_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -186,7 +187,14 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         await tester.pumpWidget(
           MiuixSystemTheme(
             child: MaterialApp(
-              home: Scaffold(body: const LocalWorkspaceMiniPlayer()),
+              home: Scaffold(
+                body: Column(
+                  children: [
+                    WorkspaceModeControl(runtime: runtime, player: player),
+                    const LocalWorkspaceMiniPlayer(),
+                  ],
+                ),
+              ),
             ),
           ),
         );
@@ -212,9 +220,18 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         expect(policy.snapshot!.networkAllowed, true);
         expect(audio.audible, true);
         expect(stops, 0);
-        final switching = runtime.continueCurrent(
-          player.continuablePlaybackSession!,
-        );
+        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.pumpAndSettle();
+        expect(find.text(tr('只听完当前曲')), findsOneWidget);
+        await tester.tap(find.text(tr('取消')));
+        await tester.pumpAndSettle();
+        expect(policy.snapshot!.networkAllowed, true);
+        expect(audio.audible, true);
+        expect(stops, 0);
+        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(tr('只听完当前曲')));
+        await tester.pump();
         await stopping.future.timeout(const Duration(seconds: 3));
         expect(runtime.busy, true);
         expect(runtime.mode, WorkspaceMode.online);
@@ -223,7 +240,8 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         expect(await fetch(first), 200);
         stopBarrier.complete();
         stopBarrier = null;
-        await switching;
+        await until(() => !runtime.busy && runtime.mode == WorkspaceMode.local);
+        await tester.pumpAndSettle();
         expect(runtime.mode, WorkspaceMode.local);
         expect(runtime.busy, false);
         expect(starts, 1);
