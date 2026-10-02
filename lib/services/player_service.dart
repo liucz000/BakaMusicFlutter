@@ -338,6 +338,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     bool autoPlay = true,
     bool Function()? isCurrent,
     bool Function()? shouldPlay,
+    void Function(MediaSource)? onSourceLoaded,
   }) async {
     await player.pause();
     if (isCurrent != null && !isCurrent()) return;
@@ -375,6 +376,7 @@ class BakaAudioHandler extends BaseAudioHandler {
         },
       );
       if (selected == null) return;
+      onSourceLoaded?.call(selected);
       audioInfo.value = {...audioInfo.value, 'stage': 'ready'};
     } catch (_) {
       if (isCurrent?.call() ?? true) {
@@ -1194,6 +1196,16 @@ class PlayerService {
             autoPlay: autoPlay,
             shouldPlay: () => _desiredPlaying,
             isCurrent: () => token == _playToken,
+            onSourceLoaded:
+                !track.isLocal &&
+                    workspace != null &&
+                    RustBridge.instance.playbackPermitProvider != null
+                ? (source) => RustBridge.instance.acknowledgePlaybackSource(
+                    track,
+                    source,
+                    token: nativeToken,
+                  )
+                : null,
           );
         });
         _sourceTail = next.catchError((Object _) {});

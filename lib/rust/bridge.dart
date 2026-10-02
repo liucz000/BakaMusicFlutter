@@ -1167,6 +1167,21 @@ class RustBridge {
     _BakaFfi.instance.call(_engineAddress, '', '__playbackBegin', []),
   ) as int;
 
+  /// Confirm the actual platform-selected variant, after load and before play.
+  void acknowledgePlaybackSource(
+    Track track,
+    MediaSource source, {
+    required int token,
+  }) {
+    _BakaFfi.instance.call(_engineAddress, '', '__playbackInstalled', [
+      {
+        'token': token,
+        'track': {'platform': track.platform, 'id': track.id},
+        'url': source.url,
+      },
+    ]);
+  }
+
   Map<String, dynamic> playbackQueue(Map<String, dynamic> command) =>
       (jsonDecode(
         _BakaFfi.instance.call(_engineAddress, '', '__playbackQueue', [

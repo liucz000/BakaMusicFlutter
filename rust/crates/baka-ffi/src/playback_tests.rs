@@ -315,3 +315,149 @@ fn raw_workspace_stream_leases_require_native_installed_playback_selection() {
     }
     unsafe { baka_engine_free(engine) };
 }
+
+
+fn playback_owner_call(engine: *mut BakaEngine, entry: &str, args: Value) -> Result<Value, String> {
+    let platform = CString::new("").unwrap();
+    let entry = CString::new(entry).unwrap();
+    let args = CString::new(args.to_string()).unwrap();
+    let response = unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) };
+    if response.is_null() { Err(take_last_error()) } else { Ok(result(response)) }
+}
+
+#[test]
+fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = std::thread::spawn(move || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async move {
+            let app = axum::Router::new().route("/{track}", axum::routing::get(move || async move {
+                seen.fetch_add(1, Ordering::SeqCst);
+                ([("content-type", "audio/wav")], "testpcm")
+            }));
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), app)
+                .with_graceful_shutdown(async { let _ = stop_rx.await; }).await.unwrap();
+        });
+    });
+    let script = format!("module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async t=>({{url:{}+'/'+t.id+'.wav'}})}};", json!(endpoint));
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    workspace_command(engine, json!({"op":"restore","preferences":null}));
+    workspace_transition(engine, json!({"type":"unlock","confirmed":true}));
+    workspace_transition(engine, json!({"type":"switch","mode":"online"}));
+    let begin = || playback_owner_call(engine, "__playbackBegin", json!([])).unwrap().as_u64().unwrap();
+    let first = begin();
+    let request = |token, id, prefetch| json!({"platform":"test","track":{"id":id},"preferred":"128k","fallback":false,"token":token,"prefetch":prefetch,"permit":stream_permit(engine)});
+    let current = call(engine, "__playbackResolve", json!([request(first, 1, false)]));
+    let url = current["source"]["url"].as_str().unwrap().to_owned();
+    let prefetch = call(engine, "__playbackResolve", json!([request(first, 2, true)]));
+    let other = prefetch["source"]["url"].as_str().unwrap();
+    let identity = json!({"platform":"test","id":1});
+    let acknowledgement = |token, track: Value, url: &str| json!([{"token":token,"track":track,"url":url}]);
+    let continue_command = |op: &str, session: u64| {
+        let mut command = json!({"op":op,"transition":{"type":"continueCurrent","playbackSession":session.to_string()}});
+        if op == "commit" { command["revision"] = workspace_command(engine,json!({"op":"snapshot"}))["revision"].clone(); }
+        json!([{"version":1,"command":command}])
+    };
+    assert!(playback_owner_call(engine, "__workspace", continue_command("prepare", first)).is_err());
+    assert!(playback_owner_call(engine, "__playbackInstalled", acknowledgement(first, identity.clone(), other)).is_err());
+    assert!(playback_owner_call(engine, "__playbackInstalled", acknowledgement(first, json!({"platform":"test","id":2}), &url)).is_err());
+    playback_owner_call(engine, "__playbackInstalled", acknowledgement(first, identity.clone(), &url)).unwrap();
+    // Online cache reuse still needs a new installed-source acknowledgement.
+    let selected = begin();
+    assert!(playback_owner_call(engine, "__playbackInstalled", acknowledgement(first, identity.clone(), &url)).is_err());
+    assert!(playback_owner_call(engine, "__workspace", continue_command("prepare", first)).is_err());
+    let cached = call(engine, "__playbackResolve", json!([request(selected, 1, false)]));
+    assert_eq!(cached["cacheHit"], true);
+    assert_eq!(cached["source"]["url"], url);
+    assert!(playback_owner_call(engine, "__workspace", continue_command("prepare", selected)).is_err());
+    playback_owner_call(engine, "__playbackInstalled", acknowledgement(selected, identity.clone(), &url)).unwrap();
+    let prepared = playback_owner_call(engine, "__workspace", continue_command("prepare", selected)).unwrap();
+    assert_eq!(prepared["currentStream"]["playbackSession"], selected.to_string());
+    assert_eq!(prepared["currentStream"]["track"], identity);
+    assert_eq!(workspace_command(engine,json!({"op":"snapshot"}))["activeMode"], "online");
+    playback_owner_call(engine, "__workspace", continue_command("commit", selected)).unwrap();
+    assert_eq!(workspace_command(engine,json!({"op":"snapshot"}))["networkAllowed"], false);
+    let native = unsafe { &*engine };
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let fetch = |url: &str| native.rt.block_on(async { client.get(url).send().await.unwrap() });
+    let response = fetch(&url);
+    assert_eq!(response.status(), 200);
+    assert_eq!(native.rt.block_on(response.bytes()).unwrap().as_ref(), b"testpcm");
+    let count = calls.load(Ordering::SeqCst);
+    assert_eq!(fetch(other).status(), 403);
+    assert_eq!(calls.load(Ordering::SeqCst), count);
+    playback_owner_call(engine, "__playbackReleased", json!([{"token":first}])).unwrap();
+    assert_eq!(fetch(&url).status(), 200);
+    playback_owner_call(engine, "__playbackReleased", json!([{"token":selected}])).unwrap();
+    assert_eq!(fetch(&url).status(), 403);
+    assert_eq!(workspace_command(engine,json!({"op":"snapshot"}))["currentStream"], Value::Null);
+    workspace_transition(engine, json!({"type":"switch","mode":"online"}));
+    let latest = begin();
+    let fresh = call(engine,"__playbackResolve",json!([request(latest,1,false)]));
+    let latest_url = fresh["source"]["url"].as_str().unwrap();
+    assert_ne!(latest_url, url);
+    playback_owner_call(engine,"__playbackInstalled",acknowledgement(latest,identity,latest_url)).unwrap();
+    playback_owner_call(engine,"__workspace",continue_command("commit",latest)).unwrap();
+    playback_owner_call(engine,"__playbackReleased",json!([{"token":selected}])).unwrap();
+    assert_eq!(fetch(latest_url).status(),200);
+    begin(); // Cancellation/new selection closes the exception synchronously.
+    assert_eq!(fetch(latest_url).status(),403);
+    assert!(playback_owner_call(engine,"__workspace",continue_command("prepare",latest)).is_err());
+    drop(client);
+    unsafe { baka_engine_free(engine) };
+    stop_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[test]
+fn failed_installation_release_rejects_its_late_acknowledgement() {
+    let engine = engine();
+    workspace_command(engine,json!({"op":"restore","preferences":null}));
+    workspace_transition(engine,json!({"type":"unlock","confirmed":true}));
+    workspace_transition(engine,json!({"type":"switch","mode":"online"}));
+    let token = playback_owner_call(engine,"__playbackBegin",json!([])).unwrap();
+    let source = call(engine,"__playbackResolve",json!([{"platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]));
+    playback_owner_call(engine,"__playbackReleased",json!([{"token":token}])).unwrap();
+    assert!(playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test","id":1},"url":source["source"]["url"]}])).is_err());
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
+fn concurrent_selection_cannot_leave_a_lease_for_the_previous_installed_song() {
+    for _ in 0..12 {
+        let engine = engine();
+        workspace_command(engine,json!({"op":"restore","preferences":null}));
+        workspace_transition(engine,json!({"type":"unlock","confirmed":true}));
+        workspace_transition(engine,json!({"type":"switch","mode":"online"}));
+        let token = playback_owner_call(engine,"__playbackBegin",json!([])).unwrap();
+        let source = call(engine,"__playbackResolve",json!([{"platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"token":token,"permit":stream_permit(engine)}]));
+        playback_owner_call(engine,"__playbackInstalled",json!([{"token":token,"track":{"platform":"test","id":1},"url":source["source"]["url"]}])).unwrap();
+        let revision = workspace_command(engine,json!({"op":"snapshot"}))["revision"].clone();
+        let command = json!([{"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueCurrent","playbackSession":token.as_u64().unwrap().to_string()}}}]);
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let address = engine as usize;
+        let start = barrier.clone();
+        let selection = std::thread::spawn(move || {
+            start.wait();
+            playback_owner_call(address as *mut BakaEngine,"__playbackBegin",json!([])).unwrap()
+        });
+        let start = barrier.clone();
+        let continuation = std::thread::spawn(move || {
+            start.wait();
+            playback_owner_call(address as *mut BakaEngine,"__workspace",command)
+        });
+        barrier.wait();
+        selection.join().unwrap();
+        let _ = continuation.join().unwrap(); // Both serial outcomes are valid.
+        assert_eq!(workspace_command(engine,json!({"op":"snapshot"}))["currentStream"],Value::Null);
+        unsafe { baka_engine_free(engine) };
+    }
+}

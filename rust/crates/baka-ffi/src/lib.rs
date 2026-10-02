@@ -908,7 +908,12 @@ unsafe fn call_impl(
         if args[0]["command"]["transition"]["type"] == "continueStream" {
             return Err("workspace_current_stream_requires_installed_playback".into());
         }
-        let result = engine.lx_network.workspace.command(args[0].clone())?;
+        let envelope = args[0].clone();
+        let result = if envelope["command"]["transition"]["type"] == "continueCurrent" {
+            engine.playback.continue_current(engine, envelope)?
+        } else {
+            engine.lx_network.workspace.command(envelope)?
+        };
         return to_c_string(result.to_string());
     }
 
@@ -941,6 +946,17 @@ unsafe fn call_impl(
     }
     if entry == "__playbackBegin" {
         return to_c_string(engine.playback.begin().to_string());
+    }
+    if entry == "__playbackInstalled" || entry == "__playbackReleased" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("playback_installation_invalid_envelope".into());
+        }
+        let result = if entry == "__playbackInstalled" {
+            engine.playback.acknowledge_installation(&args[0])?
+        } else {
+            engine.playback.release_installation(&args[0])?
+        };
+        return to_c_string(result.to_string());
     }
     if entry == "__playbackProgress" {
         return to_c_string(

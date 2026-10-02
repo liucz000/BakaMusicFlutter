@@ -2,6 +2,11 @@ import 'dart:async';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/quality_resolver.dart';
+import 'package:baka_music/services/workspace_service.dart';
+import 'package:baka_music/services/workspace_playback_binding.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,23 +119,26 @@ void main() {
     }
   });
 
-  test('late metadata updates keep the loaded URL and playback intact', () async {
-    final player = ControlledAudioPlayer();
-    final handler = BakaAudioHandler(audioPlayer: player);
-    final loading = handler.playTrack(track, source);
-    await player.loadStarted.future;
-    player.loaded.complete(const Duration(minutes: 3));
-    await loading;
-    handler.updateTrackMetadata(
-      Track(platform: 'test', id: 1, title: 'Updated'),
-    );
-    expect(handler.mediaItem.value?.title, 'Updated');
-    expect(handler.mediaItem.value?.id, source.url);
-    expect((player.source as UriAudioSource).uri.toString(), source.url);
-    expect(player.plays, 1);
-    expect(player.stops, 0);
-    await player.dispose();
-  });
+  test(
+    'late metadata updates keep the loaded URL and playback intact',
+    () async {
+      final player = ControlledAudioPlayer();
+      final handler = BakaAudioHandler(audioPlayer: player);
+      final loading = handler.playTrack(track, source);
+      await player.loadStarted.future;
+      player.loaded.complete(const Duration(minutes: 3));
+      await loading;
+      handler.updateTrackMetadata(
+        Track(platform: 'test', id: 1, title: 'Updated'),
+      );
+      expect(handler.mediaItem.value?.title, 'Updated');
+      expect(handler.mediaItem.value?.id, source.url);
+      expect((player.source as UriAudioSource).uri.toString(), source.url);
+      expect(player.plays, 1);
+      expect(player.stops, 0);
+      await player.dispose();
+    },
+  );
 
   test(
     'local media artwork rejects remote metadata and preserves device covers',
@@ -196,6 +204,112 @@ void main() {
       await handler.cancelPendingLoad();
       expect(player.stops, 1);
       await player.dispose();
+    },
+  );
+
+  test(
+    'source confirmation runs after load and before platform play',
+    () async {
+      final player = ControlledAudioPlayer();
+      final handler = BakaAudioHandler(audioPlayer: player);
+      var confirmed = false;
+      final loading = handler.playTrack(
+        track,
+        source,
+        onSourceLoaded: (selected) {
+          expect(selected.url, source.url);
+          expect(player.plays, 0);
+          confirmed = true;
+        },
+      );
+      await player.loadStarted.future;
+      expect(confirmed, false);
+      player.loaded.complete(const Duration(minutes: 3));
+      await loading;
+      expect(confirmed, true);
+      expect(player.plays, 1);
+      await player.dispose();
+    },
+  );
+
+  test('a rejected source confirmation never issues platform play', () async {
+    final player = ControlledAudioPlayer();
+    final handler = BakaAudioHandler(audioPlayer: player);
+    final loading = handler.playTrack(
+      track,
+      source,
+      onSourceLoaded: (_) {
+        throw StateError('native_installation_expired');
+      },
+    );
+    final failed = expectLater(loading, throwsStateError);
+    await player.loadStarted.future;
+    player.loaded.complete(const Duration(minutes: 3));
+    await failed;
+    expect(player.plays, 0);
+    expect(handler.audioInfo.value['stage'], 'failed');
+    await player.dispose();
+  });
+
+  test(
+    'actual loaded source acknowledgement enables native current selection',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final bridge = await RustBridge.ensureCore();
+      final policy = WorkspaceService.native(bridge);
+      await policy.restore();
+      await policy.unlock(confirmed: true);
+      await policy.switchMode(WorkspaceMode.online);
+      final binding = WorkspacePlaybackBinding(policy: policy, bridge: bridge);
+      final player = ControlledAudioPlayer();
+      addTearDown(() async {
+        await policy.fault();
+        binding.dispose();
+        policy.dispose();
+        await player.dispose();
+      });
+      await bridge.importPlugin('source-install.js', """
+module.exports={platform:'Source Install',supportedQualities:['128k'],
+getMediaSource:async t=>({url:'https://example.test/'+t.id+'.wav'})};
+""");
+      final original = Track(platform: 'Source Install', id: 7, title: 'Song');
+      final token = bridge.beginPlaybackRequest();
+      final resolved = await QualityResolver(bridge).resolveDetailed(
+        original,
+        token: token,
+        preferred: '128k',
+        fallback: false,
+      );
+      final handler = BakaAudioHandler(audioPlayer: player);
+      final loading = handler.playTrack(
+        original,
+        resolved.source,
+        onSourceLoaded: (selected) {
+          expect(player.plays, 0);
+          bridge.acknowledgePlaybackSource(original, selected, token: token);
+        },
+      );
+      await player.loadStarted.future;
+      player.loaded.complete(const Duration(minutes: 3));
+      await loading;
+      expect(player.plays, 1);
+      final prepared = await bridge.callEntry('', '__workspace', [
+        {
+          'version': 1,
+          'command': {
+            'op': 'prepare',
+            'transition': {
+              'type': 'continueCurrent',
+              'playbackSession': token.toString(),
+            },
+          },
+        },
+      ]) as Map;
+      expect(prepared['networkAllowed'], false);
+      expect((prepared['currentStream'] as Map)['track'], {
+        'platform': original.platform,
+        'id': original.id,
+      });
     },
   );
 }

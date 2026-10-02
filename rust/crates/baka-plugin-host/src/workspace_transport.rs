@@ -70,6 +70,12 @@ impl WorkspaceRequestGuard {
         })
     }
 
+    /// Playback completion/new selection releases only this session's exception.
+    pub fn release_current_stream(&self, playback_session: &str) -> Result<Value, String> {
+        self.transport.command(serde_json::json!({"version":1,"command":{
+            "op":"releaseStream","playbackSession":playback_session}}))
+    }
+
     pub fn is_current(&self) -> bool {
         self.transport
             .0

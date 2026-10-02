@@ -306,6 +306,22 @@ impl MediaProxy {
         })
     }
 
+    /// Installation acknowledgement must use the exact native session URL.
+    /// The returned guard also retains a cache-hit source's original chain.
+    pub fn playback_guard(&self, raw: &str) -> Result<WorkspaceRequestGuard> {
+        let url = Url::parse(raw).map_err(|_| "media_invalid_source")?;
+        if url.host_str() != Some("127.0.0.1") || url.port() != Some(self.port) {
+            return Err("media_source_not_owned".into());
+        }
+        let path = url.path().strip_prefix("/stream/").ok_or("media_source_not_owned")?;
+        let token = path.split('.').next().unwrap_or_default();
+        let sessions = self.shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = sessions.get(token).ok_or("media_session_expired")?;
+        let guard = entry.session.policy.lock().unwrap_or_else(|e| e.into_inner())
+            .as_ref().map(|policy| policy.guard.clone()).ok_or("media_source_unmanaged")?;
+        Ok(guard)
+    }
+
     fn register(&self, source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
         register(&self.shared, source, session, extension)
     }

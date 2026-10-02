@@ -1,5 +1,8 @@
 //! Playback source policy and request lifetime belong to Rust. The platform
 //! player consumes only the resolved URL/headers and the final track identity.
+mod installed;
+use installed::PlatformPlayback;
+
 use super::RegisteredPlugin;
 use super::{BakaEngine, quality_request::ORDER};
 use baka_core::workspace::{NetworkCapability, Permit};
@@ -30,6 +33,8 @@ pub struct Playback {
     generation: watch::Sender<u64>,
     sources: Mutex<HashMap<String, Cached>>,
     prefetched: Mutex<Option<String>>,
+    platform: Mutex<PlatformPlayback>,
+    selection: Mutex<()>,
 }
 impl Default for Playback {
     fn default() -> Self {
@@ -38,17 +43,29 @@ impl Default for Playback {
             generation: watch::channel(0).0,
             sources: Mutex::new(HashMap::new()),
             prefetched: Mutex::new(None),
+            platform: Mutex::new(PlatformPlayback::default()),
+            selection: Mutex::new(()),
         }
     }
 }
 impl Playback {
     pub fn begin(&self) -> u64 {
+        let _selection = self.selection.lock().unwrap_or_else(|p| p.into_inner());
         let mut token = 0;
         self.generation.send_modify(|value| {
             *value += 1;
             token = *value;
         });
         *self.prefetched.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        // Never hold the platform registry lock while entering workspace policy.
+        let old = {
+            let mut platform = self.platform.lock().unwrap_or_else(|p| p.into_inner());
+            platform.prepared = None;
+            platform.installed.take()
+        };
+        if let Some(old) = old {
+            let _ = old.guard.release_current_stream(&old.token.to_string());
+        }
         token
     }
     pub fn invalidate(&self) {
@@ -475,7 +492,9 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         .workspace
         .admit_platform(NetworkCapability::Stream, permit.as_ref())?;
     let guard = admission.guard();
-    admission.run(resolve_admitted(engine, args, &guard)).await
+    let result = admission.run(resolve_admitted(engine, args, &guard)).await?;
+    engine.playback.prepare_installation(engine, input, &result, &guard)?;
+    Ok(result)
 }
 
 async fn resolve_admitted(

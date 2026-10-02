@@ -1748,3 +1748,20 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：Rust core 全部 51 项、workspace_transport 11 项、proxy 全部 27 项通过（2 个外部样本用例保持条件忽略）；串行 FFI 播放回归 25 项通过，包括新 C ABI 拒绝用例；cargo build -p baka-ffi 成功并更新本机忽略的 DLL。更新 DLL 后 Flutter 工作区/播放器/原件源/启动回归 65 项通过；git diff --check 通过。最初传输测试发现 releaseStream 的 playbackSession 缺少显式 serde 字段映射，修正协议映射后通过，未放宽断言。测试进程仅为 loopback 配置 NO_PROXY，未修改系统代理设置。
 
 下一步：接原生 source 安装确认及当前播放代次/曲目核验，绑定完成/取消/失败自动释放，再接共享切换确认面板和在线来源标记；继续下载的任务白名单和联合决策仍单独待做。正式默认本地入口、版本解锁、全应用生产者收口、系统媒体入口及 Android 设备验收仍未完成。本轮没有设备播放或 Apple 构建证明，不能把 Rust 单链许可测试当作产品当前曲继续播放验收。
+
+
+## 切片 111：实际播放源的原生安装确认
+
+状态：受管理播放器已在加载成功后、发出 play 前确认实际选择的源；Rust 已安装记录和 continueCurrent 协议可用（this commit）。当前曲继续播放的 Dart 状态、自动终止事件与切换确认 UI 仍待接入，继续 P0。
+
+- Rust 为正式播放解析记录当前代次、请求曲目的 platform/id，以及代理拥有的主源/兼容源 URL 和原始 guard。预取不建立或替换可安装记录；缓存命中从代理取回缓存源原本的链，不用新解析请求的链重新授权旧会话。
+- 新增 __playbackInstalled：核验确认代次、曲目身份、精确 URL、当前工作区许可及仍有效的原生选择记录，拒绝错误源、错误曲目、预取源、旧代次和撤销后的确认。BakaAudioHandler 在 setAudioSource 成功并选出实际兼容源后执行同步确认，再允许 play；确认失败不能自动出声。PlayerService 在已有工作区绑定的远程路径使用原始请求身份确认，本地文件和未受管理旧启动不进入该路径。
+- C ABI 的 continueCurrent 只接受原生已确认播放 session；Rust 根据记录生成内部单链描述，原始 continueStream 仍被拒绝。prepare 不改真实策略；commit 与原生 begin/确认共用选择锁，避免核验旧曲后被新选曲抢先、再提交旧许可的竞态。授予前再次核验 URL 仍存在于代理，不能只靠保留的 guard 让过期 URL 获得例外。
+- 新选曲/取消通过现有 __playbackBegin 同步清除安装记录、释放旧 session 的例外。新增 __playbackReleased 终止匹配 session，旧回调不能释放新曲；未安装或加载失败的会话终止也废弃代次，晚到的解析/确认不能重新安装。此 API 的完成/失败事件接线仍需下一步完成，不能把 API 测试当作播放器所有终态已经接入。
+- 保留 Android 原件索引与播放，没有新增音乐复制、复制回退或音乐落盘缓存。正式默认入口未翻转，没有新增当前曲继续播放按钮。
+
+验证：串行 cargo test -p baka-ffi playback --lib -- --test-threads=1 28 项通过；workspace_transport 11 项及真实代理 workspace_streaming 8 项通过。新增真实 C ABI/HTTP 用例覆盖预取拒绝、精确身份/源确认、在线缓存源重用、prepare/commit、当前链继续/其他链拒绝、旧 session 终止、再次进入在线、begin 自动释放和加载失败后的迟到确认；12 轮并发选择/提交检查不存在遗留旧许可。cargo build -p baka-ffi 成功并更新本机忽略的 DLL。Flutter 播放/工作区/原件源/中断路由/启动回归 68 项通过，包括加载后确认先于 play、拒绝确认不播放，以及实际原生桥接确认；3 个 Dart 文件 analyze 无问题，git diff --check 通过。
+
+测试过程：HTTP 集成夹具首次错误地给 prepare 携带 commit 的 revision 字段，被严格协议拒绝，修正后通过。一轮整组 cargo 测试停在已有并发 FFI 用例，进程仍存活而不再输出；核对可执行文件路径后终止该测试进程，单独用例和整组二进制诊断运行通过，后续 cargo 整组及最终 28 项通过。该次停住的根因仍未确认，未把停住或被终止的运行记为通过。没有放宽断言或忽略失败用例。
+
+下一步：WorkspaceSnapshot 接入当前曲例外呈现；播放器只在匹配的已安装 session 下保留当前曲，不重新解析、不预取/自动跳远程下一首；完成/停止/取消/失败释放并更新工作区呈现，然后接共享切换确认面板、在线来源标记及下载任务决策。正式默认本地启动、版本解锁、全应用生产者收口、系统媒体入口和 Android 真机验收仍未完成。本轮为 host 验证，没有 APK/实际出声/后台锁屏或 Apple 构建证明，P0 尚未完成。
