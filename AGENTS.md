@@ -71,3 +71,10 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
 - Reuse the existing settings container pattern with consistent padding, rounded
   corners and separators; check all settings sections for omissions whenever
   adding or changing settings UI.
+
+## Android local music source policy (2026-10-02)
+- Android local music must index and play original local source files directly.
+- Do not copy music into application storage or introduce a copy fallback when a
+  provider, volume or permission is unavailable. Report the source availability.
+- Existing managed imports may remain readable for compatibility; do not delete
+  or silently retarget them. Index databases and artwork caches are not music copies.

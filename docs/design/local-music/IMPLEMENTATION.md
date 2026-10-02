@@ -1670,3 +1670,22 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：`flutter test test/workspace_artwork_transport_test.dart test/media_artwork_publisher_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/mv_media_session_test.dart test/local_artwork_resolver_test.dart test/local_playback_test.dart --concurrency=1` 30 项全部通过。新增发布器 7 项验证及时元数据、本地文件、旧结果拒绝、模式代次变化、源文件保留、legacy 行为、失败/关闭及 24 MiB 驱逐；真实 Rust C ABI/HTTP/BakaAudioHandler 集成覆盖音乐和 MV 本地封面文件、MV 返回音乐，以及本地拒绝系统封面请求。首次集成失败发生在 ControlledAudioPlayer 未完成 load Future 的 teardown，补齐夹具初态后通过，未将该失败误记为媒体请求实现缺陷。5 个 Dart 文件定向 analyze 无问题，git diff --check 通过。
 
 没有 Android 或 Apple 构建、通知/锁屏封面显示、设备零网络或后台证明。下一步继续远程播放请求链及切换暂停/当前曲租约，再连接正式默认入口和解锁 UI；P0 和完整目标保持进行中。
+
+
+## 切片 106：Android 只引用音乐原件，移除旧复制导入入口
+
+状态：按 2026-10-02 用户要求，移除 Android 新音乐复制通道（this commit）；继续 P0，P1 未启动。
+
+- 当前目录 UI 使用 AndroidLocalDirectory，核验本地卷路径及权限后把原目录绑定给 Rust，扫描建立索引，播放解析到原文件。删除已不被 UI 使用的 AndroidLocalAudioImport、LocalAudioImportPlugin 及 MainActivity 插件注册，从代码中移除 pickAudioCopy 和私有目录音乐写入入口。不能访问的来源继续按离线/需要权限处理，没有复制回退。
+- 保留 AndroidLocalMusicRuntime 对历史 android-managed-audio-v1 来源的恢复/重扫兼容，仅读取既有副本，避免破坏已有收藏、歌单和队列；本轮不删除用户旧数据，不将旧副本自动指向猜测的原路径。索引和封面缓存不属于音乐复制。
+- 在 AGENTS.md 和 DESIGN.md 固化 Android 原文件政策。替换旧复制导入夹具为真实 Rust C ABI 原目录集成回归：有效 PCM 源文件扫描、重复扫描保持身份及收藏、重启重绑定仍解析同一个原文件、源字节不变、应用库无 WAV 副本或托管目录，以及原件删除后解析失败。Android 平台目录/权限适配另由现有 mock 回归覆盖；主机临时路径不冒充 Android 设备路径。
+
+验证：`flutter test test/android_local_audio_source_test.dart test/android_local_directory_test.dart test/android_local_music_runtime_test.dart test/local_playback_test.dart --concurrency=1` 17 项通过；5 个相关 Dart 文件定向 analyze 无问题；`android/gradlew.bat :app:compileDebugKotlin --console=plain` BUILD SUCCESSFUL（33 秒），保留既有 AppIconPlugin/DesktopLyricsPlugin 弃用警告。git diff --check 通过。新测试首次编译发现夹具使用不存在的 session.sources，改为 library.sourcePage 后通过；没有把首次失败记为通过。没有本轮 APK 安装或真机播放/后台/权限证明。
+
+### 当前交付范围与 P0 缺口
+
+已实现的主干：Rust 曲库/资产索引与扫描、本地元数据和歌词读取、搜索、收藏和普通歌单、目录浏览和整目录播放、本地解析及队列接线、来源失联恢复；四页 UI 已复用在线共享组件、播放器和自适应导航。近期补齐工作区重复启停，以及 MV/下载/共享封面/系统媒体封面的受管理请求链路。这些实现与各自测试不等于完整应用验收。
+
+仍需收尾：远程音频流及切模式暂停/当前曲租约，正式默认本地启动、版本解锁和共享切换 UI，全应用联网生产者/终态生命周期收口；Android 系统媒体入口尚未接线，现有主入口为原目录选择；断网冷启动/导入/搜索/实际出声、权限撤销、外置盘变化、后台/锁屏与大库性能的设备验收。专辑/歌单总览封面及目录侧车封面仍有 UI 覆盖缺口。BAKA_LOCAL_STARTUP 仍为 Android 预览开关，正式默认入口尚未翻转。
+
+继续 P0，下一步优先远程音频流闸门及模式切换策略，随后正式入口和设备验收。P1 的智能歌单、CUE、搬家关联、批量编辑等不以底层局部支持视为已交付。切片数量不是完成百分比。

@@ -53,7 +53,8 @@ class AndroidLocalMusicRuntime {
     }
   }
 
-  /// Rebind only the app-owned directory; never scan or alter the queue here.
+  /// Compatibility for historical copies only; new Android imports reference
+  /// original directories. Never create copies, scan or alter the queue here.
   /// [support] must be the application support directory supplied by the OS.
   static Future<void> restoreManagedCopies(
     LocalMusicSession session,
@@ -110,7 +111,7 @@ class AndroidLocalMusicRuntime {
     }
   }
 
-  /// Explicit rescan also recovers copies published before an interrupted import.
+  /// Explicit rescan also recovers historical copies from interrupted imports.
   static Future<void> rescan(LocalMusicSession session) async {
     if (await AndroidLocalDirectory().rescan(session)) return;
     if (session.selected?.grantRef != 'android-managed-audio-v1') {
