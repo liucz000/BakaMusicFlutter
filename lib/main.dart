@@ -16,6 +16,7 @@ import 'download/download_service.dart';
 import 'services/library_service.dart';
 import 'services/player_service.dart';
 import 'services/workspace_service.dart';
+import 'services/workspace_playback_binding.dart';
 import 'player/artwork_network.dart';
 import 'features/local_music/local_startup_home.dart';
 import 'services/android_local_music_runtime.dart';
@@ -121,6 +122,7 @@ Future<void> _startup() async {
       final policy = await WorkspaceService.open();
       await policy.switchMode(WorkspaceMode.local);
       ArtworkWorkspaceBinding(policy: policy, bridge: RustBridge.instance);
+      WorkspacePlaybackBinding(policy: policy, bridge: RustBridge.instance);
       return RustBridge.instance;
     }
     final sources = await loadScriptSources();

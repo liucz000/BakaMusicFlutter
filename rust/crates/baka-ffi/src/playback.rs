@@ -2,6 +2,8 @@
 //! player consumes only the resolved URL/headers and the final track identity.
 use super::RegisteredPlugin;
 use super::{BakaEngine, quality_request::ORDER};
+use baka_core::workspace::{NetworkCapability, Permit};
+use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -451,6 +453,28 @@ impl Request<'_> {
 
 pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, String> {
     let input = args.first().ok_or("missing playback request")?;
+    if input["platform"] == "__local_library__" {
+        return Err("local_playback_requires_library_resolver".into());
+    }
+    let permit: Option<Permit> = input
+        .get("permit")
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .map_err(|_| "playback_invalid_permit")?;
+    let admission = engine
+        .lx_network
+        .workspace
+        .admit_platform(NetworkCapability::Stream, permit.as_ref())?;
+    let guard = admission.guard();
+    admission.run(resolve_admitted(engine, args, &guard)).await
+}
+
+async fn resolve_admitted(
+    engine: &BakaEngine,
+    args: &[Value],
+    guard: &WorkspaceRequestGuard,
+) -> Result<Value, String> {
+    let input = args.first().ok_or("missing playback request")?;
     let track = input
         .get("track")
         .filter(|v| v.is_object())
@@ -483,6 +507,7 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         return Err("Playback request superseded".into());
     }
     let key = json!([
+        guard.cache_scope(),
         revision,
         platform,
         track,
@@ -530,7 +555,10 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
     result["cacheHit"] = json!(false);
     result["elapsedMs"] = json!(request.started.elapsed().as_millis());
     result["timings"] = json!(request.timings);
-    remember(&engine.playback.sources, key, result.clone());
+    guard.publish(|| {
+        remember(&engine.playback.sources, key, result.clone());
+        Ok(())
+    })?;
     Ok(result)
 }
 

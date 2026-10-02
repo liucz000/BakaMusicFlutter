@@ -1183,7 +1183,24 @@ class RustBridge {
     return result == null ? null : (result as Map).cast<String, dynamic>();
   }
 
-  void playbackProgress({
+  /// Application owner supplies the original volatile Stream permit before
+  /// dispatch to a worker isolate. Null preserves unmanaged legacy engines.
+  Future<Map<String, dynamic>> Function()? playbackPermitProvider;
+
+  Future<Map<String, dynamic>> _resolvePlaybackRequest(
+    Map<String, dynamic> request,
+  ) async {
+    final provider = playbackPermitProvider;
+    final permit = await provider?.call();
+    if (!identical(provider, playbackPermitProvider)) {
+      throw StateError('playback_workspace_binding_changed');
+    }
+    return (await callEntry('', '__playbackResolve', [
+      {...request, 'permit': ?permit},
+    ]) as Map).cast<String, dynamic>();
+  }
+
+  Future<void> playbackProgress({
     required int token,
     required int positionMs,
     required int durationMs,
@@ -1206,10 +1223,10 @@ class RustBridge {
     );
     if (request != null) {
       // Rust decides when/what to prefetch. Failure is silent background work.
-      callEntry('', '__playbackResolve', [
-        request,
-      ]).catchError((Object _) => null);
+      return _resolvePlaybackRequest(Map<String, dynamic>.from(request as Map))
+          .then<void>((_) {}, onError: (Object _, StackTrace _) {});
     }
+    return Future<void>.value();
   }
 
   Future<Map<String, dynamic>> resolvePlayback(
@@ -1219,18 +1236,16 @@ class RustBridge {
     bool fresh = false,
     bool fallback = true,
     bool softwareFlac = false,
-  }) async => (await callEntry('', '__playbackResolve', [
-    {
-      'platform': track.platform,
-      'track': track.toPluginJson(),
-      'preferred': preferred,
-      'lx': selectedLxId,
-      'token': ?token,
-      'fresh': fresh,
-      'fallback': fallback,
-      'softwareFlac': softwareFlac,
-    },
-  ]) as Map).cast<String, dynamic>();
+  }) => _resolvePlaybackRequest({
+    'platform': track.platform,
+    'track': track.toPluginJson(),
+    'preferred': preferred,
+    'lx': selectedLxId,
+    'token': ?token,
+    'fresh': fresh,
+    'fallback': fallback,
+    'softwareFlac': softwareFlac,
+  });
 
   /// 取播放地址（含必需请求头，如 bilibili 的 Referer）。
   /// 插件合法返回 null（拿不到 URL）时抛异常，由上层决定降级。

@@ -42,6 +42,11 @@ pub struct WorkspaceRequestGuard {
 }
 
 impl WorkspaceRequestGuard {
+    /// Immutable original session/epoch for caches; never consult newer policy.
+    pub fn cache_scope(&self) -> Value {
+        serde_json::to_value(&self.request.permit).expect("permit is serializable")
+    }
+
     pub fn is_current(&self) -> bool {
         self.transport
             .0
@@ -112,7 +117,7 @@ impl WorkspaceTransport {
 
     /// Reserve the original capability/epoch before scheduling a producer.
     pub fn admit(&self, capability: NetworkCapability) -> Result<WorkspaceRequest, String> {
-        self.admit_expected(capability, None)
+        self.admit_expected(capability, None, false)
     }
 
     /// Platform callers pass their original opaque permit across the ABI. Never
@@ -122,15 +127,29 @@ impl WorkspaceTransport {
         capability: NetworkCapability,
         permit: &Permit,
     ) -> Result<WorkspaceRequest, String> {
-        self.admit_expected(capability, Some(permit))
+        self.admit_expected(capability, Some(permit), false)
+    }
+
+    /// Managed platform workers must supply their original permit. Legacy
+    /// engines may omit it, but a delayed worker cannot adopt a newer epoch.
+    pub fn admit_platform(
+        &self,
+        capability: NetworkCapability,
+        permit: Option<&Permit>,
+    ) -> Result<WorkspaceRequest, String> {
+        self.admit_expected(capability, permit, true)
     }
 
     fn admit_expected(
         &self,
         capability: NetworkCapability,
         expected: Option<&Permit>,
+        platform: bool,
     ) -> Result<WorkspaceRequest, String> {
         let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        if platform && state.managed && expected.is_none() {
+            return Err("workspace_permit_required".into());
+        }
         if let Some(expected) = expected {
             if !state.managed || !state.policy.permits(expected, capability) {
                 return Err("workspace_request_expired".into());
