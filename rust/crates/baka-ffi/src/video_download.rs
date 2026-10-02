@@ -2,22 +2,25 @@
 //! MP4/FLV/WebM/TS and finite HLS; manifests never masquerade as media.
 mod hls;
 mod mux;
-use reqwest::{header, Client, Url};
-use serde_json::{json, Value};
+use baka_core::workspace::NetworkCapability;
+use baka_plugin_host::workspace_transport::{WorkspaceRequestGuard, WorkspaceTransport};
+use reqwest::{Client, Url, header};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::File,
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
 
 #[derive(Default)]
 struct Job {
+    admission: Option<WorkspaceRequestGuard>,
     cancelled: AtomicBool,
     received: AtomicU64,
     total: AtomicU64,
@@ -32,6 +35,12 @@ fn jobs() -> &'static Mutex<HashMap<String, Arc<Job>>> {
 fn check(job: &Job) -> Result<(), String> {
     if job.cancelled.load(Ordering::Relaxed) {
         Err("mv_download_cancelled".into())
+    } else if job
+        .admission
+        .as_ref()
+        .is_some_and(|guard| !guard.is_current())
+    {
+        Err("workspace_request_expired".into())
     } else {
         Ok(())
     }
@@ -57,7 +66,11 @@ async fn network_wait<T>(
     }
 }
 
-pub fn command(rt: &tokio::runtime::Runtime, args: &[Value]) -> Result<Value, String> {
+pub fn command(
+    rt: &tokio::runtime::Runtime,
+    workspace: &WorkspaceTransport,
+    args: &[Value],
+) -> Result<Value, String> {
     let request = args.first().ok_or("missing MV download request")?;
     match request["operation"].as_str().unwrap_or("") {
         "start" => {
@@ -71,7 +84,11 @@ pub fn command(rt: &tokio::runtime::Runtime, args: &[Value]) -> Result<Value, St
             let source = request["source"].clone();
             let destination = PathBuf::from(destination);
             let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
-            let job = Arc::new(Job::default());
+            let admission = workspace.admit(NetworkCapability::Download)?;
+            let job = Arc::new(Job {
+                admission: Some(admission.guard()),
+                ..Job::default()
+            });
             let mut all = jobs().lock().unwrap();
             // Poll normally consumes completed jobs; cap abandoned result retention.
             if all.len() >= 64 {
@@ -83,8 +100,13 @@ pub fn command(rt: &tokio::runtime::Runtime, args: &[Value]) -> Result<Value, St
             all.insert(id.clone(), job.clone());
             drop(all);
             rt.spawn(async move {
-                if let Err(error) = transfer(&source, &destination, &job).await {
-                    *job.result.lock().unwrap() = Some(Err(error));
+                if let Err(error) = admission.run(transfer(&source, &destination, &job)).await {
+                    let mut result = job.result.lock().unwrap();
+                    // A completed no-clobber artifact was published before the
+                    // mode changed. Do not turn that completed task into failure.
+                    if result.is_none() {
+                        *result = Some(Err(error));
+                    }
                 }
             });
             Ok(json!({"id":id}))
@@ -281,10 +303,23 @@ async fn transfer(source: &Value, destination: &Path, job: &Job) -> Result<(), S
     }
     let parent = destination.parent().ok_or("invalid MV destination")?;
     std::fs::create_dir_all(parent).map_err(|_| "MV directory failed")?;
+    check(job)?;
+    let guard = job.admission.clone();
     let client = Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|_| "MV HTTP client failed")?;
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if guard.as_ref().is_some_and(|guard| !guard.is_current()) {
+                attempt.error("workspace_request_expired")
+            } else if attempt.previous().len() > 10 {
+                attempt.error("MV redirect limit")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .connect_timeout(Duration::from_secs(20));
+    // Loopback fixtures must not inherit the host's system HTTP proxy.
+    #[cfg(test)]
+    let client = client.no_proxy();
+    let client = client.build().map_err(|_| "MV HTTP client failed")?;
     let mut urls = vec![source["url"].clone()];
     if let Some(backups) = source["backupUrls"].as_array() {
         urls.extend(backups.iter().cloned());
@@ -356,29 +391,37 @@ async fn transfer(source: &Value, destination: &Path, job: &Job) -> Result<(), S
                 continue;
             }
         };
-        let mut result = job.result.lock().unwrap();
-        check(job)?;
-        temp.as_file().sync_all().map_err(|_| "MV sync failed")?;
-        let stem = destination
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or("invalid MV filename")?;
-        for n in 0..10000 {
-            let path = parent.join(if n == 0 {
-                format!("{stem}.{extension}")
-            } else {
-                format!("{stem} ({n}).{extension}")
-            });
-            match temp.persist_noclobber(&path) {
-                Ok(_) => {
-                    *result = Some(Ok(path.to_string_lossy().into_owned()));
-                    return Ok(());
-                }
-                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => temp = e.file,
-                Err(_) => return Err("MV finalize failed".into()),
+        let publish = || -> Result<(), String> {
+            let mut result = job.result.lock().unwrap();
+            if job.cancelled.load(Ordering::Relaxed) {
+                return Err("mv_download_cancelled".into());
             }
-        }
-        return Err("MV filename collision limit".into());
+            temp.as_file().sync_all().map_err(|_| "MV sync failed")?;
+            let stem = destination
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or("invalid MV filename")?;
+            for n in 0..10000 {
+                let path = parent.join(if n == 0 {
+                    format!("{stem}.{extension}")
+                } else {
+                    format!("{stem} ({n}).{extension}")
+                });
+                match temp.persist_noclobber(&path) {
+                    Ok(_) => {
+                        *result = Some(Ok(path.to_string_lossy().into_owned()));
+                        return Ok(());
+                    }
+                    Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => temp = e.file,
+                    Err(_) => return Err("MV finalize failed".into()),
+                }
+            }
+            Err("MV filename collision limit".into())
+        };
+        return match &job.admission {
+            Some(guard) => guard.publish(publish),
+            None => publish(),
+        };
     }
     Err(error)
 }
@@ -386,6 +429,28 @@ async fn transfer(source: &Value, destination: &Path, job: &Job) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn read_request(stream: &mut std::net::TcpStream) -> String {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+            assert!(request.len() < 64 * 1024);
+        }
+        String::from_utf8(request).unwrap()
+    }
+
+    pub(super) fn finish_response(stream: &mut std::net::TcpStream) {
+        stream.flush().unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        // Avoid a Windows reset when dropping a socket with a pending FIN.
+        let _ = stream.read_to_end(&mut Vec::new());
+    }
+
     fn mp4() -> Vec<u8> {
         let mut out = Vec::new();
         for (kind, data) in [
@@ -425,9 +490,7 @@ mod tests {
         let worker = std::thread::spawn(move || {
             for i in 0..2 {
                 let (mut stream, _) = server.accept().unwrap();
-                let mut bytes = [0; 4096];
-                let n = stream.read(&mut bytes).unwrap();
-                let request = String::from_utf8_lossy(&bytes[..n]);
+                let request = read_request(&mut stream);
                 assert!(request
                     .to_ascii_lowercase()
                     .contains("referer: https://mv.test/"));
@@ -438,6 +501,7 @@ mod tests {
                     write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
                     stream.write_all(&body).unwrap();
                 }
+                finish_response(&mut stream);
             }
         });
         let directory = tempfile::tempdir().unwrap();
@@ -467,5 +531,114 @@ mod tests {
             ))
             .is_err());
         assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+    }
+
+    fn policy_command(gate: &WorkspaceTransport, command: Value) -> Value {
+        gate.command(json!({"version":1,"command":command}))
+            .unwrap()
+    }
+
+    fn policy_transition(gate: &WorkspaceTransport, transition: Value) {
+        let revision = policy_command(gate, json!({"op":"snapshot"}))["revision"].clone();
+        policy_command(
+            gate,
+            json!({"op":"commit","revision":revision,"transition":transition}),
+        );
+    }
+
+    fn online(gate: &WorkspaceTransport) {
+        policy_command(gate, json!({"op":"restore","preferences":null}));
+        policy_transition(gate, json!({"type":"unlock","confirmed":true}));
+        policy_transition(gate, json!({"type":"switch","mode":"online"}));
+    }
+
+    #[test]
+    fn managed_local_and_fault_reject_start_before_creating_jobs_or_files() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let gate = WorkspaceTransport::default();
+        policy_command(&gate, json!({"op":"restore","preferences":null}));
+        let directory = tempfile::tempdir().unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let request = json!({"operation":"start", "source":{"url":format!("http://{}/file.mp4", server.local_addr().unwrap())}, "destination":directory.path().join("new/video.mp4")});
+        assert!(command(&rt, &gate, &[request.clone()]).is_err());
+        policy_command(&gate, json!({"op":"fault"}));
+        assert!(command(&rt, &gate, &[request]).is_err());
+        assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+        assert_eq!(
+            server.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn switching_cancels_direct_redirect_and_hls_chains_without_publishing_files() {
+        use tokio::io::AsyncWriteExt;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            for kind in ["direct", "redirect", "hls"] {
+                let gate = WorkspaceTransport::default();
+                online(&gate);
+                let directory = tempfile::tempdir().unwrap();
+                let destination = directory.path().join("video.mp4");
+                std::fs::write(&destination, b"existing user file").unwrap();
+                let listener = Arc::new(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+                let address = listener.local_addr().unwrap();
+                let server = listener.clone();
+                let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+                let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+                let worker = tokio::spawn(async move {
+                    let (mut stream, _) = server.accept().await.unwrap();
+                    let request = read_request_async(&mut stream).await;
+                    if kind == "hls" { assert!(request.contains("/index.m3u8"), "{request}"); }
+                    if kind != "redirect" {
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 100000\r\nConnection: close\r\n\r\npartial").await.unwrap();
+                    }
+                    started_tx.send(()).unwrap();
+                    tokio::time::timeout(Duration::from_secs(5), release_rx).await.unwrap().unwrap();
+                    if kind == "redirect" {
+                        let _ = stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: /redirect-target.mp4\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                    }
+                    let _ = stream.shutdown().await;
+                });
+                let url = format!("http://{address}/{}", if kind == "hls" { "index.m3u8" } else { "video.mp4" });
+                let started = command(&rt, &gate, &[json!({"operation":"start", "source":{"url":url,"backupUrls":[format!("http://{address}/backup.mp4")]},"destination":destination})]).unwrap();
+                let id = started["id"].as_str().unwrap();
+                tokio::time::timeout(Duration::from_secs(5), started_rx).await.unwrap().unwrap();
+                policy_transition(&gate, json!({"type":"switch","mode":"local"}));
+                policy_transition(&gate, json!({"type":"switch","mode":"online"}));
+                let state = tokio::time::timeout(Duration::from_secs(5), async {
+                    loop {
+                        let state = command(&rt, &gate, &[json!({"operation":"poll","id":id,"forget":true})]).unwrap();
+                        if state["state"] != "downloading" { break state; }
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }).await.unwrap();
+                assert_eq!(state["state"], "failed", "{kind}");
+                assert!(state["error"].as_str().unwrap().starts_with("workspace_request_"));
+                assert_eq!(std::fs::read(&destination).unwrap(), b"existing user file");
+                assert_eq!(directory.path().read_dir().unwrap().count(), 1, "{kind} temp cleanup");
+                release_tx.send(()).unwrap();
+                worker.await.unwrap();
+                assert!(tokio::time::timeout(Duration::from_millis(50), listener.accept()).await.is_err(), "{kind} dispatched backup/redirect/next segment");
+            }
+        });
+    }
+
+    pub(super) async fn read_request_async(stream: &mut tokio::net::TcpStream) -> String {
+        use tokio::io::AsyncReadExt;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut request = Vec::new();
+            while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+                let mut bytes = [0; 1024];
+                let count = stream.read(&mut bytes).await.unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&bytes[..count]);
+                assert!(request.len() < 64 * 1024);
+            }
+            String::from_utf8(request).unwrap()
+        })
+        .await
+        .unwrap()
     }
 }

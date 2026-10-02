@@ -1593,3 +1593,19 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 `flutter build apk --debug --target-platform android-arm64 --dart-define=BAKA_LOCAL_STARTUP=true` 成功。已安装到 Redmi Note 11T Pro（型号 22041216C）/ Android 16 / API 36，实际检查横屏听听、曲库、歌单、设置的侧栏切换与页面比例；截图保存于忽略目录 artifacts/local-ui-redesign/rail-device-*.png。临时旋转设置已恢复。本轮设备检查没有重新验收导入、音频出声、断网或权限恢复，也不证明平板/折叠屏/桌面/iOS 能力完成。
 
 下一步继续 P0：默认本地入口与完整在线模式生命周期，专辑/歌单总览封面，播放/歌词设置共享，以及断网/权限/后台播放设备验收。P1 尚未启动，完整本地音乐目标保持进行中。
+
+
+## 切片 101：原生 MV 下载工作区闸门
+
+状态：真实 __mvDownload 生产入口使用共享 Rust 策略（this commit），继续 P0；不是完整下载服务隔离。
+
+- WorkspaceTransport 增加同步 admit：在排队前冻结能力/epoch，而非任务未来开始执行时重新取许可；原 run 复用同一实现。模式切换、恢复纯本地或 fault 仍撤销注册的请求，重新在线不能复活旧请求。
+- Rust MV 任务使用 Download 能力。完整传输 Future 置于可撤销请求内，重定向和已有 check(job) 检查原许可；备用 URL、HLS 清单/分段/密钥与音视频合并沿用同一任务。撤销丢弃 Future 后，NamedTempFile 自动清理；不能发布未完成结果，也不删除此前存在的用户文件。
+- WorkspaceRequestGuard.publish 在策略锁内完成 no-clobber 文件提升和 Job 完成状态发布，封住“校验许可后发生模式切换、随后仍发布文件”的窗口。已在切换前完成的文件和状态保留。未接工作区策略的既有在线启动路径继续使用原 legacy 兼容行为。
+- 此次只覆盖已进入原生 MV Job 的请求链；DownloadService 的普通音频 HTTP、来源解析后排队竞态、后处理封面，以及 iOS URLSession 恢复/后台传输生命周期仍需接线。任务租约/暂停恢复 UI、main 默认本地入口与解锁控件仍未完成，不能据此声称默认零网络已实现。
+
+验证：`cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host workspace_transport --lib` 9 项通过（新增入队至首 poll 的 epoch 失效、同步发布拒绝、并发模式提交）；`cargo test --manifest-path rust/Cargo.toml -p baka-ffi video_download --lib` 8 项通过、1 项既有 HLS 回环失败。新增拒绝/取消回环测试通过，覆盖直接传输、待返回重定向和待完成 HLS 清单；HLS 分段取消由下述真实 C ABI 测试覆盖。对失败做基线核对：临时恢复 video_download、hls 和 FFI 入口至 HEAD 后，旧版亦有 HLS/MV 回环失败；已完整恢复本轮改动，未改写旧 HLS 夹具。不能将 Rust 全专项称为全绿。
+
+`cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功，按 BUILD.md 将 debug DLL 复制到根目录（构建输出保持忽略）。`flutter test test/workspace_mv_download_test.dart test/workspace_plugin_transport_test.dart test/mv_download_test.dart --concurrency=1` 4 项通过：真实 C ABI 本地模式拒绝且请求数为 0、在线完成文件、直接传输及 HLS 首分段停滞后切本地/重入取消，无备用 URL/后续分段请求，已完成文件保留；原 MV 质量/合并/HLS/取消和插件 HTTP 回归继续通过。新测试初次运行发现根目录为旧 DLL，更新后以实际 workspace_network_disabled 异常校正断言并重跑通过。新测试定向 analyze 与 git diff --check 通过；未新增 Android/Apple 构建、设备网络或后台下载证明。iOS 状态同步记录共享原生变更和待验证边界。
+
+下一步继续接普通音频下载、后处理和平台后台生产者的许可/停止机制，然后推进默认本地入口及在线解锁。完整目标保持进行中，P1 尚未启动。

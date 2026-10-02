@@ -1,7 +1,7 @@
 //! Engine-scoped policy and cancellation for native plugin transports.
 //! Legacy callers remain compatible until the first valid workspace command.
 use baka_core::workspace::{NetworkCapability, Permit, Workspace};
-use futures_util::future::{AbortHandle, Abortable};
+use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 use serde_json::Value;
 use std::{
     future::Future,
@@ -33,6 +33,59 @@ impl State {
 #[derive(Clone, Default)]
 pub struct WorkspaceTransport(Arc<Mutex<State>>);
 
+/// One request chain's original epoch. Publication shares the policy lock so a
+/// completed artifact cannot be published after a concurrent mode transition.
+#[derive(Clone)]
+pub struct WorkspaceRequestGuard {
+    transport: WorkspaceTransport,
+    request: Arc<Request>,
+}
+
+impl WorkspaceRequestGuard {
+    pub fn is_current(&self) -> bool {
+        self.transport
+            .0
+            .lock()
+            .map(|state| state.current(&self.request))
+            .unwrap_or(false)
+    }
+
+    /// The closure must not re-enter policy APIs while this lock is held.
+    pub fn publish<T>(&self, publish: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let state = self
+            .transport
+            .0
+            .lock()
+            .map_err(|_| "workspace_policy_poisoned")?;
+        if !state.current(&self.request) {
+            return Err("workspace_request_expired".into());
+        }
+        publish()
+    }
+}
+
+/// Admission is synchronous: scheduling work must not recapture a newer epoch.
+pub struct WorkspaceRequest {
+    guard: WorkspaceRequestGuard,
+    registration: AbortRegistration,
+}
+
+impl WorkspaceRequest {
+    pub fn guard(&self) -> WorkspaceRequestGuard {
+        self.guard.clone()
+    }
+
+    pub async fn run<T>(
+        self,
+        future: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        let result = Abortable::new(future, self.registration)
+            .await
+            .map_err(|_| "workspace_request_cancelled".to_string())?;
+        self.guard.publish(|| result)
+    }
+}
+
 impl WorkspaceTransport {
     /// Command processing and invalidation share the same lock as admission.
     /// A malformed command does not opt a legacy engine into managed mode.
@@ -57,6 +110,31 @@ impl WorkspaceTransport {
             .unwrap_or(false)
     }
 
+    /// Reserve the original capability/epoch before scheduling a producer.
+    pub fn admit(&self, capability: NetworkCapability) -> Result<WorkspaceRequest, String> {
+        let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        let permit = if state.managed {
+            Some(state.policy.permit(capability)?)
+        } else {
+            None
+        };
+        let (abort, registration) = AbortHandle::new_pair();
+        let request = Arc::new(Request {
+            permit,
+            capability,
+            abort,
+        });
+        state.active.retain(|request| request.strong_count() > 0);
+        state.active.push(Arc::downgrade(&request));
+        Ok(WorkspaceRequest {
+            guard: WorkspaceRequestGuard {
+                transport: self.clone(),
+                request,
+            },
+            registration,
+        })
+    }
+
     /// The future is never polled when admission fails. Dropping an aborted
     /// request drops its response/body too. Re-entry cannot revive old results.
     pub async fn run<T>(
@@ -64,31 +142,7 @@ impl WorkspaceTransport {
         capability: NetworkCapability,
         future: impl Future<Output = Result<T, String>>,
     ) -> Result<T, String> {
-        let (request, registration) = {
-            let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
-            let permit = if state.managed {
-                Some(state.policy.permit(capability)?)
-            } else {
-                None
-            };
-            let (abort, registration) = AbortHandle::new_pair();
-            let request = Arc::new(Request {
-                permit,
-                capability,
-                abort,
-            });
-            state.active.retain(|request| request.strong_count() > 0);
-            state.active.push(Arc::downgrade(&request));
-            (request, registration)
-        };
-        let result = Abortable::new(future, registration)
-            .await
-            .map_err(|_| "workspace_request_cancelled".to_string())?;
-        let state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
-        if !state.current(&request) {
-            return Err("workspace_request_expired".into());
-        }
-        result
+        self.admit(capability)?.run(future).await
     }
 }
 
@@ -257,5 +311,92 @@ mod tests {
                 .unwrap(),
             42
         );
+    }
+
+    #[tokio::test]
+    async fn synchronous_admission_cannot_recapture_a_new_epoch_before_first_poll() {
+        let gate = WorkspaceTransport::default();
+        online(&gate);
+        let request = gate.admit(NetworkCapability::Download).unwrap();
+        let guard = request.guard();
+        transition(&gate, json!({"type":"switch","mode":"local"}));
+        transition(&gate, json!({"type":"switch","mode":"online"}));
+        assert!(!guard.is_current());
+        let published = AtomicBool::new(false);
+        assert_eq!(
+            guard
+                .publish(|| {
+                    published.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+                .unwrap_err(),
+            "workspace_request_expired"
+        );
+        assert!(!published.load(Ordering::SeqCst));
+        let polled = AtomicBool::new(false);
+        assert_eq!(
+            request
+                .run(async {
+                    polled.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+                .await
+                .unwrap_err(),
+            "workspace_request_cancelled"
+        );
+        assert!(!polled.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn synchronous_publication_rejects_local_fault_and_relocked_epochs() {
+        for transition_value in [
+            json!({"type":"switch","mode":"local"}),
+            json!({"type":"relock"}),
+        ] {
+            let gate = WorkspaceTransport::default();
+            online(&gate);
+            let request = gate.admit(NetworkCapability::Download).unwrap();
+            let guard = request.guard();
+            assert_eq!(guard.publish(|| Ok(42)).unwrap(), 42);
+            transition(&gate, transition_value);
+            assert!(guard.publish(|| Ok(42)).is_err());
+        }
+        let gate = WorkspaceTransport::default();
+        online(&gate);
+        let request = gate.admit(NetworkCapability::Download).unwrap();
+        command(&gate, json!({"op":"fault"}));
+        assert!(request.guard().publish(|| Ok(42)).is_err());
+    }
+
+    #[test]
+    fn publication_and_mode_commit_share_one_lock() {
+        let gate = WorkspaceTransport::default();
+        online(&gate);
+        let request = gate.admit(NetworkCapability::Download).unwrap();
+        let guard = request.guard();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let policy = gate.clone();
+        let worker = std::thread::spawn(move || {
+            release_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            started_tx.send(()).unwrap();
+            transition(&policy, json!({"type":"switch","mode":"local"}));
+        });
+        let artifact = guard
+            .publish(|| {
+                release_tx.send(()).unwrap();
+                started_rx
+                    .recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                // The competing transition cannot invalidate an in-progress publish.
+                Ok("completed artifact")
+            })
+            .unwrap();
+        worker.join().unwrap();
+        assert_eq!(artifact, "completed artifact");
+        assert!(!guard.is_current());
+        assert!(guard.publish(|| Ok("late artifact")).is_err());
     }
 }

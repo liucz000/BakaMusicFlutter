@@ -1,6 +1,12 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-09-21（Asia/Shanghai）。
+最后更新：2026-10-02（Asia/Singapore）。
+
+## 共享 MV 下载工作区隔离（2026-10-02）
+
+- 已实现（this commit，Windows host）：共享 Rust MV 任务在入队时获取 Download 能力/epoch，模式变化中止完整请求链；重定向、备用 URL、HLS 分段/密钥沿用同一许可。完成文件提升与结果发布使用策略同一把锁，旧任务不能在新 epoch 发布结果，已完成文件保留。
+- 验证：workspace_transport 9 项 Rust 测试通过；video_download 8 项通过、1 项既有 HLS 回环夹具失败。临时恢复该模块、HLS 和 FFI 入口至 HEAD 后，旧版同样出现 HLS/MV 回环失败，随后已恢复本轮改动。构建并复制最新 Windows DLL 后，workspace_mv_download/workspace_plugin_transport/mv_download 4 项 Flutter 真 C ABI 测试通过，包含受控 HLS 分段取消、零请求拒绝及现有下载回归；定向 analyze 无问题。
+- 未修改 iOS URLSession/Swift 授权或后台传输实现；普通音频下载和 iOS 后台下载的工作区隔离仍待接线。没有 Apple 构建、设备或出声证明；既有 parity 与免费账户签名/续签限制保持开放。main 默认入口与跨生产者完整生命周期仍未完成。
 
 ## 本地工作区视图组合（2026-09-21）
 

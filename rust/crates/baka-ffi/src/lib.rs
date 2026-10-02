@@ -988,7 +988,9 @@ unsafe fn call_impl(
         );
     }
     if entry == "__mvDownload" {
-        return to_c_string(video_download::command(&engine.rt, &args)?.to_string());
+        return to_c_string(
+            video_download::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
+        );
     }
     if entry == "__mvProbeSize" {
         let result = engine.rt.block_on(video_request::probe_size(
