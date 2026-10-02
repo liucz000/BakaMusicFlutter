@@ -1565,3 +1565,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 - 相关测试补充点击歌单名称进入详情，现有添加、编辑、离线、播放确认和大字体检查继续保留。
 
 验证：local_playlists_page_test 共 17 项通过；相关 Dart 定向 analyze 无问题；git diff --check 通过。本切片没有新增 APK 构建或设备验证，上一切片安装的预览包不包含此改动。后续继续本地封面接线和 P0 验收，P1 尚未启动。
+
+## 切片 99：曲目浏览接入真实内嵌封面
+
+状态：歌曲列表、歌单曲目和听听曲库预览接入本地封面（this commit），继续 P0。
+
+- 新增 Rust resolveArtwork 命令，复用 resolveAsset 的来源可用性、目录绑定代际、路径/链接和文件边界校验。只读取内嵌封面并使用既有有界图片缓存，不运行播放解析、不写入曲库标签，也不修改原音频。
+- LocalLibraryService 只接受无远程 host 的 file URI。Flutter LocalTrackArtwork 使用现有 TrackArtwork 渲染；可见行首次建立时读取，普通重建不重复请求，资产/owner/版本/可用性变化时重读。旧 Future 不能显示到新资产；离线行跳过读取，异常回退到既有文字或音符占位。
+- 内嵌图片解析、大小/像素限制和缓存仍在 Rust。列表不使用 resolveAsset 批量触发标签补全。专辑/歌单总览封面、目录侧车封面和跨滚动复用缓存尚待推进；本次不宣称封面功能完整。
+
+验证：baka-ffi local_library 26 项 Rust 测试通过，其中真实 FLAC 内嵌 PNG 验证独立命令输出、原音频字节不变、浏览封面不保存 metadata、文件缺失拒绝。Flutter local_track_artwork/local_track_list/local_playlists_page/player_landscape 共 41 项通过，覆盖行复用旧结果、普通重建、离线与错误回退；相关 Dart analyze 与 git diff --check 通过。cargo fmt --all --check 检出仓库既有广泛格式差异，没有执行全仓格式改写。未新增 APK 或设备封面证明。
+
+下一步仍为 P0：专辑/歌单封面与宽屏壳层、默认本地入口、在线解锁与生产生命周期接线，以及断网/权限/后台播放设备验收。完整本地音乐目标保持进行中。

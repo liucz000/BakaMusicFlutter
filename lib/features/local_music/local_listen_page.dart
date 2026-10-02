@@ -1,3 +1,4 @@
+import 'local_track_artwork.dart';
 import '../../widgets/music_track_row.dart';
 
 import 'dart:async';
@@ -213,11 +214,9 @@ class _LocalListenPageState extends State<LocalListenPage> {
                         for (final entry in _preview)
                           MusicTrackRow(
                             title: entry.metadata?.title ?? tr('未读取标题'),
-                            leading: TrackArtwork(
-                              placeholderLabel:
-                                  entry.metadata?.album ??
-                                  entry.metadata?.title,
-                              size: 50,
+                            leading: LocalTrackArtwork(
+                              library: _session!.library,
+                              entry: entry,
                             ),
                             subtitle: Text(
                               entry.metadata?.artists.join(' / ') ??

@@ -60,6 +60,11 @@ enum Command {
         #[serde(rename = "assetId")]
         asset_id: String,
     },
+    ResolveArtwork {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+    },
     ResolveLyrics {
         handle: String,
         #[serde(rename = "assetId")]
@@ -290,6 +295,7 @@ impl Owner {
         if request.version != 1 {
             return Err("local_library_unsupported_version".into());
         }
+        let artwork_only = matches!(&request.command, Command::ResolveArtwork { .. });
         let lyrics_only = matches!(&request.command, Command::ResolveLyrics { .. });
         match request.command {
             Command::Open { directory } => {
@@ -324,7 +330,8 @@ impl Owner {
                 Ok(Value::Null)
             }
             Command::ResolveAsset { handle, asset_id }
-            | Command::ResolveLyrics { handle, asset_id } => {
+            | Command::ResolveLyrics { handle, asset_id }
+            | Command::ResolveArtwork { handle, asset_id } => {
                 let library = self.library(&handle)?;
                 let asset = library.asset(&asset_id).map_err(|e| e.to_string())?;
                 let source = library
@@ -373,6 +380,11 @@ impl Owner {
                 if lyrics_only {
                     return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
                         "lyrics":lyrics::read(&canonical, &root.directory)}));
+                }
+                if artwork_only {
+                    let artwork = self.artwork_cache.as_deref()
+                        .and_then(|cache| metadata::artwork(&canonical, cache));
+                    return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"artwork":artwork}));
                 }
                 let before = file_stamp(&canonical);
                 let metadata = metadata::read(&canonical);

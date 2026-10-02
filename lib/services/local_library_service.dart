@@ -411,6 +411,16 @@ class LocalLibraryService {
       await _directoryCommand({'op': 'resolveLyrics', 'assetId': assetId})
           as Map<String, dynamic>;
 
+  /// Best-effort embedded art; validates the bound source without updating tags.
+  Future<String?> resolveArtwork(String assetId) async {
+    final result = await _directoryCommand({
+      'op': 'resolveArtwork',
+      'assetId': assetId,
+    }) as Map;
+    final uri = Uri.tryParse(result['artwork'] as String? ?? '');
+    return uri?.scheme == 'file' && uri!.host.isEmpty ? uri.toString() : null;
+  }
+
   Future<LocalMediaSource> resolveAsset(String assetId) async =>
       LocalMediaSource.fromJson(
         await _directoryCommand({'op': 'resolveAsset', 'assetId': assetId})

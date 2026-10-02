@@ -10,7 +10,7 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
-import '../../widgets/track_artwork.dart';
+import 'local_track_artwork.dart';
 import '../../widgets/music_search_decoration.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'local_playlists_page.dart';
@@ -688,9 +688,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
         onPressed: playable ? () => _play(entry) : null,
         icon: Opacity(
           opacity: playable ? 1 : .4,
-          child: TrackArtwork(
-            placeholderLabel: entry.metadata?.title,
-            size: 50,
+          child: LocalTrackArtwork(
+            library: widget.library,
+            entry: entry,
+            enabled: source?.availability == LocalSourceAvailability.available,
           ),
         ),
       ),

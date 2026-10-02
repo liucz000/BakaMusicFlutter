@@ -1,3 +1,4 @@
+import 'local_track_artwork.dart';
 import '../../widgets/baka_menu.dart';
 import '../../widgets/music_track_row.dart';
 import '../../widgets/track_artwork.dart';
@@ -558,9 +559,12 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                   leading: IconButton(
                     tooltip: tr('播放'),
                     padding: EdgeInsets.zero,
-                    icon: TrackArtwork(
-                      placeholderLabel: item.track.metadata?.title ?? '',
-                      size: 50,
+                    icon: LocalTrackArtwork(
+                      library: widget.library,
+                      entry: item.track,
+                      enabled:
+                          item.sourceAvailability ==
+                          LocalSourceAvailability.available,
                     ),
                     onPressed:
                         disabled ||

@@ -507,7 +507,15 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         .unwrap();
     let root = Path::new(bound["directory"].as_str().unwrap());
     let file = root.join("曲 # 1.flac");
-    std::fs::write(&file, b"fixture").unwrap();
+    use lofty::{config::WriteOptions, picture::{Picture, PictureType}, prelude::TagExt, tag::{Tag, TagType}};
+    std::fs::write(&file, include_bytes!("../../tests/tag_fixtures/tone.flac")).unwrap();
+    let png = include_bytes!("../../tests/tag_fixtures/cover.png");
+    let mut picture = Picture::from_reader(&mut std::io::Cursor::new(png)).unwrap();
+    picture.set_pic_type(PictureType::CoverFront);
+    let mut tag = Tag::new(TagType::VorbisComments);
+    tag.push_picture(picture);
+    tag.save_to_path(&file, WriteOptions::default()).unwrap();
+    let original = std::fs::read(&file).unwrap();
     let started = owner
         .command(request(json!({"op":"directoryStart","handle":handle,
         "source":source,"directory":bound["directory"]})))
@@ -530,6 +538,14 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         .unwrap()[0]
         .clone();
     let resolve = request(json!({"op":"resolveAsset","handle":handle,"assetId":asset["id"]}));
+    let resolve_artwork = request(json!({"op":"resolveArtwork","handle":handle,"assetId":asset["id"]}));
+    let cover = owner.command(resolve_artwork.clone()).unwrap();
+    assert_eq!(cover["assetId"], asset["id"]);
+    let cover_path = reqwest::Url::parse(cover["artwork"].as_str().unwrap()).unwrap().to_file_path().unwrap();
+    assert_eq!(std::fs::read(cover_path).unwrap(), png);
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    let before_playback = owner.command(action(&handle, json!({"op":"metadataPage","source":source,"limit":1}))).unwrap();
+    assert!(before_playback[0]["metadata"].is_null());
     let resolved = owner.command(resolve.clone()).unwrap();
     let resolve_lyrics = request(json!({"op":"resolveLyrics","handle":handle,"assetId":asset["id"]}));
     std::fs::write(file.with_extension("LrC"), "[00:01.00]原目录歌词").unwrap();
@@ -551,6 +567,7 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         "local_library_asset_missing"
     );
     std::fs::remove_file(&file).unwrap();
+    assert_eq!(owner.command(resolve_artwork).unwrap_err(), "local_library_asset_file_missing");
     assert_eq!(owner.command(resolve_lyrics.clone()).unwrap_err(),
         "local_library_asset_file_missing");
     assert_eq!(
