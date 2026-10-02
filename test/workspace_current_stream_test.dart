@@ -11,6 +11,11 @@ import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_runtime.dart';
 import 'package:baka_music/services/workspace_startup.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
+import 'package:baka_music/l10n/strings.dart' show tr;
+import 'package:flutter_miuix/miuix.dart';
+import 'package:baka_music/widgets/mini_player_bar.dart';
+import 'package:baka_music/features/local_music/local_workspace_mini_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,258 +74,319 @@ class _Audio extends AudioPlayer {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('current stream continues its installed source and revokes on every terminal path', () async {
-    SharedPreferences.setMockInitialValues({});
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('com.ryanheise.audio_session'),
-          (_) async => null,
+  testWidgets(
+    'current stream continues its installed source and revokes on every terminal path',
+    (tester) async {
+      await tester.runAsync(() async {
+        SharedPreferences.setMockInitialValues({});
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('com.ryanheise.audio_session'),
+              (_) async => null,
+            );
+        sqfliteFfiInit();
+        databaseFactory = databaseFactoryFfi;
+        final directory = await Directory.systemTemp.createTemp(
+          'baka-current-stream-',
         );
-    sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
-    final directory = await Directory.systemTemp.createTemp(
-      'baka-current-stream-',
-    );
-    await databaseFactory.setDatabasesPath(directory.path);
-    await LibraryService.open();
-    final db = await LibraryDb.open();
-    final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    var originCalls = 0;
-    final requests = origin.listen((request) async {
-      originCalls++;
-      request.response.headers.contentType = ContentType('audio', 'wav');
-      request.response.write('pcm');
-      await request.response.close();
-    });
-    final bridge = await RustBridge.ensureCore();
-    final policy = WorkspaceService.native(bridge);
-    await policy.restore();
-    var starts = 0;
-    var stops = 0;
-    var failStop = false;
-    final stopping = Completer<void>();
-    Completer<void>? stopBarrier = Completer<void>();
-    final runtime = WorkspaceRuntime(
-      policy: policy,
-      onlineSteps: [
-        WorkspaceStartupStep(
-          WorkspaceNetworkCapability.download,
-          (policy, permit) async {
-            expect(policy.snapshot!.networkAllowed, true);
-            starts++;
-          },
-          stop: () async {
-            expect(policy.snapshot!.networkAllowed, false);
-            stops++;
-            if (!stopping.isCompleted) stopping.complete();
-            await stopBarrier?.future;
-            if (failStop) throw StateError('producer_stop_failed');
-          },
-        ),
-      ],
-    );
-    await runtime.unlock(confirmed: true);
-    await runtime.switchMode(WorkspaceMode.online);
-    final binding = WorkspacePlaybackBinding(policy: policy, bridge: bridge);
-    await bridge.importPlugin('current-stream.js', """
+        await databaseFactory.setDatabasesPath(directory.path);
+        await LibraryService.open();
+        final db = await LibraryDb.open();
+        final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        var originCalls = 0;
+        final requests = origin.listen((request) async {
+          originCalls++;
+          request.response.headers.contentType = ContentType('audio', 'wav');
+          request.response.write('pcm');
+          await request.response.close();
+        });
+        final bridge = await RustBridge.ensureCore();
+        final policy = WorkspaceService.native(bridge);
+        await policy.restore();
+        var starts = 0;
+        var stops = 0;
+        var failStop = false;
+        final stopping = Completer<void>();
+        Completer<void>? stopBarrier = Completer<void>();
+        final runtime = WorkspaceRuntime(
+          policy: policy,
+          onlineSteps: [
+            WorkspaceStartupStep(
+              WorkspaceNetworkCapability.download,
+              (policy, permit) async {
+                expect(policy.snapshot!.networkAllowed, true);
+                starts++;
+              },
+              stop: () async {
+                expect(policy.snapshot!.networkAllowed, false);
+                stops++;
+                if (!stopping.isCompleted) stopping.complete();
+                await stopBarrier?.future;
+                if (failStop) throw StateError('producer_stop_failed');
+              },
+            ),
+          ],
+        );
+        await runtime.unlock(confirmed: true);
+        await runtime.switchMode(WorkspaceMode.online);
+        final binding = WorkspacePlaybackBinding(
+          policy: policy,
+          bridge: bridge,
+        );
+        await bridge.importPlugin('current-stream.js', """
 let count=0;
 module.exports={platform:'Current Stream',supportedQualities:['128k'],
 getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+t.id+'.wav'}},count:async()=>count};
 """);
-    final audio = _Audio();
-    final handler = BakaAudioHandler(audioPlayer: audio);
-    PlayerService.init(handler, bridge, workspace: policy);
-    final player = PlayerService.instance;
-    await player.restoreFromPrefs();
-    final http = HttpOverrides.runWithHttpOverrides(
-      () => HttpClient()..findProxy = (_) => 'DIRECT',
-      _RealHttp(),
-    );
-    addTearDown(() async {
-      failStop = false;
-      await player.clearQueue();
-      if (stopBarrier?.isCompleted == false) stopBarrier!.complete();
-      await runtime.close();
-      runtime.dispose();
-      binding.dispose();
-      policy.dispose();
-      await audio.states.close();
-      await audio.errors.close();
-      await audio.dispose();
-      http.close(force: true);
-      await requests.cancel();
-      await origin.close(force: true);
-      await db.database.close();
-      await directory.delete(recursive: true);
-    });
-    final tracks = [
-      Track(platform: 'Current Stream', id: 1, title: 'One'),
-      Track(platform: 'Current Stream', id: 2, title: 'Two'),
-    ];
-    Future<void> until(bool Function() check) async {
-      await (() async {
-        while (!check()) {
-          await Future<void>.delayed(const Duration(milliseconds: 1));
+        final audio = _Audio();
+        final handler = BakaAudioHandler(audioPlayer: audio);
+        PlayerService.init(handler, bridge, workspace: policy);
+        final player = PlayerService.instance;
+        await player.restoreFromPrefs();
+        final http = HttpOverrides.runWithHttpOverrides(
+          () => HttpClient()..findProxy = (_) => 'DIRECT',
+          _RealHttp(),
+        );
+        addTearDown(() async {
+          failStop = false;
+          await tester.pumpWidget(const SizedBox.shrink());
+          await player.clearQueue();
+          if (stopBarrier?.isCompleted == false) stopBarrier!.complete();
+          await runtime.close();
+          runtime.dispose();
+          binding.dispose();
+          policy.dispose();
+          await audio.states.close();
+          await audio.errors.close();
+          await audio.dispose();
+          http.close(force: true);
+          await requests.cancel();
+          await origin.close(force: true);
+          await db.database.close();
+          await directory.delete(recursive: true);
+        });
+        final tracks = [
+          Track(platform: 'Current Stream', id: 1, title: 'One'),
+          Track(platform: 'Current Stream', id: 2, title: 'Two'),
+        ];
+        Future<void> until(bool Function() check) async {
+          await (() async {
+            while (!check()) {
+              await Future<void>.delayed(const Duration(milliseconds: 1));
+            }
+          })().timeout(const Duration(seconds: 3));
         }
-      })().timeout(const Duration(seconds: 3));
-    }
 
-    Future<int> fetch(String url) async {
-      final response = await (await http.getUrl(Uri.parse(url))).close();
-      await response.drain<void>();
-      return response.statusCode;
-    }
+        Future<int> fetch(String url) async {
+          final response = await (await http.getUrl(Uri.parse(url))).close();
+          await response.drain<void>();
+          return response.statusCode;
+        }
 
-    await player.playQueue(tracks);
-    final first = audio.installed.last;
-    final installs = audio.installed.length;
-    final pauses = audio.pauses;
-    final count = await bridge.callEntry('Current Stream', 'count', []);
-    await expectLater(
-      runtime.continueCurrent('invalid-session'),
-      throwsA(
-        isA<RustBridgeException>().having(
-          (e) => e.message,
-          'message',
-          'playback_installation_expired',
-        ),
-      ),
-    );
-    expect(runtime.mode, WorkspaceMode.online);
-    expect(policy.snapshot!.networkAllowed, true);
-    expect(audio.audible, true);
-    expect(stops, 0);
-    final switching = runtime.continueCurrent(
-      player.continuablePlaybackSession!,
-    );
-    await stopping.future.timeout(const Duration(seconds: 3));
-    expect(runtime.busy, true);
-    expect(runtime.mode, WorkspaceMode.online);
-    expect(policy.snapshot!.networkAllowed, false);
-    expect(audio.audible, true);
-    expect(await fetch(first), 200);
-    stopBarrier.complete();
-    stopBarrier = null;
-    await switching;
-    expect(runtime.mode, WorkspaceMode.local);
-    expect(runtime.busy, false);
-    expect(starts, 1);
-    expect(stops, 1);
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              home: Scaffold(body: const LocalWorkspaceMiniPlayer()),
+            ),
+          ),
+        );
+        expect(find.byType(MiniPlayerBar), findsNothing);
+        await player.playQueue(tracks);
+        await tester.pump();
+        expect(find.byType(MiniPlayerBar), findsNothing);
+        final first = audio.installed.last;
+        final installs = audio.installed.length;
+        final pauses = audio.pauses;
+        final count = await bridge.callEntry('Current Stream', 'count', []);
+        await expectLater(
+          runtime.continueCurrent('invalid-session'),
+          throwsA(
+            isA<RustBridgeException>().having(
+              (e) => e.message,
+              'message',
+              'playback_installation_expired',
+            ),
+          ),
+        );
+        expect(runtime.mode, WorkspaceMode.online);
+        expect(policy.snapshot!.networkAllowed, true);
+        expect(audio.audible, true);
+        expect(stops, 0);
+        final switching = runtime.continueCurrent(
+          player.continuablePlaybackSession!,
+        );
+        await stopping.future.timeout(const Duration(seconds: 3));
+        expect(runtime.busy, true);
+        expect(runtime.mode, WorkspaceMode.online);
+        expect(policy.snapshot!.networkAllowed, false);
+        expect(audio.audible, true);
+        expect(await fetch(first), 200);
+        stopBarrier.complete();
+        stopBarrier = null;
+        await switching;
+        expect(runtime.mode, WorkspaceMode.local);
+        expect(runtime.busy, false);
+        expect(starts, 1);
+        expect(stops, 1);
+        await tester.pump();
+        expect(find.byType(MiniPlayerBar), findsOneWidget);
+        expect(find.text(tr('在线音源 · 只听完当前曲')), findsOneWidget);
+        expect(find.text('One'), findsOneWidget);
+        for (final dark in [false, true]) {
+          for (final size in [const Size(320, 600), const Size(844, 390)]) {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            await tester.pumpWidget(
+              MiuixSystemTheme(
+                child: MaterialApp(
+                  theme: ThemeData(brightness: Brightness.light),
+                  darkTheme: ThemeData(brightness: Brightness.dark),
+                  themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+                  builder: (context, child) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: const TextScaler.linear(2)),
+                    child: child!,
+                  ),
+                  home: Scaffold(body: const LocalWorkspaceMiniPlayer()),
+                ),
+              ),
+            );
+            await tester.pump();
+            expect(find.byType(MiniPlayerBar), findsOneWidget);
+            expect(find.text(tr('在线音源 · 只听完当前曲')), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          }
+        }
+        tester.view.reset();
+        expect(tester.takeException(), isNull);
 
-    expect(policy.snapshot!.activeMode, WorkspaceMode.local);
-    expect(policy.snapshot!.networkAllowed, false);
-    expect(policy.snapshot!.currentStream?.trackId, 1);
-    expect(player.continuingCurrentInLocal, true);
-    expect(audio.audible, true);
-    expect(audio.pauses, pauses);
-    expect(audio.installed, hasLength(installs));
-    await player.continueCurrentInLocalWorkspace();
-    await policy.setStartupMode(WorkspaceStartupMode.rememberLast);
-    expect(audio.pauses, pauses);
-    expect(audio.installed, hasLength(installs));
-    expect(
-      (await SharedPreferences.getInstance()).getString(
-        WorkspaceService.preferenceKey,
-      ),
-      isNot(contains('currentStream')),
-    );
-    expect(await fetch(first), 200);
-    final session = int.parse(policy.snapshot!.currentStream!.playbackSession);
-    expect(
-      await bridge.callEntry('', '__playbackProgress', [
-        {
-          'token': session,
-          'positionMs': 50000,
-          'durationMs': 60000,
-          'playing': true,
-          'preferred': '128k',
-        },
-      ]),
-      isNull,
-    );
-    await bridge.playbackProgress(
-      token: session,
-      positionMs: 50000,
-      durationMs: 60000,
-      playing: true,
-      preferred: '128k',
-    );
-    await handler.pause();
-    await handler.play();
-    expect(audio.audible, true);
-    expect(audio.installed, hasLength(installs));
-    final completed = Completer<void>();
-    void changed() {
-      if (policy.snapshot?.currentStream == null && !completed.isCompleted) {
-        completed.complete();
-      }
-    }
+        expect(policy.snapshot!.activeMode, WorkspaceMode.local);
+        expect(policy.snapshot!.networkAllowed, false);
+        expect(policy.snapshot!.currentStream?.trackId, 1);
+        expect(player.continuingCurrentInLocal, true);
+        expect(audio.audible, true);
+        expect(audio.pauses, pauses);
+        expect(audio.installed, hasLength(installs));
+        await player.continueCurrentInLocalWorkspace();
+        await policy.setStartupMode(WorkspaceStartupMode.rememberLast);
+        expect(audio.pauses, pauses);
+        expect(audio.installed, hasLength(installs));
+        expect(
+          (await SharedPreferences.getInstance()).getString(
+            WorkspaceService.preferenceKey,
+          ),
+          isNot(contains('currentStream')),
+        );
+        expect(await fetch(first), 200);
+        final session = int.parse(
+          policy.snapshot!.currentStream!.playbackSession,
+        );
+        expect(
+          await bridge.callEntry('', '__playbackProgress', [
+            {
+              'token': session,
+              'positionMs': 50000,
+              'durationMs': 60000,
+              'playing': true,
+              'preferred': '128k',
+            },
+          ]),
+          isNull,
+        );
+        await bridge.playbackProgress(
+          token: session,
+          positionMs: 50000,
+          durationMs: 60000,
+          playing: true,
+          preferred: '128k',
+        );
+        await handler.pause();
+        await tester.pump();
+        expect(find.byType(MiniPlayerBar), findsOneWidget);
+        expect(find.text('在线音源 · 只听完当前曲'), findsOneWidget);
+        await handler.play();
+        expect(audio.audible, true);
+        expect(audio.installed, hasLength(installs));
+        final completed = Completer<void>();
+        void changed() {
+          if (policy.snapshot?.currentStream == null &&
+              !completed.isCompleted) {
+            completed.complete();
+          }
+        }
 
-    policy.addListener(changed);
-    audio.states.add(ProcessingState.completed);
-    await completed.future.timeout(const Duration(seconds: 3));
-    await until(() => !audio.audible);
-    policy.removeListener(changed);
-    expect(player.currentTrack.value?.id, 1);
-    expect(player.continuingCurrentInLocal, false);
-    expect(await fetch(first), 403);
-    final callsAfter = originCalls;
-    await handler.play();
-    expect(audio.audible, false);
-    expect(audio.installed, hasLength(installs));
-    expect(originCalls, callsAfter);
-    await runtime.switchMode(WorkspaceMode.online);
-    expect(await bridge.callEntry('Current Stream', 'count', []), count);
-    // Repeat-one still stops after the explicitly leased current song.
-    await player.playQueue(tracks);
-    while (player.loopMode != BakaLoopMode.one) {
-      await player.cycleLoopMode();
-    }
-    await player.continueCurrentInLocalWorkspace();
-    audio.states.add(ProcessingState.completed);
-    await until(() => policy.snapshot!.currentStream == null && !audio.audible);
-    expect(player.currentTrack.value?.id, 1);
-    // Notification stop and a runtime error revoke the native chain.
-    for (final failure in [false, true]) {
-      await runtime.switchMode(WorkspaceMode.online);
-      await player.playQueue(tracks);
-      await player.continueCurrentInLocalWorkspace();
-      final url = audio.installed.last;
-      if (failure) {
-        audio.errors.add(PlayerException(500, 'fixture failed', null));
+        policy.addListener(changed);
+        audio.states.add(ProcessingState.completed);
+        await completed.future.timeout(const Duration(seconds: 3));
+        await until(() => !audio.audible);
+        policy.removeListener(changed);
+        expect(player.currentTrack.value?.id, 1);
+        expect(player.continuingCurrentInLocal, false);
+        await tester.pump();
+        expect(find.byType(MiniPlayerBar), findsNothing);
+        expect(find.text('在线音源 · 只听完当前曲'), findsNothing);
+        expect(await fetch(first), 403);
+        final callsAfter = originCalls;
+        await handler.play();
+        expect(audio.audible, false);
+        expect(audio.installed, hasLength(installs));
+        expect(originCalls, callsAfter);
+        await runtime.switchMode(WorkspaceMode.online);
+        expect(await bridge.callEntry('Current Stream', 'count', []), count);
+        // Repeat-one still stops after the explicitly leased current song.
+        await player.playQueue(tracks);
+        while (player.loopMode != BakaLoopMode.one) {
+          await player.cycleLoopMode();
+        }
+        await player.continueCurrentInLocalWorkspace();
+        audio.states.add(ProcessingState.completed);
         await until(
           () => policy.snapshot!.currentStream == null && !audio.audible,
         );
-        expect(player.playbackError.value, contains('fixture failed'));
-      } else {
-        await handler.stop();
+        expect(player.currentTrack.value?.id, 1);
+        // Notification stop and a runtime error revoke the native chain.
+        for (final failure in [false, true]) {
+          await runtime.switchMode(WorkspaceMode.online);
+          await player.playQueue(tracks);
+          await player.continueCurrentInLocalWorkspace();
+          final url = audio.installed.last;
+          if (failure) {
+            audio.errors.add(PlayerException(500, 'fixture failed', null));
+            await until(
+              () => policy.snapshot!.currentStream == null && !audio.audible,
+            );
+            expect(player.playbackError.value, contains('fixture failed'));
+          } else {
+            await handler.stop();
+            expect(policy.snapshot!.currentStream, isNull);
+          }
+          expect(await fetch(url), 403);
+          expect(player.continuingCurrentInLocal, false);
+        }
+        await runtime.switchMode(WorkspaceMode.online);
+        await player.playQueue(tracks);
+        await player.continueCurrentInLocalWorkspace();
+        await policy.restoreLocalOnly();
+        expect(audio.audible, false);
         expect(policy.snapshot!.currentStream, isNull);
-      }
-      expect(await fetch(url), 403);
-      expect(player.continuingCurrentInLocal, false);
-    }
-    await runtime.switchMode(WorkspaceMode.online);
-    await player.playQueue(tracks);
-    await player.continueCurrentInLocalWorkspace();
-    await policy.restoreLocalOnly();
-    expect(audio.audible, false);
-    expect(policy.snapshot!.currentStream, isNull);
-    expect(policy.snapshot!.onlineUnlocked, false);
-    // Producer cleanup failure closes the exception and preserves retry ownership.
-    await runtime.unlock(confirmed: true);
-    await runtime.switchMode(WorkspaceMode.online);
-    await player.playQueue(tracks);
-    failStop = true;
-    await expectLater(
-      runtime.continueCurrent(player.continuablePlaybackSession!),
-      throwsA(isA<WorkspaceRuntimeFailure>()),
-    );
-    expect(policy.operational, false);
-    expect(policy.snapshot!.currentStream, isNull);
-    expect(audio.audible, false);
-    expect(runtime.hasPendingCleanup, true);
-    failStop = false;
-    await runtime.retryCleanup();
-    expect(runtime.hasPendingCleanup, false);
-  });
+        expect(policy.snapshot!.onlineUnlocked, false);
+        // Producer cleanup failure closes the exception and preserves retry ownership.
+        await runtime.unlock(confirmed: true);
+        await runtime.switchMode(WorkspaceMode.online);
+        await player.playQueue(tracks);
+        failStop = true;
+        await expectLater(
+          runtime.continueCurrent(player.continuablePlaybackSession!),
+          throwsA(isA<WorkspaceRuntimeFailure>()),
+        );
+        expect(policy.operational, false);
+        expect(policy.snapshot!.currentStream, isNull);
+        expect(audio.audible, false);
+        expect(runtime.hasPendingCleanup, true);
+        failStop = false;
+        await runtime.retryCleanup();
+        expect(runtime.hasPendingCleanup, false);
+      });
+    },
+  );
 }

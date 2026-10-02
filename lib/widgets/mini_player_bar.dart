@@ -30,96 +30,107 @@ class MiniPlayerBar extends StatelessWidget {
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(32),
         clipBehavior: Clip.antiAlias,
-        child: ValueListenableBuilder(
-          valueListenable: player.currentTrack,
-          builder: (context, current, _) => InkWell(
-            onTap: current == null
-                ? null
-                : () => openPlayerPage(context, localWorkspace: localWorkspace),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    10,
-                    compact ? 4 : 7,
-                    6,
-                    compact ? 4 : 7,
-                  ),
-                  child: Row(
-                    children: [
-                      TrackArtwork(
-                        url: current?.artwork,
-                        size: compact ? 40 : 48,
-                        radius: compact ? 14 : 24,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              current?.title ?? tr("让音乐开始"),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: colors.onSurface,
-                              ),
-                            ),
-                            SizedBox(height: compact ? 1 : 3),
-                            Text(
-                              current?.artists.join(' / ') ??
-                                  tr("从搜索或音乐库选择一首歌"),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.onSurfaceVariantSummary,
-                              ),
-                            ),
-                            SizedBox(height: compact ? 2 : 5),
-                            const PlaybackProgress(),
-                          ],
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            player.currentTrack,
+            if (player.workspace != null) player.workspace!,
+          ]),
+          builder: (context, _) {
+            final current = player.currentTrack.value;
+            return InkWell(
+              onTap: current == null
+                  ? null
+                  : () =>
+                        openPlayerPage(context, localWorkspace: localWorkspace),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      10,
+                      compact ? 4 : 7,
+                      6,
+                      compact ? 4 : 7,
+                    ),
+                    child: Row(
+                      children: [
+                        TrackArtwork(
+                          url: current?.artwork,
+                          size: compact ? 40 : 48,
+                          radius: compact ? 14 : 24,
                         ),
-                      ),
-                      StreamBuilder<bool>(
-                        stream: player.playingStream,
-                        initialData: player.isPlaying,
-                        builder: (_, snapshot) => IconButton(
-                          tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
-                          onPressed: current == null
-                              ? null
-                              : player.togglePlayPause,
-                          icon: Icon(
-                            snapshot.data == true
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 30,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                current?.title ?? tr("让音乐开始"),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                              SizedBox(height: compact ? 1 : 3),
+                              Text(
+                                player.continuingCurrentInLocal
+                                    ? tr('在线音源 · 只听完当前曲')
+                                    : current?.artists.join(' / ') ??
+                                          tr("从搜索或音乐库选择一首歌"),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.onSurfaceVariantSummary,
+                                ),
+                              ),
+                              SizedBox(height: compact ? 2 : 5),
+                              const PlaybackProgress(),
+                            ],
                           ),
                         ),
-                      ),
-                      if (compact)
+                        StreamBuilder<bool>(
+                          stream: player.playingStream,
+                          initialData: player.isPlaying,
+                          builder: (_, snapshot) => IconButton(
+                            tooltip: snapshot.data == true
+                                ? tr("暂停")
+                                : tr("播放"),
+                            onPressed: current == null
+                                ? null
+                                : player.togglePlayPause,
+                            icon: Icon(
+                              snapshot.data == true
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 30,
+                            ),
+                          ),
+                        ),
+                        if (compact)
+                          IconButton(
+                            tooltip: tr('下一首'),
+                            onPressed: current == null ? null : player.next,
+                            icon: const Icon(Icons.skip_next_rounded),
+                          ),
                         IconButton(
-                          tooltip: tr('下一首'),
-                          onPressed: current == null ? null : player.next,
-                          icon: const Icon(Icons.skip_next_rounded),
+                          tooltip: tr("播放队列"),
+                          icon: const Icon(Icons.queue_music_rounded),
+                          onPressed: () => openPlayerQueue(
+                            context,
+                            localWorkspace: localWorkspace,
+                          ),
                         ),
-                      IconButton(
-                        tooltip: tr("播放队列"),
-                        icon: const Icon(Icons.queue_music_rounded),
-                        onPressed: () => openPlayerQueue(
-                          context,
-                          localWorkspace: localWorkspace,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
