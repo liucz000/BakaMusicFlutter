@@ -1765,3 +1765,20 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 测试过程：HTTP 集成夹具首次错误地给 prepare 携带 commit 的 revision 字段，被严格协议拒绝，修正后通过。一轮整组 cargo 测试停在已有并发 FFI 用例，进程仍存活而不再输出；核对可执行文件路径后终止该测试进程，单独用例和整组二进制诊断运行通过，后续 cargo 整组及最终 28 项通过。该次停住的根因仍未确认，未把停住或被终止的运行记为通过。没有放宽断言或忽略失败用例。
 
 下一步：WorkspaceSnapshot 接入当前曲例外呈现；播放器只在匹配的已安装 session 下保留当前曲，不重新解析、不预取/自动跳远程下一首；完成/停止/取消/失败释放并更新工作区呈现，然后接共享切换确认面板、在线来源标记及下载任务决策。正式默认本地启动、版本解锁、全应用生产者收口、系统媒体入口和 Android 真机验收仍未完成。本轮为 host 验证，没有 APK/实际出声/后台锁屏或 Apple 构建证明，P0 尚未完成。
+
+
+## 切片 112：当前曲继续播放的播放器生命周期
+
+状态：完成共享播放器与原生当前链的生命周期接线（this commit），继续 P0。上一切片 111 已签名提交 b0e8ff7。
+
+- WorkspaceSnapshot 呈现原生 currentStream 的 session 与曲目身份；WorkspaceService 提供 continueCurrent 和串行 snapshot 刷新。临时例外不写入设备偏好，不随冷启动恢复。
+- PlayerService 仅在原生确认的 session、队列选中曲目与已安装源一致时，允许切回本地继续当前曲；没有重新解析、重新安装或暂停现有源。重复请求幂等，修改启动偏好也不打断该曲。其他工作区变化沿用默认暂停行为。
+- 当前曲暂停/通知栏恢复沿用已安装源；自然结束（包括单曲循环）、通知栏停止和运行期错误通过现有同步 __playbackBegin 清除原生记录并撤销链，随后刷新工作区呈现。该步骤使用现有 begin 终止路径，没有将独立 __playbackReleased API 接为新的 Dart 事件入口。恢复纯本地模式也撤销例外。播放失败仍保留错误提示，取消旧加载产生的错误不触发重复停止。
+- Flutter 本地模式不发送预取进度，Rust progress 入口也拒绝本地模式预取，不能通过直接调用 ABI 绕过 UI。当前曲结束前先停止，不能循环当前远程曲或自动跳远程下一首。停止后的通知栏播放不能重新联网解析。
+- Android 继续直接索引/播放原件，没有新增音乐复制、复制回退或音乐落盘缓存；旧托管导入的兼容路径保留。
+
+验证：cargo test --manifest-path rust/Cargo.toml -p baka-ffi playback --lib -- --test-threads=1 28 项通过；cargo build -p baka-ffi 成功，更新本机忽略的 DLL。Flutter 串行执行 workspace_current_stream_test、workspace_player_lifecycle_test、workspace_playback_binding_test、workspace_native_bridge_test、workspace_service_test、workspace_startup_test、workspace_online_startup_test、playback_loading_test、local_playback_test、android_local_audio_source_test、android_local_directory_test、android_local_music_runtime_test、audio_interruption_policy_test，共 67 项通过。新增真实 Rust C ABI/回环 HTTP 集成验证已安装源在本地继续可访问、终态后 403、无额外安装/解析、直接 ABI 预取拒绝、偏好不保存例外及上述终态；音频平台使用夹具，不代表实际出声或设备证明。3 个 Dart 文件 analyze 无问题，git diff --check 通过。
+
+测试过程：新增夹具先修正当前 just_audio 的 PlayerException 第三个参数；Flutter 测试绑定默认 HTTP 返回 400，改用夹具内的真实 HttpOverrides 后再验证原生代理实际响应，未放宽 200/403 断言。初次 analyze 提示 if 缺少花括号，修正后复检。
+
+下一步：接入复用应用组件的共享切换确认面板（默认暂停 / 只听完当前曲 / 取消）、在线来源标记及下载任务决策；继续正式默认本地启动、版本解锁、全应用生产者收口、系统媒体入口和 Android 真机验收。正式入口没有翻转，本轮没有新增按钮、导航/主题变化、APK、后台锁屏或 Apple 构建证明，P0 尚未完成，未启动 P1。

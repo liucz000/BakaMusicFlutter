@@ -19,6 +19,17 @@ enum WorkspaceNetworkCapability {
   cloudLibrary,
 }
 
+@immutable
+class WorkspaceCurrentStream {
+  WorkspaceCurrentStream.fromJson(Map<String, dynamic> json)
+    : playbackSession = json['playbackSession'] as String,
+      platform = (json['track'] as Map)['platform'] as String,
+      trackId = (json['track'] as Map)['id'];
+  final String playbackSession;
+  final String platform;
+  final Object? trackId;
+}
+
 /// Immutable presentation of Rust-owned policy. No duplicated transition logic.
 @immutable
 class WorkspaceSnapshot {
@@ -30,6 +41,11 @@ class WorkspaceSnapshot {
       revision = json['revision'] as String,
       epoch = json['epoch'] as String,
       networkAllowed = json['networkAllowed'] as bool,
+      currentStream = json['currentStream'] == null
+          ? null
+          : WorkspaceCurrentStream.fromJson(
+              Map<String, dynamic>.from(json['currentStream'] as Map),
+            ),
       recoveredInvalidPreferences = json['recoveredInvalidPreferences'] as bool,
       preferences = Map<String, dynamic>.unmodifiable(
         json['preferences'] as Map<String, dynamic>,
@@ -42,6 +58,7 @@ class WorkspaceSnapshot {
   final String revision;
   final String epoch;
   final bool networkAllowed;
+  final WorkspaceCurrentStream? currentStream;
   final bool recoveredInvalidPreferences;
   final Map<String, dynamic> preferences;
 
@@ -265,6 +282,21 @@ class WorkspaceService extends ChangeNotifier {
       _transition({'type': 'unlock', 'confirmed': confirmed});
   Future<void> switchMode(WorkspaceMode mode) =>
       _transition({'type': 'switch', 'mode': mode.name});
+  Future<void> continueCurrent(String playbackSession) => _transition({
+    'type': 'continueCurrent',
+    'playbackSession': playbackSession,
+  });
+
+  /// Reconcile native terminal events without persisting volatile stream state.
+  Future<void> refresh() => _serialize(() async {
+    try {
+      await _publish(await _call({'op': 'snapshot'}));
+    } catch (_) {
+      await _faultNative();
+      rethrow;
+    }
+  });
+
   Future<void> setStartupMode(WorkspaceStartupMode mode) =>
       _transition({'type': 'startup', 'mode': mode.name});
   Future<void> restoreLocalOnly() => _transition({'type': 'relock'});

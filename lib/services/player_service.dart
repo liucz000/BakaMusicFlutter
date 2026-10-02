@@ -70,7 +70,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   Future<void> Function()? onPersist;
   Future<void> Function()? onPlayRequested;
   void Function()? onPauseRequested;
-  void Function()? onStopRequested;
+  Future<void> Function()? onStopRequested;
   Future<void> Function()? onToggleFavorite;
   Future<void> Function()? onToggleDesktopLyrics;
   bool _favorite = false;
@@ -427,8 +427,9 @@ class BakaAudioHandler extends BaseAudioHandler {
       await _video?.seek(Duration.zero);
       return;
     }
-    onStopRequested?.call();
+    final stopped = onStopRequested?.call();
     await player.stop();
+    await stopped;
     await onPersist?.call();
     await super.stop();
   }
@@ -477,8 +478,11 @@ class PlayerService {
       if (state == ProcessingState.completed) _onTrackEnded();
     });
     handler.player.errorStream.listen((error) {
-      if (_pendingPlaybackToken != null) return;
+      if (_pendingPlaybackToken != null || _needsSelectedSource) return;
       playbackError.value = error.message ?? error.toString();
+      if (workspace != null && _selectedTrack?.isLocal == false) {
+        unawaited(stop().catchError(_onAudioSessionError));
+      }
     });
     handler.player.positionStream.listen(_onStatsPosition);
     handler.player.playingStream.listen(_onStatsPlayingChanged);
@@ -528,6 +532,7 @@ class PlayerService {
     handler.onStopRequested = () {
       _interruptionPolicy.userStopped();
       _invalidatePlayback();
+      return _workspaceRefresh;
     };
     handler.player.playingStream.listen((_) => _playingChanges.add(isPlaying));
     handler.onToggleFavorite = _toggleNotificationFavorite;
@@ -647,25 +652,74 @@ class PlayerService {
     _pendingPlaybackToken = null;
     _needsSelectedSource = true;
     _setDesiredPlaying(false);
-    RustBridge.instance.beginPlaybackRequest();
+    _beginNativeSelection();
     _finishListeningSession();
   }
 
   final WorkspaceService? workspace;
   String? _workspaceEpoch;
+  Future<void> _workspaceRefresh = Future<void>.value();
   Future<void> _workspacePause = Future<void>.value();
 
   bool get _remotePlaybackAllowed =>
       workspace == null ||
       (workspace!.operational && workspace!.snapshot!.networkAllowed);
 
+  Track? get _selectedTrack => _queueIndex >= 0 && _queueIndex < _queue.length
+      ? _queue[_queueIndex]
+      : currentTrack.value;
+
+  bool get continuingCurrentInLocal {
+    final policy = workspace;
+    final lease = policy?.snapshot?.currentStream;
+    final track = _selectedTrack;
+    return policy != null &&
+        policy.operational &&
+        policy.snapshot!.activeMode == WorkspaceMode.local &&
+        lease != null &&
+        track != null &&
+        !track.isLocal &&
+        !_needsSelectedSource &&
+        _pendingPlaybackToken == null &&
+        lease.playbackSession == _nativePlayToken?.toString() &&
+        lease.platform == track.platform &&
+        lease.trackId == track.id;
+  }
+
+  /// The native owner selects the installed chain; callers never supply a permit.
+  Future<void> continueCurrentInLocalWorkspace() async {
+    if (continuingCurrentInLocal) return;
+    if (workspace == null ||
+        !isPlaying ||
+        _videoActive ||
+        _selectedTrack?.isLocal != false ||
+        _needsSelectedSource ||
+        _pendingPlaybackToken != null ||
+        _nativePlayToken == null) {
+      throw StateError('playback_current_stream_unavailable');
+    }
+    await workspace!.continueCurrent(_nativePlayToken!.toString());
+  }
+
+  int _beginNativeSelection() {
+    final hadLease = workspace?.snapshot?.currentStream != null;
+    final token = RustBridge.instance.beginPlaybackRequest();
+    _nativePlayToken = null;
+    if (hadLease && workspace!.operational) {
+      _workspaceRefresh = workspace!.refresh();
+      // Most callers await this at their next boundary. Keep synchronous stop
+      // callbacks safe too, while preserving the original Future's failure.
+      unawaited(_workspaceRefresh.catchError(_onAudioSessionError));
+    }
+    return token;
+  }
+
   Future<void> _workspaceChanged() {
     final epoch = workspace?.snapshot?.epoch;
     final changed = epoch != _workspaceEpoch || !_remotePlaybackAllowed;
     _workspaceEpoch = epoch;
-    final track = _queueIndex >= 0 && _queueIndex < _queue.length
-        ? _queue[_queueIndex]
-        : currentTrack.value;
+    final track = _selectedTrack;
+    if (continuingCurrentInLocal) return _workspacePause;
     if (!changed || track == null || track.isLocal) return _workspacePause;
     final savedPosition = position;
     // This executes before yielding to the platform pause. Late provider/load
@@ -682,7 +736,9 @@ class PlayerService {
 
   Future<void> _requestPlay() async {
     await _workspacePause;
-    if (currentTrack.value?.isLocal == false && !_remotePlaybackAllowed) {
+    if (_selectedTrack?.isLocal == false &&
+        !_remotePlaybackAllowed &&
+        !continuingCurrentInLocal) {
       _setDesiredPlaying(false);
       return;
     }
@@ -897,7 +953,7 @@ class PlayerService {
     _pendingPlaybackToken = token;
     _needsSelectedSource = true;
     _setDesiredPlaying(true);
-    bridge.beginPlaybackRequest();
+    _beginNativeSelection();
     try {
       await _silenceForSelection();
       if (token != _playToken) return;
@@ -1090,6 +1146,10 @@ class PlayerService {
   }
 
   Future<void> next({bool auto = false}) async {
+    if (auto && continuingCurrentInLocal) {
+      await stop();
+      return;
+    }
     final next = _automaticNextIndex;
     if (auto &&
         !_remotePlaybackAllowed &&
@@ -1122,7 +1182,7 @@ class PlayerService {
     if (autoPlay) unawaited(BackgroundPlayback.requestNotificationPermission());
     final token = ++_playToken;
     _pendingPlaybackToken = token;
-    final nativeToken = RustBridge.instance.beginPlaybackRequest();
+    final nativeToken = _beginNativeSelection();
     final track = _queue[_queueIndex];
     // Pause events can persist immediately: never save the old source position
     // against the queue selection that has already changed.
@@ -1311,7 +1371,7 @@ class PlayerService {
 
   void _onStatsPosition(Duration position) {
     final nativeToken = _nativePlayToken;
-    if (nativeToken != null) {
+    if (nativeToken != null && _remotePlaybackAllowed) {
       RustBridge.instance.playbackProgress(
         token: nativeToken,
         positionMs: position.inMilliseconds,

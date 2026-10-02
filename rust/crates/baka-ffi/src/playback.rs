@@ -79,6 +79,7 @@ impl Playback {
 }
 
 pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
+    if !engine.lx_network.workspace.allowed() { return Value::Null; }
     let remaining =
         input["durationMs"].as_i64().unwrap_or(0) - input["positionMs"].as_i64().unwrap_or(0);
     if input["playing"] != true || !(1..=20000).contains(&remaining) {
