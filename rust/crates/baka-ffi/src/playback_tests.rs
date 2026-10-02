@@ -296,3 +296,22 @@ fn managed_ffi_playback_publishes_only_a_revocable_loopback_audio_source() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     unsafe { baka_engine_free(engine) };
 }
+
+
+#[test]
+fn raw_workspace_stream_leases_require_native_installed_playback_selection() {
+    let engine = engine();
+    workspace_command(engine, json!({"op":"restore","preferences":null}));
+    workspace_transition(engine, json!({"type":"unlock","confirmed":true}));
+    workspace_transition(engine, json!({"type":"switch","mode":"online"}));
+    let previous = workspace_command(engine, json!({"op":"snapshot"}));
+    for op in ["prepare", "commit"] {
+        let platform = CString::new("").unwrap();
+        let entry = CString::new("__workspace").unwrap();
+        let args = CString::new(json!([{"version":1,"command":{"op":op,"revision":previous["revision"],"transition":{"type":"continueStream","stream":{}}}}]).to_string()).unwrap();
+        assert!(unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) }.is_null());
+        assert_eq!(take_last_error(), "workspace_current_stream_requires_installed_playback");
+        assert_eq!(workspace_command(engine, json!({"op":"snapshot"})), previous);
+    }
+    unsafe { baka_engine_free(engine) };
+}

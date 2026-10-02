@@ -903,6 +903,11 @@ unsafe fn call_impl(
         if !platform.is_empty() || args.len() != 1 {
             return Err("workspace_invalid_envelope".into());
         }
+        // Only the native playback owner may choose a stream chain. Do not
+        // expose raw descriptors before installed-source acknowledgement exists.
+        if args[0]["command"]["transition"]["type"] == "continueStream" {
+            return Err("workspace_current_stream_requires_installed_playback".into());
+        }
         let result = engine.lx_network.workspace.command(args[0].clone())?;
         return to_c_string(result.to_string());
     }

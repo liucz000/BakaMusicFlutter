@@ -1,6 +1,6 @@
 //! Engine-scoped policy and cancellation for native plugin transports.
 //! Legacy callers remain compatible until the first valid workspace command.
-use baka_core::workspace::{NetworkCapability, Permit, Workspace};
+use baka_core::workspace::{CurrentStream, NetworkCapability, Permit, Workspace};
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 use serde_json::Value;
 use std::{
@@ -13,10 +13,12 @@ struct State {
     policy: Workspace,
     managed: bool,
     active: Vec<Weak<Request>>,
+    next_chain: u64,
 }
 
 struct Request {
     permit: Option<Permit>,
+    chain: u64,
     capability: NetworkCapability,
     abort: AbortHandle,
 }
@@ -24,7 +26,7 @@ struct Request {
 impl State {
     fn current(&self, request: &Request) -> bool {
         match &request.permit {
-            Some(permit) => self.managed && self.policy.permits(permit, request.capability),
+            Some(permit) => self.managed && self.policy.permits_chain(permit, request.capability, request.chain),
             None => !self.managed,
         }
     }
@@ -50,11 +52,22 @@ impl WorkspaceRequestGuard {
     /// A stream range/decoder read retains this request's original capability
     /// and epoch. It must never acquire a permit from the new active mode.
     pub fn admit_followup(&self) -> Result<WorkspaceRequest, String> {
-        self.transport.admit_expected(
-            self.request.capability,
-            self.request.permit.as_ref(),
-            true,
-        )
+        let mut state = self.transport.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        if !state.current(&self.request) { return Err("workspace_request_expired".into()); }
+        Ok(self.transport.register(&mut state, self.request.capability,
+            self.request.permit.clone(), self.request.chain))
+    }
+
+    /// The playback owner supplies the installed session/track identity. A
+    /// caller cannot acquire a fresh stream through this descriptor.
+    pub fn current_stream(&self, playback_session: String, track: Value) -> Result<CurrentStream, String> {
+        self.publish(|| {
+            if self.request.capability != NetworkCapability::Stream {
+                return Err("workspace_current_stream_invalid".into());
+            }
+            let permit = self.request.permit.clone().ok_or("workspace_current_stream_unmanaged")?;
+            Ok(CurrentStream::new(permit, self.request.chain, playback_session, track))
+        })
     }
 
     pub fn is_current(&self) -> bool {
@@ -106,15 +119,27 @@ impl WorkspaceTransport {
     /// A malformed command does not opt a legacy engine into managed mode.
     pub fn command(&self, value: Value) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
-        let result = state.policy.command(value)?;
-        state.managed = true;
+        // Continue only a chain still owned by an admitted native request.
+        // The descriptor alone cannot create or revive a request chain.
+        if value["command"]["transition"]["type"] == "continueStream" {
+            let stream: CurrentStream = serde_json::from_value(value["command"]["transition"]["stream"].clone())
+                .map_err(|_| "workspace_current_stream_invalid")?;
+            if !state.active.iter().filter_map(Weak::upgrade).any(|request|
+                state.current(&request) && request.capability == NetworkCapability::Stream
+                    && request.permit.as_ref().is_some_and(|permit| stream.matches(permit, request.chain))) {
+                return Err("workspace_current_stream_expired".into());
+            }
+        }
+        let result = state.policy.command(value);
+        if result.is_ok() { state.managed = true; }
+
         state.active.retain(|request| request.strong_count() > 0);
         for request in state.active.iter().filter_map(Weak::upgrade) {
             if !state.current(&request) {
                 request.abort.abort();
             }
         }
-        Ok(result)
+        result
     }
 
     /// Used by redirect callbacks as well as the initial client boundary.
@@ -170,32 +195,28 @@ impl WorkspaceTransport {
         } else {
             None
         };
+        state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
+        let chain = state.next_chain;
+        Ok(self.register(&mut state, capability, permit, chain))
+    }
+
+    fn register(&self, state: &mut State, capability: NetworkCapability, permit: Option<Permit>, chain: u64) -> WorkspaceRequest {
         let (abort, registration) = AbortHandle::new_pair();
-        let request = Arc::new(Request {
-            permit,
-            capability,
-            abort,
-        });
+        let request = Arc::new(Request { permit, chain, capability, abort });
         state.active.retain(|request| request.strong_count() > 0);
         state.active.push(Arc::downgrade(&request));
-        Ok(WorkspaceRequest {
-            guard: WorkspaceRequestGuard {
-                transport: self.clone(),
-                request,
-            },
+        WorkspaceRequest {
+            guard: WorkspaceRequestGuard { transport: self.clone(), request },
             registration,
-        })
+        }
     }
 
     /// The future is never polled when admission fails. Dropping an aborted
     /// request drops its response/body too. Re-entry cannot revive old results.
-    pub async fn run<T>(
-        &self,
-        capability: NetworkCapability,
-        future: impl Future<Output = Result<T, String>>,
-    ) -> Result<T, String> {
+    pub async fn run<T>(&self, capability: NetworkCapability, future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
         self.admit(capability)?.run(future).await
     }
+
 }
 
 #[cfg(test)]
@@ -451,4 +472,53 @@ mod tests {
         assert!(!guard.is_current());
         assert!(guard.publish(|| Ok("late artifact")).is_err());
     }
+    #[tokio::test]
+    async fn lease_keeps_only_selected_chain_followups_and_cancels_prefetch() {
+        let gate = WorkspaceTransport::default();
+        online(&gate);
+        let current = gate.admit(NetworkCapability::Stream).unwrap();
+        let guard = current.guard();
+        let prefetch = gate.admit(NetworkCapability::Stream).unwrap();
+        let prefetch_guard = prefetch.guard();
+        assert_eq!(guard.cache_scope(), prefetch_guard.cache_scope());
+        let current_task = tokio::spawn(current.run(std::future::pending::<Result<(), String>>()));
+        let prefetch_task = tokio::spawn(prefetch.run(std::future::pending::<Result<(), String>>()));
+        let stream = guard.current_stream("player-1".into(), json!({"platform":"test","id":1})).unwrap();
+        transition(&gate, json!({"type":"continueStream","stream":stream}));
+        assert!(!gate.allowed());
+        assert!(!current_task.is_finished());
+        assert!(prefetch_task.await.unwrap().unwrap_err().contains("cancelled"));
+        assert!(!prefetch_guard.is_current());
+        for capability in [NetworkCapability::Stream, NetworkCapability::Plugin, NetworkCapability::Artwork, NetworkCapability::Lyrics, NetworkCapability::Download, NetworkCapability::Update] {
+            assert!(gate.admit(capability).is_err());
+        }
+        let permit: Permit = serde_json::from_value(guard.cache_scope()).unwrap();
+        assert!(gate.admit_platform(NetworkCapability::Stream, Some(&permit)).is_err());
+        assert!(guard.admit_followup().unwrap().run(async { Ok(7) }).await.is_ok());
+        command(&gate, json!({"op":"releaseStream","playbackSession":"old-session"}));
+        assert!(guard.is_current());
+        command(&gate, json!({"op":"releaseStream","playbackSession":"player-1"}));
+        assert!(current_task.await.unwrap().unwrap_err().contains("cancelled"));
+        assert!(guard.admit_followup().is_err());
+        transition(&gate, json!({"type":"switch","mode":"online"}));
+        assert!(!guard.is_current());
+    }
+
+    #[test]
+    fn stale_foreign_or_unowned_descriptors_cannot_revive_a_stream() {
+        let gate = WorkspaceTransport::default();
+        online(&gate);
+        let other = WorkspaceTransport::default();
+        online(&other);
+        let foreign = other.admit(NetworkCapability::Stream).unwrap().guard()
+            .current_stream("player".into(), json!({"platform":"test","id":1})).unwrap();
+        let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
+        assert!(gate.command(json!({"version":1,"command":{"op":"prepare","transition":{"type":"continueStream","stream":foreign}}})).is_err());
+        let guard = gate.admit(NetworkCapability::Stream).unwrap().guard();
+        let stream = guard.current_stream("player".into(), json!({"platform":"test","id":1})).unwrap();
+        drop(guard);
+        assert!(gate.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueStream","stream":stream}}})).is_err());
+        assert!(gate.allowed());
+    }
+
 }

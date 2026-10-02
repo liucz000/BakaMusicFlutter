@@ -486,3 +486,150 @@ async fn mislabeled_fragmented_hls_is_rewritten_and_unsafe_manifests_are_rejecte
         );
     }
 }
+
+#[tokio::test]
+async fn current_stream_lease_keeps_hls_children_without_reopening_other_audio() {
+    let gate = online();
+    let proxy = MediaProxy::start().await.unwrap();
+    let origin = server(vec![1, 2, 3, 4]).await;
+    let selected = guard(&gate);
+    let other_guard = guard(&gate);
+    assert_eq!(selected.cache_scope(), other_guard.cache_scope());
+    let current = proxy
+        .protect_playback(source(&origin, "master.m3u8"), &selected)
+        .unwrap();
+    let other = proxy
+        .protect_playback(source(&origin, "audio.wav"), &other_guard)
+        .unwrap();
+    let client = Client::builder().no_proxy().build().unwrap();
+    let master = client
+        .get(current["url"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let variant = master.lines().find(|line| !line.starts_with('#')).unwrap();
+    let lease = selected
+        .current_stream(
+            "player-current".into(),
+            json!({"platform":"test","id":"current"}),
+        )
+        .unwrap();
+    let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
+    command(
+        &gate,
+        json!({"op":"commit","revision":revision,"transition":{"type":"continueStream","stream":lease}}),
+    );
+    assert!(!gate.allowed());
+    let calls = origin.state.calls.load(Ordering::SeqCst);
+    assert_eq!(
+        client
+            .get(other["url"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(origin.state.calls.load(Ordering::SeqCst), calls);
+    // The variant is first fetched AFTER entering local; its newly rewritten
+    // keys/maps/segments retain the selected original chain, not a new permit.
+    let child = client
+        .get(variant)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let mut urls = Vec::new();
+    for line in child.lines() {
+        if let Some((_, value)) = line.split_once("URI=\"") {
+            urls.push(value.split('"').next().unwrap());
+        } else if !line.starts_with('#') && !line.is_empty() {
+            urls.push(line);
+        }
+    }
+    assert_eq!(urls.len(), 3);
+    for url in &urls {
+        assert_eq!(
+            client
+                .get(*url)
+                .send()
+                .await
+                .unwrap()
+                .bytes()
+                .await
+                .unwrap()
+                .as_ref(),
+            &[1, 2, 3, 4]
+        );
+    }
+    command(
+        &gate,
+        json!({"op":"releaseStream","playbackSession":"player-current"}),
+    );
+    let calls = origin.state.calls.load(Ordering::SeqCst);
+    for url in &urls {
+        assert_eq!(
+            client.get(*url).send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(
+        client.get(variant).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    switch(&gate, "online");
+    assert_eq!(
+        client
+            .get(current["url"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(origin.state.calls.load(Ordering::SeqCst), calls);
+}
+
+#[tokio::test]
+async fn releasing_current_stream_cancels_an_already_open_audio_body() {
+    let gate = online();
+    let proxy = MediaProxy::start().await.unwrap();
+    let origin = server(vec![1, 2, 3, 4]).await;
+    let selected = guard(&gate);
+    let current = proxy
+        .protect_playback(source(&origin, "stall.wav"), &selected)
+        .unwrap();
+    let client = Client::builder().no_proxy().build().unwrap();
+    let mut response = client
+        .get(current["url"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.chunk().await.unwrap().unwrap().as_ref(), b"first");
+    let lease = selected
+        .current_stream(
+            "player-current".into(),
+            json!({"platform":"test","id":"current"}),
+        )
+        .unwrap();
+    let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
+    command(
+        &gate,
+        json!({"op":"commit","revision":revision,"transition":{"type":"continueStream","stream":lease}}),
+    );
+    // Existing body stays admitted until its own lease is released.
+    assert!(selected.is_current());
+    command(
+        &gate,
+        json!({"op":"releaseStream","playbackSession":"player-current"}),
+    );
+    let tail = tokio::time::timeout(Duration::from_secs(1), response.chunk())
+        .await
+        .unwrap();
+    assert!(tail.is_err() || tail.unwrap().is_none());
+}
