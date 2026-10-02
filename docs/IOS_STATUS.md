@@ -2,9 +2,15 @@
 
 最后更新：2026-10-02（Asia/Singapore）。
 
+## 系统媒体封面本地发布（2026-10-02）
+
+- 已实现（this commit，Windows host）：受管理音乐/MV 的 MediaItem 不向 OS 发布远程封面 URL；共享 Rust Artwork 请求完成后生成临时本地文件，补入当前媒体元数据，保留时长/蓝牙标题并拒绝迟到结果。音乐与 MV 发布 owner 分离，本地文件直读，生成缓存有条目/字节上限及显式关闭清理。
+- 验证：系统发布器/真实 Rust HTTP 与 BakaAudioHandler/通知/音乐加载/MV/本地播放回归共 30 项通过；5 个 Dart 文件 analyze 无问题。
+- 未验 Apple 的本地文件 MediaItem/锁屏实际显示、应用终止或后台媒体行为；正式启动、终态清理调用、远程音频流和 URLSession 冷启动/后台策略仍待接线。没有 Apple 编译/模拟器/真机证明，parity 及免费账户签名/续签限制保持开放。
+
 ## 共享封面原生传输与工作区缓存（2026-10-02）
 
-- 已实现（this commit，Windows host）：版本化 __artworkFetch 使用原 Artwork 许可，Rust 负责可撤销 HTTP、重定向、正文上限和结果发布；Flutter 负责共享缓存/显示与按代次拒绝旧封面、取色、背景结果。本地文件缓存保留，远程/UNC 形式的文件封面拒绝；在线曲库统一使用共享 TrackArtwork。
+- 已实现（`6e90e4c`，Windows host）：版本化 __artworkFetch 使用原 Artwork 许可，Rust 负责可撤销 HTTP、重定向、正文上限和结果发布；Flutter 负责共享缓存/显示与按代次拒绝旧封面、取色、背景结果。本地文件缓存保留，远程/UNC 形式的文件封面拒绝；在线曲库统一使用共享 TrackArtwork。
 - 验证：原生封面 2 项、传输策略 9 项 Rust 测试通过；构建并更新 Windows DLL 后，真实 C ABI 封面回环/缓存/布局等 64 项 Flutter 回归通过，最后显示/许可检查改动的 57 项复跑通过；7 个 Dart 文件 analyze 无问题。
 - 管理绑定只接现有 Android 本地预览启动，iOS 正式启动、远程流/OS 媒体封面、URLSession 冷启动/后台策略仍待接入。没有 Apple 构建、模拟器、设备网络或出声证明；既有 parity 与免费账户签名/续签限制保持开放。
 

@@ -1656,3 +1656,17 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 封面/本地封面/取色/Flowing/曲库/歌单/合集横竖屏/播放器回归共 64 项通过；增加响应后二次许可检查及 Flowing 显示代次检查后，受影响的 57 项复跑全部通过。7 个 Dart 文件 analyze 无问题，git diff --check 通过。未新增 Android 或 Apple 构建、设备网络/后台证明；iOS 状态同步更新，构建输出与日志保持忽略。
 
 下一步继续接播放器远程流与 OS 封面，随后连接默认本地入口、在线解锁和共享切换控件。完整目标保持进行中，P0 设备验收和 P1 均未完成。
+
+
+## 切片 105：系统媒体封面的受管理本地发布
+
+状态：音乐/MV 的系统媒体元数据发布已接共享封面闸门（this commit）；继续 P0，远程音频流和完整正式入口仍未接线。
+
+- 新增薄平台适配器 MediaArtworkPublisher：受工作区管理时先发布标题/艺术家等元数据并清除远程 artUri/artHeaders，通过上一切片的共享 Rust Artwork 请求获取字节，再写入应用临时目录，仅将自有本地文件 URI 发布给系统。避免 OS 媒体客户端绕开应用许可自行获取远程封面；非管理 legacy 路径保留原行为。
+- BakaAudioHandler 的音乐和 MV 各使用独立发布 owner，迟到的音乐封面不能覆盖 MV 媒体会话；退出 MV 恢复保留的音乐元数据。异步补封面复制当前元数据，保留期间更新的时长和蓝牙歌词标题。请求结果同时检查发布序号、当前媒体 id 与原封面代次，同 id 的新封面也不能被旧结果覆盖。
+- 本地文件封面直接发布，复用共享本地 URI 检查；远程 authority/UNC/编码分隔符/查询/片段等文件形式拒绝，清除无用远程 headers。生成文件缓存保持 72 项/24 MiB 上限并驱逐旧自有文件；应用 owner 可调用 closeMediaArtwork 等待待完成发布并清理自身临时目录，不删除原始本地封面。普通暂停/停止不关闭整个发布 owner。
+- 现有 Android 本地预览启动已有共享 ArtworkWorkspaceBinding；正式默认入口尚未改变。应用终态生命周期仍需在原生撤销后调用新增 closeMediaArtwork；本轮未将远程音频加载、系统正在播放时的任务租约、iOS 后台策略或完整退出清理称为完成。
+
+验证：`flutter test test/workspace_artwork_transport_test.dart test/media_artwork_publisher_test.dart test/media_notification_test.dart test/playback_loading_test.dart test/mv_media_session_test.dart test/local_artwork_resolver_test.dart test/local_playback_test.dart --concurrency=1` 30 项全部通过。新增发布器 7 项验证及时元数据、本地文件、旧结果拒绝、模式代次变化、源文件保留、legacy 行为、失败/关闭及 24 MiB 驱逐；真实 Rust C ABI/HTTP/BakaAudioHandler 集成覆盖音乐和 MV 本地封面文件、MV 返回音乐，以及本地拒绝系统封面请求。首次集成失败发生在 ControlledAudioPlayer 未完成 load Future 的 teardown，补齐夹具初态后通过，未将该失败误记为媒体请求实现缺陷。5 个 Dart 文件定向 analyze 无问题，git diff --check 通过。
+
+没有 Android 或 Apple 构建、通知/锁屏封面显示、设备零网络或后台证明。下一步继续远程播放请求链及切换暂停/当前曲租约，再连接正式默认入口和解锁 UI；P0 和完整目标保持进行中。

@@ -12,6 +12,7 @@ import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -27,6 +28,7 @@ import 'library_service.dart';
 import 'quality_resolver.dart';
 import 'local_media_resolver.dart';
 import 'media_notification.dart';
+import 'media_artwork_publisher.dart';
 import 'background_playback.dart';
 import 'playback_state_persistence.dart';
 import 'mixing_audio_player.dart';
@@ -106,13 +108,34 @@ class BakaAudioHandler extends BaseAudioHandler {
   Track? _videoTrack;
   MediaItem? _musicMediaItem;
 
+  final Future<Directory> Function()? mediaArtworkDirectory;
+
+  late final _musicArtwork = MediaArtworkPublisher(
+    temporaryDirectory: mediaArtworkDirectory,
+    current: () => _videoSuspended ? _musicMediaItem : mediaItem.value,
+    publish: (item) {
+      if (_videoSuspended) {
+        _musicMediaItem = item;
+      } else {
+        mediaItem.add(item);
+      }
+    },
+  );
+  late final _videoArtwork = MediaArtworkPublisher(
+    temporaryDirectory: mediaArtworkDirectory,
+    current: () => _videoSuspended ? mediaItem.value : null,
+    publish: (item) {
+      if (_videoSuspended) mediaItem.add(item);
+    },
+  );
+
   // Keep late music metadata separate while the video owns the media session.
-  void publishMusicMediaItem(MediaItem item) {
-    if (_videoSuspended) {
-      _musicMediaItem = item;
-    } else {
-      mediaItem.add(item);
-    }
+  void publishMusicMediaItem(MediaItem item) => _musicArtwork.update(item);
+
+  /// Application owner shutdown, after native policy revocation. Ordinary pause
+  /// or stop keeps the bounded artifacts for the next notification update.
+  Future<void> closeMediaArtwork() async {
+    await Future.wait([_musicArtwork.close(), _videoArtwork.close()]);
   }
 
   void attachVideo(MvPlaybackController video, Track track) {
@@ -137,7 +160,7 @@ class BakaAudioHandler extends BaseAudioHandler {
       final artwork = track.isLocal
           ? artworkUrlForTrack(track)
           : track.artwork ?? track.raw['coverImg']?.toString();
-      mediaItem.add(
+      _videoArtwork.update(
         MediaItem(
           id: id,
           title: track.title,
@@ -215,7 +238,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     _broadcastState(player.playerState);
   }
 
-  BakaAudioHandler({AudioPlayer? audioPlayer})
+  BakaAudioHandler({AudioPlayer? audioPlayer, this.mediaArtworkDirectory})
     : player = audioPlayer ?? MixingAudioPlayer() {
     player.playingStream.listen((playing) {
       if (_videoSuspended && playing) {

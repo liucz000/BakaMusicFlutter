@@ -15,7 +15,7 @@ String? artworkUrlForTrack(Track track) {
   final url = track.artwork;
   if (!track.isLocal || url == null) return url;
   final uri = Uri.tryParse(url);
-  return uri != null && _localFileUri(uri) ? url : null;
+  return uri != null && isLocalArtworkUri(uri) ? url : null;
 }
 
 const Map<String, String> kArtworkRequestHeaders = {
@@ -26,7 +26,7 @@ const Map<String, String> kArtworkRequestHeaders = {
       '(KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36',
 };
 
-bool _localFileUri(Uri uri) =>
+bool isLocalArtworkUri(Uri uri) =>
     uri.scheme == 'file' &&
     uri.authority.isEmpty &&
     uri.path.startsWith('/') &&
@@ -42,6 +42,7 @@ bool _remote(String url) {
 
 int _remoteGeneration = 0;
 ArtworkWorkspaceBinding? _workspace;
+bool get artworkWorkspaceManaged => _workspace != null;
 final _legacyClients = <HttpClient>{};
 
 /// Decoded artwork and derived colors share this scope too. File entries survive
@@ -164,7 +165,9 @@ Future<Uint8List> fetchArtworkBytes(
 }) async {
   final uri = Uri.parse(url);
   if (uri.scheme == 'file') {
-    if (!_localFileUri(uri)) throw const FormatException('remote artwork file');
+    if (!isLocalArtworkUri(uri)) {
+      throw const FormatException('remote artwork file');
+    }
     final file = File.fromUri(uri);
     if (await file.length() > maxBytes) {
       throw StateError('artwork exceeds byte limit');

@@ -6,6 +6,13 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/mv_playback_controller.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:flutter/services.dart';
+
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -269,6 +276,100 @@ void main() {
       expect(peekArtworkBytes(address), isNull);
       expect(await fetchArtworkBytesCached(address), [7, 8]);
       expect(failures, 2);
+    },
+  );
+
+  test(
+    'real handler publishes managed remote music as an owned local file',
+    () async {
+      await online();
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-media-handler-',
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('com.ryanheise.audio_session'),
+            (_) async => null,
+          );
+      final audio = ControlledAudioPlayer();
+      audio.loaded.complete(null);
+      final handler = BakaAudioHandler(
+        audioPlayer: audio,
+        mediaArtworkDirectory: () async => directory,
+      );
+      addTearDown(() async {
+        await handler.closeMediaArtwork();
+        await audio.dispose();
+        await directory.delete(recursive: true);
+      });
+      var received = 0;
+      final endpoint = await server((request) async {
+        received++;
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      });
+      final ready = handler.mediaItem.firstWhere(
+        (item) => item?.artUri?.scheme == 'file',
+      );
+      handler.publishMusicMediaItem(
+        MediaItem(
+          id: 'song',
+          title: 'Song',
+          artUri: Uri.parse(url(endpoint, 'system')),
+          artHeaders: {'Cookie': 'never forwarded'},
+        ),
+      );
+      expect(handler.mediaItem.value!.artUri, isNull);
+      expect(handler.mediaItem.value!.artHeaders, isNull);
+      final item = (await ready.timeout(const Duration(seconds: 5)))!;
+      expect(await File.fromUri(item.artUri!).readAsBytes(), [1, 2, 3]);
+      expect(item.artHeaders, isNull);
+      expect(received, 1);
+      final video = MvPlaybackController(
+        resolve: (_) async => throw StateError('video_not_loaded'),
+        mixWithOthers: () => false,
+      );
+      final videoReady = handler.mediaItem.firstWhere(
+        (value) =>
+            value?.id.startsWith('video:') == true &&
+            value?.artUri?.scheme == 'file',
+      );
+      handler.setVideoSuspended(true);
+      handler.attachVideo(
+        video,
+        Track(
+          platform: 'fixture',
+          id: 'v',
+          title: 'Video',
+          raw: {'mv': 'v', 'coverImg': url(endpoint, 'video-system')},
+        ),
+      );
+      expect(handler.mediaItem.value!.artUri, isNull);
+      final videoItem = (await videoReady.timeout(const Duration(seconds: 5)))!;
+      expect(await File.fromUri(videoItem.artUri!).readAsBytes(), [1, 2, 3]);
+      expect(received, 2);
+      handler.publishMusicMediaItem(
+        MediaItem(id: 'song', title: 'Updated music', artUri: item.artUri),
+      );
+      expect(handler.mediaItem.value!.id, videoItem.id);
+      handler.setVideoSuspended(false);
+      expect(handler.mediaItem.value!.title, 'Updated music');
+      expect(handler.mediaItem.value!.artUri, item.artUri);
+      await video.close();
+      video.dispose();
+      await policy.switchMode(WorkspaceMode.local);
+      handler.publishMusicMediaItem(
+        MediaItem(
+          id: 'blocked',
+          title: 'Blocked',
+          artUri: Uri.parse(url(endpoint, 'blocked-system')),
+        ),
+      );
+      expect(handler.mediaItem.value!.artUri, isNull);
+      await handler.closeMediaArtwork();
+      expect(handler.mediaItem.value!.id, 'blocked');
+      expect(handler.mediaItem.value!.artUri, isNull);
+      expect(received, 2);
     },
   );
 
