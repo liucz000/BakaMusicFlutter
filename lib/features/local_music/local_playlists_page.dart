@@ -283,9 +283,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     );
   });
 
-  Widget _card(Widget child) => Padding(
+  Widget _card(Widget child, {VoidCallback? onPressed}) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: BakaCard(
+      onPressed: onPressed,
       child: Padding(padding: const EdgeInsets.all(16), child: child),
     ),
   );
@@ -547,6 +548,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                       ),
                     ],
                   ),
+                  onPressed: disabled ? null : () => _choose(playlist),
                 ),
             ],
             if (!_loading && selected != null) ...[

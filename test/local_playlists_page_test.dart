@@ -190,8 +190,9 @@ Widget host(
 );
 
 Future<void> showPlaylistEditor(WidgetTester tester) async {
-  if (find.byKey(const ValueKey('local-playlist-name')).evaluate().isNotEmpty)
+  if (find.byKey(const ValueKey('local-playlist-name')).evaluate().isNotEmpty) {
     return;
+  }
   final editor = find.byKey(const ValueKey('local-playlist-editor'));
   await tester.ensureVisible(editor);
   await tester.tap(
@@ -239,6 +240,22 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('playlist title opens the same detail as its arrow', (
+    tester,
+  ) async {
+    final library = Playlists()..titles['p'] = 'Whole card';
+    await tester.pumpWidget(
+      host(LocalPlaylistsPage(library: library, onPlay: (_) async {})),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Whole card'));
+    await tester.tap(find.text('Whole card'));
+    await tester.pumpAndSettle();
+    expect(find.text('全部歌单'), findsOneWidget);
+    expect(find.byTooltip('播放'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'switching tabs and returning cancels pending playlist playback without disposing page',
     (tester) async {

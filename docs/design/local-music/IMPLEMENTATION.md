@@ -1555,3 +1555,13 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 `flutter build apk --debug --target-platform android-arm64 --dart-define=BAKA_LOCAL_STARTUP=true` 成功，已在 Redmi Note 11T Pro / Android 16 安装并检查听听、曲库、歌单、设置的实际页面。设备截图存于忽略目录 artifacts/local-ui-redesign；截图不纳入提交。本轮没有新增扫描、权限恢复或音频出声验收。
 
 仍需继续 P0：本地封面提取结果接入列表、播放/歌词设置的完整共享、宽屏壳层导航适配，以及此前未完成的默认入口、在线解锁/服务生命周期与离线设备验收。此次统一组件不代表这些能力已完成，P1 尚未启动。
+
+## 切片 98：歌单整行点击
+
+状态：本地歌单卡片扩大可操作区域（this commit），继续 P0。
+
+- 参考本地 Halcyon `372524e2` 的 `ui/playlist/PlaylistComponents.kt` 中 PlaylistRow：行级点击打开歌单，尾部保留独立操作入口。此次仅参考已读源码行为，没有运行 Halcyon 或移植其源码/素材。
+- Baka 本地歌单复用既有 BakaCard 的 onPressed：点击封面、名称或卡片空白区域可打开详情；添加曲目时同样可点击整卡选择目标歌单。仍调用原有 _choose，忙碌期间禁用整卡与箭头，使用同一身份与错误处理流程。
+- 相关测试补充点击歌单名称进入详情，现有添加、编辑、离线、播放确认和大字体检查继续保留。
+
+验证：local_playlists_page_test 共 17 项通过；相关 Dart 定向 analyze 无问题；git diff --check 通过。本切片没有新增 APK 构建或设备验证，上一切片安装的预览包不包含此改动。后续继续本地封面接线和 P0 验收，P1 尚未启动。
