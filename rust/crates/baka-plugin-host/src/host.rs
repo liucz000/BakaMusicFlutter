@@ -18,6 +18,7 @@ use rquickjs::{
 };
 
 use crate::shim::{self, js::CJS_GLOBALS_JS};
+use crate::lifecycle::Lifecycle;
 
 /// Plugins can allocate a lot while parsing a big search response, but a
 /// runaway script must not take the app down with it.
@@ -110,6 +111,7 @@ impl Drop for CallRegistration {
 /// plugins cannot see or clobber each other's globals. That is the whole point
 /// of this design: see the crate docs for the four MusicFree bugs it removes.
 pub struct PluginHost {
+    lifecycle: Arc<Lifecycle>,
     lx_network: crate::lx_network::LxNetwork,
     background_abort: Mutex<Option<futures_util::future::AbortHandle>>,
     lx_update: Arc<Mutex<Option<serde_json::Value>>>,
@@ -144,10 +146,12 @@ impl PluginHost {
         let deadline = Arc::new(Mutex::new(
             std::time::Instant::now() + std::time::Duration::from_secs(30),
         ));
+        let lifecycle = Arc::new(Lifecycle::default());
+        let interrupt_lifecycle = lifecycle.clone();
         let interrupt_deadline = deadline.clone();
         runtime
             .set_interrupt_handler(Some(Box::new(move || {
-                std::time::Instant::now()
+                interrupt_lifecycle.is_stopped() || std::time::Instant::now()
                     > *interrupt_deadline.lock().unwrap_or_else(|p| p.into_inner())
             })))
             .await;
@@ -189,6 +193,7 @@ impl PluginHost {
         install?;
 
         Ok(Self {
+            lifecycle,
             lx_network: network,
             background_abort: Mutex::new(None),
             lx_update,
@@ -202,6 +207,19 @@ impl PluginHost {
         })
     }
 
+    /// Terminal for this context, including callers retaining an Arc. A future
+    /// online activation must create a fresh host; it cannot resume this one.
+    pub fn shutdown(&self) {
+        self.lifecycle.stop();
+        if let Some(abort) = self.background_abort.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            abort.abort();
+        }
+    }
+
+    async fn run<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+        self.lifecycle.run(work).await.map_err(|_| BakaError::js(self.id.as_str(), "plugin_host_stopped"))?
+    }
+
     fn reset_deadline(&self) {
         *self.deadline.lock().unwrap_or_else(|p| p.into_inner()) =
             std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -212,8 +230,12 @@ impl PluginHost {
     /// dropping/replacing the host aborts it, including idle interval workloads.
     pub fn background_driver(&self) -> impl Future<Output = ()> + Send + 'static {
         let (abort, cancellation) = futures_util::future::AbortHandle::new_pair();
-        if let Some(previous) = self.background_abort.lock().unwrap().replace(abort) {
-            previous.abort();
+        {
+            let mut background = self.background_abort.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(previous) = background.replace(abort) { previous.abort(); }
+            if self.lifecycle.is_stopped() {
+                if let Some(abort) = background.as_ref() { abort.abort(); }
+            }
         }
         let driver = self.runtime.drive();
         let calls = self.call_wakers.clone();
@@ -261,6 +283,10 @@ impl PluginHost {
     }
 
     pub async fn resolve_lx_media(&self, args: &[serde_json::Value]) -> Result<serde_json::Value> {
+        self.run(self.resolve_lx_media_inner(args)).await
+    }
+
+    async fn resolve_lx_media_inner(&self, args: &[serde_json::Value]) -> Result<serde_json::Value> {
         for attempt in 0..2 {
             let source = self.call_entry("getMediaSource", args).await?;
             if !self.lx_network.probes_enabled() {
@@ -296,6 +322,10 @@ impl PluginHost {
     /// This is how a plugin gets loaded: LX scripts assign their entry points
     /// onto `globalThis` at top level.
     pub async fn eval(&self, source: &str) -> Result<()> {
+        self.run(self.eval_inner(source)).await
+    }
+
+    async fn eval_inner(&self, source: &str) -> Result<()> {
         self.reset_deadline();
         let id = self.id.clone();
         self.context
@@ -317,6 +347,10 @@ impl PluginHost {
     /// job queue so any top-level async work settles before the first entry
     /// call.
     pub async fn load_script(&self, source: &str) -> Result<()> {
+        self.run(self.load_script_inner(source)).await
+    }
+
+    async fn load_script_inner(&self, source: &str) -> Result<()> {
         self.reset_deadline();
         let id = self.id.clone();
         let source = source.to_string();
@@ -397,6 +431,10 @@ impl PluginHost {
         name: &str,
         timeout: std::time::Duration,
     ) -> Result<()> {
+        self.run(self.load_lx_script_inner(source, name, timeout)).await
+    }
+
+    async fn load_lx_script_inner(&self, source: &str, name: &str, timeout: std::time::Duration) -> Result<()> {
         if source.len() > 5 * 1024 * 1024 {
             return Err(BakaError::js(
                 self.id.as_str(),
@@ -450,6 +488,10 @@ impl PluginHost {
         name: &str,
         args: &[serde_json::Value],
     ) -> Result<serde_json::Value> {
+        self.run(self.call_entry_inner(name, args)).await
+    }
+
+    async fn call_entry_inner(&self, name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value> {
         self.reset_deadline();
         let id = self.id.clone();
         let name_for_err = name.to_string();
@@ -532,6 +574,10 @@ impl PluginHost {
     /// format. It also means the result is exactly what a plugin would hand to
     /// its own caller, which is what the backup schema needs to preserve.
     pub async fn eval_json(&self, source: &str) -> Result<serde_json::Value> {
+        self.run(self.eval_json_inner(source)).await
+    }
+
+    async fn eval_json_inner(&self, source: &str) -> Result<serde_json::Value> {
         self.reset_deadline();
         let id = self.id.clone();
         let raw = self
@@ -571,6 +617,10 @@ impl PluginHost {
     /// After loading a script this answers the only question that matters at
     /// M0: did the plugin actually register its entry points?
     pub async fn has_global(&self, name: &str) -> Result<bool> {
+        self.run(self.has_global_inner(name)).await
+    }
+
+    async fn has_global_inner(&self, name: &str) -> Result<bool> {
         let id = self.id.clone();
         let name = name.to_string();
         self.context
@@ -588,6 +638,7 @@ impl PluginHost {
 
 impl Drop for PluginHost {
     fn drop(&mut self) {
+        self.lifecycle.stop();
         if let Some(abort) = self
             .background_abort
             .get_mut()
@@ -892,7 +943,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
-            use std::io::{BufRead, BufReader, Write};
+            use std::io::{BufRead, BufReader, Read, Write};
             for stream in listener.incoming() {
                 let mut stream = match stream {
                     Ok(s) => s,
@@ -918,6 +969,9 @@ mod tests {
                     .as_bytes(),
                 );
                 let _ = stream.write_all(body);
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                let _ = reader.read_to_end(&mut Vec::new());
             }
         });
 

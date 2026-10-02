@@ -48,6 +48,7 @@
 //! call exists.
 
 mod host;
+mod lifecycle;
 pub mod lx_network;
 pub mod shim;
 pub mod workspace_transport;

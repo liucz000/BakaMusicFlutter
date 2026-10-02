@@ -293,14 +293,20 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            use std::io::{Read, Write};
-            let mut buf = [0u8; 4096];
-            let _ = stream.read(&mut buf);
+            use std::io::{BufRead, BufReader, Read, Write};
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" { break; }
+            }
             stream
                 .write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 5\r\n\r\nhello",
                 )
                 .unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let _ = reader.read_to_end(&mut Vec::new());
         });
 
         let shim = HttpShim::new();
@@ -309,7 +315,7 @@ mod tests {
         let envelope = shim.request_envelope(config.to_string()).await;
         assert!(shim.client.get().unwrap().is_ok());
         let v: serde_json::Value = serde_json::from_str(&envelope).unwrap();
-        assert_eq!(v["kind"], "text");
+        assert_eq!(v["kind"], "text", "{v}");
         assert_eq!(v["status"], 200);
         assert_eq!(v["data"], "hello");
         assert_eq!(v["headers"]["content-type"], "text/plain");
