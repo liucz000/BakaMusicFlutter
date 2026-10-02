@@ -115,6 +115,26 @@ class WorkspaceRuntime extends ChangeNotifier {
     }
   });
 
+  /// Retain only the native-confirmed installed song while stopping all online
+  /// producers. The caller supplies identity, never a stream permit or URL.
+  Future<void> continueCurrent(String playbackSession) => _serialize(() async {
+    _transitioning = true;
+    try {
+      _requireOpen();
+      try {
+        await policy.continueCurrent(playbackSession);
+      } catch (_) {
+        if (!policy.operational) await _stopAfterRevocation();
+        rethrow;
+      }
+      await _stopAfterRevocation();
+      _requireOpen();
+      _mode = WorkspaceMode.local;
+    } finally {
+      _transitioning = false;
+    }
+  });
+
   void _requireOnlineEpoch() {
     _requireOpen();
     if (policy.snapshot!.activeMode != WorkspaceMode.online ||

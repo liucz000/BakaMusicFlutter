@@ -686,19 +686,25 @@ class PlayerService {
         lease.trackId == track.id;
   }
 
+  /// Identity for a native-installed remote source; never exposes its permit.
+  String? get continuablePlaybackSession =>
+      workspace?.operational == true &&
+          isPlaying &&
+          !_videoActive &&
+          _selectedTrack?.isLocal == false &&
+          !_needsSelectedSource &&
+          _pendingPlaybackToken == null
+      ? _nativePlayToken?.toString()
+      : null;
+
   /// The native owner selects the installed chain; callers never supply a permit.
   Future<void> continueCurrentInLocalWorkspace() async {
     if (continuingCurrentInLocal) return;
-    if (workspace == null ||
-        !isPlaying ||
-        _videoActive ||
-        _selectedTrack?.isLocal != false ||
-        _needsSelectedSource ||
-        _pendingPlaybackToken != null ||
-        _nativePlayToken == null) {
+    final session = continuablePlaybackSession;
+    if (session == null) {
       throw StateError('playback_current_stream_unavailable');
     }
-    await workspace!.continueCurrent(_nativePlayToken!.toString());
+    await workspace!.continueCurrent(session);
   }
 
   int _beginNativeSelection() {
