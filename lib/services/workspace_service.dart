@@ -220,6 +220,15 @@ class WorkspaceService extends ChangeNotifier {
     }
   });
 
+  /// Terminal shutdown for the current engine session. Device preferences are
+  /// retained; an unconfirmed native response must remain visible to the owner.
+  Future<void> fault() => _serialize(() async {
+    await _faultNative();
+    if (!_nativeFaultConfirmed) {
+      throw StateError('workspace_shutdown_unconfirmed');
+    }
+  });
+
   Future<void> unlock({required bool confirmed}) =>
       _transition({'type': 'unlock', 'confirmed': confirmed});
   Future<void> switchMode(WorkspaceMode mode) =>

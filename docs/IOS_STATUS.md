@@ -2,9 +2,15 @@
 
 最后更新：2026-10-02（Asia/Singapore）。
 
+## 共享工作区可重复切换（2026-10-02）
+
+- 已实现（this commit，Windows host）：WorkspaceRuntime 串行激活/停止在线服务、逆序清理、部分启动回滚、失败 owner 显式清理重试；停止失败使用现有 Rust fault 命令撤销当前引擎许可。终态关闭保留设备偏好，未确认原生停止时不宣称隔离成功。
+- 验证：运行时/策略/启动及在线适配器共 52 项 Flutter host 测试通过；新运行时 12 项使用独立真实 Rust C ABI 策略，涵盖切换竞态、启动/停止/写盘失败与丢失原生故障确认。三个 Dart 文件 analyze 无问题。
+- 尚未接 main、iOS 播放/封面网络生产者或原生 URLSession 冷启动/后台恢复策略；没有 Apple 构建、模拟器或设备证明。既有 parity 和免费账户签名/续签限制保持开放。
+
 ## 共享音频下载许可与停止（2026-10-02）
 
-- 已实现（this commit，Windows host）：下载 owner 绑定 Rust 工作区 Download 许可和原 epoch；来源解析、音频/封面请求及重定向检查同一许可。切换本地后关闭 HTTP、停止队列并等待旧 runner，保留部分文件与已传输完成的后处理检查点；恢复必须获取新许可，旧会话不复活。
+- 已实现（`4c0ad16`，Windows host）：下载 owner 绑定 Rust 工作区 Download 许可和原 epoch；来源解析、音频/封面请求及重定向检查同一许可。切换本地后关闭 HTTP、停止队列并等待旧 runner，保留部分文件与已传输完成的后处理检查点；恢复必须获取新许可，旧会话不复活。
 - iOS 适配器增加 URLSession 活动任务取消和任务列表二次确认；仍有活动任务时停止报错并保持暂停，后续激活先重试停止。受工作区管理的 iOS 下载暂用应用内传输，不创建新的 URLSession 后台任务；原 legacy 路径保留。
 - 验证：workspace_audio_download/download_workspace_boundaries 与下载、后处理、完整性、音质、iOS 提交/后台、在线启动适配器和 MV 回归共 66 项通过；相关 9 个 Dart 文件 analyze 无问题。真实 Windows Rust 许可与回环 HTTP 验证解析/正文/封面中断和续传，iOS 停止契约通过 mock MethodChannel 验证，均不是 Apple 设备证明。
 - iOS URLSession 的原生冷启动/后台恢复闸门仍未实现，main 尚未启用新下载工作区步骤，本轮不能作为 iOS 或默认启动零网络证明。Apple 构建、设备、parity 及免费账户签名续签限制保持开放。

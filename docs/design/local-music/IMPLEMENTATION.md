@@ -1624,3 +1624,18 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：`flutter test test/workspace_audio_download_test.dart test/download_workspace_boundaries_test.dart test/download_service_test.dart test/download_postprocess_test.dart test/download_integrity_test.dart test/download_quality_policy_test.dart test/ios_background_download_test.dart test/ios_download_submission_test.dart test/workspace_online_steps_test.dart test/workspace_online_startup_test.dart test/mv_download_test.dart --concurrency=1` 共 66 项通过。新测试使用真实 Windows Rust 许可/回环 HTTP，覆盖解析未返回、正文 500 字节后停滞、封面处理中切本地，旧会话拒绝、部分文件续传和持久化后处理检查点；另覆盖跨来源凭据移除、重定向拒绝零目标请求，以及 iOS 二次确认/单任务取消异常继续处理其他任务。正文夹具首轮受服务器输出缓冲影响，明确关闭 bufferOutput 后首批字节与 Range 恢复通过。相关 9 个 Dart 文件 analyze 无问题，git diff --check 通过。没有新增 Android/Apple 构建、设备网络或后台下载证明。
 
 下一步仍是 P0：将默认本地入口、在线解锁和各生产者生命周期串起来，然后完成断网、授权恢复、播放/后台与设备验收；P1 尚未启动。
+
+
+## 切片 103：可重复切换的工作区运行时 owner
+
+状态：共享运行时及真实原生策略回归已实现（this commit），继续 P0；正式入口与切换控件尚未接入。
+
+- 新增 WorkspaceRuntime，复用现有 WorkspaceStartupStep，串行处理在线/本地反复切换、解锁及启动偏好。构造不启动生产者；确认解锁只保存意图，不切模式、不触发在线步骤。记住在线的启动偏好须由 bootstrap 显式 activateRestoredMode。
+- 在线激活为每个步骤获取当前能力许可，启动前后检查原 epoch，部分启动也登记资源所有权。重复选择已激活的同一在线 epoch 不重复启动；切回本地先提交 Rust 策略、撤销原生请求，再逆序停止服务；等待停止期间不发布切页成功，下一次在线启动必须等待清理结束。
+- 启动失败回到本地并清理全部已尝试步骤，包括失败步骤。停止失败仍尝试其他 owner，保留失败 owner 供显式 retryCleanup；WorkspaceService.fault 使用现有 Rust 终态故障命令关闭当前引擎会话，故障后禁止重新启动。原生确认丢失时明确记录 shutdown 未确认，不把 Dart 状态等同于原生隔离。
+- 外部策略变化会排队停止旧 owner，排队中的旧 epoch 不能停止后续新 owner。启动期间外部本地/在线重入不能让旧激活成功；停止期间又进入在线时转入原生故障，避免本地界面背后留下在线传输。close 在尚有 start 等待时立即请求原生撤销，随后等待并清理，保留设备启动偏好；dispose 要求先 close 和完成清理。
+- 审计 main 确认 BAKA_LOCAL_STARTUP 仍为 Android 预览开关；PlayerService 的应用内远程音频加载和共享 artwork 请求尚未绑定此运行时。本轮未提前翻转默认入口、未加入不可用的解锁按钮，也没有将控制器测试称为完整应用零网络验收。
+
+验证：`flutter test test/workspace_runtime_test.dart test/workspace_service_test.dart test/workspace_startup_test.dart test/workspace_startup_coordinator_test.dart test/workspace_online_startup_test.dart test/workspace_online_steps_test.dart --concurrency=1` 52 项通过。新运行时 12 项测试使用独立真实 Rust C ABI 引擎，覆盖反复切换、许可失效、记住在线的延迟启动、停止中排队切换、部分启动回滚、外部 epoch 重入、停止失败/清理重试、关闭时正在启动、写盘失败保留原模式，以及原生故障确认失败。三个相关 Dart 文件 analyze 无问题，git diff --check 通过。本轮未改 Rust 算法或 UI 导航，无新增设备/Apple 构建证明。
+
+下一步继续将远程播放与封面生产者接入策略，然后连接默认入口、共享切换 UI 和版本解锁；P0 的断网/权限/后台播放设备验收仍未完成，P1 尚未启动。
