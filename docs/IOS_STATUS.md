@@ -2,9 +2,16 @@
 
 最后更新：2026-10-02（Asia/Singapore）。
 
+## 共享音频下载许可与停止（2026-10-02）
+
+- 已实现（this commit，Windows host）：下载 owner 绑定 Rust 工作区 Download 许可和原 epoch；来源解析、音频/封面请求及重定向检查同一许可。切换本地后关闭 HTTP、停止队列并等待旧 runner，保留部分文件与已传输完成的后处理检查点；恢复必须获取新许可，旧会话不复活。
+- iOS 适配器增加 URLSession 活动任务取消和任务列表二次确认；仍有活动任务时停止报错并保持暂停，后续激活先重试停止。受工作区管理的 iOS 下载暂用应用内传输，不创建新的 URLSession 后台任务；原 legacy 路径保留。
+- 验证：workspace_audio_download/download_workspace_boundaries 与下载、后处理、完整性、音质、iOS 提交/后台、在线启动适配器和 MV 回归共 66 项通过；相关 9 个 Dart 文件 analyze 无问题。真实 Windows Rust 许可与回环 HTTP 验证解析/正文/封面中断和续传，iOS 停止契约通过 mock MethodChannel 验证，均不是 Apple 设备证明。
+- iOS URLSession 的原生冷启动/后台恢复闸门仍未实现，main 尚未启用新下载工作区步骤，本轮不能作为 iOS 或默认启动零网络证明。Apple 构建、设备、parity 及免费账户签名续签限制保持开放。
+
 ## 共享 MV 下载工作区隔离（2026-10-02）
 
-- 已实现（this commit，Windows host）：共享 Rust MV 任务在入队时获取 Download 能力/epoch，模式变化中止完整请求链；重定向、备用 URL、HLS 分段/密钥沿用同一许可。完成文件提升与结果发布使用策略同一把锁，旧任务不能在新 epoch 发布结果，已完成文件保留。
+- 已实现（`891b898`，Windows host）：共享 Rust MV 任务在入队时获取 Download 能力/epoch，模式变化中止完整请求链；重定向、备用 URL、HLS 分段/密钥沿用同一许可。完成文件提升与结果发布使用策略同一把锁，旧任务不能在新 epoch 发布结果，已完成文件保留。
 - 验证：workspace_transport 9 项 Rust 测试通过；video_download 8 项通过、1 项既有 HLS 回环夹具失败。临时恢复该模块、HLS 和 FFI 入口至 HEAD 后，旧版同样出现 HLS/MV 回环失败，随后已恢复本轮改动。构建并复制最新 Windows DLL 后，workspace_mv_download/workspace_plugin_transport/mv_download 4 项 Flutter 真 C ABI 测试通过，包含受控 HLS 分段取消、零请求拒绝及现有下载回归；定向 analyze 无问题。
 - 未修改 iOS URLSession/Swift 授权或后台传输实现；普通音频下载和 iOS 后台下载的工作区隔离仍待接线。没有 Apple 构建、设备或出声证明；既有 parity 与免费账户签名/续签限制保持开放。main 默认入口与跨生产者完整生命周期仍未完成。
 

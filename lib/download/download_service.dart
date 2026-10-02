@@ -20,6 +20,11 @@ import '../rust/bridge.dart';
 import '../rust/download_quality.dart';
 import '../services/quality_resolver.dart';
 import 'download_integrity.dart';
+import 'download_cancellation.dart';
+import 'download_http.dart';
+import 'workspace_download_session.dart';
+
+export 'download_cancellation.dart';
 import 'download_directory.dart';
 import 'download_postprocess.dart';
 import 'download_state_ffi.dart';
@@ -130,6 +135,7 @@ class DownloadTask {
     this.isVideo = false,
     this.qualityLabel,
     this.generation = 0,
+    this.transferComplete = false,
     DownloadNativePhase? nativePhase,
   }) : nativePhase =
            nativePhase ??
@@ -152,6 +158,7 @@ class DownloadTask {
   final bool isVideo;
   final String? qualityLabel;
   final int generation;
+  final bool transferComplete;
   final DownloadNativePhase nativePhase;
   final String filePath;
   final DownloadTaskState state;
@@ -180,6 +187,7 @@ class DownloadTask {
     bool clearError = false,
     List<String>? warnings,
     int? generation,
+    bool? transferComplete,
     DownloadNativePhase? nativePhase,
   }) => DownloadTask(
     id: id,
@@ -190,6 +198,7 @@ class DownloadTask {
     isVideo: isVideo,
     qualityLabel: qualityLabel ?? this.qualityLabel,
     generation: generation ?? this.generation,
+    transferComplete: transferComplete ?? this.transferComplete,
     nativePhase:
         nativePhase ??
         (state == null ? this.nativePhase : nativePhaseForTaskState(state)),
@@ -221,6 +230,7 @@ class DownloadTask {
     if (qualityLabel != null) 'qualityLabel': qualityLabel,
     if (requestedQuality != null) 'requestedQuality': requestedQuality,
     if (generation > 0) 'generation': generation,
+    if (transferComplete) 'transferComplete': true,
     'nativePhase': nativePhase.name,
     'filePath': filePath,
     'state': state.name,
@@ -252,6 +262,7 @@ class DownloadTask {
       qualityLabel: json['qualityLabel'] as String?,
       generation: parsedGeneration.clamp(0, 1 << 53).toInt(),
       nativePhase: phase,
+      transferComplete: json['transferComplete'] == true,
       filePath: json['filePath']?.toString() ?? '',
       state: state,
       receivedBytes: (json['receivedBytes'] as num?)?.toInt() ?? 0,
@@ -358,18 +369,130 @@ class DownloadService {
   Future<void> _backgroundEventChain = Future<void>.value();
 
   static DownloadService? _instance;
+  static Future<DownloadService>? _opening;
+  WorkspaceDownloadSession? _workspace;
+  bool _workspaceManaged = false;
+  bool _workspaceSuspended = false;
+  void Function()? _releaseWorkspace;
+  Future<void>? _suspending;
+  bool _workspaceStopFailed = false;
+  final _runs = <String, Future<void>>{};
+
+  Future<void> activateWorkspace(WorkspaceDownloadSession session) async {
+    if (_workspaceStopFailed) await suspendWorkspace();
+    await _suspending;
+    if ((_workspace != null && _workspace != session) ||
+        (!_workspaceManaged &&
+            (_running.isNotEmpty ||
+                Platform.isIOS ||
+                _backgroundEventsSubscription != null))) {
+      await suspendWorkspace();
+    }
+    await session.check();
+    _releaseWorkspace?.call();
+    _workspace = session;
+    _workspaceManaged = true;
+    _workspaceSuspended = false;
+    _suspending = null;
+    _releaseWorkspace = session.registerAbort(() {
+      unawaited(
+        suspendWorkspace().catchError((Object _) {
+          storageErrorNotifier.value = tr('下载停止失败，请重试');
+        }),
+      );
+    });
+    _pump();
+  }
+
+  /// Stop admission synchronously, then drain owned work and persist its
+  /// checkpoints. This owner may be activated only with a fresh native permit.
+  Future<void> suspendWorkspace() {
+    _workspaceSuspended = true;
+    return _suspending ??= _suspendWorkspace().then<void>(
+      (_) {
+        _workspaceStopFailed = false;
+      },
+      onError: (Object error, StackTrace stack) {
+        _workspaceStopFailed = true;
+        _suspending = null;
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
+  }
+
+  Future<void> _suspendWorkspace() async {
+    _releaseWorkspace?.call();
+    _releaseWorkspace = null;
+    _workspace?.close();
+    for (final task in _tasks.values.toList()) {
+      if (task.state != DownloadTaskState.downloading) continue;
+      _tasks[task.id] = task.copyWith(
+        state: DownloadTaskState.queued,
+        nativePhase: DownloadNativePhase.queued,
+        generation: task.generation + 1,
+        clearError: true,
+      );
+      if (!_pendingOrder.contains(task.id)) _pendingOrder.add(task.id);
+    }
+    for (final token in _cancellations.values.toList()) {
+      token.cancel();
+    }
+    _notify();
+    final errors = <Object>[];
+    if (Platform.isIOS) {
+      try {
+        // URLSession may outlive the Dart runner; cancellation acknowledgement
+        // is required before claiming that this owner stopped native tasks.
+        await IosBackgroundDownload.stopActive();
+      } catch (error) {
+        errors.add(error);
+      }
+    }
+    await _backgroundEventsSubscription?.cancel();
+    _backgroundEventsSubscription = null;
+    await Future.wait(_runs.values.toList());
+    await _backgroundEventChain;
+    await _persist();
+    if (errors.isNotEmpty) throw errors.first;
+  }
+
+  Future<void> _checkDownload(DownloadCancellationToken token) async {
+    token.throwIfCancelled();
+    if (_workspaceManaged) {
+      if (_workspaceSuspended) throw StateError('workspace_download_suspended');
+      await _workspace!.check();
+    }
+    token.throwIfCancelled();
+  }
+
+  Future<MediaSource> _resolveForDownload(
+    Track track,
+    String quality,
+    DownloadCancellationToken token,
+  ) async {
+    await _checkDownload(token);
+    final source = await _resolver.resolveOnce(track, quality);
+    await _checkDownload(token);
+    return source;
+  }
 
   static Future<DownloadService> open(
     QualityResolver resolver,
-    RustBridge bridge,
-  ) async {
-    if (_instance != null) return _instance!;
-    final service = await _open(
-      resolver,
-      bridge,
-      iosStorage: Platform.isIOS ? await IosDownloadStorage.load() : null,
-    );
+    RustBridge bridge, {
+    WorkspaceDownloadSession? workspace,
+  }) async {
+    final service =
+        _instance ??
+        await (_opening ??= (() async => _open(
+          resolver,
+          bridge,
+          iosStorage: Platform.isIOS ? await IosDownloadStorage.load() : null,
+          workspace: workspace,
+        ))().whenComplete(() => _opening = null));
     _instance = service;
+    if (workspace != null && service._workspace != workspace) {
+      await service.activateWorkspace(workspace);
+    }
     service._pump();
     return service;
   }
@@ -381,7 +504,9 @@ class DownloadService {
     bool startQueue = true,
     bool? useIosBackgroundDownloads,
     IosBackgroundDownloadCoordinator? backgroundCoordinator,
+    WorkspaceDownloadSession? workspace,
   }) async {
+    await workspace?.check();
     final service = DownloadService._(
       resolver,
       bridge,
@@ -393,6 +518,10 @@ class DownloadService {
       useIosBackgroundDownloads ?? Platform.isIOS,
       backgroundCoordinator,
     );
+    // Bind before restoration can schedule a producer. Managed iOS downloads
+    // remain in-app until the native background policy supports workspace epochs.
+    service._workspaceManaged = workspace != null;
+    service._workspaceSuspended = workspace != null;
     service.directoryNotifier.value = service.musicDir.path;
     await service._restore();
     if (iosStorage != null) {
@@ -409,8 +538,12 @@ class DownloadService {
       }
     }
     service._notify(persist: iosStorage == null);
-    if (Platform.isIOS) {
+    if (Platform.isIOS && workspace == null) {
       service._startIosBackgroundBridge();
+    }
+    if (workspace != null) {
+      if (Platform.isIOS) await service.suspendWorkspace();
+      await service.activateWorkspace(workspace);
     }
     return service;
   }
@@ -423,6 +556,7 @@ class DownloadService {
     IosBackgroundDownloadCoordinator? backgroundCoordinator,
     bool startQueue = false,
     bool? useIosBackgroundDownloads,
+    WorkspaceDownloadSession? workspace,
   }) => _open(
     resolver,
     bridge,
@@ -430,6 +564,7 @@ class DownloadService {
     startQueue: startQueue,
     useIosBackgroundDownloads: useIosBackgroundDownloads,
     backgroundCoordinator: backgroundCoordinator,
+    workspace: workspace,
   );
 
   @visibleForTesting
@@ -441,6 +576,8 @@ class DownloadService {
   @visibleForTesting
   Future<void> closeForTesting() async {
     if (_running.isNotEmpty) throw StateError('Downloads are still active');
+    _releaseWorkspace?.call();
+    _workspace?.close();
     _persistTimer?.cancel();
     await _pendingPersistence;
     await _backgroundEventsSubscription?.cancel();
@@ -616,6 +753,9 @@ class DownloadService {
   }
 
   bool _enqueue(Track track, {String? quality, bool publish = true}) {
+    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
+      return false;
+    }
     final key = _taskKey(track);
     final previous = _tasks[key];
     if (previous != null &&
@@ -653,6 +793,9 @@ class DownloadService {
 
   /// MV downloads never share the audio task key or audio missing-quality policy.
   bool enqueueVideo(Track track, VideoQuality quality) {
+    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
+      return false;
+    }
     final key = videoTaskId(track, quality.key);
     final previous = _tasks[key];
     if (previous != null &&
@@ -690,6 +833,9 @@ class DownloadService {
   }
 
   void retry(String taskId) {
+    if (_workspaceSuspended || (_workspaceManaged && !_workspace!.active)) {
+      return;
+    }
     final task = _tasks[taskId];
     if (task == null || !task.canRetry) {
       return;
@@ -753,6 +899,7 @@ class DownloadService {
   Future<bool> handleIosBackgroundEvent(
     IosBackgroundDownloadEvent event,
   ) async {
+    if (_workspaceManaged) return false;
     final task = _tasks[event.taskId];
     if (task == null || task.isVideo) {
       if (event.kind == 'completed' ||
@@ -848,7 +995,11 @@ class DownloadService {
       );
       return true;
     }
+    final cancellation = DownloadCancellationToken();
+    _cancellations[task.id] = cancellation;
+    final release = _workspace?.registerAbort(cancellation.cancel);
     try {
+      await _checkDownload(cancellation);
       final finalPath = await finalizeIosBackgroundDownload(
         event: event,
         taskId: task.id,
@@ -856,19 +1007,36 @@ class DownloadService {
         requestedPath: task.filePath,
       );
       final file = File(finalPath);
-      _update(
-        task.copyWith(
-          nativePhase: DownloadNativePhase.postprocessing,
-          filePath: finalPath,
-        ),
-      );
+      final checkpoint = _tasks[task.id];
+      if (checkpoint != null &&
+          (checkpoint.generation == task.generation ||
+              (_workspaceSuspended &&
+                  checkpoint.state == DownloadTaskState.queued &&
+                  checkpoint.generation == task.generation + 1))) {
+        _update(
+          checkpoint.copyWith(
+            filePath: finalPath,
+            transferComplete: true,
+            nativePhase: checkpoint.generation == task.generation
+                ? DownloadNativePhase.postprocessing
+                : DownloadNativePhase.queued,
+          ),
+        );
+      }
+      await _checkDownload(cancellation);
       final postprocess = await postprocessDownloadedTrack(
         filePath: finalPath,
         track: task.track,
         bridge: _bridge,
         options: settingsNotifier.value.postprocess,
+        checkAdmission: _workspaceManaged
+            ? () => _checkDownload(cancellation)
+            : null,
+        cancellation: cancellation,
       );
+      await _checkDownload(cancellation);
       final size = await file.length();
+      await _checkDownload(cancellation);
       final current = _tasks[event.taskId];
       if (current == null || current.generation != task.generation) {
         return false;
@@ -898,6 +1066,11 @@ class DownloadService {
         );
       }
       return false;
+    } finally {
+      release?.call();
+      if (identical(_cancellations[task.id], cancellation)) {
+        _cancellations.remove(task.id);
+      }
     }
   }
 
@@ -972,7 +1145,11 @@ class DownloadService {
   }
 
   void _pump() {
-    if (!_startQueue) return;
+    if (!_startQueue ||
+        _workspaceSuspended ||
+        (_workspaceManaged && !_workspace!.active)) {
+      return;
+    }
     while (_running.length < maxConcurrent && _pendingOrder.isNotEmpty) {
       // A cancelled generation must finish before its retry can reuse the slot.
       final index = _pendingOrder.indexWhere((id) => !_running.contains(id));
@@ -983,6 +1160,7 @@ class DownloadService {
       _running.add(key);
       final token = DownloadCancellationToken();
       _cancellations[key] = token;
+      final release = _workspace?.registerAbort(token.cancel);
       _update(
         task.copyWith(
           state: DownloadTaskState.downloading,
@@ -992,32 +1170,34 @@ class DownloadService {
       );
       final run = task.isVideo
           ? _runVideoTask(key, token)
-          : _useIosBackgroundDownloads
+          : _useIosBackgroundDownloads && !_workspaceManaged
           ? _runIosBackgroundTask(key, token)
           : _runTask(key, token);
-      unawaited(
-        run
-            .catchError((Object error) {
-              final current = _tasks[key];
-              if (current != null &&
-                  current.generation == task.generation &&
-                  current.state != DownloadTaskState.cancelled) {
-                _update(
-                  current.copyWith(
-                    state: DownloadTaskState.failed,
-                    nativePhase: DownloadNativePhase.failed,
-                    error: error.toString(),
-                  ),
-                );
-              }
-            })
-            .whenComplete(() {
-              _running.remove(key);
-              _cancellations.remove(key);
-              _notify();
-              _pump();
-            }),
-      );
+      final settled = run
+          .catchError((Object error) {
+            final current = _tasks[key];
+            if (current != null &&
+                current.generation == task.generation &&
+                current.state != DownloadTaskState.cancelled) {
+              _update(
+                current.copyWith(
+                  state: DownloadTaskState.failed,
+                  nativePhase: DownloadNativePhase.failed,
+                  error: error.toString(),
+                ),
+              );
+            }
+          })
+          .whenComplete(() {
+            release?.call();
+            _runs.remove(key);
+            _running.remove(key);
+            _cancellations.remove(key);
+            _notify();
+            _pump();
+          });
+      _runs[key] = settled;
+      unawaited(settled);
     }
   }
 
@@ -1038,15 +1218,29 @@ class DownloadService {
     await DownloadDirectory.requestAccess();
     await DownloadDirectory.prepare(p.dirname(task.filePath));
     cancellation.throwIfCancelled();
+    final hasTransferred =
+        task.transferComplete && await File(task.filePath).exists();
+    await _checkDownload(cancellation);
+    if (!hasTransferred && task.transferComplete) {
+      task = task.copyWith(transferComplete: false);
+    }
     final resolved =
         resolvedMedia ??
-        await resolveDownloadMedia(
-          track: task.track,
-          preferred: task.requestedQuality ?? _resolver.preferredQuality,
-          policy: settingsNotifier.value.qualityPolicy,
-          resolve: _resolver.resolveOnce,
-          checkCancelled: cancellation.throwIfCancelled,
-        );
+        (hasTransferred
+            ? ResolvedMedia(
+                requestedTrack: task.track,
+                resolvedTrack: task.track,
+                source: MediaSource(url: task.url),
+                quality: task.quality,
+              )
+            : await resolveDownloadMedia(
+                track: task.track,
+                preferred: task.requestedQuality ?? _resolver.preferredQuality,
+                policy: settingsNotifier.value.qualityPolicy,
+                resolve: (track, quality) =>
+                    _resolveForDownload(track, quality, cancellation),
+                checkCancelled: cancellation.throwIfCancelled,
+              ));
     cancellation.throwIfCancelled();
     // Never append bytes from a different quality after changing policy/retry.
     final qualityChanged =
@@ -1068,33 +1262,58 @@ class DownloadService {
     task = task.copyWith(
       url: resolved.source.url,
       quality: resolved.quality,
-      filePath: basePath,
+      filePath: task.transferComplete ? task.filePath : basePath,
       nativePhase: DownloadNativePhase.transferring,
     );
     _update(task);
 
     var lastProgressAt = DateTime.fromMillisecondsSinceEpoch(0);
-    final result = await downloadToFile(
-      url: resolved.source.url,
-      basePath: basePath,
-      taskId: task.id,
-      headers: resolved.source.headers,
-      cancellation: cancellation,
-      onProgress: (received, total) {
-        final now = DateTime.now();
-        if (total > 0 &&
-            received != total &&
-            now.difference(lastProgressAt) <
-                const Duration(milliseconds: 180)) {
-          return;
-        }
-        lastProgressAt = now;
-        final current = _tasks[taskId];
-        if (current != null && current.state == DownloadTaskState.downloading) {
-          _update(current.copyWith(receivedBytes: received, totalBytes: total));
-        }
-      },
-    );
+    final result = task.transferComplete && await File(task.filePath).exists()
+        ? task.filePath
+        : await downloadToFile(
+            url: resolved.source.url,
+            basePath: basePath,
+            taskId: task.id,
+            headers: resolved.source.headers,
+            cancellation: cancellation,
+            checkAdmission: _workspaceManaged
+                ? () => _checkDownload(cancellation)
+                : null,
+            onFinalized: (path) {
+              final current = _tasks[taskId];
+              if (current != null &&
+                  (current.generation == task.generation ||
+                      (_workspaceSuspended &&
+                          current.state == DownloadTaskState.queued &&
+                          current.generation == task.generation + 1))) {
+                // The bytes belong to this owner even if its epoch was suspended
+                // during the final rename. Keep the checkpoint, not a completed task.
+                _update(
+                  current.copyWith(filePath: path, transferComplete: true),
+                );
+              }
+            },
+            onProgress: (received, total) {
+              final now = DateTime.now();
+              if (total > 0 &&
+                  received != total &&
+                  now.difference(lastProgressAt) <
+                      const Duration(milliseconds: 180)) {
+                return;
+              }
+              // Header-only progress must not suppress the first body chunk;
+              // stalled responses still need an observable received checkpoint.
+              if (received > 0) lastProgressAt = now;
+              final current = _tasks[taskId];
+              if (current != null &&
+                  current.state == DownloadTaskState.downloading &&
+                  current.generation == task.generation) {
+                _update(
+                  current.copyWith(receivedBytes: received, totalBytes: total),
+                );
+              }
+            },
+          );
     cancellation.throwIfCancelled();
 
     final processing = _tasks[taskId];
@@ -1109,11 +1328,16 @@ class DownloadService {
       bridge: _bridge,
       options: settingsNotifier.value.postprocess,
       requestHeaders: resolved.source.headers,
+      checkAdmission: _workspaceManaged
+          ? () => _checkDownload(cancellation)
+          : null,
+      cancellation: cancellation,
     );
     cancellation.throwIfCancelled();
     final size = await File(result).length();
+    await _checkDownload(cancellation);
     final current = _tasks[taskId];
-    if (current != null) {
+    if (current != null && current.generation == task.generation) {
       _update(
         current.copyWith(
           state: DownloadTaskState.completed,
@@ -1139,11 +1363,13 @@ class DownloadService {
     await DownloadDirectory.requestAccess();
     await DownloadDirectory.prepare(p.dirname(task.filePath));
     cancellation.throwIfCancelled();
+    await _checkDownload(cancellation);
     final source = await _bridge.getMvDownloadSource(
       task.track,
       quality: task.requestedQuality ?? task.quality,
     );
     cancellation.throwIfCancelled();
+    await _checkDownload(cancellation);
     // Never silently download a fallback under the user's selected quality name.
     if (source.quality != (task.requestedQuality ?? task.quality)) {
       throw StateError(tr('所选 MV 画质暂不可下载，请选择其他档位'));
@@ -1209,7 +1435,8 @@ class DownloadService {
       track: task.track,
       preferred: task.requestedQuality ?? _resolver.preferredQuality,
       policy: settingsNotifier.value.qualityPolicy,
-      resolve: _resolver.resolveOnce,
+      resolve: (track, quality) =>
+          _resolveForDownload(track, quality, cancellation),
       checkCancelled: cancellation.throwIfCancelled,
     );
     cancellation.throwIfCancelled();
@@ -1372,29 +1599,6 @@ class DownloadService {
   });
 }
 
-class DownloadCancelledException implements Exception {
-  const DownloadCancelledException();
-  @override
-  String toString() => tr("下载已取消");
-}
-
-class DownloadCancellationToken {
-  bool _cancelled = false;
-  void Function()? _abort;
-
-  bool get isCancelled => _cancelled;
-
-  void cancel() {
-    if (_cancelled) return;
-    _cancelled = true;
-    _abort?.call();
-  }
-
-  void throwIfCancelled() {
-    if (_cancelled) throw const DownloadCancelledException();
-  }
-}
-
 /// Downloads to a stable hidden .part file, validates response lengths and the
 /// media signature, then renames within the same directory atomically.
 Future<String> downloadToFile({
@@ -1405,7 +1609,11 @@ Future<String> downloadToFile({
   void Function(int received, int total)? onProgress,
   DownloadCancellationToken? cancellation,
   HttpClient? clientOverride,
+  Future<void> Function()? checkAdmission,
+  void Function(String)? onFinalized,
 }) async {
+  await checkAdmission?.call();
+  cancellation?.throwIfCancelled();
   final partPath = createDownloadPartPath(basePath, taskId ?? url);
   final partFile = File(partPath);
   await partFile.parent.create(recursive: true);
@@ -1414,20 +1622,22 @@ Future<String> downloadToFile({
   final ownsClient = clientOverride == null;
   final client = clientOverride ?? HttpClient();
   client.connectionTimeout = const Duration(seconds: 20);
-  cancellation?._abort = () => client.close(force: true);
+  final releaseAbort = cancellation?.registerAbort(
+    () => client.close(force: true),
+  );
   try {
-    cancellation?.throwIfCancelled();
-    final request = await client.getUrl(Uri.parse(url));
-    request.headers.set(HttpHeaders.acceptHeader, '*/*');
-    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-    if (existingSize > 0) {
-      request.headers.set(HttpHeaders.rangeHeader, 'bytes=$existingSize-');
-    }
-    for (final entry in headers.entries) {
-      request.headers.set(entry.key, entry.value);
-    }
-    final response = await request.close().timeout(const Duration(seconds: 30));
-    cancellation?.throwIfCancelled();
+    final response = await sendDownloadRequest(
+      client: client,
+      uri: Uri.parse(url),
+      headers: {
+        HttpHeaders.acceptHeader: '*/*',
+        HttpHeaders.acceptEncodingHeader: 'identity',
+        if (existingSize > 0) HttpHeaders.rangeHeader: 'bytes=$existingSize-',
+        ...headers,
+      },
+      checkAdmission: checkAdmission,
+      cancellation: cancellation,
+    );
 
     final headerMap = <String, String>{};
     response.headers.forEach(
@@ -1446,6 +1656,7 @@ Future<String> downloadToFile({
     var received = 0;
     try {
       await for (final chunk in response) {
+        await checkAdmission?.call();
         cancellation?.throwIfCancelled();
         sink.add(chunk);
         received += chunk.length;
@@ -1473,7 +1684,12 @@ Future<String> downloadToFile({
         .then((builder) => builder.takeBytes());
     final resolved = resolveDownloadedFilePath(basePath, signature);
     final finalPath = await _ensureUniqueFilePath(resolved.filePath);
+    await checkAdmission?.call();
+    cancellation?.throwIfCancelled();
     await partFile.rename(finalPath);
+    onFinalized?.call(finalPath);
+    await checkAdmission?.call();
+    cancellation?.throwIfCancelled();
     return finalPath;
   } catch (error) {
     if (error is DownloadIntegrityError && await partFile.exists()) {
@@ -1481,7 +1697,7 @@ Future<String> downloadToFile({
     }
     rethrow;
   } finally {
-    cancellation?._abort = null;
+    releaseAbort?.call();
     if (ownsClient) client.close(force: true);
   }
 }

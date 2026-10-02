@@ -1609,3 +1609,18 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 `cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功，按 BUILD.md 将 debug DLL 复制到根目录（构建输出保持忽略）。`flutter test test/workspace_mv_download_test.dart test/workspace_plugin_transport_test.dart test/mv_download_test.dart --concurrency=1` 4 项通过：真实 C ABI 本地模式拒绝且请求数为 0、在线完成文件、直接传输及 HLS 首分段停滞后切本地/重入取消，无备用 URL/后续分段请求，已完成文件保留；原 MV 质量/合并/HLS/取消和插件 HTTP 回归继续通过。新测试初次运行发现根目录为旧 DLL，更新后以实际 workspace_network_disabled 异常校正断言并重跑通过。新测试定向 analyze 与 git diff --check 通过；未新增 Android/Apple 构建、设备网络或后台下载证明。iOS 状态同步记录共享原生变更和待验证边界。
 
 下一步继续接普通音频下载、后处理和平台后台生产者的许可/停止机制，然后推进默认本地入口及在线解锁。完整目标保持进行中，P1 尚未启动。
+
+
+## 切片 102：音频下载 owner 的工作区停止与恢复
+
+状态：下载服务及在线启动步骤已提供可用适配器（this commit），继续 P0；main 尚未启用，不是默认入口或完整网络隔离验收。
+
+- WorkspaceDownloadSession 使用现有 Rust Download 许可判定，以原 epoch 绑定 Flutter owner 生命周期。模式切换同步关闭会话；重新在线必须提供新许可，不能恢复旧会话。DownloadService 单例打开过程去重，恢复队列前先绑定管理状态，生产者不可抢跑。
+- 管理路径在来源解析前后、请求发送、响应、正文、重定向及后处理检查原许可；取消关闭全部所属 HTTP 客户端。手动重定向跨来源移除 Authorization/Proxy-Authorization/Cookie 等凭据，旧许可失效时不发送下一跳。
+- suspendWorkspace 停止新入队/重试/泵送，将运行任务转回 queued 并增加 generation，取消旧 token、等待 runner 和后台事件链、保存检查点。正文保留 .part，恢复沿用 Rust 完整性规则和 Range；文件已完成传输但封面/歌词后处理未结束时保存 transferComplete，恢复跳过重复音频请求。完成状态发布再次检查许可和 generation，避免旧结果覆盖暂停任务。
+- iOS URLSession 停止适配器对运行/挂起任务发出取消后重新查询 ledger；未确认停止则保持暂停并支持下次显式重试。受工作区管理的 iOS owner 暂用应用内下载，避免创建尚无原生 epoch 闸门的后台任务；原 legacy 提交行为保留。此策略不提供应用被终止后的后台下载能力。
+- workspaceDownloadsStep 可由完整在线生命周期调用，stop 等待 owner 停止。main 默认入口、解锁控件、其他在线生产者及 iOS 原生冷启动恢复策略尚待接入，不能据此宣称默认零网络。
+
+验证：`flutter test test/workspace_audio_download_test.dart test/download_workspace_boundaries_test.dart test/download_service_test.dart test/download_postprocess_test.dart test/download_integrity_test.dart test/download_quality_policy_test.dart test/ios_background_download_test.dart test/ios_download_submission_test.dart test/workspace_online_steps_test.dart test/workspace_online_startup_test.dart test/mv_download_test.dart --concurrency=1` 共 66 项通过。新测试使用真实 Windows Rust 许可/回环 HTTP，覆盖解析未返回、正文 500 字节后停滞、封面处理中切本地，旧会话拒绝、部分文件续传和持久化后处理检查点；另覆盖跨来源凭据移除、重定向拒绝零目标请求，以及 iOS 二次确认/单任务取消异常继续处理其他任务。正文夹具首轮受服务器输出缓冲影响，明确关闭 bufferOutput 后首批字节与 Range 恢复通过。相关 9 个 Dart 文件 analyze 无问题，git diff --check 通过。没有新增 Android/Apple 构建、设备网络或后台下载证明。
+
+下一步仍是 P0：将默认本地入口、在线解锁和各生产者生命周期串起来，然后完成断网、授权恢复、播放/后台与设备验收；P1 尚未启动。

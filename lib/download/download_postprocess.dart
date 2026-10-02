@@ -12,6 +12,8 @@ import 'package:path/path.dart' as p;
 import '../data/model/models.dart';
 import '../rust/bridge.dart';
 import '../rust/download_tags.dart';
+import 'download_cancellation.dart';
+import 'download_http.dart';
 
 class DownloadPostprocessOptions {
   const DownloadPostprocessOptions({
@@ -81,26 +83,33 @@ Future<DownloadCover?> fetchDownloadCover(
   Map<String, String> headers = const {},
   int maxBytes = 10 * 1024 * 1024,
   HttpClient? clientOverride,
+  Future<void> Function()? checkAdmission,
+  DownloadCancellationToken? cancellation,
 }) async {
+  await checkAdmission?.call();
+  cancellation?.throwIfCancelled();
   if (url == null || url.trim().isEmpty) return null;
   final client = clientOverride ?? HttpClient()
     ..connectionTimeout = const Duration(seconds: 15);
+  final releaseAbort = cancellation?.registerAbort(
+    () => client.close(force: true),
+  );
   try {
     final uri = Uri.parse(url);
-    final request = await client.getUrl(uri);
-    request.headers.set(HttpHeaders.acceptHeader, 'image/*');
-    // A number of artwork CDNs reject Dart's default user agent even though
-    // the image is public. Use a browser-like default while still allowing a
-    // media source/plugin to override it below.
-    request.headers.set(
-      HttpHeaders.userAgentHeader,
-      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36',
+    final response = await sendDownloadRequest(
+      client: client,
+      uri: uri,
+      headers: {
+        HttpHeaders.acceptHeader: 'image/*',
+        HttpHeaders.userAgentHeader:
+            'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
+            '(KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36',
+        ...headers,
+      },
+      checkAdmission: checkAdmission,
+      cancellation: cancellation,
+      timeout: const Duration(seconds: 20),
     );
-    for (final entry in headers.entries) {
-      request.headers.set(entry.key, entry.value);
-    }
-    final response = await request.close().timeout(const Duration(seconds: 20));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException('cover HTTP ${response.statusCode}', uri: uri);
     }
@@ -111,12 +120,16 @@ Future<DownloadCover?> fetchDownloadCover(
     final builder = BytesBuilder(copy: false);
     var length = 0;
     await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+      await checkAdmission?.call();
+      cancellation?.throwIfCancelled();
       length += chunk.length;
       if (length > maxBytes) {
         throw StateError(tr("封面超过 {0}MB", [maxBytes ~/ (1024 * 1024)]));
       }
       builder.add(chunk);
     }
+    await checkAdmission?.call();
+    cancellation?.throwIfCancelled();
     final bytes = builder.takeBytes();
     final detected = _detectImageMime(bytes);
     if (detected == null) throw StateError(tr("封面内容不是受支持的图片"));
@@ -126,6 +139,7 @@ Future<DownloadCover?> fetchDownloadCover(
     }
     return DownloadCover(bytes, detected);
   } finally {
+    releaseAbort?.call();
     if (clientOverride == null) client.close(force: true);
   }
 }
@@ -158,7 +172,11 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   required RustBridge bridge,
   required DownloadPostprocessOptions options,
   Map<String, String> requestHeaders = const {},
+  Future<void> Function()? checkAdmission,
+  DownloadCancellationToken? cancellation,
 }) async {
+  await checkAdmission?.call();
+  cancellation?.throwIfCancelled();
   final warnings = <String>[];
   var lyrics = '';
   DownloadCover? cover;
@@ -168,6 +186,8 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
       options.writeLyricFile) {
     futures.add(() async {
       try {
+        await checkAdmission?.call();
+        cancellation?.throwIfCancelled();
         lyrics = combineDownloadedLyrics(
           await bridge.getLyric(track).timeout(const Duration(seconds: 20)),
         );
@@ -182,6 +202,8 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
         cover = await fetchDownloadCover(
           track.artwork,
           headers: requestHeaders,
+          checkAdmission: checkAdmission,
+          cancellation: cancellation,
         );
       } catch (error) {
         warnings.add(tr("封面获取失败：{0}", [error]));
@@ -189,6 +211,8 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
     }());
   }
   await Future.wait(futures);
+  await checkAdmission?.call();
+  cancellation?.throwIfCancelled();
 
   String? lyricFilePath;
   if (options.writeLyricFile && lyrics.trim().isNotEmpty) {
@@ -202,6 +226,8 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   }
 
   if (options.writeMetadata) {
+    await checkAdmission?.call();
+    cancellation?.throwIfCancelled();
     try {
       await _writeEmbeddedMetadata(
         filePath: filePath,

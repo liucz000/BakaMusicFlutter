@@ -973,6 +973,7 @@ const english = <String, String>{
   "编辑歌单": "Edit playlist",
   "上移": "Move up",
   "下移": "Move down",
+  "下载停止失败，请重试": "Downloads could not be stopped. Try again.",
 };
 const traditionalChinese = <String, String>{
   "旧下载路径未识别，原文件已保留；请重新下载": "舊下載路徑未識別，原檔案已保留；請重新下載",
@@ -1912,4 +1913,5 @@ const traditionalChinese = <String, String>{
   "编辑歌单": "編輯歌單",
   "上移": "上移",
   "下移": "下移",
+  "下载停止失败，请重试": "下載停止失敗，請重試",
 };

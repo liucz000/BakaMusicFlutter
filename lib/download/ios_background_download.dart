@@ -219,6 +219,33 @@ class IosBackgroundDownload {
   static Future<bool> cancel(String taskId) async =>
       await _methods.invokeMethod<bool>('cancel', {'taskId': taskId}) ?? false;
 
+  /// Confirm the native task ledger is idle; a missing acknowledgement alone
+  /// is inconclusive because a task may finish concurrently with cancellation.
+  static Future<void> stopActive() async {
+    final errors = <Object>[];
+    for (final task in await tasks()) {
+      if (task['urlSessionState'] != 0 && task['urlSessionState'] != 1) {
+        continue;
+      }
+      final id = task['taskId'];
+      if (id is! String) {
+        throw StateError('workspace_background_download_invalid_task');
+      }
+      try {
+        await cancel(id);
+      } catch (error) {
+        errors.add(error);
+      }
+    }
+    final remaining = await tasks();
+    if (remaining.any(
+      (task) => task['urlSessionState'] == 0 || task['urlSessionState'] == 1,
+    )) {
+      if (errors.isNotEmpty) throw errors.first;
+      throw StateError('workspace_background_download_not_stopped');
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> tasks() async {
     final result = await _methods.invokeListMethod<dynamic>('tasks');
     return [

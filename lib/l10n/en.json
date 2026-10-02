@@ -923,5 +923,6 @@
   "把喜欢的歌，留在一起": "Keep your favorites together",
   "编辑歌单": "Edit playlist",
   "上移": "Move up",
-  "下移": "Move down"
+  "下移": "Move down",
+  "下载停止失败，请重试": "Downloads could not be stopped. Try again."
 }
