@@ -287,14 +287,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     library.revoked = true;
-    final button = find.widgetWithText(MiuixTextButton, '播放').first;
+    final button = find
+        .byWidgetPredicate((w) => w is IconButton && w.tooltip == '播放')
+        .first;
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(plays, 0);
     expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
-    expect(tester.widget<MiuixTextButton>(button).onPressed, isNull);
+    expect(tester.widget<IconButton>(button).onPressed, isNull);
   });
   testWidgets('leaving during source recheck prevents late playback', (
     tester,
@@ -313,7 +315,9 @@ void main() {
     await tester.pumpAndSettle();
     final source = await library.source('online-root');
     library.sourcePending = Completer<LocalSource>();
-    final button = find.widgetWithText(MiuixTextButton, '播放').first;
+    final button = find
+        .byWidgetPredicate((w) => w is IconButton && w.tooltip == '播放')
+        .first;
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
     await tester.tap(button);
@@ -339,12 +343,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final buttons = find.widgetWithText(MiuixTextButton, '播放');
-      expect(
-        tester.widget<MiuixTextButton>(buttons.at(0)).onPressed,
-        isNotNull,
+      final buttons = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == '播放',
       );
-      expect(tester.widget<MiuixTextButton>(buttons.at(1)).onPressed, isNull);
+      expect(tester.widget<IconButton>(buttons.at(0)).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(buttons.at(1)).onPressed, isNull);
       expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
       await tester.ensureVisible(buttons.first);
       await tester.pumpAndSettle();
@@ -368,8 +371,8 @@ void main() {
       expect(find.text('来源离线'), findsOneWidget);
       expect(find.text('全部曲目'), findsNothing);
       expect(library.favoriteRequests.single.$1, 'all');
-      final button = tester.widget<MiuixTextButton>(
-        find.widgetWithText(MiuixTextButton, '播放'),
+      final button = tester.widget<IconButton>(
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '播放'),
       );
       expect(button.onPressed, isNull);
       await tester.tap(
@@ -458,7 +461,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(library.requests.single, ('s', null, 50));
-      await tester.tap(find.text('播放').first);
+      await tester.tap(find.byTooltip('播放').first);
       await tester.pumpAndSettle();
       expect(played?.id, 'track-0');
       expect(played?.raw, {'assetId': '0'});
@@ -469,13 +472,17 @@ void main() {
       expect(find.text('曲目读取失败，请重试。'), findsOneWidget);
       expect(find.textContaining('private/path'), findsNothing);
       library.failing = false;
-      await tester.tap(find.text('重试'));
+      await tester.tap(find.byTooltip('重试'));
       await tester.pumpAndSettle();
       expect(library.requests.last, ('s', '49', 50));
       expect(find.text('文件缺失'), findsOneWidget);
       expect(
         tester
-            .widget<MiuixTextButton>(find.widgetWithText(MiuixTextButton, '播放'))
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '播放',
+              ),
+            )
             .onPressed,
         isNull,
       );
@@ -504,7 +511,11 @@ void main() {
       expect(find.text('来源离线'), findsOneWidget);
       expect(
         tester
-            .widget<MiuixTextButton>(find.widgetWithText(MiuixTextButton, '播放'))
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '播放',
+              ),
+            )
             .onPressed,
         isNull,
       );
@@ -567,8 +578,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('播放'));
-    await tester.tap(find.text('播放'));
+    await tester.ensureVisible(find.byTooltip('播放'));
+    await tester.tap(find.byTooltip('播放'));
     await tester.pumpAndSettle();
     expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
     expect(find.textContaining('private/path'), findsNothing);

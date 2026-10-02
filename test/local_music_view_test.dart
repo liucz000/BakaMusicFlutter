@@ -111,6 +111,52 @@ Widget _host(
 );
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'library categories and source tools fit large type $brightness',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 900);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        final session = _Session();
+        session.selected = await session.library.source('saved');
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: LocalMusicView(
+                  session: session,
+                  onChooseDirectory: () async {},
+                  onChooseSource: () async {},
+                  onPlay: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('收藏'), findsOneWidget);
+        expect(find.text('专辑'), findsOneWidget);
+        expect(find.text('选择音乐目录'), findsNothing);
+        await tester.ensureVisible(find.text('来源与导入'));
+        await tester.tap(find.text('来源与导入'));
+        await tester.pumpAndSettle();
+        expect(find.text('选择音乐目录'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        session.dispose();
+        session.importer.dispose();
+      },
+    );
+  }
+
   testWidgets(
     'global favorites open without a selected source and return to source view',
     (tester) async {
@@ -123,11 +169,11 @@ void main() {
           },
         ),
       );
-      await tester.tap(find.text('全部本地收藏'));
+      await tester.tap(find.text('收藏'));
       await tester.pumpAndSettle();
       expect(session.library.globalReads, 1);
       expect(find.text('本页没有收藏曲目'), findsOneWidget);
-      await tester.tap(find.text('返回来源曲目'));
+      await tester.tap(find.text('歌曲'));
       await tester.pumpAndSettle();
       expect(find.text('尚未选择本地来源'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
@@ -238,6 +284,8 @@ void main() {
       session.update();
       await tester.pumpAndSettle();
       expect(session.library.reads, 2);
+      await tester.tap(find.text('来源与导入'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('切换来源'));
       await tester.pumpAndSettle();
       expect(sources, 1);

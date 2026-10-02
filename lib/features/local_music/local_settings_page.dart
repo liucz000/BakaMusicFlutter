@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-import 'local_workspace_surface.dart';
+import '../../ui/shell/workspace_page_scaffold.dart';
 import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
@@ -22,13 +22,13 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
   bool _failed = false;
 
   @override
-  Widget build(BuildContext context) => MiuixScaffold(
-    containerColor: localWorkspaceSurface(context),
-    topBar: MiuixSmallTopAppBar(title: tr('设置')),
+  Widget build(BuildContext context) => WorkspacePageScaffold(
+    title: tr('设置'),
+    subtitle: tr('让音乐更合心意'),
     content: (padding) => AdaptivePageBody(
       padding: padding,
       builder: (context, insets) => ListView(
-        padding: insets + const EdgeInsets.all(16),
+        padding: insets + const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
           BakaCard(
             child: MiuixArrowPreference(
@@ -38,6 +38,7 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
             ),
           ),
           const SizedBox(height: 16),
+          MiuixSmallTitle(tr('外观')),
           AppearancePreferences(onError: () => setState(() => _failed = true)),
           if (_failed)
             BakaCard(

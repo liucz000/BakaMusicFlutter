@@ -9,6 +9,38 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
+    'shared local dock stays usable at 200 percent on a narrow screen',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: LocalWorkspaceShell(
+              miniPlayer: const SizedBox.shrink(),
+              pageBuilder: (_, index, _) => Center(child: Text('page $index')),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['听听', '曲库', '歌单', '设置']) {
+        expect(find.byTooltip(label), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('local-tab-3')));
+      await tester.pumpAndSettle();
+      expect(find.text('page 3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'local tabs are lazy and retain drafts through switching and resize',
     (tester) async {
       final created = <int>[];

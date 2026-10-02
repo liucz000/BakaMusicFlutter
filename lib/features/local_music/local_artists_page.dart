@@ -1,3 +1,5 @@
+import '../../widgets/track_artwork.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -95,93 +97,107 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
       padding: padding,
       builder: (context, insets) => ListView(
         controller: _scroll,
-        padding: insets + const EdgeInsets.all(16),
+        padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          BakaCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_loading) Text(tr('正在读取曲目…')),
-                  if (_failed) Text(tr('曲目读取失败，请重试。')),
-                  if (!_loading && !_failed && _artists.isEmpty)
-                    Text(tr('暂无艺术家标签')),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      MiuixTextButton(
-                        tr(_failed ? '重试' : '刷新'),
-                        onPressed: _loading
-                            ? null
-                            : () {
-                                if (!_failed) {
-                                  _cursor = null;
-                                  _previous.clear();
-                                }
-                                _load();
-                              },
-                      ),
-                      MiuixTextButton(
-                        tr('上一页'),
-                        onPressed: _loading || _previous.isEmpty
-                            ? null
-                            : () {
-                                _cursor = _previous.removeLast();
-                                _load();
-                              },
-                      ),
-                      MiuixTextButton(
-                        tr('下一页'),
-                        onPressed: _loading || _failed || _artists.length < 50
-                            ? null
-                            : () {
-                                _previous.add(_cursor);
-                                _cursor = _artists.last.name;
-                                _load();
-                              },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_loading) Text(tr('正在读取曲目…')),
+                if (_failed) Text(tr('曲目读取失败，请重试。')),
+                if (!_loading && !_failed && _artists.isEmpty)
+                  Text(tr('暂无艺术家标签')),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    MiuixTextButton(
+                      tr(_failed ? '重试' : '刷新'),
+                      onPressed: _loading
+                          ? null
+                          : () {
+                              if (!_failed) {
+                                _cursor = null;
+                                _previous.clear();
+                              }
+                              _load();
+                            },
+                    ),
+                    MiuixTextButton(
+                      tr('上一页'),
+                      onPressed: _loading || _previous.isEmpty
+                          ? null
+                          : () {
+                              _cursor = _previous.removeLast();
+                              _load();
+                            },
+                    ),
+                    MiuixTextButton(
+                      tr('下一页'),
+                      onPressed: _loading || _failed || _artists.length < 50
+                          ? null
+                          : () {
+                              _previous.add(_cursor);
+                              _cursor = _artists.last.name;
+                              _load();
+                            },
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
           if (!_loading && !_failed)
             for (final artist in _artists)
               Padding(
-                padding: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(top: 10),
                 child: BakaCard(
-                  child: MiuixArrowPreference(
-                    title: artist.name,
-                    summary: tr('{0} 首', [artist.trackCount]),
-                    onClick: () => Navigator.of(context).push(
-                      AdaptivePageRoute<void>(
-                        builder: (context) => MiuixScaffold(
-                          containerColor: localWorkspaceSurface(context),
-                          topBar: MiuixSmallTopAppBar(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Row(
+                      children: [
+                        TrackArtwork(
+                          placeholderLabel: artist.name,
+                          placeholderIcon: Icons.person_outline_rounded,
+                        ),
+                        Expanded(
+                          child: MiuixArrowPreference(
                             title: artist.name,
-                            navigationIcon: IconButton(
-                              tooltip: tr('返回'),
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: const Icon(Icons.arrow_back),
-                            ),
-                          ),
-                          content: (padding) => AdaptivePageBody(
-                            padding: padding,
-                            builder: (_, insets) => Padding(
-                              padding: insets,
-                              child: LocalTrackList(
-                                library: widget.library,
-                                source: widget.source,
-                                artist: artist.name,
-                                onPlay: widget.onPlay,
-                                onPlayQueue: widget.onPlayQueue,
+                            summary: tr('{0} 首', [artist.trackCount]),
+                            onClick: () => Navigator.of(context).push(
+                              AdaptivePageRoute<void>(
+                                builder: (context) => MiuixScaffold(
+                                  containerColor: localWorkspaceSurface(
+                                    context,
+                                  ),
+                                  topBar: MiuixSmallTopAppBar(
+                                    title: artist.name,
+                                    navigationIcon: IconButton(
+                                      tooltip: tr('返回'),
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(),
+                                      icon: const Icon(Icons.arrow_back),
+                                    ),
+                                  ),
+                                  content: (padding) => AdaptivePageBody(
+                                    padding: padding,
+                                    builder: (_, insets) => Padding(
+                                      padding: insets,
+                                      child: LocalTrackList(
+                                        library: widget.library,
+                                        source: widget.source,
+                                        artist: artist.name,
+                                        onPlay: widget.onPlay,
+                                        onPlayQueue: widget.onPlayQueue,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),

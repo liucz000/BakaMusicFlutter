@@ -1,3 +1,4 @@
+import '../library/library_stat_card.dart';
 import 'local_folders_page.dart';
 import 'local_albums_page.dart';
 
@@ -69,143 +70,185 @@ class _LocalMusicViewState extends State<LocalMusicView> {
     }
   }
 
+  void _open(Widget page) =>
+      Navigator.of(context).push(AdaptivePageRoute<void>(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.session,
     builder: (context, _) {
       final session = widget.session;
       final disabled = _busy || session.busy;
+      final selected = session.selected;
       final header = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          BakaCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tr('本地音乐'),
-                    style: MiuixTheme.of(context).textStyles.title3,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(tr(widget.description)),
-                  if (_failed || session.error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(tr('操作失败，请检查目录访问状态后重试。')),
-                  ],
-                  if (_busy) Text(tr('正在处理…')),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      MiuixTextButton(
-                        tr(widget.importLabel),
-                        minHeight: 48,
-                        onPressed: disabled
-                            ? null
-                            : () => _run(widget.onChooseDirectory),
-                      ),
-                      MiuixTextButton(
-                        tr(widget.sourceLabel),
-                        minHeight: 48,
-                        onPressed: disabled
-                            ? null
-                            : () => _run(widget.onChooseSource),
-                      ),
-                      MiuixTextButton(
-                        tr(_allFavorites ? '返回来源曲目' : '全部本地收藏'),
-                        minHeight: 48,
-                        onPressed: disabled
-                            ? null
-                            : () => setState(
-                                () => _allFavorites = !_allFavorites,
-                              ),
-                      ),
-                      if (session.selected != null)
-                        MiuixTextButton(
-                          tr('文件夹'),
-                          minHeight: 48,
-                          onPressed: disabled
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  AdaptivePageRoute<void>(
-                                    builder: (_) => LocalFoldersPage(
-                                      library: session.library,
-                                      source: session.selected!.id,
-                                      onPlay: widget.onPlay,
-                                      onPlayQueue: widget.onPlayQueue,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      if (session.selected != null)
-                        MiuixTextButton(
-                          tr('专辑'),
-                          minHeight: 48,
-                          onPressed: disabled
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  AdaptivePageRoute<void>(
-                                    builder: (_) => LocalAlbumsPage(
-                                      library: session.library,
-                                      source: session.selected!.id,
-                                      onPlay: widget.onPlay,
-                                      onPlayQueue: widget.onPlayQueue,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      if (session.selected != null)
-                        MiuixTextButton(
-                          tr('艺术家'),
-                          minHeight: 48,
-                          onPressed: disabled
-                              ? null
-                              : () => Navigator.of(context).push(
-                                  AdaptivePageRoute<void>(
-                                    builder: (_) => LocalArtistsPage(
-                                      library: session.library,
-                                      source: session.selected!.id,
-                                      onPlay: widget.onPlay,
-                                      onPlayQueue: widget.onPlayQueue,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      MiuixTextButton(
-                        tr('本地歌单'),
-                        minHeight: 48,
-                        onPressed: () => Navigator.of(context).push(
-                          AdaptivePageRoute<void>(
-                            builder: (_) => LocalPlaylistsPage(
-                              library: session.library,
-                              onPlay: widget.onPlay,
-                              onPlayQueue: widget.onPlayQueue,
-                            ),
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final columns = bounds.maxWidth >= 650 ? 4 : 2;
+              final entries = <(String, IconData, VoidCallback?)>[
+                (
+                  tr(_allFavorites ? '歌曲' : '收藏'),
+                  Icons.favorite_rounded,
+                  disabled
+                      ? null
+                      : () => setState(() => _allFavorites = !_allFavorites),
+                ),
+                (
+                  tr('专辑'),
+                  Icons.album_rounded,
+                  disabled || selected == null
+                      ? null
+                      : () => _open(
+                          LocalAlbumsPage(
+                            library: session.library,
+                            source: selected.id,
+                            onPlay: widget.onPlay,
+                            onPlayQueue: widget.onPlayQueue,
                           ),
                         ),
+                ),
+                (
+                  tr('艺术家'),
+                  Icons.person_outline_rounded,
+                  disabled || selected == null
+                      ? null
+                      : () => _open(
+                          LocalArtistsPage(
+                            library: session.library,
+                            source: selected.id,
+                            onPlay: widget.onPlay,
+                            onPlayQueue: widget.onPlayQueue,
+                          ),
+                        ),
+                ),
+                (
+                  tr('文件夹'),
+                  Icons.folder_open_rounded,
+                  disabled || selected == null
+                      ? null
+                      : () => _open(
+                          LocalFoldersPage(
+                            library: session.library,
+                            source: selected.id,
+                            onPlay: widget.onPlay,
+                            onPlayQueue: widget.onPlayQueue,
+                          ),
+                        ),
+                ),
+              ];
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (var i = 0; i < entries.length; i++)
+                    SizedBox(
+                      width: (bounds.maxWidth - (columns - 1) * 10) / columns,
+                      child: LibraryStatCard(
+                        label: entries[i].$1,
+                        icon: entries[i].$2,
+                        onPressed: entries[i].$3,
+                        selected: i == 0 && _allFavorites,
                       ),
-                    ],
-                  ),
-                  LocalSourceBrowser(
-                    key: ObjectKey(session),
-                    library: session.library,
-                    selectedId: session.selected?.id,
-                    revision: session.revision,
-                    disabled: disabled,
-                    onSelect: (id) => _run(() async {
-                      await session.selectSource(id);
-                      if (mounted && identical(session, widget.session)) {
-                        setState(() => _allFavorites = false);
-                      }
-                    }),
-                  ),
+                    ),
                 ],
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+          BakaCard(
+            child: ExpansionTile(
+              key: ObjectKey(session),
+              initiallyExpanded: selected == null,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              leading: const Icon(Icons.tune_rounded, size: 22),
+              title: Text(
+                tr('来源与导入'),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
+              subtitle: selected == null
+                  ? null
+                  : Text(
+                      selected.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+              children: [
+                Text(
+                  tr(widget.description),
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.5,
+                    color: MiuixTheme.of(context)
+                        .colors
+                        .onSurfaceVariantSummary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    MiuixTextButton(
+                      tr(widget.importLabel),
+                      minHeight: 48,
+                      onPressed: disabled
+                          ? null
+                          : () => _run(widget.onChooseDirectory),
+                    ),
+                    MiuixTextButton(
+                      tr(widget.sourceLabel),
+                      minHeight: 48,
+                      onPressed: disabled
+                          ? null
+                          : () => _run(widget.onChooseSource),
+                    ),
+                    MiuixTextButton(
+                      tr('本地歌单'),
+                      minHeight: 48,
+                      onPressed: () => _open(
+                        LocalPlaylistsPage(
+                          library: session.library,
+                          onPlay: widget.onPlay,
+                          onPlayQueue: widget.onPlayQueue,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                LocalSourceBrowser(
+                  key: ObjectKey(session),
+                  library: session.library,
+                  selectedId: selected?.id,
+                  revision: session.revision,
+                  disabled: disabled,
+                  onSelect: (id) => _run(() async {
+                    await session.selectSource(id);
+                    if (mounted && identical(session, widget.session)) {
+                      setState(() => _allFavorites = false);
+                    }
+                  }),
+                ),
+              ],
             ),
           ),
+          if (_failed || session.error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(tr('操作失败，请检查目录访问状态后重试。')),
+            ),
+          if (_busy)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(tr('正在处理…')),
+            ),
           if (session.showImportProgress) ...[
             const SizedBox(height: 12),
             LocalImportPanel(
@@ -215,11 +258,14 @@ class _LocalMusicViewState extends State<LocalMusicView> {
           ],
         ],
       );
-      final selected = session.selected;
       if (selected == null && !_allFavorites) {
         return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [header, const SizedBox(height: 24), Text(tr('尚未选择本地来源'))],
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          children: [
+            header,
+            const SizedBox(height: 32),
+            Center(child: Text(tr('尚未选择本地来源'))),
+          ],
         );
       }
       return LocalTrackList(

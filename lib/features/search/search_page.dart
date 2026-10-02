@@ -1,3 +1,5 @@
+import '../../widgets/music_search_decoration.dart';
+
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/l10n/app_locale.dart';
@@ -779,12 +781,12 @@ class _SearchPageState extends State<SearchPage> {
                                 setState(() {});
                               }
                             },
-                            decoration: InputDecoration(
-                              hintText: tr('搜索歌曲 / 专辑 / 作者 / 歌单'),
-                              prefixIcon: compact && _searchActive
-                                  ? null
-                                  : const Icon(Icons.search_rounded, size: 22),
-                              suffixIcon: _query.text.isEmpty
+                            decoration: musicSearchDecoration(
+                              context,
+                              tr('搜索歌曲 / 专辑 / 作者 / 歌单'),
+                              showSearchIcon: !(compact && _searchActive),
+                              compact: compact,
+                              suffix: _query.text.isEmpty
                                   ? null
                                   : IconButton(
                                       tooltip: tr('清除'),
@@ -797,24 +799,6 @@ class _SearchPageState extends State<SearchPage> {
                                         size: 18,
                                       ),
                                     ),
-                              filled: true,
-                              fillColor: WallpaperScope.surface(
-                                context,
-                                colors.surfaceContainerLow,
-                              ),
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: compact ? 12 : 14,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(28),
-                                borderSide: BorderSide.none,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(28),
-                                borderSide: BorderSide.none,
-                              ),
                             ),
                           ),
                         ),

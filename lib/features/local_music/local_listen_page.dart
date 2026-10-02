@@ -1,3 +1,5 @@
+import '../../widgets/music_track_row.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -9,7 +11,9 @@ import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
-import 'local_workspace_surface.dart';
+import '../../widgets/track_artwork.dart';
+import '../../ui/shell/workspace_page_scaffold.dart';
+import '../../services/local_library_service.dart';
 
 class LocalListenPage extends StatefulWidget {
   const LocalListenPage({
@@ -33,6 +37,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   int? _checkedRevision;
   int _libraryReadRequest = 0;
   bool? _hasLocalTracks;
+  List<LocalMetadataEntry> _preview = const [];
   bool _addingDirectory = false;
   bool _addFailed = false;
 
@@ -51,6 +56,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
       _checkedSource = null;
       _checkedRevision = null;
       _hasLocalTracks = null;
+      _preview = const [];
       unawaited(_attachSession(widget.session));
     }
   }
@@ -84,13 +90,19 @@ class _LocalListenPageState extends State<LocalListenPage> {
     _checkedRevision = revision;
     final request = ++_libraryReadRequest;
     if (session == null || source == null) {
-      setState(() => _hasLocalTracks = false);
+      setState(() {
+        _hasLocalTracks = false;
+        _preview = const [];
+      });
       return;
     }
-    setState(() => _hasLocalTracks = null);
+    setState(() {
+      _hasLocalTracks = null;
+      _preview = const [];
+    });
     unawaited(
       session.library
-          .metadataPage(source.id, limit: 1)
+          .metadataPage(source.id, limit: 4)
           .then((rows) {
             if (!mounted ||
                 request != _libraryReadRequest ||
@@ -99,13 +111,19 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 session.selected?.id != source.id) {
               return;
             }
-            setState(() => _hasLocalTracks = rows.isNotEmpty);
+            setState(() {
+              _hasLocalTracks = rows.isNotEmpty;
+              _preview = rows;
+            });
           })
           .catchError((Object _) {
             if (mounted &&
                 request == _libraryReadRequest &&
                 identical(session, _session)) {
-              setState(() => _hasLocalTracks = null);
+              setState(() {
+                _hasLocalTracks = null;
+                _preview = const [];
+              });
             }
           }),
     );
@@ -129,9 +147,9 @@ class _LocalListenPageState extends State<LocalListenPage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    return MiuixScaffold(
-      containerColor: localWorkspaceSurface(context),
-      topBar: MiuixSmallTopAppBar(title: tr('听听')),
+    return WorkspacePageScaffold(
+      title: tr('听听'),
+      subtitle: tr('留一点时间给喜欢的声音'),
       content: (padding) => AdaptivePageBody(
         padding: padding,
         maxWidth: 960,
@@ -144,28 +162,22 @@ class _LocalListenPageState extends State<LocalListenPage> {
                       ? queue.current
                       : null;
                   return ListView(
-                    padding: insets + const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                    padding: insets + const EdgeInsets.fromLTRB(22, 8, 22, 28),
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 22),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tr('留一点时间给喜欢的声音'),
-                              style: MiuixTheme.of(context).textStyles.title2,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              tr('你的音乐，随时在这里。添加音乐目录，或先浏览已有曲库。'),
-                              style: TextStyle(
-                                color: MiuixTheme.of(context)
-                                    .colors
-                                    .onSurfaceVariantSummary,
-                              ),
-                            ),
-                          ],
-                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            tooltip: tr('搜索本地曲库'),
+                            icon: const Icon(Icons.search_rounded),
+                            onPressed: widget.onOpenLibrary,
+                          ),
+                          IconButton(
+                            tooltip: tr('添加音乐目录'),
+                            onPressed: _addingDirectory ? null : _addDirectory,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ],
                       ),
                       if (current != null)
                         _continueListening(context, queue, current)
@@ -187,8 +199,39 @@ class _LocalListenPageState extends State<LocalListenPage> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      _localPrinciples(context),
+                      if (_preview.isNotEmpty) ...[
+                        const SizedBox(height: 28),
+                        Text(
+                          tr('曲库一览'),
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: MiuixTheme.of(context).colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        for (final entry in _preview)
+                          MusicTrackRow(
+                            title: entry.metadata?.title ?? tr('未读取标题'),
+                            leading: TrackArtwork(
+                              placeholderLabel:
+                                  entry.metadata?.album ??
+                                  entry.metadata?.title,
+                              size: 50,
+                            ),
+                            subtitle: Text(
+                              entry.metadata?.artists.join(' / ') ??
+                                  tr('标签尚未解析'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                            ),
+                            onTap: widget.onOpenLibrary,
+                          ),
+                      ],
                     ],
                   );
                 },
@@ -205,29 +248,19 @@ class _LocalListenPageState extends State<LocalListenPage> {
     required bool wide,
   }) {
     final theme = MiuixTheme.of(context);
-    final icon = Container(
-      width: wide ? 96 : 84,
-      height: wide ? 96 : 84,
-      decoration: BoxDecoration(
-        color: theme.colors.primary.withValues(alpha: .13),
-        borderRadius: BorderRadius.circular(wide ? 30 : 26),
-      ),
-      child: Icon(
-        Icons.album_rounded,
-        size: wide ? 52 : 46,
-        color: theme.colors.primary,
-      ),
+    final icon = TrackArtwork(
+      placeholderLabel: tr('本地音乐'),
+      size: 64,
+      placeholderIcon: Icons.album_rounded,
     );
     final copy = Column(
-      crossAxisAlignment: wide
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          tr(empty ? '让音乐住进来' : '从曲库开始'),
-          textAlign: wide ? TextAlign.start : TextAlign.center,
+          tr(empty ? '让音乐住进来' : '随时，听点喜欢的。'),
+          textAlign: TextAlign.start,
           style: theme.textStyles.title3.copyWith(
-            fontSize: 24,
+            fontSize: 28,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -235,8 +268,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Text(
-            tr('选择设备上的音乐目录。曲库只读取所选目录，原始音频不会被移动或修改。'),
-            textAlign: wide ? TextAlign.start : TextAlign.center,
+            tr(hasTracks ? '从一首熟悉的歌开始。' : '选一个音乐文件夹，开始收藏你的声音。'),
+            textAlign: TextAlign.start,
             style: TextStyle(
               height: 1.5,
               color: theme.colors.onSurfaceVariantSummary,
@@ -245,7 +278,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
         ),
         const SizedBox(height: 20),
         Wrap(
-          alignment: wide ? WrapAlignment.start : WrapAlignment.center,
+          alignment: WrapAlignment.start,
           spacing: 12,
           runSpacing: 8,
           children: [
@@ -272,7 +305,10 @@ class _LocalListenPageState extends State<LocalListenPage> {
                   Expanded(child: copy),
                 ],
               )
-            : Column(children: [icon, const SizedBox(height: 20), copy]),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [icon, const SizedBox(height: 24), copy],
+              ),
       ),
     );
   }
@@ -345,19 +381,13 @@ class _LocalListenPageState extends State<LocalListenPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: theme.colors.primary.withValues(alpha: .13),
-                borderRadius: BorderRadius.circular(22),
+            if (Uri.tryParse(current.artwork ?? '')?.scheme == 'file')
+              TrackArtwork(url: current.artwork, size: 72, radius: 22)
+            else
+              TrackArtwork(
+                placeholderLabel: current.album ?? current.title,
+                size: 72,
               ),
-              child: Icon(
-                Icons.graphic_eq_rounded,
-                color: theme.colors.primary,
-                size: 38,
-              ),
-            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -367,7 +397,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                   const SizedBox(height: 5),
                   Text(
                     current.title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
@@ -412,84 +442,6 @@ class _LocalListenPageState extends State<LocalListenPage> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _localPrinciples(BuildContext context) {
-    final theme = MiuixTheme.of(context);
-    final entries = [
-      (Icons.folder_open_rounded, '扫描所选目录'),
-      (Icons.shield_outlined, '原文件不动'),
-      (Icons.headphones_rounded, '离线播放'),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final stack =
-            constraints.maxWidth < 300 ||
-            MediaQuery.textScalerOf(context).scale(1) > 1.3;
-        final content = stack
-            ? Column(
-                children: [
-                  for (var index = 0; index < entries.length; index++) ...[
-                    if (index > 0)
-                      Divider(height: 20, color: theme.colors.dividerLine),
-                    Row(
-                      children: [
-                        Icon(
-                          entries[index].$1,
-                          size: 21,
-                          color: theme.colors.primary,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(tr(entries[index].$2))),
-                      ],
-                    ),
-                  ],
-                ],
-              )
-            : Row(
-                children: [
-                  for (var index = 0; index < entries.length; index++) ...[
-                    if (index > 0)
-                      SizedBox(
-                        height: 42,
-                        child: VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: theme.colors.dividerLine,
-                        ),
-                      ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Icon(
-                            entries[index].$1,
-                            size: 21,
-                            color: theme.colors.primary,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            tr(entries[index].$2),
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: theme.colors.onSurfaceVariantSummary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              );
-        return BakaCard(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-            child: content,
-          ),
-        );
-      },
     );
   }
 }

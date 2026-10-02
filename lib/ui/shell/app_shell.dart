@@ -16,6 +16,7 @@ import '../../widgets/mini_player_bar.dart';
 import '../adaptive/adaptive_layout.dart';
 import '../adaptive/adaptive_detail_workspace.dart';
 import 'retained_tab_view.dart';
+import 'workspace_page_scaffold.dart';
 import '../system_bars.dart';
 import '../wallpaper/theme_wallpaper.dart';
 
@@ -76,42 +77,17 @@ class _AppShellState extends State<AppShell> {
     AdaptiveLayout layout,
     bool wallpaper,
   ) {
-    final hideTopBar = layout.isLandscape;
     // Keep the portrait search header independent of keyboard visibility.
     final compactHeader = index == 1
         ? layout.safeSize.height < 600 ||
               layout.navigation != AppNavigationLayout.bottom
         : layout.compactHeader;
-    final surface = MiuixTheme.of(context).colors.surface;
-    return MiuixScaffold(
-      containerColor: wallpaper ? Colors.transparent : surface,
-      topBar: hideTopBar
-          ? null
-          : compactHeader
-          ? WallpaperHeaderBlur(
-              child: MiuixSmallTopAppBar(
-                title: tr(_titles[index]),
-                color: wallpaper
-                    ? WallpaperScope.surface(context, surface, header: true)
-                    : null,
-                navigationIcon: layout.showNavigationMenu
-                    ? _navigationMenu()
-                    : null,
-              ),
-            )
-          : MiuixTopAppBar(
-              title: tr(_titles[index]),
-              color: wallpaper
-                  ? WallpaperScope.surface(context, surface, header: true)
-                  : null,
-              subtitle: tr(_subtitles[index]),
-              scrollBehavior: _behaviors[index],
-              blurred: true,
-              // Miuix replaces color alpha with blurTintAlpha when blurred.
-              blurTintAlpha: wallpaper
-                  ? (MediaQuery.highContrastOf(context) ? 1 : 0)
-                  : .55,
-            ),
+    return WorkspacePageScaffold(
+      title: tr(_titles[index]),
+      subtitle: tr(_subtitles[index]),
+      compactHeader: compactHeader,
+      scrollBehavior: _behaviors[index],
+      navigationIcon: layout.showNavigationMenu ? _navigationMenu() : null,
       content: (padding) {
         final insets = padding.copyWith(bottom: shellPadding.bottom);
         final page = switch (index) {
@@ -130,26 +106,16 @@ class _AppShellState extends State<AppShell> {
           ),
           _ => SettingsPage(padding: insets, snackbarHost: _snackbarHost),
         };
-        return MiuixScrollBehaviorListener(
-          // A small/absent toolbar must not continue snapping the list using
-          // the old large-title expansion after rotation or an IME change.
-          behavior: hideTopBar || compactHeader
-              ? MiuixExitUntilCollapsedScrollBehavior(
-                  state: _behaviors[index].state,
-                  canScroll: () => false,
-                )
-              : _behaviors[index],
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: index == 0
-                    ? 1440
-                    : index == 1
-                    ? 1060
-                    : 960,
-              ),
-              child: page,
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: index == 0
+                  ? 1440
+                  : index == 1
+                  ? 1060
+                  : 960,
             ),
+            child: page,
           ),
         );
       },

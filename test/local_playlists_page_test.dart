@@ -189,10 +189,40 @@ Widget host(
   ),
 );
 
+Future<void> showPlaylistEditor(WidgetTester tester) async {
+  if (find.byKey(const ValueKey('local-playlist-name')).evaluate().isNotEmpty)
+    return;
+  final editor = find.byKey(const ValueKey('local-playlist-editor'));
+  await tester.ensureVisible(editor);
+  await tester.tap(
+    find.descendant(of: editor, matching: find.byType(ListTile)).first,
+  );
+  await tester.pumpAndSettle();
+}
+
 Future<void> tapText(WidgetTester tester, String text) async {
-  if (find.text(text).evaluate().isEmpty) {
+  if (text == '刷新' && find.byType(LocalTrackList).evaluate().isNotEmpty) {
+    await tester.ensureVisible(find.byTooltip('刷新'));
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+    return;
+  }
+  if (['创建', '保存名称', '删除歌单', '刷新'].contains(text) &&
+      find.text(text).evaluate().isEmpty) {
+    await showPlaylistEditor(tester);
+  }
+  if (['上移', '下移', '移出歌单'].contains(text) &&
+      find.text(text).evaluate().isEmpty) {
+    await tester.ensureVisible(find.byTooltip('歌曲选项').last);
+    await tester.tap(find.byTooltip('歌曲选项').last);
+    await tester.pumpAndSettle();
+  }
+  final target = ['打开歌单', '添加到此歌单', '播放'].contains(text)
+      ? find.byTooltip(text)
+      : find.text(text);
+  if (target.evaluate().isEmpty) {
     await tester.scrollUntilVisible(
-      find.text(text),
+      target,
       150,
       scrollable: find
           .descendant(
@@ -202,9 +232,9 @@ Future<void> tapText(WidgetTester tester, String text) async {
           .first,
     );
   }
-  await tester.ensureVisible(find.text(text).last);
+  await tester.ensureVisible(target.last);
   await tester.pumpAndSettle();
-  await tester.tap(find.text(text).last);
+  await tester.tap(target.last);
   await tester.pumpAndSettle();
 }
 
@@ -268,6 +298,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await showPlaylistEditor(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-playlist-name')),
         'Unsaved draft',
@@ -278,6 +309,7 @@ void main() {
       expect(find.text('Created from library'), findsOneWidget);
       expect(find.text('Unsaved draft'), findsOneWidget);
       await tapText(tester, '打开歌单');
+      await showPlaylistEditor(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-playlist-name')),
         'Rename draft',
@@ -312,6 +344,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await showPlaylistEditor(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-playlist-name')),
         'Draft playlist',
@@ -359,6 +392,9 @@ void main() {
   );
 
   testWidgets('playlist tab root has no route back action', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MiuixSystemTheme(
         child: MaterialApp(
@@ -371,7 +407,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('歌单'), findsOneWidget);
+    expect(find.text('歌单'), findsWidgets);
     expect(find.byTooltip('返回'), findsNothing);
     expect(find.text('创建歌单'), findsOneWidget);
   });
@@ -424,7 +460,9 @@ void main() {
       await tester.pumpAndSettle();
       await tapText(tester, '打开歌单');
       library.sourceOffline = true;
-      final play = find.widgetWithText(MiuixTextButton, '播放').first;
+      final play = find
+          .byWidgetPredicate((w) => w is IconButton && w.tooltip == '播放')
+          .first;
       await tester.ensureVisible(play);
       await tester.pumpAndSettle();
       await tester.tap(play);
@@ -566,17 +604,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await showPlaylistEditor(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-playlist-name')),
         'Evening',
       );
       library.failing = true;
-      await tapText(tester, '创建歌单');
+      await tapText(tester, '创建');
       expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
       expect(find.textContaining('private/path'), findsNothing);
       library.failing = false;
-      await tapText(tester, '创建歌单');
+      await tapText(tester, '创建');
       await tapText(tester, '打开歌单');
+      await showPlaylistEditor(tester);
       await tester.enterText(
         find.byKey(const ValueKey('local-playlist-name')),
         'Renamed',
@@ -584,13 +624,13 @@ void main() {
       await tapText(tester, '保存名称');
       expect(library.titles['p'], 'Renamed');
       final buttons = tester
-          .widgetList<MiuixTextButton>(
-            find.widgetWithText(MiuixTextButton, '播放'),
+          .widgetList<IconButton>(
+            find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '播放'),
           )
           .toList();
       expect(buttons.last.onPressed, isNull);
-      await tester.ensureVisible(find.text('播放').first);
-      await tester.tap(find.text('播放').first);
+      await tester.ensureVisible(find.byTooltip('播放').first);
+      await tester.tap(find.byTooltip('播放').first);
       await tester.pumpAndSettle();
       expect(played?.id, 'track-a');
       expect(played?.raw['assetId'], 'a');
@@ -627,6 +667,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('歌曲选项').first);
+      await tester.tap(find.byTooltip('歌曲选项').first);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('添加到歌单'));
       await tester.tap(find.text('添加到歌单'));
       await tester.pump();
@@ -660,11 +703,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await showPlaylistEditor(tester);
         await tester.enterText(
           find.byKey(const ValueKey('local-playlist-name')),
           'Playlist',
         );
-        await tapText(tester, '创建歌单');
+        await tapText(tester, '创建');
         await tapText(tester, '打开歌单');
         await tapText(tester, '删除歌单');
         await tapText(tester, '取消');

@@ -1538,3 +1538,20 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：本地壳层、听听空库导入/浏览按钮、播放器横屏/大字体/旋转、队列、本地播放、导航转场及本地化共 52 项 Flutter 测试通过；相关 Dart 文件定向 analyze 无问题；本地化 catalog 完整性测试通过；`flutter build apk --debug --target-platform android-arm64 --dart-define=BAKA_LOCAL_STARTUP=true` 成功。已在 Redmi Note 11T Pro / Android 16 安装并启动预览 APK，真机检查首页和曲库入口，直接打开 Android 目录选择器后返回；未授予新目录或启动真实扫描，因此不作为扫描/播放设备验收。
 
 下一步继续 P0：在真机用明确授权的目录完成扫描并验证本地出声/权限撤销恢复，再收口默认纯本地入口、在线解锁与服务生命周期、断网零请求和离线启动。单文件导入及 P0 设备验收仍未完成，P1 暂不启动。
+
+## 切片 97：本地页面复用在线页面组件与布局
+
+状态：按“同一个 App，本地只是一个功能”的要求统一页面（this commit），继续 P0。删除开发过程中的本地专用标题/封面/分类设计组件，没有引入第二套主题。
+
+- 从在线 AppShell 提取 WorkspacePageScaffold；在线页和本地四个根页共用 Miuix 折叠标题、滚动行为、壁纸透明表面、紧凑标题及横屏隐藏标题策略。次级页面仍走 AdaptivePageRoute，保留原有返回和透明背景。
+- 从在线 MusicTrackTile 提取 MusicTrackRow，从在线搜索页提取 musicSearchDecoration；两侧直接使用相同的行间距、字重、封面尺寸、搜索框圆角与壁纸取色。本地曲目、歌单曲目和首页曲库预览均接入共享歌曲行。本地播放、收藏、来源可用性和稳定身份检查仍由现有服务负责。
+- 分类入口复用在线 LibraryStatCard，可不显示尚未查询的数量；封面复用 TrackArtwork，新增可选文字/图标占位，缺标签时保留音符。文字占位适配大字体，未添加远程图片请求。本地歌曲操作复用 BakaMenu；底栏沿用原有无可见文字的玻璃按钮及读屏/tooltip 标签。
+- 来源选择、导入和重扫收进“来源与导入”卡片；失败、进行中的扫描状态仍在折叠区外可见。歌曲搜索与刷新同栏。专辑改为封面网格，艺术家/文件夹仍保留现有分组与分页语义。
+- 歌单创建/编辑收进可展开卡片，曲目移位/移出放进共享菜单；保留稳定位置校验和删除确认。设置沿用 AppearancePreferences 与 BakaCard，并复用在线设置标题、副标题及侧距。
+- 听听按当前来源和 revision 有界读取 4 条真实曲目作为“曲库一览”，旧请求不可回写；不将其称为最近入库或推荐。继续听只使用当前本地队列，空库保留目录导入入口。
+
+验证：19 份 Flutter 测试合计 141 项通过、1 项既有失败；覆盖本地操作、在线搜索/音乐库、共享标题滚动/旋转/明暗/200% 字体、播放器、dock、本地化及规定的 3 份导航转场回归。唯一失败为 search_landscape_test 的 folding preserves shell search and keeps chrome off the hinge：找不到 navigation-rail-1；将所有本轮修改的既有 lib 文件临时恢复为 HEAD 后，该单项同样失败，随后已完整恢复本轮改动。不能将此轮测试称为全绿。最后更换共享菜单与修复占位文字后，local_track_list/local_playlists_page/local_music_view/player_landscape/localization 共 59 项重跑通过。相关 Dart 定向 analyze 与 git diff --check 通过。
+
+`flutter build apk --debug --target-platform android-arm64 --dart-define=BAKA_LOCAL_STARTUP=true` 成功，已在 Redmi Note 11T Pro / Android 16 安装并检查听听、曲库、歌单、设置的实际页面。设备截图存于忽略目录 artifacts/local-ui-redesign；截图不纳入提交。本轮没有新增扫描、权限恢复或音频出声验收。
+
+仍需继续 P0：本地封面提取结果接入列表、播放/歌词设置的完整共享、宽屏壳层导航适配，以及此前未完成的默认入口、在线解锁/服务生命周期与离线设备验收。此次统一组件不代表这些能力已完成，P1 尚未启动。

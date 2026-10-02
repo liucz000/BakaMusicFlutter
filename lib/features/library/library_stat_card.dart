@@ -9,14 +9,14 @@ class LibraryStatCard extends StatelessWidget {
   const LibraryStatCard({
     super.key,
     required this.icon,
-    required this.value,
+    this.value,
     required this.label,
     this.onPressed,
     this.selected = false,
   });
 
   final IconData icon;
-  final String value;
+  final String? value;
   final String label;
   final VoidCallback? onPressed;
   final bool selected;
@@ -57,13 +57,15 @@ class LibraryStatCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: theme.textStyles.title3.copyWith(
-                fontWeight: FontWeight.w600,
+            if (value != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                value!,
+                style: theme.textStyles.title3.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

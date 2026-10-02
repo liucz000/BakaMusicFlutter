@@ -191,14 +191,14 @@ void main() {
       expect(library.favorites, contains('last'));
       expect(library.detailRequests.last, ('s', 'Artist 0', 'a49', 50));
       expect(find.byTooltip('取消收藏'), findsOneWidget);
-      await tester.ensureVisible(find.text('播放'));
-      await tester.tap(find.text('播放'));
+      await tester.ensureVisible(find.byTooltip('播放'));
+      await tester.tap(find.byTooltip('播放'));
       await tester.pumpAndSettle();
       expect(played.single.platform, Track.localPlatform);
       expect(played.single.id, 'track-last');
       expect(played.single.raw['assetId'], 'last');
       library.offline = true;
-      await tester.tap(find.text('播放'));
+      await tester.tap(find.byTooltip('播放'));
       await tester.pumpAndSettle();
       expect(played, hasLength(1));
       expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);

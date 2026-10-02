@@ -915,5 +915,13 @@
   "正在扫描音乐目录": "Scanning music folder",
   "正在准备导入": "Preparing import",
   "重新选择目录": "Choose a different folder",
-  "BakaMusic 启动失败\n\n{0}": "BakaMusic failed to start\n\n{0}"
+  "来源与导入": "Sources & import",
+  "随时，听点喜欢的。": "Make time for your music.",
+  "从一首熟悉的歌开始。": "Start with a familiar song.",
+  "选一个音乐文件夹，开始收藏你的声音。": "Choose a music folder and make it yours.",
+  "曲库一览": "In your library",
+  "把喜欢的歌，留在一起": "Keep your favorites together",
+  "编辑歌单": "Edit playlist",
+  "上移": "Move up",
+  "下移": "Move down"
 }

@@ -181,14 +181,14 @@ void main() {
       await tester.tap(find.byTooltip('收藏'));
       await tester.pumpAndSettle();
       expect(lib.members.last, ('s', 'last-key', '49'));
-      await tester.ensureVisible(find.text('播放'));
-      await tester.tap(find.text('播放'));
+      await tester.ensureVisible(find.byTooltip('播放'));
+      await tester.tap(find.byTooltip('播放'));
       await tester.pumpAndSettle();
       expect(played.single.id, 'track-last');
       expect(played.single.isLocal, isTrue);
       expect(played.single.raw['assetId'], 'last');
       lib.offline = true;
-      await tester.tap(find.text('播放'));
+      await tester.tap(find.byTooltip('播放'));
       await tester.pumpAndSettle();
       expect(played, hasLength(1));
       await tester.tap(find.byTooltip('返回'));
