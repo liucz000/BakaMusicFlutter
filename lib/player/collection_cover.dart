@@ -8,24 +8,29 @@ import 'artwork_palette.dart';
 final _accents = <String, Color>{};
 final _pending = <String, Future<Color>>{};
 
-Color? peekCollectionAccent(String? url) => _accents[url];
+Color? peekCollectionAccent(String? url) =>
+    url == null ? null : _accents[artworkCacheKey(url)];
 
 Future<Color> collectionAccent(String url, Uint8List bytes) {
-  final cached = _accents.remove(url);
+  final key = artworkCacheKey(url);
+  final cached = _accents.remove(key);
   if (cached != null) {
-    _accents[url] = cached;
+    _accents[key] = cached;
     return SynchronousFuture(cached);
   }
-  return _pending.putIfAbsent(url, () async {
+  return _pending.putIfAbsent(key, () async {
     try {
       final color = Color(await compute(extractArtworkAccentArgb, bytes));
-      _accents[url] = color;
+      if (key != artworkCacheKey(url)) {
+        throw StateError('artwork_workspace_expired');
+      }
+      _accents[key] = color;
       while (_accents.length > artworkCacheEntryLimit) {
         _accents.remove(_accents.keys.first);
       }
       return color;
     } finally {
-      _pending.remove(url);
+      _pending.remove(key);
     }
   });
 }

@@ -413,12 +413,13 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   static final Map<String, Future<_FlowingCacheEntry>> _pending = {};
 
   static Future<_FlowingCacheEntry> _prepare(String url) async {
-    final cached = _cache.remove(url);
+    final key = artworkCacheKey(url);
+    final cached = _cache.remove(key);
     if (cached != null) {
-      _cache[url] = cached;
+      _cache[key] = cached;
       return cached;
     }
-    return _pending.putIfAbsent(url, () async {
+    return _pending.putIfAbsent(key, () async {
       try {
         final bytes = await fetchArtworkBytesCached(url);
         final result = await _runPipeline(bytes);
@@ -427,14 +428,18 @@ class _FlowingBackgroundState extends State<FlowingBackground>
           result.width,
           result.height,
         );
-        final entry = _FlowingCacheEntry(image, Color(result.accentArgb));
-        _cache[url] = entry;
+        if (key != artworkCacheKey(url)) {
+          image.dispose();
+          throw StateError('artwork_workspace_expired');
+        }
+        final entry = _FlowingCacheEntry(image, Color(result.accentArgb), url);
+        _cache[key] = entry;
         while (_cache.length > 8) {
           _cache.remove(_cache.keys.first)!.image.dispose();
         }
         return entry;
       } finally {
-        _pending.remove(url);
+        _pending.remove(key);
       }
     });
   }
@@ -454,7 +459,10 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   @override
   void initState() {
     super.initState();
-    if (_cache.isNotEmpty) _showEntry(_cache.values.last);
+    final current = _cache.entries.where(
+      (entry) => entry.key == artworkCacheKey(entry.value.url),
+    );
+    if (current.isNotEmpty) _showEntry(current.last.value);
     _load();
   }
 
@@ -469,7 +477,8 @@ class _FlowingBackgroundState extends State<FlowingBackground>
     final url = widget.artworkUrl;
     final generation = ++_loadGeneration;
     if (url == null || url.trim().isEmpty) return;
-    final cached = _cache[url];
+    final scope = artworkCacheKey(url);
+    final cached = _cache[scope];
     if (cached != null) {
       setState(() => _showEntry(cached));
       _emitAccent(url, cached.accent);
@@ -479,7 +488,8 @@ class _FlowingBackgroundState extends State<FlowingBackground>
       final entry = await _prepare(url);
       if (mounted &&
           generation == _loadGeneration &&
-          widget.artworkUrl == url) {
+          widget.artworkUrl == url &&
+          artworkCacheKey(url) == scope) {
         setState(() => _showEntry(entry));
         _emitAccent(url, entry.accent);
       }
@@ -570,7 +580,8 @@ class _FlowingBackgroundState extends State<FlowingBackground>
 }
 
 class _FlowingCacheEntry {
-  const _FlowingCacheEntry(this.image, this.accent);
+  const _FlowingCacheEntry(this.image, this.accent, this.url);
+  final String url;
 
   final ui.Image image;
   final Color accent;

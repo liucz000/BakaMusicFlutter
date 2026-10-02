@@ -1639,3 +1639,20 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：`flutter test test/workspace_runtime_test.dart test/workspace_service_test.dart test/workspace_startup_test.dart test/workspace_startup_coordinator_test.dart test/workspace_online_startup_test.dart test/workspace_online_steps_test.dart --concurrency=1` 52 项通过。新运行时 12 项测试使用独立真实 Rust C ABI 引擎，覆盖反复切换、许可失效、记住在线的延迟启动、停止中排队切换、部分启动回滚、外部 epoch 重入、停止失败/清理重试、关闭时正在启动、写盘失败保留原模式，以及原生故障确认失败。三个相关 Dart 文件 analyze 无问题，git diff --check 通过。本轮未改 Rust 算法或 UI 导航，无新增设备/Apple 构建证明。
 
 下一步继续将远程播放与封面生产者接入策略，然后连接默认入口、共享切换 UI 和版本解锁；P0 的断网/权限/后台播放设备验收仍未完成，P1 尚未启动。
+
+
+## 切片 104：共享封面请求的原生许可与缓存代次
+
+状态：受工作区管理的封面网络链路已迁入 Rust，并在现有 Android 本地预览启动中绑定（this commit）；继续 P0，正式默认入口未改变。
+
+- 新增版本化 __artworkFetch 入口，要求原 Artwork 许可；WorkspaceTransport.admit_permit 在同一策略锁内校验原 session/epoch/能力后注册请求，不在 Flutter worker 延迟执行时取得新 epoch。完整请求、重定向、正文读取及结果发布使用可撤销请求；URL 仅允许无嵌入凭据的 HTTP(S)，连接/总超时与最多 10 次重定向受限，声明和实际正文大小均限制为最多 10 MiB，空响应/非成功状态拒绝。
+- Flutter 负责文件读取、解码/显示和共享缓存。ArtworkWorkspaceBinding 在渲染前绑定策略，模式/epoch/故障变化同步撤销远程缓存代次；原生响应返回后再次检查原许可再缓存。本地文件缓存不随在线模式变化丢弃。legacy 在线启动仍沿用原 Dart HTTP 路径，安装管理绑定时会关闭已存在的 legacy 客户端。
+- 修复旧 Future 失败可能删掉同 URL 新缓存项的问题，按缓存项身份更新/驱逐。歌曲封面、Flowing 背景与歌单取色共享远程代次；派生图像/颜色计算完成后拒绝旧代次，背景首次显示也不从旧代次取图。缓存仍保留原有条目/字节上限。
+- 在线曲库曲目行移除直接 CachedNetworkImage，改用既有 TrackArtwork，共享相同传输与占位样式，并保留活动边框与尺寸。本地文件封面 URI 统一拒绝远程 authority、UNC、编码路径分隔符、查询和片段，避免将文件形式的远程路径误当离线读取。
+- main 仅在已有 BAKA_LOCAL_STARTUP 预览分支安装绑定；未提前更改正式默认入口。远程播放器加载、OS 媒体封面、完整模式租约/选择和 iOS 后台恢复仍待接线，不能据此宣称完整应用零网络。
+
+验证：artwork_request 2 项 Rust 测试、workspace_transport 9 项 Rust 回归通过；cargo build -p baka-ffi 成功，按 BUILD.md 复制最新 Windows DLL 后执行真实 C ABI 回环测试。workspace_artwork_transport 新增 8 项，覆盖本地零请求且文件缓存可用、共享/新代次缓存、旧和错误能力许可、停滞正文取消及同 URL 新请求、待返回重定向零目标请求、声明/流式正文上限、空/状态错误及重试、管理绑定不能在在线状态移除、安装时停止 legacy 客户端。最初断言将 RustBridgeException 误写为 StateError，按实际 ABI 异常修正后通过。
+
+封面/本地封面/取色/Flowing/曲库/歌单/合集横竖屏/播放器回归共 64 项通过；增加响应后二次许可检查及 Flowing 显示代次检查后，受影响的 57 项复跑全部通过。7 个 Dart 文件 analyze 无问题，git diff --check 通过。未新增 Android 或 Apple 构建、设备网络/后台证明；iOS 状态同步更新，构建输出与日志保持忽略。
+
+下一步继续接播放器远程流与 OS 封面，随后连接默认本地入口、在线解锁和共享切换控件。完整目标保持进行中，P0 设备验收和 P1 均未完成。

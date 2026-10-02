@@ -56,6 +56,9 @@ class WorkspacePermit {
   WorkspacePermit._(Map<String, dynamic> json)
     : _json = Map<String, dynamic>.unmodifiable(json);
   final Map<String, dynamic> _json;
+
+  /// Opaque volatile transport token. Never persist it or include it in backup.
+  Map<String, dynamic> toNativeToken() => Map.of(_json);
 }
 
 /// Device preferences + serialized Rust commands. Deliberately not installed in

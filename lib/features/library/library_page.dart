@@ -8,7 +8,6 @@ import 'dart:io';
 
 import '../local_music/android_local_music_page.dart';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -18,6 +17,7 @@ import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../widgets/track_artwork.dart';
 import '../../player/collection_cover.dart';
+import '../../player/artwork_network.dart';
 import '../../widgets/music_video_badge.dart';
 import '../mv/mv_player_page.dart';
 import '../collections/collection_page.dart';
@@ -720,15 +720,6 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _artwork(BuildContext context, Track track, {required bool active}) {
     final theme = MiuixTheme.of(context);
-    final placeholder = ColoredBox(
-      color: theme.colors.secondaryContainer,
-      child: Icon(
-        active ? Icons.graphic_eq_rounded : Icons.music_note_rounded,
-        color: active
-            ? theme.colors.primary
-            : theme.colors.onSecondaryContainer,
-      ),
-    );
     return Container(
       width: 48,
       height: 48,
@@ -739,16 +730,13 @@ class _LibraryPageState extends State<LibraryPage> {
             : null,
       ),
       padding: active ? const EdgeInsets.all(2) : EdgeInsets.zero,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(active ? 9 : 13),
-        child: track.artwork == null || track.artwork!.isEmpty
-            ? placeholder
-            : CachedNetworkImage(
-                imageUrl: track.artwork!,
-                fit: BoxFit.cover,
-                placeholder: (_, _) => placeholder,
-                errorWidget: (_, _, _) => placeholder,
-              ),
+      child: TrackArtwork(
+        url: artworkUrlForTrack(track),
+        size: active ? 44 : 48,
+        radius: active ? 9 : 13,
+        placeholderIcon: active
+            ? Icons.graphic_eq_rounded
+            : Icons.music_note_rounded,
       ),
     );
   }

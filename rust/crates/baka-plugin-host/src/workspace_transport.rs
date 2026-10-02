@@ -112,7 +112,30 @@ impl WorkspaceTransport {
 
     /// Reserve the original capability/epoch before scheduling a producer.
     pub fn admit(&self, capability: NetworkCapability) -> Result<WorkspaceRequest, String> {
+        self.admit_expected(capability, None)
+    }
+
+    /// Platform callers pass their original opaque permit across the ABI. Never
+    /// recapture a newer epoch when their worker eventually reaches admission.
+    pub fn admit_permit(
+        &self,
+        capability: NetworkCapability,
+        permit: &Permit,
+    ) -> Result<WorkspaceRequest, String> {
+        self.admit_expected(capability, Some(permit))
+    }
+
+    fn admit_expected(
+        &self,
+        capability: NetworkCapability,
+        expected: Option<&Permit>,
+    ) -> Result<WorkspaceRequest, String> {
         let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        if let Some(expected) = expected {
+            if !state.managed || !state.policy.permits(expected, capability) {
+                return Err("workspace_request_expired".into());
+            }
+        }
         let permit = if state.managed {
             Some(state.policy.permit(capability)?)
         } else {
