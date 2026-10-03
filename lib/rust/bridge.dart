@@ -449,6 +449,58 @@ class RustBridge {
       pluginCatalog.where((plugin) => plugin.kind == 'lx').firstOrNull?.id;
   String? startupPluginError;
 
+  Future<Map<String, dynamic>> Function()? libraryPermitProvider;
+  String? Function()? libraryEpochProvider;
+
+  /// Pending refreshes coalesce only within the exact original binding/epoch.
+  Object get playlistSyncScope => (
+    libraryPermitProvider,
+    libraryEpochProvider?.call(),
+    pluginPermitProvider,
+    catalogRevision.value,
+    pluginContextRevision,
+  );
+
+  Future<Map<String, dynamic>?> _captureLibraryPermit() async {
+    final provider = libraryPermitProvider;
+    final permit = await provider?.call();
+    if (!identical(provider, libraryPermitProvider)) {
+      throw StateError('workspace_library_binding_changed');
+    }
+    return permit == null ? null : Map<String, dynamic>.unmodifiable(permit);
+  }
+
+  Future<PlaylistSyncSession> beginPlaylistSync() async {
+    final scope = playlistSyncScope;
+    final tokens = await Future.wait([
+      capturePluginPermit(),
+      _captureLibraryPermit(),
+    ]);
+    _requirePluginPermit(tokens[0]);
+    _requireWorkspacePermit(tokens[1], 'cloudLibrary');
+    if (scope != playlistSyncScope) {
+      throw StateError('workspace_library_context_changed');
+    }
+    final value = await callEntry('', '__playlistSyncBegin', [
+      {'version': 1, 'permit': tokens[1], 'pluginPermit': tokens[0]},
+    ]) as Map;
+    final session = PlaylistSyncSession._(
+      this,
+      value['session'] as String,
+      value['context'] as String,
+      scope,
+      tokens[0],
+      tokens[1],
+    );
+    try {
+      session.check();
+      return session;
+    } catch (_) {
+      await session.close();
+      rethrow;
+    }
+  }
+
   /// Volatile permit captured before dispatch, never stored with plugin prefs.
   Future<Map<String, dynamic>> Function()? pluginPermitProvider;
 
@@ -1925,4 +1977,57 @@ class TrackQualityChoice {
   const TrackQualityChoice(this.value, this.sizeText);
   final String value;
   final String sizeText;
+}
+
+/// Volatile native context; never persist in playlist metadata or backups.
+class PlaylistSyncSession {
+  PlaylistSyncSession._(
+    this._bridge,
+    this.id,
+    this.context,
+    this._scope,
+    this._plugin,
+    this._library,
+  );
+  final RustBridge _bridge;
+  final String id, context;
+  final Object _scope;
+  final Map<String, dynamic>? _plugin, _library;
+  bool _closed = false;
+  Map<String, dynamic>? get pluginPermit => _plugin;
+
+  void check() {
+    if (_closed || _scope != _bridge.playlistSyncScope) {
+      throw StateError('workspace_library_context_changed');
+    }
+    _bridge._requirePluginPermit(_plugin);
+    _bridge._requireWorkspacePermit(_library, 'cloudLibrary');
+  }
+
+  Future<Map<String, dynamic>> commit({
+    required String database,
+    required String playlist,
+    required List sources,
+    required List snapshots,
+  }) async {
+    check();
+    final result = await _bridge.callEntry('', '__playlistSyncCommit', [
+      {
+        'version': 1,
+        'session': id,
+        'database': database,
+        'playlist': playlist,
+        'sources': sources,
+        'snapshots': snapshots,
+      },
+    ]);
+    check();
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    await _bridge.callEntry('', '__playlistSyncCancel', [id]);
+  }
 }

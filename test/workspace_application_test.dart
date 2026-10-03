@@ -1,6 +1,7 @@
 import 'package:baka_music/player/artwork_network.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/workspace_application.dart';
+import 'package:baka_music/services/workspace_library_binding.dart';
 import 'package:baka_music/services/workspace_playback_binding.dart';
 import 'package:baka_music/services/workspace_runtime.dart';
 import 'package:baka_music/services/workspace_service.dart';
@@ -50,6 +51,26 @@ void main() {
     expect(bridge.pluginPermitProvider, isNull);
     expect(WorkspaceApplication.current, isNull);
     foreign.dispose();
+    final foreignLibrary = WorkspaceLibraryBinding(
+      policy: policy,
+      bridge: bridge,
+    );
+    final foreignLibraryProvider = bridge.libraryPermitProvider;
+    final foreignEpoch = bridge.libraryEpochProvider;
+    expect(
+      () => WorkspaceApplication.attach(
+        policy: policy,
+        bridge: bridge,
+        downloads: downloads,
+      ),
+      throwsStateError,
+    );
+    expect(bridge.libraryPermitProvider, same(foreignLibraryProvider));
+    expect(bridge.libraryEpochProvider, same(foreignEpoch));
+    expect(bridge.pluginPermitProvider, isNull);
+    expect(bridge.playbackPermitProvider, isNull);
+    expect(artworkWorkspaceManaged, false);
+    foreignLibrary.dispose();
     final application = WorkspaceApplication.attach(
       policy: policy,
       bridge: bridge,
@@ -80,6 +101,8 @@ void main() {
     expect(artworkWorkspaceManaged, true);
     expect(bridge.playbackPermitProvider, isNotNull);
     expect(bridge.pluginPermitProvider, isNotNull);
+    expect(bridge.libraryPermitProvider, isNotNull);
+    expect(bridge.libraryEpochProvider, isNotNull);
     expect(starts, 0);
     expect(bridge.startupPluginError, isNull);
     expect(bridge.pluginCatalog, isEmpty);
@@ -151,5 +174,7 @@ void main() {
     expect(bridge.playbackPermitProvider, isNull);
     expect(bridge.pluginPermitProvider, isNull);
     expect(artworkWorkspaceManaged, false);
+    expect(bridge.libraryPermitProvider, isNull);
+    expect(bridge.libraryEpochProvider, isNull);
   });
 }

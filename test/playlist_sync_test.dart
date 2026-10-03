@@ -206,9 +206,10 @@ module.exports={platform:'Sync fixture',version:'1',
     await snapshot(List<Object>.generate(5000, (i) => i));
     final id = await library.saveImportedPlaylist(await sheet());
     await db.database.execute('CREATE TABLE sync_writes(kind TEXT)');
+    // Observe writes from both the Dart connection and native transaction.
     for (final kind in ['INSERT', 'UPDATE', 'DELETE']) {
       await db.database.execute(
-        "CREATE TEMP TRIGGER sync_${kind.toLowerCase()} AFTER $kind ON playlist_tracks BEGIN INSERT INTO sync_writes VALUES ('$kind'); END",
+        "CREATE TRIGGER sync_${kind.toLowerCase()} AFTER $kind ON playlist_tracks BEGIN INSERT INTO sync_writes VALUES ('$kind'); END",
       );
     }
     final unchanged = await library.syncImportedPlaylist(id);

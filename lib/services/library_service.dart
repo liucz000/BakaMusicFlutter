@@ -175,8 +175,10 @@ class LibraryService {
   final favoritesRevision = ValueNotifier(0);
   final playlistsRevision = ValueNotifier(0);
   final _syncFetcher = PlaylistSyncFetcher();
-  final _syncing = <String, Future<Map<String, dynamic>>>{};
-  bool isSyncingPlaylist(String id) => _syncing.containsKey(id);
+  final _syncing =
+      <String, ({Object scope, Future<Map<String, dynamic>> future})>{};
+  bool isSyncingPlaylist(String id) =>
+      _syncing[id]?.scope == RustBridge.instance.playlistSyncScope;
 
   /// 喜欢歌单的固定 id（与 MusicFree 的「我喜欢」对齐）。
   static const favoritePlaylistId = 'favorite';
@@ -483,97 +485,100 @@ class LibraryService {
   /// Fetch outside the transaction; re-read current rows under the write lock so
   /// concurrent manual additions remain manual. All sources succeed or none apply.
   Future<Map<String, dynamic>> syncImportedPlaylist(String id) {
+    final scope = RustBridge.instance.playlistSyncScope;
     final existing = _syncing[id];
-    if (existing != null) return existing;
-    final future = _syncImportedPlaylist(id).whenComplete(() {
-      _syncing.remove(id);
+    if (existing != null && existing.scope == scope) return existing.future;
+    late final Future<Map<String, dynamic>> future;
+    future = _syncImportedPlaylist(id).whenComplete(() {
+      if (identical(_syncing[id]?.future, future)) _syncing.remove(id);
     });
-    _syncing[id] = future;
+    _syncing[id] = (scope: scope, future: future);
     return future;
   }
 
   Future<Map<String, dynamic>> _syncImportedPlaylist(String id) async {
-    final stored = await _database.query(
-      'playlists',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    if (stored.isEmpty) throw StateError('Playlist was deleted');
-    final metadata =
-        jsonDecode(stored.single['metadata_json'] as String? ?? '{}') as Map;
-    final sources = (metadata['importSources'] as List?) ?? [];
-    if (sources.isEmpty || sources.length > 100) {
-      throw StateError('No valid import sources');
-    }
     final bridge = RustBridge.instance;
-    final revision = bridge.catalogRevision.value;
-    final contextRevision = bridge.pluginContextRevision;
-    void checkContext() {
-      if (revision != bridge.catalogRevision.value ||
-          contextRevision != bridge.pluginContextRevision ||
-          bridge.pluginMutationInProgress) {
-        throw StateError('Plugin configuration changed; retry sync');
-      }
-    }
-
-    checkContext();
-    final snapshots = await Future.wait(
-      sources.map((source) async {
-        final plugin = source['pluginHash'] as String;
-        // Exact plugin identity only: silently routing to another provider risks loss.
-        if (!bridge.pluginCatalog.any(
-          (p) => p.id == plugin && p.methods.contains('importMusicSheet'),
-        )) {
-          throw StateError(tr("导入插件未安装或已停用"));
-        }
-        final result = await _syncFetcher.fetch(
-          jsonEncode([revision, contextRevision, plugin, source['input']]),
-          plugin,
-          () async {
-            checkContext();
-            final result = await bridge.callEntry(
-              plugin,
-              '__importMusicSheet',
-              [
-                source['input'],
-                {'sync': true},
-              ],
-            );
-            checkContext();
-            return Map<String, dynamic>.from(result as Map);
-          },
-        );
-        return {'source': source, 'musicList': result['musicList']};
-      }),
-    );
-    checkContext();
-    final result = await _database.transaction((txn) async {
-      final current = await txn.query(
+    final session = await bridge.beginPlaylistSync();
+    try {
+      session.check();
+      final stored = await _database.query(
         'playlists',
         where: 'id = ?',
         whereArgs: [id],
       );
-      if (current.isEmpty) throw StateError('Playlist was deleted');
-      final currentMetadata =
-          jsonDecode(current.single['metadata_json'] as String? ?? '{}') as Map;
-      if (jsonEncode(currentMetadata['importSources']) != jsonEncode(sources)) {
-        throw StateError('Import sources changed; retry sync');
+      if (stored.isEmpty) throw StateError('Playlist was deleted');
+      final metadata =
+          jsonDecode(stored.single['metadata_json'] as String? ?? '{}') as Map;
+      final sources = (metadata['importSources'] as List?) ?? [];
+      if (sources.isEmpty || sources.length > 100) {
+        throw StateError('No valid import sources');
       }
-      final plan = await _applySyncPlan(
-        txn,
-        id,
+      session.check();
+      final revision = bridge.catalogRevision.value;
+      final contextRevision = bridge.pluginContextRevision;
+      void checkContext() {
+        session.check();
+        if (revision != bridge.catalogRevision.value ||
+            contextRevision != bridge.pluginContextRevision ||
+            bridge.pluginMutationInProgress) {
+          throw StateError('Plugin configuration changed; retry sync');
+        }
+      }
+
+      checkContext();
+      final snapshots = await Future.wait(
+        sources.map((source) async {
+          final plugin = source['pluginHash'] as String;
+          // Exact plugin identity only: silently routing to another provider risks loss.
+          if (!bridge.pluginCatalog.any(
+            (p) => p.id == plugin && p.methods.contains('importMusicSheet'),
+          )) {
+            throw StateError(tr("导入插件未安装或已停用"));
+          }
+          final result = await _syncFetcher.fetch(
+            jsonEncode([
+              session.context,
+              revision,
+              contextRevision,
+              plugin,
+              source['input'],
+            ]),
+            plugin,
+            () async {
+              checkContext();
+              final result = await bridge.callEntry(
+                plugin,
+                '__importMusicSheet',
+                [
+                  source['input'],
+                  {'sync': true},
+                ],
+                workspacePermit: session.pluginPermit,
+              );
+              checkContext();
+              return Map<String, dynamic>.from(result as Map);
+            },
+          );
+          return {'source': source, 'musicList': result['musicList']};
+        }),
+      );
+      checkContext();
+      final result = await session.commit(
+        database: _database.path,
+        playlist: id,
         sources: sources,
         snapshots: snapshots,
       );
       checkContext();
-      return plan;
-    });
-    if ((result['inserted'] as List).isNotEmpty ||
-        (result['updated'] as List).isNotEmpty ||
-        (result['deleted'] as List).isNotEmpty) {
-      playlistsRevision.value++;
+      if ((result['inserted'] as List).isNotEmpty ||
+          (result['updated'] as List).isNotEmpty ||
+          (result['deleted'] as List).isNotEmpty) {
+        playlistsRevision.value++;
+      }
+      return result;
+    } finally {
+      await session.close();
     }
-    return result;
   }
 
   Future<Map<String, dynamic>> _applySyncPlan(

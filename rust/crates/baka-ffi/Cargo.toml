@@ -12,6 +12,7 @@ publish.workspace = true
 crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
+rusqlite = { version = "0.40.2", default-features = false, features = ["bundled"] }
 lofty = "0.25.1"
 tempfile = "3"
 sha2 = "0.11"

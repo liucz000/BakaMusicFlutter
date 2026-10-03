@@ -4,6 +4,7 @@ import 'quality_resolver.dart';
 import 'workspace_online_steps.dart';
 import 'workspace_playback_binding.dart';
 import 'workspace_plugin_binding.dart';
+import 'workspace_library_binding.dart';
 import 'workspace_runtime.dart';
 import 'workspace_service.dart';
 import 'workspace_startup.dart';
@@ -19,6 +20,7 @@ class WorkspaceApplication {
     required this._artwork,
     required this._playback,
     required this._plugins,
+    required this._library,
   });
 
   static WorkspaceApplication? _current;
@@ -40,10 +42,12 @@ class WorkspaceApplication {
     ArtworkWorkspaceBinding? artwork;
     WorkspacePlaybackBinding? playback;
     WorkspacePluginBinding? plugins;
+    WorkspaceLibraryBinding? library;
     try {
       artwork = ArtworkWorkspaceBinding(policy: policy, bridge: bridge);
       playback = WorkspacePlaybackBinding(policy: policy, bridge: bridge);
       plugins = WorkspacePluginBinding(policy: policy, bridge: bridge);
+      library = WorkspaceLibraryBinding(policy: policy, bridge: bridge);
       final resolver = QualityResolver(bridge);
       final runtime = WorkspaceRuntime(
         policy: policy,
@@ -61,8 +65,10 @@ class WorkspaceApplication {
         artwork: artwork,
         playback: playback,
         plugins: plugins,
+        library: library,
       );
     } catch (_) {
+      library?.dispose();
       plugins?.dispose();
       playback?.dispose();
       artwork?.dispose();
@@ -100,6 +106,7 @@ class WorkspaceApplication {
   final ArtworkWorkspaceBinding _artwork;
   final WorkspacePlaybackBinding _playback;
   final WorkspacePluginBinding _plugins;
+  final WorkspaceLibraryBinding _library;
   Future<void>? _closing;
   bool _disposed = false;
 
@@ -114,6 +121,7 @@ class WorkspaceApplication {
         !policy.nativeFaultConfirmed) {
       throw StateError('workspace_application_close_before_dispose');
     }
+    _library.dispose();
     _plugins.dispose();
     _playback.dispose();
     _artwork.dispose();

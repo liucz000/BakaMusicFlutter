@@ -240,11 +240,16 @@ void main() {
       expect(find.text('同步歌单'), findsOneWidget);
       await tester.tap(find.text('同步歌单'));
       await tester.pumpAndSettle();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      // Native admission and SQLite run outside the widget test's fake clock.
+      final failure = find.textContaining('导入插件未安装或已停用');
+      for (var i = 0; i < 80 && failure.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
-      expect(find.textContaining('导入插件未安装或已停用'), findsOneWidget);
+      expect(failure, findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.runAsync(() => LibraryService.instance.deletePlaylist(id));
     });

@@ -191,6 +191,7 @@ dependencies = [
  "m3u8-rs",
  "regex",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

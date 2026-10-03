@@ -80,7 +80,11 @@ mod playback_stats;
 #[cfg(test)]
 mod playback_tests;
 
+mod playlist_sync;
+mod playlist_sync_store;
+
 pub struct BakaEngine {
+    playlist_sync: Mutex<playlist_sync::Sessions>,
     plugin_lifecycle: Arc<plugin_lifecycle::Owner>,
     local_library: Mutex<local_library::Owner>,
     lx_network: baka_plugin_host::lx_network::LxNetwork,
@@ -101,6 +105,7 @@ impl BakaEngine {
         self.plugin_lifecycle.apply(guard, |lease| {
             let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
             for slot in hosts.values_mut() { *slot = slot.deferred_for(lease.clone()); }
+            self.playlist_sync.lock().unwrap_or_else(|p| p.into_inner()).clear();
         })
     }
 }
@@ -472,6 +477,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         listening: Mutex::new(playback_stats::Listening::default()),
         playback: playback::Playback::default(),
         catalog: Mutex::new(Vec::new()),
+        playlist_sync: Mutex::default(),
         media_proxy: tokio::sync::OnceCell::new(),
         rt: Arc::new(rt),
         hosts: Mutex::new(hosts),
@@ -935,6 +941,16 @@ unsafe fn call_impl(
     let entry = unsafe { read_str(entry, "entry")? };
     let args_json = unsafe { read_str(args_json, "args_json")? };
     let (args, plugin_permit) = plugin_call::decode(&platform, &args_json)?;
+
+    if matches!(entry.as_str(), "__playlistSyncBegin" | "__playlistSyncCommit" | "__playlistSyncCancel") {
+        if !platform.is_empty() || args.len() != 1 { return Err("playlist_sync_invalid_envelope".into()); }
+        let value = match entry.as_str() {
+            "__playlistSyncBegin" => playlist_sync::begin(engine, args[0].clone())?,
+            "__playlistSyncCommit" => playlist_sync::commit(engine, args[0].clone())?,
+            _ => playlist_sync::cancel(engine, args[0].as_str().ok_or("playlist_sync_invalid_session")?),
+        };
+        return to_c_string(value.to_string());
+    }
 
     if entry == "__playlistSyncPlan" {
         let result = baka_core::playlist_sync::plan(args.first().ok_or("Missing sync plan")?)?;
