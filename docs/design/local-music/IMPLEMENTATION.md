@@ -1860,3 +1860,8 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 下一步：Dart 延迟派发的插件恢复仍须携带派发时的原始许可，不能仅在抵达 ABI 时捕获当前代次；LX 更新候选验证的临时宿主也需要同一生命周期边界。之后接可反复启停的正式 runtime 所有者、模式控件与两侧路由状态、下载任务例外、隐秘解锁和默认本地启动。当前注册表工作不能代表正式主入口已交付或所有在线生产者已完整隔离。Android 本地音乐继续索引和播放原始源文件，无新增音乐复制/复制回退；历史托管导入保持兼容。P0 尚未完成，P1 未启动。
 
 提交过程：代码与相关检查完成后的最初两次签名尝试，仓库配置的 1Password SSH 签名程序返回 `failed to fill whole buffer` / `failed to write commit object`，未产生提交。保留签名配置，未改用无签名提交或推送；注册表生命周期与视频测试夹具修正分别处理。
+
+
+## 独立修复：回环视频探测夹具
+
+原始裸 TCP 夹具假定请求始终到达并可能无界等待。改为本机 axum 服务，明确检查 HEAD /video → HEAD /target → GET /video、Range 头与 2.0 KB 结果，并在探测结束后执行有界优雅停止。没有修改生产视频探测行为。cargo test -p baka-ffi --lib video_request::tests::workspace_online_probe_follows_redirect_and_range_fallback 通过；验证时临时设置回环 NO_PROXY 后恢复。与插件/工作区功能分开提交。

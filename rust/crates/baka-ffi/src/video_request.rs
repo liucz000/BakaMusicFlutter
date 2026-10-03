@@ -497,54 +497,39 @@ mod tests {
 
     #[tokio::test]
     async fn workspace_online_probe_follows_redirect_and_range_fallback() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use axum::{Router, body::Body, http::{Request, Response, StatusCode}};
+        use std::sync::{Arc, Mutex};
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let app = Router::new().fallback(move |request: Request<Body>| {
+            let seen = seen.clone();
+            async move {
+                let method = request.method().as_str();
+                let path = request.uri().path();
+                seen.lock().unwrap().push(format!("{method} {path}"));
+                match (method, path) {
+                    ("HEAD", "/video") => Response::builder().status(StatusCode::FOUND).header("location", "/target").body(Body::empty()).unwrap(),
+                    ("HEAD", "/target") => Response::builder().status(StatusCode::METHOD_NOT_ALLOWED).body(Body::empty()).unwrap(),
+                    ("GET", "/video") => {
+                        assert_eq!(request.headers()["range"], "bytes=0-0");
+                        Response::builder().status(StatusCode::PARTIAL_CONTENT).header("content-type", "video/mp4").header("content-range", "bytes 0-0/2048").header("content-length", "1").body(Body::from("x")).unwrap()
+                    }
+                    _ => panic!("unexpected request: {method} {path}"),
+                }
+            }
+        });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/video", listener.local_addr().unwrap());
-        let server = async {
-            for (method, response) in [
-                (
-                    "HEAD /video",
-                    "HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                ),
-                (
-                    "HEAD /target",
-                    "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                ),
-                (
-                    "GET /video",
-                    "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes 0-0/2048\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
-                ),
-            ] {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                loop {
-                    let mut bytes = [0; 1024];
-                    let count = socket.read(&mut bytes).await.unwrap();
-                    assert!(count > 0);
-                    request.extend_from_slice(&bytes[..count]);
-                    if request.windows(4).any(|v| v == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let request = String::from_utf8(request).unwrap();
-                assert!(request.starts_with(method), "{request}");
-                if method.starts_with("GET") {
-                    assert!(request.to_lowercase().contains("range: bytes=0-0"));
-                }
-                socket.write_all(response.as_bytes()).await.unwrap();
-            }
-        };
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).with_graceful_shutdown(async { let _ = stopped.await; }).await.unwrap();
+        });
         let gate = online();
-        let args = [json!({"url":url})];
-        let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
-            tokio::join!(probe_size(&args, &gate), server)
-        })
-        .await
-        .unwrap();
-        assert_eq!(
-            result.unwrap(),
-            json!({"sizeText":"2.0 KB","state":"known"})
-        );
+        let result = tokio::time::timeout(Duration::from_secs(3), probe_size(&[json!({"url":url})], &gate)).await;
+        stop.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
+        assert_eq!(result.unwrap().unwrap(), json!({"sizeText":"2.0 KB","state":"known"}));
+        assert_eq!(*requests.lock().unwrap(), ["HEAD /video", "HEAD /target", "GET /video"]);
     }
 
     #[test]
