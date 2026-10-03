@@ -17,7 +17,7 @@ import 'services/library_service.dart';
 import 'services/player_service.dart';
 import 'services/workspace_service.dart';
 import 'services/workspace_application.dart';
-import 'features/local_music/local_startup_home.dart';
+import 'ui/shell/workspace_home.dart';
 import 'services/android_local_music_runtime.dart';
 import 'services/quality_resolver.dart';
 import 'ui/app.dart';
@@ -64,7 +64,16 @@ Future<void> main() async {
 
   try {
     await _startup();
-    runApp(BakaApp(home: _localStartup ? const LocalStartupHome() : null));
+    runApp(
+      BakaApp(
+        home: _localStartup
+            ? WorkspaceHome(
+                runtime: WorkspaceApplication.current!.runtime,
+                player: PlayerService.instance,
+              )
+            : null,
+      ),
+    );
     StartupTrace.mark('appRunApp');
     if (StartupTrace.enabled) {
       // Diagnostics must not extend the measured bootstrap path or fail the UI.

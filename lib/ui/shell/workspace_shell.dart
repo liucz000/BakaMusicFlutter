@@ -112,7 +112,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         label: _mode == WorkspaceMode.local
                             ? tr('本地音乐')
                             : tr('在线音乐'),
-                        child: Center(child: widget.modeControl),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: widget.modeControl,
+                          ),
+                        ),
                       ),
                     ),
                   ),

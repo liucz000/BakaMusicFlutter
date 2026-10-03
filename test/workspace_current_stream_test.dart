@@ -223,7 +223,12 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         expect(policy.snapshot!.networkAllowed, true);
         expect(audio.audible, true);
         expect(stops, 0);
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('workspace-mode-control')),
+            matching: find.text(tr('本地音乐')),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text(tr('只听完当前曲')), findsOneWidget);
         await tester.tap(find.text(tr('取消')));
@@ -231,7 +236,12 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         expect(policy.snapshot!.networkAllowed, true);
         expect(audio.audible, true);
         expect(stops, 0);
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('workspace-mode-control')),
+            matching: find.text(tr('本地音乐')),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text(tr('只听完当前曲')));
         await tester.pump();

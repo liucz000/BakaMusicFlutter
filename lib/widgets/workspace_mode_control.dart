@@ -32,8 +32,11 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
   bool _requesting = false;
   bool _failed = false;
 
-  Future<void> _switch() async {
-    if (_requesting || widget.runtime.busy || !widget.runtime.operational) {
+  Future<void> _switch(WorkspaceMode target) async {
+    if (target == widget.runtime.mode ||
+        _requesting ||
+        widget.runtime.busy ||
+        !widget.runtime.operational) {
       return;
     }
     setState(() {
@@ -42,7 +45,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
     });
     try {
       final runtime = widget.runtime;
-      if (runtime.mode == WorkspaceMode.local) {
+      if (target == WorkspaceMode.online) {
         await runtime.switchMode(WorkspaceMode.online);
       } else {
         final session = widget.player.continuablePlaybackSession;
@@ -87,45 +90,63 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
         if (widget.runtime.policy.snapshot?.onlineUnlocked != true) {
           return const SizedBox.shrink();
         }
-        final local = widget.runtime.mode == WorkspaceMode.local;
         final busy = _requesting || widget.runtime.busy;
         final theme = MiuixTheme.of(context);
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              button: true,
-              label: local ? tr('切换到在线') : tr('切换到本地'),
-              child: MiuixButton(
-                key: const ValueKey('workspace-mode-control'),
-                minHeight: 48,
-                onPressed: busy || !widget.runtime.operational ? null : _switch,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      local
-                          ? Icons.library_music_rounded
-                          : Icons.public_rounded,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        busy
-                            ? tr('正在切换工作区…')
-                            : local
-                            ? tr('本地音乐')
-                            : tr('在线音乐'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.swap_horiz_rounded, size: 20),
-                  ],
+            SegmentedButton<WorkspaceMode>(
+              key: const ValueKey('workspace-mode-control'),
+              segments: [
+                ButtonSegment(
+                  value: WorkspaceMode.local,
+                  icon: const Icon(Icons.library_music_rounded, size: 20),
+                  label: Text(tr('本地音乐')),
                 ),
+                ButtonSegment(
+                  value: WorkspaceMode.online,
+                  icon: const Icon(Icons.public_rounded, size: 20),
+                  label: Text(tr('在线音乐')),
+                ),
+              ],
+              selected: {widget.runtime.mode},
+              showSelectedIcon: false,
+              onSelectionChanged: busy || !widget.runtime.operational
+                  ? null
+                  : (value) => _switch(value.single),
+              style: ButtonStyle(
+                minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+                shape: const WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? theme.colors.onPrimary
+                      : theme.colors.onSurface,
+                ),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? theme.colors.primary
+                      : theme.colors.surfaceContainer,
+                ),
+                textStyle: WidgetStatePropertyAll(theme.textStyles.button),
               ),
             ),
+            if (busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    tr('正在切换工作区…'),
+                    textAlign: TextAlign.center,
+                    style: theme.textStyles.footnote1,
+                  ),
+                ),
+              ),
             if (_failed)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

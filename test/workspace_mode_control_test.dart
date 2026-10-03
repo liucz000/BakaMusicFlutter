@@ -8,6 +8,7 @@ import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_startup.dart';
 import 'package:baka_music/widgets/workspace_mode_control.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -96,10 +97,39 @@ void main() {
         await h.runtime.unlock(confirmed: true);
         await tester.pump();
         expect(find.text(tr('本地音乐')), findsOneWidget);
+        final semantics = tester.ensureSemantics();
+        try {
+          expect(
+            tester
+                .getSemantics(find.text(tr('本地音乐')))
+                .getSemanticsData()
+                .flagsCollection
+                .isSelected
+                .toBoolOrNull(),
+            true,
+          );
+          expect(
+            tester
+                .getSemantics(find.text(tr('在线音乐')))
+                .getSemanticsData()
+                .flagsCollection
+                .isSelected
+                .toBoolOrNull(),
+            false,
+          );
+        } finally {
+          semantics.dispose();
+        }
         h.startBarrier = Completer<void>();
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.text(
+            tr(h.runtime.mode == WorkspaceMode.local ? '在线音乐' : '本地音乐'),
+          ),
+        );
         await tester.pump();
         expect(h.starts, 1);
         expect(h.runtime.busy, true);
@@ -107,7 +137,11 @@ void main() {
         h.startBarrier!.complete();
         await (() async {
           while (h.runtime.busy ||
-              tester.widget<MiuixButton>(find.byType(MiuixButton)).onPressed ==
+              tester
+                      .widget<SegmentedButton<WorkspaceMode>>(
+                        find.byType(SegmentedButton<WorkspaceMode>),
+                      )
+                      .onSelectionChanged ==
                   null) {
             await Future<void>.delayed(const Duration(milliseconds: 1));
             await tester.pump();
@@ -115,7 +149,11 @@ void main() {
         })().timeout(const Duration(seconds: 3));
         await tester.pumpAndSettle();
         expect(h.runtime.mode, WorkspaceMode.online);
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.text(
+            tr(h.runtime.mode == WorkspaceMode.local ? '在线音乐' : '本地音乐'),
+          ),
+        );
         await tester.pumpAndSettle();
         await (() async {
           while (h.runtime.busy || h.runtime.mode != WorkspaceMode.local) {
@@ -149,7 +187,11 @@ void main() {
         h.downloads.value = 2;
         await h.mount(tester);
         final epoch = h.policy.snapshot!.epoch;
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.text(
+            tr(h.runtime.mode == WorkspaceMode.local ? '在线音乐' : '本地音乐'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text(tr('只听完当前曲')), findsNothing);
         expect(find.text(tr('切换后暂停 {0} 个下载任务，保留下载进度。', [2])), findsOneWidget);
@@ -160,13 +202,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(h.policy.snapshot!.epoch, epoch);
         expect(h.stops, 0);
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.text(
+            tr(h.runtime.mode == WorkspaceMode.local ? '在线音乐' : '本地音乐'),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tapAt(const Offset(5, 5));
         await tester.pumpAndSettle();
         expect(h.policy.snapshot!.epoch, epoch);
         expect(h.stops, 0);
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.text(
+            tr(h.runtime.mode == WorkspaceMode.local ? '在线音乐' : '本地音乐'),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text(tr('暂停联网并切换')));
         await tester.pumpAndSettle();
@@ -194,7 +244,11 @@ void main() {
           title: 'Original song',
         );
         await h.mount(tester);
-        await tester.tap(find.byKey(const ValueKey('workspace-mode-control')));
+        await tester.tap(
+          find.text(
+            tr(h.runtime.mode == WorkspaceMode.local ? '在线音乐' : '本地音乐'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.text('Original song'), findsOneWidget);
         h.player.session = 'replacement-session';
@@ -269,9 +323,7 @@ void main() {
                 ),
               ),
             );
-            await tester.tap(
-              find.byKey(const ValueKey('workspace-mode-control')),
-            );
+            await tester.tap(find.text(tr('本地音乐')));
             await tester.pumpAndSettle();
             expect(find.text(tr('暂停联网并切换')), findsOneWidget);
             expect(find.text(tr('只听完当前曲')), findsOneWidget);

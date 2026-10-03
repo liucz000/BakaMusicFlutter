@@ -2049,3 +2049,18 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 测试夹具修正：同步写入计数使用数据库级触发器，以观察 Rust 独立连接，继续断言无变化零写入和单曲增量一次 INSERT；同步菜单改为有界等待真实异步失败提示，保留插件缺失提示断言。扩大验证还发现 v3 排序迁移夹具缺少真实旧曲目表并仍断言旧目标 v4，补齐后保持原排序断言，已独立签名提交为 1a430a0。
 
 下一步：继续核对其他在线延时生产者；组合正式 WorkspaceShell 两侧页面树、复用原版样式的顶部分段切换与工作区设置卡片，再迁移默认本地和记忆启动。播放器命名空间、下载白名单、源权限/外置卷/后台/重启设备验收仍未完成。继续 P0，P1 未启动。本提交不推送。
+
+
+## 切片 128：Android opt-in 的正式两侧页面组合与顶部分段切换
+
+- main 的 Android 本地 opt-in 入口改挂 WorkspaceHome，使用已有 WorkspaceApplication/runtime 和同一个 PlayerService。本地继续使用 LocalStartupHome 四页与迷你播放器，在线使用原版 AppShell 首页/搜索/音乐库/设置、玻璃 dock 和播放器，不复制在线 UI。两侧交给已验证的 WorkspaceShell 独立 Navigator 与 RetainedTabView；在线服务完整启动后才首次创建 AppShell，往返保留页面树和输入/滚动/详情状态。外层复用 ThemeWallpaper，使解锁后顶栏也在同一壁纸体系内；两侧原有壁纸和透明基底不移除。
+- WorkspaceModeControl 改成明确的本地音乐/在线音乐分段选择，使用在线集合页已有的 SegmentedButton，并从共享 Miuix 主题读取配色和文字。选中状态跟随可见工作区，启动过程中保持旧选中态；忙碌或运行时不可用时禁用选择，失败显示可重试提示；重复选择当前侧不改原生代次。保留取消、暂停并切换、只听完已安装当前曲的既有确认流程与 Rust 策略。顶栏最多宽 420，不在桌面铺满整行；48 像素触控高度、原生键盘焦点和单选读屏语义保留。
+- 首页只在在线启动完成后读取已启动 DownloadService 的 tasksNotifier，不在本地/解锁时打开下载服务。队列/传输中的任务参与切换提示，已完成/失败项不计入；确认表单实时响应队列变化，切回本地或所有者失效后移除监听，卸载时清理监听和计数。UI 计数不替代原生下载撤销。
+
+验证：workspace_home、workspace_mode_control、workspace_shell、local_workspace_shell、app_startup_logo、workspace_application 与规定的 app_page_transitions、secondary_navigation、adaptive_detail_workspace_transition 九个文件共 57 项通过。首页容器使用实际 WorkspaceHome/runtime/原生策略、替身下载步骤与页面 State 夹具，验证锁定/解锁均不启动在线、等待启动时不创建在线页、不读取下载所有者、成功后惰性创建、失败回退本地、页面只初始化一次、输入保留、实时下载提示及监听释放；不能据此宣称真实 Android 生产页或下载实机验收完成。分段控件原有取消/当前曲/失败回归保留，增加键盘 Tab/Enter 和读屏选择状态检查，200% 字体的明暗/横竖可达性通过。导航守卫保持帧零/中间 push-pop、嵌套路由及手势取消/完成的既有覆盖；设备证据分开。Dart 格式、dart analyze lib test、diff 检查通过，无 Rust/DLL 改动，无新增 Android/Apple 构建或设备证明。
+
+测试过程：Material 按钮 shape 需要 OutlinedBorder，MiuixSquircleBorder 不满足类型约束，改为主题内圆角边框后编译通过。原生测试夹具同步 call 包装为 async 以匹配服务 API。首页夹具最初把 builder 重建误当页面创建，改为 State.initState 统计，仍要求两侧只初始化一次。新增语义句柄需在测试主体检查结束前释放，改为 try/finally 后整组通过。
+
+范围与下一步：BAKA_LOCAL_STARTUP 仍是 opt-in，默认入口尚未迁移，本地入口仍限 Android。共享工作区设置卡片与记忆启动实际接线、播放器状态命名空间、下载白名单、其他延时生产者核对及真实源权限/外置卷/后台/重启验收仍待完成；安卓只使用原始音乐源文件，未增加复制。继续 P0，P1 未启动。
+
+提交状态：已检查本切片八个暂存路径及 diff，未包含用户未跟踪文档或产物。签名进程在观察期间仍存活，持续轮询同一执行句柄后终止并返回 1Password: failed to fill whole buffer / failed to write commit object；未生成本切片提交，HEAD 仍为 589c4bc。本切片保留在工作区与暂存区，没有绕过签名、推送或把整个功能标记完成。签名恢复后使用同一原子边界提交。
