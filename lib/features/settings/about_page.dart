@@ -11,13 +11,17 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_locale.dart';
 import '../../services/backup_file_service.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_runtime.dart';
+import '../../widgets/workspace_version_preference.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../widgets/baka_card.dart';
 import 'about_background.dart';
 
 class AboutPage extends StatefulWidget {
-  const AboutPage({super.key});
+  const AboutPage({super.key, this.runtime});
+  final WorkspaceRuntime? runtime;
 
   @override
   State<AboutPage> createState() => _AboutPageState();
@@ -229,9 +233,7 @@ class _AboutPageState extends State<AboutPage> {
                                 fade(
                                   0,
                                   Text(
-                                    _version.isEmpty
-                                        ? tr('让喜欢的音乐，常伴左右')
-                                        : tr('版本 {0}', [_version]),
+                                    tr('让喜欢的音乐，常伴左右'),
                                     textAlign: TextAlign.center,
                                     style: theme.textStyles.body2.copyWith(
                                       color: theme.colors.onBackground,
@@ -253,6 +255,14 @@ class _AboutPageState extends State<AboutPage> {
                           ),
                           children: [
                             SizedBox(height: heroExtent),
+                            _group('关于 BakaMusic', [
+                              WorkspaceVersionPreference(
+                                version: _version,
+                                runtime:
+                                    widget.runtime ??
+                                    WorkspaceApplication.current?.runtime,
+                              ),
+                            ]),
                             _group('软件作者', [
                               _link(
                                 '@Zencok',

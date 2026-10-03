@@ -1,4 +1,11 @@
 {
+  "开启失败，请重试。": "Could not enable the online workspace. Try again.",
+  "版本": "Version",
+  "关于 BakaMusic": "About BakaMusic",
+  "版本与应用信息": "Version and app information",
+  "开启在线工作区": "Enable online workspace",
+  "开启后可在本地与在线工作区之间切换。不会自动安装来源或上传曲库；确认后仍停留在本地。": "Once enabled, you can switch between local and online workspaces. Sources are not installed automatically and your library is not uploaded. You will stay in the local workspace after confirming.",
+  "开启失败，请重新打开应用后重试。": "Could not enable the online workspace. Reopen the app and try again.",
   "切换到在线": "Switch to online",
   "切换到本地": "Switch to local",
   "正在切换工作区…": "Switching workspace…",

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../ui/shell/workspace_page_scaffold.dart';
 import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
 import '../settings/appearance_preferences.dart';
+import '../settings/about_page.dart';
+import '../../ui/adaptive/adaptive_page_route.dart';
 
 /// Local settings never instantiate the legacy plugin/download settings owner.
 class LocalSettingsPage extends StatefulWidget {
@@ -18,7 +19,6 @@ class LocalSettingsPage extends StatefulWidget {
 }
 
 class _LocalSettingsPageState extends State<LocalSettingsPage> {
-  late final _package = PackageInfo.fromPlatform();
   bool _failed = false;
 
   @override
@@ -48,21 +48,16 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
               ),
             ),
           const SizedBox(height: 16),
+          MiuixSmallTitle(tr('关于')),
           BakaCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: FutureBuilder<PackageInfo>(
-                future: _package,
-                builder: (context, snapshot) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tr('关于'),
-                      style: MiuixTheme.of(context).textStyles.title3,
-                    ),
-                    const Text('BakaMusic'),
-                    if (snapshot.hasData) Text(snapshot.data!.version),
-                  ],
+            insideMargin: EdgeInsets.zero,
+            child: MiuixArrowPreference(
+              title: 'BakaMusic',
+              summary: tr('版本与应用信息'),
+              onClick: () => Navigator.of(context).push(
+                AdaptivePageRoute<void>(
+                  settings: const RouteSettings(name: '/about'),
+                  builder: (_) => const AboutPage(),
                 ),
               ),
             ),

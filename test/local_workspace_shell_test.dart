@@ -1,3 +1,4 @@
+import 'package:baka_music/features/settings/about_page.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/features/local_music/local_settings_page.dart';
 import 'package:baka_music/widgets/baka_card.dart';
@@ -201,6 +202,10 @@ void main() {
       await tester.pumpWidget(
         MiuixSystemTheme(
           child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
             home: LocalSettingsPage(onOpenLibrary: () => opens++),
           ),
         ),
@@ -218,6 +223,10 @@ void main() {
       expect(find.text('下载'), findsNothing);
       await tester.tap(find.text('曲库与文件'));
       expect(opens, 1);
+      await tester.tap(find.text('BakaMusic'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AboutPage), findsOneWidget);
+      expect(find.byKey(const ValueKey('workspace-version')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

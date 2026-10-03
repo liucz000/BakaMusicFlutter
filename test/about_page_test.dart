@@ -127,8 +127,10 @@ void main() {
       testWidgets('about layout $brightness $size', (tester) async {
         await mount(tester, brightness: brightness, size: size);
         expect(find.text('BakaMusic'), findsOneWidget);
-        expect(find.text('版本 0.1.0'), findsOneWidget);
         await capture(tester, '${brightness.name}-${size.width.toInt()}-hero');
+        await reveal(tester, '版本 0.1.0');
+        expect(find.text('版本 0.1.0'), findsOneWidget);
+        expect(find.byKey(const ValueKey('workspace-version')), findsOneWidget);
         await reveal(tester, '支付宝支持');
         await capture(tester, '${brightness.name}-${size.width.toInt()}-cards');
         expect(tester.takeException(), isNull);
