@@ -6,6 +6,7 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_playback_binding.dart';
+import 'package:baka_music/services/workspace_plugin_binding.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter/services.dart';
@@ -261,10 +262,12 @@ void main() {
       await policy.unlock(confirmed: true);
       await policy.switchMode(WorkspaceMode.online);
       final binding = WorkspacePlaybackBinding(policy: policy, bridge: bridge);
+      final plugins = WorkspacePluginBinding(policy: policy, bridge: bridge);
       final player = ControlledAudioPlayer();
       addTearDown(() async {
         await policy.fault();
         binding.dispose();
+        plugins.dispose();
         policy.dispose();
         await player.dispose();
       });

@@ -45,6 +45,11 @@ mod download_quality;
 mod download_state;
 mod download_tags;
 mod lx_updates;
+mod plugin_call;
+#[cfg(test)]
+mod plugin_call_tests;
+#[cfg(test)]
+mod lx_update_workspace_tests;
 mod lyric_render;
 mod lyric_request;
 #[cfg(feature = "native-lyric-renderer")]
@@ -641,6 +646,14 @@ pub unsafe extern "C" fn baka_restore_plugins(
     }
 }
 
+/// Reserve the platform dispatch permit before waiting for the registry lock.
+/// Admission and lease capture share the policy lock; never adopt a newer epoch.
+fn plugin_registry_lease(engine: &BakaEngine, input: &serde_json::Value) -> Result<plugin_lifecycle::Lease, String> {
+    let permit = input.get("workspacePermit").map(|value| serde_json::from_value::<baka_core::workspace::Permit>(value.clone())).transpose().map_err(|_| "workspace_plugin_permit_invalid")?;
+    let request = engine.lx_network.workspace.admit_platform(baka_core::workspace::NetworkCapability::Plugin, permit.as_ref())?;
+    request.guard().publish(|| engine.plugin_lifecycle.capture())
+}
+
 unsafe fn reload_plugins_impl(
     engine: *mut BakaEngine,
     plugins_json: *const c_char,
@@ -652,11 +665,11 @@ unsafe fn reload_plugins_impl(
     } else {
         unsafe { &*engine }
     };
-    let lease = engine.plugin_lifecycle.capture()?;
-    let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
     let raw = unsafe { read_str(plugins_json, "plugins_json")? };
     let plugins = serde_json::from_str::<serde_json::Value>(&raw)
         .map_err(|e| format!("bad plugins_json: {e}"))?;
+    let lease = plugin_registry_lease(engine, &plugins)?;
+    let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
     // Array input retains the enabled-registry ABI. Production sends the full
     // persisted registry plus an activation intent; Rust owns LX exclusivity.
     let mut update = if plugins.is_object() {
@@ -839,12 +852,13 @@ pub unsafe extern "C" fn baka_reorder_plugins(
 ) -> *mut c_char {
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| -> Result<*mut c_char, String> {
         let engine_ref = unsafe { engine.as_ref() }.ok_or("engine is null")?;
-        let lease = engine_ref.plugin_lifecycle.capture()?;
+        let input: serde_json::Value = serde_json::from_str(&unsafe { read_str(ids_json, "ids_json")? }).map_err(|e| e.to_string())?;
+        let lease = plugin_registry_lease(engine_ref, &input)?;
         let _operation = engine_ref
             .operation
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        let ids: Vec<String> = serde_json::from_str(&unsafe { read_str(ids_json, "ids_json")? })
+        let ids: Vec<String> = serde_json::from_value(input.get("ids").unwrap_or(&input).clone())
             .map_err(|e| e.to_string())?;
         let hosts = engine_ref.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let unique: std::collections::HashSet<_> = ids.iter().collect();
@@ -920,8 +934,7 @@ unsafe fn call_impl(
     let platform = unsafe { read_str(platform, "platform")? };
     let entry = unsafe { read_str(entry, "entry")? };
     let args_json = unsafe { read_str(args_json, "args_json")? };
-    let args: Vec<serde_json::Value> =
-        serde_json::from_str(&args_json).map_err(|e| format!("bad args_json: {e}"))?;
+    let (args, plugin_permit) = plugin_call::decode(&platform, &args_json)?;
 
     if entry == "__playlistSyncPlan" {
         let result = baka_core::playlist_sync::plan(args.first().ok_or("Missing sync plan")?)?;
@@ -1024,13 +1037,17 @@ unsafe fn call_impl(
     }
 
     if entry == "__lxUpdates" {
-        return to_c_string(engine.rt.block_on(lx_updates::collect(engine)).to_string());
+        return to_c_string(engine.rt.block_on(lx_updates::collect(engine, &args))?.to_string());
     }
     if entry == "__lxNetwork" {
         let config = args.first().ok_or("Missing LX network settings")?;
-        engine
-            .lx_network
-            .configure(config["proxyUrl"].as_str(), config["probeMedia"] == true)?;
+        let permit = config.get("workspacePermit").cloned()
+            .map(serde_json::from_value::<baka_core::workspace::Permit>).transpose()
+            .map_err(|_| "workspace_invalid_permit")?;
+        let request = engine.lx_network.workspace.admit_platform(
+            baka_core::workspace::NetworkCapability::Plugin, permit.as_ref())?;
+        request.guard().publish(|| engine.lx_network.configure(
+            config["proxyUrl"].as_str(), config["probeMedia"] == true))?;
         engine.playback.invalidate();
         return to_c_string("null".into());
     }
@@ -1061,92 +1078,11 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
-    if entry == "__musicShare" {
-        let host = engine
-            .hosts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&platform)
-            .cloned();
-        let host = match host {
-            Some(slot) => Some(engine.rt.block_on(slot.get(engine.rt.clone()))?),
-            None => None,
-        };
-        let result = engine.rt.block_on(music_identity::resolve_share(
-            host.as_deref(),
-            args.first().unwrap_or(&serde_json::Value::Null),
-        ));
+    if entry == "__musicShare" && platform.is_empty() {
+        let result = engine.rt.block_on(music_identity::resolve_share(None, args.first().unwrap_or(&serde_json::Value::Null)));
         return to_c_string(result.to_string());
     }
-    let host = {
-        let hosts = engine
-            .hosts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        hosts
-            .get(&platform)
-            .cloned()
-            .ok_or_else(|| format!("platform `{platform}` is not loaded"))?
-    };
-
-    let slot = host;
-    let is_lx = slot.metadata["kind"] == "lx";
-    let host = engine.rt.block_on(slot.get(engine.rt.clone()))?;
-
-    // Block until the entry (and everything it awaits) resolves. This holds
-    // the calling thread for as long as the plugin works — Dart callers must
-    // stay off the UI isolate.
-    if entry == "__hostLogs" {
-        return slot.publish(|| to_c_string(serde_json::to_string(&host.logs()).map_err(|e| e.to_string())?));
-    }
-    let result = if entry == "getMediaSource" && is_lx {
-        engine
-            .rt
-            .block_on(host.resolve_lx_media(&args))
-            .map_err(|e| e.to_string())?
-    } else if entry == "__importMusicSheet" {
-        engine
-            .rt
-            .block_on(music_input::import(&host, &platform, &args))?
-    } else if entry == "__playById" {
-        engine
-            .rt
-            .block_on(music_input::resolve_id(&host, &platform, &args))?
-    } else if entry == "__qualityChoices" {
-        engine.rt.block_on(quality_request::resolve(&host, &args))?
-    } else if entry == "getMusicComments" {
-        engine.rt.block_on(comment_request::resolve(&host, &args))?
-    } else if entry == "getMvSource" {
-        engine.rt.block_on(video_request::resolve(&host, &args))?
-    } else if entry == "__mvDownloadSource" {
-        engine
-            .rt
-            .block_on(video_request::resolve_download(&host, &args))?
-    } else if entry == "__mvQualityChoices" {
-        engine.rt.block_on(video_request::discover(&host, &args))?
-    } else if entry == "getLyric" {
-        engine.rt.block_on(lyric_request::get_lyric(&host, &args))?
-    } else {
-        engine
-            .rt
-            .block_on(host.call_entry(&entry, &args))
-            .map_err(|e| e.to_string())?
-    };
-
-    let result = if entry == "getMediaSource" && baka_proxy::MediaProxy::needs_proxy(&result) {
-        engine.rt.block_on(async {
-            let proxy = engine
-                .media_proxy
-                .get_or_try_init(baka_proxy::MediaProxy::start)
-                .await?;
-            proxy.resolve(result).await
-        })?
-    } else {
-        result
-    };
-
-    let json = serde_json::to_string(&result).map_err(|e| e.to_string())?;
-    slot.publish(|| to_c_string(json))
+    plugin_call::call(engine, &platform, &entry, &args, plugin_permit.as_ref())
 }
 
 /// # Safety
@@ -1245,6 +1181,8 @@ mod tests {
         unsafe { baka_engine_free(engine) };
     }
     fn reload(engine: *mut BakaEngine, payload: serde_json::Value) -> *mut c_char {
+        let permit = unsafe { &*engine }.lx_network.workspace.admit(baka_core::workspace::NetworkCapability::Plugin).unwrap().guard().cache_scope();
+        let payload = if permit.is_object() { serde_json::json!({"plugins":payload,"workspacePermit":permit}) } else { payload };
         let input = CString::new(payload.to_string()).unwrap();
         unsafe { baka_reload_plugins(engine, input.as_ptr()) }
     }
@@ -1254,6 +1192,8 @@ mod tests {
         entry: &str,
         args: serde_json::Value,
     ) -> serde_json::Value {
+        let permit = unsafe { &*engine }.lx_network.workspace.admit(baka_core::workspace::NetworkCapability::Plugin).ok().map(|request| request.guard().cache_scope()).filter(|value| value.is_object());
+        let args = if !id.is_empty() && permit.is_some() { serde_json::json!({"args":args,"workspacePermit":permit}) } else { args };
         let id = CString::new(id).unwrap();
         let entry = CString::new(entry).unwrap();
         let args = CString::new(args.to_string()).unwrap();
@@ -1273,11 +1213,13 @@ mod tests {
         let catalog = json_result(reload(engine, serde_json::json!([
             {"platform":"keep","kind":"native","source":"module.exports={platform:'Keep',search:async()=>1}"}
         ])));
+        let catalog = catalog.get("catalog").unwrap_or(&catalog).clone();
+        let permit = unsafe { &*engine }.lx_network.workspace.admit(baka_core::workspace::NetworkCapability::Plugin).unwrap().guard().cache_scope();
         let address = engine as usize;
         let worker = std::thread::spawn(move || {
-            let payload = CString::new(serde_json::json!([
+            let payload = CString::new(serde_json::json!({"workspacePermit":permit,"plugins":[
                 {"platform":"late","kind":"native","source":"console.log('loading'); module.exports={platform:'Late',search:async()=>2};setTimeout(()=>{},3600000)"}
-            ]).to_string()).unwrap();
+            ]}).to_string()).unwrap();
             let result = unsafe { reload_plugins_impl(address as *mut BakaEngine, payload.as_ptr(), false) };
             assert!(result.is_err());
             result.err().unwrap()
@@ -1312,10 +1254,12 @@ mod tests {
             {"platform":"test","kind":"native","source":"let n=0;module.exports={platform:'Test',search:async()=>++n}"},
             {"platform":"other","kind":"native","source":"module.exports={platform:'Other',search:async()=>9}"}
         ])));
+        let catalog = catalog.get("catalog").unwrap_or(&catalog).clone();
         assert_eq!(call(engine, "test", "search", serde_json::json!([])), 1);
         let native = unsafe { &*engine };
         let old = native.hosts.lock().unwrap()["test"].clone();
         let old_host = old.ready_host().unwrap();
+        let permit = native.lx_network.workspace.admit(baka_core::workspace::NetworkCapability::Plugin).unwrap().guard().cache_scope();
         transition(serde_json::json!({"type":"switch","mode":"local"}));
         assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
         assert_eq!(call(engine, "", "__startupProfile", serde_json::json!([]))["runtimeStates"]["test"]["state"], "stopped");
@@ -1324,6 +1268,15 @@ mod tests {
         assert!(unsafe { baka_restore_plugins(engine, payload.as_ptr()) }.is_null());
         assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
         transition(serde_json::json!({"type":"switch","mode":"online"}));
+        let stale = CString::new(serde_json::json!({"workspacePermit":permit,"plugins":[
+            {"platform":"late","kind":"native","source":"throw new Error('must not execute')"}
+        ]}).to_string()).unwrap();
+        assert!(unsafe { baka_restore_plugins(engine, stale.as_ptr()) }.is_null());
+        assert_eq!(take_last_error(), "workspace_request_expired");
+        let missing = CString::new("[]").unwrap();
+        assert!(unsafe { baka_restore_plugins(engine, missing.as_ptr()) }.is_null());
+        assert_eq!(take_last_error(), "workspace_permit_required");
+        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
         let states = call(engine, "", "__startupProfile", serde_json::json!([]));
         assert_eq!(states["runtimeStates"]["test"]["state"], "pending");
         assert_eq!(states["runtimeStates"]["other"]["state"], "pending");

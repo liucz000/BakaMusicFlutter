@@ -2,6 +2,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/services/workspace_playback_binding.dart';
+import 'package:baka_music/services/workspace_plugin_binding.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,7 @@ void main() {
   late RustBridge bridge;
   late WorkspaceService policy;
   late WorkspacePlaybackBinding binding;
+  late WorkspacePluginBinding plugins;
   const platform = 'Workspace Playback';
   final track = Track(platform: platform, id: 1, title: 'One');
   final denied = throwsA(anyOf(isA<StateError>(), isA<RustBridgeException>()));
@@ -25,6 +27,7 @@ void main() {
     policy = WorkspaceService.native(bridge);
     await policy.restore();
     await online();
+    plugins = WorkspacePluginBinding(policy: policy, bridge: bridge);
     await bridge.importPlugin('workspace-playback.js', """
 let count = 0;
 module.exports={platform:'Workspace Playback',supportedQualities:['128k'],
@@ -40,7 +43,10 @@ count:async()=>count};
     await policy.restoreLocalOnly();
     binding.dispose();
   });
-  tearDownAll(() => policy.dispose());
+  tearDownAll(() {
+    plugins.dispose();
+    policy.dispose();
+  });
 
   test(
     'local source resolution is rejected before provider invocation',

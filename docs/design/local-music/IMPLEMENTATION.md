@@ -1865,3 +1865,73 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 ## 独立修复：回环视频探测夹具
 
 原始裸 TCP 夹具假定请求始终到达并可能无界等待。改为本机 axum 服务，明确检查 HEAD /video → HEAD /target → GET /video、Range 头与 2.0 KB 结果，并在探测结束后执行有界优雅停止。没有修改生产视频探测行为。cargo test -p baka-ffi --lib video_request::tests::workspace_online_probe_follows_redirect_and_range_fallback 通过；验证时临时设置回环 NO_PROXY 后恢复。与插件/工作区功能分开提交。
+
+## 切片 118：插件注册表派发携带原始许可
+
+状态：完成插件许可的 Rust ABI 与 Dart 恢复/修改/排序边界，尚未挂载正式主入口。签名提交仍未落盘；保留切片 117 的暂存边界，本切片作为后续独立变更。P0 尚未完成，P1 未启动。
+
+- 受管理引擎的注册表恢复与排序信封必须携带 workspacePermit。原生在等待注册表操作锁前验证 Plugin 能力的原始许可，并在同一策略锁内捕获对应插件代次；缺失、错误能力、过期或其他会话许可不能借用当前代次。未接入工作区的历史引擎保留无许可数组 ABI 兼容。
+- 新增 WorkspacePluginBinding，为主 isolate 派发提供临时许可，并允许 runtime/startup 步骤传入其已经捕获的许可进行恢复。runtimeStep 已接可重复启停的 WorkspaceRuntime：停止钩子要求策略先撤销，再通过原生状态确认注册表停止；真实桥接连续两次在线→本地验证新上下文惰性恢复、计数重置和无待清理所有者。绑定重复创建与在线时直接解除被拒绝；停止宿主继续由原生工作区命令负责，绑定本身不复制或销毁插件配置。
+- RustBridge 在读取插件偏好/派发工作线程前捕获许可；恢复的逐项坏插件定位、修改失败回滚和排序失败回滚均沿用原始许可。工作区取消直接抛出，不进入坏插件降级或在新代次重试，不将插件标为 disabled、不写回权限错误、不将取消记为 startupPluginError。
+- 接纳线程结果、恢复读取的偏好及持久化前复核原始原生许可。被拒绝的初次恢复不提前接纳 prefs 清单。许可只存在调用信封，不混入插件记录、快照或备份。正式 runtime 仍须串行拥有平台持久化和启动/停止顺序，不能将这些边界检查描述为所有平台写入与模式切换已原子化。
+- ABI 测试增加重新进入在线后提交旧许可及缺失许可，证明在脚本执行前拒绝且目录保持不变。Flutter 新测试覆盖本地拒绝插件修改、旧 permit 的恢复拒绝、延迟许可派发跨模式后拒绝、插件偏好与启用标记不变、新许可恢复正常和绑定解除限制。受管理播放集成夹具显式创建插件绑定，保留真实播放器终止/续播断言。
+
+验证：baka-ffi workspace 8 项、plugin 22 项（另 1 项既有忽略）、playback 28 项通过；cargo build -p baka-ffi 成功，根目录忽略 DLL 更新并与构建 DLL 校验相同。workspace_plugin_binding_test、workspace_current_stream_test、workspace_playback_binding_test、workspace_mode_control_test、workspace_runtime_test、playback_loading_test、lazy_plugin_bridge_test、lx_plugin_activation_test、plugin_order_test 共 37 项 Flutter 测试通过；bridge、绑定和四个受影响测试共 6 个 Dart 文件 analyze 无问题。没有导航/主题修改，没有 Android 或 Apple 设备证明。
+
+测试过程：两项原生目录测试首次仍按旧数组返回值比对新的注册表对象，修正为对象的 catalog 断言后通过；权限拒绝断言保留。视频探测旧 TCP 夹具的半关闭修正仍有间歇性失败，独立夹具变更改用 axum HTTP 服务，保留 HEAD 重定向、405、GET Range、总大小及完整请求序列断言，最终工作区筛选通过，生产探测代码未改。新增 Dart 延迟夹具首次替换绑定回调后又调用受身份检查的旧回调，提前拒绝造成等待 marker 超时；改为测试回调直接捕获策略许可，复检全部 37 项通过，没有降低生产身份检查。此前全库 WebDAV 挂起仍待独立排查，不报告全库通过。
+
+提交过程：重新尝试切片 117 的签名提交时，1Password 再次返回 failed to fill whole buffer / failed to write commit object。未更换签名方式、绕过签名或推送；两个实现切片及 HTTP 夹具修正仍待签名恢复后分别提交，现有最新提交仍为 ea4218b。
+
+下一步：把已验证的插件 runtime 步骤挂载到正式入口，并补齐 LX 更新临时验证宿主的原始许可与上下文终止。随后继续两侧路由状态、下载任务例外、隐秘解锁和默认本地启动。Android 本地音乐继续使用原始源文件，未增加音乐复制或复制回退，历史托管导入继续兼容。
+
+## 切片 119：LX 更新临时宿主与安装使用原始代次
+
+状态：完成更新收集、临时验证宿主和 Dart 更新安装的工作区边界；正式主入口仍未挂载完整运行时，P0 尚未完成，P1 未启动。
+
+- __lxUpdates 在进入收集前验证派发时的 Update 许可，整个收集/下载/验证过程由同一原始请求持有；下载使用原始请求的 follow-up，不在新在线代次重新获取许可。受管理引擎缺失许可、错误能力或旧代次均在读取更新提醒/发出请求前拒绝；历史未管理引擎保留兼容。
+- 临时 LX 验证宿主在执行候选源代码前登记到原生插件生命周期。切回本地时同时终止已运行插件与验证候选；临时宿主没有进入注册表也能被停止。候选结果发布在槽位原始许可锁内复核注册表指针，更新不能回灌被删除、替换或撤销的槽位。
+- workspaceLxUpdatesStep 向轮询传入启动步骤的原始 Update 许可。Dart 每轮在收集前捕获 Plugin 许可并随候选队列保留，安装和失败回滚沿用该许可；不会在等待下载后重新获取新代次。重新启动轮询递增代次并清空旧候选，停止清理许可和计时器，工作区取消不覆盖已有更新错误。
+- 原始许可只保留在调用与内存候选中，未写入插件记录、快照或备份。继续遵循原生 Rust 解析/策略与 Flutter 生命周期适配分工，没有新增音乐复制或复制回退。
+- 新增真实引擎验证：Update 能力/缺失/过期许可拒绝；候选脚本进入死循环后切回本地并立即重新在线，三秒内终止，旧收集不能发布，目录不变，新槽位仍为 pending，HTTP 请求只有一次。新增真实 Flutter 桥接验证更新在服务端响应尚未返回时被取消，重新进入在线后原配置/版本/错误保持，旧轮询不请求；新许可可完成版本更新且身份不变，许可字段不进入持久配置。
+
+验证：baka-ffi lx_update 4 项通过；workspace 10 项、plugin 22 项（另 1 项既有忽略）、playback 28 项通过。cargo build -p baka-ffi 成功，根目录忽略 DLL 更新并核验与构建 DLL 相同。workspace_lx_updates_test、workspace_online_steps_test、lx_plugin_updates_test 和切片 118 的九个回归文件共 40 项 Flutter 测试通过。bridge、online_steps 和两个新/修改的更新测试共 4 个 Dart 文件 analyze 无问题；新 Rust 测试文件经 rustfmt 格式化，未大范围重排现有 Rust 文件。没有导航/主题改动、设备音频或 APK/Apple 构建证明；此前全库 WebDAV 挂起不因这些筛选通过而视为解决。
+
+测试过程：首次 analyze 报许可检查缺少花括号，补齐后通过。首次 managed LX 夹具按已启用音源处理新导入导致 selectedLxId 为 null；改为与真实导入策略一致，显式启用并唤醒惰性宿主后复检全部 40 项通过，没有改变生产导入默认禁用行为。构建与测试过程的 NO_PROXY 临时值在命令结束恢复。
+
+提交状态：切片 117 的暂存边界仍保留；118、119 与独立 HTTP 夹具修正保留为工作区后续变更，签名恢复前不宣称已经提交或推送。本次再次请求切片 117 的原子签名提交，1Password 仍返回 failed to fill whole buffer / failed to write commit object，未产生提交；现有最新提交仍为 ea4218b。
+
+下一步：把已验证的插件/更新/下载步骤与封面/播放绑定组合为应用启动所有者，再接正式两侧页面与状态保留、隐秘解锁和默认本地入口；下载任务白名单例外与真实设备验收仍待完成。Android 本地音乐继续直接索引和播放原始源文件，历史托管导入保持可读兼容。
+
+## 切片 121：进入在线工作区时恢复网络设置
+
+状态：补齐 core-only 启动后在线网络偏好恢复，继续 P0；正式默认本地入口及两侧 UI 尚未完成，P1 未启动。
+
+- WorkspacePluginBinding 在恢复插件之前，使用同一原始 Plugin 许可恢复已保存的 LX 代理与媒体探测设置。纯本地构造仍不读取这些偏好或创建 HTTP 客户端；损坏 JSON、非法代理继续使用已有默认值处理，并保留原偏好供设置页修复。
+- Rust __lxNetwork 在修改配置前验证原始许可，并在原生策略锁内发布配置，拒绝缺失、错误能力与旧代次许可。未管理的旧入口保持兼容。Dart 网络设置保存也携带派发前的许可，撤销后不采用旧结果或通过新代次回滚配置。
+- 新增真实 ABI 配置测试：缺失/错误许可不修改探测开关；在线→本地→在线后旧许可不能覆盖配置，当前许可可正常修改。新增 Flutter 核心引擎/真实策略测试：本地不恢复网络偏好且拒绝保存，进入在线恢复设置，非法代理和损坏 JSON 回退但不改写原偏好，旧恢复许可拒绝、在线设置可保存。
+
+验证：baka-ffi lx_update 筛选 5 项通过（包括新增原生配置测试）；cargo build -p baka-ffi 成功，根 DLL 与构建 DLL SHA-256 匹配。workspace_network_restore、lx_network_settings、workspace_application、workspace_plugin_binding、workspace_lx_updates、workspace_online_steps、workspace_current_stream、workspace_runtime、workspace_playback_binding、playback_loading 共 34 项 Flutter 测试通过。修改的 bridge、插件绑定及新测试 analyze 无问题，dart format 与 git diff --check 通过。没有导航/主题更改，没有 Android 音频、APK 或 Apple 设备证明；既有全库 WebDAV 挂起仍未解决。首轮分析的两处 null-aware map 提示已修正后复检。
+
+下一步：共享模式控件、关于页解锁、工作区设置卡片与两侧路由状态保留，随后正式默认本地启动；队列命名空间切换、下载任务白名单与设备验收仍待完成。Android 继续直接索引、播放原始源文件，无音乐复制或复制回退。
+
+提交状态：保持切片 117 的原子暂存边界；118–121 和独立 HTTP 夹具修正尚在工作区，本轮再次签名提交 117 时，1Password 返回 failed to fill whole buffer / failed to write commit object，未生成提交；最新已提交记录仍为 ea4218b。没有暂存用户未跟踪文档，没有绕过签名或推送。
+
+## 切片 124：通用插件调用携带原始派发许可
+
+状态：通用 callEntry、独立 search worker、直接媒体地址和远程歌词 worker 的原始许可已接线；在线页面跨偏好读取/延时任务的生命周期仍待补齐，正式双工作区入口尚未挂到 main。继续 P0。
+
+- Rust 平台调用接受严格的 args + workspacePermit 信封。managed 引擎在访问插件槽位、初始化或执行脚本之前验证原始 Plugin 许可；槽位选取在原始策略锁内完成，避免快速本地→在线期间旧请求取得新槽位。初始化、执行、媒体代理准备与返回发布由同一个可取消请求覆盖，并保留槽位代次检查。
+- 新 plugin_call 模块接纳既有插件、歌单/分享导入、按 ID 播放、音质、评论、视频与歌词分派逻辑，行为保持原分支。无插件的纯分享元数据解析仍走原本无需联网的分支。未管理的旧数组协议保持兼容；原生工作区、播放及其他内建命令保持各自已有许可契约，未改用泛化 Plugin 许可代替 Stream 租约。
+- Dart 在派发 worker 前捕获许可，原生接收同一个不可变 token，结果采用前再校验。callEntry/search 支持传入更早捕获的原始许可，供页面生命周期下一步接入；空平台内建元数据调用不触发 Plugin 许可获取。worker 捕获与 provider Future 分开，避免把不可发送的 Future 带入 isolate。
+- 直接 getMediaSource 与远程 getLyric 原来分别绕过通用入口，现同样携带原始许可。歌词 Future 缓存键加入许可代次，命中和新结果都在采用前校验，在线重入重新请求，不借用旧代次缓存。真实本地歌词仍直接读取本地 loader，不进入在线许可或插件路径。没有新增音乐复制/复制回退。
+- 新增真实 ABI 测试验证缺失/错误/旧许可不唤醒惰性插件，未知信封字段拒绝，旧长任务撤销后不发布，新代次首次调用从新上下文计数，未管理数组协议仍可用。新增 Flutter 测试对通用调用、搜索、媒体、歌词四条路径人为延迟许可派发，再执行本地/在线往返；旧任务全部拒绝且新槽位保持 pending。另验证显式旧许可、正常搜索/媒体、歌词同代次缓存与跨代次重取、纯元数据不申请许可以及缺失绑定不能绕过原生闸门。
+
+验证：新增原生 plugin_call 3 项通过；baka-ffi plugin 筛选 25 项通过、1 项既有在线 smoke 忽略（不计通过），workspace 11 项、playback 28 项通过。cargo build -p baka-ffi 成功；根 DLL 与构建 DLL SHA-256 匹配。workspace_plugin_calls、rust_bridge、workspace_plugin_binding、workspace_application、workspace_lx_updates、workspace_network_restore、workspace_current_stream、workspace_playback_binding、playback_loading 九个 Flutter 文件共 20 项通过。修改的 bridge 与新测试分析通过，进一步核对 API 签名后 dart analyze lib test 全部无问题。新 Rust 文件经 rustfmt，Dart 经 dart format；git diff --check 通过。无导航/主题变化，没有 Android/Apple 构建或音频/设备证明；旧全库 WebDAV 挂起未因此宣称解决。
+
+测试过程：提取插件分派的首次定位使用了错误分享入口名，未找到目标时停止编辑并读回改用真实 __musicShare。将 String 参数改成借用 str 后，两处 HashMap 查找须同步改为 get(platform)，首轮编译错误修正后构建通过。现有 managed 原生测试调用夹具补原始 Plugin token，保留直接缺失/旧 token 的拒绝测试。第一次 workspace 筛选的回环 HTTP 视频探测夹具失败；该次未设置回环 NO_PROXY，临时排除 localhost/127.0.0.1 并恢复环境后完整 workspace 与 playback 筛选通过，没有更改生产探测行为或放宽断言。
+
+下一步：HomePage 的偏好恢复、SearchPage 的延迟搜索及其他在线页面在保留于隐藏工作区时仍须具有活动/代次边界，不能在旧 Future 结束时重新申请新许可。补齐后组合生产 AppShell/LocalStartupHome、顶部模式控件与工作区设置卡片，再默认本地启动。播放命名空间、下载任务白名单与真实设备验收继续保留为未完成范围。
+
+提交状态：本轮再次尝试原子签名提交已暂存切片 117，1Password 返回 failed to fill whole buffer / failed to write commit object，未生成提交，最新已提交记录仍为 ea4218b。117 暂存边界保持，后续切片及独立 HTTP 夹具仍在工作区；没有暂存用户未跟踪文档、绕过签名或推送。
+
+补记：1Password 签名恢复后，原生上下文生命周期已签名提交为 eec742e，独立视频夹具提交为 3fb01fc。切片 118/119/121/124 的原始许可接纳、插件绑定、网络设置恢复与更新/通用请求采用按同一插件操作隔离功能合并入本提交；应用所有者与 UI 仍分开提交。当前再次验证 plugin 筛选 25 项通过、1 项既有 smoke 忽略，lx_update_workspace_tests 3 项通过；相关八个 Flutter 文件 19 项通过。

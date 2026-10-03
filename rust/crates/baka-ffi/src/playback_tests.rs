@@ -8,6 +8,8 @@ fn result(ptr: *mut c_char) -> Value {
     serde_json::from_str(raw.to_str().unwrap()).unwrap()
 }
 fn call(engine: *mut BakaEngine, entry: &str, args: Value) -> Value {
+    let permit = unsafe { &*engine }.lx_network.workspace.admit(baka_core::workspace::NetworkCapability::Plugin).ok().map(|request| request.guard().cache_scope()).filter(|value| value.is_object());
+    let args = if permit.is_some() { json!({"args":args,"workspacePermit":permit}) } else { args };
     let platform = CString::new("test").unwrap();
     let entry = CString::new(entry).unwrap();
     let args = CString::new(args.to_string()).unwrap();

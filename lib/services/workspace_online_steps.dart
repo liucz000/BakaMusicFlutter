@@ -16,6 +16,7 @@ WorkspaceStartupStep workspaceLxUpdatesStep(RustBridge bridge) =>
         throw StateError('workspace_startup_permit_expired');
       }
       bridge.startLxUpdates(
+        workspacePermit: permit.toNativeToken(),
         admission: () =>
             policy.isCurrent(permit, WorkspaceNetworkCapability.update),
       );

@@ -7,6 +7,7 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/workspace_playback_binding.dart';
+import 'package:baka_music/services/workspace_plugin_binding.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_runtime.dart';
 import 'package:baka_music/services/workspace_startup.dart';
@@ -104,6 +105,7 @@ void main() {
         final bridge = await RustBridge.ensureCore();
         final policy = WorkspaceService.native(bridge);
         await policy.restore();
+        final plugins = WorkspacePluginBinding(policy: policy, bridge: bridge);
         var starts = 0;
         var stops = 0;
         var failStop = false;
@@ -156,6 +158,7 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
           await runtime.close();
           runtime.dispose();
           binding.dispose();
+          plugins.dispose();
           policy.dispose();
           await audio.states.close();
           await audio.errors.close();

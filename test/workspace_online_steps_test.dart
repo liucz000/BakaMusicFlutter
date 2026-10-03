@@ -8,8 +8,13 @@ import 'workspace_service_test.dart' show NativeWorkspaceFixture;
 class Poller extends Fake implements RustBridge {
   Future<bool> Function()? admission;
   int starts = 0, stops = 0;
+  Map<String, dynamic>? permit;
   @override
-  void startLxUpdates({Future<bool> Function()? admission}) {
+  void startLxUpdates({
+    Future<bool> Function()? admission,
+    Map<String, dynamic>? workspacePermit,
+  }) {
+    permit = workspacePermit;
     starts++;
     this.admission = admission;
   }
@@ -40,6 +45,7 @@ void main() {
     final step = workspaceLxUpdatesStep(poller);
     await step.start(policy, permit);
     expect(poller.starts, 1);
+    expect(poller.permit, permit.toNativeToken());
     expect(await poller.admission!(), isTrue);
     await policy.switchMode(WorkspaceMode.local);
     expect(await poller.admission!(), isFalse);

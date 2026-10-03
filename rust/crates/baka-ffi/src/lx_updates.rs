@@ -1,6 +1,7 @@
 //! LX update preparation is native. Flutter only commits the validated source
 //! through its existing durable registry transaction (including rollback).
-use super::{BakaEngine, PluginHost};
+use super::{BakaEngine, PluginHost, plugin_lifecycle::Lease};
+use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
@@ -9,14 +10,9 @@ const LIMIT: usize = 5 * 1024 * 1024;
 async fn download(
     url: &str,
     network: &baka_plugin_host::lx_network::LxNetwork,
+    guard: &WorkspaceRequestGuard,
 ) -> Result<String, String> {
-    network
-        .workspace
-        .run(
-            baka_core::workspace::NetworkCapability::Update,
-            download_inner(url, network),
-        )
-        .await
+    guard.admit_followup()?.run(download_inner(url, network)).await
 }
 
 async fn download_inner(
@@ -57,10 +53,12 @@ async fn validate(
     source: &str,
     expected: &str,
     network: baka_plugin_host::lx_network::LxNetwork,
+    lease: &Lease,
 ) -> Result<(), String> {
-    let candidate = PluginHost::new_with_network("lx-update-validation", network)
+    let candidate = Arc::new(PluginHost::new_with_network("lx-update-validation", network)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?);
+    lease.observe(&candidate)?;
     candidate
         .load_lx_script(source, expected)
         .await
@@ -75,7 +73,17 @@ async fn validate(
     Ok(())
 }
 
-pub(super) async fn collect(engine: &BakaEngine) -> Value {
+pub(super) async fn collect(engine: &BakaEngine, args: &[Value]) -> Result<Value, String> {
+    let permit = args.first().and_then(|value| value.get("permit"))
+        .map(|value| serde_json::from_value::<baka_core::workspace::Permit>(value.clone()))
+        .transpose().map_err(|_| "workspace_update_permit_invalid")?;
+    let request = engine.lx_network.workspace.admit_platform(baka_core::workspace::NetworkCapability::Update, permit.as_ref())?;
+    let guard = request.guard();
+    let lease = guard.publish(|| engine.plugin_lifecycle.capture())?;
+    request.run(async { Ok(collect_inner(engine, &guard, &lease).await) }).await
+}
+
+async fn collect_inner(engine: &BakaEngine, guard: &WorkspaceRequestGuard, lease: &Lease) -> Value {
     let slots: Vec<_> = engine
         .hosts
         .lock()
@@ -103,7 +111,7 @@ pub(super) async fn collect(engine: &BakaEngine) -> Value {
             continue;
         }
         let prepared = async {
-            let source = download(url, &engine.lx_network).await?;
+            let source = download(url, &engine.lx_network, guard).await?;
             let old = host
                 .eval_json("lx.currentScriptInfo.rawScript")
                 .await
@@ -117,29 +125,29 @@ pub(super) async fn collect(engine: &BakaEngine) -> Value {
                     .as_str()
                     .ok_or("Missing LX name")?,
                 engine.lx_network.clone(),
+                lease,
             )
             .await?;
             Ok(Some(source))
         }
         .await;
-        // A slow download must never resurrect a removed/replaced generation.
-        if !engine
-            .hosts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&id)
-            .is_some_and(|current| Arc::ptr_eq(current, &slot))
-        {
-            continue;
-        }
-        let mut result = json!({"id":id,"snapshot":slot.metadata["_lazySnapshot"],
-            "expectedName":slot.metadata["platform"],"srcUrl":url});
-        match prepared {
-            Ok(Some(source)) => result["source"] = json!(source),
-            Ok(None) => result["unchanged"] = json!(true),
-            Err(error) => result["error"] = json!(error),
-        }
-        results.push(result);
+        // Slot identity and lease validity are checked under the publication
+        // lock. A removed/replaced slot or revoked epoch cannot emit an event.
+        let _ = slot.publish(|| {
+            if !engine.hosts.lock().unwrap_or_else(|p| p.into_inner()).get(&id)
+                .is_some_and(|current| Arc::ptr_eq(current, &slot)) {
+                return Ok(());
+            }
+            let mut result = json!({"id":id,"snapshot":slot.metadata["_lazySnapshot"],
+                "expectedName":slot.metadata["platform"],"srcUrl":url});
+            match prepared {
+                Ok(Some(source)) => result["source"] = json!(source),
+                Ok(None) => result["unchanged"] = json!(true),
+                Err(error) => result["error"] = json!(error),
+            }
+            results.push(result);
+            Ok(())
+        });
     }
     json!(results)
 }
@@ -150,6 +158,7 @@ mod tests {
     #[test]
     fn managed_local_blocks_update_download() {
         let network = baka_plugin_host::lx_network::LxNetwork::default();
+        let request = network.workspace.admit(baka_core::workspace::NetworkCapability::Update).unwrap();
         network
             .workspace
             .command(json!({
@@ -161,9 +170,9 @@ mod tests {
             .build()
             .unwrap();
         assert_eq!(
-            rt.block_on(download("http://127.0.0.1:9/update.js", &network))
+            rt.block_on(download("http://127.0.0.1:9/update.js", &network, &request.guard()))
                 .unwrap_err(),
-            "workspace_network_disabled"
+            "workspace_request_expired"
         );
     }
 
@@ -174,21 +183,25 @@ mod tests {
             .build()
             .unwrap();
         let code = "/**\n * @name Fixture\n */\nlx.on('request',()=> 'https://example.test/a');lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
+        let owner = Arc::new(super::super::plugin_lifecycle::Owner::default());
+        let lease = owner.capture().unwrap();
+        let network = baka_plugin_host::lx_network::LxNetwork::default();
+        let request = network.workspace.admit(baka_core::workspace::NetworkCapability::Update).unwrap();
         rt.block_on(async {
-            validate(code, "Fixture", Default::default()).await.unwrap();
+            validate(code, "Fixture", Default::default(), &lease).await.unwrap();
             assert!(
-                validate(code, "Different", Default::default())
+                validate(code, "Different", Default::default(), &lease)
                     .await
                     .unwrap_err()
                     .contains("name")
             );
             assert!(
-                validate("throw Error('broken')", "Fixture", Default::default())
+                validate("throw Error('broken')", "Fixture", Default::default(), &lease)
                     .await
                     .is_err()
             );
             assert!(
-                download("file:///tmp/plugin.js", &Default::default())
+                download("file:///tmp/plugin.js", &network, &request.guard())
                     .await
                     .is_err()
             );

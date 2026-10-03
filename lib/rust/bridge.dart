@@ -99,12 +99,20 @@ class _BakaFfi {
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
     Map<String, Object?> activation = const {},
+    Map<String, dynamic>? workspacePermit,
   }) {
     final pluginsPtr = _toNative(
       jsonEncode(
         reorderOnly
-            ? plugins.map((p) => p['platform']).toList()
-            : {'plugins': plugins, 'activation': activation},
+            ? {
+                'ids': plugins.map((p) => p['platform']).toList(),
+                'workspacePermit': ?workspacePermit,
+              }
+            : {
+                'plugins': plugins,
+                'activation': activation,
+                'workspacePermit': ?workspacePermit,
+              },
       ),
     );
     final result = (reorderOnly ? _reorderPlugins : _restorePlugins)(
@@ -122,11 +130,18 @@ class _BakaFfi {
     int engineAddress,
     String platform,
     String entry,
-    List<Object?> args,
-  ) {
+    List<Object?> args, {
+    Map<String, dynamic>? workspacePermit,
+  }) {
     final platformPtr = _toNative(platform);
     final entryPtr = _toNative(entry);
-    final argsPtr = _toNative(jsonEncode(args));
+    final argsPtr = _toNative(
+      jsonEncode(
+        workspacePermit == null || platform.isEmpty
+            ? args
+            : {'args': args, 'workspacePermit': workspacePermit},
+      ),
+    );
     final result = _call(
       Pointer<Void>.fromAddress(engineAddress),
       platformPtr,
@@ -203,6 +218,49 @@ class RustBridge {
   String get lxProxyUrl => _lxProxyUrl;
   bool get lxProbeMedia => _lxProbeMedia;
 
+  static Map<String, Object?> _savedLxNetwork(SharedPreferences prefs) {
+    var network = <String, Object?>{'proxyUrl': '', 'probeMedia': false};
+    try {
+      final saved = jsonDecode(prefs.getString('lx.network.v1') ?? '{}');
+      if (saved is Map) {
+        network = {
+          'proxyUrl': saved['proxyUrl'] is String ? saved['proxyUrl'] : '',
+          'probeMedia': saved['probeMedia'] == true,
+        };
+      }
+    } catch (_) {
+      /* Keep mobile defaults for malformed preferences. */
+    }
+    // A damaged preference must not prevent opening the settings that repair it.
+    final proxy = (network['proxyUrl'] as String).trim();
+    final proxyUri = Uri.tryParse(proxy);
+    if (proxy.isNotEmpty &&
+        (proxyUri == null ||
+            !const ['http', 'https'].contains(proxyUri.scheme) ||
+            proxyUri.host.isEmpty)) {
+      network['proxyUrl'] = '';
+    }
+    return network;
+  }
+
+  /// Restore only after explicit online entry, using its original permit.
+  /// Does not rewrite damaged preferences or create a transport client.
+  Future<void> restoreLxNetwork({
+    required Map<String, dynamic> workspacePermit,
+  }) async {
+    final permit = Map<String, dynamic>.unmodifiable(workspacePermit);
+    _requirePluginPermit(permit);
+    final prefs = await SharedPreferences.getInstance();
+    _requirePluginPermit(permit);
+    final network = _savedLxNetwork(prefs);
+    await callEntry('', '__lxNetwork', [
+      {...network, 'workspacePermit': permit},
+    ]);
+    _requirePluginPermit(permit);
+    _lxProxyUrl = network['proxyUrl'] as String;
+    _lxProbeMedia = network['probeMedia'] == true;
+  }
+
   Future<void> configureLxNetwork({
     required String proxyUrl,
     required bool probeMedia,
@@ -210,10 +268,17 @@ class RustBridge {
     if (_lxConfiguring) throw StateError(tr('插件操作正在进行'));
     _lxConfiguring = true;
     final previous = {'proxyUrl': _lxProxyUrl, 'probeMedia': _lxProbeMedia};
+    Map<String, dynamic>? permit;
     final next = {'proxyUrl': proxyUrl.trim(), 'probeMedia': probeMedia};
     try {
-      await callEntry('', '__lxNetwork', [next]);
+      permit = await _capturePluginPermit();
+      _requirePluginPermit(permit);
+      await callEntry('', '__lxNetwork', [
+        {...next, 'workspacePermit': ?permit},
+      ]);
+      _requirePluginPermit(permit);
       final prefs = await SharedPreferences.getInstance();
+      _requirePluginPermit(permit);
       try {
         if (!await prefs.setString('lx.network.v1', jsonEncode(next))) {
           throw StateError(tr('插件保存失败'));
@@ -222,10 +287,16 @@ class RustBridge {
         await prefs.reload();
         rethrow;
       }
+      _requirePluginPermit(permit);
       _lxProxyUrl = proxyUrl.trim();
       _lxProbeMedia = probeMedia;
-    } catch (_) {
-      await callEntry('', '__lxNetwork', [previous]);
+    } catch (error) {
+      if (!_workspacePluginError(error)) {
+        _requirePluginPermit(permit);
+        await callEntry('', '__lxNetwork', [
+          {...previous, 'workspacePermit': ?permit},
+        ]);
+      }
       rethrow;
     } finally {
       _lxConfiguring = false;
@@ -240,9 +311,18 @@ class RustBridge {
   final ValueNotifier<String?> lxUpdateError = ValueNotifier(null);
 
   Future<bool> Function()? _lxUpdateAdmission;
+  Map<String, dynamic>? _lxUpdatePermit;
 
   /// Production lifecycle hook; tests can call processLxUpdates explicitly.
-  void startLxUpdates({Future<bool> Function()? admission}) {
+  void startLxUpdates({
+    Future<bool> Function()? admission,
+    Map<String, dynamic>? workspacePermit,
+  }) {
+    _lxUpdateGeneration++;
+    _pendingLxUpdates.clear();
+    _lxUpdatePermit = workspacePermit == null
+        ? null
+        : Map<String, dynamic>.unmodifiable(workspacePermit);
     _lxUpdateAdmission = admission;
     _lxUpdatesStopped = false;
     _lxUpdateTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
@@ -253,6 +333,7 @@ class RustBridge {
   void stopLxUpdates() {
     _lxUpdatesStopped = true;
     _lxUpdateAdmission = null;
+    _lxUpdatePermit = null;
     _lxUpdateGeneration++;
     _pendingLxUpdates.clear();
     _lxUpdateTimer?.cancel();
@@ -263,20 +344,39 @@ class RustBridge {
     if (_lxUpdatesStopped || _checkingLxUpdates || _mutating) return;
     final admission = _lxUpdateAdmission;
     final generation = _lxUpdateGeneration;
+    final updatePermit = _lxUpdatePermit;
     bool isCurrent() => !_lxUpdatesStopped && generation == _lxUpdateGeneration;
     _checkingLxUpdates = true;
     try {
       if (admission != null && !await admission()) return;
       if (!isCurrent()) return;
-      final events = await callEntry('', '__lxUpdates', const []);
+      final pluginPermit = await _capturePluginPermit();
+      if (!isCurrent()) return;
+      _requireWorkspacePermit(updatePermit, 'update');
+      final events = await callEntry('', '__lxUpdates', [
+        {'permit': ?updatePermit},
+      ]);
+      _requireWorkspacePermit(updatePermit, 'update');
       if (!isCurrent()) return;
       if (admission != null && !await admission()) return;
       if (!isCurrent()) return;
-      _pendingLxUpdates.addAll((events as List).cast<Map<String, dynamic>>());
+      _pendingLxUpdates.addAll(
+        (events as List).cast<Map<String, dynamic>>().map(
+          (event) => {
+            ...event,
+            '_pluginPermit': pluginPermit,
+            '_updatePermit': updatePermit,
+          },
+        ),
+      );
       while (isCurrent() && _pendingLxUpdates.isNotEmpty && !_mutating) {
         if (admission != null && !await admission()) return;
         if (!isCurrent()) return;
         final event = _pendingLxUpdates.removeAt(0);
+        _requireWorkspacePermit(
+          event['_updatePermit'] as Map<String, dynamic>?,
+          'update',
+        );
         final id = event['id'] as String;
         final current = _installed
             .where((p) => p['platform'] == id)
@@ -309,17 +409,19 @@ class RustBridge {
                 'expectedLxName': event['expectedName'],
               },
             },
+            workspacePermit: event['_pluginPermit'] as Map<String, dynamic>?,
+            acquirePermit: false,
           );
           if (isCurrent()) {
             lxUpdateError.value = null;
           }
         } catch (error) {
-          if (!isCurrent()) return;
+          if (!isCurrent() || _workspacePluginError(error)) return;
           lxUpdateError.value = '${current['name']}: $error';
         }
       }
     } catch (error) {
-      if (!isCurrent()) return;
+      if (!isCurrent() || _workspacePluginError(error)) return;
       lxUpdateError.value = '$error';
     } finally {
       _checkingLxUpdates = false;
@@ -347,27 +449,77 @@ class RustBridge {
       pluginCatalog.where((plugin) => plugin.kind == 'lx').firstOrNull?.id;
   String? startupPluginError;
 
-  Future<void> restorePlugins() async {
+  /// Volatile permit captured before dispatch, never stored with plugin prefs.
+  Future<Map<String, dynamic>> Function()? pluginPermitProvider;
+
+  /// Begin admission before caller-owned asynchronous work. Never persist it.
+  Future<Map<String, dynamic>?> capturePluginPermit() => _capturePluginPermit();
+
+  Future<Map<String, dynamic>?> _capturePluginPermit() async {
+    final provider = pluginPermitProvider;
+    final permit = await provider?.call();
+    if (!identical(provider, pluginPermitProvider)) {
+      throw StateError('workspace_plugin_binding_changed');
+    }
+    return permit == null ? null : Map<String, dynamic>.unmodifiable(permit);
+  }
+
+  void _requirePluginPermit(Map<String, dynamic>? permit) =>
+      _requireWorkspacePermit(permit, 'plugin');
+
+  void _requireWorkspacePermit(
+    Map<String, dynamic>? permit,
+    String capability,
+  ) {
+    if (permit == null) return;
+    final current = jsonDecode(
+      _BakaFfi.instance.call(_engineAddress, '', '__workspace', [
+        {
+          'version': 1,
+          'command': {
+            'op': 'check',
+            'permit': permit,
+            'capability': capability,
+          },
+        },
+      ]),
+    );
+    if (current != true) {
+      throw StateError('workspace_${capability}_permit_expired');
+    }
+  }
+
+  static bool _workspacePluginError(Object error) =>
+      error is RustBridgeException && error.message.startsWith('workspace_') ||
+      error is StateError && error.message.toString().startsWith('workspace_');
+
+  Future<void> restorePlugins({Map<String, dynamic>? workspacePermit}) async {
+    final permit = workspacePermit ?? await _capturePluginPermit();
     final prefs = await SharedPreferences.getInstance();
+    _requirePluginPermit(permit);
     final raw = prefs.getString('plugins.sources.v1');
     if (raw == null) return;
     try {
       final list = _decodeInstalled(raw);
-      _installed = list;
-      _restorePluginMetadata(list);
       try {
         final restored = await _activate(
           list,
           activation: _legacyLxActivation(prefs),
+          workspacePermit: permit,
+          acquirePermit: false,
         );
         await _persistRestoredSnapshots(prefs, restored);
         startupPluginError = null;
         return;
-      } catch (_) {
+      } catch (error) {
+        if (_workspacePluginError(error)) rethrow;
         /* Identify individual failures below. */
       }
-      await _identifyBrokenPlugins(list, prefs);
+      _installed = list;
+      _restorePluginMetadata(list);
+      await _identifyBrokenPlugins(list, prefs, workspacePermit: permit);
     } catch (e) {
+      if (_workspacePluginError(e)) rethrow;
       startupPluginError = e.toString();
     }
   }
@@ -379,23 +531,28 @@ class RustBridge {
   /// 汇总成一行。
   Future<void> _identifyBrokenPlugins(
     List<Map<String, String>> list,
-    SharedPreferences prefs,
-  ) async {
+    SharedPreferences prefs, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
     var accepted = <Map<String, String>>[];
     final errors = <String>[];
     for (final plugin in list) {
       try {
-        accepted = await _activate([
-          ...accepted,
-          plugin,
-        ], activation: _legacyLxActivation(prefs));
+        accepted = await _activate(
+          [...accepted, plugin],
+          activation: _legacyLxActivation(prefs),
+          workspacePermit: workspacePermit,
+          acquirePermit: false,
+        );
       } catch (e) {
+        if (_workspacePluginError(e)) rethrow;
         plugin['enabled'] = 'false';
         plugin['error'] = e.toString();
         accepted.add(plugin);
         errors.add('${plugin['name']}: $e');
       }
     }
+    _requirePluginPermit(workspacePermit);
     _installed = _withPluginMetadata(accepted);
     if (await prefs.setString('plugins.sources.v1', jsonEncode(_installed))) {
       await prefs.remove('plugins.selectedLx');
@@ -408,7 +565,12 @@ class RustBridge {
     bool reorderOnly = false,
     bool notify = true,
     Map<String, Object?> activation = const {},
+    Map<String, dynamic>? workspacePermit,
+    bool acquirePermit = true,
   }) async {
+    final permit =
+        workspacePermit ??
+        (acquirePermit ? await _capturePluginPermit() : null);
     final payload = reorderOnly
         ? plugins.where((p) => p['enabled'] != 'false').toList()
         : plugins;
@@ -419,8 +581,10 @@ class RustBridge {
         payload,
         reorderOnly: reorderOnly,
         activation: activation,
+        workspacePermit: permit,
       ),
     );
+    _requirePluginPermit(permit);
     final restored = reorderOnly ? plugins : _adoptRegistry(catalogJson);
     if (reorderOnly) _adoptCatalog(catalogJson);
     if (notify) catalogRevision.value++;
@@ -431,25 +595,42 @@ class RustBridge {
     List<Map<String, String>> plugins, {
     bool reorderOnly = false,
     Map<String, Object?> activation = const {},
+    Map<String, dynamic>? workspacePermit,
+    bool acquirePermit = true,
   }) async {
     if (_mutating) throw StateError(tr("插件操作正在进行"));
     _mutating = true;
     _pluginContextRevision++;
     final previous = _installed;
+    Map<String, dynamic>? permit;
     try {
+      permit =
+          workspacePermit ??
+          (acquirePermit ? await _capturePluginPermit() : null);
       final restored = await _activate(
         plugins,
         reorderOnly: reorderOnly,
         notify: false,
         activation: activation,
+        workspacePermit: permit,
+        acquirePermit: false,
       );
       final prefs = await SharedPreferences.getInstance();
+      _requirePluginPermit(permit);
       final persisted = _withPluginMetadata(restored);
       await _saveRegistry(prefs, persisted);
       _installed = persisted;
       catalogRevision.value++;
-    } catch (_) {
-      await _activate(previous, reorderOnly: reorderOnly, notify: false);
+    } catch (error) {
+      if (!_workspacePluginError(error)) {
+        await _activate(
+          previous,
+          reorderOnly: reorderOnly,
+          notify: false,
+          workspacePermit: permit,
+          acquirePermit: false,
+        );
+      }
       rethrow;
     } finally {
       _mutating = false;
@@ -641,24 +822,37 @@ class RustBridge {
         .map((p) => p.platform)
         .toList();
     catalogRevision.value++;
+    Map<String, dynamic>? permit;
     try {
+      permit = await _capturePluginPermit();
       final payload = next.where((p) => p['enabled'] != 'false').toList();
       await Isolate.run(
-        () =>
-            _BakaFfi.instance.reloadPlugins(engine, payload, reorderOnly: true),
+        () => _BakaFfi.instance.reloadPlugins(
+          engine,
+          payload,
+          reorderOnly: true,
+          workspacePermit: permit,
+        ),
       );
       final prefs = await SharedPreferences.getInstance();
+      _requirePluginPermit(permit);
       await _saveRegistry(prefs, next);
-    } catch (_) {
+    } catch (error) {
       _installed = previous;
       pluginCatalog = previousCatalog;
       platforms = previousPlatforms;
       catalogRevision.value++;
-      final payload = previous.where((p) => p['enabled'] != 'false').toList();
-      await Isolate.run(
-        () =>
-            _BakaFfi.instance.reloadPlugins(engine, payload, reorderOnly: true),
-      );
+      if (!_workspacePluginError(error)) {
+        final payload = previous.where((p) => p['enabled'] != 'false').toList();
+        await Isolate.run(
+          () => _BakaFfi.instance.reloadPlugins(
+            engine,
+            payload,
+            reorderOnly: true,
+            workspacePermit: permit,
+          ),
+        );
+      }
       rethrow;
     } finally {
       _mutating = false;
@@ -947,27 +1141,7 @@ class RustBridge {
 
   static Future<RustBridge> _initialize(Map<String, String> sources) async {
     final prefs = await SharedPreferences.getInstance();
-    var network = <String, Object?>{'proxyUrl': '', 'probeMedia': false};
-    try {
-      final saved = jsonDecode(prefs.getString('lx.network.v1') ?? '{}');
-      if (saved is Map) {
-        network = {
-          'proxyUrl': saved['proxyUrl'] is String ? saved['proxyUrl'] : '',
-          'probeMedia': saved['probeMedia'] == true,
-        };
-      }
-    } catch (_) {
-      /* Keep mobile defaults for malformed preferences. */
-    }
-    // A damaged preference must not prevent opening the settings that repair it.
-    final proxy = (network['proxyUrl'] as String).trim();
-    final proxyUri = Uri.tryParse(proxy);
-    if (proxy.isNotEmpty &&
-        (proxyUri == null ||
-            !const ['http', 'https'].contains(proxyUri.scheme) ||
-            proxyUri.host.isEmpty)) {
-      network['proxyUrl'] = '';
-    }
+    final network = _savedLxNetwork(prefs);
     final restoredNetwork = network;
     final activation = _legacyLxActivation(prefs);
     final raw = prefs.getString('plugins.sources.v1');
@@ -1125,19 +1299,44 @@ class RustBridge {
   }
 
   /// 搜索。返回 (曲目列表, 是否已到底)。
-  Future<(List<Track>, bool)> search(String platform, String query, int page) {
-    final engine = _engineAddress;
+  Future<(List<Track>, bool)> search(
+    String platform,
+    String query,
+    int page, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    final permit = workspacePermit == null
+        ? await _capturePluginPermit()
+        : Map<String, dynamic>.unmodifiable(workspacePermit);
+    _requirePluginPermit(permit);
     final route = pluginFor(platform)?.id ?? platform;
-    return Isolate.run(() async {
-      final raw = _BakaFfi.instance.call(engine, route, 'search', [
-        query,
-        page,
-        'music',
-      ]);
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      return _parseSearch(json, platform);
-    });
+    final result = await _searchWorker(
+      _engineAddress,
+      route,
+      platform,
+      query,
+      page,
+      permit,
+    );
+    _requirePluginPermit(permit);
+    return result;
   }
+
+  static Future<(List<Track>, bool)> _searchWorker(
+    int engine,
+    String route,
+    String platform,
+    String query,
+    int page,
+    Map<String, dynamic>? permit,
+  ) => Isolate.run(() {
+    final raw = _BakaFfi.instance.call(engine, route, 'search', [
+      query,
+      page,
+      'music',
+    ], workspacePermit: permit);
+    return _parseSearch(jsonDecode(raw) as Map<String, dynamic>, platform);
+  });
 
   Future<Track> getMusicInfo(Track track) async {
     if (track.isLocal) return track;
@@ -1264,13 +1463,17 @@ class RustBridge {
 
   /// 取播放地址（含必需请求头，如 bilibili 的 Referer）。
   /// 插件合法返回 null（拿不到 URL）时抛异常，由上层决定降级。
-  Future<MediaSource> getMediaSource(Track track, {String quality = '128k'}) {
+  Future<MediaSource> getMediaSource(
+    Track track, {
+    String quality = '128k',
+  }) async {
     if (track.isLocal) {
       return Future.error(
         StateError('local_playback_requires_library_resolver'),
       );
     }
-    final engine = _engineAddress;
+    final permit = await _capturePluginPermit();
+    _requirePluginPermit(permit);
     final lx = pluginFor(selectedLxId ?? '');
     final source = lxSourceFor(track);
     final useLx =
@@ -1279,25 +1482,24 @@ class RustBridge {
         ? lx.id
         : (pluginFor(track.platform)?.id ?? track.platform);
     final trackJson = track.toPluginJson();
-    return Isolate.run(() {
-      final raw = _BakaFfi.instance.call(engine, platform, 'getMediaSource', [
-        trackJson,
-        quality,
-        if (useLx) source,
-      ]);
-      final json = jsonDecode(raw);
-      if (json is Map<String, dynamic> &&
-          json['url'] is String &&
-          RegExp(
-            r'^https?://',
-            caseSensitive: false,
-          ).hasMatch(json['url'] as String)) {
-        return MediaSource.fromJson(json);
-      }
-      throw RustBridgeException(
-        'plugin returned no url (platform: $platform, quality: $quality)',
-      );
-    });
+    final raw = await _pluginRaw(_engineAddress, platform, 'getMediaSource', [
+      trackJson,
+      quality,
+      if (useLx) source,
+    ], permit);
+    _requirePluginPermit(permit);
+    final json = jsonDecode(raw);
+    if (json is Map<String, dynamic> &&
+        json['url'] is String &&
+        RegExp(
+          r'^https?://',
+          caseSensitive: false,
+        ).hasMatch(json['url'] as String)) {
+      return MediaSource.fromJson(json);
+    }
+    throw RustBridgeException(
+      'plugin returned no url (platform: $platform, quality: $quality)',
+    );
   }
 
   /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。
@@ -1318,9 +1520,14 @@ class RustBridge {
     return result;
   }
 
-  Future<LyricText> getLyric(Track track, {bool useAssociatedSource = true}) {
+  Future<LyricText> getLyric(
+    Track track, {
+    bool useAssociatedSource = true,
+  }) async {
     // Read afresh: sidecars can change without a media rescan or queue mutation.
     if (track.isLocal) return _getLocalLyric(track);
+    final permit = await _capturePluginPermit();
+    _requirePluginPermit(permit);
     final source = useAssociatedSource
         ? playbackQueue({
             'command': 'lyricSourceGet',
@@ -1340,15 +1547,20 @@ class RustBridge {
     final key = jsonEncode([
       engine,
       catalogRevision.value,
+      permit,
       platform,
       trackJson,
     ]);
     final existing = _lyricRequests[key];
-    if (existing != null) return existing;
+    if (existing != null) {
+      final result = await existing;
+      _requirePluginPermit(permit);
+      return result;
+    }
     if (_lyricRequests.length >= 32) {
       _lyricRequests.remove(_lyricRequests.keys.first);
     }
-    final request = _fetchLyric(engine, platform, trackJson);
+    final request = _fetchLyric(engine, platform, trackJson, permit);
     _lyricRequests[key] = request;
     unawaited(
       request.then<void>(
@@ -1366,7 +1578,9 @@ class RustBridge {
         },
       ),
     );
-    return request;
+    final result = await request;
+    _requirePluginPermit(permit);
+    return result;
   }
 
   // Keep isolate closures separate from cache bookkeeping: Futures are not
@@ -1375,11 +1589,12 @@ class RustBridge {
     int engine,
     String platform,
     Map<String, dynamic> trackJson,
+    Map<String, dynamic>? permit,
   ) {
     return Isolate.run(() {
       final raw = _BakaFfi.instance.call(engine, platform, 'getLyric', [
         trackJson,
-      ]);
+      ], workspacePermit: permit);
       final json = jsonDecode(raw);
       if (json is Map<String, dynamic>) {
         if (json['parseError'] != null) {
@@ -1403,14 +1618,40 @@ class RustBridge {
   }
 
   /// 通用入口调用（歌词等后续功能走这里）。
-  Future<Object?> callEntry(String platform, String entry, List<Object?> args) {
-    final engine = _engineAddress;
+  Future<Object?> callEntry(
+    String platform,
+    String entry,
+    List<Object?> args, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    final permit = platform.isEmpty
+        ? null
+        : workspacePermit == null
+        ? await _capturePluginPermit()
+        : Map<String, dynamic>.unmodifiable(workspacePermit);
+    _requirePluginPermit(permit);
     final route = pluginFor(platform)?.id ?? platform;
-    return Isolate.run(() {
-      final raw = _BakaFfi.instance.call(engine, route, entry, args);
-      return jsonDecode(raw);
-    });
+    final raw = await _pluginRaw(_engineAddress, route, entry, args, permit);
+    _requirePluginPermit(permit);
+    return jsonDecode(raw);
   }
+
+  // Keep worker captures separate from facade/provider Futures.
+  static Future<String> _pluginRaw(
+    int engine,
+    String route,
+    String entry,
+    List<Object?> args,
+    Map<String, dynamic>? permit,
+  ) => Isolate.run(
+    () => _BakaFfi.instance.call(
+      engine,
+      route,
+      entry,
+      args,
+      workspacePermit: permit,
+    ),
+  );
 
   /// 重新下载并替换备份中登记的插件。替换是 Rust 侧原子的：所有脚本先
   /// 建立新 QuickJS context，全部加载成功后才换入运行 catalog。
