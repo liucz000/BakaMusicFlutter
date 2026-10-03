@@ -85,7 +85,7 @@ class WorkspaceRuntime extends ChangeNotifier {
   /// Called explicitly by bootstrap for a remembered online preference. The
   /// constructor deliberately does not activate any producers.
   Future<void> activateRestoredMode() =>
-      switchMode(policy.snapshot!.activeMode);
+      switchMode(policy.snapshot!.startupTarget);
 
   Future<void> switchMode(WorkspaceMode next) => _serialize(() async {
     _transitioning = true;

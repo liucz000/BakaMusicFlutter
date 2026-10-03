@@ -131,9 +131,8 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   });
   final engine = failures.guard('engineAndPlugins', () async {
     if (_localStartup) {
-      final policy = await WorkspaceService.open();
+      final policy = await WorkspaceService.open(localBootstrap: true);
       playbackWorkspace = policy;
-      await policy.switchMode(WorkspaceMode.local);
       application = WorkspaceApplication.attach(
         policy: policy,
         bridge: RustBridge.instance,
@@ -200,6 +199,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   await download;
   if (_localStartup) {
     failures.throwFirst();
+    await application!.activateStartup();
     return;
   }
   await failures.guard(

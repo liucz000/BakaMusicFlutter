@@ -28,6 +28,7 @@ class _Harness {
   final downloads = ValueNotifier(0);
   final commands = <Map<String, Object?>>[];
   int starts = 0, stops = 0;
+  bool failStart = false;
   Completer<void>? startBarrier;
   late final policy = WorkspaceService(
     invoke: (command) async {
@@ -49,6 +50,7 @@ class _Harness {
           (_, _) async {
             starts++;
             await startBarrier?.future;
+            if (failStart) throw StateError('fixture startup unavailable');
           },
           stop: () async {
             stops++;
@@ -170,6 +172,36 @@ void main() {
           find.byKey(const ValueKey('workspace-mode-control')),
           findsNothing,
         );
+        await h.runtime.close();
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    },
+  );
+
+  testWidgets(
+    'startup fallback error is visible without a UI request and clears after retry',
+    (tester) async {
+      await tester.runAsync(() async {
+        final h = _Harness();
+        await h.open();
+        await h.runtime.unlock(confirmed: true);
+        h.failStart = true;
+        await expectLater(
+          h.runtime.switchMode(WorkspaceMode.online),
+          throwsA(isA<WorkspaceRuntimeFailure>()),
+        );
+        await h.mount(tester);
+        expect(h.runtime.mode, WorkspaceMode.local);
+        expect(find.text(tr('工作区切换失败，请重试。')), findsOneWidget);
+        expect(
+          find.textContaining('fixture startup unavailable'),
+          findsNothing,
+        );
+        h.failStart = false;
+        await tester.tap(find.text(tr('在线音乐')));
+        await tester.pumpAndSettle();
+        expect(h.runtime.mode, WorkspaceMode.online);
+        expect(find.text(tr('工作区切换失败，请重试。')), findsNothing);
         await h.runtime.close();
         await tester.pumpWidget(const SizedBox.shrink());
       });

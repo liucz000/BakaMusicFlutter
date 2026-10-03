@@ -110,6 +110,24 @@ class WorkspaceApplication {
   Future<void>? _closing;
   bool _disposed = false;
 
+  /// A remembered online start may fall back to the usable local workspace,
+  /// but only after the runtime has fully revoked and stopped its producers.
+  /// Failed/unconfirmed cleanup remains a bootstrap error.
+  Future<void> activateStartup() async {
+    try {
+      await runtime.activateRestoredMode();
+    } catch (_) {
+      if (!runtime.operational ||
+          runtime.hasPendingCleanup ||
+          runtime.mode != WorkspaceMode.local ||
+          policy.snapshot!.activeMode != WorkspaceMode.local ||
+          policy.snapshot!.networkAllowed) {
+        rethrow;
+      }
+      // runtime.error stays observable through the shared mode control.
+    }
+  }
+
   Future<void> close() => _closing ??= runtime.close();
 
   /// Called after root consumers are unmounted and close has succeeded.

@@ -1,20 +1,57 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'workspace_service_test.dart' show NativeWorkspaceFixture;
+
+// A separate closure scope must not capture the live HttpServer/test context.
+Future<Object?> _request(
+  int address,
+  String url,
+  Map<String, dynamic>? permit,
+) => Isolate.run(
+  () => NativeWorkspaceFixture.invokeAt(
+    address,
+    'auto:startup-admission.js',
+    'run',
+    {
+      'args': [url],
+      'workspacePermit': permit,
+    },
+  ),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
   test(
     'core and remembered-online startup block real HTTP until durable ack',
     () async {
       SharedPreferences.setMockInitialValues({});
       final bridge = await RustBridge.ensureCore();
+      const source = '''
+const axios = require('axios');
+module.exports = {platform:'Startup admission', run:async (url) => {
+  try { return (await axios.get(url, {timeout: 2000})).data; }
+  catch (error) { return String(error); }
+}};
+''';
+      // Core bootstrap cannot initialize a plugin before an original permit exists.
+      await expectLater(
+        bridge.importPlugin('startup-admission.js', source, kind: 'native'),
+        throwsA(
+          isA<RustBridgeException>().having(
+            (e) => e.message,
+            'native admission',
+            contains('workspace_permit_required'),
+          ),
+        ),
+      );
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
       var received = 0;
@@ -23,22 +60,26 @@ void main() {
         request.response.write('ready');
         request.response.close();
       });
-      await bridge.importPlugin('startup-admission.js', '''
-const axios = require('axios');
-module.exports = {platform:'Startup admission', run:async (url) => {
-  try { return (await axios.get(url)).data; }
-  catch (error) { return String(error); }
-}};
-''', kind: 'native');
-      Future<Object?> request() => bridge
-          .callEntry('Startup admission', 'run', [
-            'http://127.0.0.1:${server.port}/test',
-          ])
-          .timeout(const Duration(seconds: 5));
-      // No preference owner exists yet: ensureCore already enabled enforcement.
-      expect(await request(), contains('workspace_network_disabled'));
+      // A retained source fixture starts pending, then enters the same native
+      // snapshot boundary used by ensureCore. No JavaScript has run yet.
+      final native = NativeWorkspaceFixture(
+        sources: {'auto:startup-admission.js': source},
+      );
+      addTearDown(native.dispose);
+      native.call({'op': 'snapshot'});
+      final address = native.engine.address;
+      final url = 'http://127.0.0.1:${server.port}/test';
+      Future<Object?> request({Map<String, dynamic>? permit}) =>
+          _request(address, url, permit);
+      final denied = throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'missing original permit',
+          contains('workspace_permit_required'),
+        ),
+      );
+      await expectLater(request(), denied);
       expect(received, 0);
-
       var stored = jsonEncode({
         'version': 1,
         'onlineUnlocked': true,
@@ -46,12 +87,9 @@ module.exports = {platform:'Startup admission', run:async (url) => {
         'lastMode': 'online',
       });
       var failWrite = true;
-      final enteredWrite = Completer<void>();
-      final releaseWrite = Completer<void>();
+      final enteredWrite = Completer<void>(), releaseWrite = Completer<void>();
       final owner = WorkspaceService(
-        invoke: (command) => bridge.callEntry('', '__workspace', [
-          {'version': 1, 'command': command},
-        ]),
+        invoke: (command) async => native.call(command),
         read: () async => stored,
         write: (value) async {
           if (failWrite) {
@@ -65,20 +103,22 @@ module.exports = {platform:'Startup admission', run:async (url) => {
       addTearDown(owner.dispose);
       final rejected = expectLater(owner.restore(), throwsStateError);
       await enteredWrite.future;
-      expect(owner.operational, isFalse);
-      expect(await request(), contains('workspace_network_disabled'));
+      expect(owner.operational, false);
+      await expectLater(request(), denied);
       expect(received, 0);
       releaseWrite.complete();
       await rejected;
-      expect(await request(), contains('workspace_network_disabled'));
+      await expectLater(request(), denied);
       expect(received, 0);
       failWrite = false;
       await owner.restore();
       expect(owner.snapshot!.activeMode, WorkspaceMode.online);
-      expect(owner.snapshot!.activationPending, isFalse);
-      expect(owner.operational, isTrue);
-      expect(await request(), 'ready');
+      expect(owner.snapshot!.activationPending, false);
+      final token = (await owner.acquire(WorkspaceNetworkCapability.plugin))
+          .toNativeToken();
+      expect(await request(permit: token), 'ready');
       expect(received, 1);
+      await owner.fault();
     },
   );
 }

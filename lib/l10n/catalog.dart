@@ -995,6 +995,10 @@ const english = <String, String>{
   "上移": "Move up",
   "下移": "Move down",
   "下载停止失败，请重试": "Downloads could not be stopped. Try again.",
+  "工作区": "Workspace",
+  "记住上次工作区": "Remember last workspace",
+  "关闭时始终从本地音乐启动；开启后记住上次使用的工作区。": "When off, always start with local music. When on, remember the last workspace.",
+  "工作区设置保存失败": "Could not save workspace settings.",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -1954,4 +1958,8 @@ const traditionalChinese = <String, String>{
   "上移": "上移",
   "下移": "下移",
   "下载停止失败，请重试": "下載停止失敗，請重試",
+  "工作区": "工作區",
+  "记住上次工作区": "記住上次工作區",
+  "关闭时始终从本地音乐启动；开启后记住上次使用的工作区。": "關閉時一律從本機音樂啟動；開啟後記住上次使用的工作區。",
+  "工作区设置保存失败": "工作區設定儲存失敗",
 };

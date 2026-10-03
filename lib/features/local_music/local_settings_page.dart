@@ -6,6 +6,7 @@ import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
 import '../settings/appearance_preferences.dart';
+import '../settings/workspace_preferences.dart';
 import '../settings/about_page.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 
@@ -38,6 +39,7 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
             ),
           ),
           const SizedBox(height: 16),
+          const WorkspacePreferences(),
           MiuixSmallTitle(tr('外观')),
           AppearancePreferences(onError: () => setState(() => _failed = true)),
           if (_failed)

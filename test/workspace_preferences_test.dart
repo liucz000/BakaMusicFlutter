@@ -1,0 +1,204 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/settings/workspace_preferences.dart';
+import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/workspace_runtime.dart';
+import 'package:baka_music/services/workspace_service.dart';
+import 'package:baka_music/services/workspace_startup.dart';
+import 'package:baka_music/widgets/baka_card.dart';
+import 'package:baka_music/widgets/workspace_controls_scope.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'workspace_service_test.dart' show NativeWorkspaceFixture;
+
+class _Player extends Fake implements PlayerService {
+  @override
+  String? get continuablePlaybackSession => null;
+  @override
+  final currentTrack = ValueNotifier<Track?>(null);
+}
+
+void main() {
+  for (final fail in [false, true]) {
+    testWidgets(
+      'shared workspace card persists before adopting startup choice: fail=$fail',
+      (tester) async {
+        await tester.runAsync(() async {
+          tester.view.physicalSize = fail
+              ? const Size(844, 390)
+              : const Size(320, 600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final native = NativeWorkspaceFixture();
+          String? stored;
+          bool failWrite = false;
+          Completer<void>? entered, release;
+          final policy = WorkspaceService(
+            invoke: (command) async => native.call(command),
+            read: () async => stored,
+            write: (value) async {
+              if (release != null) {
+                entered!.complete();
+                await release.future;
+              }
+              if (failWrite) throw StateError('fixture save failed');
+              stored = value;
+            },
+          );
+          await policy.restore();
+          var starts = 0, stops = 0;
+          final runtime = WorkspaceRuntime(
+            policy: policy,
+            onlineSteps: [
+              WorkspaceStartupStep(
+                WorkspaceNetworkCapability.download,
+                (_, _) async {
+                  starts++;
+                },
+                stop: () async {
+                  stops++;
+                },
+              ),
+            ],
+          );
+          final player = _Player(), downloads = ValueNotifier(0);
+          await tester.pumpWidget(
+            MiuixSystemTheme(
+              child: MaterialApp(
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(2)),
+                  child: child!,
+                ),
+                home: Scaffold(
+                  body: WorkspaceControlsScope(
+                    runtime: runtime,
+                    player: player,
+                    activeDownloads: downloads,
+                    child: const SingleChildScrollView(
+                      child: WorkspacePreferences(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          try {
+            expect(
+              find.byKey(const ValueKey('workspace-settings-card')),
+              findsNothing,
+            );
+            await runtime.unlock(confirmed: true);
+            await tester.pumpAndSettle();
+            expect(starts, 0);
+            final preference = find.byKey(
+              const ValueKey('workspace-startup-preference'),
+            );
+            expect(
+              find.ancestor(of: preference, matching: find.byType(BakaCard)),
+              findsOneWidget,
+            );
+            expect(
+              tester.widget<MiuixSwitchPreference>(preference).value,
+              false,
+            );
+            final epoch = policy.snapshot!.epoch;
+            entered = Completer<void>();
+            release = Completer<void>();
+            failWrite = fail;
+            await tester.tap(find.text(tr('记住上次工作区')));
+            await entered.future;
+            await tester.pump();
+            expect(
+              tester.widget<MiuixSwitchPreference>(preference).value,
+              false,
+            );
+            expect(
+              tester.widget<MiuixSwitchPreference>(preference).enabled,
+              false,
+            );
+            release.complete();
+            for (var i = 0; i < 200 && runtime.busy; i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 5));
+              await tester.pump();
+            }
+            release = null;
+            await tester.pumpAndSettle();
+            if (fail) {
+              expect(policy.operational, true);
+              expect(policy.nativeFaultConfirmed, false);
+              expect(policy.snapshot!.networkAllowed, false);
+              expect(jsonDecode(stored!)['startupMode'], 'local');
+              expect(find.text(tr('工作区设置保存失败')), findsOneWidget);
+              expect(
+                tester.widget<MiuixSwitchPreference>(preference).value,
+                false,
+              );
+              expect(
+                tester.widget<MiuixSwitchPreference>(preference).enabled,
+                true,
+              );
+              failWrite = false;
+              await tester.tap(find.text(tr('记住上次工作区')));
+              await tester.pumpAndSettle();
+              expect(
+                tester.widget<MiuixSwitchPreference>(preference).value,
+                true,
+              );
+              expect(jsonDecode(stored!)['startupMode'], 'rememberLast');
+              expect(starts, 0);
+            } else {
+              expect(
+                tester.widget<MiuixSwitchPreference>(preference).value,
+                true,
+              );
+              expect(jsonDecode(stored!)['startupMode'], 'rememberLast');
+              expect(policy.snapshot!.epoch, epoch);
+              expect(starts, 0);
+              await tester.tap(find.text(tr('在线音乐')));
+              await tester.pumpAndSettle();
+              expect(runtime.mode, WorkspaceMode.online);
+              expect(starts, 1);
+              downloads.value = 2;
+              await tester.tap(find.text(tr('本地音乐')));
+              await tester.pumpAndSettle();
+              expect(
+                find.text(tr('切换后暂停 {0} 个下载任务，保留下载进度。', [2])),
+                findsOneWidget,
+              );
+              await tester.ensureVisible(find.text(tr('取消')));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text(tr('取消')));
+              await tester.pumpAndSettle();
+              expect(runtime.mode, WorkspaceMode.online);
+              expect(stops, 0);
+              await tester.tap(find.text(tr('记住上次工作区')));
+              await tester.pumpAndSettle();
+              expect(jsonDecode(stored!)['startupMode'], 'local');
+              expect(runtime.mode, WorkspaceMode.online);
+              expect(
+                tester.widget<MiuixSwitchPreference>(preference).value,
+                false,
+              );
+            }
+            expect(tester.takeException(), isNull);
+          } finally {
+            if (release?.isCompleted == false) release!.complete();
+            await tester.pumpWidget(const SizedBox.shrink());
+            await runtime.close();
+            runtime.dispose();
+            policy.dispose();
+            native.dispose();
+            downloads.dispose();
+            player.currentTrack.dispose();
+          }
+        });
+      },
+    );
+  }
+}

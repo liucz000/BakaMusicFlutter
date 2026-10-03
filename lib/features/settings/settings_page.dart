@@ -34,6 +34,7 @@ import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import '../../services/background_playback.dart';
 import 'appearance_preferences.dart';
+import 'workspace_preferences.dart';
 import 'about_page.dart';
 import 'track_tap_preference.dart';
 import 'audio_mixing_preference.dart';
@@ -480,6 +481,7 @@ class _SettingsPageState extends State<SettingsPage> {
         bottom: widget.padding.bottom + 32,
       ),
       children: [
+        const WorkspacePreferences(),
         MiuixSmallTitle(tr("外观")),
         AppearancePreferences(
           onError: () => widget.snackbarHost.showSnackbar(tr("外观设置保存失败")),

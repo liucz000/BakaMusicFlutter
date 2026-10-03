@@ -147,7 +147,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
                   ),
                 ),
               ),
-            if (_failed)
+            if (_failed || widget.runtime.error is WorkspaceRuntimeFailure)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Semantics(

@@ -2064,3 +2064,22 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 范围与下一步：BAKA_LOCAL_STARTUP 仍是 opt-in，默认入口尚未迁移，本地入口仍限 Android。共享工作区设置卡片与记忆启动实际接线、播放器状态命名空间、下载白名单、其他延时生产者核对及真实源权限/外置卷/后台/重启验收仍待完成；安卓只使用原始音乐源文件，未增加复制。继续 P0，P1 未启动。
 
 提交状态：已检查本切片八个暂存路径及 diff，未包含用户未跟踪文档或产物。签名进程在观察期间仍存活，持续轮询同一执行句柄后终止并返回 1Password: failed to fill whole buffer / failed to write commit object；未生成本切片提交，HEAD 仍为 589c4bc。本切片保留在工作区与暂存区，没有绕过签名、推送或把整个功能标记完成。签名恢复后使用同一原子边界提交。
+
+
+## 切片 129：共享工作区设置与不丢失记忆的本地停驻启动
+
+- 两侧设置页都接入同一个 WorkspacePreferences/BakaCard，模式选择与记忆启动开关都在卡片内，复用共享 Miuix 标题、间距、分隔线和模式确认控件。WorkspaceControlsScope 只传递应用运行时、播放器与下载计数，不打开任何服务；未解锁或非托管旧入口不显示工作区卡片。启动偏好只在持久化及 Rust 提交成功后改变显示值；保存前失败保留旧值、提示并允许重试；运行时不可用时控件禁用。修改偏好不立即切换或启动在线服务。翻译更新 en/zh_Hant 源 JSON 并重新生成 catalog。
+- 修正 main 原先 restore → switch(local) 会覆盖 lastMode 的问题。Rust 增加 restoreLocalDeferred 与快照 startupTarget：初始化期间 activeMode 固定本地、网络能力关闭，同时保留经过验证的设备 startupMode/lastMode。设备持久化确认仍需 activateRestored；确认本地启动也不直接放行在线能力。WorkspaceService.localBootstrap 使用该协议，并发 open 只创建同一所有者，拒绝更换启动策略。旧 restoreDeferred 行为保留；缺失/损坏/不合法偏好仍回到纯本地。
+- main 在应用绑定、单一播放器本地状态恢复完成后调用 WorkspaceApplication.activateStartup，再按 Rust 的启动目标进入工作区。记忆在线失败只有在所有者仍可用、原生确认本地/断网且清理完成时回退本地，保留运行时错误供模式控件显示通用可重试提示；清理失败或不确定状态仍向 bootstrap 抛错，不假装本地成功。失败回退记录实际停留本地，下次不反复自动尝试在线；startupMode 偏好仍保留。
+- WORKSPACE_HELP 记录开发入口里的切换、启动偏好、回退和保存失败行为；Android 默认发布入口仍未迁移，不能把 opt-in 的记忆启动接线当作所有升级/旧队列/备份/深链迁移完成。没有音乐文件 I/O 或复制兜底变化。
+
+验证：baka-core workspace 24 项通过（新增本地停驻/原始目标、缺失损坏偏好、旧协议兼容测试），baka-ffi workspace 11 项、playlist_sync 6 项通过。cargo build -p baka-ffi 成功，复制根 DLL 后 SHA-256 匹配。workspace_local_bootstrap、workspace_preferences、workspace_application_bootstrap、workspace_startup_fallback、workspace_startup_cleanup_failure、workspace_runtime、workspace_service、workspace_startup_admission、workspace_application、workspace_home、workspace_mode_control、workspace_shell、local_workspace_shell、app_startup_logo、规定导航三文件、localization、settings_keyboard_layout 共十九个 Flutter 文件 125 项通过。新增真实应用所有者的成功启动、回退/重试及拒绝清理失败；共享设置卡片实际点击、持久化等待、失败重试、旧值保留、下载确认取消，以及 200% 字体窄竖/窄横布局；启动准入用真实回环 HTTP，持久确认前零请求、原始许可确认后一次请求。各筛选只代表其范围，不是全部原生库通过。Dart 格式、dart analyze lib test 与 diff 检查通过；回环测试临时 NO_PROXY 并恢复。没有 Android/Apple 构建或设备证据。
+
+测试过程：首次设置夹具错误预期持久化前失败会 fault，读回既有事务确认写失败不改变状态后改为验证旧值/可重试，无生产事务弱化。旧启动 HTTP 夹具在 ensureCore 后无许可导入插件，已不符合原始许可协议；现在先验证 core 拒绝导入，再用仅带待初始化来源的独立 ABI 引擎经过相同 snapshot 准入边界，工作线程持原始 Plugin token 发真实请求。测试辅助 invokeAt 只存在于测试代码，没有给生产增加绕过入口。Isolate.run 嵌套闭包会捕获服务器，提取独立参数作用域；JS 回环 fixture 限定 2 秒 HTTP 超时，等待工作线程完成后释放引擎。大字体确认层需要滚动到取消，夹具使用 ensureVisible 后真实点击，没有关闭命中告警。回退夹具对原生拒绝的异常类型改为精确 RustBridgeException/network_disabled 断言。
+
+提交状态：本轮检查切片 128 八个暂存路径后重试同一原子提交，Git/1Password 最终仍返回 failed to fill whole buffer / failed to write commit object，未生成提交，HEAD 保持 589c4bc。128 暂存边界保留；129 完整功能、相关测试和文档留在工作区，未混入 128 暂存区，没有绕过签名或推送。用户未跟踪文档、DLL/构建/测试产物不进入提交。
+
+下一步：优先实现播放器两侧队列/状态命名空间与跨工作区恢复，核对下载任务白名单和其他延时生产者，再完成 Android 默认本地入口和升级/旧队列/备份/深链迁移及源权限/外置卷/后台/重启设备验收。继续 P0，P1 未启动，完整目标保持未完成。
+
+
+签名恢复（2026-10-03）：切片 128 已按原子边界签名提交为 04993ad，包含对应当前流测试的明确分段点击修正。上述签名失败为当时的历史记录；本提交仅包含切片 129 的共享设置与本地停驻启动、相关测试和文档，没有音乐复制或设备验收声明。最终后续组合回归 34 文件 216 项通过，dart analyze lib test 无问题；后续队列变更仍单独提交，未推送。

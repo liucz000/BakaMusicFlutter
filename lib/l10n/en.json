@@ -942,5 +942,9 @@
   "编辑歌单": "Edit playlist",
   "上移": "Move up",
   "下移": "Move down",
-  "下载停止失败，请重试": "Downloads could not be stopped. Try again."
+  "下载停止失败，请重试": "Downloads could not be stopped. Try again.",
+  "工作区": "Workspace",
+  "记住上次工作区": "Remember last workspace",
+  "关闭时始终从本地音乐启动；开启后记住上次使用的工作区。": "When off, always start with local music. When on, remember the last workspace.",
+  "工作区设置保存失败": "Could not save workspace settings."
 }

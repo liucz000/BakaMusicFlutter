@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Actual C ABI, isolated engine per test. No fake Rust transition rules.
 class NativeWorkspaceFixture {
-  NativeWorkspaceFixture() {
-    final input = '{}'.toNativeUtf8();
+  NativeWorkspaceFixture({Map<String, String> sources = const {}}) {
+    final input = jsonEncode(sources).toNativeUtf8();
     try {
       engine = _new(input);
       if (engine == nullptr) throw StateError(_errorText());
@@ -70,13 +70,21 @@ class NativeWorkspaceFixture {
         {'version': 1, 'command': command},
       ], platform: platform);
 
-  Object? envelope(List<Object?> args, {String platform = ''}) {
+  Object? envelope(List<Object?> args, {String platform = ''}) =>
+      invokeAt(engine.address, platform, '__workspace', args);
+
+  static Object? invokeAt(
+    int address,
+    String platform,
+    String entry,
+    Object args,
+  ) {
     final p = platform.toNativeUtf8();
-    final e = '__workspace'.toNativeUtf8();
+    final e = entry.toNativeUtf8();
     final a = jsonEncode(args).toNativeUtf8();
     Pointer<Utf8> result = nullptr;
     try {
-      result = _call(engine, p, e, a);
+      result = _call(Pointer<Void>.fromAddress(address), p, e, a);
       if (result == nullptr) throw StateError(_errorText());
       return jsonDecode(result.toDartString());
     } finally {

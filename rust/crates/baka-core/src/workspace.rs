@@ -160,12 +160,21 @@ impl Workspace {
             "activationPending": self.activation_pending,
             "preferences": self.preferences,
             "activeMode": self.active,
+            "startupTarget": self.startup_target(),
             "revision": self.revision.to_string(),
             "epoch": self.epoch.to_string(),
             "networkAllowed": self.network_allowed(),
             "currentStream": self.current_stream.as_ref().map(CurrentStream::presentation),
             "recoveredInvalidPreferences": self.recovered_invalid_preferences,
         })
+    }
+
+    /// Device startup intent is independent of policy-first bootstrap parking.
+    fn startup_target(&self) -> Mode {
+        match self.preferences.startup_mode {
+            StartupMode::Local => Mode::Local,
+            StartupMode::RememberLast => self.preferences.last_mode,
+        }
     }
 
     pub fn network_allowed(&self) -> bool {
@@ -189,6 +198,14 @@ impl Workspace {
     pub fn restore_deferred(&mut self, raw: Value) -> Result<Value, String> {
         self.restore(raw)?;
         self.activation_pending = true;
+        Ok(self.snapshot())
+    }
+
+    /// Keep original device preferences while the application initializes its
+    /// owners and restores local playback. No network capability is admitted.
+    pub fn restore_local_deferred(&mut self, raw: Value) -> Result<Value, String> {
+        self.restore_deferred(raw)?;
+        self.active = Mode::Local;
         Ok(self.snapshot())
     }
 
@@ -364,6 +381,9 @@ enum Command {
     RestoreDeferred {
         preferences: Value,
     },
+    RestoreLocalDeferred {
+        preferences: Value,
+    },
     ActivateRestored {
         revision: String,
     },
@@ -403,6 +423,7 @@ impl Workspace {
             Command::Fault {} => Ok(self.fault()),
             Command::Restore { preferences } => self.restore(preferences),
             Command::RestoreDeferred { preferences } => self.restore_deferred(preferences),
+            Command::RestoreLocalDeferred { preferences } => self.restore_local_deferred(preferences),
             Command::ActivateRestored { revision } => self.activate_restored(&revision),
             Command::Prepare { transition } => self.prepare(transition),
             Command::Commit {
@@ -768,3 +789,7 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+#[path = "workspace_bootstrap_tests.rs"]
+mod bootstrap_tests;

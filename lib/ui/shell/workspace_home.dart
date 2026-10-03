@@ -7,6 +7,7 @@ import '../../services/player_service.dart';
 import '../../services/workspace_runtime.dart';
 import '../../services/workspace_service.dart';
 import '../../widgets/workspace_mode_control.dart';
+import '../../widgets/workspace_controls_scope.dart';
 import '../wallpaper/theme_wallpaper.dart';
 import 'app_shell.dart';
 import 'workspace_shell.dart';
@@ -91,14 +92,19 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
 
   @override
   Widget build(BuildContext context) => ThemeWallpaper(
-    child: WorkspaceShell(
+    child: WorkspaceControlsScope(
       runtime: widget.runtime,
-      localBuilder: widget.localBuilder ?? (_) => const LocalStartupHome(),
-      onlineBuilder: widget.onlineBuilder ?? (_) => const AppShell(),
-      modeControl: WorkspaceModeControl(
+      player: widget.player,
+      activeDownloads: _activeDownloads,
+      child: WorkspaceShell(
         runtime: widget.runtime,
-        player: widget.player,
-        activeDownloads: _activeDownloads,
+        localBuilder: widget.localBuilder ?? (_) => const LocalStartupHome(),
+        onlineBuilder: widget.onlineBuilder ?? (_) => const AppShell(),
+        modeControl: WorkspaceModeControl(
+          runtime: widget.runtime,
+          player: widget.player,
+          activeDownloads: _activeDownloads,
+        ),
       ),
     ),
   );

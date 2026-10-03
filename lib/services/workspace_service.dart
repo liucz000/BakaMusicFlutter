@@ -38,6 +38,9 @@ class WorkspaceSnapshot {
       faulted = json['faulted'] as bool,
       activationPending = json['activationPending'] as bool,
       activeMode = WorkspaceMode.values.byName(json['activeMode'] as String),
+      startupTarget = WorkspaceMode.values.byName(
+        json['startupTarget'] as String,
+      ),
       revision = json['revision'] as String,
       epoch = json['epoch'] as String,
       networkAllowed = json['networkAllowed'] as bool,
@@ -54,7 +57,7 @@ class WorkspaceSnapshot {
   final bool ready;
   final bool faulted;
   final bool activationPending;
-  final WorkspaceMode activeMode;
+  final WorkspaceMode activeMode, startupTarget;
   final String revision;
   final String epoch;
   final bool networkAllowed;
@@ -78,15 +81,15 @@ class WorkspacePermit {
   Map<String, dynamic> toNativeToken() => Map.of(_json);
 }
 
-/// Device preferences + serialized Rust commands. Deliberately not installed in
-/// main yet: all network producers must adopt the policy before changing the
-/// app's default shell. Other transports and producer lifecycles still need
-/// integration beyond the shared native plugin HTTP policy.
+/// Device preferences + serialized Rust commands. The Android opt-in entry
+/// owns this policy; default-entry migration and remaining producer lifecycles
+/// still require verification before local-first release.
 class WorkspaceService extends ChangeNotifier {
   WorkspaceService({
     required this.invoke,
     required this.read,
     required this.write,
+    this.localBootstrap = false,
   });
 
   static const preferenceKey = 'workspace.device.v1';
@@ -94,21 +97,38 @@ class WorkspaceService extends ChangeNotifier {
   static WorkspaceService? _owner;
   static Future<WorkspaceService>? _opening;
 
-  /// Policy-first bootstrap. One preference owner, including concurrent opens.
-  /// Never activates plugins, updates, playback or download restoration, even
-  /// when the restored startup preference selects online mode.
-  static Future<WorkspaceService> open() {
-    return _opening ??= _open().whenComplete(() => _opening = null);
+  static bool? _openingLocalBootstrap;
+
+  /// One preference owner, including concurrent opens. localBootstrap parks
+  /// policy in local mode while retaining Rust's startup target and device intent.
+  /// This method never initializes plugin, playback or download producers.
+  static Future<WorkspaceService> open({bool localBootstrap = false}) {
+    if ((_owner != null && _owner!.localBootstrap != localBootstrap) ||
+        (_opening != null && _openingLocalBootstrap != localBootstrap)) {
+      return Future.error(StateError('workspace_bootstrap_strategy_changed'));
+    }
+    _openingLocalBootstrap = localBootstrap;
+    return _opening ??= _open(localBootstrap).whenComplete(() {
+      _opening = null;
+      _openingLocalBootstrap = null;
+    });
   }
 
-  static Future<WorkspaceService> _open() async {
+  static Future<WorkspaceService> _open(bool localBootstrap) async {
     final bridge = await RustBridge.ensureCore();
-    final owner = _owner ??= WorkspaceService.native(bridge);
+    final owner = _owner ??= WorkspaceService.native(
+      bridge,
+      localBootstrap: localBootstrap,
+    );
     await owner.restore();
     return owner;
   }
 
-  factory WorkspaceService.native(RustBridge bridge) => WorkspaceService(
+  factory WorkspaceService.native(
+    RustBridge bridge, {
+    bool localBootstrap = false,
+  }) => WorkspaceService(
+    localBootstrap: localBootstrap,
     invoke: (command) => bridge.callEntry('', '__workspace', [
       {'version': 1, 'command': command},
     ]),
@@ -126,6 +146,7 @@ class WorkspaceService extends ChangeNotifier {
     },
   );
 
+  final bool localBootstrap;
   final Future<Object?> Function(Map<String, Object?>) invoke;
   final Future<String?> Function() read;
   final Future<void> Function(String) write;
@@ -244,7 +265,10 @@ class WorkspaceService extends ChangeNotifier {
     // authoritative state rather than replaying restore into an active engine.
     final restored = current.ready
         ? current
-        : await _call({'op': 'restoreDeferred', 'preferences': preferences});
+        : await _call({
+            'op': localBootstrap ? 'restoreLocalDeferred' : 'restoreDeferred',
+            'preferences': preferences,
+          });
     await write(jsonEncode(restored.preferences));
     if (_disposed) {
       await _faultNative();
