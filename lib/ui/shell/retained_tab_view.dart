@@ -7,9 +7,11 @@ class RetainedTabView extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
+    this.duration = const Duration(milliseconds: 460),
   });
   final int index;
   final List<Widget> children;
+  final Duration duration;
   @override
   State<RetainedTabView> createState() => _RetainedTabViewState();
 }
@@ -18,7 +20,7 @@ class _RetainedTabViewState extends State<RetainedTabView>
     with SingleTickerProviderStateMixin {
   late final _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 460),
+    duration: widget.duration,
   )..addStatusListener(_settled);
   final Map<int, double> _starts = {}, _ends = {};
 
@@ -44,6 +46,7 @@ class _RetainedTabViewState extends State<RetainedTabView>
   @override
   void didUpdateWidget(RetainedTabView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _motion.duration = widget.duration;
     // 切到还没挂载的页面时必须先挂上它，否则下面按 _starts 算的位移没有子树。
     _mounted.add(widget.index);
     if (oldWidget.index == widget.index) return;
