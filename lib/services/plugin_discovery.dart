@@ -182,6 +182,7 @@ class PluginDiscovery {
     SearchKind kind,
     int page, {
     bool forLyrics = false,
+    Map<String, dynamic>? workspacePermit,
   }) async => DiscoveryResult.parse(
     await bridge.callEntry(platform, 'search', [
       query,
@@ -201,7 +202,7 @@ class PluginDiscovery {
                     false)
           ? 'musicSheet'
           : kind.key,
-    ]),
+    ], workspacePermit: workspacePermit),
   );
   String? hotMethod(String platform) {
     final methods = bridge.pluginFor(platform)?.methods ?? [];
@@ -217,16 +218,30 @@ class PluginDiscovery {
     return null;
   }
 
-  Future<List<String>> hotSearch(String platform) async {
+  Future<List<String>> hotSearch(
+    String platform, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
     final method = hotMethod(platform);
     if (method == null) return [];
-    return parseHotSearchWords(await bridge.callEntry(platform, method, []));
+    return parseHotSearchWords(
+      await bridge.callEntry(
+        platform,
+        method,
+        [],
+        workspacePermit: workspacePermit,
+      ),
+    );
   }
 
   bool supports(String platform, String method) =>
       bridge.pluginFor(platform)?.methods.contains(method) ?? false;
 
-  Future<List<MusicEntity>> recommendations(String platform) async {
+  Future<List<MusicEntity>> recommendations(
+    String platform, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    final permit = workspacePermit ?? await bridge.capturePluginPermit();
     if (!supports(platform, 'getRecommendSheetsByTag')) return [];
     Map<String, dynamic> tag = {};
     if (supports(platform, 'getRecommendSheetTags')) {
@@ -234,6 +249,7 @@ class PluginDiscovery {
         platform,
         'getRecommendSheetTags',
         [],
+        workspacePermit: permit,
       );
       final pinned = tags is Map
           ? parseDiscoveryCards(tags['pinned'])
@@ -243,16 +259,24 @@ class PluginDiscovery {
     final result = await bridge.callEntry(platform, 'getRecommendSheetsByTag', [
       tag,
       1,
-    ]);
+    ], workspacePermit: permit);
     return [
       for (final raw in parseDiscoveryCards(result))
         MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
     ];
   }
 
-  Future<List<MusicEntity>> charts(String platform) async {
+  Future<List<MusicEntity>> charts(
+    String platform, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
     if (!supports(platform, 'getTopLists')) return [];
-    final result = await bridge.callEntry(platform, 'getTopLists', []);
+    final result = await bridge.callEntry(
+      platform,
+      'getTopLists',
+      [],
+      workspacePermit: workspacePermit,
+    );
     return [
       for (final raw in parseDiscoveryCards(result))
         MusicEntity(
@@ -266,13 +290,14 @@ class PluginDiscovery {
   /// Existing third-party contract, executed by the native Rust plugin host.
   Future<(List<MusicEntity>, bool)> artistAlbums(
     MusicEntity artist,
-    int page,
-  ) async {
+    int page, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
     final result = await bridge.callEntry(artist.platform, 'getArtistWorks', [
       artist.raw,
       page,
       'album',
-    ]);
+    ], workspacePermit: workspacePermit);
     if (result is! Map) throw FormatException(tr("插件未返回专辑数据"));
     final parsed = DiscoveryResult.parse(result);
     return (
@@ -290,8 +315,9 @@ class PluginDiscovery {
 
   Future<(MusicEntity, List<Track>, bool)> collection(
     MusicEntity entity,
-    int page,
-  ) async {
+    int page, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
     final method = entity.raw['_discoveryTopList'] == true
         ? 'getTopListDetail'
         : switch (entity.kind) {
@@ -306,7 +332,7 @@ class PluginDiscovery {
       entity.raw,
       if (method != 'getTopListDetail') page,
       if (entity.kind == SearchKind.artist) 'music',
-    ]);
+    ], workspacePermit: workspacePermit);
     if (result is! Map) throw FormatException(tr("插件未返回详情数据"));
     final metadata = result['albumItem'] ?? result['sheetItem'];
     final updated = metadata is Map

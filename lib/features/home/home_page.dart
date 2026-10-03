@@ -12,6 +12,8 @@ import '../../widgets/baka_menu.dart';
 
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_page_requests.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../widgets/track_artwork.dart';
 import '../collections/collection_page.dart';
@@ -37,9 +39,15 @@ class _HomePageState extends State<HomePage> {
   int _generation = 0;
   bool _restored = false;
   String? _preferredPluginId;
+  late final WorkspacePageRequests _requests;
   @override
   void initState() {
     super.initState();
+    _requests = WorkspacePageRequests(
+      bridge: _bridge,
+      runtime: WorkspaceApplication.current?.runtime,
+      onChanged: _workspaceChanged,
+    );
     _bridge.catalogRevision.addListener(_pluginsChanged);
     unawaited(_restorePlatform());
   }
@@ -47,13 +55,27 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _generation++;
+    _requests.dispose();
     _sheetScroll.dispose();
     _bridge.catalogRevision.removeListener(_pluginsChanged);
     super.dispose();
   }
 
-  void _pluginsChanged() {
-    if (!_restored) return;
+  void _workspaceChanged(bool active) {
+    _generation++;
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (active) {
+      if (_restored) {
+        _pluginsChanged();
+      } else {
+        unawaited(_restorePlatform());
+      }
+    }
+  }
+
+  void _pluginsChanged({WorkspacePageRequest? request}) {
+    if (!_restored || !_requests.active) return;
     final preferred = _bridge.pluginFor(_preferredPluginId ?? '')?.platform;
     if (preferred != null && _bridge.platforms.contains(preferred)) {
       _platform = preferred;
@@ -70,27 +92,36 @@ class _HomePageState extends State<HomePage> {
           _bridge.platforms.firstOrNull ??
           '';
     }
-    unawaited(_load());
+    unawaited(_load(request: request));
   }
 
   Future<void> _restorePlatform() async {
+    final request = _requests.capture();
+    if (request == null) return;
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
+    if (!mounted || !request.current) return;
     _preferredPluginId = prefs.getString('home.platform.v1');
     _restored = true;
-    _pluginsChanged();
+    _pluginsChanged(request: request);
   }
 
   Future<void> _selectPlatform(String platform) async {
+    final request = _requests.capture();
+    if (request == null) return;
     _platform = platform;
     final id = _bridge.pluginFor(platform)?.id;
     _preferredPluginId = id;
-    unawaited(_load());
+    unawaited(_load(request: request));
     final prefs = await SharedPreferences.getInstance();
-    if (id != null) await prefs.setString('home.platform.v1', id);
+    if (request.current && id != null) {
+      await prefs.setString('home.platform.v1', id);
+    }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({WorkspacePageRequest? request}) async {
+    request ??= _requests.capture();
+    if (request == null || !request.current) return;
+    final operation = request;
     final gen = ++_generation;
     final platform = _platform;
     setState(() {
@@ -103,12 +134,17 @@ class _HomePageState extends State<HomePage> {
     if (platform.isEmpty) return;
     Future<void> section(bool charts) async {
       try {
+        final permit = await operation.permit();
+        if (!mounted || !operation.current || gen != _generation) return;
         final result =
             await (charts
-                    ? _discovery.charts(platform)
-                    : _discovery.recommendations(platform))
+                    ? _discovery.charts(platform, workspacePermit: permit)
+                    : _discovery.recommendations(
+                        platform,
+                        workspacePermit: permit,
+                      ))
                 .timeout(const Duration(seconds: 25));
-        if (mounted && gen == _generation) {
+        if (mounted && operation.current && gen == _generation) {
           setState(() {
             if (charts) {
               _charts = result;
@@ -118,7 +154,7 @@ class _HomePageState extends State<HomePage> {
           });
         }
       } catch (e) {
-        if (mounted && gen == _generation) {
+        if (mounted && operation.current && gen == _generation) {
           setState(() {
             if (charts) {
               _chartError = '$e';
@@ -131,7 +167,9 @@ class _HomePageState extends State<HomePage> {
     }
 
     await Future.wait([section(false), section(true)]);
-    if (mounted && gen == _generation) setState(() => _loading = false);
+    if (mounted && operation.current && gen == _generation) {
+      setState(() => _loading = false);
+    }
   }
 
   void _open(MusicEntity entity) => Navigator.of(context).push(

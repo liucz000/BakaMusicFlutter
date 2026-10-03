@@ -19,6 +19,8 @@ import '../../ui/adaptive/adaptive_layout.dart';
 import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_page_requests.dart';
 import '../../services/player_service.dart';
 import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
@@ -68,6 +70,8 @@ class _SearchPageState extends State<SearchPage> {
   bool _searchActive = false;
   bool _selectingCover = false;
   int _selectionRevision = 0;
+  late final WorkspacePageRequests _requests;
+  bool _resumeSearch = false, _pendingMore = false;
 
   String get _selectionKey =>
       widget.selectLyric ? 'search.lyricSelection.v1' : 'search.selection.v1';
@@ -77,6 +81,11 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    _requests = WorkspacePageRequests(
+      bridge: _bridge,
+      runtime: WorkspaceApplication.current?.runtime,
+      onChanged: _workspaceChanged,
+    );
     _bridge.catalogRevision.addListener(_pluginsChanged);
     _focus.addListener(_focusChanged);
     unawaited(_restore());
@@ -93,6 +102,7 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     _generation++;
     _hotGeneration++;
+    _requests.dispose();
     _bridge.catalogRevision.removeListener(_pluginsChanged);
     _query.dispose();
     _focus.dispose();
@@ -103,9 +113,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _restore() async {
+    final request = _requests.capture();
+    if (request == null) return;
     final revision = _selectionRevision;
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
+    if (!mounted || !request.current) return;
     _history = prefs.getStringList('search.history.v1') ?? [];
     if (revision == _selectionRevision) {
       try {
@@ -128,11 +140,11 @@ class _SearchPageState extends State<SearchPage> {
     if (widget.initialQuery != null || widget.selectLyric) {
       _kind = SearchKind.music;
     }
-    _pluginsChanged();
+    _pluginsChanged(request: request);
     if (widget.initialQuery != null) {
       _query.text = widget.initialQuery!;
       _searchActive = true;
-      await _search(word: widget.initialQuery);
+      await _search(word: widget.initialQuery, request: request);
     }
   }
 
@@ -151,8 +163,33 @@ class _SearchPageState extends State<SearchPage> {
     await prefs.setStringList('search.history.v1', values);
   }
 
-  void _pluginsChanged() {
-    if (!_restored) return;
+  void _workspaceChanged(bool active) {
+    if (_loading) _resumeSearch = true;
+    _generation++;
+    _hotGeneration++;
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _hotLoading = false;
+    });
+    if (active) {
+      if (_restored) {
+        final previous = _platform;
+        _pluginsChanged();
+        if (_resumeSearch && previous == _platform && _platform.isNotEmpty) {
+          unawaited(
+            _search(more: _pendingMore, word: _pendingMore ? null : _submitted),
+          );
+        }
+        _resumeSearch = false;
+      } else {
+        unawaited(_restore());
+      }
+    }
+  }
+
+  void _pluginsChanged({WorkspacePageRequest? request}) {
+    if (!_restored || !_requests.active) return;
     final platforms = _searchablePlatforms;
     final previous = _platform;
     if (!platforms.contains(_platform)) {
@@ -165,13 +202,14 @@ class _SearchPageState extends State<SearchPage> {
       _end = false;
     }
     if (mounted) setState(() {});
-    unawaited(_loadHot());
+    unawaited(_loadHot(request: request));
     if (previous != _platform && _searched && _platform.isNotEmpty) {
-      unawaited(_search(word: _submitted));
+      unawaited(_search(word: _submitted, request: request));
     }
   }
 
   void _select({SearchKind? kind, String? platform}) {
+    if (!_requests.active) return;
     _selectionRevision++;
     final previous = _platform;
     setState(() {
@@ -192,7 +230,9 @@ class _SearchPageState extends State<SearchPage> {
     if (_searched && _platform.isNotEmpty) unawaited(_search(word: _submitted));
   }
 
-  Future<void> _loadHot() async {
+  Future<void> _loadHot({WorkspacePageRequest? request}) async {
+    request ??= _requests.capture();
+    if (request == null || !request.current) return;
     final gen = ++_hotGeneration;
     if (mounted) {
       setState(() {
@@ -202,12 +242,24 @@ class _SearchPageState extends State<SearchPage> {
       });
     }
     try {
-      final words = await _discovery.hotSearch(_platform);
-      if (mounted && gen == _hotGeneration) setState(() => _hot = words);
+      final platform = _platform;
+      final permit = await request.permit();
+      if (!mounted || !request.current || gen != _hotGeneration) return;
+      final words = await _discovery.hotSearch(
+        platform,
+        workspacePermit: permit,
+      );
+      if (mounted && request.current && gen == _hotGeneration) {
+        setState(() => _hot = words);
+      }
     } catch (e) {
-      if (mounted && gen == _hotGeneration) setState(() => _hotError = '$e');
+      if (mounted && request.current && gen == _hotGeneration) {
+        setState(() => _hotError = '$e');
+      }
     } finally {
-      if (mounted && gen == _hotGeneration) setState(() => _hotLoading = false);
+      if (mounted && request.current && gen == _hotGeneration) {
+        setState(() => _hotLoading = false);
+      }
     }
   }
 
@@ -242,7 +294,13 @@ class _SearchPageState extends State<SearchPage> {
     if (leaveSearch) _focus.unfocus();
   }
 
-  Future<void> _search({String? word, bool more = false}) async {
+  Future<void> _search({
+    String? word,
+    bool more = false,
+    WorkspacePageRequest? request,
+  }) async {
+    request ??= _requests.capture();
+    if (request == null || !request.current) return;
     if (!_searchActive) setState(() => _searchActive = true);
     if (word != null) _query.text = word;
     final query = more ? _submitted : _query.text.trim();
@@ -266,20 +324,24 @@ class _SearchPageState extends State<SearchPage> {
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     final gen = _generation, platform = _platform, kind = _kind;
+    _pendingMore = more;
     setState(() {
       _loading = true;
       _searched = true;
       _error = null;
     });
     try {
+      final permit = await request.permit();
+      if (!mounted || !request.current || gen != _generation) return;
       final result = await _discovery.search(
         platform,
         query,
         kind,
         _page + 1,
         forLyrics: widget.selectLyric,
+        workspacePermit: permit,
       );
-      if (!mounted || gen != _generation) return;
+      if (!mounted || !request.current || gen != _generation) return;
       var added = 0;
       for (final raw in result.items) {
         final key = (raw['id'] ?? raw['title'] ?? raw['name'], platform, kind);
@@ -294,9 +356,13 @@ class _SearchPageState extends State<SearchPage> {
       _page++;
       _end = result.isEnd || added == 0;
     } catch (e) {
-      if (mounted && gen == _generation) _error = e.toString();
+      if (mounted && request.current && gen == _generation) {
+        _error = e.toString();
+      }
     } finally {
-      if (mounted && gen == _generation) setState(() => _loading = false);
+      if (mounted && request.current && gen == _generation) {
+        setState(() => _loading = false);
+      }
     }
   }
 

@@ -22,6 +22,8 @@ import '../../widgets/music_video_badge.dart';
 import '../mv/mv_player_page.dart';
 import '../collections/collection_page.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_page_requests.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'music_input_page.dart';
@@ -71,13 +73,29 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _showDeleteDialog = false;
   bool _showClearHistoryDialog = false;
   int _loadGeneration = 0;
+  late final WorkspacePageRequests _requests;
 
   @override
   void initState() {
     super.initState();
+    _requests = WorkspacePageRequests(
+      bridge: RustBridge.instance,
+      runtime: WorkspaceApplication.current?.runtime,
+      onChanged: _workspaceChanged,
+    );
     unawaited(_reload());
     widget.tabNotifier.addListener(_onTabChanged);
     PlayerService.instance.currentTrack.addListener(_onCurrentTrackChanged);
+  }
+
+  void _workspaceChanged(bool active) {
+    _loadGeneration++;
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _refreshing = false;
+    });
+    if (active) unawaited(_reload());
   }
 
   void _onTabChanged() {
@@ -90,6 +108,8 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
+    _loadGeneration++;
+    _requests.dispose();
     widget.tabNotifier.removeListener(_onTabChanged);
     PlayerService.instance.currentTrack.removeListener(_onCurrentTrackChanged);
     _playlistTitleController.dispose();
@@ -98,6 +118,8 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _reload({bool fromPull = false}) async {
+    final request = _requests.capture(needsPlugin: false);
+    if (request == null) return;
     final generation = ++_loadGeneration;
     if (mounted) {
       setState(() {
@@ -123,7 +145,7 @@ class _LibraryPageState extends State<LibraryPage> {
         else
           Future<List<Track>>.value(const []),
       ]);
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted || !request.current || generation != _loadGeneration) return;
 
       final playlists = values[2] as List<PlaylistSummary>;
       PlaylistSummary? selected = _selectedPlaylist;
@@ -162,10 +184,10 @@ class _LibraryPageState extends State<LibraryPage> {
           workspace!.update(selection, (_) => _playlistDetail(match));
         }
       }
-      unawaited(_warmCollectionCovers(generation));
+      unawaited(_warmCollectionCovers(generation, request));
     } catch (error) {
       debugPrint('[Library] reload failed: $error');
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted || !request.current || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
         _refreshing = false;
@@ -174,7 +196,10 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> _warmCollectionCovers(int generation) async {
+  Future<void> _warmCollectionCovers(
+    int generation,
+    WorkspacePageRequest request,
+  ) async {
     // Bound speculative work and avoid flooding the CDN.
     final urls = <String?>{
       _favorites.firstOrNull?.artwork,
@@ -182,7 +207,7 @@ class _LibraryPageState extends State<LibraryPage> {
       ..._playlists.take(10).map((playlist) => playlist.artwork),
     };
     for (final url in urls) {
-      if (!mounted || generation != _loadGeneration) return;
+      if (!mounted || !request.current || generation != _loadGeneration) return;
       if (url == null || url.isEmpty) continue;
       await warmCollectionCover(context, url);
     }
@@ -431,22 +456,26 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _syncPlaylist(PlaylistSummary playlist) async {
+    final request = _requests.capture(needsPlugin: false);
+    if (request == null) return;
     final library = LibraryService.instance;
     if (library.isSyncingPlaylist(playlist.id)) return;
     final future = library.syncImportedPlaylist(playlist.id);
     setState(() {});
     try {
       final result = await future;
-      if (!mounted) return;
+      if (!mounted || !request.current) return;
       await _reload();
-      if (!mounted) return;
+      if (!mounted || !request.current) return;
       widget.snackbarHost.showSnackbar(
         tr("歌单同步完成：新增 {0} 首，移除 {1} 首", [result['added'], result['removed']]),
       );
     } catch (error) {
-      if (mounted) widget.snackbarHost.showSnackbar(tr("歌单同步失败：{0}", [error]));
+      if (mounted && request.current) {
+        widget.snackbarHost.showSnackbar(tr("歌单同步失败：{0}", [error]));
+      }
     } finally {
-      if (mounted) setState(() {});
+      if (mounted && request.current) setState(() {});
     }
   }
 

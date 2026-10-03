@@ -20,6 +20,8 @@ import '../../services/library_service.dart';
 import '../../services/collection_sort_preferences.dart';
 import '../../services/player_service.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_page_requests.dart';
 import '../../rust/bridge.dart';
 import '../../rust/collection_order.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
@@ -91,9 +93,13 @@ class _CollectionPageState extends State<CollectionPage> {
   final _albums = <MusicEntity>[];
   final _albumKeys = <Object?>{};
   double _songOffset = 0, _albumOffset = 0;
+  WorkspacePageRequests? _requests;
+  bool _initialized = false, _resumeTracks = false, _resumeAlbums = false;
 
   Future<void> _loadAlbums({bool reset = false}) async {
     if (_albumsLoading && !reset) return;
+    final request = _requests?.capture();
+    if (_requests != null && request == null) return;
     final generation = reset ? ++_albumGeneration : _albumGeneration;
     setState(() {
       _albumsLoading = true;
@@ -106,9 +112,20 @@ class _CollectionPageState extends State<CollectionPage> {
       }
     });
     try {
+      final entity = _entity, page = _albumPage + 1;
+      final permit = await request?.permit();
+      if (!mounted ||
+          request?.current == false ||
+          generation != _albumGeneration) {
+        return;
+      }
       final (items, end) = await PluginDiscovery(RustBridge.instance)
-          .artistAlbums(_entity, _albumPage + 1);
-      if (!mounted || generation != _albumGeneration) return;
+          .artistAlbums(entity, page, workspacePermit: permit);
+      if (!mounted ||
+          request?.current == false ||
+          generation != _albumGeneration) {
+        return;
+      }
       var added = 0;
       for (final item in items) {
         if (item.id == null || _albumKeys.add(item.id)) {
@@ -119,9 +136,15 @@ class _CollectionPageState extends State<CollectionPage> {
       _albumPage++;
       _albumsEnd = end || added == 0;
     } catch (e) {
-      if (mounted && generation == _albumGeneration) _albumError = '$e';
+      if (mounted &&
+          request?.current != false &&
+          generation == _albumGeneration) {
+        _albumError = '$e';
+      }
     } finally {
-      if (mounted && generation == _albumGeneration) {
+      if (mounted &&
+          request?.current != false &&
+          generation == _albumGeneration) {
         setState(() => _albumsLoading = false);
       }
     }
@@ -154,18 +177,23 @@ class _CollectionPageState extends State<CollectionPage> {
 
   Widget _albumTile(BuildContext context, int index) {
     final album = _albums[index];
-    return ListTile(
-      leading: TrackArtwork(url: album.artwork, size: 56, radius: 10),
-      title: Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        album.subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () => Navigator.push(
-        context,
-        AdaptivePageRoute<void>(builder: (_) => CollectionPage(entity: album)),
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        leading: TrackArtwork(url: album.artwork, size: 56, radius: 10),
+        title: Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          album.subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => Navigator.push(
+          context,
+          AdaptivePageRoute<void>(
+            builder: (_) => CollectionPage(entity: album),
+          ),
+        ),
       ),
     );
   }
@@ -173,6 +201,13 @@ class _CollectionPageState extends State<CollectionPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.localLoader == null) {
+      _requests = WorkspacePageRequests(
+        bridge: RustBridge.instance,
+        runtime: WorkspaceApplication.current?.runtime,
+        onChanged: _workspaceChanged,
+      );
+    }
     _scroll.addListener(_onScroll);
     widget.localRevision?.addListener(_refreshLocal);
     unawaited(_initialize());
@@ -194,10 +229,37 @@ class _CollectionPageState extends State<CollectionPage> {
     }
   }
 
+  void _workspaceChanged(bool active) {
+    if (_loading) _resumeTracks = true;
+    if (_albumsLoading) _resumeAlbums = true;
+    _generation++;
+    _albumGeneration++;
+    _debounce?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _albumsLoading = false;
+      _reindex();
+    });
+    if (!active) return;
+    if (!_initialized) {
+      unawaited(_initialize());
+    } else {
+      if (_resumeTracks || _page == 0) unawaited(_load());
+      if (_resumeAlbums || (_showAlbums && _albumPage == 0)) {
+        unawaited(_loadAlbums());
+      }
+    }
+    _resumeTracks = false;
+    _resumeAlbums = false;
+  }
+
   Future<void> _initialize() async {
+    final request = _requests?.capture();
+    if (_requests != null && request == null) return;
     try {
       final preferences = await SharedPreferences.getInstance();
-      if (!mounted) return;
+      if (!mounted || request?.current == false) return;
       _preferences = preferences;
       if (_sortKey != null) {
         _customOrder = preferences.getStringList('$_sortKey.custom') ?? [];
@@ -216,7 +278,10 @@ class _CollectionPageState extends State<CollectionPage> {
     } catch (error) {
       debugPrint('[Collection] restore sort failed: $error');
     }
-    if (mounted) await _load();
+    if (mounted && request?.current != false) {
+      _initialized = true;
+      await _load(request: request);
+    }
   }
 
   Future<void> _selectSort(String value) async {
@@ -265,6 +330,8 @@ class _CollectionPageState extends State<CollectionPage> {
   void dispose() {
     widget.localRevision?.removeListener(_refreshLocal);
     _generation++;
+    _albumGeneration++;
+    _requests?.dispose();
     _debounce?.cancel();
     _scroll.dispose();
     _filter.dispose();
@@ -299,8 +366,13 @@ class _CollectionPageState extends State<CollectionPage> {
     }
   }
 
-  Future<void> _load({bool reset = false}) async {
+  Future<void> _load({
+    bool reset = false,
+    WorkspacePageRequest? request,
+  }) async {
     if (_loading && !reset) return;
+    request ??= _requests?.capture();
+    if (_requests != null && (request == null || !request.current)) return;
     final generation = reset ? ++_generation : _generation;
     setState(() {
       _loading = true;
@@ -320,14 +392,27 @@ class _CollectionPageState extends State<CollectionPage> {
         items = await widget.localLoader!();
         end = true;
       } else {
+        final entity = _entity, page = _page + 1;
+        final permit = await request?.permit();
+        if (!mounted ||
+            request?.current == false ||
+            generation != _generation) {
+          return;
+        }
         final result = await PluginDiscovery(RustBridge.instance)
-            .collection(_entity, _page + 1);
-        if (!mounted || generation != _generation) return;
+            .collection(entity, page, workspacePermit: permit);
+        if (!mounted ||
+            request?.current == false ||
+            generation != _generation) {
+          return;
+        }
         _entity = result.$1;
         items = result.$2;
         end = result.$3;
       }
-      if (!mounted || generation != _generation) return;
+      if (!mounted || request?.current == false || generation != _generation) {
+        return;
+      }
       var added = 0;
       for (final track in items) {
         if (_keys.add((track.platform, track.id))) {
@@ -339,9 +424,11 @@ class _CollectionPageState extends State<CollectionPage> {
       _end = end || added == 0;
       _reindex();
     } catch (e) {
-      if (mounted && generation == _generation) _error = e.toString();
+      if (mounted && request?.current != false && generation == _generation) {
+        _error = e.toString();
+      }
     } finally {
-      if (mounted && generation == _generation) {
+      if (mounted && request?.current != false && generation == _generation) {
         setState(() => _loading = false);
       }
     }
@@ -757,11 +844,15 @@ class _CollectionViewState extends State<CollectionView> {
     // Keep the Image mounted so gaplessPlayback retains the previous frame
     // while the detail artwork is fetched and decoded.
     try {
-      final bytes = await fetchArtworkBytesCached(widget.artwork!);
-      if (!mounted || gen != _generation) return;
+      final url = widget.artwork!;
+      final scope = artworkCacheKey(url);
+      final bytes = await fetchArtworkBytesCached(url);
+      if (!mounted || gen != _generation || scope != artworkCacheKey(url)) {
+        return;
+      }
       setState(() => _bytes = bytes);
-      final accent = await collectionAccent(widget.artwork!, bytes);
-      if (mounted && gen == _generation) {
+      final accent = await collectionAccent(url, bytes);
+      if (mounted && gen == _generation && scope == artworkCacheKey(url)) {
         setState(() {
           _bytes = bytes;
           _accent = accent;

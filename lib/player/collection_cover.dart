@@ -38,8 +38,9 @@ Future<Color> collectionAccent(String url, Uint8List bytes) {
 /// Prepare the exact hero decode size, not just the entry thumbnail.
 Future<void> warmCollectionCover(BuildContext context, String url) async {
   try {
+    final scope = artworkCacheKey(url);
     final bytes = await fetchArtworkBytesCached(url);
-    if (!context.mounted) return;
+    if (!context.mounted || scope != artworkCacheKey(url)) return;
     await Future.wait<void>([
       precacheImage(ResizeImage(MemoryImage(bytes), width: 900), context),
       collectionAccent(url, bytes).then<void>((_) {}),
