@@ -1,3 +1,5 @@
+import '../queue/queue_insertion_feedback.dart';
+
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
@@ -334,8 +336,10 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _insertNext(Track track) async {
     try {
-      await PlayerService.instance.insertNext(track);
-      widget.snackbarHost.showSnackbar(tr("已插播：{0}", [track.title]));
+      final result = await PlayerService.instance.insertNext(track);
+      widget.snackbarHost.showSnackbar(
+        queueInsertionMessage(result, track.title),
+      );
     } catch (error) {
       widget.snackbarHost.showSnackbar(tr("插播失败：{0}", [error]));
     }

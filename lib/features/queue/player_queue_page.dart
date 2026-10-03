@@ -9,6 +9,9 @@ import 'package:scroll_to_index/scroll_to_index.dart';
 
 import '../../widgets/current_track_locator.dart';
 import 'queue_swipe_tile.dart';
+import 'workspace_queue_selector.dart';
+import '../../services/workspace_service.dart';
+import '../../player/artwork_network.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
@@ -49,7 +52,97 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     super.dispose();
   }
 
-  bool _showClearDialog = false;
+  bool _showClearDialog = false, _working = false, _failed = false;
+  WorkspaceMode? _view, _clearWorkspace;
+  PlayerQueueSnapshot? _observedQueue;
+  final _drafts = <WorkspaceMode, PlayerQueueSnapshot>{};
+
+  bool _isActive(PlayerQueueSnapshot snapshot) =>
+      !PlayerService.instance.workspaceQueues ||
+      snapshot.workspace ==
+          PlayerService.instance.queueNotifier.value.workspace;
+
+  bool _canPlay(Track? track) {
+    final workspace = PlayerService.instance.workspace;
+    return track?.isLocal == true ||
+        workspace == null ||
+        workspace.snapshot?.networkAllowed == true;
+  }
+
+  String? _artwork(Track track) {
+    if (!widget.localWorkspace && _canPlay(track)) return track.artwork;
+    final uri = Uri.tryParse(track.artwork ?? '');
+    return track.isLocal && uri != null && isLocalArtworkUri(uri)
+        ? track.artwork
+        : null;
+  }
+
+  Future<void> _operate(
+    Future<void> Function() action, {
+    bool playback = false,
+  }) async {
+    if (playback && _working) return;
+    setState(() {
+      if (playback) _working = true;
+      _failed = false;
+    });
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted && playback) setState(() => _working = false);
+    }
+  }
+
+  void _viewDraft(WorkspaceMode mode) {
+    setState(() {
+      _view = mode;
+      _failed = false;
+      _pendingAnchor = null;
+      _lastViewport = null;
+      _layoutRevision++;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Future<void> _adopt(PlayerQueueSnapshot snapshot, {int? index}) async {
+    final player = PlayerService.instance;
+    await player.playWorkspaceDraft(
+      snapshot.workspace!,
+      index: index,
+      expectedTrack: index == null ? null : snapshot.tracks[index],
+    );
+    if (player.playbackError.value != null) {
+      throw StateError('queue_playback_failed');
+    }
+  }
+
+  Widget _draftSliver(
+    BuildContext context,
+    EdgeInsets padding,
+    PlayerQueueSnapshot snapshot,
+  ) {
+    final player = PlayerService.instance;
+    if (!player.workspaceQueues) return const SliverToBoxAdapter();
+    return SliverPadding(
+      padding: padding + const EdgeInsets.symmetric(vertical: 8),
+      sliver: SliverToBoxAdapter(
+        child: WorkspaceQueueSelector(
+          view: snapshot.workspace!,
+          owner: player.queueNotifier.value.workspace,
+          showOnline: player.workspace?.snapshot?.onlineUnlocked == true,
+          empty: snapshot.tracks.isEmpty,
+          busy: _working,
+          canPlay: _canPlay(snapshot.current),
+          failed: _failed,
+          onSelect: _viewDraft,
+          onAdopt: () =>
+              unawaited(_operate(() => _adopt(snapshot), playback: true)),
+        ),
+      ),
+    );
+  }
 
   String _subtitle(Track track) {
     return [
@@ -65,12 +158,20 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     } else {
       await player.playAt(index);
     }
+    if (player.playbackError.value != null) {
+      throw StateError('queue_playback_failed');
+    }
   }
 
-  Widget _empty(BuildContext context, EdgeInsets padding) {
+  Widget _empty(
+    BuildContext context,
+    EdgeInsets padding,
+    PlayerQueueSnapshot snapshot,
+  ) {
     final theme = MiuixTheme.of(context);
     return CustomScrollView(
       slivers: [
+        _draftSliver(context, padding, snapshot),
         SliverFillRemaining(
           hasScrollBody: false,
           child: Padding(
@@ -137,14 +238,15 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     final theme = MiuixTheme.of(context);
     return CurrentTrackLocator(
       key: _viewportKey,
-      currentTrack: player.currentTrack,
+      currentTrack: _isActive(snapshot) ? player.currentTrack : null,
       controller: _scroll,
       tracks: snapshot.tracks,
-      currentIndex: snapshot.currentIndex,
+      currentIndex: _isActive(snapshot) ? snapshot.currentIndex : null,
       child: CustomScrollView(
         key: const PageStorageKey('queue-scroll'),
         controller: _scroll,
         slivers: [
+          _draftSliver(context, padding, snapshot),
           SliverPadding(
             padding: padding + const EdgeInsets.symmetric(vertical: 8),
             sliver: SliverToBoxAdapter(
@@ -155,19 +257,22 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                 ),
                 child: Row(
                   children: [
-                    ValueListenableBuilder<bool>(
-                      valueListenable: player.shuffleNotifier,
-                      builder: (context, enabled, _) => IconButton(
-                        tooltip: tr('随机播放'),
-                        onPressed: () => unawaited(player.toggleShuffle()),
-                        icon: Icon(
-                          Icons.shuffle_rounded,
-                          color: enabled
-                              ? theme.colors.primary
-                              : theme.colors.onSurfaceVariantSummary,
+                    if (_isActive(snapshot))
+                      ValueListenableBuilder<bool>(
+                        valueListenable: player.shuffleNotifier,
+                        builder: (context, enabled, _) => IconButton(
+                          tooltip: tr('随机播放'),
+                          onPressed: !_isActive(snapshot) || _working
+                              ? null
+                              : () => unawaited(_operate(player.toggleShuffle)),
+                          icon: Icon(
+                            Icons.shuffle_rounded,
+                            color: enabled
+                                ? theme.colors.primary
+                                : theme.colors.onSurfaceVariantSummary,
+                          ),
                         ),
                       ),
-                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -177,20 +282,23 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                         ),
                       ),
                     ),
-                    ValueListenableBuilder<BakaLoopMode>(
-                      valueListenable: player.loopModeNotifier,
-                      builder: (context, mode, _) => MiuixIconButton(
-                        onPressed: () => unawaited(player.cycleLoopMode()),
-                        child: Icon(
-                          mode == BakaLoopMode.one
-                              ? Icons.repeat_one_rounded
-                              : Icons.repeat_rounded,
-                          color: mode == BakaLoopMode.off
-                              ? theme.colors.onSurfaceVariantSummary
-                              : theme.colors.primary,
+                    if (_isActive(snapshot))
+                      ValueListenableBuilder<BakaLoopMode>(
+                        valueListenable: player.loopModeNotifier,
+                        builder: (context, mode, _) => MiuixIconButton(
+                          onPressed: !_isActive(snapshot) || _working
+                              ? null
+                              : () => unawaited(_operate(player.cycleLoopMode)),
+                          child: Icon(
+                            mode == BakaLoopMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded,
+                            color: mode == BakaLoopMode.off
+                                ? theme.colors.onSurfaceVariantSummary
+                                : theme.colors.primary,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -201,8 +309,16 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
             sliver: SliverReorderableList(
               proxyDecorator: queueDragProxy,
               itemCount: snapshot.tracks.length,
-              onReorderItem: (oldIndex, newIndex) =>
-                  unawaited(player.reorder(oldIndex, newIndex)),
+              onReorderItem: (oldIndex, newIndex) => unawaited(
+                _operate(
+                  () => player.reorder(
+                    oldIndex,
+                    newIndex,
+                    workspace: snapshot.workspace,
+                    expectedTrack: snapshot.tracks[oldIndex],
+                  ),
+                ),
+              ),
               itemBuilder: (context, index) {
                 final track = snapshot.tracks[index];
                 final isCurrent = index == snapshot.currentIndex;
@@ -213,14 +329,37 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                   controller: _scroll,
                   index: index,
                   child: QueueSwipeTile(
-                    onRemove: () => unawaited(player.removeAt(index)),
+                    onRemove: () => unawaited(
+                      _operate(
+                        () => player.removeAt(
+                          index,
+                          workspace: snapshot.workspace,
+                          expectedTrack: track,
+                        ),
+                      ),
+                    ),
                     child: BakaCard(
                       insideMargin: EdgeInsets.zero,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(16),
-                        onTap: () => unawaited(
-                          _selectTrack(index, snapshot.currentIndex),
-                        ),
+                        onTap:
+                            _working ||
+                                !(_canPlay(track) ||
+                                    (_isActive(snapshot) &&
+                                        isCurrent &&
+                                        player.continuingCurrentInLocal))
+                            ? null
+                            : () => unawaited(
+                                _operate(
+                                  () => _isActive(snapshot)
+                                      ? _selectTrack(
+                                          index,
+                                          snapshot.currentIndex,
+                                        )
+                                      : _adopt(snapshot, index: index),
+                                  playback: true,
+                                ),
+                              ),
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
                           child: Row(
@@ -228,12 +367,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                               Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  TrackArtwork(
-                                    url: widget.localWorkspace
-                                        ? null
-                                        : track.artwork,
-                                    size: 48,
-                                  ),
+                                  TrackArtwork(url: _artwork(track), size: 48),
                                   if (isCurrent)
                                     Container(
                                       width: 48,
@@ -242,8 +376,10 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                                         color: Colors.black45,
                                         borderRadius: BorderRadius.circular(12),
                                       ),
-                                      child: const Icon(
-                                        Icons.graphic_eq_rounded,
+                                      child: Icon(
+                                        _isActive(snapshot)
+                                            ? Icons.graphic_eq_rounded
+                                            : Icons.bookmark_rounded,
                                         color: Colors.white,
                                       ),
                                     ),
@@ -280,11 +416,23 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                                   ],
                                 ),
                               ),
-                              if (widget.localWorkspace)
+                              if (widget.localWorkspace ||
+                                  !_isActive(snapshot) ||
+                                  player.workspace?.snapshot?.networkAllowed ==
+                                      false)
                                 IconButton(
                                   tooltip: tr('从列表移除'),
-                                  onPressed: () =>
-                                      unawaited(player.removeAt(index)),
+                                  onPressed: _working
+                                      ? null
+                                      : () => unawaited(
+                                          _operate(
+                                            () => player.removeAt(
+                                              index,
+                                              workspace: snapshot.workspace,
+                                              expectedTrack: track,
+                                            ),
+                                          ),
+                                        ),
                                   icon: const Icon(Icons.remove_circle_outline),
                                 )
                               else ...[
@@ -294,7 +442,10 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                                   onPressed: () => showTrackActions(
                                     context,
                                     track,
-                                    onRemove: () => player.removeAt(index),
+                                    onRemove: () => player.removeAt(
+                                      index,
+                                      expectedTrack: track,
+                                    ),
                                   ),
                                   icon: const Icon(Icons.more_vert_rounded),
                                 ),
@@ -420,7 +571,11 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  Widget _header(BuildContext context, bool compact) {
+  Widget _header(
+    BuildContext context,
+    bool compact,
+    PlayerQueueSnapshot snapshot,
+  ) {
     final theme = MiuixTheme.of(context);
     return Material(
       color: theme.colors.surface,
@@ -463,18 +618,18 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                         ),
                       ),
                     ),
-                    ValueListenableBuilder<PlayerQueueSnapshot>(
-                      valueListenable: PlayerService.instance.queueNotifier,
-                      builder: (context, snapshot, _) => Tooltip(
-                        message: tr('清空播放队列'),
-                        child: MiuixIconButton(
-                          minWidth: 48,
-                          minHeight: 48,
-                          onPressed: snapshot.tracks.isEmpty
-                              ? null
-                              : () => setState(() => _showClearDialog = true),
-                          child: const Icon(Icons.delete_sweep_outlined),
-                        ),
+                    Tooltip(
+                      message: tr('清空播放队列'),
+                      child: MiuixIconButton(
+                        minWidth: 48,
+                        minHeight: 48,
+                        onPressed: _working || snapshot.tracks.isEmpty
+                            ? null
+                            : () => setState(() {
+                                _showClearDialog = true;
+                                _clearWorkspace = snapshot.workspace;
+                              }),
+                        child: const Icon(Icons.delete_sweep_outlined),
                       ),
                     ),
                   ],
@@ -484,7 +639,11 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    tr('点按切歌，拖动排序'),
+                    tr(
+                      PlayerService.instance.workspaceQueues
+                          ? '点按播放，拖动排序'
+                          : '点按切歌，拖动排序',
+                    ),
                     textAlign: TextAlign.center,
                     style: theme.textStyles.body2.copyWith(
                       color: theme.colors.onSurfaceVariantSummary,
@@ -501,65 +660,90 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-
     final player = PlayerService.instance;
-    final compact =
-        AdaptiveLayout.of(context).compactHeight || widget.sidePanel;
-    return PopScope<void>(
-      canPop: !_showClearDialog,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _showClearDialog) {
-          setState(() => _showClearDialog = false);
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        player.queueNotifier,
+        if (player.workspace != null) player.workspace!,
+      ]),
+      builder: (context, _) {
+        final active = player.queueNotifier.value;
+        if (!identical(active, _observedQueue)) {
+          _observedQueue = active;
+          _drafts.clear();
         }
-      },
-      child: MiuixScaffold(
-        topBar: _header(context, compact),
-        content: (padding) => AdaptivePageBody(
-          padding: padding,
-          builder: (context, padding) => Material(
-            type: MaterialType.transparency,
-            child: ValueListenableBuilder<PlayerQueueSnapshot>(
-              valueListenable: player.queueNotifier,
-              builder: (context, snapshot, _) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  snapshot.tracks.isEmpty
-                      ? _empty(context, padding)
-                      : _queueList(context, padding, snapshot),
-                  Positioned.fill(
-                    child: AdaptiveOverlayDialog(
-                      show: _showClearDialog,
-                      title: tr("清空播放队列"),
-                      summary: tr("当前播放也会停止。"),
-                      onDismissRequest: () =>
-                          setState(() => _showClearDialog = false),
-                      content: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          MiuixTextButton(
-                            tr("取消"),
-                            onPressed: () =>
-                                setState(() => _showClearDialog = false),
-                          ),
-                          MiuixButton(
-                            onPressed: () {
-                              setState(() => _showClearDialog = false);
-                              unawaited(player.clearQueue());
-                            },
-                            child: Text(tr("清空")),
-                          ),
-                        ],
+        final showOnline = player.workspace?.snapshot?.onlineUnlocked == true;
+        final mode = showOnline
+            ? (_view ?? active.workspace ?? WorkspaceMode.local)
+            : WorkspaceMode.local;
+        final snapshot = player.workspaceQueues && mode != active.workspace
+            ? _drafts.putIfAbsent(mode, () => player.workspaceDraft(mode))
+            : active;
+        final compact =
+            AdaptiveLayout.of(context).compactHeight || widget.sidePanel;
+        return PopScope<void>(
+          canPop: !_showClearDialog,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _showClearDialog) {
+              setState(() => _showClearDialog = false);
+            }
+          },
+          child: MiuixScaffold(
+            topBar: _header(context, compact, snapshot),
+            content: (padding) => AdaptivePageBody(
+              padding: padding,
+              builder: (context, padding) => Material(
+                type: MaterialType.transparency,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    snapshot.tracks.isEmpty
+                        ? _empty(context, padding, snapshot)
+                        : _queueList(context, padding, snapshot),
+                    Positioned.fill(
+                      child: AdaptiveOverlayDialog(
+                        show: _showClearDialog,
+                        title: tr('清空播放队列'),
+                        summary: tr(
+                          player.workspaceQueues
+                              ? '只清空这份队列；如果正在播放它，播放也会停止。'
+                              : '当前播放也会停止。',
+                        ),
+                        onDismissRequest: () =>
+                            setState(() => _showClearDialog = false),
+                        content: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            MiuixTextButton(
+                              tr('取消'),
+                              onPressed: () =>
+                                  setState(() => _showClearDialog = false),
+                            ),
+                            MiuixButton(
+                              onPressed: () {
+                                final target = _clearWorkspace;
+                                setState(() => _showClearDialog = false);
+                                unawaited(
+                                  _operate(
+                                    () => player.clearQueue(workspace: target),
+                                  ),
+                                );
+                              },
+                              child: Text(tr('清空')),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

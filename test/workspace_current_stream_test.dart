@@ -1,3 +1,6 @@
+import 'package:baka_music/features/queue/player_queue_page.dart';
+import 'package:baka_music/features/queue/player_queue_presenter.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -331,13 +334,41 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
           playing: true,
           preferred: '128k',
         );
-        await handler.pause();
+        final queueClosed = openPlayerQueue(
+          tester.element(find.byType(LocalWorkspaceMiniPlayer)),
+          localWorkspace: true,
+        );
+        await tester.pumpAndSettle();
+        Finder queueRow(String title) => find.ancestor(
+          of: find.descendant(
+            of: find.byType(PlayerQueuePage),
+            matching: find.text(title),
+          ),
+          matching: find.byType(InkWell),
+        );
+        expect(player.queueNotifier.value.currentIndex, 0);
+        expect(player.continuingCurrentInLocal, true);
+        expect(tester.widget<InkWell>(queueRow('One')).onTap, isNotNull);
+        expect(tester.widget<InkWell>(queueRow('Two')).onTap, isNull);
+        await tester.tap(queueRow('One'));
         await tester.pump();
+        await until(() => !audio.audible);
+        await (() async {
+          while (tester.widget<InkWell>(queueRow('One')).onTap == null) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+        })().timeout(const Duration(seconds: 3));
+        await tester.tap(queueRow('One'));
+        await tester.pump();
+        await until(() => audio.audible);
+        expect(audio.installed, hasLength(installs));
+        expect(await fetch(first), 200);
+        await tester.tap(find.byTooltip(tr('返回')));
+        await tester.pumpAndSettle();
+        await queueClosed;
         expect(find.byType(MiniPlayerBar), findsOneWidget);
         expect(find.text('在线音源 · 只听完当前曲'), findsOneWidget);
-        await handler.play();
-        expect(audio.audible, true);
-        expect(audio.installed, hasLength(installs));
         final completed = Completer<void>();
         void changed() {
           if (policy.snapshot?.currentStream == null &&

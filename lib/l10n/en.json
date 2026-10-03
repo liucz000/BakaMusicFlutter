@@ -946,5 +946,17 @@
   "工作区": "Workspace",
   "记住上次工作区": "Remember last workspace",
   "关闭时始终从本地音乐启动；开启后记住上次使用的工作区。": "When off, always start with local music. When on, remember the last workspace.",
-  "工作区设置保存失败": "Could not save workspace settings."
+  "工作区设置保存失败": "Could not save workspace settings.",
+  "当前播放队列": "Current playback queue",
+  "已保留的队列": "Saved queue",
+  "本地队列": "Local queue",
+  "在线队列": "Online queue",
+  "查看和整理不会改变当前播放。": "Viewing and organizing this queue will not change current playback.",
+  "播放这份队列": "Play this queue",
+  "切换至在线工作区后可播放此队列。": "Switch to the online workspace to play this queue.",
+  "队列操作失败，请重试": "Could not update the queue. Try again.",
+  "点按播放，拖动排序": "Tap to play, drag to reorder",
+  "只清空这份队列；如果正在播放它，播放也会停止。": "Only this queue will be cleared. If it is playing, playback will also stop.",
+  "已加入本地队列草稿：{0}": "Added to the saved local queue: {0}",
+  "已加入在线队列草稿：{0}": "Added to the saved online queue: {0}"
 }

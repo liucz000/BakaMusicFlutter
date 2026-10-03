@@ -48,14 +48,26 @@ enum BakaLoopMode { off, one, all }
 
 @immutable
 class PlayerQueueSnapshot {
-  const PlayerQueueSnapshot({this.tracks = const [], this.currentIndex = -1});
+  const PlayerQueueSnapshot({
+    this.tracks = const [],
+    this.currentIndex = -1,
+    this.workspace,
+  });
 
   final List<Track> tracks;
   final int currentIndex;
+  final WorkspaceMode? workspace;
 
   Track? get current => currentIndex >= 0 && currentIndex < tracks.length
       ? tracks[currentIndex]
       : null;
+}
+
+@immutable
+class QueueInsertionResult {
+  const QueueInsertionResult({this.workspace, this.intoDraft = false});
+  final WorkspaceMode? workspace;
+  final bool intoDraft;
 }
 
 /// audio_service 的 handler：把 just_audio 的状态镜像给系统媒体会话，
@@ -862,6 +874,8 @@ class PlayerService {
   final bool localOnlyRestore;
   final bool workspaceQueues;
   Duration? _queueResumePosition;
+  WorkspaceMode? _queueWorkspace;
+  QueueInsertionResult _insertion = const QueueInsertionResult();
 
   static void init(
     BakaAudioHandler handler,
@@ -1073,10 +1087,18 @@ class PlayerService {
   }
 
   /// Explicitly adopt a saved draft. A workspace view switch never calls this.
-  Future<void> playWorkspaceDraft(WorkspaceMode mode) async {
+  Future<void> playWorkspaceDraft(
+    WorkspaceMode mode, {
+    int? index,
+    Track? expectedTrack,
+  }) async {
     if (!workspaceQueues) throw StateError('workspace_queues_not_enabled');
     await _applyQueueAction(
-      _queueCommand('workspaceActivate', {'workspace': mode.name}),
+      _queueCommand('workspaceActivate', {
+        'workspace': mode.name,
+        'index': ?index,
+        if (expectedTrack != null) 'expectedTrack': _nativeTrack(expectedTrack),
+      }),
     );
   }
 
@@ -1095,37 +1117,72 @@ class PlayerService {
           ),
       ],
       currentIndex: state['index'] as int,
+      workspace: mode,
     );
   }
 
   /// 下一首播放：排到当前曲目之后，不打断播放；空队列则直接开始播放。
-  Future<void> insertNext(Track track) async {
-    await _applyQueueAction(
-      _queueCommand('insert', {'track': _nativeTrack(track)}),
-    );
+  Future<QueueInsertionResult> insertNext(Track track) async {
+    final action = _queueCommand('insert', {'track': _nativeTrack(track)});
+    final result = _insertion;
+    await _applyQueueAction(action);
+    return result;
   }
 
-  Future<void> removeAt(int queueIndex) async {
-    if (queueIndex < 0 || queueIndex >= _queue.length) return;
-    await _applyQueueAction(_queueCommand('remove', {'index': queueIndex}));
+  Future<void> removeAt(
+    int queueIndex, {
+    WorkspaceMode? workspace,
+    Track? expectedTrack,
+  }) async {
+    final tracks = workspace == null
+        ? _queue
+        : workspaceDraft(workspace).tracks;
+    if (queueIndex < 0 || queueIndex >= tracks.length) return;
+    await _applyQueueAction(
+      _queueCommand('remove', {
+        'index': queueIndex,
+        if (workspace != null) 'workspace': workspace.name,
+        if (expectedTrack != null) 'expectedTrack': _nativeTrack(expectedTrack),
+      }),
+    );
   }
 
   /// 从队列页点选指定曲目。
   Future<void> playAt(int queueIndex) => _playAt(queueIndex);
 
   /// 将 [oldIndex] 的曲目移动到移除后的 [newIndex]。
-  Future<void> reorder(int oldIndex, int newIndex) async {
-    if (oldIndex < 0 || oldIndex >= _queue.length) return;
-    if (newIndex < 0 || newIndex >= _queue.length || oldIndex == newIndex) {
+  Future<void> reorder(
+    int oldIndex,
+    int newIndex, {
+    WorkspaceMode? workspace,
+    Track? expectedTrack,
+  }) async {
+    final tracks = workspace == null
+        ? _queue
+        : workspaceDraft(workspace).tracks;
+    if (oldIndex < 0 || oldIndex >= tracks.length) return;
+    if (newIndex < 0 || newIndex >= tracks.length || oldIndex == newIndex) {
       return;
     }
     await _applyQueueAction(
-      _queueCommand('move', {'index': oldIndex, 'to': newIndex}),
+      _queueCommand('move', {
+        'index': oldIndex,
+        'to': newIndex,
+        if (workspace != null) 'workspace': workspace.name,
+        if (expectedTrack != null) 'expectedTrack': _nativeTrack(expectedTrack),
+      }),
     );
   }
 
-  Future<void> clearQueue() async {
-    await _applyQueueAction(_queueCommand('clear'));
+  Future<void> clearQueue({WorkspaceMode? workspace}) async {
+    if (workspace != null && !workspaceQueues) {
+      throw StateError('workspace_queues_not_enabled');
+    }
+    await _applyQueueAction(
+      _queueCommand('clear', {
+        if (workspace != null) 'workspace': workspace.name,
+      }),
+    );
   }
 
   /// 随机开关。开启时保持当前曲不动，打乱其余的播放顺序。
@@ -1479,6 +1536,17 @@ class PlayerService {
         'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
       ...args,
     });
+    if (state['workspace'] != null) {
+      _queueWorkspace = WorkspaceMode.values.byName(
+        state['workspace'] as String,
+      );
+    }
+    _insertion = QueueInsertionResult(
+      workspace: state['queuedWorkspace'] == null
+          ? null
+          : WorkspaceMode.values.byName(state['queuedWorkspace'] as String),
+      intoDraft: state['queuedIntoDraft'] == true,
+    );
     _queueResumePosition = state['resumePositionMs'] == null
         ? null
         : Duration(milliseconds: state['resumePositionMs'] as int);
@@ -1529,6 +1597,7 @@ class PlayerService {
     queueNotifier.value = PlayerQueueSnapshot(
       tracks: List.unmodifiable(_queue),
       currentIndex: _queueIndex,
+      workspace: _queueWorkspace,
     );
   }
 
@@ -1567,23 +1636,21 @@ class PlayerService {
     var startupAutoplayAllowed = false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      autoPlayOnStartupNotifier.value =
-          prefs.getBool(autoPlayOnStartupKey) ?? false;
+      autoPlayOnStartupNotifier.value = prefs.get(autoPlayOnStartupKey) == true;
       trackTapBehaviorNotifier.value =
-          prefs.getString(trackTapBehaviorKey) ==
-              TrackTapBehavior.playSingle.name
+          prefs.get(trackTapBehaviorKey) == TrackTapBehavior.playSingle.name
           ? TrackTapBehavior.playSingle
           : TrackTapBehavior.playList;
-      final savedQuality = prefs.getString('playback.preferredQuality');
-      if (savedQuality != null) {
+      final savedQuality = prefs.get('playback.preferredQuality');
+      if (savedQuality is String) {
         _resolver.preferredQuality = savedQuality;
         preferredQualityNotifier.value = savedQuality;
       }
       if (workspaceQueues) {
         _queueCommand('workspaceRestore', {
           'version': 1,
-          'local': prefs.getString(PlaybackStatePersistence.localPrefsKey),
-          'online': prefs.getString(PlaybackStatePersistence.prefsKey),
+          'local': prefs.get(PlaybackStatePersistence.localPrefsKey),
+          'online': prefs.get(PlaybackStatePersistence.prefsKey),
         });
         _needsSelectedSource = true;
         _resumePositionMs = Duration.zero;

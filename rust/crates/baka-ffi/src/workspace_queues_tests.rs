@@ -216,3 +216,107 @@ fn cleared_active_draft_saves_only_its_namespace_and_remains_retryable() {
         json!([remote(json!(1))])
     );
 }
+
+#[test]
+fn inactive_editing_preserves_playback_and_does_not_need_online_permission() {
+    let mut q = restored();
+    q.command_checked(
+        &json!({"command":"insert","track":remote(json!(2)),"positionMs":400}),
+        false,
+    )
+    .unwrap();
+    let before = q.command(&json!({"command":"snapshot"})).unwrap();
+    for command in [
+        json!({"command":"move","workspace":"online","index":0,"to":1}),
+        json!({"command":"remove","workspace":"online","index":1}),
+    ] {
+        let state = q.command_checked(&command, false).unwrap();
+        assert_eq!(state["action"], "none");
+        assert_eq!(state["tracks"], before["tracks"]);
+        assert_eq!(state["workspace"], "local");
+    }
+    let draft = q
+        .command(&json!({"command":"workspaceDraft","workspace":"online"}))
+        .unwrap();
+    assert_eq!(draft["tracks"], json!([remote(json!(2))]));
+    assert_eq!(draft["workspace"], "online");
+    let state = q
+        .command_checked(&json!({"command":"clear","workspace":"online"}), false)
+        .unwrap();
+    assert_eq!(state["tracks"], before["tracks"]);
+    assert_eq!(state["action"], "none");
+    assert_eq!(
+        q.command(&json!({"command":"workspaceDraft","workspace":"online"}))
+            .unwrap()["tracks"],
+        json!([])
+    );
+}
+#[test]
+fn explicit_draft_row_adoption_selects_index_and_resets_that_track_position() {
+    let mut q = restored();
+    q.command(&json!({"command":"insert","track":remote(json!(2))}))
+        .unwrap();
+    let before = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert!(
+        q.command(&json!({"command":"workspaceActivate","workspace":"online","index":99}))
+            .is_err()
+    );
+    assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap(), before);
+    let state = q
+        .command(
+            &json!({"command":"workspaceActivate","workspace":"online","index":1,"positionMs":250}),
+        )
+        .unwrap();
+    assert_eq!(state["index"], 1);
+    assert_eq!(state["resumePositionMs"], 0);
+    assert_eq!(state["workspace"], "online");
+    assert_eq!(
+        q.command(&json!({"command":"workspaceActivate","workspace":"local"}))
+            .unwrap()["resumePositionMs"],
+        250
+    );
+}
+#[test]
+fn insertion_receipt_identifies_actual_target_and_saved_draft() {
+    let mut q = restored();
+    let inactive = q
+        .command_checked(&json!({"command":"insert","track":remote(json!(3))}), false)
+        .unwrap();
+    assert_eq!(inactive["queuedIntoDraft"], true);
+    assert_eq!(inactive["queuedWorkspace"], "online");
+    assert_eq!(inactive["workspace"], "local");
+    let active = q
+        .command(&json!({"command":"insert","track":local("b")}))
+        .unwrap();
+    assert_eq!(active["queuedIntoDraft"], false);
+    assert_eq!(active["queuedWorkspace"], "local");
+}
+
+#[test]
+fn stale_row_identity_cannot_adopt_remove_or_reorder_another_track() {
+    let mut q = restored();
+    q.command(&json!({"command":"insert","track":remote(json!(2))}))
+        .unwrap();
+    let before = q
+        .command(&json!({"command":"workspaceDraft","workspace":"online"}))
+        .unwrap();
+    for command in [
+        json!({"command":"workspaceActivate","workspace":"online","index":0,"expectedTrack":remote(json!("1"))}),
+        json!({"command":"remove","workspace":"online","index":0,"expectedTrack":remote(json!(2))}),
+        json!({"command":"move","workspace":"online","index":0,"to":1,"expectedTrack":remote(json!(2))}),
+    ] {
+        assert_eq!(
+            q.command(&command).unwrap_err(),
+            "queue_draft_selection_expired"
+        );
+        assert_eq!(
+            q.command(&json!({"command":"workspaceDraft","workspace":"online"}))
+                .unwrap(),
+            before
+        );
+        assert_eq!(
+            q.command(&json!({"command":"snapshot"})).unwrap()["workspace"],
+            "local"
+        );
+    }
+}

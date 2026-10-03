@@ -176,9 +176,11 @@ impl Queues {
             if lane == managed.owner {
                 return self.snapshot();
             }
-            return managed.drafts[lane.index()]
+            let mut value = managed.drafts[lane.index()]
                 .queue
-                .command(&json!({"command":"snapshot"}));
+                .command(&json!({"command":"snapshot"}))?;
+            value["workspace"] = json!(lane.name());
+            return Ok(value);
         }
         if self.managed.is_none() {
             if name == "selectTrack" {
@@ -215,8 +217,12 @@ impl Queues {
                 lane
             }
             "appendPlay" | "insert" | "selectTrack" => track_lane(&input["track"])?,
+            "move" | "remove" | "clear" if input.get("workspace").is_some() => {
+                Lane::parse(&input["workspace"])?
+            }
             _ => owner,
         };
+        let inactive_edit = lane != owner && matches!(name, "insert" | "move" | "remove" | "clear");
         let read_only = matches!(name, "snapshot" | "lyricOffsetGet" | "lyricSourceGet");
         if read_only {
             if name == "snapshot" {
@@ -238,13 +244,55 @@ impl Queues {
         } else {
             managed.drafts[lane.index()].position
         };
+        if matches!(name, "remove" | "move") {
+            if let Some(expected) = input.get("expectedTrack") {
+                track_lane(expected)?;
+                let index = input["index"]
+                    .as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or("queue_invalid_draft_index")?;
+                let snapshot = queue.command(&json!({"command":"snapshot"}))?;
+                let track = snapshot["tracks"]
+                    .as_array()
+                    .unwrap()
+                    .get(index)
+                    .ok_or("queue_draft_selection_expired")?;
+                if track["platform"] != expected["platform"]
+                    || track["raw"]["id"] != expected["raw"]["id"]
+                {
+                    return Err("queue_draft_selection_expired".into());
+                }
+            }
+        }
         let mut result = if name == "workspaceActivate" {
             let mut state = queue.command(&json!({"command":"snapshot"}))?;
             if state["tracks"].as_array().unwrap().is_empty() {
                 return self.snapshot();
             }
+            if input.get("index").is_some() {
+                let index = input["index"]
+                    .as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or("queue_invalid_draft_index")?;
+                let tracks = state["tracks"].as_array().unwrap();
+                let track = tracks.get(index).ok_or("queue_invalid_draft_index")?;
+                if let Some(expected) = input.get("expectedTrack") {
+                    track_lane(expected)?;
+                    if track["platform"] != expected["platform"]
+                        || track["raw"]["id"] != expected["raw"]["id"]
+                    {
+                        return Err("queue_draft_selection_expired".into());
+                    }
+                }
+                queue.command(&json!({"command":"play","index":index}))?;
+                state = queue.command(&json!({"command":"snapshot"}))?;
+            }
             state["action"] = json!("play");
-            state["resumePositionMs"] = json!(resume);
+            state["resumePositionMs"] = json!(if input.get("index").is_some() {
+                0
+            } else {
+                resume
+            });
             state
         } else if name == "selectTrack" {
             let state = queue.command(&json!({"command":"snapshot"}))?;
@@ -264,6 +312,7 @@ impl Queues {
             .current_track()
             .is_some_and(|track| track["platform"] != "__local_library__")
             && !online_allowed
+            && !inactive_edit
             && matches!(
                 result["action"].as_str(),
                 Some("play" | "repeat" | "seekStart")
@@ -271,7 +320,7 @@ impl Queues {
         {
             return Err("workspace_network_disabled".into());
         }
-        if lane != owner && name != "insert" {
+        if lane != owner && !inactive_edit {
             let mut full = queue.command(&json!({"command":"snapshot"}))?;
             full["action"] = result["action"].clone();
             if let Some(position) = result.get("resumePositionMs") {
@@ -289,19 +338,28 @@ impl Queues {
             draft.position = 0;
         }
         if result["action"] == "play" {
-            draft.position = if name == "workspaceActivate" {
+            draft.position = if name == "workspaceActivate" && input.get("index").is_none() {
                 resume
             } else {
                 0
             };
         }
-        if name == "insert" && lane != owner {
+        if inactive_edit {
             // Editing another draft cannot replace the actual audio session.
-            return self.snapshot();
+            let mut value = self.snapshot()?;
+            if name == "insert" {
+                value["queuedWorkspace"] = json!(lane.name());
+                value["queuedIntoDraft"] = json!(true);
+            }
+            return Ok(value);
         }
         self.active = queue;
         managed.owner = lane;
         result["workspace"] = json!(lane.name());
+        if name == "insert" {
+            result["queuedWorkspace"] = json!(lane.name());
+            result["queuedIntoDraft"] = json!(false);
+        }
         Ok(result)
     }
 }

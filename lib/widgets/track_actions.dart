@@ -1,3 +1,5 @@
+import '../features/queue/queue_insertion_feedback.dart';
+
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
@@ -302,7 +304,13 @@ Future<void> showTrackActions(
         );
         return;
       case 'next':
-        await PlayerService.instance.insertNext(track);
+        final result = await PlayerService.instance.insertNext(track);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(queueInsertionMessage(result, track.title))),
+          );
+        }
+        return;
       case 'favorite':
         await LibraryService.instance.toggleFavorite(track);
         return;
