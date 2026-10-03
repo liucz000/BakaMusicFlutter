@@ -82,13 +82,14 @@ mod playback_tests;
 
 mod playlist_sync;
 mod playlist_sync_store;
+mod workspace_queues;
 
 pub struct BakaEngine {
     playlist_sync: Mutex<playlist_sync::Sessions>,
     plugin_lifecycle: Arc<plugin_lifecycle::Owner>,
     local_library: Mutex<local_library::Owner>,
     lx_network: baka_plugin_host::lx_network::LxNetwork,
-    queue: Mutex<playback_queue::Queue>,
+    queue: Mutex<workspace_queues::Queues>,
     listening: Mutex<playback_stats::Listening>,
     playback: playback::Playback,
     catalog: Mutex<Vec<serde_json::Value>>,
@@ -473,7 +474,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         plugin_lifecycle,
         local_library: Mutex::new(local_library::Owner::default()),
         lx_network: network,
-        queue: Mutex::new(playback_queue::Queue::default()),
+        queue: Mutex::new(workspace_queues::Queues::default()),
         listening: Mutex::new(playback_stats::Listening::default()),
         playback: playback::Playback::default(),
         catalog: Mutex::new(Vec::new()),
@@ -1024,14 +1025,12 @@ unsafe fn call_impl(
         );
     }
     if entry == "__playbackQueue" {
-        return to_c_string(
-            engine
-                .queue
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command(args.first().ok_or("missing queue command")?)?
-                .to_string(),
-        );
+        let input = args.first().ok_or("missing queue command")?;
+        let value = engine.lx_network.workspace.local_effect(|online_allowed| {
+            engine.queue.lock().unwrap_or_else(|p| p.into_inner())
+                .command_checked(input, online_allowed)
+        })?;
+        return to_c_string(value.to_string());
     }
     if entry == "__playbackListening" {
         return to_c_string(

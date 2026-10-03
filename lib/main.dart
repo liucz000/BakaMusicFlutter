@@ -173,6 +173,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
     readyBridge,
     resolver: resolver,
     localOnlyRestore: _localStartup,
+    workspaceQueues: _localStartup,
     workspace: playbackWorkspace,
     persistenceKey: _localStartup ? 'player.local.state.v1' : 'player.state.v1',
     prepareLocalPlayback: Platform.isAndroid

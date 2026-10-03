@@ -175,6 +175,13 @@ impl WorkspaceTransport {
             .unwrap_or(false)
     }
 
+    /// Synchronous local effects share the policy lock without issuing a network
+    /// permit. The closure must not re-enter transport APIs.
+    pub fn local_effect<T>(&self, effect: impl FnOnce(bool) -> Result<T, String>) -> Result<T, String> {
+        let state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        effect(!state.managed || state.policy.network_allowed())
+    }
+
     /// Reserve the original capability/epoch before scheduling a producer.
     pub fn admit(&self, capability: NetworkCapability) -> Result<WorkspaceRequest, String> {
         self.admit_expected(capability, None, false)

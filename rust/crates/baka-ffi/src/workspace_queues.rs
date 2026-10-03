@@ -1,0 +1,311 @@
+//! Source-owned queue drafts. A workspace view switch never replaces playback.
+use super::playback_queue::Queue;
+use serde_json::{Value, json};
+
+pub const LOCAL_KEY: &str = "player.local.state.v1";
+pub const ONLINE_KEY: &str = "player.state.v1";
+#[derive(Clone, Copy, PartialEq)]
+enum Lane {
+    Local,
+    Online,
+}
+impl Lane {
+    fn index(self) -> usize {
+        if self == Self::Local { 0 } else { 1 }
+    }
+    fn name(self) -> &'static str {
+        if self == Self::Local {
+            "local"
+        } else {
+            "online"
+        }
+    }
+    fn parse(value: &Value) -> Result<Self, String> {
+        match value.as_str() {
+            Some("local") => Ok(Self::Local),
+            Some("online") => Ok(Self::Online),
+            _ => Err("queue_invalid_workspace".into()),
+        }
+    }
+}
+#[derive(Clone, Default)]
+struct Draft {
+    queue: Queue,
+    position: i64,
+    dirty: bool,
+    invalid: bool,
+}
+struct Managed {
+    owner: Lane,
+    drafts: [Draft; 2],
+}
+#[derive(Default)]
+pub struct Queues {
+    active: Queue,
+    managed: Option<Managed>,
+}
+
+fn position(input: &Value, field: &str) -> i64 {
+    input[field].as_i64().unwrap_or(0).max(0)
+}
+fn track_lane(track: &Value) -> Result<Lane, String> {
+    if !track["raw"].is_object() || !track["platform"].is_string() || track["raw"]["id"].is_null() {
+        return Err("invalid queue track".into());
+    }
+    if track["platform"] == "__local_library__" {
+        if ["id", "assetId"].iter().any(|key| {
+            track["raw"][*key]
+                .as_str()
+                .is_none_or(|v| v.trim().is_empty())
+        }) {
+            return Err("invalid local queue track".into());
+        }
+        Ok(Lane::Local)
+    } else {
+        Ok(Lane::Online)
+    }
+}
+fn restore(raw: &Value, local: bool) -> Draft {
+    if raw.is_null() {
+        return Draft::default();
+    }
+    let result = (|| -> Result<Draft, String> {
+        let text = raw.as_str().ok_or("invalid queue storage")?;
+        let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if !value.is_object() {
+            return Err("invalid queue storage".into());
+        }
+        let tracks = value["queue"].as_array().ok_or("missing tracks")?;
+        for track in tracks {
+            track_lane(track)?;
+        }
+        let mut queue = Queue::default();
+        queue.command(&json!({"command":if local {"restoreLocal"} else {"restore"},"tracks":tracks,
+            "index":value["index"],"shuffle":value["shuffle"],"loopMode":value["loopMode"],
+            "lyricOffsets":value["lyricOffsets"],"lyricSources":value["lyricSources"],"artworkOverrides":value["artworkOverrides"]}))?;
+        Ok(Draft {
+            queue,
+            position: position(&value, "positionMs"),
+            ..Draft::default()
+        })
+    })();
+    result.unwrap_or_else(|_| Draft {
+        invalid: true,
+        ..Draft::default()
+    })
+}
+fn stored(draft: &mut Draft) -> Result<String, String> {
+    let state = draft.queue.command(&json!({"command":"snapshot"}))?;
+    serde_json::to_string(&json!({"queue":state["tracks"],"index":state["index"],
+        "loopMode":state["loopMode"],"shuffle":state["shuffle"],"positionMs":draft.position,
+        "lyricSources":state["lyricSources"],"lyricOffsets":state["lyricOffsets"],"artworkOverrides":state["artworkOverrides"]})).map_err(|e| e.to_string())
+}
+impl Queues {
+    pub fn next_track(&self) -> Option<&Value> {
+        self.active.next_track()
+    }
+    fn snapshot(&mut self) -> Result<Value, String> {
+        let mut value = self.active.command(&json!({"command":"snapshot"}))?;
+        if let Some(managed) = &self.managed {
+            value["workspace"] = json!(managed.owner.name());
+        }
+        Ok(value)
+    }
+    fn checkpoint(&mut self, input: &Value) {
+        if let Some(managed) = &mut self.managed {
+            let draft = &mut managed.drafts[managed.owner.index()];
+            draft.queue = self.active.clone();
+            draft.position = position(input, "positionMs");
+            if !draft.invalid && !self.active.is_empty() {
+                draft.dirty = true;
+            }
+        }
+    }
+    #[cfg(test)]
+    pub fn command(&mut self, input: &Value) -> Result<Value, String> {
+        self.command_checked(input, true)
+    }
+    pub fn command_checked(
+        &mut self,
+        input: &Value,
+        online_allowed: bool,
+    ) -> Result<Value, String> {
+        let name = input["command"]
+            .as_str()
+            .ok_or("missing queue command name")?;
+        if name == "workspaceRestore" {
+            if self.managed.is_some() || input["version"] != 1 {
+                return Err("queue_workspace_already_restored".into());
+            }
+            let drafts = [
+                restore(&input["local"], true),
+                restore(&input["online"], false),
+            ];
+            self.active = drafts[0].queue.clone();
+            self.managed = Some(Managed {
+                owner: Lane::Local,
+                drafts,
+            });
+            return self.snapshot();
+        }
+        if name == "workspacePersist" {
+            self.checkpoint(input);
+            let managed = self
+                .managed
+                .as_mut()
+                .ok_or("queue_workspace_not_restored")?;
+            let active = &mut managed.drafts[managed.owner.index()];
+            let snapshot = active.queue.command(&json!({"command":"snapshot"}))?;
+            if !active.invalid && !snapshot["tracks"].as_array().unwrap().is_empty() {
+                active.dirty = true;
+            }
+            let mut writes = Vec::new();
+            for (index, draft) in managed.drafts.iter_mut().enumerate() {
+                if draft.dirty && !draft.invalid {
+                    writes.push(json!({"key":if index == 0 { LOCAL_KEY } else { ONLINE_KEY },"encoded":stored(draft)?}));
+                }
+            }
+            return Ok(json!({"writes":writes}));
+        }
+        if name == "workspaceDraft" {
+            let lane = Lane::parse(&input["workspace"])?;
+            let managed = self
+                .managed
+                .as_mut()
+                .ok_or("queue_workspace_not_restored")?;
+            if lane == managed.owner {
+                return self.snapshot();
+            }
+            return managed.drafts[lane.index()]
+                .queue
+                .command(&json!({"command":"snapshot"}));
+        }
+        if self.managed.is_none() {
+            if name == "selectTrack" {
+                let track = &input["track"];
+                let state = self.active.command(&json!({"command":"snapshot"}))?;
+                let found = state["tracks"].as_array().unwrap().iter().position(|t| {
+                    t["platform"] == track["platform"] && t["raw"]["id"] == track["raw"]["id"]
+                });
+                return self.active.command(&if let Some(index) = found {
+                    json!({"command":"play","index":index})
+                } else {
+                    json!({"command":"appendPlay","track":track})
+                });
+            }
+            return self.active.command(input);
+        }
+        if name == "restore" || name == "restoreLocal" {
+            return Err("queue_workspace_restore_required".into());
+        }
+        let owner = self.managed.as_ref().unwrap().owner;
+        let lane = match name {
+            "workspaceActivate" => Lane::parse(&input["workspace"])?,
+            "replace" => {
+                let tracks = input["tracks"].as_array().ok_or("missing tracks")?;
+                if tracks.is_empty() {
+                    return Err("empty workspace selection".into());
+                }
+                let mut lane = Lane::Local;
+                for track in tracks {
+                    if track_lane(track)? == Lane::Online {
+                        lane = Lane::Online;
+                    }
+                }
+                lane
+            }
+            "appendPlay" | "insert" | "selectTrack" => track_lane(&input["track"])?,
+            _ => owner,
+        };
+        let read_only = matches!(name, "snapshot" | "lyricOffsetGet" | "lyricSourceGet");
+        if read_only {
+            if name == "snapshot" {
+                return self.snapshot();
+            }
+            return self.active.command(input);
+        }
+        let managed = self.managed.as_ref().unwrap();
+        if name == "workspaceActivate" && managed.drafts[lane.index()].invalid {
+            return Err("queue_invalid_saved_draft".into());
+        }
+        let mut queue = if lane == owner {
+            self.active.clone()
+        } else {
+            managed.drafts[lane.index()].queue.clone()
+        };
+        let resume = if lane == owner {
+            position(input, "positionMs")
+        } else {
+            managed.drafts[lane.index()].position
+        };
+        let mut result = if name == "workspaceActivate" {
+            let mut state = queue.command(&json!({"command":"snapshot"}))?;
+            if state["tracks"].as_array().unwrap().is_empty() {
+                return self.snapshot();
+            }
+            state["action"] = json!("play");
+            state["resumePositionMs"] = json!(resume);
+            state
+        } else if name == "selectTrack" {
+            let state = queue.command(&json!({"command":"snapshot"}))?;
+            let track = &input["track"];
+            let found = state["tracks"].as_array().unwrap().iter().position(|t| {
+                t["platform"] == track["platform"] && t["raw"]["id"] == track["raw"]["id"]
+            });
+            queue.command(&if let Some(index) = found {
+                json!({"command":"play","index":index})
+            } else {
+                json!({"command":"appendPlay","track":track})
+            })?
+        } else {
+            queue.command(input)?
+        };
+        if queue
+            .current_track()
+            .is_some_and(|track| track["platform"] != "__local_library__")
+            && !online_allowed
+            && matches!(
+                result["action"].as_str(),
+                Some("play" | "repeat" | "seekStart")
+            )
+        {
+            return Err("workspace_network_disabled".into());
+        }
+        if lane != owner && name != "insert" {
+            let mut full = queue.command(&json!({"command":"snapshot"}))?;
+            full["action"] = result["action"].clone();
+            if let Some(position) = result.get("resumePositionMs") {
+                full["resumePositionMs"] = position.clone();
+            }
+            result = full;
+        }
+        self.checkpoint(input);
+        let managed = self.managed.as_mut().unwrap();
+        let draft = &mut managed.drafts[lane.index()];
+        draft.queue = queue.clone();
+        draft.invalid = false;
+        draft.dirty = true;
+        if result["action"] == "stop" {
+            draft.position = 0;
+        }
+        if result["action"] == "play" {
+            draft.position = if name == "workspaceActivate" {
+                resume
+            } else {
+                0
+            };
+        }
+        if name == "insert" && lane != owner {
+            // Editing another draft cannot replace the actual audio session.
+            return self.snapshot();
+        }
+        self.active = queue;
+        managed.owner = lane;
+        result["workspace"] = json!(lane.name());
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+#[path = "workspace_queues_tests.rs"]
+mod tests;

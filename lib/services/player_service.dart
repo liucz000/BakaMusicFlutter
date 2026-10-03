@@ -467,6 +467,7 @@ class PlayerService {
     this.prepareLocalPlayback,
     this.persistenceKey = PlaybackStatePersistence.prefsKey,
     this.localOnlyRestore = false,
+    this.workspaceQueues = false,
     this.workspace,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
@@ -518,7 +519,21 @@ class PlayerService {
     _persistence = PlaybackStatePersistence(
       write: (encoded) async {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(persistenceKey, encoded);
+        if (workspaceQueues) {
+          final envelope = jsonDecode(encoded) as Map;
+          for (final write in envelope['writes'] as List) {
+            final key = write['key'] as String;
+            if (key != PlaybackStatePersistence.localPrefsKey &&
+                key != PlaybackStatePersistence.prefsKey) {
+              throw StateError('invalid_workspace_queue_storage');
+            }
+            if (!await prefs.setString(key, write['encoded'] as String)) {
+              throw StateError('workspace_queue_not_saved');
+            }
+          }
+        } else if (!await prefs.setString(persistenceKey, encoded)) {
+          throw StateError('playback_state_not_saved');
+        }
       },
       snapshot: _persistenceSnapshot,
       playingStream: handler.player.playingStream,
@@ -845,6 +860,8 @@ class PlayerService {
 
   /// Ask Rust to reject saved queues containing non-local or unstable identities.
   final bool localOnlyRestore;
+  final bool workspaceQueues;
+  Duration? _queueResumePosition;
 
   static void init(
     BakaAudioHandler handler,
@@ -852,18 +869,23 @@ class PlayerService {
     QualityResolver? resolver,
     String persistenceKey = PlaybackStatePersistence.prefsKey,
     bool localOnlyRestore = false,
+    bool workspaceQueues = false,
     WorkspaceService? workspace,
     Future<void> Function()? prepareLocalPlayback,
     Stream<IosAudioRouteChange>? audioRouteEvents,
     Stream<AudioInterruptionEvent>? audioInterruptionEvents,
   }) {
     if (_instance != null) return;
+    if (workspaceQueues && workspace == null) {
+      throw StateError('workspace_queue_policy_required');
+    }
     _instance = PlayerService._(
       handler,
       resolver ?? QualityResolver(bridge),
       prepareLocalPlayback: prepareLocalPlayback,
       persistenceKey: persistenceKey,
       localOnlyRestore: localOnlyRestore,
+      workspaceQueues: workspaceQueues,
       workspace: workspace,
       audioRouteEvents: audioRouteEvents,
       audioInterruptionEvents: audioInterruptionEvents,
@@ -990,10 +1012,12 @@ class PlayerService {
             (bridge.pluginFor(t.platform)?.id ?? t.platform) == pluginId &&
             t.id.toString() == track.id.toString(),
       );
-      if (existing >= 0) {
+      if (workspaceQueues) {
+        _queueCommand('selectTrack', {'track': _nativeTrack(track)});
+      } else if (existing >= 0) {
         _queueCommand('play', {'index': existing});
       } else {
-        _queueCommand('appendPlay', {'track': _nativeTrack(track)});
+        _queueCommand('selectTrack', {'track': _nativeTrack(track)});
       }
       // Carry pause/resume intent through the ID lookup into source resolution.
       final playback = _playCurrent(autoPlay: _desiredPlaying);
@@ -1024,17 +1048,9 @@ class PlayerService {
       await playQueue(tracks, startIndex: index);
       return;
     }
-    final track = tracks[index];
-    final existing = _queue.indexWhere(
-      (item) => item.platform == track.platform && item.id == track.id,
+    await _applyQueueAction(
+      _queueCommand('selectTrack', {'track': _nativeTrack(tracks[index])}),
     );
-    if (existing >= 0) {
-      await playAt(existing);
-    } else {
-      await _applyQueueAction(
-        _queueCommand('appendPlay', {'track': _nativeTrack(track)}),
-      );
-    }
   }
 
   Future<void> setTrackTapBehavior(TrackTapBehavior behavior) async {
@@ -1053,6 +1069,32 @@ class PlayerService {
         'tracks': tracks.map(_nativeTrack).toList(),
         'index': startIndex.clamp(0, tracks.length - 1),
       }),
+    );
+  }
+
+  /// Explicitly adopt a saved draft. A workspace view switch never calls this.
+  Future<void> playWorkspaceDraft(WorkspaceMode mode) async {
+    if (!workspaceQueues) throw StateError('workspace_queues_not_enabled');
+    await _applyQueueAction(
+      _queueCommand('workspaceActivate', {'workspace': mode.name}),
+    );
+  }
+
+  PlayerQueueSnapshot workspaceDraft(WorkspaceMode mode) {
+    if (!workspaceQueues) throw StateError('workspace_queues_not_enabled');
+    final state = RustBridge.instance.playbackQueue({
+      'command': 'workspaceDraft',
+      'workspace': mode.name,
+    });
+    return PlayerQueueSnapshot(
+      tracks: [
+        for (final item in state['tracks'] as List)
+          Track.fromJson(
+            (item['raw'] as Map).cast<String, dynamic>(),
+            platform: item['platform'] as String,
+          ),
+      ],
+      currentIndex: state['index'] as int,
     );
   }
 
@@ -1433,8 +1475,13 @@ class PlayerService {
   String _queueCommand(String command, [Map<String, dynamic> args = const {}]) {
     final state = RustBridge.instance.playbackQueue({
       'command': command,
+      if (workspaceQueues)
+        'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
       ...args,
     });
+    _queueResumePosition = state['resumePositionMs'] == null
+        ? null
+        : Duration(milliseconds: state['resumePositionMs'] as int);
     final tracks = state['tracks'] as List?;
     if (tracks != null) {
       _queue
@@ -1462,7 +1509,7 @@ class PlayerService {
   Future<void> _applyQueueAction(String action) async {
     switch (action) {
       case 'play':
-        await _playCurrent();
+        await _playCurrent(seekTo: _queueResumePosition);
       case 'repeat':
         await _repeatCurrentTrack();
       case 'seekStart':
@@ -1491,6 +1538,12 @@ class PlayerService {
 
   Map<String, dynamic>? _persistenceSnapshot() {
     if (!_restored) return null;
+    if (workspaceQueues) {
+      return RustBridge.instance.playbackQueue({
+        'command': 'workspacePersist',
+        'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
+      });
+    }
     final native = RustBridge.instance.playbackQueue({'command': 'snapshot'});
     return {
       'lyricSources': native['lyricSources'],
@@ -1525,6 +1578,18 @@ class PlayerService {
       if (savedQuality != null) {
         _resolver.preferredQuality = savedQuality;
         preferredQualityNotifier.value = savedQuality;
+      }
+      if (workspaceQueues) {
+        _queueCommand('workspaceRestore', {
+          'version': 1,
+          'local': prefs.getString(PlaybackStatePersistence.localPrefsKey),
+          'online': prefs.getString(PlaybackStatePersistence.prefsKey),
+        });
+        _needsSelectedSource = true;
+        _resumePositionMs = Duration.zero;
+        currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
+        _publishQueue();
+        return; // Both drafts restore without network, source loading or autoplay.
       }
       final raw = prefs.getString(persistenceKey);
       if (raw == null) return;

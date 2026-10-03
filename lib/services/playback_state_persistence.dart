@@ -31,6 +31,7 @@ class PlaybackStatePersistence with WidgetsBindingObserver {
   }
 
   static const prefsKey = 'player.state.v1';
+  static const localPrefsKey = 'player.local.state.v1';
   final Map<String, dynamic>? Function() snapshot;
   final Future<void> Function(String) _write;
   late final StreamSubscription<bool> _playingSubscription;

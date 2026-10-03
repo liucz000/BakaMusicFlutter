@@ -31,6 +31,45 @@ void main() {
     await playing.close();
   });
 
+  test('captures namespace and payload before delayed writes', () async {
+    final playing = StreamController<bool>();
+    final gate = Completer<void>();
+    var key = PlaybackStatePersistence.localPrefsKey;
+    var position = 1;
+    final writes = <Map>[];
+    final persistence = PlaybackStatePersistence(
+      snapshot: () => {
+        'writes': [
+          {
+            'key': key,
+            'encoded': jsonEncode({'positionMs': position}),
+          },
+        ],
+      },
+      playingStream: playing.stream,
+      write: (encoded) async {
+        await gate.future;
+        writes.add((jsonDecode(encoded)['writes'] as List).single as Map);
+      },
+    );
+    final first = persistence.save();
+    key = PlaybackStatePersistence.prefsKey;
+    position = 2;
+    final second = persistence.save();
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(writes.map((w) => w['key']), [
+      PlaybackStatePersistence.localPrefsKey,
+      PlaybackStatePersistence.prefsKey,
+    ]);
+    expect(
+      writes.map((w) => jsonDecode(w['encoded'] as String)['positionMs']),
+      [1, 2],
+    );
+    await persistence.dispose();
+    await playing.close();
+  });
+
   test('ignores unready state and recovers after a failed write', () async {
     final playing = StreamController<bool>();
     var ready = false;

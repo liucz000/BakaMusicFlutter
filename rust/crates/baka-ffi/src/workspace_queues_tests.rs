@@ -1,0 +1,218 @@
+use super::*;
+fn local(id: &str) -> Value {
+    json!({"platform":"__local_library__","raw":{"id":id,"assetId":id,"title":"local"}})
+}
+fn remote(id: Value) -> Value {
+    json!({"platform":"plugin","raw":{"id":id,"title":"remote"}})
+}
+fn saved(tracks: Vec<Value>, pos: i64) -> Value {
+    json!(
+        json!({"queue":tracks,"index":0,"positionMs":pos,"shuffle":false,"loopMode":"off"})
+            .to_string()
+    )
+}
+fn restored() -> Queues {
+    let mut queues = Queues::default();
+    queues.command(&json!({"command":"workspaceRestore","version":1,"local":saved(vec![local("a")],42),"online":saved(vec![remote(json!(1))],8000)})).unwrap();
+    queues
+}
+#[test]
+fn draft_adoption_is_explicit_and_saves_to_original_source_namespace() {
+    let mut q = restored();
+    let local_state = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert_eq!(local_state["tracks"][0], local("a"));
+    let selected = q
+        .command(&json!({"command":"selectTrack","track":remote(json!(1)),"positionMs":2000}))
+        .unwrap();
+    assert_eq!(selected["tracks"][0], remote(json!(1)));
+    assert_eq!(selected["action"], "play");
+    assert_eq!(selected["workspace"], "online");
+    let writes = q
+        .command(&json!({"command":"workspacePersist","positionMs":9000}))
+        .unwrap();
+    let local_write = writes["writes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["key"] == LOCAL_KEY)
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(local_write["encoded"].as_str().unwrap()).unwrap()["positionMs"],
+        2000
+    );
+    let online = writes["writes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["key"] == ONLINE_KEY)
+        .unwrap();
+    let state: Value = serde_json::from_str(online["encoded"].as_str().unwrap()).unwrap();
+    assert_eq!(state["queue"][0]["raw"]["id"], 1);
+    assert_eq!(state["positionMs"], 9000);
+    let resumed = q
+        .command(&json!({"command":"workspaceActivate","workspace":"local","positionMs":9100}))
+        .unwrap();
+    assert_eq!(resumed["resumePositionMs"], 2000);
+    assert_eq!(resumed["tracks"][0], local("a"));
+    let writes = q
+        .command(&json!({"command":"workspacePersist","positionMs":2100}))
+        .unwrap();
+    let online = writes["writes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["key"] == ONLINE_KEY)
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(online["encoded"].as_str().unwrap()).unwrap()["positionMs"],
+        9100
+    );
+}
+#[test]
+fn editing_another_draft_does_not_replace_audio_or_copy_tracks_across_lanes() {
+    let mut q = restored();
+    let unchanged = q
+        .command(&json!({"command":"insert","track":remote(json!("2")),"positionMs":300}))
+        .unwrap();
+    assert_eq!(unchanged["tracks"], json!([local("a")]));
+    assert_eq!(unchanged["action"], "none");
+    let online = q
+        .command(&json!({"command":"workspaceDraft","workspace":"online"}))
+        .unwrap();
+    assert_eq!(online["tracks"].as_array().unwrap().len(), 2);
+    assert_eq!(online["tracks"][1]["raw"]["id"], "2");
+    assert_eq!(
+        q.command(&json!({"command":"snapshot"})).unwrap()["tracks"],
+        unchanged["tracks"]
+    );
+}
+#[test]
+fn corrupt_local_storage_is_preserved_and_cannot_adopt_online_as_local() {
+    let mut q = Queues::default();
+    q.command(&json!({"command":"workspaceRestore","version":1,"local":saved(vec![remote(json!(9))],0),"online":"invalid"})).unwrap();
+    assert_eq!(
+        q.command(&json!({"command":"workspacePersist","positionMs":0}))
+            .unwrap()["writes"],
+        json!([])
+    );
+    assert!(
+        q.command(&json!({"command":"workspaceActivate","workspace":"online"}))
+            .is_err()
+    );
+    q.command(&json!({"command":"replace","tracks":[local("new")],"positionMs":0}))
+        .unwrap();
+    let writes = q
+        .command(&json!({"command":"workspacePersist","positionMs":100}))
+        .unwrap();
+    assert_eq!(writes["writes"].as_array().unwrap().len(), 1);
+    assert_eq!(writes["writes"][0]["key"], LOCAL_KEY);
+}
+#[test]
+fn invalid_mutation_is_atomic_and_scalar_identity_remains_distinct() {
+    let mut q = restored();
+    let before = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert!(q.command(&json!({"command":"replace","tracks":[{"platform":"__local_library__","raw":{"id":"bad"}}]})).is_err());
+    assert_eq!(before, q.command(&json!({"command":"snapshot"})).unwrap());
+    q.command(&json!({"command":"selectTrack","track":remote(json!("1")),"positionMs":0}))
+        .unwrap();
+    let online = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert_eq!(online["tracks"].as_array().unwrap().len(), 2);
+    assert_eq!(online["tracks"][0]["raw"]["id"], 1);
+    assert_eq!(online["tracks"][1]["raw"]["id"], "1");
+    assert!(
+        q.command(&json!({"command":"restoreLocal","tracks":[]}))
+            .is_err()
+    );
+}
+
+#[test]
+fn empty_draft_and_denied_online_selection_preserve_current_queue() {
+    let mut q = Queues::default();
+    q.command(&json!({"command":"workspaceRestore","version":1,"local":saved(vec![local("a")],42),"online":null})).unwrap();
+    let before = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert_eq!(
+        q.command(&json!({"command":"workspaceActivate","workspace":"online"}))
+            .unwrap(),
+        before
+    );
+    for command in [
+        json!({"command":"selectTrack","track":remote(json!(1))}),
+        json!({"command":"replace","tracks":[remote(json!(1))]}),
+    ] {
+        assert_eq!(
+            q.command_checked(&command, false).unwrap_err(),
+            "workspace_network_disabled"
+        );
+        assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap(), before);
+    }
+    q.command(&json!({"command":"selectTrack","track":remote(json!(1))}))
+        .unwrap();
+    let online = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert!(
+        q.command_checked(&json!({"command":"play","index":0}), false)
+            .is_err()
+    );
+    assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap(), online);
+    // Local adoption is always available, including when online capability is closed.
+    assert_eq!(
+        q.command_checked(
+            &json!({"command":"workspaceActivate","workspace":"local"}),
+            false
+        )
+        .unwrap()["workspace"],
+        "local"
+    );
+}
+
+#[test]
+fn local_item_in_legacy_online_draft_can_play_without_retargeting_the_draft() {
+    let mut q = Queues::default();
+    q.command(&json!({"command":"workspaceRestore","version":1,"local":null,"online":saved(vec![remote(json!(1)),local("legacy-local")],10)})).unwrap();
+    q.command(&json!({"command":"workspaceActivate","workspace":"online"}))
+        .unwrap();
+    let played = q
+        .command_checked(&json!({"command":"play","index":1,"positionMs":10}), false)
+        .unwrap();
+    assert_eq!(played["workspace"], "online");
+    let before = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert!(
+        q.command_checked(&json!({"command":"previous","positionMs":0}), false)
+            .is_err()
+    );
+    assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap(), before);
+    let writes = q
+        .command(&json!({"command":"workspacePersist","positionMs":20}))
+        .unwrap();
+    assert_eq!(writes["writes"].as_array().unwrap().len(), 1);
+    assert_eq!(writes["writes"][0]["key"], ONLINE_KEY);
+}
+
+#[test]
+fn cleared_active_draft_saves_only_its_namespace_and_remains_retryable() {
+    let mut q = restored();
+    assert_eq!(
+        q.command(&json!({"command":"clear","positionMs":50}))
+            .unwrap()["action"],
+        "stop"
+    );
+    let saved = q
+        .command(&json!({"command":"workspacePersist","positionMs":0}))
+        .unwrap();
+    assert_eq!(saved["writes"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["writes"][0]["key"], LOCAL_KEY);
+    let state: Value =
+        serde_json::from_str(saved["writes"][0]["encoded"].as_str().unwrap()).unwrap();
+    assert_eq!(state["queue"], json!([]));
+    assert_eq!(state["positionMs"], 0);
+    // No acknowledgement is inferred from snapshot capture or a platform write.
+    assert_eq!(
+        q.command(&json!({"command":"workspacePersist","positionMs":0}))
+            .unwrap(),
+        saved
+    );
+    assert_eq!(
+        q.command(&json!({"command":"workspaceDraft","workspace":"online"}))
+            .unwrap()["tracks"],
+        json!([remote(json!(1))])
+    );
+}

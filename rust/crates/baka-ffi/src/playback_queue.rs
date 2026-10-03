@@ -1,7 +1,7 @@
 //! Authoritative queue, shuffle and repeat state. Flutter holds a UI snapshot.
 use serde_json::{Value, json};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Queue {
     tracks: Vec<Value>,
     index: Option<usize>,
@@ -13,6 +13,8 @@ pub struct Queue {
     lyric_sources: Vec<Value>,
 }
 impl Queue {
+    pub fn is_empty(&self) -> bool { self.tracks.is_empty() }
+    pub fn current_track(&self) -> Option<&Value> { self.index.and_then(|i| self.tracks.get(i)) }
     fn lyric_offset(&self, platform: &Value, id: &Value) -> i64 {
         self.lyric_offsets.iter().find(|v| &v["platform"] == platform && &v["id"] == id)
             .and_then(|v| v["offsetMs"].as_i64()).unwrap_or(0)
