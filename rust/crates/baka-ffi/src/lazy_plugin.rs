@@ -9,7 +9,8 @@ use tokio::runtime::Runtime;
 
 pub(super) struct RegisteredPlugin {
     pub metadata: Value,
-    source: Option<PendingPlugin>,
+    source: PendingPlugin,
+    lease: super::plugin_lifecycle::Lease,
     host: OnceLock<Result<Arc<PluginHost>, String>>,
 }
 
@@ -54,45 +55,60 @@ pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
 }
 
 impl RegisteredPlugin {
-    pub fn ready(host: Arc<PluginHost>, metadata: Value) -> Arc<Self> {
+    pub fn ready(host: Arc<PluginHost>, metadata: Value, source: PendingPlugin, lease: super::plugin_lifecycle::Lease) -> Arc<Self> {
         Arc::new(Self {
             metadata,
-            source: None,
+            source,
+            lease,
             host: OnceLock::from(Ok(host)),
         })
     }
-    pub fn deferred(source: PendingPlugin, metadata: Value) -> Arc<Self> {
+    pub fn deferred(source: PendingPlugin, metadata: Value, lease: super::plugin_lifecycle::Lease) -> Arc<Self> {
         Arc::new(Self {
             metadata,
-            source: Some(source),
+            source,
+            lease,
             host: OnceLock::new(),
         })
     }
+    pub fn deferred_for(&self, lease: super::plugin_lifecycle::Lease) -> Arc<Self> {
+        let mut source = self.source.clone();
+        source.lease = Some(lease.clone());
+        source.snapshot = self.metadata["_lazySnapshot"].as_str().map(str::to_owned);
+        Self::deferred(source, self.metadata.clone(), lease)
+    }
     pub fn state(&self) -> Value {
+        if !self.lease.is_active() { return json!({"state":"stopped"}); }
         match self.host.get() {
             None => json!({"state":"pending"}),
             Some(Ok(_)) => json!({"state":"ready"}),
             Some(Err(error)) => json!({"state":"failed","error":error}),
         }
     }
+    pub fn publish<T>(&self, action: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        self.lease.publish(action)
+    }
     pub fn ready_host(&self) -> Option<Arc<PluginHost>> {
+        if !self.lease.is_active() { return None; }
         self.host
             .get()
             .and_then(|result| result.as_ref().ok())
             .cloned()
     }
     pub async fn get(self: &Arc<Self>, rt: Arc<Runtime>) -> Result<Arc<PluginHost>, String> {
+        self.lease.publish(|| Ok(()))?;
         if let Some(result) = self.host.get() {
-            return result.clone();
+            return self.lease.publish(|| result.clone());
         }
         let slot = self.clone();
         // Blocking loader uses Runtime::block_on. Keep it off Tokio workers;
         // cancellation of one waiter does not cancel shared initialization.
-        tokio::task::spawn_blocking(move || {
+        let result = tokio::task::spawn_blocking(move || {
             slot.host
                 .get_or_init(|| {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let source = slot.source.as_ref().ok_or("Missing plugin source")?;
+                        let source = &slot.source;
+                        slot.lease.publish(|| Ok(()))?;
                         let (host, _) = load_host(
                             &rt,
                             &source.id,
@@ -101,6 +117,7 @@ impl RegisteredPlugin {
                             &source.src_url,
                             &source.variables,
                             source.network.clone(),
+                            &slot.lease,
                         )?;
                         let actual = host_metadata(&rt, &host, &source.id, &source.src_url)?;
                         let mut expected = slot.metadata.clone();
@@ -111,7 +128,7 @@ impl RegisteredPlugin {
                                 source.id
                             ));
                         }
-                        Ok(host)
+                        slot.lease.publish(|| Ok(host))
                     }))
                     .unwrap_or_else(|_| {
                         Err("Plugin initialization panicked; reload the plugin".into())
@@ -120,7 +137,8 @@ impl RegisteredPlugin {
                 .clone()
         })
         .await
-        .map_err(|e| format!("Plugin initialization task: {e}"))?
+        .map_err(|e| format!("Plugin initialization task: {e}"))?;
+        self.lease.publish(|| result)
     }
 }
 
@@ -140,6 +158,8 @@ mod tests {
     }
     fn source() -> PendingPlugin {
         PendingPlugin {
+            registry: Arc::new(super::super::plugin_lifecycle::Owner::default()),
+            lease: None,
             network: Default::default(),
             id: "test".into(),
             requested_kind: "native".into(),

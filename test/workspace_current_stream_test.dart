@@ -350,7 +350,13 @@ getMediaSource:async t=>{count++;return {url:'http://127.0.0.1:${origin.port}/'+
         expect(audio.installed, hasLength(installs));
         expect(originCalls, callsAfter);
         await runtime.switchMode(WorkspaceMode.online);
-        expect(await bridge.callEntry('Current Stream', 'count', []), count);
+        // Re-entry creates a fresh lazy context; it cannot revive the old one.
+        expect(count, 1);
+        final profile =
+            await bridge.callEntry('', '__startupProfile', []) as Map;
+        final pluginId = bridge.pluginFor('Current Stream')!.id;
+        expect(profile['runtimeStates'][pluginId]['state'], 'pending');
+        expect(await bridge.callEntry('Current Stream', 'count', []), 0);
         // Repeat-one still stops after the explicitly leased current song.
         await player.playQueue(tracks);
         while (player.loopMode != BakaLoopMode.one) {

@@ -124,6 +124,16 @@ impl WorkspaceTransport {
     /// Command processing and invalidation share the same lock as admission.
     /// A malformed command does not opt a legacy engine into managed mode.
     pub fn command(&self, value: Value) -> Result<Value, String> {
+        self.command_impl(value, None::<fn(Option<WorkspaceRequestGuard>) -> Result<(), String>>)
+    }
+
+    /// Registry effects share the admission lock with the committed policy.
+    /// Observers must not re-enter transport APIs or wait for JavaScript.
+    pub fn command_observe(&self, value: Value, observe: impl FnOnce(Option<WorkspaceRequestGuard>) -> Result<(), String>) -> Result<Value, String> {
+        self.command_impl(value, Some(observe))
+    }
+
+    fn command_impl(&self, value: Value, observe: Option<impl FnOnce(Option<WorkspaceRequestGuard>) -> Result<(), String>>) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
         // Continue only a chain still owned by an admitted native request.
         // The descriptor alone cannot create or revive a request chain.
@@ -144,6 +154,15 @@ impl WorkspaceTransport {
             if !state.current(&request) {
                 request.abort.abort();
             }
+        }
+        if let Some(observe) = observe.filter(|_| state.managed) {
+            let guard = if state.policy.network_allowed() {
+                let permit = state.policy.permit(NetworkCapability::Plugin)?;
+                state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
+                let chain = state.next_chain;
+                Some(self.register(&mut state, NetworkCapability::Plugin, Some(permit), chain).guard())
+            } else { None };
+            observe(guard)?;
         }
         result
     }

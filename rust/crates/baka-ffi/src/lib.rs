@@ -53,6 +53,7 @@ mod music_input;
 mod playback;
 mod playback_queue;
 mod plugin_activation;
+mod plugin_lifecycle;
 mod quality_request;
 mod video_download;
 mod video_request;
@@ -75,6 +76,7 @@ mod playback_stats;
 mod playback_tests;
 
 pub struct BakaEngine {
+    plugin_lifecycle: Arc<plugin_lifecycle::Owner>,
     local_library: Mutex<local_library::Owner>,
     lx_network: baka_plugin_host::lx_network::LxNetwork,
     queue: Mutex<playback_queue::Queue>,
@@ -87,6 +89,15 @@ pub struct BakaEngine {
     order: Mutex<Vec<String>>,
     operation: Mutex<()>,
     startup: Mutex<StartupProfile>,
+}
+
+impl BakaEngine {
+    fn apply_plugin_policy(&self, guard: Option<baka_plugin_host::workspace_transport::WorkspaceRequestGuard>) -> Result<(), String> {
+        self.plugin_lifecycle.apply(guard, |lease| {
+            let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+            for slot in hosts.values_mut() { *slot = slot.deferred_for(lease.clone()); }
+        })
+    }
 }
 
 /// Stage timings for the startup path, written by `engine_new_impl` and
@@ -172,10 +183,12 @@ fn load_host_as_kind(
     update_url: &str,
     variables: &str,
     network: baka_plugin_host::lx_network::LxNetwork,
+    lease: &plugin_lifecycle::Lease,
 ) -> Result<Arc<PluginHost>, String> {
-    let host = rt
+    let host = Arc::new(rt
         .block_on(PluginHost::new_with_network(id, network))
-        .map_err(|e| format!("host for {id}: {e}"))?;
+        .map_err(|e| format!("host for {id}: {e}"))?);
+    lease.observe(&host)?;
     let vars: serde_json::Value = serde_json::from_str(variables).map_err(|e| e.to_string())?;
     if !vars.is_object() {
         return Err("Plugin variables must be an object".into());
@@ -204,7 +217,7 @@ fn load_host_as_kind(
         rt.spawn(host.background_driver());
     }
     let _ = update_url;
-    Ok(Arc::new(host))
+    Ok(host)
 }
 
 fn load_host(
@@ -215,9 +228,10 @@ fn load_host(
     update_url: &str,
     variables: &str,
     network: baka_plugin_host::lx_network::LxNetwork,
+    lease: &plugin_lifecycle::Lease,
 ) -> Result<(Arc<PluginHost>, PluginKind), String> {
     let load = |kind| {
-        load_host_as_kind(rt, id, kind, source, update_url, variables, network.clone())
+        load_host_as_kind(rt, id, kind, source, update_url, variables, network.clone(), lease)
             .map(|host| (host, kind))
     };
     match requested_kind {
@@ -253,6 +267,8 @@ fn load_host(
 /// A reload entry that has been parsed and validated, but not yet executed.
 #[derive(Clone)]
 struct PendingPlugin {
+    registry: Arc<plugin_lifecycle::Owner>,
+    lease: Option<plugin_lifecycle::Lease>,
     network: baka_plugin_host::lx_network::LxNetwork,
     id: String,
     requested_kind: String,
@@ -294,6 +310,7 @@ fn load_pending(
     lazy: bool,
 ) -> Result<LoadedPlugin, String> {
     let started = std::time::Instant::now();
+    let lease = plugin.lease.clone().map(Ok).unwrap_or_else(|| plugin.registry.capture())?;
     if lazy {
         if let Some(mut metadata) = lazy_plugin::cached_metadata(plugin) {
             let kind = if metadata["kind"] == "lx" {
@@ -305,7 +322,7 @@ fn load_pending(
             metadata["_lazySnapshot"] = serde_json::json!(plugin.snapshot);
             return Ok(LoadedPlugin {
                 id: plugin.id.clone(),
-                host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone()),
+                host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone(), lease.clone()),
                 native_name,
                 metadata,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
@@ -320,10 +337,11 @@ fn load_pending(
         &plugin.src_url,
         &plugin.variables,
         plugin.network.clone(),
+        &lease,
     )?;
     let mut metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
     metadata["_lazySnapshot"] = serde_json::json!(lazy_plugin::snapshot(plugin, &metadata));
-    let host = RegisteredPlugin::ready(host, metadata.clone());
+    let host = RegisteredPlugin::ready(host, metadata.clone(), plugin.clone(), lease);
     let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
     Ok(LoadedPlugin {
         id: plugin.id.clone(),
@@ -429,16 +447,20 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         .map_err(|e| format!("tokio runtime: {e}"))?;
 
     let network = baka_plugin_host::lx_network::LxNetwork::default();
+    let plugin_lifecycle = Arc::new(plugin_lifecycle::Owner::default());
     let mut hosts = HashMap::new();
     for (id, source) in &sources {
-        let (host, _) = load_host(&rt, id, "native", source, "", "{}", network.clone())?;
-        let metadata = host_metadata(&rt, &host, id, "")?;
-        hosts.insert(id.clone(), RegisteredPlugin::ready(host, metadata));
+        let source = PendingPlugin { registry: plugin_lifecycle.clone(), lease: None,
+            network: network.clone(), id: id.clone(), requested_kind: "native".into(),
+            source: source.clone(), src_url: "".into(), variables: "{}".into(), snapshot: None };
+        let loaded = load_pending(&rt, &source, false)?;
+        hosts.insert(id.clone(), loaded.host);
     }
 
     let mut order: Vec<_> = hosts.keys().cloned().collect();
     order.sort();
     let engine = Box::new(BakaEngine {
+        plugin_lifecycle,
         local_library: Mutex::new(local_library::Owner::default()),
         lx_network: network,
         queue: Mutex::new(playback_queue::Queue::default()),
@@ -630,6 +652,7 @@ unsafe fn reload_plugins_impl(
     } else {
         unsafe { &*engine }
     };
+    let lease = engine.plugin_lifecycle.capture()?;
     let _operation = engine.operation.lock().unwrap_or_else(|p| p.into_inner());
     let raw = unsafe { read_str(plugins_json, "plugins_json")? };
     let plugins = serde_json::from_str::<serde_json::Value>(&raw)
@@ -699,6 +722,8 @@ unsafe fn reload_plugins_impl(
             return Err("Plugin variables must be an object".into());
         }
         pending.push(PendingPlugin {
+            registry: engine.plugin_lifecycle.clone(),
+            lease: Some(lease.clone()),
             network: engine.lx_network.clone(),
             id: id.to_string(),
             requested_kind: file.to_string(),
@@ -768,20 +793,22 @@ unsafe fn reload_plugins_impl(
         Some(update) => serde_json::json!({"plugins":update.plugins,"catalog":catalog}).to_string(),
         None => serde_json::to_string(&catalog).map_err(|e| e.to_string())?,
     };
-    let result = to_c_string(catalog_json)?;
     let order = replacements.iter().map(|(id, _)| id.clone()).collect();
-    {
-        let mut hosts = engine
-            .hosts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        hosts.clear();
-        for (id, host) in replacements {
-            hosts.insert(id, host);
+    lease.publish(|| {
+        {
+            let mut hosts = engine
+                .hosts
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            hosts.clear();
+            for (id, host) in replacements {
+                hosts.insert(id, host);
+            }
         }
-    }
-    *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
-    *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog;
+        *engine.order.lock().unwrap_or_else(|p| p.into_inner()) = order;
+        *engine.catalog.lock().unwrap_or_else(|p| p.into_inner()) = catalog;
+        Ok(())
+    })?;
     engine.playback.invalidate();
     let engine_new_ms = engine
         .startup
@@ -799,7 +826,7 @@ unsafe fn reload_plugins_impl(
             plugins: timings,
         },
     );
-    Ok(result)
+    to_c_string(catalog_json)
 }
 
 /// Reorder the enabled registry without reinitializing plugin contexts.
@@ -812,6 +839,7 @@ pub unsafe extern "C" fn baka_reorder_plugins(
 ) -> *mut c_char {
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| -> Result<*mut c_char, String> {
         let engine_ref = unsafe { engine.as_ref() }.ok_or("engine is null")?;
+        let lease = engine_ref.plugin_lifecycle.capture()?;
         let _operation = engine_ref
             .operation
             .lock()
@@ -827,7 +855,10 @@ pub unsafe extern "C" fn baka_reorder_plugins(
             return Err("Order must contain each enabled plugin exactly once".into());
         }
         drop(hosts);
-        *engine_ref.order.lock().unwrap_or_else(|p| p.into_inner()) = ids;
+        lease.publish(|| {
+            *engine_ref.order.lock().unwrap_or_else(|p| p.into_inner()) = ids;
+            Ok(())
+        })?;
         engine_ref.playback.invalidate();
         unsafe { catalog_impl(engine) }
     }));
@@ -912,7 +943,7 @@ unsafe fn call_impl(
         let result = if envelope["command"]["transition"]["type"] == "continueCurrent" {
             engine.playback.continue_current(engine, envelope)?
         } else {
-            engine.lx_network.workspace.command(envelope)?
+            engine.lx_network.workspace.command_observe(envelope, |guard| engine.apply_plugin_policy(guard))?
         };
         return to_c_string(result.to_string());
     }
@@ -935,7 +966,7 @@ unsafe fn call_impl(
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .to_json();
-        let hosts = engine.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let hosts = engine.hosts.lock().unwrap_or_else(|p| p.into_inner()).clone();
         profile["runtimeStates"] = serde_json::json!(
             hosts
                 .iter()
@@ -1058,14 +1089,15 @@ unsafe fn call_impl(
             .ok_or_else(|| format!("platform `{platform}` is not loaded"))?
     };
 
-    let is_lx = host.metadata["kind"] == "lx";
-    let host = engine.rt.block_on(host.get(engine.rt.clone()))?;
+    let slot = host;
+    let is_lx = slot.metadata["kind"] == "lx";
+    let host = engine.rt.block_on(slot.get(engine.rt.clone()))?;
 
     // Block until the entry (and everything it awaits) resolves. This holds
     // the calling thread for as long as the plugin works — Dart callers must
     // stay off the UI isolate.
     if entry == "__hostLogs" {
-        return to_c_string(serde_json::to_string(&host.logs()).map_err(|e| e.to_string())?);
+        return slot.publish(|| to_c_string(serde_json::to_string(&host.logs()).map_err(|e| e.to_string())?));
     }
     let result = if entry == "getMediaSource" && is_lx {
         engine
@@ -1114,7 +1146,7 @@ unsafe fn call_impl(
     };
 
     let json = serde_json::to_string(&result).map_err(|e| e.to_string())?;
-    to_c_string(json)
+    slot.publish(|| to_c_string(json))
 }
 
 /// # Safety
@@ -1226,6 +1258,81 @@ mod tests {
         let entry = CString::new(entry).unwrap();
         let args = CString::new(args.to_string()).unwrap();
         json_result(unsafe { baka_call(engine, id.as_ptr(), entry.as_ptr(), args.as_ptr()) })
+    }
+    #[test]
+    fn workspace_cancels_inflight_reload_without_installing_late_catalog() {
+        let engine = engine();
+        let workspace = |value: serde_json::Value| call(engine, "", "__workspace", serde_json::json!([{"version":1,"command":value}]));
+        workspace(serde_json::json!({"op":"restore","preferences":null}));
+        let transition = |value: serde_json::Value| {
+            let revision = workspace(serde_json::json!({"op":"snapshot"}))["revision"].clone();
+            workspace(serde_json::json!({"op":"commit","revision":revision,"transition":value}));
+        };
+        transition(serde_json::json!({"type":"unlock","confirmed":true}));
+        transition(serde_json::json!({"type":"switch","mode":"online"}));
+        let catalog = json_result(reload(engine, serde_json::json!([
+            {"platform":"keep","kind":"native","source":"module.exports={platform:'Keep',search:async()=>1}"}
+        ])));
+        let address = engine as usize;
+        let worker = std::thread::spawn(move || {
+            let payload = CString::new(serde_json::json!([
+                {"platform":"late","kind":"native","source":"console.log('loading'); module.exports={platform:'Late',search:async()=>2};setTimeout(()=>{},3600000)"}
+            ]).to_string()).unwrap();
+            let result = unsafe { reload_plugins_impl(address as *mut BakaEngine, payload.as_ptr(), false) };
+            assert!(result.is_err());
+            result.err().unwrap()
+        });
+        let native = unsafe { &*engine };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !native.plugin_lifecycle.observed_hosts().iter().any(|host| !host.logs().is_empty()) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        transition(serde_json::json!({"type":"switch","mode":"local"}));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !worker.is_finished() { assert!(std::time::Instant::now() < deadline); std::thread::yield_now(); }
+        assert!(worker.join().unwrap().contains("plugin_host_stopped"));
+        transition(serde_json::json!({"type":"switch","mode":"online"}));
+        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
+        assert_eq!(call(engine, "keep", "search", serde_json::json!([])), 1);
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn workspace_stops_registry_preserves_catalog_and_rebuilds_only_on_demand() {
+        let engine = engine();
+        let workspace = |value: serde_json::Value| call(engine, "", "__workspace", serde_json::json!([{"version":1,"command":value}]));
+        workspace(serde_json::json!({"op":"restore","preferences":null}));
+        let transition = |value: serde_json::Value| {
+            let revision = workspace(serde_json::json!({"op":"snapshot"}))["revision"].clone();
+            workspace(serde_json::json!({"op":"commit","revision":revision,"transition":value}));
+        };
+        transition(serde_json::json!({"type":"unlock","confirmed":true}));
+        transition(serde_json::json!({"type":"switch","mode":"online"}));
+        let catalog = json_result(reload(engine, serde_json::json!([
+            {"platform":"test","kind":"native","source":"let n=0;module.exports={platform:'Test',search:async()=>++n}"},
+            {"platform":"other","kind":"native","source":"module.exports={platform:'Other',search:async()=>9}"}
+        ])));
+        assert_eq!(call(engine, "test", "search", serde_json::json!([])), 1);
+        let native = unsafe { &*engine };
+        let old = native.hosts.lock().unwrap()["test"].clone();
+        let old_host = old.ready_host().unwrap();
+        transition(serde_json::json!({"type":"switch","mode":"local"}));
+        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
+        assert_eq!(call(engine, "", "__startupProfile", serde_json::json!([]))["runtimeStates"]["test"]["state"], "stopped");
+        assert!(native.rt.block_on(old_host.call_entry("search", &[])).is_err());
+        let payload = CString::new("[]").unwrap();
+        assert!(unsafe { baka_restore_plugins(engine, payload.as_ptr()) }.is_null());
+        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
+        transition(serde_json::json!({"type":"switch","mode":"online"}));
+        let states = call(engine, "", "__startupProfile", serde_json::json!([]));
+        assert_eq!(states["runtimeStates"]["test"]["state"], "pending");
+        assert_eq!(states["runtimeStates"]["other"]["state"], "pending");
+        assert!(native.rt.block_on(old.get(native.rt.clone())).is_err());
+        assert_eq!(call(engine, "test", "search", serde_json::json!([])), 1);
+        assert_eq!(call(engine, "test", "search", serde_json::json!([])), 2);
+        assert_eq!(call(engine, "", "__startupProfile", serde_json::json!([]))["runtimeStates"]["other"]["state"], "pending");
+        assert_eq!(json_result(unsafe { baka_plugin_catalog(engine) }), catalog);
+        unsafe { baka_engine_free(engine) };
     }
     #[test]
     fn empty_install_replace_failure_rollback_remove() {

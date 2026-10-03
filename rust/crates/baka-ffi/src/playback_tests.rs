@@ -159,7 +159,8 @@ fn local_identity_never_uses_online_resolution_or_prefetch() {
 
 
 fn workspace_command(engine: *mut BakaEngine, command: Value) -> Value {
-    unsafe { &*engine }.lx_network.workspace.command(json!({"version":1,"command":command})).unwrap()
+    let engine = unsafe { &*engine };
+    engine.lx_network.workspace.command_observe(json!({"version":1,"command":command}), |guard| engine.apply_plugin_policy(guard)).unwrap()
 }
 fn workspace_transition(engine: *mut BakaEngine, transition: Value) {
     let revision = workspace_command(engine, json!({"op":"snapshot"}))["revision"].clone();
@@ -189,6 +190,7 @@ fn workspace_resolution_requires_original_stream_permit_and_scopes_cached_source
     request["permit"] = stream_permit(engine);
     assert_eq!(call(engine, "__playbackResolve", json!([request.clone()]))["cacheHit"], false);
     assert_eq!(call(engine, "__playbackResolve", json!([request.clone()]))["cacheHit"], true);
+    assert_eq!(call(engine, "count", json!([])), 1);
     let original = request.clone();
     request["permit"] = workspace_command(engine, json!({"op":"permit","capability":"artwork"}));
     assert!(resolve_failure(engine, request).contains("workspace_request_expired"));
@@ -200,7 +202,8 @@ fn workspace_resolution_requires_original_stream_permit_and_scopes_cached_source
     let mut current = original;
     current["permit"] = stream_permit(engine);
     assert_eq!(call(engine, "__playbackResolve", json!([current]))["cacheHit"], false);
-    assert_eq!(call(engine, "count", json!([])), 3);
+    // Fresh epoch owns a fresh host; only its one uncached resolve executed.
+    assert_eq!(call(engine, "count", json!([])), 1);
     unsafe { baka_engine_free(engine) };
 }
 

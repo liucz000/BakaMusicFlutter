@@ -151,7 +151,7 @@ impl Playback {
             .ok_or("workspace_current_stream_invalid")?;
         let stream = self.current_stream(engine, session)?;
         envelope["command"]["transition"] = json!({"type":"continueStream","stream":stream});
-        engine.lx_network.workspace.command(envelope)
+        engine.lx_network.workspace.command_observe(envelope, |guard| engine.apply_plugin_policy(guard))
     }
 
     /// A late terminal callback from an older song cannot release a newer song.
