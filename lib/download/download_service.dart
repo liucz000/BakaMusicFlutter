@@ -371,6 +371,7 @@ class DownloadService {
   static DownloadService? _instance;
   static Future<DownloadService>? _opening;
   WorkspaceDownloadSession? _workspace;
+  final _nativeTaskLeases = <DownloadCancellationToken, String>{};
   bool _workspaceManaged = false;
   bool _workspaceSuspended = false;
   void Function()? _releaseWorkspace;
@@ -460,7 +461,22 @@ class DownloadService {
     token.throwIfCancelled();
     if (_workspaceManaged) {
       if (_workspaceSuspended) throw StateError('workspace_download_suspended');
-      await _workspace!.check();
+      if (!_workspace!.policy.operational) {
+        throw StateError('workspace_download_suspended');
+      }
+      // The native root checks the original session/epoch and task chain.
+      // Do not mint or check a general permit for a task followup.
+      final lease = _nativeTaskLeases[token];
+      if (lease == null ||
+          await _bridge.callEntry('', '__workspaceDownloadTask', [
+                {
+                  'version': 1,
+                  'command': {'op': 'check', 'lease': lease},
+                },
+              ]) !=
+              true) {
+        throw StateError('workspace_download_task_expired');
+      }
     }
     token.throwIfCancelled();
   }
@@ -1191,11 +1207,15 @@ class DownloadService {
           clearError: true,
         ),
       );
-      final run = task.isVideo
-          ? _runVideoTask(key, token)
-          : _useIosBackgroundDownloads && !_workspaceManaged
-          ? _runIosBackgroundTask(key, token)
-          : _runTask(key, token);
+      final run = _runOwnedTask(
+        task,
+        token,
+        () => task.isVideo
+            ? _runVideoTask(key, token)
+            : _useIosBackgroundDownloads && !_workspaceManaged
+            ? _runIosBackgroundTask(key, token)
+            : _runTask(key, token),
+      );
       final settled = run
           .catchError((Object error) {
             final current = _tasks[key];
@@ -1227,6 +1247,48 @@ class DownloadService {
   void _update(DownloadTask task) {
     _tasks[task.id] = task;
     _notify();
+  }
+
+  /// A running generation owns one native root until its entire runner settles.
+  /// All existing resolution/transfer/postprocess checkpoints check this root.
+  Future<void> _runOwnedTask(
+    DownloadTask task,
+    DownloadCancellationToken cancellation,
+    Future<void> Function() run,
+  ) async {
+    String? lease;
+    try {
+      if (_workspaceManaged) {
+        final workspace = _workspace!;
+        await workspace.check();
+        cancellation.throwIfCancelled();
+        final owned = await _bridge.callEntry('', '__workspaceDownloadTask', [
+          {
+            'version': 1,
+            'command': {
+              'op': 'start',
+              'taskId': task.id,
+              'generation': task.generation.toString(),
+              'permit': workspace.permit.toNativeToken(),
+            },
+          },
+        ]) as Map;
+        lease = owned['lease'] as String;
+        _nativeTaskLeases[cancellation] = lease;
+        await _checkDownload(cancellation);
+      }
+      await run();
+    } finally {
+      _nativeTaskLeases.remove(cancellation);
+      if (lease != null) {
+        await _bridge.callEntry('', '__workspaceDownloadTask', [
+          {
+            'version': 1,
+            'command': {'op': 'release', 'lease': lease},
+          },
+        ]);
+      }
+    }
   }
 
   Future<void> _runTask(

@@ -84,9 +84,11 @@ mod playback_tests;
 mod playlist_sync;
 mod playlist_sync_store;
 mod workspace_queues;
+mod workspace_download_tasks;
 
 pub struct BakaEngine {
     playlist_sync: Mutex<playlist_sync::Sessions>,
+    download_tasks: Mutex<workspace_download_tasks::Owner>,
     plugin_lifecycle: Arc<plugin_lifecycle::Owner>,
     local_library: Mutex<local_library::Owner>,
     lx_network: baka_plugin_host::lx_network::LxNetwork,
@@ -480,6 +482,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
         playback: playback::Playback::default(),
         catalog: Mutex::new(Vec::new()),
         playlist_sync: Mutex::default(),
+        download_tasks: Mutex::default(),
         media_proxy: tokio::sync::OnceCell::new(),
         rt: Arc::new(rt),
         hosts: Mutex::new(hosts),
@@ -981,6 +984,13 @@ unsafe fn call_impl(
         } else {
             engine.lx_network.workspace.command_observe(envelope, |guard| engine.apply_plugin_policy(guard))?
         };
+        return to_c_string(result.to_string());
+    }
+
+    if entry == "__workspaceDownloadTask" {
+        if !platform.is_empty() || args.len() != 1 { return Err("workspace_download_invalid_envelope".into()); }
+        let result = engine.download_tasks.lock().map_err(|_| "workspace_download_owner_poisoned")?
+            .command(&engine.lx_network.workspace, args[0].clone())?;
         return to_c_string(result.to_string());
     }
 

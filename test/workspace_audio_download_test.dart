@@ -193,6 +193,29 @@ void main() {
         } else {
           await coverStarted.future.timeout(const Duration(seconds: 10));
         }
+        // The production runner must own its actual ID/generation throughout
+        // resolution, body transfer and postprocessing, not just a service permit.
+        final running = service.tasksNotifier.value.single;
+        await expectLater(
+          RustBridge.instance.callEntry('', '__workspaceDownloadTask', [
+            {
+              'version': 1,
+              'command': {
+                'op': 'start',
+                'taskId': running.id,
+                'generation': running.generation.toString(),
+                'permit': permit.toNativeToken(),
+              },
+            },
+          ]),
+          throwsA(
+            isA<RustBridgeException>().having(
+              (error) => error.message,
+              'native production task owner',
+              'workspace_download_task_active',
+            ),
+          ),
+        );
         await policy.switchMode(WorkspaceMode.local);
         final stopped = service.suspendWorkspace();
         if (phase == 'resolve') {
