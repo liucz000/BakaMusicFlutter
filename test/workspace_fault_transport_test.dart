@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/workspace_service.dart';
+import 'package:baka_music/services/workspace_plugin_binding.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,6 +39,11 @@ void main() {
       );
       addTearDown(workspace.dispose);
       await workspace.restore();
+      final binding = WorkspacePluginBinding(policy: workspace, bridge: bridge);
+      addTearDown(() async {
+        if (workspace.operational) await workspace.restoreLocalOnly();
+        binding.dispose();
+      });
       await workspace.unlock(confirmed: true);
       await workspace.switchMode(WorkspaceMode.online);
       await bridge.importPlugin('fault-http.js', '''
@@ -72,6 +78,22 @@ module.exports = {
           .callEntry('Fault HTTP', entry, [url])
           .timeout(const Duration(seconds: 5));
       final requests = [request('axios'), request('lx')];
+      final cancelled = [
+        for (final request in requests)
+          expectLater(
+            request,
+            throwsA(
+              isA<RustBridgeException>().having(
+                (error) => error.message,
+                'native request cancellation',
+                anyOf(
+                  'workspace_request_cancelled',
+                  'workspace_request_expired',
+                ),
+              ),
+            ),
+          ),
+      ];
       await started.future.timeout(const Duration(seconds: 5));
       failCommit = true;
       await expectLater(
@@ -80,11 +102,18 @@ module.exports = {
       );
       expect(workspace.operational, isFalse);
       expect(workspace.nativeFaultConfirmed, isTrue);
-      for (final result in await Future.wait(requests)) {
-        expect(result, contains('workspace_request_cancelled'));
-      }
+      await Future.wait(cancelled);
       for (final entry in ['axios', 'lx']) {
-        expect(await request(entry), contains('workspace_network_disabled'));
+        await expectLater(
+          request(entry),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'faulted owner admission',
+              'workspace_service_not_ready',
+            ),
+          ),
+        );
       }
       expect(received, 2);
       final state = await bridge.callEntry('', '__workspace', [

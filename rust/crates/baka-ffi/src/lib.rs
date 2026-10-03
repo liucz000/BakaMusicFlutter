@@ -37,6 +37,7 @@ use std::sync::{Arc, Mutex};
 use baka_plugin_host::PluginHost;
 
 mod artwork_request;
+mod plugin_source_request;
 mod background_download_policy;
 mod collection_order;
 mod comment_request;
@@ -1070,6 +1071,14 @@ unsafe fn call_impl(
     if entry == "__musicIdentity" {
         return to_c_string(
             music_identity::metadata(args.first().unwrap_or(&serde_json::Value::Null)).to_string(),
+        );
+    }
+    if entry == "__pluginSourceFetch" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("plugin_source_invalid_envelope".into());
+        }
+        return to_c_string(
+            plugin_source_request::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
         );
     }
     if entry == "__artworkFetch" {

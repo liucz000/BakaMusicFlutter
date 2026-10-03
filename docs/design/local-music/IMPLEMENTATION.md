@@ -592,7 +592,7 @@ PlayerService.instance.setLocalMediaResolver(null);
 - 重新打开运行时仅核验并绑定应用自有副本目录，恢复来源列表，不把数据库记录当作外部权限，也不自动扫描。点击曲目绑定本地解析器并以单曲队列调用 PlayerService；仅点击播放替换当前队列。
 - LocalMusicView 支持自定义操作文案，保留既有目录工作区默认值。生产 legacy 启动未切换，不宣称纯离线启动或零网络。
 
-验证：定向 flutter analyze（两个新增文件、共享视图、LibraryPage、视图测试）零问题。导航三专项 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test 加 local_music_view_test、local_music_session_test、android_local_audio_import_test 共 30 项通过；新增托管副本文案/按钮回调测试后，local_music_view_test 单独复跑 4 项通过。`./android/gradlew.bat -p android :app:compileDebugKotlin --console=plain` BUILD SUCCESSFUL，既有 Gradle 废弃警告保留；日志位于忽略目录 artifacts/local-entry-android-compile.log。`git diff --check` 通过。
+验证：定向 flutter analyze（两个新增文件、共享视图、LibraryPage、视图测试）零问题。导航三专项 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test 加 local_music_view_test、local_music_session_test、android_local_audio_import_test 共 30 项通过；新增托管副本文案/按钮回调测试后，local_music_view_test 单独复跑 4 项通过。`./android/gradlew.bat -p android :app:compileDebugKotlin --console=plain` BUILD SUCCESSFUL，既有 Gradle 废弃警告保留；`dart analyze lib test` 无问题，`git diff --check` 通过。日志位于忽略目录 artifacts/local-entry-android-compile.log。`git diff --check` 通过。
 
 边界与下一步：未重建完整 ARM64 Rust/APK 发布产物；需先用 scripts/build-arm64-v8a.bat debug 构建匹配当前 native 的安装包，再在 Android 验证选择/取消、复制、扫描、真实出声、页面退出后播放、杀进程重启后重新绑定与重扫。主机测试不证明设备路径/选择器行为、实际出声或视觉效果。单文件 512 MiB/MIME 限制、原始文件名保留、目录树/MediaStore、多来源管理、多语言新增文案及 iOS security-scoped 尚待完成。
 
@@ -2137,3 +2137,19 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 | 音频/MV 下载 | workspaceDownloadsStep → WorkspaceDownloadSession → DownloadService；原始 session 失效取消、保存断点、等待任务退出；MV 另受原生 job 闸门 | 传输/解析/封面、重入和本次初始化撤销主机通过；目前本地模式暂停全部下载，“继续明确下载任务”白名单尚未实现 |
 
 提交进度：切片 131 共享面板已签名提交 7cfea5e；切片 132 只涉及下载实例交接、对应回归及本记录。下一步优先修复已确认的插件 URL 网络闸门缺口，再推进下载白名单、默认入口迁移和设备验收。P0 未完成，P1 未启动。
+
+
+## 切片 133：插件 URL / 订阅源下载沿用原始 Rust 许可（2026-10-03）
+
+切片 132 已签名提交 05b53fd。其生产者清单确认插件 URL 导入及备份重新下载仍由 Dart HttpClient 直接发起；本切片关闭这条已确认的网络闸门缺口。
+
+- Rust 新增保留入口 `__pluginSourceFetch`：托管引擎必须提交原始 Plugin 许可，准入、重定向与结果发布受同一代际约束，工作区撤销会中止在途传输。仅旧非托管引擎保留无许可兼容；不能给旧任务重新获取许可。
+- HTTP(S) 源禁止 URL 用户名/密码，响应头及流式正文均限 5 MiB，使用严格 UTF-8，拒绝空文本、失败状态和非法重定向，并限制超时与重定向次数。下载入口只返回文本，脚本注册继续使用现有原生事务路径。
+- Flutter 批次入口先捕获一次许可，根源、相对订阅子项、后续脚本注册均沿用该许可。返回本地或重新进入在线后，旧批次不能继续子项、注册或更新持久插件记录。订阅形状解析与第三方适配保持现有契约，不宣称整个导入流程迁移完成。
+- 更新两个实际网络回归夹具，接入生产 WorkspacePluginBinding；旧请求允许在取消或受保护发布阶段拒绝，只接受明确的 cancelled/expired 错误，仍验证无新增 HTTP 与新周期恢复。
+
+验证：`cargo test -p baka-ffi plugin_source_request` 3 项、`cargo test -p baka-ffi plugin_call` 3 项通过；`cargo build -p baka-ffi` 成功，复制 DLL 后 SHA256 与构建结果一致。21 个 Flutter 文件合计 48 项通过，覆盖真实 FFI 的本地/仅解锁零请求、缺失和过期许可、相对订阅、重定向、正文限制、无效文本、在途取消、旧注册拒绝、新周期及备份/插件 UI 兼容。日志位于忽略目录 `artifacts/local-ui-redesign/slice133-*`。
+
+安全与变更审查：使用 verify-change、verify-security 辅助脚本；通用目录扫描不支持 Dart/Rust 扩展，因此其零扫描结果不作为安全证明。对 4 个实现/测试文件的通用敏感信息规则检查无发现，许可边界由人工差异审查及真实 native/回环传输测试验证。DESIGN.md 明示威胁模型：关闭旧任务与本地模式的许可绕过，不证明插件文本可信，不宣称通用 SSRF 防护；显式用户 HTTP / 私有自托管地址继续支持。
+
+状态：本提交仅完成上述已确认路径；其余生产者调用来源、明确下载任务白名单、Android 默认入口迁移、升级/恢复/深链与设备离线验收仍待完成。Android 始终直接索引和播放原始源文件，未新增音乐副本或不可用时的复制回退。P0 未完成，P1 未启动。

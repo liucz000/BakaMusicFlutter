@@ -17,9 +17,7 @@ import '../data/lyric/lyric_line.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
@@ -710,6 +708,8 @@ class RustBridge {
     String source, {
     String srcUrl = '',
     String kind = 'auto',
+    Map<String, dynamic>? workspacePermit,
+    bool acquirePermit = true,
   }) async {
     if (source.trim().isEmpty || utf8.encode(source).length > 5 * 1024 * 1024) {
       throw FormatException(tr("插件为空或超过 5 MB"));
@@ -759,6 +759,8 @@ class RustBridge {
             if (p['platform'] == id) plugin else p,
           if (existing == null) plugin,
         ],
+        workspacePermit: workspacePermit,
+        acquirePermit: acquirePermit,
         activation: {
           'import': {
             'id': id,
@@ -1712,29 +1714,46 @@ class RustBridge {
     String kind = 'auto',
   }) async {
     final requested = srcUrls.toSet().toList(growable: false);
-    if (requested.isEmpty) {
-      return PluginReloadResult(catalog: pluginCatalog);
-    }
+    if (requested.isEmpty) return PluginReloadResult(catalog: pluginCatalog);
     final failures = <String>[];
+    Map<String, dynamic>? permit;
+    try {
+      permit = await _capturePluginPermit();
+      _requirePluginPermit(permit);
+    } catch (error) {
+      return PluginReloadResult(
+        catalog: pluginCatalog,
+        restoredUrls: const {},
+        failures: [for (final url in requested) '$url：$error'],
+      );
+    }
     final restored = <String>{};
     for (final url in requested) {
       try {
+        _requirePluginPermit(permit);
         final uri = Uri.parse(url);
         if (!['http', 'https'].contains(uri.scheme)) {
           throw FormatException(tr("请输入 HTTP(S) 插件地址"));
         }
-        final download = await _downloadPlugin(url, '');
+        final download = await _downloadPlugin(_engineAddress, url, '', permit);
         if (download.error != null) throw RustBridgeException(download.error!);
         final source = download.payload!['source']!;
-        // BakaMusic subscription shape: {plugins:[{url:...}]}.
+        // Keep the original task permit across relative subscription children
+        // and script registration. Re-entry cannot refresh this old job.
         if (source.trimLeft().startsWith('{')) {
           final subscription = jsonDecode(source);
           if (subscription is Map && subscription['plugins'] is List) {
             for (final item in subscription['plugins'] as List) {
               final child = item is Map ? item['url'] ?? item['srcUrl'] : item;
               if (child is! String) continue;
+              _requirePluginPermit(permit);
               final childUrl = uri.resolve(child).toString();
-              final script = await _downloadPlugin(childUrl, '');
+              final script = await _downloadPlugin(
+                _engineAddress,
+                childUrl,
+                '',
+                permit,
+              );
               if (script.error != null) {
                 failures.add(script.error!);
                 continue;
@@ -1744,6 +1763,8 @@ class RustBridge {
                 script.payload!['source']!,
                 srcUrl: childUrl,
                 kind: kind,
+                workspacePermit: permit,
+                acquirePermit: false,
               );
               restored.add(childUrl);
             }
@@ -1755,6 +1776,8 @@ class RustBridge {
           source,
           srcUrl: url,
           kind: kind,
+          workspacePermit: permit,
+          acquirePermit: false,
         );
         restored.add(url);
       } catch (e) {
@@ -1769,49 +1792,21 @@ class RustBridge {
   }
 
   static Future<_PluginDownload> _downloadPlugin(
+    int engine,
     String srcUrl,
     String platform,
+    Map<String, dynamic>? permit,
   ) async {
-    const maxPluginBytes = 5 * 1024 * 1024;
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final request = await client.getUrl(Uri.parse(srcUrl));
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/javascript, text/javascript, */*',
-      );
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        await response.drain<void>();
-        return _PluginDownload(error: 'HTTP ${response.statusCode}：$srcUrl');
-      }
-      if (response.contentLength > maxPluginBytes) {
-        await response.drain<void>();
-        return _PluginDownload(error: tr("插件文件过大：{0}", [srcUrl]));
-      }
-      final bytes = BytesBuilder(copy: false);
-      var length = 0;
-      await for (final chunk in response.timeout(const Duration(seconds: 20))) {
-        length += chunk.length;
-        if (length > maxPluginBytes) {
-          return _PluginDownload(error: tr("插件文件过大：{0}", [srcUrl]));
-        }
-        bytes.add(chunk);
-      }
-      final source = utf8.decode(bytes.takeBytes());
-      if (source.trim().isEmpty) {
-        return _PluginDownload(error: tr("插件内容为空：{0}", [srcUrl]));
-      }
+      final raw = await _pluginRaw(engine, '', '__pluginSourceFetch', [
+        {'version': 1, 'url': srcUrl, 'permit': permit},
+      ], null);
+      final source = (jsonDecode(raw) as Map)['source'] as String;
       return _PluginDownload(
         payload: {'platform': platform, 'srcUrl': srcUrl, 'source': source},
       );
     } catch (error) {
       return _PluginDownload(error: '$srcUrl：$error');
-    } finally {
-      client.close(force: true);
     }
   }
 
