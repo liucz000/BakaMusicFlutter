@@ -322,6 +322,22 @@ fn raw_workspace_stream_leases_require_native_installed_playback_selection() {
 }
 
 
+#[test]
+fn raw_workspace_task_whitelists_require_native_owner_selection() {
+    let engine = engine();
+    workspace_command(engine, json!({"op":"restore","preferences":null}));
+    workspace_transition(engine, json!({"type":"unlock","confirmed":true}));
+    workspace_transition(engine, json!({"type":"switch","mode":"online"}));
+    let before = workspace_command(engine, json!({"op":"snapshot"}));
+    for op in ["prepare", "commit"] {
+        let args = json!([{"version":1,"command":{"op":op,"revision":before["revision"],
+            "transition":{"type":"continueTasks","stream":{},"downloads":[]}}}]);
+        assert_eq!(playback_owner_call(engine, "__workspace", args).unwrap_err(), "workspace_current_tasks_requires_native_owner");
+        assert_eq!(workspace_command(engine, json!({"op":"snapshot"})), before);
+    }
+    unsafe { baka_engine_free(engine) };
+}
+
 fn playback_owner_call(engine: *mut BakaEngine, entry: &str, args: Value) -> Result<Value, String> {
     let platform = CString::new("").unwrap();
     let entry = CString::new(entry).unwrap();

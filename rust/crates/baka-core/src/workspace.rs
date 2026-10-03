@@ -5,6 +5,9 @@
 //! callers must check them before dispatch/retry and before publishing a result.
 //! This policy is not itself a transport interceptor or a permission boundary.
 
+mod download;
+pub use download::CurrentDownload;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -115,6 +118,7 @@ pub enum Transition {
     Startup { mode: StartupMode },
     Relock {},
     ContinueStream { stream: CurrentStream },
+    ContinueTasks { stream: Option<CurrentStream>, downloads: Vec<CurrentDownload> },
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +133,7 @@ pub struct Workspace {
     revision: u64,
     epoch: u64,
     current_stream: Option<CurrentStream>,
+    current_downloads: Vec<CurrentDownload>,
 }
 
 impl Default for Workspace {
@@ -148,6 +153,7 @@ impl Default for Workspace {
             revision: 0,
             epoch: 0,
             current_stream: None,
+            current_downloads: Vec::new(),
         }
     }
 }
@@ -165,6 +171,7 @@ impl Workspace {
             "epoch": self.epoch.to_string(),
             "networkAllowed": self.network_allowed(),
             "currentStream": self.current_stream.as_ref().map(CurrentStream::presentation),
+            "currentDownloads": self.current_downloads.iter().map(CurrentDownload::presentation).collect::<Vec<_>>(),
             "recoveredInvalidPreferences": self.recovered_invalid_preferences,
         })
     }
@@ -190,6 +197,7 @@ impl Workspace {
     pub fn fault(&mut self) -> Value {
         self.faulted = true;
         self.current_stream = None;
+        self.current_downloads.clear();
         self.snapshot()
     }
 
@@ -276,6 +284,7 @@ impl Workspace {
                     return Err("workspace_online_locked".into());
                 }
                 next.current_stream = None;
+                next.current_downloads.clear();
                 next.active = mode;
                 next.preferences.last_mode = mode;
             }
@@ -287,6 +296,7 @@ impl Workspace {
             }
             Transition::Relock {} => {
                 next.current_stream = None;
+                next.current_downloads.clear();
                 next.active = Mode::Local;
                 next.preferences = Preferences::default();
             }
@@ -297,9 +307,22 @@ impl Workspace {
                 next.active = Mode::Local;
                 next.preferences.last_mode = Mode::Local;
                 next.current_stream = Some(stream);
+                next.current_downloads.clear();
+            }
+            Transition::ContinueTasks { stream, downloads } => {
+                if stream.as_ref().is_some_and(|stream| !stream.valid()
+                    || !self.permits(&stream.permit, NetworkCapability::Stream)) {
+                    return Err("workspace_current_stream_invalid".into());
+                }
+                self.validate_downloads(&downloads, stream.is_some())?;
+                next.active = Mode::Local;
+                next.preferences.last_mode = Mode::Local;
+                next.current_stream = stream;
+                next.current_downloads = downloads;
             }
         }
-        if next.preferences != self.preferences || next.active != self.active || next.current_stream != self.current_stream {
+        if next.preferences != self.preferences || next.active != self.active || next.current_stream != self.current_stream
+            || next.current_downloads != self.current_downloads {
             next.revision = self
                 .revision
                 .checked_add(1)
@@ -344,9 +367,10 @@ impl Workspace {
     pub fn permits_chain(&self, permit: &Permit, capability: NetworkCapability, chain: u64) -> bool {
         self.permits(permit, capability) || (!self.faulted && self.ready && !self.activation_pending
             && self.preferences.online_unlocked && self.active == Mode::Local
-            && capability == NetworkCapability::Stream
-            && permit.capability == NetworkCapability::Stream
-            && self.current_stream.as_ref().is_some_and(|stream| stream.matches(permit, chain)))
+            && ((capability == NetworkCapability::Stream && permit.capability == NetworkCapability::Stream
+                && self.current_stream.as_ref().is_some_and(|stream| stream.matches(permit, chain)))
+                || (capability == NetworkCapability::Download && permit.capability == NetworkCapability::Download
+                    && self.current_downloads.iter().any(|download| download.matches(permit, chain)))))
     }
 
     pub fn release_stream(&mut self, playback_session: &str) -> Result<Value, String> {
@@ -354,7 +378,7 @@ impl Workspace {
             // Exhaustion must not leave an exception active.
             self.current_stream = None;
             self.revision = self.revision.checked_add(1).ok_or_else(|| {
-                self.faulted = true;
+                self.fault();
                 "workspace_revision_exhausted".to_owned()
             })?;
         }
@@ -374,6 +398,7 @@ impl Workspace {
 enum Command {
     Snapshot {},
     ReleaseStream { #[serde(rename = "playbackSession")] playback_session: String },
+    ReleaseDownload { #[serde(rename = "taskId")] task_id: String, generation: String },
     Fault {},
     Restore {
         preferences: Value,
@@ -420,6 +445,7 @@ impl Workspace {
         match envelope.command {
             Command::Snapshot {} => Ok(self.snapshot()),
             Command::ReleaseStream { playback_session } => self.release_stream(&playback_session),
+            Command::ReleaseDownload { task_id, generation } => self.release_download(&task_id, &generation),
             Command::Fault {} => Ok(self.fault()),
             Command::Restore { preferences } => self.restore(preferences),
             Command::RestoreDeferred { preferences } => self.restore_deferred(preferences),

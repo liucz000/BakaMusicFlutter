@@ -970,6 +970,11 @@ unsafe fn call_impl(
         if args[0]["command"]["transition"]["type"] == "continueStream" {
             return Err("workspace_current_stream_requires_installed_playback".into());
         }
+        // Raw task descriptors remain internal until the native download owner
+        // can confirm the actual task generation and installed playback chain.
+        if args[0]["command"]["transition"]["type"] == "continueTasks" {
+            return Err("workspace_current_tasks_requires_native_owner".into());
+        }
         let envelope = args[0].clone();
         let result = if envelope["command"]["transition"]["type"] == "continueCurrent" {
             engine.playback.continue_current(engine, envelope)?

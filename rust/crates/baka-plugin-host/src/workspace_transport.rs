@@ -1,6 +1,6 @@
 //! Engine-scoped policy and cancellation for native plugin transports.
 //! Legacy callers remain compatible until the first valid workspace command.
-use baka_core::workspace::{CurrentStream, NetworkCapability, Permit, Workspace};
+use baka_core::workspace::{CurrentDownload, CurrentStream, NetworkCapability, Permit, Workspace};
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 use serde_json::Value;
 use std::{
@@ -21,6 +21,7 @@ struct Request {
     chain: u64,
     capability: NetworkCapability,
     abort: AbortHandle,
+    download: Option<CurrentDownload>,
 }
 
 impl State {
@@ -55,7 +56,7 @@ impl WorkspaceRequestGuard {
         let mut state = self.transport.0.lock().map_err(|_| "workspace_policy_poisoned")?;
         if !state.current(&self.request) { return Err("workspace_request_expired".into()); }
         Ok(self.transport.register(&mut state, self.request.capability,
-            self.request.permit.clone(), self.request.chain))
+            self.request.permit.clone(), self.request.chain, self.request.download.clone()))
     }
 
     /// The playback owner supplies the installed session/track identity. A
@@ -68,6 +69,18 @@ impl WorkspaceRequestGuard {
             let permit = self.request.permit.clone().ok_or("workspace_current_stream_unmanaged")?;
             Ok(CurrentStream::new(permit, self.request.chain, playback_session, track))
         })
+    }
+
+    /// Identity comes from native admission, never from the selection payload.
+    pub fn current_download(&self) -> Result<CurrentDownload, String> {
+        self.publish(|| self.request.download.clone().ok_or_else(|| "workspace_current_download_unowned".into()))
+    }
+
+    pub fn release_current_download(&self) -> Result<Value, String> {
+        let download = self.request.download.as_ref().ok_or("workspace_current_download_unowned")?;
+        let (task_id, generation) = download.identity();
+        self.transport.command(serde_json::json!({"version":1,"command":{
+            "op":"releaseDownload","taskId":task_id,"generation":generation}}))
     }
 
     /// Playback completion/new selection releases only this session's exception.
@@ -146,6 +159,26 @@ impl WorkspaceTransport {
                 return Err("workspace_current_stream_expired".into());
             }
         }
+        if value["command"]["transition"]["type"] == "continueTasks" {
+            let downloads: Vec<CurrentDownload> = serde_json::from_value(value["command"]["transition"]["downloads"].clone())
+                .map_err(|_| "workspace_current_download_invalid")?;
+            if downloads.len() > 128 { return Err("workspace_current_download_invalid".into()); }
+            for download in &downloads {
+                if !state.active.iter().filter_map(Weak::upgrade).any(|request|
+                    state.current(&request) && request.download.as_ref() == Some(download)) {
+                    return Err("workspace_current_download_expired".into());
+                }
+            }
+            if !value["command"]["transition"]["stream"].is_null() {
+                let stream: CurrentStream = serde_json::from_value(value["command"]["transition"]["stream"].clone())
+                    .map_err(|_| "workspace_current_stream_invalid")?;
+                if !state.active.iter().filter_map(Weak::upgrade).any(|request|
+                    state.current(&request) && request.capability == NetworkCapability::Stream
+                        && request.permit.as_ref().is_some_and(|permit| stream.matches(permit, request.chain))) {
+                    return Err("workspace_current_stream_expired".into());
+                }
+            }
+        }
         let result = state.policy.command(value);
         if result.is_ok() { state.managed = true; }
 
@@ -160,7 +193,7 @@ impl WorkspaceTransport {
                 let permit = state.policy.permit(NetworkCapability::Plugin)?;
                 state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
                 let chain = state.next_chain;
-                Some(self.register(&mut state, NetworkCapability::Plugin, Some(permit), chain).guard())
+                Some(self.register(&mut state, NetworkCapability::Plugin, Some(permit), chain, None).guard())
             } else { None };
             observe(guard)?;
         }
@@ -184,7 +217,7 @@ impl WorkspaceTransport {
 
     /// Reserve the original capability/epoch before scheduling a producer.
     pub fn admit(&self, capability: NetworkCapability) -> Result<WorkspaceRequest, String> {
-        self.admit_expected(capability, None, false)
+        self.admit_expected(capability, None, false, None)
     }
 
     /// Platform callers pass their original opaque permit across the ABI. Never
@@ -194,7 +227,7 @@ impl WorkspaceTransport {
         capability: NetworkCapability,
         permit: &Permit,
     ) -> Result<WorkspaceRequest, String> {
-        self.admit_expected(capability, Some(permit), false)
+        self.admit_expected(capability, Some(permit), false, None)
     }
 
     /// Managed platform workers must supply their original permit. Legacy
@@ -204,7 +237,16 @@ impl WorkspaceTransport {
         capability: NetworkCapability,
         permit: Option<&Permit>,
     ) -> Result<WorkspaceRequest, String> {
-        self.admit_expected(capability, permit, true)
+        self.admit_expected(capability, permit, true, None)
+    }
+
+    /// A download owner reserves one original request chain for one task generation.
+    /// The descriptor cannot be minted by a generic Download permit or in local mode.
+    pub fn admit_download_task(&self, permit: &Permit, task_id: String, generation: u64) -> Result<WorkspaceRequest, String> {
+        if !CurrentDownload::valid_task_id(&task_id) {
+            return Err("workspace_current_download_invalid".into());
+        }
+        self.admit_expected(NetworkCapability::Download, Some(permit), true, Some((task_id, generation)))
     }
 
     fn admit_expected(
@@ -212,6 +254,7 @@ impl WorkspaceTransport {
         capability: NetworkCapability,
         expected: Option<&Permit>,
         platform: bool,
+        download_task: Option<(String, u64)>,
     ) -> Result<WorkspaceRequest, String> {
         let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
         if platform && state.managed && expected.is_none() {
@@ -229,12 +272,15 @@ impl WorkspaceTransport {
         };
         state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
         let chain = state.next_chain;
-        Ok(self.register(&mut state, capability, permit, chain))
+        let download = if let Some((task_id, generation)) = download_task {
+            Some(CurrentDownload::new(permit.clone().ok_or("workspace_permit_required")?, chain, task_id, generation))
+        } else { None };
+        Ok(self.register(&mut state, capability, permit, chain, download))
     }
 
-    fn register(&self, state: &mut State, capability: NetworkCapability, permit: Option<Permit>, chain: u64) -> WorkspaceRequest {
+    fn register(&self, state: &mut State, capability: NetworkCapability, permit: Option<Permit>, chain: u64, download: Option<CurrentDownload>) -> WorkspaceRequest {
         let (abort, registration) = AbortHandle::new_pair();
-        let request = Arc::new(Request { permit, chain, capability, abort });
+        let request = Arc::new(Request { permit, chain, capability, abort, download });
         state.active.retain(|request| request.strong_count() > 0);
         state.active.push(Arc::downgrade(&request));
         WorkspaceRequest {
@@ -554,3 +600,6 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+mod download_tests;
