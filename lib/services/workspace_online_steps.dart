@@ -34,7 +34,12 @@ WorkspaceStartupStep workspaceDownloadsStep(
     WorkspaceNetworkCapability.download,
     (policy, permit) async {
       session = await WorkspaceDownloadSession.open(policy, permit);
-      owner = await DownloadService.open(resolver, bridge, workspace: session);
+      owner = await DownloadService.open(
+        resolver,
+        bridge,
+        workspace: session,
+        onOwned: (value) => owner = value,
+      );
     },
     stop: () async {
       session?.close();

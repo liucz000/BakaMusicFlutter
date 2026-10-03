@@ -476,20 +476,41 @@ class DownloadService {
     return source;
   }
 
+  /// Transfers the restored instance to its lifecycle owner before activation.
+  /// [onOwned] is called once per successful handoff, even when activation later
+  /// fails; the caller must then suspend that owner during startup rollback.
   static Future<DownloadService> open(
     QualityResolver resolver,
     RustBridge bridge, {
     WorkspaceDownloadSession? workspace,
+    void Function(DownloadService)? onOwned,
   }) async {
-    final service =
-        _instance ??
-        await (_opening ??= (() async => _open(
-          resolver,
-          bridge,
-          iosStorage: Platform.isIOS ? await IosDownloadStorage.load() : null,
-          workspace: workspace,
-        ))().whenComplete(() => _opening = null));
-    _instance = service;
+    var delivered = false;
+    void own(DownloadService service) {
+      _instance = service;
+      if (!delivered) {
+        delivered = true;
+        onOwned?.call(service);
+      }
+    }
+
+    // A restored owner is handed off before activation can fail. Concurrent
+    // opens wait for the original session check instead of treating the retained
+    // instance as a completed start.
+    final pending = _opening;
+    final service = pending != null
+        ? await pending
+        : _instance ??
+              await (_opening ??= (() async => _open(
+                resolver,
+                bridge,
+                iosStorage: Platform.isIOS
+                    ? await IosDownloadStorage.load()
+                    : null,
+                workspace: workspace,
+                onOwned: own,
+              ))().whenComplete(() => _opening = null));
+    own(service);
     if (workspace != null && service._workspace != workspace) {
       await service.activateWorkspace(workspace);
     }
@@ -505,6 +526,7 @@ class DownloadService {
     bool? useIosBackgroundDownloads,
     IosBackgroundDownloadCoordinator? backgroundCoordinator,
     WorkspaceDownloadSession? workspace,
+    void Function(DownloadService)? onOwned,
   }) async {
     await workspace?.check();
     final service = DownloadService._(
@@ -537,6 +559,7 @@ class DownloadService {
             service._directoryWarning ?? tr('下载记录保存失败，请检查可用空间后重试');
       }
     }
+    onOwned?.call(service);
     service._notify(persist: iosStorage == null);
     if (Platform.isIOS && workspace == null) {
       service._startIosBackgroundBridge();

@@ -2115,3 +2115,25 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 
 
 提交恢复：切片 128、129、130 已分别签名提交为 04993ad、bdbbf57、d033671。此前失败记录保留历史；本提交只包含切片 131 面板与所需 Rust 目标草稿操作、回执、测试、翻译和说明。用户未跟踪文档及忽略的 DLL、缓存、截图、验证产物不进入提交；未推送。
+
+
+## 切片 132：实际下载服务初始化撤销时的所有者交接（2026-10-03）
+
+- DownloadService.open 在记录恢复完成后、工作区激活前，把同一个实例交给启动步骤并保留为全局下载所有者。workspaceDownloadsStep 不再仅在 open 全部成功后取得实例；后续原始许可检查失败时，WorkspaceRuntime 的回滚仍能 suspendWorkspace、等待已拥有工作及保存队列。没有创建替代运行器、重新取得旧任务许可或修改 Rust 工作区决策。
+- 并发 open 优先等待正在进行的初始化，不因实例已交接就把原启动当作成功。失败后普通旧入口可以读取保留的下载记录，但不重新启动托管任务；下一次明确进入在线由新 WorkspaceDownloadSession 激活原实例。测试同时验证原任务 ID、队列记录及文件结果保留。
+- 新 workspace_download_startup 使用生产 workspaceDownloadsStep、实际 DownloadService、真实 Rust C ABI 与回环 HTTP：在原始激活检查等待时，由第二原生客户端提交本地切换，旧请求为零，失败清理后的记录为 queued；并发调用等待相同失败；重新进入在线完成同一任务，解析一次、请求一次、文件字节一致。原代码运行同一测试复现 DownloadService.open() not called，修复后通过。验证目录留 before-fix/startup/regression 日志，属于忽略的主机产物。
+- 原生 DLL SHA-256 与构建输出匹配。17 个 Flutter 文件共 85 项通过：新启动测试、workspace_audio_download、workspace_mv_download、download_workspace_boundaries、download_service、download_integrity、download_postprocess、download_quality_policy、quality_download_ffi、mv_download、workspace_application、workspace_application_bootstrap、workspace_runtime、workspace_current_stream、library_workspace、secondary_navigation、playback_settings。Dart 格式、dart analyze lib test（无问题）和 git diff --check 通过；静态提示修正后的新测试再次通过。本轮未改 Rust、导航或主题，不重复声明完整原生库/设备验收。不会复制已有本地音乐源或增加来源不可用时的复制回退。
+
+生产者入口核对（代码状态，不等同于全请求路径已验收）：
+
+| 生产者 | 启动/请求入口与停止边界 | 当前证据与未完成项 |
+|---|---|---|
+| 插件注册及恢复 | WorkspaceApplication.attach → WorkspacePluginBinding.runtimeStep；Rust 策略撤销停止运行时，stop 读原生 startupProfile 确認 stopped | 原始 Plugin 许可已接线，本轮应用生命周期回归通过；URL 导入/备份重新下载另见下一行 |
+| 插件 URL 导入/备份恢复 | RustBridge.reloadPluginsFromUrls → _downloadPlugin；PluginsPage 和 SettingsPage 使用此入口 | 已确认 _downloadPlugin 直接创建 Dart HttpClient，缺少工作区原始任务准入及撤销；待优先修复，不能宣称插件全部网络路径已隔离 |
+| LX 更新轮询 | workspaceLxUpdatesStep → startLxUpdates 原始 Update 许可；stopLxUpdates 取消计时器、清理待处理事件并递增代际 | 生产接线已有，Native transport 必须仍拒绝旧请求；本轮没有单独复跑完整 LX 网络测试 |
+| 音频解析/流与预取 | WorkspacePlaybackBinding、PlayerService 与 Rust playback；切换时撤销原始请求、暂停远程或保留已安装的当前链 | 当前音源回环 HTTP 回归通过；锁屏/后台/焦点与外置卷仍需设备证明 |
+| 远程封面与在线歌词 | ArtworkWorkspaceBinding → __artworkFetch；RustBridge.getLyric 捕获原始插件许可并在返回时复查 | 已有接线和既往主机测试；本轮没有独立新增设备证据，全部调用来源还需核对 |
+| 导入歌单同步 | PlaylistSyncFetcher 排队前捕获 Plugin/CloudLibrary 许可；Rust 歌单事务 COMMIT 闸门 | 切片 127 的同步原子性及主机证明保留，本轮不把其当作全云扫描验收 |
+| 音频/MV 下载 | workspaceDownloadsStep → WorkspaceDownloadSession → DownloadService；原始 session 失效取消、保存断点、等待任务退出；MV 另受原生 job 闸门 | 传输/解析/封面、重入和本次初始化撤销主机通过；目前本地模式暂停全部下载，“继续明确下载任务”白名单尚未实现 |
+
+提交进度：切片 131 共享面板已签名提交 7cfea5e；切片 132 只涉及下载实例交接、对应回归及本记录。下一步优先修复已确认的插件 URL 网络闸门缺口，再推进下载白名单、默认入口迁移和设备验收。P0 未完成，P1 未启动。
