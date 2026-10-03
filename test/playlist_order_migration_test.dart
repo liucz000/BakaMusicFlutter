@@ -23,6 +23,11 @@ void main() {
         rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL,
         sort INTEGER NOT NULL DEFAULT 0, metadata_json TEXT)''');
+          await db.execute('''CREATE TABLE playlist_tracks (
+        rowid_index INTEGER PRIMARY KEY AUTOINCREMENT,
+        playlist_id TEXT NOT NULL, position INTEGER NOT NULL,
+        platform TEXT NOT NULL, track_key TEXT NOT NULL, track_json TEXT NOT NULL,
+        UNIQUE(playlist_id, platform, track_key))''');
           for (final entry in [('old', 1), ('new', 2), ('tie', 2)]) {
             await db.insert('playlists', {
               'id': entry.$1,
@@ -34,7 +39,7 @@ void main() {
       await old.close();
       final upgraded = await LibraryDb.open();
       try {
-        expect(await upgraded.database.getVersion(), 4);
+        expect(await upgraded.database.getVersion(), 5);
         final rows = await upgraded.database.query(
           'playlists',
           orderBy: 'sort',
