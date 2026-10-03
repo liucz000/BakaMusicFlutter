@@ -16,8 +16,7 @@ import 'download/download_service.dart';
 import 'services/library_service.dart';
 import 'services/player_service.dart';
 import 'services/workspace_service.dart';
-import 'services/workspace_playback_binding.dart';
-import 'player/artwork_network.dart';
+import 'services/workspace_application.dart';
 import 'features/local_music/local_startup_home.dart';
 import 'services/android_local_music_runtime.dart';
 import 'services/quality_resolver.dart';
@@ -103,12 +102,15 @@ Future<void> main() async {
 }
 
 /// runApp(BakaApp()) 之前的全部启动工作。
-Future<void> _startup() async {
+Future<void> _startup() => WorkspaceApplication.bootstrap(_startupBody);
+
+Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   if (_localStartup && !Platform.isAndroid) {
     throw UnsupportedError('local_startup_android_only');
   }
   final failures = StartupTasks();
   WorkspaceService? playbackWorkspace;
+  WorkspaceApplication? application;
 
   // 四组互不依赖的工作立刻起飞。
   final appearance = failures.guard('appearanceRestore', () async {
@@ -123,8 +125,11 @@ Future<void> _startup() async {
       final policy = await WorkspaceService.open();
       playbackWorkspace = policy;
       await policy.switchMode(WorkspaceMode.local);
-      ArtworkWorkspaceBinding(policy: policy, bridge: RustBridge.instance);
-      WorkspacePlaybackBinding(policy: policy, bridge: RustBridge.instance);
+      application = WorkspaceApplication.attach(
+        policy: policy,
+        bridge: RustBridge.instance,
+      );
+      publish(application!);
       return RustBridge.instance;
     }
     final sources = await loadScriptSources();
@@ -153,10 +158,11 @@ Future<void> _startup() async {
   }
   failures.throwFirst();
 
-  final resolver = QualityResolver(bridge!);
+  final readyBridge = bridge!;
+  final resolver = application?.resolver ?? QualityResolver(readyBridge);
   PlayerService.init(
     handler!,
-    bridge,
+    readyBridge,
     resolver: resolver,
     localOnlyRestore: _localStartup,
     workspace: playbackWorkspace,
@@ -167,7 +173,7 @@ Future<void> _startup() async {
           }
         : null,
   );
-  if (!_localStartup) bridge.startLxUpdates();
+  if (!_localStartup) readyBridge.startLxUpdates();
 
   // Restore required state concurrently; desktop lyrics start afterwards so
   // their first snapshot sees the restored queue, without delaying the app.
@@ -179,7 +185,7 @@ Future<void> _startup() async {
       ? Future<void>.value()
       : failures.guard(
           'downloadService',
-          () => DownloadService.open(resolver, bridge),
+          () => DownloadService.open(resolver, readyBridge),
         );
   await restore;
   await download;
