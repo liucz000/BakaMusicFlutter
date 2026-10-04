@@ -958,5 +958,14 @@
   "点按播放，拖动排序": "Tap to play, drag to reorder",
   "只清空这份队列；如果正在播放它，播放也会停止。": "Only this queue will be cleared. If it is playing, playback will also stop.",
   "已加入本地队列草稿：{0}": "Added to the saved local queue: {0}",
-  "已加入在线队列草稿：{0}": "Added to the saved online queue: {0}"
+  "已加入在线队列草稿：{0}": "Added to the saved online queue: {0}",
+  "正在准备扫描": "Preparing scan",
+  "扫描已暂停": "Scan paused",
+  "扫描已取消": "Scan cancelled",
+  "扫描遇到问题": "Could not finish scanning",
+  "已检查 {0} 项 · 已加入曲库 {1} 项 · 已跳过 {2} 项": "Checked {0} items · added to library {1} · skipped {2}",
+  "已加入曲库的音乐会保留，取消扫描不会删除文件。": "Music already added stays in your library. Cancelling the scan does not delete files.",
+  "请检查音乐目录是否可以访问，然后重试。已加入曲库的音乐会保留。": "Check that your music folder is accessible, then try again. Music already added stays in your library.",
+  "取消扫描": "Cancel scan",
+  "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。": "Choose a music folder on your phone or SD card. Music plays from the original files without copying; allow access to the selected folder."
 }

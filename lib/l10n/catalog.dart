@@ -1012,6 +1012,16 @@ const english = <String, String>{
   "只清空这份队列；如果正在播放它，播放也会停止。": "Only this queue will be cleared. If it is playing, playback will also stop.",
   "已加入本地队列草稿：{0}": "Added to the saved local queue: {0}",
   "已加入在线队列草稿：{0}": "Added to the saved online queue: {0}",
+  "正在准备扫描": "Preparing scan",
+  "扫描已暂停": "Scan paused",
+  "扫描已取消": "Scan cancelled",
+  "扫描遇到问题": "Could not finish scanning",
+  "已检查 {0} 项 · 已加入曲库 {1} 项 · 已跳过 {2} 项":
+      "Checked {0} items · added to library {1} · skipped {2}",
+  "已加入曲库的音乐会保留，取消扫描不会删除文件。": "Music already added stays in your library. Cancelling the scan does not delete files.",
+  "请检查音乐目录是否可以访问，然后重试。已加入曲库的音乐会保留。": "Check that your music folder is accessible, then try again. Music already added stays in your library.",
+  "取消扫描": "Cancel scan",
+  "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。": "Choose a music folder on your phone or SD card. Music plays from the original files without copying; allow access to the selected folder.",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -1987,4 +1997,14 @@ const traditionalChinese = <String, String>{
   "只清空这份队列；如果正在播放它，播放也会停止。": "只清空這份佇列；如果正在播放它，播放也會停止。",
   "已加入本地队列草稿：{0}": "已加入本機佇列草稿：{0}",
   "已加入在线队列草稿：{0}": "已加入線上佇列草稿：{0}",
+  "正在准备扫描": "正在準備掃描",
+  "扫描已暂停": "掃描已暫停",
+  "扫描已取消": "掃描已取消",
+  "扫描遇到问题": "掃描遇到問題",
+  "已检查 {0} 项 · 已加入曲库 {1} 项 · 已跳过 {2} 项": "已檢查 {0} 項 · 已加入曲庫 {1} 項 · 已略過 {2} 項",
+  "已加入曲库的音乐会保留，取消扫描不会删除文件。": "已加入曲庫的音樂會保留，取消掃描不會刪除檔案。",
+  "请检查音乐目录是否可以访问，然后重试。已加入曲库的音乐会保留。": "請檢查音樂目錄是否可以存取，然後重試。已加入曲庫的音樂會保留。",
+  "取消扫描": "取消掃描",
+  "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。":
+      "選擇手機或 SD 卡中的音樂目錄。直接播放原始檔案，不複製音樂；請允許存取所選目錄。",
 };

@@ -112,7 +112,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                 session: session,
                 importLabel: '选择音乐目录',
                 sourceLabel: '重新扫描当前来源',
-                description: '扫描内部存储或 SD 卡目录并原地播放，不复制、不修改音频。需要存储访问权限。',
+                description: '选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。',
                 onChooseDirectory: () async {
                   await AndroidLocalDirectory().chooseAndScan(session);
                 },

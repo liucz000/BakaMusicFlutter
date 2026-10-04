@@ -44,12 +44,12 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
       final theme = MiuixTheme.of(context);
       final title = switch (phase) {
         LocalImportPhase.idle => tr('等待选择音乐目录'),
-        LocalImportPhase.starting => tr('正在准备导入'),
+        LocalImportPhase.starting => tr('正在准备扫描'),
         LocalImportPhase.running => tr('正在扫描音乐目录'),
-        LocalImportPhase.paused => tr('导入已暂停'),
+        LocalImportPhase.paused => tr('扫描已暂停'),
         LocalImportPhase.complete => tr('目录扫描完成'),
-        LocalImportPhase.cancelled => tr('导入已取消'),
-        LocalImportPhase.error => tr('导入遇到问题'),
+        LocalImportPhase.cancelled => tr('扫描已取消'),
+        LocalImportPhase.error => tr('扫描遇到问题'),
       };
       Widget button(String label, Future<void> Function() command) =>
           MiuixTextButton(
@@ -69,23 +69,21 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
               ),
               const SizedBox(height: 12),
               Text(
-                tr('已检查 {0} 项 · 已导入 {1} 项 · 已跳过 {2} 项', [
+                tr('已检查 {0} 项 · 已加入曲库 {1} 项 · 已跳过 {2} 项', [
                   controller.examined,
                   controller.imported,
                   controller.skipped,
                 ]),
               ),
-              const SizedBox(height: 8),
-              Text(tr('导入数量为音频候选文件，不代表全部可播放。')),
               if (phase == LocalImportPhase.cancelled) ...[
                 const SizedBox(height: 8),
-                Text(tr('已入库的文件会保留，取消不会删除音乐。')),
+                Text(tr('已加入曲库的音乐会保留，取消扫描不会删除文件。')),
               ],
               if (phase == LocalImportPhase.error || _commandFailed) ...[
                 const SizedBox(height: 8),
                 // Do not expose raw native errors containing private directory paths.
                 Text(
-                  tr('请检查目录访问状态后重试；已入库的文件会保留。'),
+                  tr('请检查音乐目录是否可以访问，然后重试。已加入曲库的音乐会保留。'),
                   style: TextStyle(color: theme.colors.error),
                 ),
               ],
@@ -106,7 +104,7 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
                       button(tr('重新选择目录'), widget.onRestart!),
                   if (controller.hasSession &&
                       phase != LocalImportPhase.complete)
-                    button(tr('取消导入'), controller.cancel),
+                    button(tr('取消扫描'), controller.cancel),
                 ],
               ),
             ],

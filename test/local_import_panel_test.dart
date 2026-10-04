@@ -82,15 +82,15 @@ void main() {
       expect(find.text('正在处理…'), findsOneWidget);
       controller.gate!.complete();
       await tester.pumpAndSettle();
-      expect(find.text('导入已暂停'), findsOneWidget);
+      expect(find.text('扫描已暂停'), findsOneWidget);
       await tester.tap(find.text('继续'));
       await tester.pumpAndSettle();
       expect(controller.resumes, 1);
-      await tester.tap(find.text('取消导入'));
+      await tester.tap(find.text('取消扫描'));
       await tester.pumpAndSettle();
       expect(controller.cancels, 1);
-      expect(find.text('导入已取消'), findsOneWidget);
-      expect(find.text('已入库的文件会保留，取消不会删除音乐。'), findsOneWidget);
+      expect(find.text('扫描已取消'), findsOneWidget);
+      expect(find.text('已加入曲库的音乐会保留，取消扫描不会删除文件。'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       controller.update(
         LocalImportPhase.complete,
@@ -107,7 +107,7 @@ void main() {
     await tester.pumpWidget(_host(controller));
     await tester.tap(find.text('暂停'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('请检查目录访问状态'), findsOneWidget);
+    expect(find.textContaining('请检查音乐目录是否可以访问'), findsOneWidget);
     expect(find.textContaining('private/path'), findsNothing);
     controller.update(LocalImportPhase.error);
     await tester.pumpAndSettle();

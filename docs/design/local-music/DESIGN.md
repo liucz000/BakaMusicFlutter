@@ -2,7 +2,7 @@
 
 2026-09-20 · 设计提案，尚未接入生产应用。配套原型：[prototype.html](prototype.html)。
 
-正式开发已启动，模块实现、验证结果与未接线范围见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。
+正式开发已启动，模块实现、验证结果与未接线范围见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。2026-10-04 的产品交付复盘与 P0 收尾顺序见 [PRODUCT_DELIVERY_PLAN.md](PRODUCT_DELIVERY_PLAN.md)，总状态见 [P0_STATUS.md](P0_STATUS.md)。
 
 ## 1. 产品决策
 

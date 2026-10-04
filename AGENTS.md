@@ -78,3 +78,11 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
   provider, volume or permission is unavailable. Report the source availability.
 - Existing managed imports may remain readable for compatibility; do not delete
   or silently retarget them. Index databases and artwork caches are not music copies.
+
+## Local music product delivery discipline (2026-10-04)
+- Treat local music as a feature of the same BakaMusic app. Reuse the original online UI language, components, wallpaper, navigation and player; component reuse alone is not proof of a coherent user experience.
+- Prioritize complete user journeys and P0 release gates over repeated internal download/isolation refinements. Each new internal task must identify the concrete P0 acceptance condition it blocks; otherwise defer it.
+- Keep engineering terminology, validation caveats and experimental status in developer documentation, not ordinary listening flows. User messages must explain the result and useful next action without overstating capabilities.
+- Halcyon source references must distinguish proposed rules, implemented behavior and visually/device-verified experience. Reading source is not proof of having run or validated the reference app.
+- Report P0 by implementation, product integration and device evidence. Commit/test/slice counts are not completion percentages. Do not start P1 before the frozen P0 acceptance matrix closes.
+- Follow docs/design/local-music/PRODUCT_DELIVERY_PLAN.md for the reprioritized work order; keep pending work visible without continually expanding P0.
