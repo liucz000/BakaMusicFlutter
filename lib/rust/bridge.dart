@@ -475,6 +475,25 @@ class RustBridge {
     return permit;
   }
 
+  Future<Map<String, dynamic>> commitCloudBackup({
+    required String database,
+    required List<Map<String, dynamic>> sheets,
+    required List<Map<String, String>> plugins,
+    required Map<String, dynamic>? workspacePermit,
+  }) async {
+    _requireWorkspacePermit(workspacePermit, 'cloudLibrary');
+    final result = await callEntry('', '__cloudBackupCommit', [
+      {
+        'version': 1,
+        'database': database,
+        'sheets': sheets,
+        'plugins': plugins,
+        'workspacePermit': workspacePermit,
+      },
+    ]) as Map;
+    return Map<String, dynamic>.from(result);
+  }
+
   Future<String?> transferWebDav(
     Map<String, Object?> request, {
     required Map<String, dynamic>? workspacePermit,
@@ -1778,13 +1797,15 @@ class RustBridge {
   Future<PluginReloadResult> reloadPluginsFromUrls(
     Iterable<String> srcUrls, {
     String kind = 'auto',
+    Map<String, dynamic>? workspacePermit,
+    bool acquirePermit = true,
   }) async {
     final requested = srcUrls.toSet().toList(growable: false);
     if (requested.isEmpty) return PluginReloadResult(catalog: pluginCatalog);
     final failures = <String>[];
     Map<String, dynamic>? permit;
     try {
-      permit = await _capturePluginPermit();
+      permit = acquirePermit ? await _capturePluginPermit() : workspacePermit;
       _requirePluginPermit(permit);
     } catch (error) {
       return PluginReloadResult(

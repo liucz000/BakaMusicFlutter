@@ -417,12 +417,20 @@ class _SettingsPageState extends State<SettingsPage> {
       final permit = webdav
           ? await RustBridge.instance.captureCloudLibraryPermit()
           : null;
+      final pluginPermit = webdav
+          ? await RustBridge.instance.capturePluginPermit()
+          : null;
       if (webdav) await _saveWebdav();
       final payload = webdav
           ? await _webdavTransfer(permit)
           : (await BackupFileService.pick())?.payload;
       if (payload == null) return;
-      await _importBackupPayload(payload);
+      await _importBackupPayload(
+        payload,
+        cloud: webdav,
+        cloudPermit: permit,
+        pluginPermit: pluginPermit,
+      );
     } catch (error) {
       widget.snackbarHost.showSnackbar(
         tr("导入失败：{0}", [webdav ? NativeWebDav.failureMessage(error) : error]),
@@ -432,22 +440,40 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _importBackupPayload(String payload) async {
-    final result = await LibraryService.instance.importBackup(payload);
+  Future<void> _importBackupPayload(
+    String payload, {
+    bool cloud = false,
+    Map<String, dynamic>? cloudPermit,
+    Map<String, dynamic>? pluginPermit,
+  }) async {
+    final result = cloud
+        ? await LibraryService.instance.importCloudBackup(
+            payload,
+            workspacePermit: cloudPermit,
+          )
+        : await LibraryService.instance.importBackup(payload);
     var restoredPlugins = 0;
     if (result.plugins.isNotEmpty) {
       final reload = await RustBridge.instance.reloadPluginsFromUrls(
         result.plugins.map((plugin) => plugin.srcUrl),
+        workspacePermit: pluginPermit,
+        acquirePermit: !cloud,
       );
       final restoredCatalog = reload.catalog
           .where((plugin) => reload.restoredUrls.contains(plugin.srcUrl))
           .toList(growable: false);
-      await LibraryService.instance.upsertPlugins(
-        restoredCatalog.map(
-          (plugin) =>
-              BackupPlugin(srcUrl: plugin.srcUrl, version: plugin.version),
-        ),
+      final plugins = restoredCatalog.map(
+        (plugin) =>
+            BackupPlugin(srcUrl: plugin.srcUrl, version: plugin.version),
       );
+      if (cloud) {
+        await LibraryService.instance.updateCloudBackupPlugins(
+          plugins,
+          workspacePermit: cloudPermit,
+        );
+      } else {
+        await LibraryService.instance.upsertPlugins(plugins);
+      }
       restoredPlugins = restoredCatalog.length;
       if (reload.failures.isNotEmpty) {
         widget.snackbarHost.showSnackbar(

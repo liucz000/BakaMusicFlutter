@@ -99,7 +99,7 @@ pub(super) fn commit(
     Ok(plan)
 }
 
-fn apply(tx: &Transaction<'_>, playlist: &str, plan: &Value) -> Result<(), String> {
+pub(super) fn apply(tx: &Transaction<'_>, playlist: &str, plan: &Value) -> Result<(), String> {
     for row in plan["deleted"].as_array().ok_or("invalid delete plan")? {
         let row: Key = serde_json::from_value(row.clone()).map_err(|e| e.to_string())?;
         tx.execute(

@@ -193,7 +193,9 @@ String createBackupPayload(
     'createdAt': createdAt ?? DateTime.now().millisecondsSinceEpoch,
     'data': {
       'musicSheets': _validateMusicSheetList(musicSheets),
-      'plugins': _validatePluginList(plugins).map((p) => p.toJson()).toList(),
+      'plugins': _validatePluginList(plugins.map((p) => p.toJson()).toList())
+          .map((p) => p.toJson())
+          .toList(),
     },
   };
   final serialized = jsonEncode(envelope);

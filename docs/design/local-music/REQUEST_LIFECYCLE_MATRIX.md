@@ -12,7 +12,7 @@
 | LX轮询/更新 | workspaceLxUpdatesStep按Update许可启动，原生__lxUpdates绑定原许可，stopLxUpdates停止调度 | workspace_lx_updates、online_steps | 整机后台与重入 |
 | 在线歌单刷新并写库 | WorkspaceLibraryBinding捕获CloudLibrary；__playlistSyncBegin/Commit共享原cloud/plugin上下文，原生事务提交闸门 | workspace_playlist_sync、Rust playlist_sync测试 | 真机刷新中切换/重启 |
 | WebDAV上传与恢复传输 | 设置点击先捕获CloudLibrary再等配置/数据库；__webdav共享引擎策略，MKCOL/PUT/GET各自派发检查原根；撤销取消正文，旧结果拒绝返回 | workspace_webdav真实FFI+HTTP；Rust WebDAV协议测试 | 远端服务器/设备；传输完成之后的备份导入事务见下一行 |
-| 备份内容落库与插件恢复 | LibraryService.importBackup本地数据库流程；插件URL恢复另走Plugin许可 | backup_v3、backup_file_service；源码核对 | WebDAV返回后、等待SQLite期间跨模式提交尚未绑定同一cloud事务闸门，不能称整个云恢复闭环；本地JSON导入应仍可离线使用 |
+| 备份内容落库与插件恢复 | 设置点击捕获原cloud/plugin；importCloudBackup→__cloudBackupCommit单事务与最终许可闸门；插件拉取/版本登记不重取epoch；本地JSON沿原离线流程 | Rust cloud_backup、workspace_cloud_backup真实FFI/SQLite/HTTP、backup_v3/plugin_source/playlist_sync回归 | 数据库提交缺口已修复；合法提交后的网络插件注册不属于整体原子事务，设备取消/恢复及完整设置流程待验 |
 | 点歌/预取/正在播放保留 | Rust播放owner和Stream许可 → 媒体代理；只保留原生确认已安装歌曲，切页不采用另一草稿 | workspace_current_stream、player_lifecycle、playback_binding、Rust playback测试 | Android实际出声、耳机/通知/锁屏、中断、跨侧连续播放 |
 | 在线歌词与蓝牙歌词 | getLyric按原Plugin许可缓存/返回；本地歌词走本地加载器；启动恢复后共用BluetoothLyricService | plugin_calls、bluetooth_lyric_startup、bluetooth_lyrics | Lyrics能力与实际Plugin路由的语义对照；设备蓝牙/显示 |
 | UI封面、调色与系统媒体封面 | ArtworkWorkspaceBinding → __artworkFetch；缓存按scope；MediaArtworkPublisher托管时不给OS远端URL | workspace_artwork_transport、media_artwork_publisher | 设备请求观测，失效/切换后缓存呈现 |

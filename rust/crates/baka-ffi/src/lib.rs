@@ -36,6 +36,7 @@ use std::sync::{Arc, Mutex};
 
 use baka_plugin_host::PluginHost;
 
+mod cloud_backup;
 mod artwork_request;
 mod plugin_source_request;
 mod background_download_policy;
@@ -989,6 +990,11 @@ unsafe fn call_impl(
             engine.lx_network.workspace.command_observe(envelope, |guard| engine.apply_plugin_policy(guard))?
         };
         return to_c_string(result.to_string());
+    }
+
+    if entry == "__cloudBackupCommit" {
+        if !platform.is_empty() || args.len() != 1 { return Err("cloud_backup_invalid_envelope".into()); }
+        return to_c_string(cloud_backup::command(engine, args[0].clone())?.to_string());
     }
 
     if entry == "__webdav" {

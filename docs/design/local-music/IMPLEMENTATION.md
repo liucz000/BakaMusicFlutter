@@ -2373,3 +2373,15 @@ showTrackActions 增加可选页面反馈回调，用于加入、插播、移除
 local_track_actions_test 新增两项真实页面流程：用正式 openPlayerPage/openPlayerQueue（含原队列 PopupRoute）、390×844、静默恢复的原生稳定队列，操作更多→本地目标→返回；验证当前歌曲/队列不变、受控 audio source 未安装/plays 为零、本地数据库成员正确及添加提示。队列还验证从菜单移除最后一首后空状态和完成提示。此前真实索引/重开库回归仍保留。使用受控 sink，不声称真实正在出声的设备行为。
 
 flutter test test/local_track_actions_test.dart test/player_landscape_test.dart test/workspace_queue_panel_test.dart test/player_queue_test.dart test/local_playlists_page_test.dart test/workspace_queue_drafts_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart：最终 87 项通过。dart analyze lib/player/player_page.dart lib/features/queue/player_queue_page.dart lib/widgets/track_actions.dart test/local_track_actions_test.dart：无问题；git diff --check 通过。仅 Flutter 呈现/接线改变，Rust 规则与 Android 原文件政策不变，无音乐复制。本轮为 Windows 主机证据，无 Android/iOS 或 Halcyon 运行证明。
+
+## 2026-10-04：云备份恢复的数据库发布闸门
+
+对应冻结P0验收“模式隔离与恢复”：设置点击捕获原cloud/plugin许可，WebDAV下载沿旧cloud传输根；LibraryService.importCloudBackup使用现有备份兼容解析/Track投影，Rust __cloudBackupCommit处理单SQLite IMMEDIATE事务，复用playlist_sync归属计划恢复。SQLite writer等待与规划在策略锁外，最终COMMIT共享策略锁；拒绝会回滚歌单、成员、收藏及插件登记全部暂存行。保留顺序、去重、数值/字符串ID、收藏原JSON、插件私有字段及历史数据，不创建/迁移不存在或不兼容的数据库。
+
+插件URL恢复新增显式原许可参数；云恢复传入原plugin许可，不重新获取新epoch。已下载插件的版本登记也经过原cloud提交闸门。普通本地JSON导入和旧插件恢复默认调用保持原行为。数据库提交和后续插件网络注册不是一个跨网络原子事务；合法提交后模式切换不会回滚已导入记录。设置沿原卡片/入口，无新实验页面或音乐复制。
+
+真实服务回归发现createBackupPayload向Map校验器传BackupPlugin对象，导出插件列表为空；改为先toJson再校验，增加插件版本/URL往返测试。首次组合回归为28通过/1失败（插件登记为空），修复后7文件30项通过；追加新原plugin许可真实HTTP恢复断言后该集成单项再次通过。原生暂存撤销、旧epoch重入、整批SQL/校验失败、ID顺序/去重/历史、缺库不创建、原writer阻塞后撤销测试均通过，具体最终结果见本次提交验证记录。
+
+没有设备验证；默认opt-in入口、下载后处理、SAF/外部入口支持边界和完整Android原文件使用验收继续待完成。参考Halcyon仍仅源码证据。P0未完成，P1未启动。
+
+本次提交最终验证：`cargo test --manifest-path rust/Cargo.toml -p baka-ffi cloud_backup --lib` 5项通过；`cargo build --manifest-path rust/Cargo.toml -p baka-ffi`成功，主机DLL与构建DLL SHA256一致。`flutter test test/workspace_cloud_backup_test.dart test/workspace_webdav_test.dart test/workspace_plugin_source_test.dart test/backup_v3_test.dart test/backup_file_service_test.dart test/playlist_sync_test.dart test/settings_keyboard_layout_test.dart` 30项通过；其后新增原plugin许可成功HTTP恢复断言，workspace_cloud_backup单项通过。`dart analyze lib test`无问题；Dart格式及`git diff --check`通过。Rust构建仅有既有video_download测试辅助函数unused警告。所有结果为主机范围，未运行参考App或提供设备证明。

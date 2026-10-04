@@ -44,6 +44,27 @@ List<Map<String, Object?>> _encodePlaylistTrackRows(List<Track> tracks) => [
     },
 ];
 
+// Preserve the existing backup codec's playlist JSON projection. Favorites keep
+// their original scalar JSON; database writes and provenance remain in Rust.
+List<Map<String, dynamic>> _cloudBackupSheets(
+  List<Map<String, dynamic>> sheets,
+) => [
+  for (final sheet in sheets)
+    {
+      ...sheet,
+      'musicList': sheet['id'] == 'favorite'
+          ? sheet['musicList']
+          : [
+              for (final item
+                  in (sheet['musicList'] as List).cast<Map<String, dynamic>>())
+                Track.fromJson(
+                  item,
+                  platform: item['platform'].toString(),
+                ).toPluginJson(),
+            ],
+    },
+];
+
 class PlaylistSummary {
   PlaylistSummary({
     required this.id,
@@ -955,6 +976,44 @@ class LibraryService {
   }
 
   /// 导入：歌单并入本地，同时仅持久化插件的 srcUrl/version。
+  Future<LibraryImportResult> importCloudBackup(
+    String payload, {
+    required Map<String, dynamic>? workspacePermit,
+  }) async {
+    final parsed = parseBackupPayload(payload);
+    final sheets = await compute(_cloudBackupSheets, parsed.musicSheets);
+    final result = await RustBridge.instance.commitCloudBackup(
+      database: _database.path,
+      sheets: sheets,
+      plugins: [
+        for (final plugin in parsed.plugins)
+          {'srcUrl': plugin.srcUrl, 'version': plugin.version},
+      ],
+      workspacePermit: workspacePermit,
+    );
+    if (result['favoritesChanged'] == true) favoritesRevision.value++;
+    playlistsRevision.value++;
+    return LibraryImportResult(
+      playlistCount: result['playlistCount'] as int,
+      plugins: List.unmodifiable(parsed.plugins),
+    );
+  }
+
+  Future<void> updateCloudBackupPlugins(
+    Iterable<BackupPlugin> plugins, {
+    required Map<String, dynamic>? workspacePermit,
+  }) async {
+    await RustBridge.instance.commitCloudBackup(
+      database: _database.path,
+      sheets: [],
+      plugins: [
+        for (final plugin in plugins)
+          {'srcUrl': plugin.srcUrl, 'version': plugin.version},
+      ],
+      workspacePermit: workspacePermit,
+    );
+  }
+
   Future<LibraryImportResult> importBackup(String payload) async {
     final parsed = parseBackupPayload(payload);
     var imported = 0;

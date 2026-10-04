@@ -32,6 +32,18 @@ void main() {
       expect(parsed.musicSheets.single['musicList'][1]['id'], isA<String>());
     });
 
+    test('exported plugin records survive payload round trip', () {
+      final parsed = parseBackupPayload(
+        createBackupPayload(
+          [],
+          plugins: [
+            BackupPlugin(srcUrl: 'https://fixture/plugin.js', version: '1.2.3'),
+          ],
+        ),
+      );
+      expect(parsed.plugins.single.srcUrl, 'https://fixture/plugin.js');
+      expect(parsed.plugins.single.version, '1.2.3');
+    });
     test('envelope shape matches v3', () {
       final payload = createBackupPayload(const [], createdAt: 12345);
       final json = jsonDecode(payload) as Map<String, dynamic>;
