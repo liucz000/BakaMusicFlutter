@@ -87,6 +87,25 @@ class Playlists extends Fake implements LocalLibraryService {
     return playlist('p');
   }
 
+  final createdWithTrack = <(String, String, String)>[];
+  Completer<void>? createPending;
+  @override
+  Future<LocalPlaylist> createPlaylistWithTrack(
+    String title, {
+    required String trackId,
+    required String assetId,
+  }) async {
+    createdWithTrack.add((title, trackId, assetId));
+    if (createPending != null) await createPending!.future;
+    if (failing) throw StateError('private/path');
+    titles['p'] = title;
+    members
+      ..clear()
+      ..add(assetId);
+    LocalLibraryService.playlistsRevision.value++;
+    return playlist('p');
+  }
+
   @override
   Future<LocalPlaylist> playlist(String id) async => LocalPlaylist.fromJson({
     'id': id,
@@ -208,7 +227,7 @@ Future<void> tapText(WidgetTester tester, String text) async {
     await tester.pumpAndSettle();
     return;
   }
-  if (['创建', '保存名称', '删除歌单', '刷新'].contains(text) &&
+  if (['创建', '创建并添加', '保存名称', '删除歌单', '刷新'].contains(text) &&
       find.text(text).evaluate().isEmpty) {
     await showPlaylistEditor(tester);
   }
@@ -240,6 +259,124 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'new destination creates and adds once then returns to the song list',
+    (tester) async {
+      final library = Playlists();
+      var result = false;
+      var plays = 0;
+      await tester.pumpWidget(
+        host(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result =
+                    await Navigator.of(context).push<bool>(
+                      AdaptivePageRoute<bool>(
+                        builder: (_) => LocalPlaylistsPage(
+                          library: library,
+                          onPlay: (_) async => plays++,
+                          addEntry: LocalMetadataEntry.fromJson(
+                            trackJson('b', available: false),
+                          ),
+                        ),
+                      ),
+                    ) ==
+                    true;
+              },
+              child: const Text('Add song'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Add song'));
+      await tester.pumpAndSettle();
+      await tapText(tester, '创建并添加');
+      expect(find.text('请输入歌单名称'), findsOneWidget);
+      expect(library.createdWithTrack, isEmpty);
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        '  Quiet evening  ',
+      );
+      library.failing = true;
+      await tapText(tester, '创建并添加');
+      expect(find.text('歌单操作失败，请重试。'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('local-playlist-name')),
+            )
+            .controller!
+            .text,
+        '  Quiet evening  ',
+      );
+      expect(library.titles, isEmpty);
+      expect(result, false);
+      library.failing = false;
+      library.createPending = Completer<void>();
+      await tester.tap(find.text('创建并添加'));
+      await tester.pump();
+      await tester.tap(find.text('创建并添加'));
+      await tester.pump();
+      expect(library.createdWithTrack, [
+        ('Quiet evening', 'track-b', 'b'),
+        ('Quiet evening', 'track-b', 'b'),
+      ]);
+      library.createPending!.complete();
+      await tester.pumpAndSettle();
+      expect(result, true);
+      expect(find.byType(LocalPlaylistsPage), findsNothing);
+      expect(library.titles['p'], 'Quiet evening');
+      expect(library.members, {'b'});
+      expect(plays, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'late create completion after back does not pop the origin route',
+    (tester) async {
+      final library = Playlists()..createPending = Completer<void>();
+      final routes = Routes();
+      await tester.pumpWidget(
+        host(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                AdaptivePageRoute<bool>(
+                  builder: (_) => LocalPlaylistsPage(
+                    library: library,
+                    onPlay: (_) async {},
+                    addEntry: LocalMetadataEntry.fromJson(trackJson('a')),
+                  ),
+                ),
+              ),
+              child: const Text('Origin'),
+            ),
+          ),
+          observer: routes,
+        ),
+      );
+      await tester.tap(find.text('Origin'));
+      await tester.pumpAndSettle();
+      await showPlaylistEditor(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Saved',
+      );
+      await tester.tap(find.text('创建并添加'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      final route = routes.last;
+      library.createPending!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Origin'), findsOneWidget);
+      expect(routes.last, same(route));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('playlist title opens the same detail as its arrow', (
     tester,
   ) async {
@@ -259,6 +396,9 @@ void main() {
   testWidgets(
     'switching tabs and returning cancels pending playlist playback without disposing page',
     (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final library = Playlists()..titles['p'] = 'Saved';
       final source = await library.source('s');
       var plays = 0;
@@ -664,6 +804,54 @@ void main() {
   );
 
   testWidgets(
+    'song search returns after creating its destination with query retained',
+    (tester) async {
+      final library = Playlists();
+      var plays = 0;
+      await tester.pumpWidget(
+        host(
+          Scaffold(
+            body: LocalTrackList(
+              library: library,
+              source: null,
+              onPlay: (_) async => plays++,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final search = find.byType(TextField);
+      await tester.enterText(search, 'a');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(library.favoriteQuery, 'a');
+      final state = tester.state(find.byType(LocalTrackList));
+      await tester.ensureVisible(find.byTooltip('歌曲选项'));
+      await tester.tap(find.byTooltip('歌曲选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加到歌单'));
+      await tester.pumpAndSettle();
+      await showPlaylistEditor(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('local-playlist-name')),
+        'Favorite evening',
+      );
+      await tapText(tester, '创建并添加');
+      expect(tester.state(find.byType(LocalTrackList)), same(state));
+      expect(tester.widget<TextField>(search).controller!.text, 'a');
+      expect(find.text('已添加到歌单'), findsOneWidget);
+      expect(library.createdWithTrack.single, (
+        'Favorite evening',
+        'track-a',
+        'a',
+      ));
+      expect(library.members, {'a'});
+      expect(plays, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'track picker uses adaptive route and returns without changing playback',
     (tester) async {
       final library = Playlists()..titles['p'] = 'Evening';
@@ -705,6 +893,33 @@ void main() {
 
   for (final size in [const Size(320, 900), const Size(844, 390)]) {
     for (final brightness in Brightness.values) {
+      testWidgets(
+        'create-and-add controls fit 200 percent at $size / $brightness',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final library = Playlists();
+          await tester.pumpWidget(
+            host(
+              LocalPlaylistsPage(
+                library: library,
+                onPlay: (_) async {},
+                addEntry: LocalMetadataEntry.fromJson(trackJson('a')),
+              ),
+              scale: 2,
+              brightness: brightness,
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tapText(tester, '创建并添加');
+          await tester.ensureVisible(find.text('请输入歌单名称'));
+          await tester.pumpAndSettle();
+          expect(find.text('请输入歌单名称'), findsOneWidget);
+          expect(library.createdWithTrack, isEmpty);
+          expect(tester.takeException(), isNull);
+        },
+      );
       testWidgets('playlist controls fit 200 percent at $size / $brightness', (
         tester,
       ) async {

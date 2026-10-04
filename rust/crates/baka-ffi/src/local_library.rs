@@ -202,6 +202,11 @@ enum Action {
     CreatePlaylist {
         title: String,
     },
+    CreatePlaylistWithTrack {
+        title: String,
+        track_id: String,
+        asset_id: String,
+    },
     Playlist {
         id: String,
     },
@@ -675,6 +680,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         } => json!(library.metadata_page(&source, after_id.as_deref(), limit)?),
         Action::IsFavorite { track_id } => json!(library.is_favorite(&track_id)?),
         Action::CreatePlaylist { title } => json!(library.create_playlist(&title)?),
+        Action::CreatePlaylistWithTrack { title, track_id, asset_id } => json!(library.create_playlist_with_track(&title, &track_id, &asset_id)?),
         Action::Playlist { id } => json!(library.playlist(&id)?),
         Action::Playlists { after_id, limit } => {
             json!(library.playlists(after_id.as_deref(), limit)?)

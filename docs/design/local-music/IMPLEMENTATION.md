@@ -2333,3 +2333,19 @@ main.dart 原本在本地分支返回后才 initialize BluetoothLyricService。�
 cargo build --manifest-path rust/Cargo.toml -p baka-ffi通过，测试DLL与构建DLL摘要一致。flutter test test/workspace_webdav_test.dart test/workspace_application_bootstrap_test.dart test/workspace_application_test.dart test/workspace_page_requests_test.dart test/workspace_plugin_source_test.dart test/backup_v3_test.dart test/backup_file_service_test.dart test/settings_keyboard_layout_test.dart test/localization_test.dart：39项通过。新增真实FFI/HTTP测试覆盖本地和缺许可/错误能力零请求、正常备份、404旧路径恢复、MKCOL等待和GET正文取消、旧许可重入拒绝、新许可恢复，以及捕获期间跨epoch等待；另测用户错误映射。首次组合命令误列不存在的workspace_library_binding_test.dart，改用实际workspace_application_test.dart后通过。错误映射初次替换误命中外部文档catch，静态分析发现，已恢复该路径并仅调整WebDAV catch。
 
 对3个生产Dart文件及新增测试dart analyze无问题；格式与差异检查通过。verify-change按文档职责、设计理由、测试和暂存清单人工核对；技能脚本的CommonJS/ESM兼容问题已在上轮记录，本轮不改技能安装。主README现有职责/使用入口不变。均为Windows主机证据，不是Android/iOS设备验收。默认入口仍false，云数据库提交、下载后处理、支持范围及整机验收待完成；P0未完成、P1未启动。
+
+
+## P0 用户流程：创建歌单并加入歌曲（2026-10-04）
+
+对应 PRODUCT_DELIVERY_PLAN.md 工作包 2 和既有普通歌单验收条件。LocalPlaylistsPage 的歌曲目标选择器此前只创建空歌单，用户还要再找目标并点击加入；现增加 createPlaylistWithTrack 原生动作，Rust IMMEDIATE 事务校验 track/asset 对应并写入目标及首个成员，失败回滚，失联索引可整理，无音频文件 I/O。LocalLibraryService 成功后才通知修订；页面复用已有卡片和控件，一次“创建并添加”返回原搜索列表。空名就地校验，失败保留名称与展开状态，等待防重复，晚到完成不退出别的页面；原空歌单创建/重命名保留。
+
+回归发现错误提示插入后编辑卡片重建并收起，已给外层卡片稳定 Key 保留展开状态；既有标签切换测试原用默认桌面视口却寻找手机标签，现明确 390×844 手机视口并在退出时重置。未改变生产导航或新增实验页。Halcyon 仅源码参考，版本/位置及采纳边界见 UI_REVIEW.md。
+
+验证：
+- cargo test --manifest-path rust/Cargo.toml -p baka-local-library --lib：57 项通过。新增测试包含无效名称、错误身份、强制写入失败不留目标、失联资产及重开数据库成员顺序。
+- cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib：27 项通过，194 项过滤；已有 video_download 测试帮助函数出现 2 条 dead_code 警告。此结果不称 FFI 全套通过。
+- cargo build --manifest-path rust/Cargo.toml -p baka-ffi 成功，更新主机测试 DLL 后执行真实 C ABI 服务回归，覆盖动作、稳定身份、失败无通知/目标和成功一次通知。
+- flutter test test/local_playlists_page_test.dart test/local_library_service_test.dart test/local_track_list_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart：78 项通过。覆盖搜索→目标页→创建并添加→返回、查询/State 保留、失败重试、忙态抑制、离开后的完成、离线整理，以及明暗/窄竖屏/横屏/200% 字体；包含项目要求的三个导航回归文件。
+- dart analyze lib/features/local_music/local_playlists_page.dart lib/services/local_library_service.dart test/local_playlists_page_test.dart test/local_library_service_test.dart：无问题。新增英文/繁中已生成目录并通过本地化回归。
+
+以上为 Windows 主机证据，未运行 Halcyon 或新增 Android/iOS 设备验收。不把单条主机流程等同完整产品体验；完整生产听歌/重启、默认入口迁移、冻结清单剩余接线、SAF 支持范围及发布设备验收继续待完成。复盘经验与重新排序已同步 PRODUCT_DELIVERY_PLAN.md；P0 未完成、P1 未启动。

@@ -71,6 +71,43 @@ impl Library {
         self.playlist(&id)
     }
 
+    /// Create a manual destination and its first stable identity atomically.
+    /// Missing/offline media remains collectable; no file I/O or copies occur.
+    pub fn create_playlist_with_track(
+        &mut self,
+        name: &str,
+        track: &str,
+        asset: &str,
+    ) -> Result<Playlist> {
+        let name = title(name)?;
+        let id = Uuid::new_v4().to_string();
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let valid: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tracks WHERE id=?1 AND asset_id=?2)",
+            params![track, asset],
+            |row| row.get(0),
+        )?;
+        if !valid {
+            return Err(Error::AssetMissing);
+        }
+        tx.execute(
+            "INSERT INTO playlists(id,title,next_position) VALUES(?1,?2,2)",
+            params![id, name],
+        )?;
+        tx.execute(
+            "INSERT INTO playlist_entries(playlist_id,track_id,position) VALUES(?1,?2,1)",
+            params![id, track],
+        )?;
+        tx.commit()?;
+        Ok(Playlist {
+            id,
+            title: name.to_owned(),
+            track_count: 1,
+        })
+    }
+
     pub fn playlist(&self, id: &str) -> Result<Playlist> {
         self.db.query_row(
             "SELECT id,title,(SELECT count(*) FROM playlist_entries e WHERE e.playlist_id=p.id) FROM playlists p WHERE id=?1",
@@ -285,6 +322,57 @@ mod tests {
         )
         .unwrap();
         lib.page(source, None, 1).unwrap().remove(0)
+    }
+
+    #[test]
+    fn create_with_track_is_identity_checked_atomic_and_durable() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let source = lib.create_source().unwrap();
+        let a = import(&mut lib, &source);
+        let other = lib.create_source().unwrap();
+        let b = import(&mut lib, &other);
+        for invalid in ["", "  ", "bad\nname"] {
+            assert!(
+                lib.create_playlist_with_track(invalid, &a.track_id, &a.id)
+                    .is_err()
+            );
+        }
+        assert!(
+            lib.create_playlist_with_track("Wrong identity", &a.track_id, &b.id)
+                .is_err()
+        );
+        assert!(lib.playlists(None, 10).unwrap().is_empty());
+        lib.db.execute_batch("CREATE TRIGGER fail_first_entry BEFORE INSERT ON playlist_entries BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            lib.create_playlist_with_track("Rolled back", &a.track_id, &a.id)
+                .is_err()
+        );
+        assert!(lib.playlists(None, 10).unwrap().is_empty());
+        lib.db
+            .execute_batch("DROP TRIGGER fail_first_entry;")
+            .unwrap();
+        // Collection membership does not require an available original file.
+        lib.db
+            .execute("UPDATE assets SET available=0 WHERE id=?1", [&a.id])
+            .unwrap();
+        let playlist = lib
+            .create_playlist_with_track("  Night 音乐  ", &a.track_id, &a.id)
+            .unwrap();
+        assert_eq!(playlist.title, "Night 音乐");
+        assert_eq!(playlist.track_count, 1);
+        lib.set_playlist_track(&playlist.id, &b.track_id, &b.id, true)
+            .unwrap();
+        drop(lib);
+        let lib = Library::open(&path).unwrap();
+        let entries = lib.playlist_page(&playlist.id, 0, 10).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].entry.asset.id, a.id);
+        assert_eq!(entries[0].position, "1");
+        assert_eq!(entries[1].entry.asset.id, b.id);
+        assert_eq!(entries[1].position, "2");
+        assert!(!entries[0].entry.asset.available);
     }
 
     #[test]

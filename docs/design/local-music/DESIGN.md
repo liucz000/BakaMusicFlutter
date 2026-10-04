@@ -399,3 +399,8 @@ LyricDocument(trackId, revision, source, indexedText, timedLines)
 原版WebDAV备份/恢复在用户动作开始时捕获CloudLibrary许可，再等待配置保存与备份生成。生产传输改走同一Rust引擎的__webdav；MKCOL/PUT/主备GET派发与结果沿用原根，切回本地即撤销，在线重入不能续接旧许可。既有目录、Basic认证、404旧路径兼容、限额/超时不变，离线JSON备份不需要网络许可。历史独立ABI为旧客户端保留，当前Flutter不再调用。
 
 云内容返回后的SQLite导入事务尚未绑定同一cloud提交闸门，本项只证明传输隔离。全路径冻结清单见REQUEST_LIFECYCLE_MATRIX.md，不据此宣称云恢复或全应用隔离已闭环。
+
+
+### P0 普通歌单交互补充（2026-10-04）
+
+从歌曲的“添加到歌单”入口新建目标时，使用“创建并添加”一次确认，成功返回原列表并保留搜索状态，不改变播放队列。Rust 原子创建歌单和加入首个稳定 track_id/asset_id 对应成员，身份不匹配或写入失败回滚，不留下空歌单。失联歌曲的既有索引仍可整理；不得复制或回退导入音频。失败保留名称与展开状态，等待期间防重复，离开后的完成回调不再退出其他页面。普通歌单根页仍可创建空歌单；此补充不扩大 P0 范围。交互参考与证据边界见 UI_REVIEW.md，工作顺序见 PRODUCT_DELIVERY_PLAN.md。

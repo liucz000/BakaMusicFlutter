@@ -50,6 +50,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   int _request = 0;
   bool _tooLarge = false;
   bool _refreshPending = false;
+  bool _nameRequired = false;
 
   @override
   void initState() {
@@ -141,9 +142,43 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
   }
 
+  Future<void> _saveName() async {
+    if (_busy || _loading) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _nameRequired = true);
+      return;
+    }
+    setState(() => _nameRequired = false);
+    final selected = _selected;
+    final entry = widget.addEntry;
+    final route = ModalRoute.of(context);
+    await _run(() async {
+      if (selected != null) {
+        await widget.library.renamePlaylist(selected.id, name);
+      } else if (entry != null) {
+        await widget.library.createPlaylistWithTrack(
+          name,
+          trackId: entry.asset.trackId,
+          assetId: entry.asset.id,
+        );
+        if (mounted && route?.isCurrent == true) {
+          Navigator.of(context).pop(true);
+        }
+        return;
+      } else {
+        await widget.library.createPlaylist(name);
+      }
+      if (!mounted) return;
+      if (selected == null) _name.clear();
+      await _load(reset: selected == null);
+    });
+  }
+
   Future<void> _choose(LocalPlaylist playlist) async {
     final entry = widget.addEntry;
     if (entry != null) {
+      final route = ModalRoute.of(context);
       await _run(() async {
         await widget.library.setPlaylistTrack(
           playlist.id,
@@ -151,7 +186,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           assetId: entry.asset.id,
           present: true,
         );
-        if (mounted) Navigator.of(context).pop(true);
+        if (mounted && route?.isCurrent == true) {
+          Navigator.of(context).pop(true);
+        }
       });
     } else {
       setState(() {
@@ -284,7 +321,8 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     );
   });
 
-  Widget _card(Widget child, {VoidCallback? onPressed}) => Padding(
+  Widget _card(Widget child, {VoidCallback? onPressed, Key? key}) => Padding(
+    key: key,
     padding: const EdgeInsets.only(bottom: 12),
     child: BakaCard(
       onPressed: onPressed,
@@ -443,32 +481,32 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                         controller: _name,
                         maxLength: 120,
                         enabled: !disabled,
-                        decoration: InputDecoration(labelText: tr('歌单名称')),
+                        decoration: InputDecoration(
+                          labelText: tr('歌单名称'),
+                          errorText: _nameRequired ? tr('请输入歌单名称') : null,
+                        ),
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _saveName(),
+                        onChanged: (_) {
+                          if (_nameRequired) {
+                            setState(() => _nameRequired = false);
+                          }
+                        },
                       ),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
                           MiuixTextButton(
-                            tr(selected == null ? '创建' : '保存名称'),
+                            tr(
+                              selected != null
+                                  ? '保存名称'
+                                  : widget.addEntry != null
+                                  ? '创建并添加'
+                                  : '创建',
+                            ),
                             minHeight: 48,
-                            onPressed: disabled
-                                ? null
-                                : () => _run(() async {
-                                    if (selected == null) {
-                                      await widget.library.createPlaylist(
-                                        _name.text,
-                                      );
-                                    } else {
-                                      await widget.library.renamePlaylist(
-                                        selected.id,
-                                        _name.text,
-                                      );
-                                    }
-                                    if (!mounted) return;
-                                    if (selected == null) _name.clear();
-                                    await _load(reset: selected == null);
-                                  }),
+                            onPressed: disabled ? null : _saveName,
                           ),
                           MiuixTextButton(
                             tr('刷新'),
@@ -487,6 +525,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                   ),
                 ],
               ),
+              key: const ValueKey('local-playlist-editor-card'),
             ),
             if (!_loading && selected == null) ...[
               if (_playlists.isEmpty)

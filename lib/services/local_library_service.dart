@@ -481,6 +481,23 @@ class LocalLibraryService {
     return playlist;
   }
 
+  Future<LocalPlaylist> createPlaylistWithTrack(
+    String title, {
+    required String trackId,
+    required String assetId,
+  }) async {
+    final playlist = LocalPlaylist.fromJson(
+      await _action({
+        'op': 'createPlaylistWithTrack',
+        'title': title,
+        'trackId': trackId,
+        'assetId': assetId,
+      }) as Map<String, dynamic>,
+    );
+    playlistsRevision.value++;
+    return playlist;
+  }
+
   Future<LocalPlaylist> playlist(String id) async => LocalPlaylist.fromJson(
     await _action({'op': 'playlist', 'id': id}) as Map<String, dynamic>,
   );

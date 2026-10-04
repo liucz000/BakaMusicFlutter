@@ -260,6 +260,30 @@ void main() {
         throwsA(isA<RustBridgeException>()),
       );
       expect(LocalLibraryService.playlistsRevision.value, revision);
+      await expectLater(
+        service.createPlaylistWithTrack(
+          'Mismatch',
+          trackId: assets.first.trackId,
+          assetId: assets.last.id,
+        ),
+        throwsA(isA<RustBridgeException>()),
+      );
+      expect(LocalLibraryService.playlistsRevision.value, revision);
+      expect(await service.playlists(), isEmpty);
+      final created = await service.createPlaylistWithTrack(
+        '  First song  ',
+        trackId: assets.first.trackId,
+        assetId: assets.first.id,
+      );
+      expect(created.title, 'First song');
+      expect(created.trackCount, 1);
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
+      expect(
+        (await service.playlistPage(created.id)).single.track.asset.id,
+        assets.first.id,
+      );
+      await service.deletePlaylist(created.id);
+      expect(LocalLibraryService.playlistsRevision.value, ++revision);
       final playlist = await service.createPlaylist('Shared');
       expect(LocalLibraryService.playlistsRevision.value, ++revision);
       await service.renamePlaylist(playlist.id, 'Renamed');
