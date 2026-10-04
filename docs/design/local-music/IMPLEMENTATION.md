@@ -2441,3 +2441,15 @@ Halcyon本轮读取本地HEAD372524e2的LibraryAlbumAggregator.kt，参考缺alb
 主机验证：cargo test -p baka-ffi upgrade_notice --lib，3项通过（空/损坏偏好、各旧表/队列/插件存在、逐字节只读、缺失/坏数据库不创建）。host release构建成功，重载本轮DLL；13个相关Flutter文件67项通过，包含真实device store/Rust/SQLite、损坏工作区偏好回退、原队列隔离、正式首页继续听、保留Shell、三语/200%窄屏明暗、确认写失败/重复点击/离开晚回调及3个转场守卫。改动范围flutter analyze无问题。Android arm64/x86_64构建与运行结果见ANDROID_RUNTIME_REVIEW.md；未经验证的条件仍记待验。既有baka-proxy未使用变量编译警告未在此项改动。
 
 最终修正卡片内边距后，通知与本地化24项Flutter回归通过，6个改动Dart文件分析无问题；此前相关13文件67项及原生3项均通过。Rust arm64/x86_64 release、debug x86_64 APK（build-number4001、opt-in）构建成功。用户提供Android15/API35模拟器原位升级成功，实际确认/冷启动不再提示、旧队列/插件偏好原字符串与旧库原字段保持；既有LibraryDb结构迁移另作区分，详见ANDROID_RUNTIME_REVIEW.md。
+
+### 2026-10-04：原文档句柄的Rust索引/解析基础
+
+local_library新增documents模块及importDocument/bindDocument/releaseDocument协议和精确asset读取；仅OS已授予的描述符进入平台边界，原生复制FD所有权，持久索引只存原content URI。原件读标签、技术信息、嵌入封面及富歌词沿原解析预算，文字翻译/罗马音/逐字时序与原歌词选择共用；单文档不猜侧车或目录。重复索引沿既有身份/代际保留收藏、歌单成员与顺序；坏输入/无音频格式不登记来源，绑定缺失/过期/观测变化明确拒绝，句柄显式释放/来源不可用/关闭释放及32个上限。不修改播放器队列或默认入口。
+
+新增原生主机回归覆盖精确URI、标题/技术信息、重复导入集合保持、格式/协议拒绝、绑定过期与释放、观测变化、MP3/FLAC富内嵌歌词、不读相邻LRC及持有句柄上限。Windows运行local_library原生38项通过；两个既有video_download测试辅助函数unused警告保留。首次测试的set_favorite参数和空PCM WAV fixture错误已修正；拆分测试后修正include_bytes相对路径，最终测试通过。实际Android FD复制与双ABI构建结果另登记，不把Windows File helper验证当作Android ContentResolver授权或系统入口证据。
+
+质量技能扫描提示既有歌词/metadata/tests文件长度，不为这项改动扩大无关重构；新documents生产与测试已拆分。安全技能脚本对该路径扫描0个文件，不作Rust安全通过证据；另检查描述符所有权、整数/协议边界、授权责任、名称只作回退、原URI保持、句柄上限和文件不写入。新增libc仅用于Android/Linux F_DUPFD_CLOEXEC。仍需平台Intent与ContentResolver、授权恢复、Flutter服务/正式播放器接线及设备完整流程，不能宣布“打开方式”完成。
+
+最终验证：Windows local_library 原生38项通过；Android arm64/x86_64 release构建成功；x86_64原生测试ELF在用户提供Android15/API35模拟器直接运行local_library共39项通过，新增平台专用测试验证F_DUPFD_CLOEXEC所有权、原FD关闭后仍可读取与管道拒绝。未安装新APK或接入系统Intent，不能将该CLI证据计为ContentResolver授权、系统“打开方式”或播放器出声验收。
+
+重载当前debug DLL后，6个相关Flutter测试文件13项全部通过。回归发现local_playback_test仍预期仅播放过的一首歌具有标签、专辑/歌手成员为1及asset候选；这与已提交的目录导入前置标签和目录专辑证据不符。确认元数据payload与revision在解析前后未变，更新为两首歌在播放前已解析、同目录专辑/歌手成员为2、分页完整及directory候选；没有放宽版本号或失效来源校验，完整播放/收藏/重启恢复路径通过。`flutter analyze test/local_playback_test.dart`无问题。

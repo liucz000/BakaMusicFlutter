@@ -146,3 +146,11 @@ PRODUCT_DELIVERY_PLAN.md 已补充复盘经验和下一步顺序：先整体听�
 | 默认入口与发行 | BAKA_LOCAL_STARTUP仍false；上述均为opt-in | 前置条件与冻结发布矩阵闭合后替换Android默认入口 |
 
 设备与隔离方法详见ANDROID_RUNTIME_REVIEW.md。临时用户已移除，原用户偏好保持。下一步优先补Android外部文件入口；首次空数据启动异常继续显式待验，不能以一次重启成功掩盖。P0未完成，P1未启动。
+
+## 2026-10-04 外部原文件入口的原生基础
+
+已实现并主机验证：Rust可从原文档句柄登记精确content URI、绑定后读取标签/嵌入封面/歌词并返回原URI；重复导入保持曲目身份、收藏和歌单，资源释放及上限覆盖。相关原生38项通过，范围见IMPLEMENTATION.md。
+
+**外部入口仍未闭合**：Manifest/系统Intent接收、ContentResolver原URI读授权、重启恢复、Flutter薄接线及正式播放器确认/错误流程尚未接入。本次只实现阻断“不复制原文件”入口的原生能力，不关闭整机入口条件。默认本地入口仍false，首次空数据启动异常、冻结请求余项与真机发布条件继续待验；P0未完成，P1未启动。
+
+本轮证据补充：Windows原生38项、Android15模拟器原生CLI39项及相关Flutter13项通过；Android arm64/x86_64 release构建成功。仅证明原FD适配/索引/解析基础和已有目录播放回归，未安装新App、未验证ContentResolver/系统VIEW/真实content播放，外部入口仍待实现；不把原生测试数当完成比例。下一项按冻结外部入口门槛补平台授权与共享播放器接线。

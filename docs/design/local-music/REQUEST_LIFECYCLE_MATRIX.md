@@ -20,7 +20,7 @@
 | 音频/MV正文、重定向/HLS与文件发布 | __audioDownload/__mvDownload共享原任务根，释放终止，原生断点/完整性/无覆盖发布 | workspace_audio_task_chain、mv_task_chain、audio_download、mv_download | 设备空间不足、重启/断点恢复；继续下载选择尚未交付 |
 | 下载封面/歌词后处理 | Dart封面HttpClient通过checkAdmission/cancellation检查；歌词仍getLyric普通Plugin许可；标签Rust写入 | download_postprocess、download_workspace_boundaries；源码核对 | 没有同一原生task根覆盖完整封面/歌词/写入，任务停止但保持在线时歌词请求可能继续；暂不新增下载功能变体 |
 | 本地扫描/播放/侧车歌词/封面 | AndroidLocalMusicRuntime按需打开，Rust索引与解析；目录枚举后逐首补标签；来源失联报状态，不复制音乐 | local_library_service及本地浏览/解析测试；Android10模拟器原WAV标题搜索/播放和断网冷启动增量见ANDROID_RUNTIME_REVIEW.md | 完整原目录权限/外置卷/断网请求观测、歌词视觉及真机后台仍待验；通用SAF tree未实现 |
-| 外部入口、系统媒体按钮与分享 | Android Manifest只有MAIN、媒体服务/按钮；无音乐VIEW导入。ExternalDocumentInbox只在iOS初始化；TrackShareService使用原桥接/系统分享 | Manifest、external_document_inbox、track_share源码/相关测试 | Android文件VIEW/分享接收并未实现，须明确发布支持范围；媒体按钮设备验证；不能用iOS实现作为Android证据 |
+| 外部入口、系统媒体按钮与分享 | Android Manifest只有MAIN、媒体服务/按钮；无音乐VIEW导入。ExternalDocumentInbox只在iOS初始化；TrackShareService使用原桥接/系统分享 | Manifest、external_document_inbox、track_share源码/相关测试；Rust原文档句柄基础/原生回归已补，未接平台 | Android文件VIEW/分享接收并未实现，须明确发布支持范围；媒体按钮设备验证；不能用iOS实现作为Android证据 |
 
 ## 执行边界
 

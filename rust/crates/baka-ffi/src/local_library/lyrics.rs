@@ -260,6 +260,13 @@ pub(super) fn read(path: &Path, root: &Path) -> Value {
     } else {
         "sidecar"
     };
+    let translations = candidates(&sidecars, root, TRANSLATIONS, artist);
+    let romanizations = candidates(&sidecars, root, ROMANIZATIONS, artist);
+    select(options, source, translations, romanizations, artist)
+}
+
+fn select(mut options: Vec<Candidate>, source: &str, translations: Vec<Candidate>,
+    romanizations: Vec<Candidate>, artist: Option<&str>) -> Value {
     let Some(index) = best(&options) else {
         return json!({"rawLrc":"","parsedLines":[],"source":"none"});
     };
@@ -286,8 +293,6 @@ pub(super) fn read(path: &Path, root: &Path) -> Value {
     }
     // Explicit companion names only. Nearby/loosely similar filenames require
     // user confirmation and are deliberately not searched or guessed here.
-    let translations = candidates(&sidecars, root, TRANSLATIONS, artist);
-    let romanizations = candidates(&sidecars, root, ROMANIZATIONS, artist);
     let translation = best(&translations).map(|i| translations[i].raw.as_str());
     let romanization = best(&romanizations).map(|i| romanizations[i].raw.as_str());
     if translation.is_some() || romanization.is_some() {
@@ -297,6 +302,14 @@ pub(super) fn read(path: &Path, root: &Path) -> Value {
     let download = lyric_native::export::format(&chosen.lines, &chosen.raw, &Default::default());
     json!({"rawLrc":chosen.raw,"translation":translation,"romanization":romanization,
         "parsedLines":chosen.lines,"downloadLrc":download,"source":source})
+}
+
+/// A document grant covers this media only; never infer neighboring sidecars.
+pub(super) fn read_document(file: std::io::Result<File>) -> Value {
+    let (raw, artist) = super::metadata::embedded_lyrics_file(file);
+    let artist = artist.as_deref();
+    let options: Vec<_> = raw.iter().filter_map(|raw| Candidate::parse(raw, artist)).collect();
+    select(options, "embedded", vec![], vec![], artist)
 }
 
 fn line_key(line: &Line) -> (i64, String, bool, bool) {

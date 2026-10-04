@@ -197,17 +197,20 @@ void main() {
       expect(persisted.stale, isFalse);
       expect(persisted.metadata?.status, 'parsed');
       final groups = await library.albumGroupsPage(source.id, limit: 1);
-      expect(groups.single.trackCount, 1);
+      // Import enriches both songs before playback; shared directory/album
+      // evidence must already produce the full album and artist projections.
+      expect(groups.single.trackCount, 2);
       final albumSnapshot = await library.albumPlayback(source.id, groups.single.key);
-      expect(albumSnapshot.tracks.single.asset.id, groups.single.candidate.assetId);
+      expect(albumSnapshot.tracks.map((entry) => entry.asset.id),
+          assets.map((asset) => asset.id));
       expect(albumSnapshot.skipped, 0);
       expect((await library.albumPlayback(source.id, 'missing-key')).tracks, isEmpty);
       expect(groups.single.candidate.sourceId, source.id);
       final members = await library.albumGroupTracks(source.id, groups.single.key, limit: 1);
-      expect(members.single.asset.id, groups.single.candidate.assetId);
-      expect(await library.albumGroupTracks(source.id, groups.single.key, afterId: members.single.asset.id), isEmpty);
+      expect(members.single.asset.id, assets.first.id);
+      expect((await library.albumGroupTracks(source.id, groups.single.key, afterId: members.single.asset.id)).single.asset.id, assets.last.id);
       expect(await library.albumGroupTracks('other', groups.single.key), isEmpty);
-      expect((await library.albumGroupsPage(source.id, afterKey: groups.single.key)).length, 1);
+      expect(await library.albumGroupsPage(source.id, afterKey: groups.single.key), isEmpty);
       await expectLater(library.albumGroupsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
       await expectLater(library.albumGroupTracks(source.id, '', limit: 1), throwsA(isA<RustBridgeException>()));
       final folders = await library.foldersPage(source.id, limit: 1);
@@ -225,8 +228,8 @@ void main() {
       await expectLater(library.foldersPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
       final candidatePage = await library.albumCandidatesPage(source.id, limit: 1);
       expect(candidatePage.single.entry.asset.trackId, persisted.asset.trackId);
-      expect(candidatePage.single.candidate.kind, 'asset');
-      expect(candidatePage.single.candidate.assetId, persisted.asset.id);
+      expect(candidatePage.single.candidate.kind, 'directory');
+      expect(candidatePage.single.candidate.directoryId, folders.single.directoryId);
       expect(candidatePage.single.candidate.sourceId, source.id);
       expect((await library.albumCandidatesPage(source.id, afterId: persisted.asset.id)).length, 1);
       await expectLater(library.albumCandidatesPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
@@ -235,8 +238,8 @@ void main() {
           source.id,
           afterId: persisted.asset.id,
           limit: 1,
-        )).single.metadata,
-        isNull,
+        )).single.metadata?.status,
+        'parsed',
       );
       final expectedTitle =
           assets.first.observation.locator.endsWith('first.wav')
@@ -246,16 +249,16 @@ void main() {
       expect(detailed.resolvedTrack.artists, ['Artist / Duo']);
       final artists = await library.artistsPage(source.id, limit: 1);
       expect(artists.single.name, 'Artist / Duo');
-      expect(artists.single.trackCount, 1);
+      expect(artists.single.trackCount, 2);
       expect(await library.artistsPage(source.id, afterName: artists.single.name), isEmpty);
       final byArtist = await library.artistTracks(source.id, artists.single.name);
-      expect(byArtist.single.asset.id, persisted.asset.id);
+      expect(byArtist.map((entry) => entry.asset.id), assets.map((asset) => asset.id));
       final artistSnapshot = await library.artistPlayback(source.id, artists.single.name);
-      expect(artistSnapshot.tracks.single.asset.id, persisted.asset.id);
+      expect(artistSnapshot.tracks.map((entry) => entry.asset.id), assets.map((asset) => asset.id));
       expect(artistSnapshot.skipped, 0);
       expect((await library.artistPlayback(source.id, 'Artist')).tracks, isEmpty);
       expect(await library.artistTracks(source.id, 'Artist'), isEmpty);
-      expect(await library.artistTracks(source.id, artists.single.name, afterId: persisted.asset.id), isEmpty);
+      expect((await library.artistTracks(source.id, artists.single.name, afterId: persisted.asset.id)).single.asset.id, assets.last.id);
       await expectLater(library.artistsPage(source.id, limit: 0), throwsA(isA<RustBridgeException>()));
 
       expect(detailed.resolvedTrack.album, 'Local album');

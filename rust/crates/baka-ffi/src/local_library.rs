@@ -8,6 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+mod documents;
 mod lyrics;
 mod metadata;
 
@@ -19,6 +20,7 @@ pub(super) struct Owner {
     artwork_cache: Option<std::path::PathBuf>,
     scan: Option<ScanSession>,
     roots: std::collections::HashMap<String, RootBinding>,
+    documents: std::collections::HashMap<String, documents::Binding>,
 }
 
 struct RootBinding {
@@ -77,6 +79,9 @@ enum Command {
         #[serde(rename = "assetId")]
         asset_id: String,
     },
+    ImportDocument { handle: String, uri: String, name: String, fd: i32 },
+    BindDocument { handle: String, #[serde(rename = "assetId")] asset_id: String, fd: i32 },
+    ReleaseDocument { handle: String, #[serde(rename = "assetId")] asset_id: String },
     DirectoryBind {
         handle: String,
         source: String,
@@ -109,6 +114,7 @@ enum Command {
     deny_unknown_fields
 )]
 enum Action {
+    Asset { asset_id: String },
     CreateSource {},
     RegisterSource {
         label: String,
@@ -343,8 +349,22 @@ impl Owner {
                 self.library(&handle)?;
                 self.scan = None;
                 self.roots.clear();
+                self.documents.clear();
                 self.opened = None;
                 self.artwork_cache = None;
+                Ok(Value::Null)
+            }
+            Command::ImportDocument { handle, uri, name, fd } => {
+                self.library(&handle)?;
+                self.import_document(&handle, &uri, &name, documents::open_fd(fd)?)
+            }
+            Command::BindDocument { handle, asset_id, fd } => {
+                self.library(&handle)?;
+                self.bind_document(&handle, &asset_id, documents::open_fd(fd)?)
+            }
+            Command::ReleaseDocument { handle, asset_id } => {
+                self.library(&handle)?;
+                self.documents.remove(&asset_id);
                 Ok(Value::Null)
             }
             Command::ResolveAsset { handle, asset_id }
@@ -361,6 +381,10 @@ impl Owner {
                 }
                 if !asset.available {
                     return Err("local_library_asset_unavailable".into());
+                }
+                if source.kind == "documentTree" && source.grant_ref.as_deref()
+                    .is_some_and(|grant| grant.starts_with(documents::GRANT_PREFIX)) {
+                    return self.resolve_document(&handle, &asset_id, metadata_only, artwork_only, lyrics_only);
                 }
                 let root = self
                     .roots
@@ -651,8 +675,17 @@ impl Owner {
                 Ok(Value::Null)
             }
             Command::Execute { handle, action } => {
+                let revoked_source = match &action {
+                    Action::SetSourceAvailability { source, availability, .. }
+                        if availability != "available" => Some(source.clone()),
+                    _ => None,
+                };
                 let library = self.library(&handle)?;
-                execute(library, action).map_err(|e| e.to_string())
+                let result = execute(library, action).map_err(|e| e.to_string())?;
+                if let Some(source) = revoked_source {
+                    self.documents.retain(|_, binding| binding.source_id != source);
+                }
+                Ok(result)
             }
         }
     }
@@ -691,6 +724,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         } => {
             json!(library.set_source_availability(&source, counter(&generation)?, &availability)?)
         }
+        Action::Asset { asset_id } => json!(library.asset(&asset_id)?),
         Action::CreateSource {} => json!({"sourceId":library.create_source()?}),
         Action::Sources { after_id, limit } => json!(library.sources(after_id.as_deref(), limit)?),
         Action::StartScan { source } => {

@@ -17,9 +17,15 @@ const BYTE_BUDGET: usize = 8 * 1024 * 1024;
 const OP_BUDGET: usize = 16_384;
 /// One bounded tag read supplies both lyrics and artist context for vocal rules.
 pub(super) fn embedded_lyrics(path: &Path) -> (Vec<String>, Option<String>) {
+    embedded_lyrics_file(File::open(path))
+}
+
+pub(super) fn embedded_lyrics_file(file: io::Result<File>) -> (Vec<String>, Option<String>) {
     let read = || {
+        let mut file = file.ok()?;
+        file.seek(SeekFrom::Start(0)).ok()?;
         let mut reader = Budget {
-            inner: File::open(path).ok()?,
+            inner: file,
             bytes: BYTE_BUDGET,
             ops: OP_BUDGET,
             exhausted: false,
@@ -111,16 +117,36 @@ fn text(value: &str) -> Option<String> {
     }
 }
 
+/// A bounded container probe is separate from complete metadata extraction.
+/// Recognizing a header is not proof of successful playback.
+pub(super) fn recognizes_audio(file: io::Result<File>) -> bool {
+    let Ok(mut file) = file else { return false; };
+    if file.seek(SeekFrom::Start(0)).is_err() { return false; }
+    let mut reader = Budget { inner: file, bytes: 4096, ops: 256, exhausted: false };
+    let recognized = Probe::new(&mut reader).guess_file_type()
+        .is_ok_and(|p| p.file_type().is_some());
+    recognized && !reader.exhausted
+}
+
 pub(super) fn read(path: &Path) -> Value {
+    read_file(File::open(path), path)
+}
+
+/// Names supply display fallback, never filesystem authorization.
+pub(super) fn read_file(file: io::Result<File>, name: &Path) -> Value {
+    let path = name;
     let fallback = path.file_stem().and_then(|s| s.to_str()).and_then(text);
     let unavailable = |status| {
         json!({"status":status,"title":fallback,"artists":[],
         "releaseDate":null,"recordingDate":null,"originalReleaseDate":null,
         "album":null,"albumArtists":[],"discNumber":null,"trackNumber":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
     };
-    let Ok(file) = File::open(path) else {
+    let Ok(mut file) = file else {
         return unavailable("unavailable");
     };
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return unavailable("unavailable");
+    }
     let mut reader = Budget {
         inner: file,
         bytes: BYTE_BUDGET,
@@ -187,9 +213,15 @@ pub(super) fn read(path: &Path) -> Value {
 /// Read embedded art only after the caller has validated the source/root.
 /// Artwork is best effort: malformed tags or cache failures never block playback.
 pub(super) fn artwork(path: &Path, cache: &Path) -> Option<String> {
+    artwork_file(File::open(path), cache)
+}
+
+pub(super) fn artwork_file(file: io::Result<File>, cache: &Path) -> Option<String> {
     use lofty::picture::PictureType;
+    let mut file = file.ok()?;
+    file.seek(SeekFrom::Start(0)).ok()?;
     let mut reader = Budget {
-        inner: File::open(path).ok()?,
+        inner: file,
         bytes: BYTE_BUDGET,
         ops: OP_BUDGET,
         exhausted: false,

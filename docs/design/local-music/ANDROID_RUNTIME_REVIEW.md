@@ -79,3 +79,11 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 隐式ACTION_VIEW、audio/wav、外部文档content URI并限定BakaMusic包的系统请求返回unable to resolve Intent，与Manifest只有MAIN且ExternalDocumentInbox仅支持iOS的源码一致。该请求使用不存在的测试URI，只验证Intent匹配缺口，不是授权/音频读取测试。Android外部音乐入口确实未实现，不能当成已通过或用显式启动Activity冒充正常“打开方式”流程。
 
 当前设备增量分别证明空数据重启、坏工作区回退、旧在线数据停驻；首次新用户启动异常、完整新安装、默认编译入口、外部URI持久访问/冷暖接收、请求矩阵与真机发布条件仍未闭合。Halcyon无新增运行证据，P0未完成，P1未启动。
+
+## 2026-10-04 增量：原文档FD适配的Android原生验证
+
+本提交新增Rust原文档索引/绑定/释放基础，Android arm64/x86_64 release均构建成功。使用NDK29.0.14206865/API24工具链交叉构建x86_64 release原生测试ELF，在用户提供Android15/API35模拟器的自有临时目录运行：`env TMPDIR=<own-test-tmp> <test-elf> local_library --test-threads=1`，39项通过、0失败。该测试进程生成自己的音频fixture和数据库，不安装APK、不访问或更改用户App曲库。
+
+平台专用测试验证新FD与平台原FD不同、Rust未关闭原FD、平台关闭原FD后Rust仍可读RIFF、无效FD拒绝、不可定位管道拒绝且原管道仍归调用者；跨平台回归同时验证精确URI身份、重复导入保留收藏/歌单、原件字节保持、读预算及富嵌入歌词。测试音频是自行生成/仓库fixture，未读取用户音乐。两个ABI构建保留既有baka-proxy未使用变量警告。
+
+这是Android进程内原生文件描述符行为证据，尚无ContentResolver提供者授权/撤销、系统Intent冷暖启动、持久访问、正式UI确认、真实content URI解码与播放证明。现有App未升级，本地默认入口不变；下一步接平台原URI授权及Flutter共享播放器，不增加复制回退、实验页面或独立播放器。P0外部入口门槛仍未关闭，P1未启动。
