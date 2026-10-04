@@ -2362,3 +2362,14 @@ cargo build --manifest-path rust/Cargo.toml -p baka-ffi通过，测试DLL与构�
 验证：flutter test test/local_track_actions_test.dart test/local_playlists_page_test.dart test/local_playback_test.dart test/local_all_favorites_test.dart test/workspace_queue_panel_test.dart test/track_identity_navigation_test.dart test/track_identity_menu_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart：80 项通过。dart analyze lib/widgets/track_actions.dart lib/features/local_music/local_playlists_page.dart lib/services/library_service.dart test/local_track_actions_test.dart：无问题。原生生产代码未改变，本轮没有重新构建或声称 Rust 全套验证；FFI DLL 沿用上一提交已构建版本。
 
 回归搭建中修正了 fixture 的数据库目录创建、真实 isolate/sqflite 的 runAsync 等待、快捷图标实际点击目标和长菜单懒加载滚动。此前失败测试等待未结束，确认进程与命令后终止本次测试子进程以释放 sqlite3.dll，再修正 fixture 重跑；最终组合成功。两个数据库在 fixture 退出时显式关闭，避免 Windows 文件占用。均为 Windows 主机证据；未新增 Android/iOS 或 Halcyon 运行证据。完整产品流程、默认入口迁移和冻结清单剩余发布条件保持待验。
+
+
+## P0 用户流程：正式本地播放器和队列菜单可达（2026-10-04）
+
+对应工作包 2 的生产播放器→普通歌单→返回。发现 68cc8c6 仅闭合共享菜单内容：实际 PlayerPage 的 localWorkspace 分支仍隐藏更多按钮，PlayerQueuePage 本地行只展示移除。现本地歌曲暴露原歌曲选项；远程保留歌曲/不可联网的远程草稿仍按原限制。队列的移除回调携带原 workspace/expectedTrack，不因查看非活跃草稿而误删当前队列。
+
+showTrackActions 增加可选页面反馈回调，用于加入、插播、移除及相关错误；默认保持 Material 提示，队列复用 MiuixSnackbarHost。新增正式入口回归定位两处真实反馈问题：添加成功提示在 Miuix 队列不可见；移除最后一首时内容上下文销毁导致反馈被 mounted 检查跳过。现由队列 State 上下文发起菜单并用本页宿主反馈。首次正式队列用例失败后测试退出等待未结束，核对本次进程后终止；未删除构建目录或影响其他进程。修复后的针对用例与最终组合通过。
+
+local_track_actions_test 新增两项真实页面流程：用正式 openPlayerPage/openPlayerQueue（含原队列 PopupRoute）、390×844、静默恢复的原生稳定队列，操作更多→本地目标→返回；验证当前歌曲/队列不变、受控 audio source 未安装/plays 为零、本地数据库成员正确及添加提示。队列还验证从菜单移除最后一首后空状态和完成提示。此前真实索引/重开库回归仍保留。使用受控 sink，不声称真实正在出声的设备行为。
+
+flutter test test/local_track_actions_test.dart test/player_landscape_test.dart test/workspace_queue_panel_test.dart test/player_queue_test.dart test/local_playlists_page_test.dart test/workspace_queue_drafts_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart：最终 87 项通过。dart analyze lib/player/player_page.dart lib/features/queue/player_queue_page.dart lib/widgets/track_actions.dart test/local_track_actions_test.dart：无问题；git diff --check 通过。仅 Flutter 呈现/接线改变，Rust 规则与 Android 原文件政策不变，无音乐复制。本轮为 Windows 主机证据，无 Android/iOS 或 Halcyon 运行证明。

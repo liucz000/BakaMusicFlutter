@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
@@ -9,6 +10,10 @@ import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/widgets/track_actions.dart';
+import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/features/queue/player_queue_page.dart';
+import 'package:baka_music/player/player_navigation.dart';
+import 'package:baka_music/features/queue/player_queue_presenter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -65,6 +70,7 @@ void main() {
     );
     existing = (await library.createPlaylist('Offline set')).id;
     audio = ControlledAudioPlayer();
+    audio.loaded.complete(const Duration(minutes: 3));
     PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
     PlayerService.instance.setLocalMediaResolver(LocalMediaResolver(library));
   });
@@ -86,7 +92,7 @@ void main() {
       await tester.pump();
     }
     expect(finder, findsWidgets);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   Future<void> openMenu(WidgetTester tester, {Track? track}) async {
@@ -121,7 +127,7 @@ void main() {
         : find.text(text).last;
     await tester.ensureVisible(target);
     await tester.runAsync(() => tester.tap(target));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   testWidgets(
@@ -300,6 +306,109 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  Future<void> restoreQueue(
+    WidgetTester tester, {
+    required bool populated,
+  }) async {
+    await tester.runAsync(() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'player.state.v1',
+        jsonEncode({
+          'queue': populated
+              ? [
+                  {'platform': song.platform, 'raw': song.toPluginJson()},
+                ]
+              : [],
+          'index': 0,
+          'loopMode': 'all',
+          'shuffle': false,
+          'positionMs': 0,
+        }),
+      );
+      await PlayerService.instance.restoreFromPrefs();
+    });
+  }
+
+  for (final fromQueue in [false, true]) {
+    testWidgets(
+      'actual local ${fromQueue ? "queue" : "player"} opens shared song menu and native destination',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await restoreQueue(tester, populated: true);
+        final player = PlayerService.instance;
+        final before = player.queueNotifier.value.tracks
+            .map((track) => track.id)
+            .toList();
+        await tester.runAsync(
+          () => tester.pumpWidget(
+            MiuixSystemTheme(
+              child: MaterialApp(
+                home: Builder(
+                  builder: (context) => Scaffold(
+                    body: TextButton(
+                      onPressed: () => fromQueue
+                          ? openPlayerQueue(context, localWorkspace: true)
+                          : openPlayerPage(context, localWorkspace: true),
+                      child: const Text('Open playback'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(() => tester.tap(find.text('Open playback')));
+        await waitFor(tester, find.byTooltip('歌曲选项'));
+        expect(find.byTooltip('歌曲评论'), findsNothing);
+        expect(find.byTooltip('播放音质'), findsNothing);
+        await tester.runAsync(() => tester.tap(find.byTooltip('歌曲选项').last));
+        await waitFor(tester, find.text('加入歌单'));
+        for (final label in ['下载', '搜索歌词', '搜索封面', '分享歌曲']) {
+          expect(find.text(label), findsNothing);
+        }
+        await tap(tester, '加入歌单');
+        await waitFor(tester, find.byType(LocalPlaylistsPage));
+        await waitFor(tester, find.text('Offline set'));
+        await tap(tester, 'Offline set');
+        await waitFor(tester, find.text('已添加到歌单'));
+        expect(find.byType(LocalPlaylistsPage), findsNothing);
+        expect(
+          find.byType(fromQueue ? PlayerQueuePage : PlayerPage),
+          findsOneWidget,
+        );
+        expect(player.currentTrack.value!.id, song.id);
+        expect(
+          player.queueNotifier.value.tracks.map((track) => track.id),
+          before,
+        );
+        expect(audio.plays, 0);
+        expect(audio.source, isNull);
+        expect(
+          (await tester.runAsync(() => library.playlistPage(existing)))!
+              .single
+              .track
+              .asset
+              .id,
+          song.raw['assetId'],
+        );
+        if (fromQueue) {
+          await tester.runAsync(() => tester.tap(find.byTooltip('歌曲选项').last));
+          await waitFor(tester, find.text('从列表移除'));
+          await tap(tester, '从列表移除');
+          await waitFor(tester, find.text('已完成'));
+          expect(player.queueNotifier.value.tracks, isEmpty);
+          expect(player.currentTrack.value, isNull);
+          expect(find.byType(PlayerQueuePage), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await restoreQueue(tester, populated: false);
+      },
+    );
+  }
 
   testWidgets(
     'missing local binding reports recovery without showing online destinations',

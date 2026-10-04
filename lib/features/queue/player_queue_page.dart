@@ -31,8 +31,8 @@ class PlayerQueuePage extends StatefulWidget {
 
   final bool sidePanel;
 
-  /// Local entry exposes queue operations only; never load remote artwork or
-  /// open the legacy track menu from this workspace.
+  /// Local entry keeps remote drafts limited to queue operations. Local songs
+  /// use the shared menu, which routes collection actions to the native library.
   final bool localWorkspace;
 
   @override
@@ -42,6 +42,7 @@ class PlayerQueuePage extends StatefulWidget {
 class _PlayerQueuePageState extends State<PlayerQueuePage> {
   final _scroll = AutoScrollController(suggestedRowHeight: 80);
   final _viewportKey = GlobalKey();
+  final _snackbar = MiuixSnackbarHostState();
   (Size, double, EdgeInsets)? _lastViewport;
   int _layoutRevision = 0;
   (int, double, PlayerQueueSnapshot)? _pendingAnchor;
@@ -416,10 +417,14 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                                   ],
                                 ),
                               ),
-                              if (widget.localWorkspace ||
-                                  !_isActive(snapshot) ||
-                                  player.workspace?.snapshot?.networkAllowed ==
-                                      false)
+                              if (!track.isLocal &&
+                                  (widget.localWorkspace ||
+                                      !_isActive(snapshot) ||
+                                      player
+                                              .workspace
+                                              ?.snapshot
+                                              ?.networkAllowed ==
+                                          false))
                                 IconButton(
                                   tooltip: tr('从列表移除'),
                                   onPressed: _working
@@ -436,14 +441,17 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                                   icon: const Icon(Icons.remove_circle_outline),
                                 )
                               else ...[
-                                MusicVideoBadge(track: track),
+                                if (!track.isLocal)
+                                  MusicVideoBadge(track: track),
                                 IconButton(
                                   tooltip: tr("歌曲选项"),
                                   onPressed: () => showTrackActions(
-                                    context,
+                                    this.context,
                                     track,
+                                    onFeedback: _snackbar.showSnackbar,
                                     onRemove: () => player.removeAt(
                                       index,
+                                      workspace: snapshot.workspace,
                                       expectedTrack: track,
                                     ),
                                   ),
@@ -689,6 +697,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
             }
           },
           child: MiuixScaffold(
+            snackbarHost: MiuixSnackbarHost(state: _snackbar),
             topBar: _header(context, compact, snapshot),
             content: (padding) => AdaptivePageBody(
               padding: padding,

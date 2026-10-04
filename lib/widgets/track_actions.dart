@@ -31,27 +31,32 @@ Future<void> showTrackActions(
   Track track, {
   Future<void> Function()? onRemove,
   bool fromPlayer = false,
+  void Function(String message)? onFeedback,
 }) async {
+  void feedback(String message) {
+    if (!context.mounted) return;
+    if (onFeedback != null) {
+      onFeedback(message);
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   TrackIdentityMenu? identity;
   try {
     if (!track.isLocal) identity = await TrackIdentityMenu.load(track);
   } catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(tr("歌曲信息加载失败：{0}", [e]))));
+    feedback(tr("歌曲信息加载失败：{0}", [e]));
   }
   if (!context.mounted) return;
   final bool favorite;
   try {
     favorite = await LibraryService.instance.isFavorite(track);
   } catch (e) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          track.isLocal ? tr("本地曲库暂时不可用，请返回曲库后重试。") : tr("收藏状态加载失败：{0}", [e]),
-        ),
-      ),
+    feedback(
+      track.isLocal ? tr("本地曲库暂时不可用，请返回曲库后重试。") : tr("收藏状态加载失败：{0}", [e]),
     );
     return;
   }
@@ -316,11 +321,7 @@ Future<void> showTrackActions(
         return;
       case 'next':
         final result = await PlayerService.instance.insertNext(track);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(queueInsertionMessage(result, track.title))),
-          );
-        }
+        feedback(queueInsertionMessage(result, track.title));
         return;
       case 'favorite':
         await LibraryService.instance.toggleFavorite(track);
@@ -365,10 +366,7 @@ Future<void> showTrackActions(
               ),
             ),
           );
-          if (added == true && context.mounted) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(tr('已添加到歌单'))));
-          }
+          if (added == true) feedback(tr('已添加到歌单'));
           return;
         }
         final playlists = await LibraryService.instance.playlists();
@@ -419,29 +417,19 @@ Future<void> showTrackActions(
         }
         await LibraryService.instance.addToPlaylist(selected, track);
     }
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr("已完成")), duration: Duration(seconds: 1)),
-      );
-    }
+    feedback(tr("已完成"));
   } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            track.isLocal
-                ? tr(
-                    action == 'playlist'
-                        ? '歌单操作失败，请重试。'
-                        : action == 'favorite'
-                        ? '收藏更新失败，请重试。'
-                        : '操作失败，请重试。',
-                  )
-                : tr("操作失败：{0}", [e]),
-          ),
-        ),
-      );
-    }
+    feedback(
+      track.isLocal
+          ? tr(
+              action == 'playlist'
+                  ? '歌单操作失败，请重试。'
+                  : action == 'favorite'
+                  ? '收藏更新失败，请重试。'
+                  : '操作失败，请重试。',
+            )
+          : tr("操作失败：{0}", [e]),
+    );
   }
 }
 

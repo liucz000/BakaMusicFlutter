@@ -558,7 +558,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-          if (!widget.localWorkspace)
+          if (!widget.localWorkspace || track?.isLocal == true)
             IconButton(
               tooltip: tr("歌曲选项"),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
