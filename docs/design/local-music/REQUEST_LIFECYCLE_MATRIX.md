@@ -6,7 +6,7 @@
 
 | 用户/生产路径 | 实际准入与停止路径 | 当前证据 | 尚缺的验收 |
 |---|---|---|---|
-| 冷启动、记忆在线与回退 | main → WorkspaceService localBootstrap → WorkspaceApplication → activateStartup；本地不loadScriptSources、不openDownloads、不startLxUpdates | workspace_local_bootstrap、application_bootstrap、startup_fallback、startup_tasks测试 | 默认入口迁移，新安装/升级/损坏偏好整机证明 |
+| 冷启动、记忆在线与回退 | main → WorkspaceService localBootstrap → WorkspaceApplication → activateStartup；本地不loadScriptSources、不openDownloads、不startLxUpdates | workspace_local_bootstrap、application_bootstrap、startup_fallback、startup_tasks测试 | Android15 opt-in空数据重启/旧数据提示/坏偏好回退已有增量；首次新用户启动停留启动图原因未定，完整新安装与默认入口仍待验 |
 | 在线搜索、推荐、专辑/歌单/评论页面 | RustBridge.callEntry捕获Plugin许可 → plugin_call →原始epoch；WorkspacePluginBinding停止/惰性重建 | workspace_page_requests、discovery_pages、collection_pages、plugin_calls | 真实保留页面树切换和请求观测 |
 | 插件导入/订阅/备份插件拉取 | __pluginSourceFetch捕获原Plugin许可，原生正文撤销、相对订阅子项不重取许可；注册沿用原许可 | workspace_plugin_source、plugin_transport、plugin_binding | Android取消/恢复操作及用户提示 |
 | LX轮询/更新 | workspaceLxUpdatesStep按Update许可启动，原生__lxUpdates绑定原许可，stopLxUpdates停止调度 | workspace_lx_updates、online_steps | 整机后台与重入 |

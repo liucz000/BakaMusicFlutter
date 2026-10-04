@@ -67,3 +67,15 @@ Halcyon仍仅有既有源码参考；本次没有运行Halcyon、没有参考App
 升级前、确认后停止App读取诊断比对：原1个歌单、999条歌单成员、38条历史及空收藏/插件注册表的全部原字段、身份和顺序保持；player.state.v1与plugins.sources.v1字符串完全相同。已有LibraryDb负责schema3→5迁移，playlist_tracks增加manual与source_keys字段，因此不宣称整库字节不变；保留通知本身的Rust查询只读、不建库或迁移。没有清除旧数据、将旧在线队列改成本地队列或解锁在线。未添加音频fixture、导入或播放音乐，此项没有新增原文件播放/出声证明。
 
 uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可用，依据实际XML按钮边界完成点击。此工具故障未算作App崩溃，也未通过重置设备规避。所有截图/XML/偏好/数据库/构建日志留在忽略目录artifacts/local-p0-runtime，设备地址、用户曲目及插件内容不入库。此项是已有数据的一次opt-in升级与确认路径证据；全新安装、损坏偏好、外部入口、默认入口发布、全主题/大字体/读屏及真机后台/锁屏/中断仍待验。Halcyon没有新增运行证据，P0未完成，P1未启动。
+
+## 2026-10-04 增量：隔离用户的空数据启动、损坏偏好与旧队列
+
+沿上一节Android15/API35模拟器及b7ed8cc对应debug opt-in APK，以系统新建的临时用户建立独立应用数据空间，install-existing不会读取原用户的歌单/配置。测试结束切回原用户并停止临时用户，系统已移除临时用户；原用户player.state.v1、plugins.sources.v1、workspace.device.v1及升级提示确认偏好均与测试前相同。没有清原App数据或重置设备，也没有导入/复制音频。
+
+首次切换新用户后立即启动曾停留在系统启动图，初次日志只有引擎加载而没有Dart启动埋点；后续确认用户已RUNNING_UNLOCKED，force-stop重启才进入正常听听。原因未定位，因此此轮只能作为空应用数据空间的成功启动证据，不能关闭“全新安装首次启动无阻塞”门槛。重启前尚无工作区偏好和曲库记录；成功启动后旧库歌单/收藏/历史与本地库来源/资产/曲目均0行，workspace.device.v1为onlineUnlocked=false/startupMode=local/lastMode=local。upgrade.notice.v1静默保存true，旧队列与插件偏好均不存在；页面显示原版听听空态、添加目录/浏览曲库及共享玻璃导航，无升级提示、在线内容或播放器。实际查看fresh-user-retry.png。
+
+只在该临时用户停止App后注入坏workspace.device.v1字符串，核验fixture写入后冷启动。正式听听正常进入，偏好修复成未解锁本地默认值；未建立旧在线队列/插件记录。再注入一首虚构旧在线队列、不会运行的插件脚本、坏本地队列和坏工作区偏好；冷启动仍是本地空态，不显示旧曲目或自动播放。再次停止读取诊断：旧在线队列与插件JSON逐字完全保留，坏本地队列仍保存原字符串，工作区偏好修复为未解锁本地。最新rustStartupProfile为pluginLoadMs0/workers0/runtimeCounts全0；这证明该启动未加载插件，不替代网络抓包或物理音频测量。实际查看fresh-user-legacy-parked.png，诊断与fixture仅在忽略目录保存。
+
+隐式ACTION_VIEW、audio/wav、外部文档content URI并限定BakaMusic包的系统请求返回unable to resolve Intent，与Manifest只有MAIN且ExternalDocumentInbox仅支持iOS的源码一致。该请求使用不存在的测试URI，只验证Intent匹配缺口，不是授权/音频读取测试。Android外部音乐入口确实未实现，不能当成已通过或用显式启动Activity冒充正常“打开方式”流程。
+
+当前设备增量分别证明空数据重启、坏工作区回退、旧在线数据停驻；首次新用户启动异常、完整新安装、默认编译入口、外部URI持久访问/冷暖接收、请求矩阵与真机发布条件仍未闭合。Halcyon无新增运行证据，P0未完成，P1未启动。
