@@ -7,6 +7,78 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'real native all-source facade keeps cursor, favorite and offline identity',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-all-source-',
+      );
+      final bridge = await RustBridge.ensureCore();
+      final service = await LocalLibraryService.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      addTearDown(() async {
+        await service.close();
+        await directory.delete(recursive: true);
+      });
+      final ids = <String>[];
+      for (var i = 0; i < 2; i++) {
+        final source = await service.createSource();
+        ids.add(source);
+        final generation = await service.startScan(source);
+        await service.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '0',
+          observations: const [
+            LocalObservation(locator: 'shared.flac', size: 1),
+          ],
+          complete: true,
+        );
+        if (i == 1) {
+          await service.setSourceAvailability(
+            source: source,
+            generation: generation,
+            availability: LocalSourceAvailability.offline,
+          );
+        }
+      }
+      final first = await service.allMetadataPage(query: 'SHARED', limit: 1);
+      final second = await service.allMetadataPage(
+        query: 'shared',
+        afterId: first.single.asset.id,
+        limit: 1,
+      );
+      expect({
+        first.single.asset.sourceId,
+        second.single.asset.sourceId,
+      }, ids.toSet());
+      expect(first.single.asset.trackId, isNot(second.single.asset.trackId));
+      expect(
+        await service.allMetadataPage(
+          afterId: second.single.asset.id,
+          limit: 1,
+        ),
+        isEmpty,
+      );
+      await service.setFavorite(
+        trackId: first.single.asset.trackId,
+        assetId: first.single.asset.id,
+        favorite: true,
+      );
+      expect((await service.allMetadataPage(limit: 1)).single.favorite, isTrue);
+      expect(
+        (await service.source(ids.last)).availability,
+        LocalSourceAvailability.offline,
+      );
+      await expectLater(
+        service.allMetadataPage(query: '', limit: 1),
+        throwsA(isA<RustBridgeException>()),
+      );
+    },
+  );
+
   test('native missing-directory binding reports recoverable code and permits retry', () async {
     final directory = await Directory.systemTemp.createTemp('baka-bind-retry-');
     final bridge = await RustBridge.ensureCore();

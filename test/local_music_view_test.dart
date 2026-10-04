@@ -14,6 +14,18 @@ class _Library extends Fake implements LocalLibraryService {
   int reads = 0;
   int globalReads = 0;
   final queries = <String>[];
+  final allQueries = <String?>[];
+  @override
+  Future<List<LocalMetadataEntry>> allMetadataPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async {
+    expect(limit, 50);
+    allQueries.add(query);
+    return [];
+  }
+
   @override
   Future<List<LocalMetadataEntry>> searchMetadata(
     String source,
@@ -129,6 +141,41 @@ Widget _host(
 );
 
 void main() {
+  testWidgets(
+    'all locations can be searched without selecting a directory and remain distinct from favorites',
+    (tester) async {
+      final session = _Session();
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      await tester.pumpWidget(
+        _host(session, choose: () async => fail('unexpected picker')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部来源'));
+      await tester.pumpAndSettle();
+      expect(session.library.allQueries, [null]);
+      final search = find.byKey(const ValueKey('local-library-search'));
+      expect(tester.widget<TextField>(search).decoration!.hintText, '搜索全部来源');
+      await tester.ensureVisible(search);
+      await tester.enterText(search, 'Across folders');
+      await tester.pumpAndSettle();
+      expect(session.library.allQueries.last, 'Across folders');
+      await tester.ensureVisible(find.text('收藏'));
+      await tester.tap(find.text('收藏'));
+      await tester.pumpAndSettle();
+      expect(session.library.globalReads, 1);
+      expect(tester.widget<TextField>(search).decoration!.hintText, '搜索全部本地收藏');
+      expect(find.text('Across folders'), findsOneWidget);
+      await tester.ensureVisible(find.text('歌曲'));
+      await tester.tap(find.text('歌曲'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).decoration!.hintText, '搜索全部来源');
+      expect(session.library.allQueries.last, 'Across folders');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final availability in [
     LocalSourceAvailability.offline,
     LocalSourceAvailability.permissionRequired,

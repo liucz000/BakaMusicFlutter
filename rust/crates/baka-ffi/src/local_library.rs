@@ -257,6 +257,11 @@ enum Action {
     FavoritesPlayback {
         query: Option<String>,
     },
+    AllMetadataPage {
+        query: Option<String>,
+        after_id: Option<String>,
+        limit: u32,
+    },
     AllFavoritesPage {
         query: Option<String>,
         after_id: Option<String>,
@@ -722,6 +727,8 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         Action::AlbumPlayback { source, key } => library.album_playback(&source, &key)?,
         Action::ArtistPlayback { source, artist } => library.artist_playback(&source, &artist)?,
         Action::FavoritesPlayback { query } => library.favorites_playback(query.as_deref())?,
+        Action::AllMetadataPage { query, after_id, limit } =>
+            json!(library.all_metadata_page(query.as_deref(), after_id.as_deref(), limit)?),
         Action::AllFavoritesPage {
             query,
             after_id,

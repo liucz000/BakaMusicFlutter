@@ -158,6 +158,47 @@ impl Library {
         .collect()
     }
 
+    /// One bounded asset-id page across sources. Offline/missing assets remain
+    /// visible; reading this index does not grant permission or resolve audio.
+    pub fn all_metadata_page(
+        &self,
+        query: Option<&str>,
+        after_id: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<MetadataEntry>> {
+        if limit == 0 || limit > 256 {
+            return Err(Error::InvalidInput);
+        }
+        let pattern = query.map(search_pattern).transpose()?;
+        let mut statement = self.db.prepare(
+            r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
+             FROM assets a JOIN tracks t ON t.asset_id=a.id
+             LEFT JOIN track_metadata m ON m.asset_id=a.id
+             WHERE a.id>?1 AND (?2 IS NULL OR
+                lower(a.locator) LIKE ?2 ESCAPE '\' OR COALESCE(m.search_text,'') LIKE ?2 ESCAPE '\')
+             ORDER BY a.id LIMIT ?3"#,
+        )?;
+        let rows = statement.query_map(params![after_id.unwrap_or(""), pattern, limit], |row| {
+            Ok((
+                row_asset(row)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, bool>(9)?,
+                row.get::<_, bool>(10)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (asset, payload, stale, favorite) = row?;
+            Ok(MetadataEntry {
+                asset,
+                metadata: payload.map(|p| serde_json::from_str(&p)).transpose()?,
+                stale,
+                favorite,
+            })
+        })
+        .collect()
+    }
+
     /// Bounded local search over indexed metadata and the original locator.
     /// Lyrics and transliteration are intentionally absent until their own
     /// persistent index is built.

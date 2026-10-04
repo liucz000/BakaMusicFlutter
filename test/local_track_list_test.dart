@@ -175,12 +175,47 @@ class MixedFavorites extends Library {
   }
 }
 
+class AllSourcesPagingLibrary extends AllSourcesLibrary {
+  @override
+  Future<List<LocalMetadataEntry>> allMetadataPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async {
+    allRequests.add((query, afterId, limit));
+    if (afterId != null) {
+      return [entry('last', sourceId: 'denied-root')];
+    }
+    return List.generate(50, (i) => entry('all-$i', sourceId: 'online-root'));
+  }
+}
+
+class AllSourcesLibrary extends MixedFavorites {
+  final allRequests = <(String?, String?, int)>[];
+  Completer<List<LocalMetadataEntry>>? allPending;
+  @override
+  Future<List<LocalMetadataEntry>> allMetadataPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async {
+    allRequests.add((query, afterId, limit));
+    if (allPending != null) return allPending!.future;
+    if (afterId != null) return [];
+    return [
+      entry('a', sourceId: 'online-root'),
+      entry('b', sourceId: 'denied-root'),
+    ];
+  }
+}
+
 Widget host(
   Library library, {
   String? source = 's',
   Future<void> Function(Track)? play,
   Future<void> Function(List<Track>)? playQueue,
   int revision = 0,
+  bool allSources = false,
 }) => MiuixSystemTheme(
   child: MaterialApp(
     home: Scaffold(
@@ -188,6 +223,7 @@ Widget host(
         library: library,
         source: source,
         revision: revision,
+        allSources: allSources,
         onPlay: play ?? (_) async {},
         onPlayQueue: playQueue,
       ),
@@ -196,6 +232,75 @@ Widget host(
 );
 
 void main() {
+  testWidgets('all-source search pages with the native asset cursor', (
+    tester,
+  ) async {
+    final library = AllSourcesPagingLibrary();
+    await tester.pumpWidget(host(library, source: null, allSources: true));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('local-library-search')),
+      'shared',
+    );
+    await tester.pump(const Duration(milliseconds: 251));
+    await tester.pumpAndSettle();
+    expect(library.allRequests.last, ('shared', null, 50));
+    await tester.tap(find.text('下一页'));
+    await tester.pumpAndSettle();
+    expect(library.allRequests.last, ('shared', 'all-49', 50));
+    expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
+    await tester.tap(find.text('上一页'));
+    await tester.pumpAndSettle();
+    expect(library.allRequests.last, ('shared', null, 50));
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'all locations preserve identities, mark offline rows and reject late searches',
+    (tester) async {
+      final library = AllSourcesLibrary();
+      final played = <Track>[];
+      await tester.pumpWidget(
+        host(
+          library,
+          source: null,
+          allSources: true,
+          play: (track) async => played.add(track),
+          playQueue: (_) async => fail('must not use favorites snapshot'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(library.allRequests, [(null, null, 50)]);
+      expect(find.text('全部本地音乐'), findsOneWidget);
+      expect(find.text('denied-root'), findsOneWidget);
+      expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
+      expect(find.text('播放全部收藏'), findsNothing);
+      final buttons = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == '播放',
+      );
+      expect(tester.widget<IconButton>(buttons.at(1)).onPressed, isNull);
+      await tester.ensureVisible(buttons.first);
+      await tester.tap(buttons.first);
+      await tester.pumpAndSettle();
+      expect(played.single.id, 'track-a');
+      expect(played.single.raw['assetId'], 'a');
+      final search = find.byKey(const ValueKey('local-library-search'));
+      library.allPending = Completer<List<LocalMetadataEntry>>();
+      await tester.enterText(search, 'pending');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(library.allRequests.last, ('pending', null, 50));
+      await tester.pumpWidget(host(library, source: null, allSources: false));
+      await tester.pumpAndSettle();
+      library.allPending!.complete([entry('late')]);
+      await tester.pumpAndSettle();
+      expect(find.text('全部本地收藏'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('local-favorite-track-late')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('late favorites snapshot cannot play after leaving', (
     tester,
   ) async {

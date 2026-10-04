@@ -47,12 +47,14 @@ class _LocalMusicViewState extends State<LocalMusicView> {
   bool _busy = false, _failed = false;
   int _operation = 0;
   bool _allFavorites = false;
+  bool _allSources = false;
   @override
   void didUpdateWidget(LocalMusicView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _operation++;
       _allFavorites = false;
+      _allSources = false;
       _busy = _failed = false;
     }
   }
@@ -86,6 +88,33 @@ class _LocalMusicViewState extends State<LocalMusicView> {
       final header = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: Text(tr('当前来源')),
+                selected: !_allSources && !_allFavorites,
+                onSelected: disabled || selected == null
+                    ? null
+                    : (_) => setState(() {
+                        _allSources = false;
+                        _allFavorites = false;
+                      }),
+              ),
+              ChoiceChip(
+                label: Text(tr('全部来源')),
+                selected: _allSources && !_allFavorites,
+                onSelected: disabled
+                    ? null
+                    : (_) => setState(() {
+                        _allSources = true;
+                        _allFavorites = false;
+                      }),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, bounds) {
               final columns = bounds.maxWidth >= 650 ? 4 : 2;
@@ -100,7 +129,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 (
                   tr('专辑'),
                   Icons.album_rounded,
-                  disabled || selected == null
+                  disabled || selected == null || _allSources
                       ? null
                       : () => _open(
                           LocalAlbumsPage(
@@ -114,7 +143,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 (
                   tr('艺术家'),
                   Icons.person_outline_rounded,
-                  disabled || selected == null
+                  disabled || selected == null || _allSources
                       ? null
                       : () => _open(
                           LocalArtistsPage(
@@ -128,7 +157,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 (
                   tr('文件夹'),
                   Icons.folder_open_rounded,
-                  disabled || selected == null
+                  disabled || selected == null || _allSources
                       ? null
                       : () => _open(
                           LocalFoldersPage(
@@ -240,7 +269,10 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                   onSelect: (id) => _run(() async {
                     await session.selectSource(id);
                     if (mounted && identical(session, widget.session)) {
-                      setState(() => _allFavorites = false);
+                      setState(() {
+                        _allFavorites = false;
+                        _allSources = false;
+                      });
                     }
                   }),
                 ),
@@ -248,6 +280,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
             ),
           ),
           if (!_allFavorites &&
+              !_allSources &&
               selected != null &&
               selected.availability != LocalSourceAvailability.available) ...[
             const SizedBox(height: 12),
@@ -312,7 +345,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
           ],
         ],
       );
-      if (selected == null && !_allFavorites) {
+      if (selected == null && !_allFavorites && !_allSources) {
         return ListView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           children: [
@@ -325,7 +358,8 @@ class _LocalMusicViewState extends State<LocalMusicView> {
       return LocalTrackList(
         key: ObjectKey(session),
         library: session.library,
-        source: _allFavorites ? null : selected!.id,
+        source: _allFavorites || _allSources ? null : selected!.id,
+        allSources: _allSources && !_allFavorites,
         revision: session.revision,
         header: header,
         searchRequest: widget.searchRequest,

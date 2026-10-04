@@ -1079,3 +1079,82 @@ fn album_context_is_optional_validated_and_durable() {
     assert_eq!(after.asset, stored.asset);
     assert_eq!(reopened.artists_page(&source, None, 10).unwrap()[0].name, "Artist");
 }
+
+
+#[test]
+fn all_metadata_search_is_bounded_cross_source_and_retains_offline_identity() {
+    let (dir, mut lib, first_source) = setup();
+    let second_source = lib.create_source().unwrap();
+    let mut expected = vec![];
+    for source in [&first_source, &second_source] {
+        let generation = lib.start_scan(source).unwrap();
+        lib.commit_batch(
+            source,
+            generation,
+            0,
+            vec![obs("same.flac"), obs("100%_literal.flac")],
+            true,
+        )
+        .unwrap();
+        let assets = lib.page(source, None, 10).unwrap();
+        for asset in assets {
+            lib.store_metadata(&asset, generation, &parsed_metadata("Shared song"))
+                .unwrap();
+            expected.push(asset.id);
+        }
+        if source == &second_source {
+            lib.set_source_availability(source, generation, "offline")
+                .unwrap();
+        }
+    }
+    expected.sort();
+    let all = lib.all_metadata_page(None, None, 10).unwrap();
+    assert_eq!(
+        all.iter()
+            .map(|entry| entry.asset.id.clone())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(
+        all.iter()
+            .filter(|entry| entry.asset.source_id == second_source)
+            .count(),
+        2
+    );
+    assert_ne!(all[0].asset.track_id, all[1].asset.track_id);
+    lib.set_favorite(&all[0].asset.track_id, &all[0].asset.id, true)
+        .unwrap();
+    let first = lib.all_metadata_page(Some("SHARED"), None, 1).unwrap();
+    assert_eq!(first.len(), 1);
+    assert!(first[0].favorite);
+    let mut paged = vec![first[0].asset.id.clone()];
+    while let Some(next) = lib
+        .all_metadata_page(Some("shared"), paged.last().map(String::as_str), 1)
+        .unwrap()
+        .pop()
+    {
+        paged.push(next.asset.id);
+    }
+    assert_eq!(paged, expected);
+    assert_eq!(
+        lib.all_metadata_page(Some("%_"), None, 10).unwrap().len(),
+        2
+    );
+    assert!(
+        lib.all_metadata_page(Some("not found"), None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(lib.all_metadata_page(Some(""), None, 10).is_err());
+    assert!(lib.all_metadata_page(None, None, 0).is_err());
+    assert!(lib.all_metadata_page(None, None, 257).is_err());
+    drop(lib);
+    let reopened = Library::open(dir.path().join("local_library.db")).unwrap();
+    assert_eq!(
+        reopened
+            .all_metadata_page(Some("shared"), None, 10)
+            .unwrap()
+            .len(),
+        4
+    );
+}

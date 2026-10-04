@@ -2267,3 +2267,16 @@ adb devices -l 无连接设备。本轮生产 Android 入口接线有源码检�
 
 
 提交前 verify-change 辅助脚本通过：以进程内 CommonJS 加载器兼容宿主 type=module，未修改外部技能文件。脚本识别 12 个文件但行数显示 0，且不识别 Dart 为代码；报告仅作辅助，验证结论仍依据手工差异复核、实际测试与静态分析，不能用脚本“通过”代替这些证据。
+
+
+## 产品体验收尾：全部来源歌曲浏览与搜索（2026-10-04）
+
+Rust Library 新增 all_metadata_page，FFI 增加严格 allMetadataPage 协议，Flutter service 只转发查询。按资产 ID keyset 分页，每页 Rust 允许 1..256 项、UI 使用 50 项，标题/索引路径查询沿用非空、长度限制与字面通配符转义。跨来源同名文件不合并身份，离线和缺失索引可见，读取索引不授予权限、不解析或复制音频。
+
+曲库在现有页面选择当前/全部来源，全部来源行沿用来源状态、歌曲行和播放/收藏/歌单动作；不可用来源不能播放。收藏与全部来源分别查询，切换范围拒绝过期结果并保留查询；更换具体来源仍按原行为重置查询。全局分类与全库快照未实现，因此不开放这些操作，也不称完整跨来源曲库已完成。没有改变导航路由或全局主题。
+
+验证：cargo test --manifest-path rust/Cargo.toml -p baka-local-library --lib：56 项通过；cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library:: --lib：27 项通过；cargo build --manifest-path rust/Cargo.toml -p baka-ffi 成功。新动态库更新到主机测试目录且 SHA256 一致，真实 C ABI facade 验证分页、来源/曲目身份、收藏、离线索引和无效输入。原生测试覆盖跨来源 keyset、同名文件、标题/路径搜索、字面通配符、范围限制和重开索引。构建包含既有未完成下载改动，仅本轮全库协议/索引改动进入本提交，不能据此称下载解析已交付。
+
+flutter test test/local_library_service_test.dart test/local_music_view_test.dart test/local_track_list_test.dart test/localization_test.dart test/local_source_browser_test.dart test/local_workspace_shell_test.dart：60 项通过。新增全部来源 UI 搜索分页游标、范围切换、晚到结果、来源状态及真实 FFI 用例。首次组合回归发现“当前来源”缺少翻译，补齐英文/繁中并重新生成 catalog 后全部通过。dart analyze lib/features/local_music lib/services/local_library_service.dart lib/l10n/catalog.dart test/local_track_list_test.dart test/local_music_view_test.dart test/local_library_service_test.dart 无问题，格式及差异检查通过。
+
+这属于主机验证，不提供 Android 出声、权限、SD 卡恢复、默认入口或完整视觉验收证明；P0 未完成，P1 未启动。产品流程、参考边界和支持范围同步到 DESIGN、UI_REVIEW、WORKSPACE_HELP 与 P0_STATUS。

@@ -27,6 +27,7 @@ class LocalTrackList extends StatefulWidget {
     this.onPlayQueue,
     this.revision = 0,
     this.searchRequest = 0,
+    this.allSources = false,
     this.header,
     this.artist,
     this.album,
@@ -36,6 +37,9 @@ class LocalTrackList extends StatefulWidget {
 
   /// Null selects the cross-source favorites overview.
   final String? source;
+
+  /// Null source normally means favorites; this selects every indexed source.
+  final bool allSources;
   final String? artist;
   final LocalAlbumGroup? album;
   final LocalFolder? folder;
@@ -77,7 +81,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void initState() {
     super.initState();
     LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
-    _favoritesOnly = widget.source == null;
+    _favoritesOnly = widget.source == null && !widget.allSources;
     _load(reset: true);
     if (widget.searchRequest > 0) _focusSearch();
   }
@@ -86,23 +90,28 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void didUpdateWidget(LocalTrackList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.searchRequest != widget.searchRequest) _focusSearch();
+    final scopeChanged = oldWidget.allSources != widget.allSources;
     final sourceChanged =
+        scopeChanged ||
         oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
         oldWidget.artist != widget.artist ||
         oldWidget.album?.key != widget.album?.key ||
         oldWidget.folder?.directoryId != widget.folder?.directoryId;
     if (sourceChanged) {
-      _favoritesOnly = widget.source == null;
+      _favoritesOnly = widget.source == null && !widget.allSources;
       _ownerRevision++;
       _searchTimer?.cancel();
-      _search.clear();
-      _query = '';
+      if (!scopeChanged) {
+        _search.clear();
+        _query = '';
+      }
       _favoriteBusy.clear();
       _favoriteFailed = false;
       _playlistAdded = false;
     }
-    if (oldWidget.library != widget.library ||
+    if (scopeChanged ||
+        oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
         oldWidget.revision != widget.revision ||
         oldWidget.artist != widget.artist ||
@@ -220,11 +229,17 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final source = sourceId == null ? null : await library.source(sourceId);
       if (!mounted || request != _request) return;
       final rows = sourceId == null
-          ? await library.allFavoritesPage(
-              query: _query.isEmpty ? null : _query,
-              afterId: _cursor,
-              limit: _pageSize,
-            )
+          ? widget.allSources
+                ? await library.allMetadataPage(
+                    query: _query.isEmpty ? null : _query,
+                    afterId: _cursor,
+                    limit: _pageSize,
+                  )
+                : await library.allFavoritesPage(
+                    query: _query.isEmpty ? null : _query,
+                    afterId: _cursor,
+                    limit: _pageSize,
+                  )
           : widget.folder != null
           ? await library.folderTracks(
               sourceId,
@@ -496,7 +511,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
               children: [
                 if (widget.header == null)
                   Text(
-                    widget.source == null
+                    widget.allSources
+                        ? tr('全部本地音乐')
+                        : widget.source == null
                         ? tr('全部本地收藏')
                         : widget.folder != null
                         ? (widget.folder!.relativeDirectory.isEmpty
@@ -532,7 +549,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                           : '本地播放失败，请检查文件和目录访问状态。',
                     ),
                   ),
-                if ((widget.source == null ||
+                if (((widget.source == null && !widget.allSources) ||
                         widget.artist != null ||
                         widget.album != null ||
                         widget.folder != null) &&
@@ -574,7 +591,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
                     textInputAction: TextInputAction.search,
                     decoration: musicSearchDecoration(
                       context,
-                      tr(widget.source == null ? '搜索全部本地收藏' : '搜索当前来源'),
+                      tr(
+                        widget.allSources
+                            ? '搜索全部来源'
+                            : widget.source == null
+                            ? '搜索全部本地收藏'
+                            : '搜索当前来源',
+                      ),
                       suffix: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

@@ -778,6 +778,23 @@ class LocalLibraryService {
     ),
   );
 
+  /// Rust owns cross-source ordering, search and the bounded asset-id cursor.
+  /// Reading retained entries never grants access to offline sources.
+  Future<List<LocalMetadataEntry>> allMetadataPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async => List<LocalMetadataEntry>.unmodifiable(
+    (await _action({
+      'op': 'allMetadataPage',
+      'query': query,
+      'afterId': afterId,
+      'limit': limit,
+    }) as List).map(
+      (item) => LocalMetadataEntry.fromJson(item as Map<String, dynamic>),
+    ),
+  );
+
   /// Searches indexed title/artist/album fields and the original locator.
   /// Lyrics and transliteration are not included until their native index is
   /// available. Results use the same asset-id keyset as metadataPage.

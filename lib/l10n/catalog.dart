@@ -1031,6 +1031,10 @@ const english = <String, String>{
   "搜索全部本地收藏": "Search all local favorites",
   "请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。": "Select the original music folder again and allow access. Your library records are kept.",
   "请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。": "Check that the storage device is connected, then rescan. Your library records are kept.",
+  "全部来源": "All locations",
+  "搜索全部来源": "Search all locations",
+  "全部本地音乐": "All local music",
+  "当前来源": "Current location",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -2025,4 +2029,8 @@ const traditionalChinese = <String, String>{
   "搜索全部本地收藏": "搜尋全部本機收藏",
   "请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。": "請重新選擇原音樂目錄並允許存取。已加入曲庫的音樂記錄會保留。",
   "请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。": "請檢查儲存裝置是否連接，然後重新掃描。已加入曲庫的音樂記錄會保留。",
+  "全部来源": "全部來源",
+  "搜索全部来源": "搜尋全部來源",
+  "全部本地音乐": "全部本機音樂",
+  "当前来源": "目前來源",
 };

@@ -660,3 +660,45 @@ fn resolve_asset_rejects_outside_and_parent_paths_before_file_access() {
         );
     }
 }
+
+
+#[test]
+fn all_metadata_page_protocol_preserves_cross_source_cursor_and_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, dir.path());
+    for locator in ["first needle.flac", "second needle.flac"] {
+        let source = owner
+            .command(action(&handle, json!({"op":"createSource"})))
+            .unwrap()["sourceId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let generation = owner
+            .command(action(&handle, json!({"op":"startScan","source":source})))
+            .unwrap()["generation"]
+            .clone();
+        owner.command(action(&handle, json!({"op":"commitBatch","source":source,"generation":generation,
+            "sequence":"0","observations":[{"locator":locator,"size":1,"modifiedMs":null}],"complete":true}))).unwrap();
+    }
+    let first = owner
+        .command(action(
+            &handle,
+            json!({"op":"allMetadataPage","query":"needle","limit":1}),
+        ))
+        .unwrap();
+    assert_eq!(first.as_array().unwrap().len(), 1);
+    let second = owner.command(action(&handle, json!({"op":"allMetadataPage","query":"needle","afterId":first[0]["asset"]["id"],"limit":1}))).unwrap();
+    assert_eq!(second.as_array().unwrap().len(), 1);
+    assert_ne!(
+        first[0]["asset"]["sourceId"],
+        second[0]["asset"]["sourceId"]
+    );
+    for invalid in [
+        json!({"op":"allMetadataPage","limit":257}),
+        json!({"op":"allMetadataPage","query":"","limit":1}),
+        json!({"op":"allMetadataPage","limit":1,"source":"unexpected"}),
+    ] {
+        assert!(owner.command(action(&handle, invalid)).is_err());
+    }
+}
