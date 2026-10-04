@@ -46,6 +46,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   bool _addingDirectory = false;
   bool _addFailed = false;
   bool _playingPreview = false;
+  bool _continuing = false;
   bool _playFailed = false;
 
   @override
@@ -152,8 +153,39 @@ class _LocalListenPageState extends State<LocalListenPage> {
     }
   }
 
+  Future<void> _toggleContinue(Track track) async {
+    if (_continuing || _playingPreview) return;
+    final player = PlayerService.instance;
+    final intentCurrent = LocalPlaybackIntent.capture(context);
+    bool current() {
+      final selected = player.currentTrack.value;
+      return mounted &&
+          intentCurrent() &&
+          selected?.platform == track.platform &&
+          selected?.id == track.id &&
+          selected?.raw['assetId'] == track.raw['assetId'];
+    }
+
+    setState(() {
+      _continuing = true;
+      _playFailed = false;
+    });
+    try {
+      await player.togglePlayPause();
+      // The player retains a failed selection and reports resolver/load failures
+      // through its notifier. A successful Future alone does not mean playback.
+      if (current() && player.playbackError.value != null) {
+        setState(() => _playFailed = true);
+      }
+    } catch (_) {
+      if (current()) setState(() => _playFailed = true);
+    } finally {
+      if (mounted) setState(() => _continuing = false);
+    }
+  }
+
   Future<void> _playPreview(LocalMetadataEntry entry) async {
-    if (_playingPreview || !entry.asset.available) return;
+    if (_playingPreview || _continuing || !entry.asset.available) return;
     final session = _session;
     if (session == null) return;
     final request = _libraryReadRequest;
@@ -257,6 +289,10 @@ class _LocalListenPageState extends State<LocalListenPage> {
                             color: MiuixTheme.of(context).colors.error,
                           ),
                         ),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: _browseLibraryButton(context),
+                        ),
                       ],
                       if (_preview.isNotEmpty) ...[
                         const SizedBox(height: 28),
@@ -287,11 +323,16 @@ class _LocalListenPageState extends State<LocalListenPage> {
                               tooltip: tr('播放'),
                               icon: const Icon(Icons.play_arrow_rounded),
                               onPressed:
-                                  !_playingPreview && entry.asset.available
+                                  !_playingPreview &&
+                                      !_continuing &&
+                                      entry.asset.available
                                   ? () => _playPreview(entry)
                                   : null,
                             ),
-                            onTap: !_playingPreview && entry.asset.available
+                            onTap:
+                                !_playingPreview &&
+                                    !_continuing &&
+                                    entry.asset.available
                                 ? () => _playPreview(entry)
                                 : null,
                           ),
@@ -498,7 +539,9 @@ class _LocalListenPageState extends State<LocalListenPage> {
               initialData: player.isPlaying,
               builder: (context, snapshot) => IconButton.filled(
                 tooltip: tr(snapshot.data == true ? '暂停' : '播放'),
-                onPressed: player.togglePlayPause,
+                onPressed: _continuing || _playingPreview
+                    ? null
+                    : () => _toggleContinue(current),
                 icon: Icon(
                   snapshot.data == true
                       ? Icons.pause_rounded

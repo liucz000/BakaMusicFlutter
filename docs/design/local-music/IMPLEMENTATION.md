@@ -2385,3 +2385,13 @@ flutter test test/local_track_actions_test.dart test/player_landscape_test.dart 
 没有设备验证；默认opt-in入口、下载后处理、SAF/外部入口支持边界和完整Android原文件使用验收继续待完成。参考Halcyon仍仅源码证据。P0未完成，P1未启动。
 
 本次提交最终验证：`cargo test --manifest-path rust/Cargo.toml -p baka-ffi cloud_backup --lib` 5项通过；`cargo build --manifest-path rust/Cargo.toml -p baka-ffi`成功，主机DLL与构建DLL SHA256一致。`flutter test test/workspace_cloud_backup_test.dart test/workspace_webdav_test.dart test/workspace_plugin_source_test.dart test/backup_v3_test.dart test/backup_file_service_test.dart test/playlist_sync_test.dart test/settings_keyboard_layout_test.dart` 30项通过；其后新增原plugin许可成功HTTP恢复断言，workspace_cloud_backup单项通过。`dart analyze lib test`无问题；Dart格式及`git diff --check`通过。Rust构建仅有既有video_download测试辅助函数unused警告。所有结果为主机范围，未运行参考App或提供设备证明。
+
+## 2026-10-04：首页继续听的失败恢复
+
+LocalListenPage原继续听按钮直接调用togglePlayPause，PlayerService捕获错误后Future可成功，导致首页不显示恢复提示。现观察同一trackId/assetId的结果，失败呈现已有本地播放文案与浏览曲库操作；继续听/预览等待互斥防重复，过期页面/工作区意图不接收旧错误。仅Flutter呈现与交互变化，解析、来源校验、队列和身份仍由Rust负责。
+
+新增local_listen_recovery_test通过真实Rust目录扫描/原生数据库与保存队列建立首页交互，平台音频sink受控。初轮fixture缺索引目录、模拟观察用相对locator、复用来源旧generation、音频stop未模拟idle、Tooltip误当IconButton等问题已修正；最终采用真实目录迭代器、恢复后的新generation与重新绑定，按文件身份断言原文件。测试等待同时推进Flutter帧与真实isolate，避免UI读队列的fake-zone回调阻塞后续写入，不削弱原生路径/代际检查。
+
+验证：`flutter test test/local_listen_recovery_test.dart test/player_landscape_test.dart test/local_playback_test.dart test/local_playback_button_test.dart test/workspace_queue_drafts_test.dart test/playback_state_persistence_test.dart test/local_workspace_shell_test.dart test/local_track_actions_test.dart test/localization_test.dart` 50项通过；`dart analyze lib test`无问题，Dart格式和`git diff --check`通过。无Rust算法/导航/主题修改，复用现有主机DLL。结果为主机范围，不是完整生产App冷启动或Android出声/授权/后台证据，Halcyon未运行。P0继续收尾，P1未启动。
+
+布局证据复核：最终fixture直接提供MiuixThemeData.light/dark，与Material主题一致，避免仅设置Material亮度却沿系统Miuix主题；这一调整后local_listen_recovery两项再次通过。未把此检查称为截图视觉评审或设备证明。
