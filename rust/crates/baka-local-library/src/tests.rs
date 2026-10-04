@@ -525,7 +525,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        9
+        10
     );
     drop(library);
     assert_eq!(
@@ -841,7 +841,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                9
+                10
             );
         }
     }
@@ -1006,7 +1006,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
         let tracks = lib.artist_tracks(&source, "Same", None, 10).unwrap();
         assert_eq!(tracks[0].asset.id, asset.id);
         assert!(tracks[0].favorite);
-        assert_eq!(lib.db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 9);
+        assert_eq!(lib.db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 10);
         drop(lib);
         assert_eq!(Library::open(&path).unwrap().artists_page(&source, None, 10).unwrap(), artists);
     }

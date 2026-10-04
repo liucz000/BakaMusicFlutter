@@ -100,7 +100,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2, 3, 4, 5, 6, 7, 8, 9].contains(&version) || app != APPLICATION_ID {
+        } else if ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -134,6 +134,10 @@ impl Library {
         if version < 9 {
             tx.execute_batch(include_str!("migration_v9.sql"))?;
             tx.pragma_update(None, "user_version", 9)?;
+        }
+        if version < 10 {
+            albums::reindex(&tx)?;
+            tx.pragma_update(None, "user_version", 10)?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -349,6 +353,11 @@ impl Library {
                     SELECT id,source_id,?3,?4 FROM assets WHERE source_id=?1 AND locator=?2
                     ON CONFLICT(asset_id) DO UPDATE SET directory_id=excluded.directory_id,relative_directory=excluded.relative_directory",
                     params![source, location.locator, location.directory_id, location.relative_directory])?;
+                let asset: String = tx.query_row(
+                    "SELECT id FROM assets WHERE source_id=?1 AND locator=?2",
+                    params![source, location.locator], |r| r.get(0),
+                )?;
+                albums::index_current_asset(&tx, source, &asset)?;
             }
         }
         scan.acknowledge(&batch)?;

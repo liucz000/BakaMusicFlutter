@@ -790,3 +790,62 @@ fn directory_enrichment_release_and_source_loss_prevent_late_writes() {
     owner.command(request(json!({"op":"directoryRelease","handle":handle,"session":start["session"]}))).unwrap();
     assert_eq!(owner.command(step).unwrap_err(), "local_library_scan_not_open");
 }
+
+#[test]
+fn real_directory_tags_produce_one_album_and_full_playback_candidate_before_playback() {
+    let (_db, media, mut owner, handle, source, first_scan) = tagged_scan_fixture();
+    owner
+        .command(request(
+            json!({"op":"directoryRelease","handle":handle,"session":first_scan["session"]}),
+        ))
+        .unwrap();
+    std::fs::copy(
+        media.path().join("original.flac"),
+        media.path().join("second.flac"),
+    )
+    .unwrap();
+    let root = owner.roots.get(&source).unwrap().directory.clone();
+    let scan = owner
+        .command(request(
+            json!({"op":"directoryStart","handle":handle,"source":source,"directory":root}),
+        ))
+        .unwrap();
+    loop {
+        let step = next_tag_step(&owner, &handle, &scan);
+        if owner.command(step).unwrap()["complete"] == true {
+            break;
+        }
+    }
+    let groups = owner
+        .command(action(
+            &handle,
+            json!({"op":"albumGroupsPage","source":source,"limit":10}),
+        ))
+        .unwrap();
+    assert_eq!(groups.as_array().unwrap().len(), 1);
+    assert_eq!(groups[0]["trackCount"], 2);
+    assert_eq!(groups[0]["candidate"]["kind"], "directory");
+    assert_eq!(groups[0]["displayAlbum"], "Original Album");
+    assert_eq!(groups[0]["displayAlbumArtists"], json!([]));
+    let members = owner
+        .command(action(
+            &handle,
+            json!({"op":"albumGroupTracks","source":source,"key":groups[0]["key"],"limit":10}),
+        ))
+        .unwrap();
+    assert_eq!(members.as_array().unwrap().len(), 2);
+    assert_ne!(members[0]["asset"]["id"], members[1]["asset"]["id"]);
+    let queue = owner
+        .command(action(
+            &handle,
+            json!({"op":"albumPlayback","source":source,"key":groups[0]["key"]}),
+        ))
+        .unwrap();
+    assert_eq!(queue["tracks"].as_array().unwrap().len(), 2);
+    assert_eq!(queue["skipped"], 0);
+    // The native command projects a queue; it neither installs nor copies audio.
+    assert_eq!(
+        std::fs::read(media.path().join("original.flac")).unwrap(),
+        std::fs::read(media.path().join("second.flac")).unwrap()
+    );
+}

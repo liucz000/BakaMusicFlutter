@@ -2411,3 +2411,19 @@ Flutter保持原控制器/共享进度卡，标签阶段可暂停/继续/取消�
 `build-plugin-android.ps1`成功构建arm64/x86_64，`flutter build apk --debug --target-platform android-x64 --dart-define=BAKA_LOCAL_STARTUP=true --dart-define=BAKA_STARTUP_TRACE=true`成功。保留模拟器现有数据覆盖安装后复测，首次播放前标题/艺术家、按标题搜索修复，断网冷启动/明确播放/收藏歌单保持已观察。环境与限制见 ANDROID_RUNTIME_REVIEW.md；不是默认发行入口或真机完成证明，P0未完成、P1未启动。
 
 提交前按verify-change核对职责、协议、测试与文档，README和DESIGN已同步。技能脚本在用户目录因type:module不能直接运行，将原脚本及共享库按原相对布局复制到忽略目录并声明CommonJS后执行通过；其报告行数为0，不能作为diff统计依据。实际变更以git diff/staged审查为准，语言JSON仅新增补全提示并通过目录生成一致性测试。
+
+## 2026-10-04：目录专辑候选与旧索引升级
+
+对应P0四页浏览/专辑详情及整张专辑播放。正式Android运行已记录同目录Original Album两首WAV无albumArtist时显示两张单曲卡。核对现有baka-core::local_album和Halcyon源码后确认：规则允许来源/目录候选，不能用track artist代替album artist；缺口是albums::build_candidate没有使用已存目录证据。本提交在Rust数据库接通该上下文，album_candidates_page和持久group key使用相同规则；目录批次在写asset_directories后同事务重建候选，覆盖已有资产/标签未变化的目录证据补齐或修正，失败原批次可重试。
+
+schema10升级在原SQLite IMMEDIATE事务内按128资产页重建已有候选，先建立旧版本需要的标签/目录表，再统一回填。没有文件访问、权限请求、扫描、资产重建或音频复制。已知专辑标签仍跨目录聚合；缺albumArtist仅使用来源隔离的真实目录与可用专辑/发行线索，未知URI父级不推断。候选不是永久ID；已有专辑key可能变化，收藏/手动歌单仍引用独立歌曲身份。迁移会在首次开库同步执行；本次未测10k/50k迁移耗时，不称大库性能达标。
+
+新增回归覆盖同目录缺专辑艺术家合并、不同来源/目录/专辑分离、合辑跨碟、未知URI无目录证据仍独立、目录补齐/修正与SQL失败/回放、140首跨keyset页的v9升级在末尾失败整批回滚及恢复；离线收藏和手动歌单身份/顺序/metadata revision保留。真实FFI目录标签测试在播放前生成1张2曲专辑及完整播放候选。
+
+最终验证：`cargo test --manifest-path rust/Cargo.toml -p baka-local-library`61项；`cargo test --manifest-path rust/Cargo.toml -p baka-core local_album --lib`6项；`cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib`31项通过。`cargo build --manifest-path rust/Cargo.toml -p baka-ffi`成功，主机DLL复制后SHA256一致。`flutter test test/local_import_controller_test.dart test/local_directory_import_test.dart test/local_import_panel_test.dart test/localization_test.dart test/local_music_session_test.dart test/local_music_view_test.dart test/local_source_browser_test.dart test/local_albums_page_test.dart test/local_artists_page_test.dart test/local_listen_recovery_test.dart test/local_library_service_test.dart test/local_workspace_shell_test.dart test/android_local_music_runtime_test.dart test/android_local_music_legacy_startup_test.dart`14文件71项通过，`dart analyze lib test`无问题。新Rust代码格式与git diff检查通过；没有Flutter生产导航/主题改动。
+
+验证过程先修复迁移Result类型转换和测试误用playlist_entries方法，改用playlist_page后测试通过；保留既有video_download测试辅助函数unused、Androidproxy unused和package_info_plus KGP警告，不在本项扩大修改范围。Android arm64/x86_64构建及x86_64debug opt-in APK构建成功。
+
+Android10模拟器保留上一轮v9数据覆盖升级，未重新选择/重扫目录便显示1张Original Album/2 tracks，详情保留两首及收藏标记；播放整张专辑确认2首/跳过0，明确确认后正式共享队列包含两首。schema9→10诊断对比assets/tracks/track_metadata/favorites/playlists/playlist_entries/asset_directories全部逐行不变，仅专辑候选由2组变1组；原WAV哈希不变、私有文件清单无音频副本。安装前后READ/WRITE_EXTERNAL_STORAGE均granted=true，本次未复现上轮需重授现象，原待验不因此关闭。截图和诊断在忽略artifacts/local-p0-runtime目录，不提交设备数据。完整环境及限制见ANDROID_RUNTIME_REVIEW.md。
+
+Halcyon本轮读取本地HEAD372524e2的LibraryAlbumAggregator.kt，参考缺albumArtist不替换为track artist的规则；没有运行参考App或获得参考视觉证据。P0继续收尾、P1未启动；英文文案、授权/默认迁移及完整真机矩阵仍待完成。

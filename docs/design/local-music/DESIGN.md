@@ -414,3 +414,7 @@ LyricDocument(trackId, revision, source, indexedText, timedLines)
 ### 2026-10-04：P0 首次扫描标签接线
 
 **变更理由**：正式Android导入后已有文件索引但未索引标签，必须先播放才可按标题搜索，不满足P0找歌流程。**变更内容**：在现有Rust目录会话内，枚举先登记资产、第二阶段按keyset每worker调用至多补一首缺失/stale标签；复用解析预算、绑定/代际/文件stamp与原子元数据分类索引发布。**影响范围**：directoryStep.complete表示两个阶段都结束，enriching区分补全；数据库扫描complete仍是枚举检查点，Flutter仅调度和呈现原卡。**限制**：补全游标是会话内状态，重启后明确重扫补缺；预算不等于慢盘墙钟超时，不包含全库封面预取或通用SAF。暂停/取消不抹旧库，不复制音频，不改变默认入口。不增加P1；实现及模拟器/真机证据分别见IMPLEMENTATION.md、ANDROID_RUNTIME_REVIEW.md和P0_STATUS.md。
+
+### 2026-10-04：接通 P0 目录专辑候选
+
+**变更理由**：正式Android运行中，同目录两首无albumArtist的同名专辑被拆成两张单曲卡；既有Rust规则已支持目录fallback，但SQLite构建候选时一直传None。**变更内容**：从已提交asset_directories按来源/资产精确读取目录证据，传给原候选规则；目录批次提交时同事务更新候选，标签/目录变化均可重建。**兼容迁移**：曲库schema10在同一事务内按128资产keyset页重建旧候选，只使用原目录/标签记录，不猜URI父级、不读取或复制音乐；失败保留旧版本和整批旧候选。歌曲/收藏/手动歌单身份及顺序不随专辑候选变化。已知albumArtist继续按原标签规则跨碟聚合，单曲artist不冒充albumArtist。专辑候选仍不是永久专辑ID。实现、运行证据与未关闭门槛见IMPLEMENTATION.md、ANDROID_RUNTIME_REVIEW.md、P0_STATUS.md；不扩展P1或改变默认入口。

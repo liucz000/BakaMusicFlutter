@@ -21,6 +21,7 @@ struct Tags {
 
 /// Reusable native policy for migration, scans and metadata transactions.
 fn build_candidate(
+    db: &Connection,
     source: &str,
     asset: &str,
     payload: Option<&serde_json::Value>,
@@ -29,10 +30,19 @@ fn build_candidate(
         .map(|value| serde_json::from_value::<Tags>(value.clone()))
         .transpose()?
         .unwrap_or_default();
+    // Only committed directory evidence is trusted. Never infer a parent
+    // from a URI or use a track artist as an album artist.
+    let directory_id = db
+        .query_row(
+            "SELECT directory_id FROM asset_directories WHERE source_id=?1 AND asset_id=?2",
+            params![source, asset],
+            |r| r.get(0),
+        )
+        .optional()?;
     candidate(&AlbumContext {
         source_id: source.to_owned(),
         asset_id: asset.to_owned(),
-        directory_id: None,
+        directory_id,
         album: tags.album,
         album_artists: tags.album_artists,
         edition: None,
@@ -47,16 +57,35 @@ pub(super) fn index_asset(
     asset: &str,
     payload: Option<&serde_json::Value>,
 ) -> Result<()> {
-    let key = serde_json::to_string(&build_candidate(source, asset, payload)?)?;
+    let key = serde_json::to_string(&build_candidate(db, source, asset, payload)?)?;
     db.execute("INSERT INTO album_memberships(asset_id,source_id,candidate_key) VALUES(?1,?2,?3)
         ON CONFLICT(asset_id) DO UPDATE SET candidate_key=excluded.candidate_key,source_id=excluded.source_id",
         params![asset, source, key])?;
     Ok(())
 }
 
-/// Runs inside the owner's migration transaction, one bounded asset page at a time.
+pub(super) fn index_current_asset(db: &Connection, source: &str, asset: &str) -> Result<()> {
+    let payload: Option<String> = db.query_row(
+        "SELECT m.payload FROM assets a LEFT JOIN track_metadata m ON m.asset_id=a.id
+         WHERE a.source_id=?1 AND a.id=?2",
+        params![source, asset],
+        |r| r.get(0),
+    )?;
+    let payload = payload
+        .map(|value| serde_json::from_str(&value))
+        .transpose()?;
+    index_asset(db, source, asset, payload.as_ref())
+}
+
+/// Create the v8 index; backfill after the directory table exists in this upgrade.
 pub(super) fn migrate(db: &Connection) -> Result<()> {
     db.execute_batch(include_str!("migration_v8.sql"))?;
+    Ok(())
+}
+
+/// Rebuild after directory evidence exists, inside the schema migration transaction.
+/// Bounded pages preserve original identities and do not access media files.
+pub(super) fn reindex(db: &Connection) -> Result<()> {
     let mut cursor = String::new();
     loop {
         let mut stmt = db.prepare(
@@ -245,6 +274,7 @@ impl Library {
             .into_iter()
             .map(|entry| {
                 let candidate = build_candidate(
+                    &self.db,
                     &entry.asset.source_id,
                     &entry.asset.id,
                     entry.metadata.as_ref(),
@@ -571,6 +601,344 @@ mod tests {
             lib.album_candidates_page("other", None, 3)
                 .unwrap()
                 .is_empty()
+        );
+    }
+    fn observations(names: &[&str]) -> Vec<Observation> {
+        names
+            .iter()
+            .map(|name| Observation {
+                locator: (*name).into(),
+                size: 42,
+                modified_ms: Some(100),
+            })
+            .collect()
+    }
+    fn locations(names: &[&str], parents: &[&str]) -> Vec<directory::DirectoryLocation> {
+        names
+            .iter()
+            .zip(parents)
+            .map(|(name, parent)| directory::DirectoryLocation {
+                locator: (*name).into(),
+                directory_id: (*parent).into(),
+                relative_directory: (*parent).into(),
+            })
+            .collect()
+    }
+    #[test]
+    fn directory_candidates_group_missing_album_artists_without_merging_sources_or_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        let names = ["one", "two", "elsewhere", "different-album", "unknown"];
+        let parents = ["disc-one", "disc-one", "disc-two", "disc-one", "disc-three"];
+        lib.commit_directory_batch(
+            &source,
+            generation,
+            0,
+            observations(&names),
+            true,
+            &locations(&names, &parents),
+        )
+        .unwrap();
+        // Before any tags, the known folder provides a bounded candidate rather
+        // than a library-wide Unknown Album or separate assets in that folder.
+        assert_eq!(lib.album_groups_page(&source, None, 10).unwrap().len(), 3);
+        let assets = lib.page(&source, None, 10).unwrap();
+        for asset in &assets {
+            if asset.observed.locator == "unknown" {
+                continue;
+            }
+            let album = if asset.observed.locator == "different-album" {
+                "Other Album"
+            } else {
+                "Original Album"
+            };
+            lib.store_metadata(
+                asset,
+                generation,
+                &serde_json::json!({"status":"parsed","album":album,
+                "artists":[asset.observed.locator],"albumArtists":[]}),
+            )
+            .unwrap();
+        }
+        let groups = lib.album_groups_page(&source, None, 10).unwrap();
+        assert_eq!(groups.len(), 4);
+        let combined = groups.iter().find(|group| group.track_count == 2).unwrap();
+        assert!(
+            matches!(&combined.candidate, AlbumCandidate::Directory { directory_id, .. } if directory_id == "disc-one")
+        );
+        assert!(combined.display_album_artists.is_empty());
+        assert_eq!(combined.display_album.as_deref(), Some("Original Album"));
+        let members = lib
+            .album_group_tracks(&source, &combined.key, None, 10)
+            .unwrap();
+        assert_eq!(members.len(), 2);
+        let candidates = lib.album_candidates_page(&source, None, 10).unwrap();
+        for member in &members {
+            let candidate = candidates
+                .iter()
+                .find(|entry| entry.entry.asset.id == member.asset.id)
+                .unwrap();
+            assert_eq!(candidate.candidate, combined.candidate);
+        }
+        let other = lib.create_source().unwrap();
+        let epoch = lib.start_scan(&other).unwrap();
+        lib.commit_directory_batch(
+            &other,
+            epoch,
+            0,
+            observations(&["one"]),
+            true,
+            &locations(&["one"], &["disc-one"]),
+        )
+        .unwrap();
+        let other_asset = lib.page(&other, None, 1).unwrap().remove(0);
+        lib.store_metadata(
+            &other_asset,
+            epoch,
+            &serde_json::json!({"status":"parsed","album":"Original Album","artists":[]}),
+        )
+        .unwrap();
+        let group = lib.album_groups_page(&other, None, 1).unwrap().remove(0);
+        assert_ne!(group.key, combined.key);
+        // Known tags remain free to group across discs; track artists never
+        // become album artists when those album tags are absent.
+        for asset in lib.page(&source, None, 10).unwrap() {
+            if matches!(asset.observed.locator.as_str(), "one" | "two" | "elsewhere") {
+                lib.store_metadata(&asset,generation,&serde_json::json!({"status":"parsed",
+                    "album":"Compilation","albumArtists":["Various"],"artists":[asset.observed.locator]})).unwrap();
+            }
+        }
+        let tagged = lib
+            .album_groups_page(&source, None, 10)
+            .unwrap()
+            .into_iter()
+            .find(|group| group.display_album.as_deref() == Some("Compilation"))
+            .unwrap();
+        assert_eq!(tagged.track_count, 3);
+        assert!(matches!(tagged.candidate, AlbumCandidate::Tagged { .. }));
+    }
+    #[test]
+    fn late_directory_evidence_reindexes_unchanged_tags_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path().join("library.db")).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        let names = ["one", "two"];
+        lib.commit_batch(&source, generation, 0, observations(&names), true)
+            .unwrap();
+        for asset in lib.page(&source, None, 10).unwrap() {
+            lib.store_metadata(
+                &asset,
+                generation,
+                &serde_json::json!({"status":"parsed","album":"Album","artists":[]}),
+            )
+            .unwrap();
+        }
+        let before = lib.page(&source, None, 10).unwrap();
+        let epoch = lib.start_scan(&source).unwrap();
+        lib.db.execute_batch("CREATE TRIGGER deny_candidate BEFORE UPDATE ON album_memberships BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            lib.commit_directory_batch(
+                &source,
+                epoch,
+                0,
+                observations(&names),
+                true,
+                &locations(&names, &["disc", "disc"])
+            )
+            .is_err()
+        );
+        assert_eq!(lib.progress(&source).unwrap().next_sequence, 0);
+        assert_eq!(
+            lib.db
+                .query_row::<i64, _, _>("SELECT COUNT(*) FROM asset_directories", [], |r| r.get(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(lib.album_groups_page(&source, None, 10).unwrap().len(), 2);
+        lib.db
+            .execute_batch("DROP TRIGGER deny_candidate;")
+            .unwrap();
+        lib.commit_directory_batch(
+            &source,
+            epoch,
+            0,
+            observations(&names),
+            true,
+            &locations(&names, &["disc", "disc"]),
+        )
+        .unwrap();
+        assert_eq!(lib.page(&source, None, 10).unwrap(), before);
+        assert_eq!(
+            lib.album_groups_page(&source, None, 10).unwrap()[0].track_count,
+            2
+        );
+        assert_eq!(
+            lib.commit_directory_batch(
+                &source,
+                epoch,
+                0,
+                observations(&names),
+                true,
+                &locations(&names, &["disc", "disc"])
+            )
+            .unwrap(),
+            Commit::Replayed
+        );
+        let next = lib.start_scan(&source).unwrap();
+        lib.commit_directory_batch(
+            &source,
+            next,
+            0,
+            observations(&names),
+            true,
+            &locations(&names, &["corrected-disc", "disc"]),
+        )
+        .unwrap();
+        assert_eq!(lib.page(&source, None, 10).unwrap(), before);
+        assert_eq!(lib.album_groups_page(&source, None, 10).unwrap().len(), 2);
+    }
+    #[test]
+    fn v9_directory_candidate_migration_crosses_pages_and_preserves_offline_collections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        let names: Vec<String> = (0..140).map(|i| format!("original-{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        lib.commit_directory_batch(
+            &source,
+            generation,
+            0,
+            observations(&names),
+            true,
+            &locations(&names, &vec!["disc"; 140]),
+        )
+        .unwrap();
+        for asset in lib.page(&source, None, 256).unwrap() {
+            lib.store_metadata(
+                &asset,
+                generation,
+                &serde_json::json!({"status":"parsed","album":"Album","artists":[]}),
+            )
+            .unwrap();
+            // Simulate v9's asset fallback despite existing directory evidence.
+            lib.db
+                .execute(
+                    "UPDATE album_memberships SET candidate_key=?1 WHERE asset_id=?2",
+                    params![
+                        serde_json::to_string(&AlbumCandidate::Asset {
+                            source_id: source.clone(),
+                            asset_id: asset.id.clone()
+                        })
+                        .unwrap(),
+                        asset.id
+                    ],
+                )
+                .unwrap();
+        }
+        let before = lib.page(&source, None, 256).unwrap();
+        lib.set_favorite(&before[0].track_id, &before[0].id, true)
+            .unwrap();
+        let playlist = lib.create_playlist("Keep these").unwrap();
+        lib.set_playlist_track(&playlist.id, &before[0].track_id, &before[0].id, true)
+            .unwrap();
+        lib.set_playlist_track(&playlist.id, &before[1].track_id, &before[1].id, true)
+            .unwrap();
+        lib.set_source_availability(&source, generation, "offline")
+            .unwrap();
+        // Fail after earlier keyset pages have been rebuilt: the whole migration
+        // must roll back, including its version, not leave a partially merged UI.
+        lib.db.pragma_update(None, "user_version", 9).unwrap();
+        lib.db.execute_batch("CREATE TRIGGER deny_last BEFORE UPDATE ON album_memberships WHEN NEW.asset_id=(SELECT MAX(id) FROM assets) BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        drop(lib);
+        assert!(Library::open(&path).is_err());
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            9
+        );
+        assert_eq!(
+            db.query_row::<i64, _, _>(
+                "SELECT COUNT(DISTINCT candidate_key) FROM album_memberships",
+                [],
+                |r| r.get(0)
+            )
+            .unwrap(),
+            140
+        );
+        db.execute_batch("DROP TRIGGER deny_last;").unwrap();
+        drop(db);
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(
+            lib.db
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            10
+        );
+        assert_eq!(lib.page(&source, None, 256).unwrap(), before);
+        let groups = lib.album_groups_page(&source, None, 10).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].track_count, 140);
+        assert!(
+            lib.album_group_tracks(&source, &groups[0].key, None, 1)
+                .unwrap()[0]
+                .favorite
+        );
+        let entries = lib.playlist_page(&playlist.id, 0, 10).unwrap();
+        assert_eq!(entries[0].entry.asset, before[0]);
+        assert_eq!(entries[1].entry.asset, before[1]);
+        assert_eq!(entries[0].source_availability, "offline");
+        assert_eq!(entries[0].position, "1");
+        assert_eq!(entries[1].position, "2");
+        drop(lib);
+        let lib = Library::open(&path).unwrap();
+        assert_eq!(
+            lib.album_groups_page(&source, None, 10).unwrap()[0].key,
+            groups[0].key
+        );
+    }
+    #[test]
+    fn unknown_uri_parents_remain_asset_candidates_after_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let mut lib = Library::open(&path).unwrap();
+        let source = lib.create_source().unwrap();
+        let generation = lib.start_scan(&source).unwrap();
+        let names = [
+            "content://provider/same%2Fone",
+            "content://provider/same%2Ftwo",
+        ];
+        lib.commit_batch(&source, generation, 0, observations(&names), true)
+            .unwrap();
+        for asset in lib.page(&source, None, 10).unwrap() {
+            lib.store_metadata(
+                &asset,
+                generation,
+                &serde_json::json!({"status":"parsed",
+                "album":"Same Album","artists":["Same Artist"]}),
+            )
+            .unwrap();
+        }
+        lib.db.pragma_update(None, "user_version", 9).unwrap();
+        drop(lib);
+        let lib = Library::open(&path).unwrap();
+        let groups = lib.album_groups_page(&source, None, 10).unwrap();
+        assert_eq!(groups.len(), 2);
+        assert!(
+            groups
+                .iter()
+                .all(|group| matches!(group.candidate, AlbumCandidate::Asset { .. }))
+        );
+        assert_eq!(
+            lib.db
+                .query_row::<i64, _, _>("SELECT COUNT(*) FROM asset_directories", [], |r| r.get(0))
+                .unwrap(),
+            0
         );
     }
 }
