@@ -252,7 +252,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
   ) async {
     addTearDown(tester.view.reset);
     var additions = 0;
-    var opens = 0;
+    var opens = 0, searches = 0;
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     await tester.pumpWidget(
@@ -263,6 +263,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
             child: LocalListenPage(
               session: Future.value(localHomeSession),
               onOpenLibrary: () => opens++,
+              onSearchLibrary: () => searches++,
               onPlay: (_, _) async {},
               onAddDirectory: () async => additions++,
             ),
@@ -279,6 +280,9 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     await tester.tap(find.text('添加音乐目录'));
     await tester.pumpAndSettle();
     expect(additions, 1);
+    await tester.tap(find.byTooltip('搜索本地曲库'));
+    expect(searches, 1);
+    expect(opens, 0);
     await tester.tap(find.text('浏览曲库'));
     expect(opens, 1);
     await tester.pumpWidget(const SizedBox());
@@ -312,6 +316,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
               child: LocalListenPage(
                 session: opening,
                 onOpenLibrary: () => opens++,
+                onSearchLibrary: () {},
                 onAddDirectory: () async {},
                 onPlay: (owner, track) async {
                   expect(identical(owner, session), isTrue);

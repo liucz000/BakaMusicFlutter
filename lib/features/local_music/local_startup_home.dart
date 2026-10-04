@@ -11,8 +11,14 @@ import 'local_listen_page.dart';
 import 'local_settings_page.dart';
 
 /// Android local preview shell, sharing the application-lifetime player.
-class LocalStartupHome extends StatelessWidget {
+class LocalStartupHome extends StatefulWidget {
   const LocalStartupHome({super.key});
+  @override
+  State<LocalStartupHome> createState() => _LocalStartupHomeState();
+}
+
+class _LocalStartupHomeState extends State<LocalStartupHome> {
+  int _searchRequest = 0;
   @override
   Widget build(BuildContext context) {
     return ThemeWallpaper(
@@ -21,6 +27,10 @@ class LocalStartupHome extends StatelessWidget {
           0 => LocalListenPage(
             session: AndroidLocalMusicRuntime.open(),
             onOpenLibrary: () => select(1),
+            onSearchLibrary: () {
+              setState(() => _searchRequest++);
+              select(1);
+            },
             onPlay: (session, track) async {
               if (!context.mounted) return;
               final player = PlayerService.instance;
@@ -40,7 +50,7 @@ class LocalStartupHome extends StatelessWidget {
               await AndroidLocalDirectory().chooseAndScan(session);
             },
           ),
-          1 => const AndroidLocalMusicPage(root: true),
+          1 => AndroidLocalMusicPage(root: true, searchRequest: _searchRequest),
           2 => const AndroidLocalMusicPage(root: true, playlists: true),
           _ => LocalSettingsPage(onOpenLibrary: () => select(1)),
         },

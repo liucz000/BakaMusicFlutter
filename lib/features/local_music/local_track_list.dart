@@ -26,6 +26,7 @@ class LocalTrackList extends StatefulWidget {
     required this.onPlay,
     this.onPlayQueue,
     this.revision = 0,
+    this.searchRequest = 0,
     this.header,
     this.artist,
     this.album,
@@ -44,6 +45,9 @@ class LocalTrackList extends StatefulWidget {
   /// Owner increments after import/metadata updates; returns to the first page.
   final int revision;
 
+  /// Explicit search action; ordinary tab visits do not open the keyboard.
+  final int searchRequest;
+
   /// Shares the list scroll viewport with source/import controls.
   final Widget? header;
   @override
@@ -54,6 +58,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   static const _pageSize = 50;
   final _scroll = ScrollController();
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   List<LocalMetadataEntry> _rows = const [];
   final List<String?> _previous = [];
   Timer? _searchTimer;
@@ -74,11 +79,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
     LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
     _favoritesOnly = widget.source == null;
     _load(reset: true);
+    if (widget.searchRequest > 0) _focusSearch();
   }
 
   @override
   void didUpdateWidget(LocalTrackList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.searchRequest != widget.searchRequest) _focusSearch();
     final sourceChanged =
         oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
@@ -105,12 +112,28 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
+  void _focusSearch() {
+    final request = widget.searchRequest;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          widget.searchRequest != request ||
+          !TickerMode.valuesOf(context).enabled ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      _searchFocus.requestFocus();
+      final target = _searchFocus.context;
+      if (target != null) Scrollable.ensureVisible(target, alignment: .15);
+    });
+  }
+
   @override
   void dispose() {
     LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
     _request++;
     _searchTimer?.cancel();
     _search.dispose();
+    _searchFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -535,6 +558,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   TextField(
                     key: const ValueKey('local-library-search'),
                     controller: _search,
+                    focusNode: _searchFocus,
                     onChanged: _onSearchChanged,
                     textInputAction: TextInputAction.search,
                     decoration: musicSearchDecoration(

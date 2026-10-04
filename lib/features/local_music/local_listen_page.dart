@@ -22,12 +22,13 @@ class LocalListenPage extends StatefulWidget {
     super.key,
     required this.session,
     required this.onOpenLibrary,
+    required this.onSearchLibrary,
     required this.onAddDirectory,
     required this.onPlay,
   });
 
   final Future<LocalMusicSession> session;
-  final VoidCallback onOpenLibrary;
+  final VoidCallback onOpenLibrary, onSearchLibrary;
   final Future<void> Function() onAddDirectory;
   final Future<void> Function(LocalMusicSession session, Track track) onPlay;
 
@@ -219,7 +220,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                           IconButton(
                             tooltip: tr('搜索本地曲库'),
                             icon: const Icon(Icons.search_rounded),
-                            onPressed: widget.onOpenLibrary,
+                            onPressed: widget.onSearchLibrary,
                           ),
                           IconButton(
                             tooltip: tr('添加音乐目录'),

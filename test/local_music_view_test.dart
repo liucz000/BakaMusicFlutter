@@ -13,6 +13,18 @@ import 'package:flutter_test/flutter_test.dart';
 class _Library extends Fake implements LocalLibraryService {
   int reads = 0;
   int globalReads = 0;
+  final queries = <String>[];
+  @override
+  Future<List<LocalMetadataEntry>> searchMetadata(
+    String source,
+    String query, {
+    String? afterId,
+    int limit = 100,
+  }) async {
+    queries.add(query);
+    return [];
+  }
+
   @override
   Future<List<LocalMetadataEntry>> allFavoritesPage({
     String? query,
@@ -97,20 +109,108 @@ Widget _host(
   _Session session, {
   required Future<void> Function() choose,
   Future<void> Function()? source,
+  int searchRequest = 0,
+  bool active = true,
 }) => MiuixSystemTheme(
   child: MaterialApp(
     home: Scaffold(
-      body: LocalMusicView(
-        session: session,
-        onChooseDirectory: choose,
-        onChooseSource: source ?? () async {},
-        onPlay: (Track _) async {},
+      body: TickerMode(
+        enabled: active,
+        child: LocalMusicView(
+          searchRequest: searchRequest,
+          session: session,
+          onChooseDirectory: choose,
+          onChooseSource: source ?? () async {},
+          onPlay: (Track _) async {},
+        ),
       ),
     ),
   ),
 );
 
 void main() {
+  testWidgets(
+    'explicit search reveals the field and preserves query without stealing focus',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = _Session()..selected = await _Library().source('saved');
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      Widget home(int request, {bool active = true}) => _host(
+        session,
+        choose: () async {},
+        searchRequest: request,
+        active: active,
+      );
+      final search = find.byKey(const ValueKey('local-library-search'));
+      await tester.pumpWidget(home(0));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+      await tester.pumpWidget(home(1));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+      expect(
+        tester.getRect(search).overlaps(const Rect.fromLTWH(0, 0, 390, 844)),
+        isTrue,
+      );
+      await tester.enterText(search, 'favorite song');
+      await tester.pumpAndSettle();
+      expect(session.library.queries, ['favorite song']);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpWidget(home(1));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+      expect(find.text('favorite song'), findsOneWidget);
+      await tester.pumpWidget(home(2, active: false));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+      await tester.pumpWidget(home(2));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+      await tester.pumpWidget(home(3));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+      expect(find.text('favorite song'), findsOneWidget);
+      expect(session.library.queries, ['favorite song']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'search request waits for a selected source without opening a picker',
+    (tester) async {
+      final session = _Session();
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      await tester.pumpWidget(
+        _host(
+          session,
+          searchRequest: 1,
+          choose: () async => fail('search must not select a directory'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('尚未选择本地来源'), findsOneWidget);
+      await session.selectSource('saved');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('local-library-search')),
+            )
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final brightness in Brightness.values) {
     testWidgets(
       'library categories and source tools fit large type $brightness',

@@ -18,9 +18,11 @@ class AndroidLocalMusicPage extends StatefulWidget {
     super.key,
     this.root = false,
     this.playlists = false,
+    this.searchRequest = 0,
   });
   final bool root;
   final bool playlists;
+  final int searchRequest;
   @override
   State<AndroidLocalMusicPage> createState() => _AndroidLocalMusicPageState();
 }
@@ -110,6 +112,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
               if (session == null) return Center(child: Text(tr('正在打开本地曲库…')));
               return LocalMusicView(
                 session: session,
+                searchRequest: widget.searchRequest,
                 importLabel: '选择音乐目录',
                 sourceLabel: '重新扫描当前来源',
                 description: '选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。',

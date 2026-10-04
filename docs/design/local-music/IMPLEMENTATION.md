@@ -2246,3 +2246,12 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 
 
 提交前辅助检查：verify-change 的 change_analyzer.js 已尝试执行，但宿主 package.json 的 type=module 与脚本 CommonJS require 冲突，未生成报告。未修改外部技能文件或因此跳过验证；实际依据限定暂存文件的人工差异检查、上述 Flutter/Dart 回归和 git diff --cached --check。该辅助脚本本来也不识别 Dart 为代码，不能代替本次检查。
+
+
+## 产品体验收尾：首页搜索直达（2026-10-04）
+
+修正听听顶部搜索与普通浏览共用切页回调的问题：独立 onSearchLibrary，LocalStartupHome 保留递增搜索请求，经 AndroidLocalMusicPage/LocalMusicView 传递到已有 LocalTrackList。后者拥有并释放 FocusNode，显式请求才在可见当前路由布局后滚动/聚焦搜索框；同一请求重建、普通切页与隐藏页面不重复抢焦点。查询、分页和原生搜索不变；未选来源仍保留手动来源选择，不自动打开选择器。更新 UI_REVIEW.md 和 DESIGN.md；不将当前来源/收藏搜索写成全曲库跨来源搜索完成。
+
+验证：dart analyze lib/features/local_music test/local_music_view_test.dart test/player_landscape_test.dart 无问题；flutter test test/player_landscape_test.dart test/local_music_view_test.dart test/local_track_list_test.dart test/local_workspace_shell_test.dart test/workspace_home_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart 共 66 项通过。新增用例验证搜索入口与浏览分离、聚焦/可见、查询保留、同请求不重复搜索/抢焦点、隐藏页抑制和选来源后承接。既有搜索去抖/分页、队列身份、页面保留和导航帧回归通过。初次静态分析指出弃用 TickerMode.of 和缺少条件块，改为当前 valuesOf.enabled 并加块后无问题。格式、暂存差异检查通过。
+
+adb devices -l 无连接设备。本轮生产 Android 入口接线有源码检查和组件行为证明，无法在 Windows 主机绕过 AndroidLocalMusicRuntime 的平台限制做整机验证；未新增设备、权限、键盘或出声证明。没有新页面、音乐复制或复制回退；P0 和整体流程仍未完成，下载源解析未完成改动独立保留，不纳入提交。
