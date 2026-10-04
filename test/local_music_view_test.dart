@@ -129,6 +129,77 @@ Widget _host(
 );
 
 void main() {
+  for (final availability in [
+    LocalSourceAvailability.offline,
+    LocalSourceAvailability.permissionRequired,
+  ]) {
+    testWidgets(
+      'unavailable selected source has a visible recovery action: $availability',
+      (tester) async {
+        final session = _Session()
+          ..selected = LocalSource.fromJson({
+            'id': 'saved',
+            'label': 'SD card music',
+            'kind': 'directory',
+            'grantRef': 'private/path',
+            'generation': '1',
+            'availability': availability.name,
+          });
+        addTearDown(session.dispose);
+        addTearDown(session.importer.dispose);
+        var directories = 0, rescans = 0;
+        await tester.pumpWidget(
+          _host(
+            session,
+            choose: () async => directories++,
+            source: () async => rescans++,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'SD card music · ${availability == LocalSourceAvailability.offline ? '来源离线' : '需要目录访问权限'}',
+          ),
+          findsOneWidget,
+        );
+        final message = availability == LocalSourceAvailability.offline
+            ? '请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。'
+            : '请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。';
+        expect(find.text(message), findsOneWidget);
+        expect(find.textContaining('private/path'), findsNothing);
+        final action = availability == LocalSourceAvailability.offline
+            ? '切换来源'
+            : '选择音乐目录';
+        await tester.ensureVisible(find.text(action));
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+        expect(
+          directories,
+          availability == LocalSourceAvailability.permissionRequired ? 1 : 0,
+        );
+        expect(
+          rescans,
+          availability == LocalSourceAvailability.offline ? 1 : 0,
+        );
+        await tester.ensureVisible(find.text('收藏'));
+        await tester.tap(find.text('收藏'));
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsNothing);
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const ValueKey('local-library-search')),
+              )
+              .decoration!
+              .hintText,
+          '搜索全部本地收藏',
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets(
     'explicit search reveals the field and preserves query without stealing focus',
     (tester) async {
@@ -245,8 +316,8 @@ void main() {
         expect(find.text('收藏'), findsOneWidget);
         expect(find.text('专辑'), findsOneWidget);
         expect(find.text('选择音乐目录'), findsNothing);
-        await tester.ensureVisible(find.text('来源与导入'));
-        await tester.tap(find.text('来源与导入'));
+        await tester.ensureVisible(find.text('音乐来源'));
+        await tester.tap(find.text('音乐来源'));
         await tester.pumpAndSettle();
         expect(find.text('选择音乐目录'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -296,11 +367,11 @@ void main() {
           },
         ),
       );
-      await tester.tap(find.text('浏览来源'));
+      await tester.tap(find.text('切换音乐来源'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('查看来源'));
+      await tester.ensureVisible(find.text('Music'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查看来源'));
+      await tester.tap(find.text('Music'));
       await tester.pumpAndSettle();
       expect(session.selected!.id, 'saved');
       expect(find.byType(LocalTrackList), findsOneWidget);
@@ -384,7 +455,7 @@ void main() {
       session.update();
       await tester.pumpAndSettle();
       expect(session.library.reads, 2);
-      await tester.tap(find.text('来源与导入'));
+      await tester.tap(find.text('音乐来源'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('切换来源'));
       await tester.pumpAndSettle();

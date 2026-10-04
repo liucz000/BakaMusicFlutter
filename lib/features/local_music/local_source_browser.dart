@@ -71,7 +71,7 @@ class _LocalSourceBrowserState extends State<LocalSourceBrowser> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         MiuixTextButton(
-          tr(_expanded ? '收起来源' : '浏览来源'),
+          tr(_expanded ? '收起来源' : '切换音乐来源'),
           minHeight: 48,
           onPressed: widget.disabled
               ? null
@@ -87,28 +87,17 @@ class _LocalSourceBrowserState extends State<LocalSourceBrowser> {
           if (!_loading && !_failed) ...[
             if (_sources.isEmpty) Text(tr('本页没有来源')),
             for (final source in _sources)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(source.label),
-                    Text(
-                      tr(switch (source.availability) {
-                        LocalSourceAvailability.available => '可用',
-                        LocalSourceAvailability.permissionRequired =>
-                          '需要目录访问权限',
-                        LocalSourceAvailability.offline => '来源离线',
-                      }),
-                    ),
-                    MiuixTextButton(
-                      tr(source.id == widget.selectedId ? '当前来源' : '查看来源'),
-                      minHeight: 48,
-                      onPressed: disabled || source.id == widget.selectedId
-                          ? null
-                          : () => widget.onSelect(source.id),
-                    ),
-                  ],
+              Semantics(
+                key: ValueKey('local-source-${source.id}'),
+                selected: source.id == widget.selectedId,
+                child: MiuixArrowPreference(
+                  title: source.label,
+                  summary: source.id == widget.selectedId
+                      ? tr('当前来源 · {0}', [localSourceStatus(source)])
+                      : localSourceStatus(source),
+                  onClick: disabled || source.id == widget.selectedId
+                      ? null
+                      : () => widget.onSelect(source.id),
                 ),
               ),
           ],
@@ -151,3 +140,10 @@ class _LocalSourceBrowserState extends State<LocalSourceBrowser> {
     );
   }
 }
+
+String localSourceStatus(LocalSource source) =>
+    tr(switch (source.availability) {
+      LocalSourceAvailability.available => '可用',
+      LocalSourceAvailability.permissionRequired => '需要目录访问权限',
+      LocalSourceAvailability.offline => '来源离线',
+    });

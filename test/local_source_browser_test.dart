@@ -40,14 +40,24 @@ Widget host(
   Library library,
   Future<void> Function(String) select, {
   int revision = 0,
+  String? selectedId,
+  double scale = 1,
+  Brightness brightness = Brightness.light,
 }) => MiuixSystemTheme(
   child: MaterialApp(
+    theme: ThemeData(brightness: brightness),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
     home: Scaffold(
       body: SingleChildScrollView(
         child: LocalSourceBrowser(
           library: library,
           onSelect: select,
           revision: revision,
+          selectedId: selectedId,
         ),
       ),
     ),
@@ -61,12 +71,62 @@ Future<void> tap(WidgetTester tester, String text) async {
 }
 
 void main() {
+  for (final brightness in Brightness.values) {
+    for (final size in [const Size(320, 844), const Size(844, 390)]) {
+      testWidgets(
+        'source rows remain selectable at large text $brightness/$size',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.platformBrightnessTestValue = brightness;
+          addTearDown(tester.view.reset);
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
+          );
+          final selected = <String>[];
+          await tester.pumpWidget(
+            host(
+              Library(),
+              (id) async => selected.add(id),
+              selectedId: '0',
+              scale: 2,
+              brightness: brightness,
+            ),
+          );
+          await tap(tester, '切换音乐来源');
+          await tap(tester, 'Directory 1');
+          expect(selected, ['1']);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'whole source rows select by identity and mark the current unavailable location',
+    (tester) async {
+      final library = Library();
+      final selected = <String>[];
+      await tester.pumpWidget(
+        host(library, (id) async => selected.add(id), selectedId: '0'),
+      );
+      await tap(tester, '切换音乐来源');
+      expect(find.text('当前来源 · 来源离线'), findsOneWidget);
+      await tap(tester, 'Directory 0');
+      expect(selected, isEmpty);
+      await tap(tester, 'Directory 1');
+      expect(selected, ['1']);
+      expect(find.textContaining('private/path'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('revision refresh keeps cursor and ignores superseded results', (
     tester,
   ) async {
     final library = Library();
     await tester.pumpWidget(host(library, (_) async {}));
-    await tap(tester, '浏览来源');
+    await tap(tester, '切换音乐来源');
     await tap(tester, '下一页来源');
     final stale = Completer<List<LocalSource>>();
     library.pending = stale;
@@ -100,11 +160,11 @@ void main() {
         }),
       );
       expect(library.cursors, isEmpty);
-      await tap(tester, '浏览来源');
+      await tap(tester, '切换音乐来源');
       expect(find.text('来源离线'), findsOneWidget);
       expect(find.text('需要目录访问权限'), findsOneWidget);
       expect(find.textContaining('private/path'), findsNothing);
-      await tap(tester, '查看来源');
+      await tap(tester, 'Directory 0');
       expect(selected, ['0']);
       library.failing = true;
       await tap(tester, '下一页来源');
@@ -123,14 +183,14 @@ void main() {
   ) async {
     final old = Library()..pending = Completer<List<LocalSource>>();
     await tester.pumpWidget(host(old, (_) async {}));
-    await tap(tester, '浏览来源');
+    await tap(tester, '切换音乐来源');
     final next = Library();
     await tester.pumpWidget(host(next, (_) async {}));
     old.pending!.complete([source(999)]);
     await tester.pumpAndSettle();
     expect(find.text('Directory 999'), findsNothing);
-    expect(find.text('浏览来源'), findsOneWidget);
-    await tap(tester, '浏览来源');
+    expect(find.text('切换音乐来源'), findsOneWidget);
+    await tap(tester, '切换音乐来源');
     expect(find.text('Directory 0'), findsOneWidget);
   });
 }

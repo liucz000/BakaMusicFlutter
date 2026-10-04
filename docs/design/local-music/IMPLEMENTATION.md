@@ -2255,3 +2255,15 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：dart analyze lib/features/local_music test/local_music_view_test.dart test/player_landscape_test.dart 无问题；flutter test test/player_landscape_test.dart test/local_music_view_test.dart test/local_track_list_test.dart test/local_workspace_shell_test.dart test/workspace_home_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart 共 66 项通过。新增用例验证搜索入口与浏览分离、聚焦/可见、查询保留、同请求不重复搜索/抢焦点、隐藏页抑制和选来源后承接。既有搜索去抖/分页、队列身份、页面保留和导航帧回归通过。初次静态分析指出弃用 TickerMode.of 和缺少条件块，改为当前 valuesOf.enabled 并加块后无问题。格式、暂存差异检查通过。
 
 adb devices -l 无连接设备。本轮生产 Android 入口接线有源码检查和组件行为证明，无法在 Windows 主机绕过 AndroidLocalMusicRuntime 的平台限制做整机验证；未新增设备、权限、键盘或出声证明。没有新页面、音乐复制或复制回退；P0 和整体流程仍未完成，下载源解析未完成改动独立保留，不纳入提交。
+
+
+## 产品体验收尾：来源选择与失联恢复（2026-10-04）
+
+来源列表用原版设置的 MiuixArrowPreference 替换“名称/状态/按钮”三行结构，整行选择传递原 sourceId，当前项不可重复选择且有选中语义/状态。曲库管理区改为“音乐来源”，当前来源标签附离线/权限状态；当前来源不可用时，在收起状态也显示卡片内的恢复解释与用户按钮，按页面既有选择/重扫动作派发，不自动授权/重扫。跨来源收藏不显示当前来源的无关警告。搜索框明确当前来源或全部本地收藏范围，当前来源名称显示在搜索前；没有伪装成所有来源搜索。
+
+同步英文/繁中并重新生成 catalog，更新 DESIGN、UI_REVIEW 和用户指南。53 项测试通过：flutter test test/local_source_browser_test.dart test/local_music_view_test.dart test/local_track_list_test.dart test/localization_test.dart test/local_workspace_shell_test.dart。覆盖整行选择与当前离线标记、分页/过期响应、恢复按钮的正确动作、收藏范围、私有路径隐藏、翻译一致性和明暗/窄竖/横屏/200% 字体来源选择；dart analyze lib/features/local_music lib/l10n/catalog.dart test/local_music_view_test.dart test/local_source_browser_test.dart 无问题；格式/差异检查通过。没有导航路由或全局主题变化；原有搜索去抖和播放身份保持不变。
+
+本轮是用户表达和操作路径修正，未新增 Rust 全来源聚合/搜索；这一范围及设备权限/卷失联/恢复的验收仍待推进。没有音乐复制、不可用源复制回退、新实验页面或设备证明。下载源解析未完成改动继续独立保留，P0 未完成、P1 未启动。
+
+
+提交前 verify-change 辅助脚本通过：以进程内 CommonJS 加载器兼容宿主 type=module，未修改外部技能文件。脚本识别 12 个文件但行数显示 0，且不识别 Dart 为代码；报告仅作辅助，验证结论仍依据手工差异复核、实际测试与静态分析，不能用脚本“通过”代替这些证据。

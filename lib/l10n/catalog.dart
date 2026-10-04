@@ -1022,6 +1022,15 @@ const english = <String, String>{
   "请检查音乐目录是否可以访问，然后重试。已加入曲库的音乐会保留。": "Check that your music folder is accessible, then try again. Music already added stays in your library.",
   "取消扫描": "Cancel scan",
   "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。": "Choose a music folder on your phone or SD card. Music plays from the original files without copying; allow access to the selected folder.",
+  "音乐来源": "Music locations",
+  "切换音乐来源": "Switch music location",
+  "当前来源 · {0}": "Current location · {0}",
+  "{0} · {1}": "{0} · {1}",
+  "当前来源：{0}": "Current location: {0}",
+  "搜索当前来源": "Search this location",
+  "搜索全部本地收藏": "Search all local favorites",
+  "请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。": "Select the original music folder again and allow access. Your library records are kept.",
+  "请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。": "Check that the storage device is connected, then rescan. Your library records are kept.",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -2007,4 +2016,13 @@ const traditionalChinese = <String, String>{
   "取消扫描": "取消掃描",
   "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。":
       "選擇手機或 SD 卡中的音樂目錄。直接播放原始檔案，不複製音樂；請允許存取所選目錄。",
+  "音乐来源": "音樂來源",
+  "切换音乐来源": "切換音樂來源",
+  "当前来源 · {0}": "目前來源 · {0}",
+  "{0} · {1}": "{0} · {1}",
+  "当前来源：{0}": "目前來源：{0}",
+  "搜索当前来源": "搜尋目前來源",
+  "搜索全部本地收藏": "搜尋全部本機收藏",
+  "请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。": "請重新選擇原音樂目錄並允許存取。已加入曲庫的音樂記錄會保留。",
+  "请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。": "請檢查儲存裝置是否連接，然後重新掃描。已加入曲庫的音樂記錄會保留。",
 };

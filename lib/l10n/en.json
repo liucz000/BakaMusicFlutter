@@ -967,5 +967,14 @@
   "已加入曲库的音乐会保留，取消扫描不会删除文件。": "Music already added stays in your library. Cancelling the scan does not delete files.",
   "请检查音乐目录是否可以访问，然后重试。已加入曲库的音乐会保留。": "Check that your music folder is accessible, then try again. Music already added stays in your library.",
   "取消扫描": "Cancel scan",
-  "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。": "Choose a music folder on your phone or SD card. Music plays from the original files without copying; allow access to the selected folder."
+  "选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。": "Choose a music folder on your phone or SD card. Music plays from the original files without copying; allow access to the selected folder.",
+  "音乐来源": "Music locations",
+  "切换音乐来源": "Switch music location",
+  "当前来源 · {0}": "Current location · {0}",
+  "{0} · {1}": "{0} · {1}",
+  "当前来源：{0}": "Current location: {0}",
+  "搜索当前来源": "Search this location",
+  "搜索全部本地收藏": "Search all local favorites",
+  "请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。": "Select the original music folder again and allow access. Your library records are kept.",
+  "请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。": "Check that the storage device is connected, then rescan. Your library records are kept."
 }

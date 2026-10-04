@@ -8,6 +8,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_music_session.dart';
+import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'local_playlists_page.dart';
@@ -168,7 +169,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               leading: const Icon(Icons.tune_rounded, size: 22),
               title: Text(
-                tr('来源与导入'),
+                tr('音乐来源'),
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -177,8 +178,13 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               subtitle: selected == null
                   ? null
                   : Text(
-                      selected.label,
-                      maxLines: 1,
+                      selected.availability == LocalSourceAvailability.available
+                          ? selected.label
+                          : tr('{0} · {1}', [
+                              selected.label,
+                              localSourceStatus(selected),
+                            ]),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12),
                     ),
@@ -241,6 +247,52 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               ],
             ),
           ),
+          if (!_allFavorites &&
+              selected != null &&
+              selected.availability != LocalSourceAvailability.available) ...[
+            const SizedBox(height: 12),
+            BakaCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      localSourceStatus(selected),
+                      style: MiuixTheme.of(context).textStyles.subtitle,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      tr(
+                        selected.availability ==
+                                LocalSourceAvailability.permissionRequired
+                            ? '请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。'
+                            : '请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    MiuixTextButton(
+                      tr(
+                        selected.availability ==
+                                LocalSourceAvailability.permissionRequired
+                            ? widget.importLabel
+                            : widget.sourceLabel,
+                      ),
+                      minHeight: 48,
+                      onPressed: disabled
+                          ? null
+                          : () => _run(
+                              selected.availability ==
+                                      LocalSourceAvailability.permissionRequired
+                                  ? widget.onChooseDirectory
+                                  : widget.onChooseSource,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (_failed || session.error != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),

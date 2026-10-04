@@ -552,6 +552,17 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   ),
                 if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
                 if (_playlistAdded) Text(tr('已添加到歌单')),
+                if (widget.header != null && widget.source != null) ...[
+                  Text(
+                    tr('当前来源：{0}', [_source?.label ?? tr('本地曲目')]),
+                    style: TextStyle(
+                      color: MiuixTheme.of(context)
+                          .colors
+                          .onSurfaceVariantSummary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 if (widget.artist == null &&
                     widget.album == null &&
                     widget.folder == null)
@@ -563,7 +574,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                     textInputAction: TextInputAction.search,
                     decoration: musicSearchDecoration(
                       context,
-                      tr('搜索本地曲库'),
+                      tr(widget.source == null ? '搜索全部本地收藏' : '搜索当前来源'),
                       suffix: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
