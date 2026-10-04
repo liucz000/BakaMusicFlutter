@@ -1,4 +1,5 @@
 import 'local_track_artwork.dart';
+import 'local_playback_intent.dart';
 import '../../widgets/music_track_row.dart';
 
 import 'dart:async';
@@ -22,11 +23,13 @@ class LocalListenPage extends StatefulWidget {
     required this.session,
     required this.onOpenLibrary,
     required this.onAddDirectory,
+    required this.onPlay,
   });
 
   final Future<LocalMusicSession> session;
   final VoidCallback onOpenLibrary;
   final Future<void> Function() onAddDirectory;
+  final Future<void> Function(LocalMusicSession session, Track track) onPlay;
 
   @override
   State<LocalListenPage> createState() => _LocalListenPageState();
@@ -41,6 +44,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
   List<LocalMetadataEntry> _preview = const [];
   bool _addingDirectory = false;
   bool _addFailed = false;
+  bool _playingPreview = false;
+  bool _playFailed = false;
 
   @override
   void initState() {
@@ -58,6 +63,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
       _checkedRevision = null;
       _hasLocalTracks = null;
       _preview = const [];
+      _playFailed = false;
       unawaited(_attachSession(widget.session));
     }
   }
@@ -145,6 +151,48 @@ class _LocalListenPageState extends State<LocalListenPage> {
     }
   }
 
+  Future<void> _playPreview(LocalMetadataEntry entry) async {
+    if (_playingPreview || !entry.asset.available) return;
+    final session = _session;
+    if (session == null) return;
+    final request = _libraryReadRequest;
+    final intentCurrent = LocalPlaybackIntent.capture(context);
+    final onPlay = widget.onPlay;
+    bool current() =>
+        mounted &&
+        intentCurrent() &&
+        request == _libraryReadRequest &&
+        identical(session, _session);
+    setState(() {
+      _playingPreview = true;
+      _playFailed = false;
+    });
+    try {
+      final source = await session.library.source(entry.asset.sourceId);
+      if (!current()) return;
+      if (source.availability != LocalSourceAvailability.available) {
+        throw StateError('local_source_unavailable');
+      }
+      final metadata = entry.metadata;
+      await onPlay(
+        session,
+        Track(
+          platform: Track.localPlatform,
+          id: entry.asset.trackId,
+          title: metadata?.title ?? tr('未读取标题'),
+          artists: metadata?.artists ?? const [],
+          album: metadata?.album,
+          durationMs: metadata?.durationMs,
+          raw: {'assetId': entry.asset.id},
+        ),
+      );
+    } catch (_) {
+      if (current()) setState(() => _playFailed = true);
+    } finally {
+      if (mounted) setState(() => _playingPreview = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
@@ -200,6 +248,15 @@ class _LocalListenPageState extends State<LocalListenPage> {
                           ),
                         ),
                       ],
+                      if (_playFailed) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          tr('本地播放失败，请检查来源或重新扫描。'),
+                          style: TextStyle(
+                            color: MiuixTheme.of(context).colors.error,
+                          ),
+                        ),
+                      ],
                       if (_preview.isNotEmpty) ...[
                         const SizedBox(height: 28),
                         Text(
@@ -219,16 +276,23 @@ class _LocalListenPageState extends State<LocalListenPage> {
                               entry: entry,
                             ),
                             subtitle: Text(
-                              entry.metadata?.artists.join(' / ') ??
-                                  tr('标签尚未解析'),
+                              (entry.metadata?.artists.isNotEmpty ?? false)
+                                  ? entry.metadata!.artists.join(' / ')
+                                  : tr('暂无艺术家标签'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            trailing: const Icon(
-                              Icons.chevron_right_rounded,
-                              size: 20,
+                            trailing: IconButton(
+                              tooltip: tr('播放'),
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              onPressed:
+                                  !_playingPreview && entry.asset.available
+                                  ? () => _playPreview(entry)
+                                  : null,
                             ),
-                            onTap: widget.onOpenLibrary,
+                            onTap: !_playingPreview && entry.asset.available
+                                ? () => _playPreview(entry)
+                                : null,
                           ),
                       ],
                     ],
@@ -259,7 +323,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
           tr(empty ? '让音乐住进来' : '随时，听点喜欢的。'),
           textAlign: TextAlign.start,
           style: theme.textStyles.title3.copyWith(
-            fontSize: 28,
+            fontSize: hasTracks ? 20 : 28,
+            color: theme.colors.onSurface,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -275,7 +340,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
             ),
           ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: hasTracks ? 12 : 20),
         Wrap(
           alignment: WrapAlignment.start,
           spacing: 12,
@@ -295,18 +360,20 @@ class _LocalListenPageState extends State<LocalListenPage> {
     );
     return BakaCard(
       child: Padding(
-        padding: EdgeInsets.all(wide ? 32 : 24),
+        padding: EdgeInsets.all(hasTracks ? 20 : (wide ? 32 : 24)),
         child: wide
             ? Row(
                 children: [
-                  icon,
-                  const SizedBox(width: 28),
+                  if (!hasTracks) ...[icon, const SizedBox(width: 28)],
                   Expanded(child: copy),
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [icon, const SizedBox(height: 24), copy],
+                children: [
+                  if (!hasTracks) ...[icon, const SizedBox(height: 24)],
+                  copy,
+                ],
               ),
       ),
     );

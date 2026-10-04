@@ -2232,3 +2232,17 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 验证：flutter test test/local_import_panel_test.dart test/local_music_view_test.dart test/localization_test.dart 共 27 项通过；覆盖扫描命令确认/去重、取消保留、错误重试/私有路径隐藏、所有阶段明暗/320 与 844 宽度/200% 字体，以及目录交互和翻译目录占位符/生成一致性。针对修改的两组件、catalog 与测试执行 dart analyze 无问题；dart format 与 git diff --check 通过。初次命令误列不存在的 local_listen_page_test.dart，14 项实际用例通过但整条命令失败；更正清单后以上 27 项全部通过。没有新增设备证明、导航/主题改动或音乐复制逻辑；P0 尚未完成，P1 未启动。
 
 上一轮未完成的下载源解析改动独立保留在工作区，未纳入本提交，也不计为完成。整体 UI/Halcyon 实际体验审查是下一工作包，本次文案修正不能代替它。
+
+
+## 产品体验收尾：听听预览直接点歌（2026-10-04）
+
+依据 PRODUCT_DELIVERY_PLAN.md 工作包 2，读取原版 AppShell/搜索/音乐库与本地四页、Halcyon 372524e2 DashboardHomeScreen.kt 的 recent 歌曲点击流程，记录 UI_REVIEW.md。未运行 Halcyon，不将源码观察当作视觉实测；其余完整用户流程仍待验证。
+
+修正“预览歌曲行点击只打开曲库”的流程断点：整行或尾部播放按钮派发所选 trackId/assetId，复用对应本地会话和共享 PlayerService 的单曲队列行为，不自动推新页面。播放前检查来源，等待返回时校验页面意图、库读取代际和会话身份；忙碌去重、离线失败可重试且不暴露私有路径。有音乐时移除欢迎卡片中的装饰占位、缩小标题/内边距，保留空库引导；缺失艺术家标签不留空行。没有音乐复制或来源不可用复制回退，没有更改 Rust 资产、队列、导航路由或全局主题规则。
+
+验证：针对两个修改组件及 player_landscape_test.dart 的 dart analyze 无问题；最终 flutter test test/player_landscape_test.dart test/local_workspace_shell_test.dart test/workspace_home_test.dart 共 21 项通过。新首页用例覆盖所选曲目的本地身份/会话、离线失败与恢复重试、重复点击、等待来源时切页撤销，以及明暗/390×844 和 844×390/200% 字体滚动到歌曲并播放。既有真实 FFI 播放器/歌词及页面保留、侧栏、设置回归通过；新预览的具体点歌身份测试使用受控回调，不冒充该曲真实出声证明。格式与 git diff --check 通过。
+
+主机截图存放 artifacts/local-ui-redesign/product-home（忽略、不提交），已查看普通竖屏和大字体暗色横屏，检查卡片层级及滚动可达。Windows msyh.ttc/Flutter MaterialIcons 环境仍有部分汉字缺字，不能声称 Android 字体或整机效果已验证。P0、完整 UI 流程与设备验收未完成，P1 未启动；下载源解析未完成改动继续独立保留。
+
+
+提交前辅助检查：verify-change 的 change_analyzer.js 已尝试执行，但宿主 package.json 的 type=module 与脚本 CommonJS require 冲突，未生成报告。未修改外部技能文件或因此跳过验证；实际依据限定暂存文件的人工差异检查、上述 Flutter/Dart 回归和 git diff --cached --check。该辅助脚本本来也不识别 Dart 为代码，不能代替本次检查。

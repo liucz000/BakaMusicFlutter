@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/android_local_directory.dart';
+import '../../services/player_service.dart';
 import '../../services/android_local_music_runtime.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import 'local_workspace_mini_player.dart';
@@ -20,6 +21,16 @@ class LocalStartupHome extends StatelessWidget {
           0 => LocalListenPage(
             session: AndroidLocalMusicRuntime.open(),
             onOpenLibrary: () => select(1),
+            onPlay: (session, track) async {
+              if (!context.mounted) return;
+              final player = PlayerService.instance;
+              player.setLocalMediaResolver(session.resolver);
+              await player.playQueue([track]);
+              if (player.currentTrack.value?.id == track.id &&
+                  player.playbackError.value != null) {
+                throw StateError('local_playback_failed');
+              }
+            },
             onAddDirectory: () async {
               final session = await AndroidLocalMusicRuntime.open();
               if (!context.mounted) return;

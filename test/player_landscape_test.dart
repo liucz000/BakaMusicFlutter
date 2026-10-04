@@ -14,6 +14,8 @@ import 'package:baka_music/player/player_seek_slider.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
+import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/features/local_music/local_playback_intent.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +35,58 @@ class _PlayingAudioPlayer extends ControlledAudioPlayer {
   Duration? get duration => const Duration(minutes: 3);
   @override
   Stream<Duration?> get durationStream => Stream.value(duration);
+}
+
+class _HomeLibrary extends Fake implements LocalLibraryService {
+  bool offline = false;
+  Completer<LocalSource>? pending;
+  LocalSource get selected => LocalSource.fromJson({
+    'id': 'home-source',
+    'label': 'Music',
+    'kind': 'directory',
+    'grantRef': 'fixture',
+    'availability': offline ? 'offline' : 'available',
+    'generation': '1',
+  });
+  @override
+  Future<LocalSource> source(String id) async => pending?.future ?? selected;
+  @override
+  Future<String?> resolveArtwork(String assetId) async => null;
+  @override
+  Future<List<LocalMetadataEntry>> metadataPage(
+    String source, {
+    String? afterId,
+    int limit = 100,
+  }) async => [
+    LocalMetadataEntry.fromJson({
+      'asset': {
+        'id': 'home-asset',
+        'trackId': 'home-track',
+        'sourceId': 'home-source',
+        'available': true,
+        'metadataRevision': 0,
+        'observed': {
+          'locator': 'private/song.flac',
+          'size': 1,
+          'modifiedMs': 0,
+        },
+      },
+      'metadata': {'status': 'parsed', 'title': 'Home song', 'artists': []},
+      'stale': false,
+    }),
+  ];
+}
+
+class _HomeSession extends ChangeNotifier implements LocalMusicSession {
+  _HomeSession(this.library);
+  @override
+  final _HomeLibrary library;
+  @override
+  LocalSource get selected => library.selected;
+  @override
+  int get revision => 0;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -209,6 +263,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
             child: LocalListenPage(
               session: Future.value(localHomeSession),
               onOpenLibrary: () => opens++,
+              onPlay: (_, _) async {},
               onAddDirectory: () async => additions++,
             ),
           ),
@@ -228,6 +283,100 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     expect(opens, 1);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'local listen preview plays its exact song, retries and rejects stale intents',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final library = _HomeLibrary();
+      final session = _HomeSession(library);
+      final opening = Future<LocalMusicSession>.value(session);
+      var revision = 0, opens = 0;
+      var scale = 1.0;
+      final played = <Track>[];
+      Widget home() => MiuixSystemTheme(
+        child: MaterialApp(
+          theme: ThemeData.light(),
+          darkTheme: ThemeData.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: RepaintBoundary(
+            key: const ValueKey('player-qa'),
+            child: LocalPlaybackIntent(
+              revision: revision,
+              child: LocalListenPage(
+                session: opening,
+                onOpenLibrary: () => opens++,
+                onAddDirectory: () async {},
+                onPlay: (owner, track) async {
+                  expect(identical(owner, session), isTrue);
+                  played.add(track);
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(home());
+      await tester.pumpAndSettle();
+      expect(find.text('暂无艺术家标签'), findsOneWidget);
+      await tester.tap(find.text('Home song'));
+      await tester.pumpAndSettle();
+      expect(opens, 0);
+      expect(played.single.id, 'home-track');
+      expect(played.single.platform, Track.localPlatform);
+      expect(played.single.raw['assetId'], 'home-asset');
+      expect(played.single.title, 'Home song');
+      library.offline = true;
+      await tester.tap(find.text('Home song'));
+      await tester.pumpAndSettle();
+      expect(played, hasLength(1));
+      expect(find.text('本地播放失败，请检查来源或重新扫描。'), findsOneWidget);
+      library.offline = false;
+      await tester.tap(find.text('Home song'));
+      await tester.pumpAndSettle();
+      expect(played, hasLength(2));
+      expect(find.text('本地播放失败，请检查来源或重新扫描。'), findsNothing);
+      library.pending = Completer<LocalSource>();
+      await tester.tap(find.text('Home song'));
+      await tester.pump();
+      await tester.tap(find.text('Home song'));
+      revision++;
+      await tester.pumpWidget(home());
+      library.pending!.complete(library.selected);
+      await tester.pumpAndSettle();
+      expect(played, hasLength(2));
+      expect(tester.takeException(), isNull);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      for (final brightness in Brightness.values) {
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        scale = 2;
+        for (final size in [const Size(390, 844), const Size(844, 390)]) {
+          tester.view.physicalSize = size;
+          await tester.pumpWidget(home());
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Home song'));
+          await tester.pumpAndSettle();
+          final count = played.length;
+          await tester.tap(find.text('Home song'));
+          await tester.pumpAndSettle();
+          expect(played, hasLength(count + 1));
+          expect(tester.takeException(), isNull);
+          await screenshot(
+            tester,
+            'local-home-preview-${brightness.name}-${size.width.toInt()}',
+          );
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
 
   testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (
     tester,
