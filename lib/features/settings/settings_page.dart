@@ -32,7 +32,7 @@ import '../../rust/bridge.dart';
 import '../../services/backup_file_service.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
-import '../../services/background_playback.dart';
+import 'background_playback_preferences.dart';
 import 'appearance_preferences.dart';
 import 'workspace_preferences.dart';
 import 'about_page.dart';
@@ -222,26 +222,6 @@ class _SettingsPageState extends State<SettingsPage> {
   void _openDownloads() {
     Navigator.of(context)
         .push(AdaptivePageRoute<void>(builder: (_) => const DownloadsPage()));
-  }
-
-  Future<void> _openBatterySettings() async {
-    try {
-      final opened = await BackgroundPlayback.openBatterySettings();
-      if (!opened && mounted) {
-        widget.snackbarHost.showSnackbar(tr("当前系统未提供电池设置入口"));
-      }
-    } catch (_) {
-      if (mounted) widget.snackbarHost.showSnackbar(tr("无法打开系统电池设置"));
-    }
-  }
-
-  Future<void> _openNotificationSettings() async {
-    try {
-      final opened = await BackgroundPlayback.openNotificationSettings();
-      if (!opened && mounted) widget.snackbarHost.showSnackbar(tr("无法打开通知设置"));
-    } catch (_) {
-      if (mounted) widget.snackbarHost.showSnackbar(tr("无法打开通知设置"));
-    }
   }
 
   void _openFileTemplate() {
@@ -491,18 +471,9 @@ class _SettingsPageState extends State<SettingsPage> {
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
-              if (BackgroundPlayback.supported)
-                MiuixArrowPreference(
-                  title: tr("播放通知设置"),
-                  summary: tr("通知权限与播放通知渠道"),
-                  onClick: _openNotificationSettings,
-                ),
-              if (BackgroundPlayback.supported)
-                MiuixArrowPreference(
-                  title: tr("后台播放电池设置"),
-                  summary: tr("系统电池优化与后台运行权限"),
-                  onClick: _openBatterySettings,
-                ),
+              BackgroundPlaybackPreferences(
+                onError: widget.snackbarHost.showSnackbar,
+              ),
               ValueListenableBuilder(
                 valueListenable: player.preferredQualityNotifier,
                 builder: (context, quality, _) => QualityPreference(

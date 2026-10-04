@@ -6,6 +6,8 @@ import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
 import '../settings/appearance_preferences.dart';
+import '../settings/background_playback_preferences.dart';
+import '../../services/background_playback.dart';
 import '../settings/workspace_preferences.dart';
 import '../settings/about_page.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -21,6 +23,7 @@ class LocalSettingsPage extends StatefulWidget {
 
 class _LocalSettingsPageState extends State<LocalSettingsPage> {
   bool _failed = false;
+  String? _playbackError;
 
   @override
   Widget build(BuildContext context) => WorkspacePageScaffold(
@@ -40,6 +43,27 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
           ),
           const SizedBox(height: 16),
           const WorkspacePreferences(),
+          if (BackgroundPlayback.supported) ...[
+            MiuixSmallTitle(tr('播放')),
+            BakaCard(
+              insideMargin: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  BackgroundPlaybackPreferences(
+                    onOpened: () => setState(() => _playbackError = null),
+                    onError: (message) =>
+                        setState(() => _playbackError = message),
+                  ),
+                  if (_playbackError != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(_playbackError!),
+                    ),
+                ],
+              ),
+            ),
+          ],
           MiuixSmallTitle(tr('外观')),
           AppearancePreferences(onError: () => setState(() => _failed = true)),
           if (_failed)

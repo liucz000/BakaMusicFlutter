@@ -2280,3 +2280,12 @@ Rust Library 新增 all_metadata_page，FFI 增加严格 allMetadataPage 协议�
 flutter test test/local_library_service_test.dart test/local_music_view_test.dart test/local_track_list_test.dart test/localization_test.dart test/local_source_browser_test.dart test/local_workspace_shell_test.dart：60 项通过。新增全部来源 UI 搜索分页游标、范围切换、晚到结果、来源状态及真实 FFI 用例。首次组合回归发现“当前来源”缺少翻译，补齐英文/繁中并重新生成 catalog 后全部通过。dart analyze lib/features/local_music lib/services/local_library_service.dart lib/l10n/catalog.dart test/local_track_list_test.dart test/local_music_view_test.dart test/local_library_service_test.dart 无问题，格式及差异检查通过。
 
 这属于主机验证，不提供 Android 出声、权限、SD 卡恢复、默认入口或完整视觉验收证明；P0 未完成，P1 未启动。产品流程、参考边界和支持范围同步到 DESIGN、UI_REVIEW、WORKSPACE_HELP 与 P0_STATUS。
+
+
+## 产品体验收尾：共享后台播放设置（2026-10-04）
+
+源码核对发现本地设置缺少原版播放卡片中的通知/电池入口。抽出 BackgroundPlaybackPreferences，在线 SettingsPage 替换原有行和重复方法，本地 LocalSettingsPage 增加同样的播放 BakaCard。组件只响应用户动作，不在挂载时请求权限或打开系统页面；等待时拒绝重复派发，卸载后的结果不更新 UI；本地错误在卡片内显示，打开成功清除旧提示。没有在线服务初始化、新路由、音乐复制或音频策略变更。
+
+验证：flutter test test/background_playback_preferences_test.dart test/local_workspace_shell_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart 共 47 项通过。新增用例覆盖显式系统调用、重复操作抑制、false/平台错误、离开后的迟到错误、成功重试清理、卡片归属、320px 明暗/200% 字体。初次测试手动平台覆盖的清理触发框架结束检查，改用平台测试 variant 后通过；静态分析发现并移除多余导入后无问题。暂存差异检查通过。
+
+本轮生产核对和剩余初始化缺口同步到 P0_STATUS.md：本地启动仍 opt-in 且静默恢复两侧队列；蓝牙歌词初始化在本地分支尚缺。系统设置打开、锁屏/后台出声与所有默认入口验收仍需 Android 设备证明；本轮不能把这些目标标完成。未完成下载源码独立保留。
