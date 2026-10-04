@@ -4,6 +4,61 @@ import 'package:baka_music/core/startup_tasks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final online in [false, true]) {
+    test(
+      'shared lyrics await restored playback and optional downloads: online=$online',
+      () async {
+        final tasks = StartupTasks();
+        final restored = Completer<void>();
+        final downloaded = Completer<void>();
+        var lyricStarts = 0, downloadStarts = 0;
+        final startup = tasks.restorePlaybackServices(
+          restorePlayback: () => restored.future,
+          openDownloads: online
+              ? () {
+                  downloadStarts++;
+                  return downloaded.future;
+                }
+              : null,
+          initializeBluetoothLyrics: () async {
+            lyricStarts++;
+          },
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(lyricStarts, 0);
+        expect(downloadStarts, online ? 1 : 0);
+        restored.complete();
+        await Future<void>.delayed(Duration.zero);
+        if (online) expect(lyricStarts, 0);
+        downloaded.complete();
+        await startup;
+        expect(lyricStarts, 1);
+      },
+    );
+  }
+
+  test(
+    'failed playback restore settles downloads without starting lyrics',
+    () async {
+      final tasks = StartupTasks();
+      final downloads = Completer<void>();
+      final failure = StateError('restore failed');
+      var lyricStarts = 0;
+      final startup = tasks.restorePlaybackServices(
+        restorePlayback: () async => throw failure,
+        openDownloads: () => downloads.future,
+        initializeBluetoothLyrics: () async {
+          lyricStarts++;
+        },
+      );
+      final assertion = expectLater(startup, throwsA(same(failure)));
+      await Future<void>.delayed(Duration.zero);
+      expect(lyricStarts, 0);
+      downloads.complete();
+      await assertion;
+      expect(lyricStarts, 0);
+    },
+  );
   test('guards early failures while another startup task is pending', () async {
     final tasks = StartupTasks();
     final pending = Completer<int>();

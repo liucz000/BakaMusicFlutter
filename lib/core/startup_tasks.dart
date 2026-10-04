@@ -18,6 +18,24 @@ class StartupTasks {
         }
       });
 
+  /// Both startup entries restore playback before attaching shared metadata.
+  /// Local startup supplies no download producer; it is never started here.
+  Future<void> restorePlaybackServices({
+    required Future<void> Function() restorePlayback,
+    required Future<void> Function() initializeBluetoothLyrics,
+    Future<void> Function()? openDownloads,
+  }) async {
+    final restore = guard('playbackRestore', restorePlayback);
+    final downloads = openDownloads == null
+        ? Future<void>.value()
+        : guard('downloadService', openDownloads);
+    await restore;
+    await downloads;
+    throwFirst();
+    await guard('bluetoothLyrics', initializeBluetoothLyrics);
+    throwFirst();
+  }
+
   void throwFirst() {
     final error = _error;
     if (error != null) {

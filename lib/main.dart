@@ -186,28 +186,17 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
 
   // Restore required state concurrently; desktop lyrics start afterwards so
   // their first snapshot sees the restored queue, without delaying the app.
-  final restore = failures.guard(
-    'playbackRestore',
-    PlayerService.instance.restoreFromPrefs,
+  await failures.restorePlaybackServices(
+    restorePlayback: PlayerService.instance.restoreFromPrefs,
+    initializeBluetoothLyrics: BluetoothLyricService.instance.initialize,
+    openDownloads: _localStartup
+        ? null
+        : () => DownloadService.open(resolver, readyBridge),
   );
-  final download = _localStartup
-      ? Future<void>.value()
-      : failures.guard(
-          'downloadService',
-          () => DownloadService.open(resolver, readyBridge),
-        );
-  await restore;
-  await download;
   if (_localStartup) {
-    failures.throwFirst();
     await application!.activateStartup();
     return;
   }
-  await failures.guard(
-    'bluetoothLyrics',
-    BluetoothLyricService.instance.initialize,
-  );
-  failures.throwFirst();
   unawaited(
     StartupTrace.stage(
       'desktopLyrics',

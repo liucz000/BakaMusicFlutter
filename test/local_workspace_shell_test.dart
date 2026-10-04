@@ -223,6 +223,11 @@ void main() {
       expect(find.text('下载'), findsNothing);
       await tester.tap(find.text('曲库与文件'));
       expect(opens, 1);
+      await tester.scrollUntilVisible(
+        find.text('BakaMusic'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.text('BakaMusic'));
       await tester.pumpAndSettle();
       expect(find.byType(AboutPage), findsOneWidget);

@@ -7,6 +7,8 @@ import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
 import '../settings/appearance_preferences.dart';
 import '../settings/background_playback_preferences.dart';
+import '../settings/bluetooth_lyric_preference.dart';
+import '../../services/bluetooth_lyric_service.dart';
 import '../../services/background_playback.dart';
 import '../settings/workspace_preferences.dart';
 import '../settings/about_page.dart';
@@ -43,7 +45,8 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
           ),
           const SizedBox(height: 16),
           const WorkspacePreferences(),
-          if (BackgroundPlayback.supported) ...[
+          if (BackgroundPlayback.supported ||
+              BluetoothLyricService.supported) ...[
             MiuixSmallTitle(tr('播放')),
             BakaCard(
               insideMargin: EdgeInsets.zero,
@@ -55,6 +58,16 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                     onError: (message) =>
                         setState(() => _playbackError = message),
                   ),
+                  if (BluetoothLyricService.supported)
+                    BluetoothLyricPreference(
+                      enabled: BluetoothLyricService.instance.enabled,
+                      onChanged: (value) async {
+                        await BluetoothLyricService.instance.setEnabled(value);
+                        if (mounted) setState(() => _playbackError = null);
+                      },
+                      onError: (_) =>
+                          setState(() => _playbackError = tr('设置未保存，请重试')),
+                    ),
                   if (_playbackError != null)
                     Padding(
                       padding: const EdgeInsets.all(16),

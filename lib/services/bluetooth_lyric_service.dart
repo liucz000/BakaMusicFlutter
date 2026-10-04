@@ -96,7 +96,8 @@ class BluetoothLyricService {
     _player.lyricSourceRevision.addListener(_load);
     _player.lyricOffsetMs.addListener(_snapshot);
     _player.handler.player.playbackEventStream.listen((_) => _snapshot());
-    enabled.value = _prefs!.getBool(preferenceKey) ?? true;
+    // A malformed device preference must not prevent offline startup.
+    enabled.value = _prefs!.get(preferenceKey) != false;
     _apply();
   }
 

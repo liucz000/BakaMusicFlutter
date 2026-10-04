@@ -2289,3 +2289,14 @@ flutter test test/local_library_service_test.dart test/local_music_view_test.dar
 验证：flutter test test/background_playback_preferences_test.dart test/local_workspace_shell_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart 共 47 项通过。新增用例覆盖显式系统调用、重复操作抑制、false/平台错误、离开后的迟到错误、成功重试清理、卡片归属、320px 明暗/200% 字体。初次测试手动平台覆盖的清理触发框架结束检查，改用平台测试 variant 后通过；静态分析发现并移除多余导入后无问题。暂存差异检查通过。
 
 本轮生产核对和剩余初始化缺口同步到 P0_STATUS.md：本地启动仍 opt-in 且静默恢复两侧队列；蓝牙歌词初始化在本地分支尚缺。系统设置打开、锁屏/后台出声与所有默认入口验收仍需 Android 设备证明；本轮不能把这些目标标完成。未完成下载源码独立保留。
+
+
+## P0 生产接线：本地启动共享蓝牙歌词（2026-10-04）
+
+main.dart 原本在本地分支返回后才 initialize BluetoothLyricService。现在用 StartupTasks.restorePlaybackServices 编排两种入口：播放恢复与可选下载并发开始，等待两者完成并检查失败，再初始化蓝牙歌词。main 本地分支不提供下载回调，初始化后再激活工作区。恢复失败仍等待已有下载任务收束，不初始化歌词；原有 bootstrap 清理仍负责已发布的工作区 owner。
+
+服务从损坏的开关偏好安全恢复默认值，防止 getBool 类型异常阻断本地启动；真实服务实例保留初始化去重、同一播放器与原生时间线。LocalSettingsPage 播放卡片复用已有 BluetoothLyricPreference，保存成功清除旧错误，失败使用用户文案。没有新蓝牙扫描、第二音频会话、音乐复制或重写歌词算法。
+
+验证：flutter test test/startup_tasks_test.dart test/bluetooth_lyric_startup_test.dart test/bluetooth_lyrics_test.dart test/bluetooth_lyric_preference_test.dart test/background_playback_preferences_test.dart test/local_workspace_shell_test.dart test/localization_test.dart test/workspace_application_bootstrap_test.dart test/workspace_local_bootstrap_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart 共 74 项通过。新增启动编排及真实服务测试；本地歌词加载器没有捕获插件许可、晚到歌词关闭后不更新标题、开关保存、音频源未重载、无 play/seek/stop。真实服务测试使用 Windows native DLL/Rust 时间线、主机 SQLite、模拟平台音频，不是 Android 出声证明。首次组合失败为 fixture 未打开 LibraryService 及关于项在屏外尚未构建，完善真实依赖 fixture 和滚动动作后通过。
+
+分析：dart analyze lib/core/startup_tasks.dart lib/main.dart lib/services/bluetooth_lyric_service.dart lib/features/local_music/local_settings_page.dart test/startup_tasks_test.dart test/bluetooth_lyric_startup_test.dart test/background_playback_preferences_test.dart test/local_workspace_shell_test.dart 无问题；格式与暂存差异检查通过。本项已实现/主机已验证，车载、锁屏、后台实机与默认入口迁移仍待验证。未完成下载源码未纳入提交。
