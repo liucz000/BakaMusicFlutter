@@ -2320,3 +2320,16 @@ main.dart 原本在本地分支返回后才 initialize BluetoothLyricService。�
 以上均为Windows主机验证，iOS存储fixture不是iOS设备证明。本次不覆盖下载封面/歌词后处理的完整隔离、Android实际断网/后台及默认入口迁移。Android仍直接使用原音乐文件；P0未完成、P1未启动。
 
 提交前采用verify-change工作流核对22个暂存文件、文档理由与测试范围。技能脚本因用户目录type:module与CommonJS入口不兼容未成功生成报告；没有修改技能安装文件，已人工审阅暂存差异和文件清单，git diff --cached --check通过。主README模块职责与用户操作未改变，已有P0/工作区文档入口保持有效。
+
+
+## P0冻结清单与WebDAV传输隔离（2026-10-04）
+
+新增REQUEST_LIFECYCLE_MATRIX.md，对现有生产启动、页面、插件/轮询、歌单、云备份、播放/歌词/封面、下载、本地资源和外部入口记录实际准入、生命周期、已有证据及缺口。此清单属于工作包3，不引入新增功能门槛。源码发现设置WebDAV调用独立baka_webdav ABI，无法随应用工作区撤销；生产Flutter现改走RustBridge/__webdav同引擎CloudLibrary。用户点击前捕获许可，等待配置保存/数据库导出不重取许可；每个MKCOL/PUT/GET派发沿原根，撤销中断等待和正文，返回结果再验原许可。保留旧独立ABI兼容，当前Flutter无调用。
+
+未修改设置卡片、导航、音乐文件导入或离线JSON备份流程。云操作撤销提示“云备份操作已停止。切换到在线后重试。”，补齐英文/繁中，避免向用户显示workspace错误。云备份传输之后的SQLite导入仍按原流程执行，没有云提交闸门，本项不能称完整云恢复隔离。
+
+验证：cargo test --manifest-path rust/Cargo.toml -p baka-ffi webdav --lib：4项通过；cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib：220通过、1忽略、无过滤。旧手写TCP fixture曾失败/等待，改为Axum真实HTTP、严格方法/路径/Basic认证/PUT正文检查，5秒请求及关闭预算，保留全部原协议断言。中途尝试非阻塞accept时Windows继承非阻塞导致WouldBlock，修正后仍不稳定，因此使用项目已有Axum fixture，不修改生产代理策略。
+
+cargo build --manifest-path rust/Cargo.toml -p baka-ffi通过，测试DLL与构建DLL摘要一致。flutter test test/workspace_webdav_test.dart test/workspace_application_bootstrap_test.dart test/workspace_application_test.dart test/workspace_page_requests_test.dart test/workspace_plugin_source_test.dart test/backup_v3_test.dart test/backup_file_service_test.dart test/settings_keyboard_layout_test.dart test/localization_test.dart：39项通过。新增真实FFI/HTTP测试覆盖本地和缺许可/错误能力零请求、正常备份、404旧路径恢复、MKCOL等待和GET正文取消、旧许可重入拒绝、新许可恢复，以及捕获期间跨epoch等待；另测用户错误映射。首次组合命令误列不存在的workspace_library_binding_test.dart，改用实际workspace_application_test.dart后通过。错误映射初次替换误命中外部文档catch，静态分析发现，已恢复该路径并仅调整WebDAV catch。
+
+对3个生产Dart文件及新增测试dart analyze无问题；格式与差异检查通过。verify-change按文档职责、设计理由、测试和暂存清单人工核对；技能脚本的CommonJS/ESM兼容问题已在上轮记录，本轮不改技能安装。主README现有职责/使用入口不变。均为Windows主机证据，不是Android/iOS设备验收。默认入口仍false，云数据库提交、下载后处理、支持范围及整机验收待完成；P0未完成、P1未启动。

@@ -347,10 +347,14 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<String?> _webdavTransfer([String? payload]) => NativeWebDav.transfer(
+  Future<String?> _webdavTransfer(
+    Map<String, dynamic>? permit, [
+    String? payload,
+  ]) => NativeWebDav.transfer(
     url: _webdavUrl.text.trim(),
     username: _webdavUsername.text.trim(),
     password: _webdavPassword.text,
+    workspacePermit: permit,
     payload: payload,
   );
 
@@ -372,6 +376,9 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_backupBusy) return;
     setState(() => _backupOperation = _BackupOperation.exporting);
     try {
+      final permit = webdav
+          ? await RustBridge.instance.captureCloudLibraryPermit()
+          : null;
       if (webdav) await _saveWebdav();
       final payload = await LibraryService.instance.exportBackup(
         plugins: [
@@ -386,7 +393,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       );
       if (webdav) {
-        await _webdavTransfer(payload);
+        await _webdavTransfer(permit, payload);
         if (mounted) widget.snackbarHost.showSnackbar(tr("WebDAV 备份成功"));
         return;
       }
@@ -394,7 +401,9 @@ class _SettingsPageState extends State<SettingsPage> {
       final location = await BackupFileService.save(fileName, payload);
       if (location != null) widget.snackbarHost.showSnackbar(tr("备份已导出"));
     } catch (error) {
-      widget.snackbarHost.showSnackbar(tr("导出失败：{0}", [error]));
+      widget.snackbarHost.showSnackbar(
+        tr("导出失败：{0}", [webdav ? NativeWebDav.failureMessage(error) : error]),
+      );
     } finally {
       if (mounted) setState(() => _backupOperation = null);
       unawaited(_drainExternalBackups());
@@ -405,14 +414,19 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_backupBusy) return;
     setState(() => _backupOperation = _BackupOperation.importing);
     try {
+      final permit = webdav
+          ? await RustBridge.instance.captureCloudLibraryPermit()
+          : null;
       if (webdav) await _saveWebdav();
       final payload = webdav
-          ? await _webdavTransfer()
+          ? await _webdavTransfer(permit)
           : (await BackupFileService.pick())?.payload;
       if (payload == null) return;
       await _importBackupPayload(payload);
     } catch (error) {
-      widget.snackbarHost.showSnackbar(tr("导入失败：{0}", [error]));
+      widget.snackbarHost.showSnackbar(
+        tr("导入失败：{0}", [webdav ? NativeWebDav.failureMessage(error) : error]),
+      );
     } finally {
       if (mounted) setState(() => _backupOperation = null);
     }

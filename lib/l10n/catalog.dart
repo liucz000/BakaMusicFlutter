@@ -1035,6 +1035,7 @@ const english = <String, String>{
   "搜索全部来源": "Search all locations",
   "全部本地音乐": "All local music",
   "当前来源": "Current location",
+  "云备份操作已停止。切换到在线后重试。": "Cloud backup stopped. Switch to online and try again.",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -2033,4 +2034,5 @@ const traditionalChinese = <String, String>{
   "搜索全部来源": "搜尋全部來源",
   "全部本地音乐": "全部本機音樂",
   "当前来源": "目前來源",
+  "云备份操作已停止。切换到在线后重试。": "雲端備份操作已停止。切換至線上後重試。",
 };

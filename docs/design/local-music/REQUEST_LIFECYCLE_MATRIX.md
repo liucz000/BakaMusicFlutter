@@ -1,0 +1,29 @@
+# P0 生产请求与生命周期清单
+
+冻结核对日期：2026-10-04。范围为现有 Android 托管入口中的生产路径，依据 DESIGN.md 模式隔离验收和 PRODUCT_DELIVERY_PLAN.md 工作包3。该清单记录已知路径、证据和缺口，不是全应用已通过证明，也不新增功能承诺。新增网络入口必须归入已有类别并说明实际边界。
+
+默认 main.dart 的 BAKA_LOCAL_STARTUP 仍为 false；下表托管策略只在启用本地入口、WorkspaceApplication绑定后成立。旧入口不能凭下表称为默认离线启动。所有证据为源码或主机测试，设备列统一待验证。
+
+| 用户/生产路径 | 实际准入与停止路径 | 当前证据 | 尚缺的验收 |
+|---|---|---|---|
+| 冷启动、记忆在线与回退 | main → WorkspaceService localBootstrap → WorkspaceApplication → activateStartup；本地不loadScriptSources、不openDownloads、不startLxUpdates | workspace_local_bootstrap、application_bootstrap、startup_fallback、startup_tasks测试 | 默认入口迁移，新安装/升级/损坏偏好整机证明 |
+| 在线搜索、推荐、专辑/歌单/评论页面 | RustBridge.callEntry捕获Plugin许可 → plugin_call →原始epoch；WorkspacePluginBinding停止/惰性重建 | workspace_page_requests、discovery_pages、collection_pages、plugin_calls | 真实保留页面树切换和请求观测 |
+| 插件导入/订阅/备份插件拉取 | __pluginSourceFetch捕获原Plugin许可，原生正文撤销、相对订阅子项不重取许可；注册沿用原许可 | workspace_plugin_source、plugin_transport、plugin_binding | Android取消/恢复操作及用户提示 |
+| LX轮询/更新 | workspaceLxUpdatesStep按Update许可启动，原生__lxUpdates绑定原许可，stopLxUpdates停止调度 | workspace_lx_updates、online_steps | 整机后台与重入 |
+| 在线歌单刷新并写库 | WorkspaceLibraryBinding捕获CloudLibrary；__playlistSyncBegin/Commit共享原cloud/plugin上下文，原生事务提交闸门 | workspace_playlist_sync、Rust playlist_sync测试 | 真机刷新中切换/重启 |
+| WebDAV上传与恢复传输 | 设置点击先捕获CloudLibrary再等配置/数据库；__webdav共享引擎策略，MKCOL/PUT/GET各自派发检查原根；撤销取消正文，旧结果拒绝返回 | workspace_webdav真实FFI+HTTP；Rust WebDAV协议测试 | 远端服务器/设备；传输完成之后的备份导入事务见下一行 |
+| 备份内容落库与插件恢复 | LibraryService.importBackup本地数据库流程；插件URL恢复另走Plugin许可 | backup_v3、backup_file_service；源码核对 | WebDAV返回后、等待SQLite期间跨模式提交尚未绑定同一cloud事务闸门，不能称整个云恢复闭环；本地JSON导入应仍可离线使用 |
+| 点歌/预取/正在播放保留 | Rust播放owner和Stream许可 → 媒体代理；只保留原生确认已安装歌曲，切页不采用另一草稿 | workspace_current_stream、player_lifecycle、playback_binding、Rust playback测试 | Android实际出声、耳机/通知/锁屏、中断、跨侧连续播放 |
+| 在线歌词与蓝牙歌词 | getLyric按原Plugin许可缓存/返回；本地歌词走本地加载器；启动恢复后共用BluetoothLyricService | plugin_calls、bluetooth_lyric_startup、bluetooth_lyrics | Lyrics能力与实际Plugin路由的语义对照；设备蓝牙/显示 |
+| UI封面、调色与系统媒体封面 | ArtworkWorkspaceBinding → __artworkFetch；缓存按scope；MediaArtworkPublisher托管时不给OS远端URL | workspace_artwork_transport、media_artwork_publisher | 设备请求观测，失效/切换后缓存呈现 |
+| 下载源地址及加密探测 | __downloadSource一次性上下文继承原下载根；停止取消；恢复重新解析 | workspace_download_source、Rust download_source、proxy workspace_streaming | 设备取消/恢复，不等于后处理完成 |
+| 音频/MV正文、重定向/HLS与文件发布 | __audioDownload/__mvDownload共享原任务根，释放终止，原生断点/完整性/无覆盖发布 | workspace_audio_task_chain、mv_task_chain、audio_download、mv_download | 设备空间不足、重启/断点恢复；继续下载选择尚未交付 |
+| 下载封面/歌词后处理 | Dart封面HttpClient通过checkAdmission/cancellation检查；歌词仍getLyric普通Plugin许可；标签Rust写入 | download_postprocess、download_workspace_boundaries；源码核对 | 没有同一原生task根覆盖完整封面/歌词/写入，任务停止但保持在线时歌词请求可能继续；暂不新增下载功能变体 |
+| 本地扫描/播放/侧车歌词/封面 | AndroidLocalMusicRuntime按需打开，Rust索引与解析；来源失联报状态，不复制音乐 | local_library_service及本地浏览/解析测试 | 原目录权限/外置卷/完整断网流程；通用SAF tree未实现 |
+| 外部入口、系统媒体按钮与分享 | Android Manifest只有MAIN、媒体服务/按钮；无音乐VIEW导入。ExternalDocumentInbox只在iOS初始化；TrackShareService使用原桥接/系统分享 | Manifest、external_document_inbox、track_share源码/相关测试 | Android文件VIEW/分享接收并未实现，须明确发布支持范围；媒体按钮设备验证；不能用iOS实现作为Android证据 |
+
+## 执行边界
+
+先补阻断上述P0验收的现有路径，然后进入默认入口迁移和真实听歌流程验证。不要把每个待验收项自动扩展成新功能，也不要删除设计承诺来制造完成。通用SAF、外部入口和继续下载的支持决定需在同一设计/发布范围中明确；设备不可用时保持待验证。
+
+Halcyon仍只做源码对照，没有运行/截图/设备证明。本清单的工程术语不进入听歌页面。P0仍未完成，P1未启动。

@@ -468,6 +468,25 @@ class RustBridge {
     return permit == null ? null : Map<String, dynamic>.unmodifiable(permit);
   }
 
+  /// Capture cloud admission before configuration/database waits.
+  Future<Map<String, dynamic>?> captureCloudLibraryPermit() async {
+    final permit = await _captureLibraryPermit();
+    _requireWorkspacePermit(permit, 'cloudLibrary');
+    return permit;
+  }
+
+  Future<String?> transferWebDav(
+    Map<String, Object?> request, {
+    required Map<String, dynamic>? workspacePermit,
+  }) async {
+    _requireWorkspacePermit(workspacePermit, 'cloudLibrary');
+    final result = await callEntry('', '__webdav', [
+      {...request, 'workspacePermit': workspacePermit},
+    ]) as Map;
+    _requireWorkspacePermit(workspacePermit, 'cloudLibrary');
+    return result['payload'] as String?;
+  }
+
   Future<PlaylistSyncSession> beginPlaylistSync() async {
     final scope = playlistSyncScope;
     final tokens = await Future.wait([

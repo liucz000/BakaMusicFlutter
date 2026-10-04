@@ -991,6 +991,11 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
+    if entry == "__webdav" {
+        if !platform.is_empty() { return Err("webdav_invalid_envelope".into()); }
+        return to_c_string(webdav::command(engine, &args)?.to_string());
+    }
+
     if entry == "__workspaceDownloadTask" {
         if !platform.is_empty() || args.len() != 1 { return Err("workspace_download_invalid_envelope".into()); }
         let result = engine.download_tasks.lock().map_err(|_| "workspace_download_owner_poisoned")?
