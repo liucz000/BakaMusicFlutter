@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 pub struct Owner {
     next: u64,
     tasks: HashMap<String, WorkspaceRequestGuard>,
-    mv_claimed: HashSet<String>,
+    transfer_claimed: HashSet<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,8 +46,12 @@ impl Owner {
     }
 
     pub fn claim_mv(&mut self, lease: &str) -> Result<WorkspaceRequestGuard, String> {
+        self.claim_transfer(lease)
+    }
+
+    pub fn claim_transfer(&mut self, lease: &str) -> Result<WorkspaceRequestGuard, String> {
         let guard = self.guard(lease)?;
-        if !self.mv_claimed.insert(lease.to_owned()) {
+        if !self.transfer_claimed.insert(lease.to_owned()) {
             return Err("workspace_download_task_transfer_claimed".into());
         }
         Ok(guard)
@@ -72,7 +76,7 @@ impl Owner {
                     return Err("workspace_download_invalid_generation".into());
                 }
                 self.tasks.retain(|_, guard| guard.is_current());
-                self.mv_claimed
+                self.transfer_claimed
                     .retain(|lease| self.tasks.contains_key(lease));
                 if self.tasks.len() >= 128 {
                     return Err("workspace_download_owner_limit".into());
@@ -104,7 +108,7 @@ impl Owner {
                     .is_some_and(WorkspaceRequestGuard::is_current)
             )),
             Command::Release { lease } => {
-                self.mv_claimed.remove(&lease);
+                self.transfer_claimed.remove(&lease);
                 let Some(guard) = self.tasks.remove(&lease) else {
                     return Ok(json!(false));
                 };

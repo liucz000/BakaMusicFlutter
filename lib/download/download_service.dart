@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/model/models.dart';
 import '../data/model/music_video.dart';
 import 'video_download.dart';
+import 'audio_download.dart';
 import '../rust/bridge.dart';
 import '../rust/download_quality.dart';
 import '../services/quality_resolver.dart';
@@ -1359,6 +1360,8 @@ class DownloadService {
             url: resolved.source.url,
             basePath: basePath,
             taskId: task.id,
+            nativeBridge: _workspaceManaged ? _bridge : null,
+            nativeTaskLease: _nativeTaskLeases[cancellation],
             headers: resolved.source.headers,
             cancellation: cancellation,
             checkAdmission: _workspaceManaged
@@ -1695,11 +1698,31 @@ Future<String> downloadToFile({
   void Function(int received, int total)? onProgress,
   DownloadCancellationToken? cancellation,
   HttpClient? clientOverride,
+  RustBridge? nativeBridge,
+  String? nativeTaskLease,
   Future<void> Function()? checkAdmission,
   void Function(String)? onFinalized,
 }) async {
   await checkAdmission?.call();
   cancellation?.throwIfCancelled();
+  if (nativeBridge != null || nativeTaskLease != null) {
+    if (nativeBridge == null ||
+        nativeTaskLease == null ||
+        cancellation == null ||
+        clientOverride != null) {
+      throw StateError('workspace_download_invalid_native_transfer');
+    }
+    return downloadAudioFile(
+      bridge: nativeBridge,
+      taskLease: nativeTaskLease,
+      url: url,
+      destination: basePath,
+      headers: headers,
+      cancellation: cancellation,
+      onProgress: onProgress ?? (_, _) {},
+      onFinalized: onFinalized ?? (_) {},
+    );
+  }
   final partPath = createDownloadPartPath(basePath, taskId ?? url);
   final partFile = File(partPath);
   await partFile.parent.create(recursive: true);

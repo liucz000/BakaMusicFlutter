@@ -42,11 +42,19 @@ void main() {
             );
             await request.response.close();
           } else {
+            request.response.headers.contentType = ContentType(
+              'video',
+              request.uri.path == '/one.ts' ? 'mp2t' : 'mp4',
+            );
+            request.response.bufferOutput = false;
             request.response.contentLength = 100000;
             request.response.add([0x47, 0, 0, 0]);
             await request.response.flush();
             held.add(request.response);
-            if (!segmentStarted.isCompleted) segmentStarted.complete();
+            // HLS progress counts completed segments, so observe its request.
+            if (request.uri.path == '/one.ts' && !segmentStarted.isCompleted) {
+              segmentStarted.complete();
+            }
           }
         } catch (_) {
           // Expected peer shutdown when the native policy drops the response.
@@ -75,7 +83,12 @@ void main() {
         source: source(path),
         destination: '${directory.path}/video.mp4',
         isCancelled: () => false,
-        onProgress: (_, _) {},
+        // Wait for native receipt, not merely a server-side flush.
+        onProgress: (received, _) {
+          if (received == 4 && !segmentStarted.isCompleted) {
+            segmentStarted.complete();
+          }
+        },
       ).timeout(const Duration(seconds: 5));
       await expectLater(
         download('video.mp4'),

@@ -1,0 +1,131 @@
+use super::*;
+use crate::workspace_download_tasks::Owner;
+use baka_plugin_host::workspace_transport::WorkspaceTransport;
+fn setup() -> (WorkspaceTransport, Owner, String) {
+    let gate = WorkspaceTransport::default();
+    let command = |value| gate.command(json!({"version":1,"command":value})).unwrap();
+    command(json!({"op":"restore","preferences":null}));
+    for transition in [
+        json!({"type":"unlock","confirmed":true}),
+        json!({"type":"switch","mode":"online"}),
+    ] {
+        let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+        command(json!({"op":"commit","revision":revision,"transition":transition}));
+    }
+    let permit = command(json!({"op":"permit","capability":"download"}));
+    let mut owner = Owner::default();
+    let lease=owner.command(&gate,json!({"version":1,"command":{"op":"start","taskId":"audio😀","generation":"0","permit":permit}})).unwrap()["lease"].as_str().unwrap().to_owned();
+    (gate, owner, lease)
+}
+async fn outcome(rt: &tokio::runtime::Runtime, lease: &str, id: &Value) -> Value {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let state = command(
+                rt,
+                &json!({"operation":"poll","id":id,"taskLease":lease,"forget":true}),
+                None,
+            )
+            .unwrap();
+            if state["state"] != "downloading" {
+                return state;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+#[test]
+fn response_integrity_and_formats_preserve_resume_behavior() {
+    let mut headers = HeaderMap::new();
+    headers.insert("content-type", HeaderValue::from_static("audio/mpeg"));
+    headers.insert(
+        "content-range",
+        HeaderValue::from_static("bytes 500-999/1000"),
+    );
+    headers.insert("content-length", HeaderValue::from_static("500"));
+    let plan = integrity::plan(206, &headers, 500).unwrap();
+    assert_eq!(plan.start, 500);
+    integrity::complete(&plan, 500, 1000).unwrap();
+    assert!(integrity::complete(&plan, 499, 999).is_err());
+    assert!(integrity::plan(206, &headers, 499).is_err());
+    headers.insert(
+        "content-range",
+        HeaderValue::from_static("bytes 500-999/9223372036854775808"),
+    );
+    assert!(integrity::plan(206, &headers, 500).is_err());
+    headers.insert(
+        "content-range",
+        HeaderValue::from_static("bytes 0-18446744073709551615/18446744073709551615"),
+    );
+    assert!(integrity::plan(206, &headers, 0).is_err());
+    assert_eq!(integrity::plan(200, &headers, 500).unwrap().start, 0);
+    headers.insert(
+        "content-length",
+        HeaderValue::from_static("9223372036854775808"),
+    );
+    assert!(integrity::plan(200, &headers, 0).is_err());
+    headers.insert("content-type", HeaderValue::from_static("text/html"));
+    assert!(integrity::plan(200, &headers, 0).is_err());
+    for (bytes, ext) in [
+        (b"ID3\0".as_slice(), "mp3"),
+        (b"fLaC", "flac"),
+        (b"OggS", "ogg"),
+        (b"ADIF", "aac"),
+        (b"RIFF1234WAVE", "wav"),
+        (b"0000ftyp", "m4a"),
+        (&[0xff, 0xf1, 0, 0], "aac"),
+        (&[0xff, 0xfb, 0, 0], "mp3"),
+    ] {
+        assert_eq!(integrity::extension(bytes), Some(ext));
+    }
+    let mut id3 = b"ID3\0\0\0\0\0\0\0".to_vec();
+    id3.extend_from_slice(b"fLaC");
+    assert_eq!(integrity::extension(&id3), Some("flac"));
+    assert_eq!(integrity::extension(b"<html>"), None);
+    assert_eq!(
+        integrity::corrected_path(Path::new("song.mp3"), b"fLaC").unwrap(),
+        Path::new("song.flac")
+    );
+    assert_eq!(
+        integrity::corrected_path(Path::new("song.opus"), b"OggS").unwrap(),
+        Path::new("song.opus")
+    );
+    assert_eq!(
+        integrity::part_path(Path::new("song.mp3"), "audio😀")
+            .unwrap()
+            .file_name()
+            .unwrap(),
+        ".song.mp3.0000000058b10bb9.part"
+    );
+}
+#[test]
+fn task_transfer_resumes_redirects_and_publishes_without_clobbering() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let (gate,mut owner,lease)=setup();
+        let guard=owner.claim_transfer(&lease).unwrap();
+        assert!(owner.claim_mv(&lease).is_err());
+        let directory=tempfile::tempdir().unwrap();let destination=directory.path().join("song.mp3");
+        let mut bytes=b"fLaC".to_vec();bytes.extend_from_slice(&[8;996]);
+        let part=integrity::part_path(&destination,"audio😀").unwrap();std::fs::write(&part,&bytes[..500]).unwrap();
+        std::fs::write(directory.path().join("song.flac"),b"original").unwrap();
+        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let address=listener.local_addr().unwrap();
+        let paths=Arc::new(Mutex::new(Vec::new()));let seen=paths.clone();let payload=bytes[500..].to_vec();
+        let app=axum::Router::new().fallback(axum::routing::get(move |uri:axum::http::Uri,headers:HeaderMap| {
+            let seen=seen.clone();let payload=payload.clone();async move {
+                seen.lock().unwrap().push(uri.path().to_owned());assert_eq!(headers["range"],"bytes=500-");assert_eq!(headers["referer"],"https://audio.test/");
+                if uri.path()=="/first" { axum::response::Response::builder().status(302).header("location","/body").body(axum::body::Body::empty()).unwrap() }
+                else {axum::response::Response::builder().status(206).header("content-type","audio/flac").header("content-range","bytes 500-999/1000").body(axum::body::Body::from(payload)).unwrap()}
+            }
+        }));
+        let (stop,rx)=tokio::sync::oneshot::channel();let server=tokio::spawn(async move {axum::serve(listener,app).with_graceful_shutdown(async {let _=rx.await;}).await.unwrap();});
+        // Internally selected original chain remains available in local mode.
+        let revision=gate.command(json!({"version":1,"command":{"op":"snapshot"}})).unwrap()["revision"].clone();
+        gate.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[guard.current_download().unwrap()]}}})).unwrap();
+        let started=command(&rt,&json!({"operation":"start","taskLease":lease,"source":{"url":format!("http://{address}/first"),"headers":{"Referer":"https://audio.test/"}},"destination":destination}),Some(&guard)).unwrap();
+        let result=outcome(&rt,&lease,&started["id"]).await;assert_eq!(result["state"],"completed","{result}");
+        assert_eq!(std::fs::read(result["filePath"].as_str().unwrap()).unwrap(),bytes);assert_eq!(std::fs::read(directory.path().join("song.flac")).unwrap(),b"original");assert!(!part.exists());assert_eq!(*paths.lock().unwrap(),vec!["/first","/body"]);
+        stop.send(()).unwrap();server.await.unwrap();
+    });
+}

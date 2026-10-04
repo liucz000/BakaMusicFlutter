@@ -62,6 +62,7 @@ mod plugin_activation;
 mod plugin_lifecycle;
 mod quality_request;
 mod video_download;
+mod audio_download;
 mod video_request;
 mod wallpaper;
 mod webdav;
@@ -1103,6 +1104,17 @@ unsafe fn call_impl(
         return to_c_string(
             artwork_request::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
         );
+    }
+    if entry == "__audioDownload" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("workspace_download_invalid_envelope".into());
+        }
+        let request = &args[0];
+        let task = if request["operation"] == "start" {
+            let lease = request["taskLease"].as_str().ok_or("workspace_download_invalid_lease")?;
+            Some(engine.download_tasks.lock().map_err(|_| "workspace_download_owner_poisoned")?.claim_transfer(lease)?)
+        } else { None };
+        return to_c_string(audio_download::command(&engine.rt, request, task.as_ref())?.to_string());
     }
     if entry == "__mvDownload" {
         let task = match args.first().and_then(|request| request.get("taskLease")) {

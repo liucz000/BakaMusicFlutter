@@ -1,0 +1,313 @@
+//! Task-owned resumable audio HTTP. Flutter polls state; media bytes remain native.
+mod integrity;
+#[cfg(test)]
+mod tests;
+use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
+use reqwest::{
+    Url,
+    header::{HeaderMap, HeaderName, HeaderValue},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fs::{File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+struct Job {
+    lease: String,
+    guard: WorkspaceRequestGuard,
+    cancelled: AtomicBool,
+    received: AtomicU64,
+    total: AtomicU64,
+    result: Mutex<Option<Result<String, String>>>,
+}
+static JOBS: OnceLock<Mutex<HashMap<String, Arc<Job>>>> = OnceLock::new();
+static NEXT: AtomicU64 = AtomicU64::new(1);
+fn jobs() -> &'static Mutex<HashMap<String, Arc<Job>>> {
+    JOBS.get_or_init(Default::default)
+}
+fn check(job: &Job) -> Result<(), String> {
+    if job.cancelled.load(Ordering::Acquire) {
+        Err("audio_download_cancelled".into())
+    } else if !job.guard.is_current() {
+        Err("workspace_request_expired".into())
+    } else {
+        Ok(())
+    }
+}
+async fn wait<T>(job: &Job, future: impl std::future::Future<Output = T>) -> Result<T, String> {
+    let mut future = std::pin::pin!(future);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        check(job)?;
+        match tokio::time::timeout(Duration::from_millis(100), future.as_mut()).await {
+            Ok(value) => return Ok(value),
+            Err(_) if std::time::Instant::now() >= deadline => {
+                return Err("audio_download_timeout".into());
+            }
+            Err(_) => {}
+        }
+    }
+}
+pub fn command(
+    rt: &tokio::runtime::Runtime,
+    request: &Value,
+    task: Option<&WorkspaceRequestGuard>,
+) -> Result<Value, String> {
+    let lease = request["taskLease"]
+        .as_str()
+        .ok_or("workspace_download_invalid_lease")?;
+    match request["operation"].as_str().unwrap_or("") {
+        "start" => {
+            let task = task.ok_or("workspace_download_task_expired")?;
+            let owner = task.current_download()?;
+            let (task_id, _) = owner.identity();
+            let destination = PathBuf::from(
+                request["destination"]
+                    .as_str()
+                    .ok_or("invalid audio destination")?,
+            );
+            if !destination.is_absolute() || destination.file_name().is_none() {
+                return Err("invalid audio destination".into());
+            }
+            let source = request["source"].clone();
+            let url = Url::parse(source["url"].as_str().ok_or("missing audio URL")?)
+                .map_err(|_| "invalid audio URL")?;
+            if !matches!(url.scheme(), "http" | "https") {
+                return Err("invalid audio URL scheme".into());
+            }
+            let part = integrity::part_path(&destination, task_id)?;
+            let admission = task.admit_followup()?;
+            let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
+            let job = Arc::new(Job {
+                lease: lease.into(),
+                guard: admission.guard(),
+                cancelled: AtomicBool::new(false),
+                received: AtomicU64::new(0),
+                total: AtomicU64::new(0),
+                result: Mutex::new(None),
+            });
+            let mut all = jobs()
+                .lock()
+                .map_err(|_| "audio_download_registry_poisoned")?;
+            if all.len() >= 64 {
+                all.retain(|_, job| job.result.lock().unwrap().is_none());
+            }
+            if all.len() >= 64 {
+                return Err("too many audio downloads".into());
+            }
+            all.insert(id.clone(), job.clone());
+            drop(all);
+            rt.spawn(async move {
+                // Stable partials survive cancellation and transport errors.
+                if let Err(error) = admission
+                    .run(transfer(&source, &destination, &part, &job))
+                    .await
+                {
+                    if error.starts_with("audio_download_integrity:") {
+                        let _ = job.guard.publish(|| {
+                            let _ = std::fs::remove_file(&part);
+                            Ok(())
+                        });
+                    }
+                    let mut result = job.result.lock().unwrap();
+                    if result.is_none() {
+                        *result = Some(Err(error));
+                    }
+                }
+            });
+            Ok(json!({"id":id}))
+        }
+        "poll" | "cancel" => {
+            let id = request["id"].as_str().ok_or("missing audio job id")?;
+            let mut all = jobs()
+                .lock()
+                .map_err(|_| "audio_download_registry_poisoned")?;
+            let job = all.get(id).ok_or("unknown audio download")?.clone();
+            if job.lease != lease {
+                return Err("workspace_download_task_expired".into());
+            }
+            let result = job.result.lock().unwrap();
+            if request["operation"] == "cancel" && result.is_none() {
+                job.cancelled.store(true, Ordering::Release);
+            }
+            let mut value = json!({"state":"downloading","received":job.received.load(Ordering::Relaxed),"total":job.total.load(Ordering::Relaxed)});
+            if let Some(result) = result.as_ref() {
+                match result {
+                    Ok(path) => {
+                        value["state"] = json!("completed");
+                        value["filePath"] = json!(path);
+                    }
+                    Err(error) => {
+                        value["state"] = json!(if job.cancelled.load(Ordering::Acquire) {
+                            "cancelled"
+                        } else {
+                            "failed"
+                        });
+                        value["error"] = json!(error);
+                    }
+                }
+                if request["forget"] == true {
+                    all.remove(id);
+                }
+            }
+            Ok(value)
+        }
+        _ => Err("unknown audio download operation".into()),
+    }
+}
+async fn transfer(
+    source: &Value,
+    destination: &Path,
+    part: &Path,
+    job: &Job,
+) -> Result<(), String> {
+    check(job)?;
+    std::fs::create_dir_all(part.parent().ok_or("invalid audio directory")?)
+        .map_err(|_| "audio directory failed")?;
+    let existing = match std::fs::metadata(part) {
+        Ok(meta) => meta.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => return Err("audio partial stat failed".into()),
+    };
+    let mut headers = HeaderMap::new();
+    headers.insert("accept", HeaderValue::from_static("*/*"));
+    headers.insert("accept-encoding", HeaderValue::from_static("identity"));
+    if existing > 0 {
+        headers.insert(
+            "range",
+            HeaderValue::from_str(&format!("bytes={existing}-")).unwrap(),
+        );
+    }
+    if let Some(values) = source["headers"].as_object() {
+        for (key, value) in values {
+            headers.insert(
+                HeaderName::from_bytes(key.as_bytes()).map_err(|_| "invalid audio header")?,
+                HeaderValue::from_str(value.as_str().ok_or("invalid audio header value")?)
+                    .map_err(|_| "invalid audio header value")?,
+            );
+        }
+    }
+    // Manual redirects retain the task guard and strip credentials on origin changes.
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|_| "audio client failed")?;
+    let mut url = Url::parse(source["url"].as_str().unwrap()).map_err(|_| "invalid audio URL")?;
+    let mut response = None;
+    for redirect in 0..=10 {
+        check(job)?;
+        let current = wait(job, client.get(url.clone()).headers(headers.clone()).send())
+            .await?
+            .map_err(|_| "audio request failed")?;
+        if matches!(current.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            if let Some(location) = current.headers().get("location") {
+                if redirect == 10 {
+                    return Err("audio redirect limit".into());
+                }
+                let next = url
+                    .join(location.to_str().map_err(|_| "invalid audio redirect")?)
+                    .map_err(|_| "invalid audio redirect")?;
+                if !matches!(next.scheme(), "http" | "https") {
+                    return Err("invalid audio redirect scheme".into());
+                }
+                if url.origin() != next.origin() {
+                    for key in ["authorization", "proxy-authorization", "cookie", "cookie2"] {
+                        headers.remove(key);
+                    }
+                }
+                url = next;
+                continue;
+            }
+        }
+        response = Some(current);
+        break;
+    }
+    let mut response = response.ok_or("audio redirect limit")?;
+    check(job)?;
+    let plan = integrity::plan(response.status().as_u16(), response.headers(), existing)?;
+    job.received.store(plan.start, Ordering::Relaxed);
+    job.total.store(plan.total.unwrap_or(0), Ordering::Relaxed);
+    let mut file = job.guard.publish(|| {
+        OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(plan.start > 0)
+            .truncate(plan.start == 0)
+            .open(part)
+            .map_err(|_| "audio partial open failed".into())
+    })?;
+    let mut received = 0u64;
+    while let Some(chunk) = wait(job, response.chunk())
+        .await?
+        .map_err(|_| "audio body failed")?
+    {
+        check(job)?;
+        job.guard.publish(|| {
+            file.write_all(&chunk)
+                .map_err(|_| "audio write failed".into())
+        })?;
+        received = received
+            .checked_add(chunk.len() as u64)
+            .ok_or("audio length overflow")?;
+        job.received.store(
+            plan.start
+                .checked_add(received)
+                .ok_or("audio length overflow")?,
+            Ordering::Relaxed,
+        );
+    }
+    check(job)?;
+    file.sync_all().map_err(|_| "audio sync failed")?;
+    let size = file.metadata().map_err(|_| "audio stat failed")?.len();
+    integrity::complete(&plan, received, size)?;
+    drop(file);
+    let mut signature = Vec::new();
+    File::open(part)
+        .map_err(|_| "audio read failed")?
+        .take(128 * 1024)
+        .read_to_end(&mut signature)
+        .map_err(|_| "audio read failed")?;
+    let corrected = integrity::corrected_path(destination, &signature)?;
+    job.guard.publish(|| {
+        let mut result = job.result.lock().unwrap();
+        if job.cancelled.load(Ordering::Acquire) {
+            return Err("audio_download_cancelled".into());
+        }
+        let stem = corrected
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .ok_or("invalid audio filename")?;
+        let ext = corrected
+            .extension()
+            .and_then(|n| n.to_str())
+            .ok_or("invalid audio extension")?;
+        for index in 0..10000 {
+            let path = if index == 0 {
+                corrected.clone()
+            } else {
+                corrected.with_file_name(format!("{stem} ({index}).{ext}"))
+            };
+            let mut temporary =
+                tempfile::TempPath::try_from_path(part).map_err(|_| "audio finalize failed")?;
+            temporary.disable_cleanup(true); // Never erase a resumable partial on collision or I/O failure.
+            match temporary.persist_noclobber(&path) {
+                Ok(()) => {
+                    *result = Some(Ok(path.to_string_lossy().into_owned()));
+                    return Ok(());
+                }
+                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return Err("audio finalize failed".into()),
+            }
+        }
+        Err("audio filename collision limit".into())
+    })
+}
