@@ -2433,3 +2433,11 @@ Halcyon本轮读取本地HEAD372524e2的LibraryAlbumAggregator.kt，参考缺alb
 共享en/zh_Hant目录补齐17条来源恢复、目录选择、歌单/收藏成功或失败文案，重新生成并格式化catalog.dart。没有修改源文件访问、Rust索引、页面结构或导航。翻译AST检查解包当前analyzer的Argument.argumentExpression，并递归收集条件/switch/括号结果臂；独立回归证明条件字符串、switch模式和动态用户标题不被误收集。实际LocalSourceBrowser、LocalMusicView和LocalPlaylistsPage英/繁路径覆盖选择、权限恢复、默认按钮、创建并加入及中文用户名称保持。
 
 验证：flutter test test/localization_test.dart test/local_source_browser_test.dart test/local_playlists_page_test.dart test/local_music_view_test.dart test/local_track_list_test.dart --reporter expanded，79项通过。针对lib/l10n及4个改动测试文件的flutter analyze无问题；全仓flutter analyze返回7条third_party/just_audio已有use_super_parameters信息，未修改第三方。初次新增测试使用错误addTrack参数和错误既有英文按钮预期而失败，修正为真实addEntry及Switch music location后组合通过。debug x86_64 APK构建成功，沿既有原生库、opt-in开关覆盖安装；设备证据单列ANDROID_RUNTIME_REVIEW.md，不算默认发布验收。
+
+### 2026-10-04：升级数据保留提示
+
+补齐DESIGN“现有用户升级”的实际提示：LocalStartupHome在LocalListenPage既有可滚动内容中注入WorkspaceUpgradeNotice，沿共享BakaCard/主题/语言，三语中性提示不含在线标题、插件或开发状态。WorkspaceUpgradeNoticeStore只管理设备本地确认偏好；原生__workspaceUpgradeNotice在只读模式下检查LibraryDb固定表及已有JSON数据，绝不建立/改写数据库、加载插件、执行源脚本或改变工作区。原在线player.state.v1与本地player.local.state.v1不互换；默认入口开关未改。
+
+主机验证：cargo test -p baka-ffi upgrade_notice --lib，3项通过（空/损坏偏好、各旧表/队列/插件存在、逐字节只读、缺失/坏数据库不创建）。host release构建成功，重载本轮DLL；13个相关Flutter文件67项通过，包含真实device store/Rust/SQLite、损坏工作区偏好回退、原队列隔离、正式首页继续听、保留Shell、三语/200%窄屏明暗、确认写失败/重复点击/离开晚回调及3个转场守卫。改动范围flutter analyze无问题。Android arm64/x86_64构建与运行结果见ANDROID_RUNTIME_REVIEW.md；未经验证的条件仍记待验。既有baka-proxy未使用变量编译警告未在此项改动。
+
+最终修正卡片内边距后，通知与本地化24项Flutter回归通过，6个改动Dart文件分析无问题；此前相关13文件67项及原生3项均通过。Rust arm64/x86_64 release、debug x86_64 APK（build-number4001、opt-in）构建成功。用户提供Android15/API35模拟器原位升级成功，实际确认/冷启动不再提示、旧队列/插件偏好原字符串与旧库原字段保持；既有LibraryDb结构迁移另作区分，详见ANDROID_RUNTIME_REVIEW.md。

@@ -37,6 +37,7 @@ use std::sync::{Arc, Mutex};
 use baka_plugin_host::PluginHost;
 
 mod cloud_backup;
+mod upgrade_notice;
 mod artwork_request;
 mod plugin_source_request;
 mod background_download_policy;
@@ -990,6 +991,11 @@ unsafe fn call_impl(
             engine.lx_network.workspace.command_observe(envelope, |guard| engine.apply_plugin_policy(guard))?
         };
         return to_c_string(result.to_string());
+    }
+
+    if entry == "__workspaceUpgradeNotice" {
+        if !platform.is_empty() || args.len() != 1 { return Err("upgrade_notice_invalid_envelope".into()); }
+        return to_c_string(upgrade_notice::command(args[0].clone())?.to_string());
     }
 
     if entry == "__cloudBackupCommit" {

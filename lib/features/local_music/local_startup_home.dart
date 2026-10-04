@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/workspace_upgrade_notice.dart';
+
 import '../../services/android_local_directory.dart';
 import '../../services/player_service.dart';
 import '../../services/android_local_music_runtime.dart';
@@ -25,6 +27,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
       child: LocalWorkspaceShell(
         pageBuilder: (context, index, select) => switch (index) {
           0 => LocalListenPage(
+            upgradeNotice: const WorkspaceUpgradeNotice(),
             session: AndroidLocalMusicRuntime.open(),
             onOpenLibrary: () => select(1),
             onSearchLibrary: () {

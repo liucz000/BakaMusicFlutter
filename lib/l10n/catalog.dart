@@ -1059,6 +1059,9 @@ const english = <String, String>{
   "选择音乐目录": "Choose music folder",
   "切换来源": "Switch source",
   "选择音乐目录后导入；已有来源可直接浏览。": "Choose a music folder to add songs. You can browse folders you have already added.",
+  "原有数据已保留": "Your existing data is preserved",
+  "这次更新不会删除原有数据。你可以先听本地音乐。": "This update keeps your existing data. You can start by listening to local music.",
+  "知道了": "Got it",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -2079,4 +2082,7 @@ const traditionalChinese = <String, String>{
   "选择音乐目录": "選擇音樂目錄",
   "切换来源": "切換來源",
   "选择音乐目录后导入；已有来源可直接浏览。": "選擇音樂目錄後匯入；已有來源可直接瀏覽。",
+  "原有数据已保留": "原有資料已保留",
+  "这次更新不会删除原有数据。你可以先听本地音乐。": "這次更新不會刪除原有資料。你可以先聽本機音樂。",
+  "知道了": "知道了",
 };

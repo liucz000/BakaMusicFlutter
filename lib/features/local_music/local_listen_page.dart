@@ -25,8 +25,10 @@ class LocalListenPage extends StatefulWidget {
     required this.onSearchLibrary,
     required this.onAddDirectory,
     required this.onPlay,
+    this.upgradeNotice,
   });
 
+  final Widget? upgradeNotice;
   final Future<LocalMusicSession> session;
   final VoidCallback onOpenLibrary, onSearchLibrary;
   final Future<void> Function() onAddDirectory;
@@ -261,6 +263,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                           ),
                         ],
                       ),
+                      if (widget.upgradeNotice != null) widget.upgradeNotice!,
                       if (current != null)
                         _continueListening(context, queue, current)
                       else

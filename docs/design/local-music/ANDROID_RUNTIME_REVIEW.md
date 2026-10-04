@@ -57,3 +57,13 @@ Halcyon仍仅有既有源码参考；本次没有运行Halcyon、没有参考App
 与上一轮v10数据库比较：tracks、favorites、playlists、playlist_entries完全相同；2个assets只有seen_generation因重新授权扫描从5变8，asset/track身份和原locator不变，专辑仍2成员。两首共享原WAV的SHA-256与原fixture一致，应用files中无音频副本。数据库/截图/日志仅留忽略目录artifacts/local-p0-runtime，不提交诊断。
 
 本轮证明该模拟器路径的英文呈现与显式撤销后的原目录恢复，未关闭覆盖安装授权偶发变化的根因、通用SAF、外置卷、真机后台/锁屏/中断、全主题/语言切换/读屏或请求观测门槛。软件GLES/Impeller限制继续保留；Halcyon无新增运行证据。P0继续收尾，P1未启动。
+
+## 2026-10-04 增量：已有在线数据的原位升级与保留通知
+
+使用用户提供的Android15/API35 x86_64模拟器（1440×2560），保留已有App、歌单、历史及偏好。原安装versionCode4001；首次debug versionCode1覆盖安装被INSTALL_FAILED_VERSION_DOWNGRADE拒绝，未卸载或清数据。随后以相同既有签名、build-number4001构建debug x86_64 opt-in APK并成功原位覆盖。Rust arm64/x86_64 release均构建成功；BAKA_LOCAL_STARTUP与BAKA_STARTUP_TRACE显式启用，源代码默认仍false。
+
+实际首次启动听听页显示“原有数据已保留”共享卡片，没有列出旧在线队列、插件或自动播放旧曲目。点“知道了”后卡片移除，workspace.upgrade.notice.v1保存true；force-stop冷启动后不再出现。已实际查看supplied-upgrade-first-launch、supplied-upgrade-acknowledged及supplied-upgrade-cold-restart截图，沿原暗色主题、卡片和玻璃导航，没有新增迁移页面。另一Android10模拟器的初始截图曾暴露卡片缺少内边距，本提交修正20逻辑像素内边距，并加入几何回归；该初始截图不作为最终样式证明。
+
+升级前、确认后停止App读取诊断比对：原1个歌单、999条歌单成员、38条历史及空收藏/插件注册表的全部原字段、身份和顺序保持；player.state.v1与plugins.sources.v1字符串完全相同。已有LibraryDb负责schema3→5迁移，playlist_tracks增加manual与source_keys字段，因此不宣称整库字节不变；保留通知本身的Rust查询只读、不建库或迁移。没有清除旧数据、将旧在线队列改成本地队列或解锁在线。未添加音频fixture、导入或播放音乐，此项没有新增原文件播放/出声证明。
+
+uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可用，依据实际XML按钮边界完成点击。此工具故障未算作App崩溃，也未通过重置设备规避。所有截图/XML/偏好/数据库/构建日志留在忽略目录artifacts/local-p0-runtime，设备地址、用户曲目及插件内容不入库。此项是已有数据的一次opt-in升级与确认路径证据；全新安装、损坏偏好、外部入口、默认入口发布、全主题/大字体/读屏及真机后台/锁屏/中断仍待验。Halcyon没有新增运行证据，P0未完成，P1未启动。
