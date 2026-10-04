@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:baka_music/l10n/strings.dart';
+
 import 'package:baka_music/features/local_music/local_source_browser.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:flutter/material.dart';
@@ -71,6 +73,32 @@ Future<void> tap(WidgetTester tester, String text) async {
 }
 
 void main() {
+  for (final language in ['en', 'zh-Hant']) {
+    testWidgets('source status and picker actions translate in $language', (
+      tester,
+    ) async {
+      activeLanguage = language;
+      addTearDown(() => activeLanguage = 'zh-Hans');
+      final english = language == 'en';
+      expect(localSourceStatus(source(0)), english ? 'Source offline' : '來源離線');
+      expect(
+        localSourceStatus(source(1)),
+        english ? 'Folder access required' : '需要目錄存取權限',
+      );
+      expect(localSourceStatus(source(2)), english ? 'Available' : '可用');
+      final selected = <String>[];
+      await tester.pumpWidget(
+        host(Library(), (id) async => selected.add(id), selectedId: '1'),
+      );
+      await tap(tester, english ? 'Switch music location' : '切換音樂來源');
+      expect(find.text('Directory 1'), findsOneWidget);
+      expect(find.text(english ? 'Hide sources' : '收起來源'), findsOneWidget);
+      await tap(tester, 'Directory 2');
+      expect(selected, ['2']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final brightness in Brightness.values) {
     for (final size in [const Size(320, 844), const Size(844, 390)]) {
       testWidgets(

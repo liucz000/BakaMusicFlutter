@@ -47,3 +47,13 @@ Halcyon仍仅有既有源码参考；本次没有运行Halcyon、没有参考App
 截图albums-directory-migrated已实际查看；album-directory-detail和album-directory-queue用于复现。首次按合并语义节点宽度中心点击落在卡片右侧空白，未进入详情；依据实际截图点击左侧可见卡片后进入。返回时XML可能短暂保留转场中的旧节点，后续截图与新dump确认已回Library，再打开正式共享队列。未据瞬时节点宣布导航/读屏全矩阵通过。软件GLES/Impeller、真机视觉及性能限制继续保留。
 
 此项关闭首轮同目录专辑拆碎缺口；默认入口迁移、英文文案、授权差异定位、全请求观测与真机发布矩阵仍待完成。Halcyon本轮只读取本地HEAD372524e2的聚合源码，未运行参考App。P0未完成，P1未启动。
+
+## 2026-10-04 增量：英文正式页面与撤销权限恢复
+
+沿相同Android10/API29 x86_64模拟器、debug opt-in配置覆盖安装并冷启动，未清数据。实际曲库歌曲选项→添加到歌单→展开创建页面显示Add to local playlist、Create playlist、Create and add及Add to this playlist；既有P0 Local Journey仍显示1个成员。本轮只查看设备创建控件，实际创建/名称保持由英/繁主机测试验证，未额外创建设备歌单。截图localization-playlist-add.png已人工查看。
+
+通过adb明确撤销READ_EXTERNAL_STORAGE，冷启动后点首页继续听，实际播放失败提示与Browse library可达；曲库显示Folder access required、英文恢复说明、Choose music folder，两首旧记录及收藏仍可见。点击该按钮，经系统原目录选择和ALLOW确认后，同一来源重扫完成（3项/入库2/跳过1），权限恢复，明确播放后迷你播放器出现Pause及进度19。本轮未测量音频输出，不将进度当真机出声证明。权限恢复截图localization-permission-required.png已人工查看；已恢复READ/WRITE权限，完成后停止App。
+
+与上一轮v10数据库比较：tracks、favorites、playlists、playlist_entries完全相同；2个assets只有seen_generation因重新授权扫描从5变8，asset/track身份和原locator不变，专辑仍2成员。两首共享原WAV的SHA-256与原fixture一致，应用files中无音频副本。数据库/截图/日志仅留忽略目录artifacts/local-p0-runtime，不提交诊断。
+
+本轮证明该模拟器路径的英文呈现与显式撤销后的原目录恢复，未关闭覆盖安装授权偶发变化的根因、通用SAF、外置卷、真机后台/锁屏/中断、全主题/语言切换/读屏或请求观测门槛。软件GLES/Impeller限制继续保留；Halcyon无新增运行证据。P0继续收尾，P1未启动。

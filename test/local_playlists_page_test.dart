@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:baka_music/l10n/strings.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
@@ -259,6 +261,45 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  for (final language in ['en', 'zh-Hant']) {
+    testWidgets(
+      'create and add playlist translates controls but preserves its name in $language',
+      (tester) async {
+        activeLanguage = language;
+        addTearDown(() => activeLanguage = 'zh-Hans');
+        final english = language == 'en';
+        final library = Playlists();
+        await tester.pumpWidget(
+          host(
+            LocalPlaylistsPage(
+              library: library,
+              onPlay: (_) async {},
+              addEntry: LocalMetadataEntry.fromJson(trackJson('a')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(english ? 'Add to local playlist' : '加入本機歌單'),
+          findsOneWidget,
+        );
+        expect(find.text(english ? 'Create playlist' : '建立歌單'), findsOneWidget);
+        await showPlaylistEditor(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('local-playlist-name')),
+          '用户歌单 🎵',
+        );
+        final action = find.text(english ? 'Create and add' : '建立並加入');
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(library.createdWithTrack, [('用户歌单 🎵', 'track-a', 'a')]);
+        expect(library.titles['p'], '用户歌单 🎵');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'new destination creates and adds once then returns to the song list',
     (tester) async {

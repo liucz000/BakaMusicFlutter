@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:baka_music/l10n/strings.dart';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_music_view.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
@@ -141,6 +143,58 @@ Widget _host(
 );
 
 void main() {
+  for (final language in ['en', 'zh-Hant']) {
+    testWidgets(
+      'folder recovery and default picker labels translate in $language',
+      (tester) async {
+        activeLanguage = language;
+        addTearDown(() => activeLanguage = 'zh-Hans');
+        final english = language == 'en';
+        final session = _Session()
+          ..selected = LocalSource.fromJson({
+            'id': 'saved',
+            'label': '用户音乐目录',
+            'kind': 'directory',
+            'grantRef': 'private/path',
+            'generation': '1',
+            'availability': 'permissionRequired',
+          });
+        addTearDown(session.dispose);
+        addTearDown(session.importer.dispose);
+        var picks = 0;
+        await tester.pumpWidget(_host(session, choose: () async => picks++));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            english ? '用户音乐目录 · Folder access required' : '用户音乐目录 · 需要目錄存取權限',
+          ),
+          findsOneWidget,
+        );
+        final picker = find.text(english ? 'Choose music folder' : '選擇音樂目錄');
+        await tester.ensureVisible(picker.last);
+        await tester.tap(picker.last);
+        await tester.pumpAndSettle();
+        expect(picks, 1);
+        // The same default controls also translate before any folder is chosen.
+        session.selected = null;
+        session.update();
+        await tester.pumpAndSettle();
+        expect(picker, findsOneWidget);
+        expect(find.text(english ? 'Switch source' : '切換來源'), findsOneWidget);
+        expect(
+          find.text(
+            english
+                ? 'Choose a music folder to add songs. You can browse folders you have already added.'
+                : '選擇音樂目錄後匯入；已有來源可直接瀏覽。',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets(
     'all locations can be searched without selecting a directory and remain distinct from favorites',
     (tester) async {

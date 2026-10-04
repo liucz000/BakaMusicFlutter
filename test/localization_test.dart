@@ -23,10 +23,25 @@ class _Calls extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation node) {
     if (node.methodName.name == 'tr' &&
         node.argumentList.arguments.isNotEmpty) {
-      final key = node.argumentList.arguments.first;
-      if (key is SimpleStringLiteral) keys.add(key.value);
+      final key = node.argumentList.arguments.first.argumentExpression;
+      _collect(key);
     }
     super.visitMethodInvocation(node);
+  }
+
+  void _collect(Expression expression) {
+    if (expression is SimpleStringLiteral) {
+      keys.add(expression.value);
+    } else if (expression is ConditionalExpression) {
+      _collect(expression.thenExpression);
+      _collect(expression.elseExpression);
+    } else if (expression is SwitchExpression) {
+      for (final branch in expression.cases) {
+        _collect(branch.expression);
+      }
+    } else if (expression is ParenthesizedExpression) {
+      _collect(expression.expression);
+    }
   }
 }
 
@@ -101,11 +116,35 @@ void main() {
     },
   );
 
-  test('background download failure translates in every supported language', () {
-    expect(translate('后台下载失败', 'zh-Hans'), '后台下载失败');
-    expect(translate('后台下载失败', 'en'), 'Background download failed');
-    expect(translate('后台下载失败', 'zh-Hant'), '背景下載失敗');
-  });
+  test(
+    'background download failure translates in every supported language',
+    () {
+      expect(translate('后台下载失败', 'zh-Hans'), '后台下载失败');
+      expect(translate('后台下载失败', 'en'), 'Background download failed');
+      expect(translate('后台下载失败', 'zh-Hant'), '背景下載失敗');
+    },
+  );
+
+  test(
+    'catalog coverage follows result arms without treating data as keys',
+    () {
+      final calls = _Calls();
+      parseString(
+        content: r"""
+      void labels(String title, String status, bool selected) {
+        tr('直接文案');
+        tr((status == 'provider-value' ? '条件文案' : title));
+        tr(switch (status) {
+          'available' => selected ? '已选文案' : '未选文案',
+          _ => '默认文案',
+        });
+        tr(title);
+      }
+    """,
+      ).unit.accept(calls);
+      expect(calls.keys, ['直接文案', '条件文案', '已选文案', '未选文案', '默认文案']);
+    },
+  );
 
   test('catalogs match, preserve placeholders and generated output', () {
     expect(english.keys.toSet(), traditionalChinese.keys.toSet());

@@ -2427,3 +2427,9 @@ schema10升级在原SQLite IMMEDIATE事务内按128资产页重建已有候选�
 Android10模拟器保留上一轮v9数据覆盖升级，未重新选择/重扫目录便显示1张Original Album/2 tracks，详情保留两首及收藏标记；播放整张专辑确认2首/跳过0，明确确认后正式共享队列包含两首。schema9→10诊断对比assets/tracks/track_metadata/favorites/playlists/playlist_entries/asset_directories全部逐行不变，仅专辑候选由2组变1组；原WAV哈希不变、私有文件清单无音频副本。安装前后READ/WRITE_EXTERNAL_STORAGE均granted=true，本次未复现上轮需重授现象，原待验不因此关闭。截图和诊断在忽略artifacts/local-p0-runtime目录，不提交设备数据。完整环境及限制见ANDROID_RUNTIME_REVIEW.md。
 
 Halcyon本轮读取本地HEAD372524e2的LibraryAlbumAggregator.kt，参考缺albumArtist不替换为track artist的规则；没有运行参考App或获得参考视觉证据。P0继续收尾、P1未启动；英文文案、授权/默认迁移及完整真机矩阵仍待完成。
+
+### 2026-10-04：正式本地页面漏译与覆盖检查修复
+
+共享en/zh_Hant目录补齐17条来源恢复、目录选择、歌单/收藏成功或失败文案，重新生成并格式化catalog.dart。没有修改源文件访问、Rust索引、页面结构或导航。翻译AST检查解包当前analyzer的Argument.argumentExpression，并递归收集条件/switch/括号结果臂；独立回归证明条件字符串、switch模式和动态用户标题不被误收集。实际LocalSourceBrowser、LocalMusicView和LocalPlaylistsPage英/繁路径覆盖选择、权限恢复、默认按钮、创建并加入及中文用户名称保持。
+
+验证：flutter test test/localization_test.dart test/local_source_browser_test.dart test/local_playlists_page_test.dart test/local_music_view_test.dart test/local_track_list_test.dart --reporter expanded，79项通过。针对lib/l10n及4个改动测试文件的flutter analyze无问题；全仓flutter analyze返回7条third_party/just_audio已有use_super_parameters信息，未修改第三方。初次新增测试使用错误addTrack参数和错误既有英文按钮预期而失败，修正为真实addEntry及Switch music location后组合通过。debug x86_64 APK构建成功，沿既有原生库、opt-in开关覆盖安装；设备证据单列ANDROID_RUNTIME_REVIEW.md，不算默认发布验收。

@@ -985,5 +985,22 @@
   "云备份操作已停止。切换到在线后重试。": "Cloud backup stopped. Switch to online and try again.",
   "创建并添加": "Create and add",
   "本地曲库暂时不可用，请返回曲库后重试。": "Local library is unavailable. Return to your library and try again.",
-  "操作失败，请重试。": "Could not complete the action. Please try again."
+  "操作失败，请重试。": "Could not complete the action. Please try again.",
+  "添加到本地歌单": "Add to local playlist",
+  "歌单过大，无法整单播放。请拆分歌单后重试，当前队列保持不变。": "This playlist is too large to play in full. Split it and try again. Your current queue is unchanged.",
+  "歌单操作失败，请重试。": "Could not update the playlist. Try again.",
+  "创建歌单": "Create playlist",
+  "保存名称": "Save name",
+  "添加到此歌单": "Add to this playlist",
+  "收起来源": "Hide sources",
+  "需要目录访问权限": "Folder access required",
+  "收藏结果为空或来源暂不可用，当前队列保持不变。": "No favorites are available, or their source is unavailable. Your current queue is unchanged.",
+  "收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。": "Too many favorites. Narrow your search and try again. Your current queue is unchanged.",
+  "本地播放失败，请检查文件和目录访问状态。": "Could not play this file. Check the file and folder access.",
+  "播放全部收藏": "Play all favorites",
+  "本页没有收藏曲目": "No favorites on this page",
+  "没有找到匹配项": "No matches found",
+  "选择音乐目录": "Choose music folder",
+  "切换来源": "Switch source",
+  "选择音乐目录后导入；已有来源可直接浏览。": "Choose a music folder to add songs. You can browse folders you have already added."
 }
