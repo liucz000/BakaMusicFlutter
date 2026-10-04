@@ -329,8 +329,8 @@ fn directory_protocol_imports_real_files_and_isolates_released_handles() {
             json!({"op":"resume","source":source,"generation":start["generation"]}),
         ))
         .unwrap();
-    assert_eq!(owner.command(step.clone()).unwrap()["complete"], true);
-    assert_eq!(owner.command(step.clone()).unwrap()["complete"], true);
+    assert_eq!(owner.command(step.clone()).unwrap()["enriching"], true);
+    assert_eq!(owner.command(step.clone()).unwrap()["enriching"], true);
     let mut obsolete = step.clone();
     obsolete["command"]["sequence"] = json!("0");
     assert!(owner.command(obsolete).is_err());
@@ -545,7 +545,7 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
     assert_eq!(std::fs::read(cover_path).unwrap(), png);
     assert_eq!(std::fs::read(&file).unwrap(), original);
     let before_playback = owner.command(action(&handle, json!({"op":"metadataPage","source":source,"limit":1}))).unwrap();
-    assert!(before_playback[0]["metadata"].is_null());
+    assert_eq!(before_playback[0]["metadata"]["status"], "parsed");
     let resolved = owner.command(resolve.clone()).unwrap();
     let resolve_lyrics = request(json!({"op":"resolveLyrics","handle":handle,"assetId":asset["id"]}));
     std::fs::write(file.with_extension("LrC"), "[00:01.00]原目录歌词").unwrap();
@@ -701,4 +701,92 @@ fn all_metadata_page_protocol_preserves_cross_source_cursor_and_validation() {
     ] {
         assert!(owner.command(action(&handle, invalid)).is_err());
     }
+}
+
+// Tags must be searchable before any playback resolver is invoked.
+fn tagged_scan_fixture() -> (tempfile::TempDir, tempfile::TempDir, Owner, String, String, Value) {
+    use lofty::{config::WriteOptions, prelude::{Accessor, TagExt}, tag::{Tag, TagType}};
+    let db = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let file = media.path().join("original.flac");
+    std::fs::write(&file, include_bytes!("../../tests/tag_fixtures/tone.flac")).unwrap();
+    let mut tag = Tag::new(TagType::VorbisComments);
+    tag.set_title("Before playback".into());
+    tag.set_artist("Local Artist".into());
+    tag.set_album("Original Album".into());
+    tag.save_to_path(&file, WriteOptions::default()).unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, db.path());
+    let source = owner.command(action(&handle, json!({"op":"registerSource",
+        "label":"Music","kind":"directory","grantRef":"fixture"}))).unwrap()["id"].as_str().unwrap().to_owned();
+    owner.command(action(&handle, json!({"op":"setSourceAvailability","source":source,
+        "generation":"0","availability":"available"}))).unwrap();
+    let bound = owner.command(request(json!({"op":"directoryBind","handle":handle,
+        "source":source,"generation":"1","grantRef":"fixture","directory":media.path()}))).unwrap();
+    let start = owner.command(request(json!({"op":"directoryStart","handle":handle,
+        "source":source,"directory":bound["directory"]}))).unwrap();
+    loop {
+        let sequence = owner.scan.as_ref().unwrap().next.to_string();
+        let result = owner.command(request(json!({"op":"directoryStep","handle":handle,
+            "session":start["session"],"sequence":sequence,"budget":128}))).unwrap();
+        if result["enriching"] == true { break; }
+    }
+    (db, media, owner, handle, source, start)
+}
+fn next_tag_step(owner: &Owner, handle: &str, start: &Value) -> Value {
+    request(json!({"op":"directoryStep","handle":handle,"session":start["session"],
+        "sequence":owner.scan.as_ref().unwrap().next.to_string(),"budget":128}))
+}
+#[test]
+fn directory_enrichment_indexes_original_tags_before_playback_and_replays_once() {
+    let (db, media, mut owner, handle, source, start) = tagged_scan_fixture();
+    let original = std::fs::read(media.path().join("original.flac")).unwrap();
+    let page = || json!({"op":"metadataPage","source":source,"limit":10});
+    assert!(owner.command(action(&handle, page())).unwrap()[0]["metadata"].is_null());
+    assert_eq!(owner.library(&handle).unwrap().page(&source, None, 10).unwrap().len(), 1);
+    let step = next_tag_step(&owner, &handle, &start);
+    let response = owner.command(step.clone()).unwrap();
+    assert_eq!(response["complete"], false);
+    assert_eq!(response["imported"], 0);
+    let first = owner.command(action(&handle, page())).unwrap();
+    assert_eq!(first[0]["metadata"]["title"], "Before playback");
+    assert_eq!(first[0]["metadata"]["artists"][0], "Local Artist");
+    assert_eq!(owner.command(step).unwrap(), response);
+    assert_eq!(owner.command(action(&handle, page())).unwrap(), first);
+    let search = owner.command(action(&handle, json!({"op":"search","source":source,
+        "query":"Before playback","limit":10}))).unwrap();
+    assert_eq!(search.as_array().unwrap().len(), 1);
+    let artists = owner.command(action(&handle, json!({"op":"artistsPage","source":source,"limit":10}))).unwrap();
+    assert_eq!(artists.as_array().unwrap().len(), 1);
+    let albums = owner.command(action(&handle, json!({"op":"albumGroupsPage","source":source,"limit":10}))).unwrap();
+    assert_eq!(albums.as_array().unwrap().len(), 1);
+    let done = next_tag_step(&owner, &handle, &start);
+    assert_eq!(owner.command(done.clone()).unwrap()["complete"], true);
+    assert_eq!(owner.command(done).unwrap()["complete"], true);
+    assert_eq!(std::fs::read(media.path().join("original.flac")).unwrap(), original);
+    assert!(!db.path().join("artwork").exists());
+}
+#[test]
+fn directory_enrichment_sql_failure_retries_without_advancing_or_losing_tags() {
+    let (db, _media, mut owner, handle, source, start) = tagged_scan_fixture();
+    let writer = rusqlite::Connection::open(db.path().join("local_library.db")).unwrap();
+    writer.execute_batch("CREATE TRIGGER deny_tags BEFORE INSERT ON track_metadata BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+    let step = next_tag_step(&owner, &handle, &start);
+    assert_eq!(owner.command(step.clone()).unwrap_err(), "local_library_metadata_write_failed");
+    assert!(owner.scan.as_ref().unwrap().metadata_cursor.is_none());
+    assert!(owner.library(&handle).unwrap().metadata_page(&source,None,1).unwrap()[0].metadata.is_none());
+    writer.execute_batch("DROP TRIGGER deny_tags;").unwrap();
+    owner.command(step).unwrap();
+    assert!(owner.library(&handle).unwrap().metadata_page(&source,None,1).unwrap()[0].metadata.is_some());
+}
+#[test]
+fn directory_enrichment_release_and_source_loss_prevent_late_writes() {
+    let (_db, _media, mut owner, handle, source, start) = tagged_scan_fixture();
+    let step = next_tag_step(&owner, &handle, &start);
+    owner.command(action(&handle,json!({"op":"setSourceAvailability","source":source,
+        "generation":start["generation"],"availability":"offline"}))).unwrap();
+    assert!(owner.command(step.clone()).is_err());
+    assert!(owner.library(&handle).unwrap().metadata_page(&source,None,1).unwrap()[0].metadata.is_none());
+    owner.command(request(json!({"op":"directoryRelease","handle":handle,"session":start["session"]}))).unwrap();
+    assert_eq!(owner.command(step).unwrap_err(), "local_library_scan_not_open");
 }

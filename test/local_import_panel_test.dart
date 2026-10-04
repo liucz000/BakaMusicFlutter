@@ -12,6 +12,8 @@ class _Controller extends ChangeNotifier implements LocalImportController {
   @override
   bool hasSession = true;
   @override
+  bool enriching = false;
+  @override
   int examined = 123456;
   @override
   int imported = 100000;
@@ -99,6 +101,20 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('tag stage explains progress and retains pause/cancel controls', (
+    tester,
+  ) async {
+    final controller = _Controller()..enriching = true;
+    await tester.pumpWidget(_host(controller));
+    expect(find.text('正在补全歌曲信息'), findsOneWidget);
+    expect(find.text('正在扫描音乐目录'), findsNothing);
+    expect(find.text('暂停'), findsOneWidget);
+    expect(find.text('取消扫描'), findsOneWidget);
+    await tester.tap(find.text('暂停'));
+    await tester.pumpAndSettle();
+    expect(find.text('扫描已暂停'), findsOneWidget);
+  });
 
   testWidgets('command failures stay visible without leaking private paths', (
     tester,

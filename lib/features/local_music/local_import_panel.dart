@@ -45,7 +45,8 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
       final title = switch (phase) {
         LocalImportPhase.idle => tr('等待选择音乐目录'),
         LocalImportPhase.starting => tr('正在准备扫描'),
-        LocalImportPhase.running => tr('正在扫描音乐目录'),
+        LocalImportPhase.running =>
+          controller.enriching ? tr('正在补全歌曲信息') : tr('正在扫描音乐目录'),
         LocalImportPhase.paused => tr('扫描已暂停'),
         LocalImportPhase.complete => tr('目录扫描完成'),
         LocalImportPhase.cancelled => tr('扫描已取消'),

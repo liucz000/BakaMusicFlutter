@@ -2395,3 +2395,19 @@ LocalListenPage原继续听按钮直接调用togglePlayPause，PlayerService捕�
 验证：`flutter test test/local_listen_recovery_test.dart test/player_landscape_test.dart test/local_playback_test.dart test/local_playback_button_test.dart test/workspace_queue_drafts_test.dart test/playback_state_persistence_test.dart test/local_workspace_shell_test.dart test/local_track_actions_test.dart test/localization_test.dart` 50项通过；`dart analyze lib test`无问题，Dart格式和`git diff --check`通过。无Rust算法/导航/主题修改，复用现有主机DLL。结果为主机范围，不是完整生产App冷启动或Android出声/授权/后台证据，Halcyon未运行。P0继续收尾，P1未启动。
 
 布局证据复核：最终fixture直接提供MiuixThemeData.light/dark，与Material主题一致，避免仅设置Material亮度却沿系统Miuix主题；这一调整后local_listen_recovery两项再次通过。未把此检查称为截图视觉评审或设备证明。
+
+## 2026-10-04：首次导入完成前的原生标签索引
+
+对应 P0 资产/索引、浏览搜索和 PRODUCT_DELIVERY_PLAN 工作包2/5。Android 正式 opt-in App 扫描真实带 RIFF INFO 标签 WAV 后仍显示未读取标题，只有 resolveAsset 播放时才落库。此次在同一 Rust 目录会话加入第二阶段，枚举事务先完成、原文件立即可解析；directoryStep随后按资产 keyset 每调用最多补全一首，沿用有字节/操作预算的标签读取、根/授权/来源代际校验、读前后文件时间/大小与 SQLite 原子元数据/搜索/分类发布。只补缺失或 stale 元数据，不重复读取已有效标签。无音乐文件写入或复制，无网络、播放装载和封面缓存生成。
+
+协议 complete 现在表示枚举与补全阶段均结束，enriching 表示标签阶段；数据库 progress.complete 仍只表示枚举的持久检查点。序列/预算回放同时覆盖两阶段，SQL失败不推进补全游标，可原序列重试；文件不可读、坏标签不清空旧数据，来源代际失效拒绝写入。补全游标是会话内状态，进程重启后通过明确重扫补缺失/stale条目，不宣称永久补全断点。现有每文件 I/O 预算不是慢盘读取的墙钟超时保证。
+
+Flutter保持原控制器/共享进度卡，标签阶段可暂停/继续/取消；枚举已完成时只暂停调度，不伪造一个仍在枚举的数据库状态。新增“正在补全歌曲信息”含中英繁体文案，原扫描数量仍是已登记项，非已验证可播放数量。无导航/主题改动。
+
+最终验证：`cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib` 30项通过；`cargo test --manifest-path rust/Cargo.toml -p baka-local-library` 57项通过。新增真实原文件标签→播放前搜索/艺术家/专辑、序列回放只发布一次、SQL失败原序列重试、来源失联/会话释放无迟到写入回归。`cargo build --manifest-path rust/Cargo.toml -p baka-ffi`通过，主机DLL与构建DLL SHA256一致。`flutter test test/local_import_controller_test.dart test/local_directory_import_test.dart test/local_import_panel_test.dart test/localization_test.dart test/local_music_session_test.dart test/local_music_view_test.dart test/local_source_browser_test.dart test/local_albums_page_test.dart test/local_artists_page_test.dart test/local_listen_recovery_test.dart` 54项通过；控制器真实WAV回归覆盖补全前可见文件、暂停/继续/取消、重复扫描revision不变、坏文件保留及原字节无修改。`dart analyze lib test`无问题，Dart格式与diff检查通过。
+
+验证过程曾误用Library私有db字段和不存在的Dart search方法，已更正为独立SQLite连接和searchMetadata；组合命令曾含两个不存在的测试文件，不能算通过；最终使用实际存在的上述10文件重跑通过。专辑断言初次把坏文件占位组计入正常组，已改为检查目标专辑成员。既有Rust video_download辅助函数unused、Android proxy unused及package_info_plus KGP警告未在此项修改。
+
+`build-plugin-android.ps1`成功构建arm64/x86_64，`flutter build apk --debug --target-platform android-x64 --dart-define=BAKA_LOCAL_STARTUP=true --dart-define=BAKA_STARTUP_TRACE=true`成功。保留模拟器现有数据覆盖安装后复测，首次播放前标题/艺术家、按标题搜索修复，断网冷启动/明确播放/收藏歌单保持已观察。环境与限制见 ANDROID_RUNTIME_REVIEW.md；不是默认发行入口或真机完成证明，P0未完成、P1未启动。
+
+提交前按verify-change核对职责、协议、测试与文档，README和DESIGN已同步。技能脚本在用户目录因type:module不能直接运行，将原脚本及共享库按原相对布局复制到忽略目录并声明CommonJS后执行通过；其报告行数为0，不能作为diff统计依据。实际变更以git diff/staged审查为准，语言JSON仅新增补全提示并通过目录生成一致性测试。

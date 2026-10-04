@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/local_import_controller.dart';
@@ -206,4 +208,141 @@ void main() {
     expect((await library.progress(source.id)).generation, beforeClose);
     closing.dispose();
   });
+  test('tags become searchable before playback; enrichment pauses and cancels', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await Directory.systemTemp.createTemp('baka-tag-index-');
+    final media = await Directory('${storage.path}/original').create();
+    final file = File('${media.path}/original.wav');
+    await file.writeAsBytes(_taggedWav('Before playback'));
+    await File('${media.path}/broken.flac').writeAsBytes([0]);
+    final library = await LocalLibraryService.open(
+      bridge: await RustBridge.ensureCore(),
+      directory: storage.path,
+    );
+    final controller = LocalImportController(library);
+    addTearDown(() async {
+      await controller.shutdown();
+      controller.dispose();
+      await library.close();
+      await storage.delete(recursive: true);
+    });
+    var source = await library.registerSource(
+      label: 'Music',
+      kind: LocalSourceKind.directory,
+      grantRef: 'fixture',
+    );
+    source = await library.setSourceAvailability(
+      source: source.id,
+      generation: source.generation,
+      availability: LocalSourceAvailability.available,
+    );
+    final root = await library.bindDirectoryImport(
+      source: source.id,
+      generation: source.generation,
+      grantRef: 'fixture',
+      directory: media.path,
+    );
+    Future<void>? pause;
+    void pauseAtTags() {
+      if (controller.enriching && pause == null) pause = controller.pause();
+    }
+
+    controller.addListener(pauseAtTags);
+    await controller.start(source: source.id, directory: root);
+    await until(controller, LocalImportPhase.paused);
+    await pause;
+    controller.removeListener(pauseAtTags);
+    expect(controller.enriching, isTrue);
+    expect(controller.imported, 2);
+    expect((await library.page(source.id)).length, 2);
+    expect(
+      (await library.metadataPage(source.id)).every((e) => e.metadata == null),
+      isTrue,
+    );
+    // Enumeration is durable while the controller pauses the tag stage.
+    expect((await library.progress(source.id)).state, LocalScanState.complete);
+    await controller.resume();
+    await until(controller, LocalImportPhase.complete);
+    final found = await library.searchMetadata(source.id, 'Before playback');
+    expect(found.single.metadata!.title, 'Before playback');
+    expect((await library.artistsPage(source.id)).length, 1);
+    expect(
+      (await library.albumGroupsPage(source.id))
+          .where((album) => album.displayAlbum == 'Original Album')
+          .single
+          .trackCount,
+      1,
+    );
+    expect(await file.readAsBytes(), _taggedWav('Before playback'));
+    final revision = found.single.asset.metadataRevision;
+    await controller.start(source: source.id, directory: root);
+    await until(controller, LocalImportPhase.complete);
+    expect(
+      (await library.searchMetadata(
+        source.id,
+        'Before playback',
+      )).single.asset.metadataRevision,
+      revision,
+    );
+    // A cancelled tag stage preserves existing indexed tags and original audio.
+    pause = null;
+    controller.addListener(pauseAtTags);
+    await controller.start(source: source.id, directory: root);
+    await until(controller, LocalImportPhase.paused);
+    await pause;
+    controller.removeListener(pauseAtTags);
+    await controller.cancel();
+    expect(controller.phase, LocalImportPhase.cancelled);
+    expect(controller.hasSession, isFalse);
+    expect(
+      (await library.searchMetadata(source.id, 'Before playback')).length,
+      1,
+    );
+    expect(
+      (await Directory(storage.path).list().toList()).whereType<File>().every(
+        (f) => !f.path.endsWith('.wav'),
+      ),
+      isTrue,
+    );
+  });
+}
+
+List<int> _taggedWav(String title) {
+  List<int> number(int value, int bytes) {
+    final data = ByteData(bytes);
+    if (bytes == 4) {
+      data.setUint32(0, value, Endian.little);
+    } else {
+      data.setUint16(0, value, Endian.little);
+    }
+    return data.buffer.asUint8List();
+  }
+
+  List<int> chunk(String key, List<int> data) => [
+    ...ascii.encode(key),
+    ...number(data.length, 4),
+    ...data,
+    if (data.length.isOdd) 0,
+  ];
+  final format = [
+    ...number(1, 2),
+    ...number(1, 2),
+    ...number(8000, 4),
+    ...number(16000, 4),
+    ...number(2, 2),
+    ...number(16, 2),
+  ];
+  final info = [
+    ...ascii.encode('INFO'),
+    ...chunk('INAM', [...utf8.encode(title), 0]),
+    ...chunk('IART', [...utf8.encode('Local Artist'), 0]),
+    ...chunk('IPRD', [...utf8.encode('Original Album'), 0]),
+  ];
+  final body = [
+    ...ascii.encode('WAVE'),
+    ...chunk('fmt ', format),
+    ...chunk('LIST', info),
+    ...chunk('data', List<int>.filled(16000, 0)),
+  ];
+  return [...ascii.encode('RIFF'), ...number(body.length, 4), ...body];
 }

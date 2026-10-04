@@ -32,6 +32,8 @@ struct ScanSession {
     source: String,
     scan: baka_local_library::directory_import::DirectoryImport,
     next: u64,
+    enriching: bool,
+    metadata_cursor: Option<String>,
     last: Option<(u64, usize, Value)>,
 }
 
@@ -56,6 +58,11 @@ enum Command {
         action: Action,
     },
     ResolveAsset {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+    },
+    ResolveMetadata {
         handle: String,
         #[serde(rename = "assetId")]
         asset_id: String,
@@ -306,6 +313,7 @@ impl Owner {
             return Err("local_library_unsupported_version".into());
         }
         let artwork_only = matches!(&request.command, Command::ResolveArtwork { .. });
+        let metadata_only = matches!(&request.command, Command::ResolveMetadata { .. });
         let lyrics_only = matches!(&request.command, Command::ResolveLyrics { .. });
         match request.command {
             Command::Open { directory } => {
@@ -340,6 +348,7 @@ impl Owner {
                 Ok(Value::Null)
             }
             Command::ResolveAsset { handle, asset_id }
+            | Command::ResolveMetadata { handle, asset_id }
             | Command::ResolveLyrics { handle, asset_id }
             | Command::ResolveArtwork { handle, asset_id } => {
                 let library = self.library(&handle)?;
@@ -425,6 +434,12 @@ impl Owner {
                         Err(_) => "failed",
                     }
                 };
+                if metadata_only {
+                    if persistence == "failed" {
+                        return Err("local_library_metadata_write_failed".into());
+                    }
+                    return Ok(json!({"metadataPersistence":persistence}));
+                }
                 let artwork = self
                     .artwork_cache
                     .as_deref()
@@ -528,6 +543,8 @@ impl Owner {
                     source,
                     scan,
                     next: 0,
+                    enriching: false,
+                    metadata_cursor: None,
                     last: None,
                 });
                 Ok(json!({"session":token,"generation":generation}))
@@ -569,12 +586,54 @@ impl Owner {
                     .next
                     .checked_add(1)
                     .ok_or("local_library_step_exhausted")?;
-                let step = active
-                    .scan
-                    .step(library, budget)
-                    .map_err(|e| e.to_string())?;
-                let response = json!({"examined":step.examined,"skipped":step.skipped,
-                    "imported":step.imported,"complete":step.complete,"nextSequence":next.to_string()});
+                // Enumeration commits first, so songs can be browsed/played while
+                // the second stage reads one bounded tag payload per worker call.
+                // The caller's sequence remains replayable across both stages.
+                if !(1..=256).contains(&budget) {
+                    return Err("local_library_invalid_protocol".into());
+                }
+                let response = if active.enriching {
+                    let source = active.source.clone();
+                    let cursor = active.metadata_cursor.clone();
+                    let descriptor = library.source(&source).map_err(|e| e.to_string())?;
+                    if descriptor.availability != "available" {
+                        return Err("local_library_source_unavailable".into());
+                    }
+                    let root = self.roots.get(&source).ok_or("local_library_directory_unbound")?;
+                    if descriptor.generation != root.generation.to_string()
+                        || descriptor.grant_ref.as_deref() != Some(root.grant_ref.as_str()) {
+                        return Err("local_library_directory_binding_mismatch".into());
+                    }
+                    let entry = library.metadata_page(&source, cursor.as_deref(), 1)
+                        .map_err(|e| e.to_string())?.into_iter().next();
+                    let complete = entry.is_none();
+                    if let Some(entry) = entry {
+                        if entry.asset.available && (entry.metadata.is_none() || entry.stale) {
+                            let result = self.command(json!({"version":1,"command":{
+                                "op":"resolveMetadata","handle":handle,"assetId":entry.asset.id}}));
+                            // An unreadable/disappearing file must not prevent tags for
+                            // the rest of the folder. Never erase prior metadata here.
+                            if let Err(error) = result {
+                                if !matches!(error.as_str(), "local_library_asset_io"
+                                    | "local_library_asset_file_missing" | "local_library_asset_not_file"
+                                    | "local_library_asset_link"
+                                    | "local_library_asset_permission_denied") {
+                                    return Err(error);
+                                }
+                            }
+                        }
+                        self.scan.as_mut().unwrap().metadata_cursor = Some(entry.asset.id);
+                    }
+                    json!({"examined":0,"skipped":0,"imported":0,"complete":complete,
+                        "enriching":!complete,"nextSequence":next.to_string()})
+                } else {
+                    let step = active.scan.step(library, budget).map_err(|e| e.to_string())?;
+                    active.enriching = step.complete;
+                    json!({"examined":step.examined,"skipped":step.skipped,
+                        "imported":step.imported,"complete":false,"enriching":step.complete,
+                        "nextSequence":next.to_string()})
+                };
+                let active = self.scan.as_mut().unwrap();
                 active.last = Some((sequence, budget, response.clone()));
                 active.next = next;
                 Ok(response)

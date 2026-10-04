@@ -205,11 +205,13 @@ class LocalDirectoryStep {
       skipped = json['skipped'] as int,
       imported = json['imported'] as int,
       complete = json['complete'] as bool,
+      enriching = json['enriching'] == true,
       nextSequence = json['nextSequence'] as String;
   final int examined;
   final int skipped;
   final int imported;
   final bool complete;
+  final bool enriching;
   final String nextSequence;
 }
 

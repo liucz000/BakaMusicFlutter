@@ -32,6 +32,8 @@ class LocalImportController extends ChangeNotifier {
   int get skipped => _skipped;
   int get imported => _imported;
   Object? get error => _error;
+  bool get enriching => _enriching;
+  bool _enriching = false;
   bool get hasSession => _session != null;
   LocalDirectorySession? _session;
   String _sequence = '0';
@@ -68,6 +70,7 @@ class LocalImportController extends ChangeNotifier {
       _examined = _skipped = _imported = 0;
       _sequence = '0';
       _complete = false;
+      _enriching = false;
       _publish(LocalImportPhase.starting);
       try {
         _session = await library.startDirectoryImport(
@@ -104,6 +107,7 @@ class LocalImportController extends ChangeNotifier {
             _skipped += step.skipped;
             _imported += step.imported;
             _complete = step.complete;
+            _enriching = step.enriching;
             if (_complete) {
               _running = false;
               await library.releaseDirectoryImport(_session!);
@@ -128,7 +132,7 @@ class LocalImportController extends ChangeNotifier {
       _running = false;
       if (_session == null || _complete) return;
       try {
-        await library.pauseDirectoryImport(_session!);
+        if (!_enriching) await library.pauseDirectoryImport(_session!);
         _publish(LocalImportPhase.paused);
       } catch (failure) {
         _publish(LocalImportPhase.error, failure);
@@ -154,7 +158,8 @@ class LocalImportController extends ChangeNotifier {
         _checkOpen();
         if (progress.generation != _session!.generation ||
             (progress.state != LocalScanState.running &&
-                progress.state != LocalScanState.paused)) {
+                progress.state != LocalScanState.paused &&
+                !(_enriching && progress.state == LocalScanState.complete))) {
           throw StateError('import_session_stale');
         }
         if (progress.state == LocalScanState.paused) {

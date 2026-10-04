@@ -24,6 +24,8 @@
 
 Android 的 `BAKA_LOCAL_STARTUP` 开发入口还提供本地/在线两份队列草稿，复用同一个队列面板。查看及整理保留的草稿不会切换当前播放；“播放这份队列”或点选草稿歌曲才明确采用，跨侧“下一首播放”提示实际加入的草稿。未解锁不显示在线草稿。默认入口迁移与真机验收尚未完成，详见 [工作区使用说明](docs/design/local-music/WORKSPACE_HELP.md) 和 [P0 进度](docs/design/local-music/P0_STATUS.md)。
 
+Android 本地目录导入在登记原文件后分步补全歌曲标签，完成后无需先播放即可按内嵌标题找歌；补全可暂停或取消，已入库内容保留，不复制音频。当前仍是 opt-in 入口；默认迁移、真机及支持范围待验，见 [本地交付计划](docs/design/local-music/PRODUCT_DELIVERY_PLAN.md) 与 [Android 运行证据](docs/design/local-music/ANDROID_RUNTIME_REVIEW.md)。
+
 ## 图标与壁纸
 
 在「设置 → 外观 → 图标与壁纸」分别更换桌面图标、启动图案和壁纸。每项都可单独选择图片或恢复默认，也可让桌面图标与启动图案使用同一张图片，之后仍可分别更换。

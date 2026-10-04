@@ -930,6 +930,7 @@
   "正在打开本地曲库…": "Opening local library…",
   "正在读取来源…": "Loading sources…",
   "正在读取曲目…": "Loading tracks…",
+  "正在补全歌曲信息": "Reading song details",
   "正在扫描音乐目录": "Scanning music folder",
   "正在准备导入": "Preparing import",
   "重新选择目录": "Choose a different folder",
