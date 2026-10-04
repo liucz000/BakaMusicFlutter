@@ -1105,8 +1105,18 @@ unsafe fn call_impl(
         );
     }
     if entry == "__mvDownload" {
+        let task = match args.first().and_then(|request| request.get("taskLease")) {
+            Some(serde_json::Value::String(lease)) => {
+                if !platform.is_empty() || args.len() != 1 || args[0]["operation"] != "start" {
+                    return Err("workspace_download_invalid_envelope".into());
+                }
+                Some(engine.download_tasks.lock().map_err(|_| "workspace_download_owner_poisoned")?.claim_mv(lease)?)
+            }
+            Some(_) => return Err("workspace_download_invalid_lease".into()),
+            None => None,
+        };
         return to_c_string(
-            video_download::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
+            video_download::command_with_task(&engine.rt, &engine.lx_network.workspace, &args, task.as_ref())?.to_string(),
         );
     }
     if entry == "__mvProbeSize" {

@@ -66,10 +66,20 @@ async fn network_wait<T>(
     }
 }
 
+#[cfg(test)]
 pub fn command(
     rt: &tokio::runtime::Runtime,
     workspace: &WorkspaceTransport,
     args: &[Value],
+) -> Result<Value, String> {
+    command_with_task(rt, workspace, args, None)
+}
+
+pub fn command_with_task(
+    rt: &tokio::runtime::Runtime,
+    workspace: &WorkspaceTransport,
+    args: &[Value],
+    task: Option<&WorkspaceRequestGuard>,
 ) -> Result<Value, String> {
     let request = args.first().ok_or("missing MV download request")?;
     match request["operation"].as_str().unwrap_or("") {
@@ -84,7 +94,10 @@ pub fn command(
             let source = request["source"].clone();
             let destination = PathBuf::from(destination);
             let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
-            let admission = workspace.admit(NetworkCapability::Download)?;
+            let admission = match task {
+                Some(task) => { task.current_download()?; task.admit_followup()? },
+                None => workspace.admit(NetworkCapability::Download)?,
+            };
             let job = Arc::new(Job {
                 admission: Some(admission.guard()),
                 ..Job::default()
@@ -487,35 +500,47 @@ mod tests {
     fn transfers_with_headers_fallback_and_collision_without_overwrite() {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = server.local_addr().unwrap();
+        server.set_nonblocking(true).unwrap();
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = calls.clone();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let worker = std::thread::spawn(move || {
-            for i in 0..2 {
-                let (mut stream, _) = server.accept().unwrap();
-                let request = read_request(&mut stream);
-                assert!(request
-                    .to_ascii_lowercase()
-                    .contains("referer: https://mv.test/"));
-                if i == 0 {
-                    stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-                } else {
-                    let body = mp4();
-                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
-                    stream.write_all(&body).unwrap();
-                }
-                finish_response(&mut stream);
-            }
+            tokio::runtime::Runtime::new().unwrap().block_on(async move {
+                let handler = move |uri: axum::http::Uri, headers: axum::http::HeaderMap| {
+                    let seen = seen.clone();
+                    async move {
+                        assert_eq!(headers["referer"], "https://mv.test/");
+                        seen.lock().unwrap().push(uri.path().to_owned());
+                        match uri.path() {
+                            "/bad" => axum::response::Response::builder().status(403)
+                                .body(axum::body::Body::empty()).unwrap(),
+                            "/good" => axum::response::Response::builder().header("content-type", "video/mp4")
+                                .body(axum::body::Body::from(mp4())).unwrap(),
+                            _ => panic!("unexpected MV fallback fixture path"),
+                        }
+                    }
+                };
+                let app = axum::Router::new().route("/bad", axum::routing::get(handler.clone()))
+                    .route("/good", axum::routing::get(handler));
+                axum::serve(tokio::net::TcpListener::from_std(server).unwrap(), app)
+                    .with_graceful_shutdown(async { let _ = stop_rx.await; }).await.unwrap();
+            });
         });
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("test.mp4");
         std::fs::write(&path, b"original").unwrap();
         let job = Job::default();
-        tokio::runtime::Runtime::new().unwrap().block_on(transfer(&json!({"url":format!("http://{address}/bad"), "backupUrls":[format!("http://{address}/good")], "headers":{"Referer":"https://mv.test/"}}), &path, &job)).unwrap();
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(transfer(&json!({"url":format!("http://{address}/bad"), "backupUrls":[format!("http://{address}/good")], "headers":{"Referer":"https://mv.test/"}}), &path, &job));
+        let _ = stop_tx.send(());
+        worker.join().unwrap();
+        result.unwrap();
+        assert_eq!(*calls.lock().unwrap(), vec!["/bad", "/good"]);
         assert_eq!(std::fs::read(path).unwrap(), b"original");
         assert_eq!(
             std::fs::read(directory.path().join("test (1).mp4")).unwrap(),
             mp4()
         );
         assert_eq!(directory.path().read_dir().unwrap().count(), 2);
-        worker.join().unwrap();
     }
     #[test]
     fn cancelled_jobs_never_create_final_files() {
@@ -642,3 +667,6 @@ mod tests {
         .unwrap()
     }
 }
+
+#[cfg(test)]
+mod task_tests;

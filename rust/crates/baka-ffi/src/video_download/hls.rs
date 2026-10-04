@@ -305,50 +305,50 @@ mod tests {
         iv[15] = 5;
         let encrypted = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &iv.into())
             .encrypt_padded_vec_mut::<Pkcs7>(&ts);
+        server.set_nonblocking(true).unwrap();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = calls.clone();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let worker = std::thread::spawn(move || {
-            for _ in 0..4 {
-                let (mut socket, _) = server.accept().unwrap();
-                let mut request = [0u8; 4096];
-                let count = socket.read(&mut request).unwrap();
-                let request = String::from_utf8_lossy(&request[..count]);
-                assert!(request
-                    .to_ascii_lowercase()
-                    .contains("referer: https://mv.test/"));
-                let (status, extra, body) = if request.starts_with("GET /master") {
-                    ("200 OK",String::new(),b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1920x1080\nmedia/list.m3u8\n".to_vec())
-                } else if request.starts_with("GET /media/list") {
-                    ("200 OK",String::new(),format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-KEY:METHOD=AES-128,URI=\"../key\"\n#EXTINF:4,\n#EXT-X-BYTERANGE:{}@8\n../segment\n#EXT-X-ENDLIST\n",encrypted.len()).into_bytes())
-                } else if request.starts_with("GET /key") {
-                    ("200 OK", String::new(), key.to_vec())
-                } else {
-                    assert!(request
-                        .to_ascii_lowercase()
-                        .contains(&format!("range: bytes=8-{}", encrypted.len() + 7)));
-                    (
-                        "206 Partial Content",
-                        format!(
-                            "Content-Range: bytes 8-{}/{}\r\n",
-                            encrypted.len() + 7,
-                            encrypted.len() + 8
-                        ),
-                        encrypted.clone(),
-                    )
+            tokio::runtime::Runtime::new().unwrap().block_on(async move {
+                let handler = move |uri: axum::http::Uri, headers: axum::http::HeaderMap| {
+                    let encrypted = encrypted.clone(); let seen = seen.clone();
+                    async move {
+                        seen.fetch_add(1, Ordering::SeqCst);
+                        assert_eq!(headers["referer"], "https://mv.test/");
+                        let (status, range, body) = match uri.path() {
+                            "/master" => (200, None, b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1920x1080\nmedia/list.m3u8\n".to_vec()),
+                            "/media/list.m3u8" => (200, None, format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-KEY:METHOD=AES-128,URI=\"../key\"\n#EXTINF:4,\n#EXT-X-BYTERANGE:{}@8\n../segment\n#EXT-X-ENDLIST\n", encrypted.len()).into_bytes()),
+                            "/key" => (200, None, key.to_vec()),
+                            "/segment" => {
+                                assert_eq!(headers["range"], format!("bytes=8-{}", encrypted.len() + 7));
+                                (206, Some(format!("bytes 8-{}/{}", encrypted.len()+7, encrypted.len()+8)), encrypted)
+                            }
+                            _ => panic!("unexpected HLS fixture path"),
+                        };
+                        let mut response = axum::response::Response::builder().status(status);
+                        if let Some(range) = range { response = response.header("content-range", range); }
+                        response.body(axum::body::Body::from(body)).unwrap()
+                    }
                 };
-                write!(
-                    socket,
-                    "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                )
-                .unwrap();
-                socket.write_all(&body).unwrap();
-            }
+                let app = axum::Router::new()
+                    .route("/master", axum::routing::get(handler.clone()))
+                    .route("/media/list.m3u8", axum::routing::get(handler.clone()))
+                    .route("/key", axum::routing::get(handler.clone()))
+                    .route("/segment", axum::routing::get(handler));
+                axum::serve(tokio::net::TcpListener::from_std(server).unwrap(), app)
+                    .with_graceful_shutdown(async { let _ = stop_rx.await; }).await.unwrap();
+            });
         });
         let dir = tempfile::tempdir().unwrap();
         let job = Job::default();
-        tokio::runtime::Runtime::new().unwrap().block_on(super::super::transfer(&json!({"url":format!("http://{addr}/master"),"mimeType":"application/vnd.apple.mpegurl","height":1080,"headers":{"Referer":"https://mv.test/"}}), &dir.path().join("MV.mp4"), &job)).unwrap();
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(super::super::transfer(&json!({"url":format!("http://{addr}/master"),"mimeType":"application/vnd.apple.mpegurl","height":1080,"headers":{"Referer":"https://mv.test/"}}), &dir.path().join("MV.mp4"), &job));
+        let _ = stop_tx.send(());
+        worker.join().unwrap();
+        result.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
         assert_eq!(std::fs::read(dir.path().join("MV.ts")).unwrap(), expected);
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
-        worker.join().unwrap();
     }
     #[test]
     fn byte_ranges_require_same_resource_and_checked_offsets() {

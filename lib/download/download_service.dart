@@ -1470,6 +1470,7 @@ class DownloadService {
     _update(task);
     final path = await downloadVideoFile(
       bridge: _bridge,
+      taskLease: _nativeTaskLeases[cancellation],
       source: source,
       destination: task.filePath,
       isCancelled: () => cancellation.isCancelled,

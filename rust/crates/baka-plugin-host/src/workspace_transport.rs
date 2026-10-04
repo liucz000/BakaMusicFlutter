@@ -5,7 +5,7 @@ use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 use serde_json::Value;
 use std::{
     future::Future,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}},
 };
 
 #[derive(Default)]
@@ -22,10 +22,12 @@ struct Request {
     capability: NetworkCapability,
     abort: AbortHandle,
     download: Option<CurrentDownload>,
+    retired: Arc<AtomicBool>,
 }
 
 impl State {
     fn current(&self, request: &Request) -> bool {
+        if request.retired.load(Ordering::Acquire) { return false; }
         match &request.permit {
             Some(permit) => self.managed && self.policy.permits_chain(permit, request.capability, request.chain),
             None => !self.managed,
@@ -56,7 +58,7 @@ impl WorkspaceRequestGuard {
         let mut state = self.transport.0.lock().map_err(|_| "workspace_policy_poisoned")?;
         if !state.current(&self.request) { return Err("workspace_request_expired".into()); }
         Ok(self.transport.register(&mut state, self.request.capability,
-            self.request.permit.clone(), self.request.chain, self.request.download.clone()))
+            self.request.permit.clone(), self.request.chain, self.request.download.clone(), Some(self.request.retired.clone())))
     }
 
     /// The playback owner supplies the installed session/track identity. A
@@ -74,6 +76,25 @@ impl WorkspaceRequestGuard {
     /// Identity comes from native admission, never from the selection payload.
     pub fn current_download(&self) -> Result<CurrentDownload, String> {
         self.publish(|| self.request.download.clone().ok_or_else(|| "workspace_current_download_unowned".into()))
+    }
+
+    /// Retire the task chain even while general online capabilities remain open.
+    /// Children share the terminal flag; release cannot leave an orphaned body.
+    pub fn retire_download_task(&self) -> Result<Value, String> {
+        let download = self.request.download.as_ref().ok_or("workspace_current_download_unowned")?;
+        let mut state = self.transport.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        self.request.retired.store(true, Ordering::Release);
+        for request in state.active.iter().filter_map(Weak::upgrade) {
+            if request.chain == self.request.chain { request.abort.abort(); }
+        }
+        let (task_id, generation) = download.identity();
+        let result = state.policy.release_download(task_id, generation);
+        // A failed release can fault policy (for example revision exhaustion).
+        // Invalidate all affected owners, not only this task's children.
+        for request in state.active.iter().filter_map(Weak::upgrade) {
+            if !state.current(&request) { request.abort.abort(); }
+        }
+        result
     }
 
     pub fn release_current_download(&self) -> Result<Value, String> {
@@ -193,7 +214,7 @@ impl WorkspaceTransport {
                 let permit = state.policy.permit(NetworkCapability::Plugin)?;
                 state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
                 let chain = state.next_chain;
-                Some(self.register(&mut state, NetworkCapability::Plugin, Some(permit), chain, None).guard())
+                Some(self.register(&mut state, NetworkCapability::Plugin, Some(permit), chain, None, None).guard())
             } else { None };
             observe(guard)?;
         }
@@ -275,12 +296,12 @@ impl WorkspaceTransport {
         let download = if let Some((task_id, generation)) = download_task {
             Some(CurrentDownload::new(permit.clone().ok_or("workspace_permit_required")?, chain, task_id, generation))
         } else { None };
-        Ok(self.register(&mut state, capability, permit, chain, download))
+        Ok(self.register(&mut state, capability, permit, chain, download, None))
     }
 
-    fn register(&self, state: &mut State, capability: NetworkCapability, permit: Option<Permit>, chain: u64, download: Option<CurrentDownload>) -> WorkspaceRequest {
+    fn register(&self, state: &mut State, capability: NetworkCapability, permit: Option<Permit>, chain: u64, download: Option<CurrentDownload>, retired: Option<Arc<AtomicBool>>) -> WorkspaceRequest {
         let (abort, registration) = AbortHandle::new_pair();
-        let request = Arc::new(Request { permit, chain, capability, abort, download });
+        let request = Arc::new(Request { permit, chain, capability, abort, download, retired: retired.unwrap_or_default() });
         state.active.retain(|request| request.strong_count() > 0);
         state.active.push(Arc::downgrade(&request));
         WorkspaceRequest {

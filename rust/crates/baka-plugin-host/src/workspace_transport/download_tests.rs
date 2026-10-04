@@ -320,7 +320,6 @@ fn old_generation_release_cannot_cancel_reentered_task_with_same_identity() {
 
 #[tokio::test]
 async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     async fn serve() -> (
         String,
         tokio::sync::oneshot::Receiver<()>,
@@ -331,23 +330,48 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
         let url = format!("http://{}/song", listener.local_addr().unwrap());
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (finish_tx, finish_rx) = tokio::sync::oneshot::channel();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let slot = Arc::new(Mutex::new(Some((started_tx, finish_rx, stop_tx))));
+        let app = axum::Router::new().route(
+            "/song",
+            axum::routing::get(move || {
+                let slot = slot.clone();
+                async move {
+                    let (started, finish, stop) = slot.lock().unwrap().take().unwrap();
+                    let stream = futures_util::stream::unfold(
+                        (0u8, Some(started), Some(finish), stop),
+                        |mut state| async move {
+                            let bytes = match state.0 {
+                                0 => {
+                                    state.1.take().unwrap().send(()).unwrap();
+                                    b"part".to_vec()
+                                }
+                                1 => {
+                                    if state.2.take().unwrap().await.is_err() {
+                                        return None;
+                                    }
+                                    b"done".to_vec()
+                                }
+                                _ => return None,
+                            };
+                            state.0 += 1;
+                            Some((Ok::<_, std::io::Error>(bytes), state))
+                        },
+                    );
+                    axum::response::Response::builder()
+                        .header("content-length", "8")
+                        .body(axum::body::Body::from_stream(stream))
+                        .unwrap()
+                }
+            }),
+        );
         let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 512];
-            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
-                let count = socket.read(&mut buffer).await.unwrap();
-                assert!(count > 0);
-                request.extend_from_slice(&buffer[..count]);
-            }
-            socket
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\npart")
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = stop_rx.await;
+                })
                 .await
                 .unwrap();
-            started_tx.send(()).unwrap();
-            if finish_rx.await.is_ok() {
-                let _ = socket.write_all(b"done").await;
-            }
         });
         (url, started_rx, finish_tx, server)
     }

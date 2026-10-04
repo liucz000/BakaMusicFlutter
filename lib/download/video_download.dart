@@ -8,6 +8,7 @@ import '../l10n/strings.dart';
 /// Polls native work; only task state crosses FFI, never video bytes.
 Future<String> downloadVideoFile({
   required RustBridge bridge,
+  String? taskLease,
   required VideoSource source,
   required String destination,
   required bool Function() isCancelled,
@@ -21,6 +22,7 @@ Future<String> downloadVideoFile({
     'operation': 'start',
     'source': source.json,
     'destination': destination,
+    'taskLease': ?taskLease,
   });
   final id = started['id'] as String;
   var sentCancel = false;

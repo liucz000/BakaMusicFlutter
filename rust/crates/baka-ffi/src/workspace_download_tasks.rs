@@ -3,12 +3,13 @@ use baka_core::workspace::{CurrentDownload, Permit};
 use baka_plugin_host::workspace_transport::{WorkspaceRequestGuard, WorkspaceTransport};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct Owner {
     next: u64,
     tasks: HashMap<String, WorkspaceRequestGuard>,
+    mv_claimed: HashSet<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +34,25 @@ enum Command {
     },
 }
 impl Owner {
+    pub fn guard(&self, lease: &str) -> Result<WorkspaceRequestGuard, String> {
+        let guard = self
+            .tasks
+            .get(lease)
+            .ok_or("workspace_download_task_expired")?;
+        if !guard.is_current() {
+            return Err("workspace_download_task_expired".into());
+        }
+        Ok(guard.clone())
+    }
+
+    pub fn claim_mv(&mut self, lease: &str) -> Result<WorkspaceRequestGuard, String> {
+        let guard = self.guard(lease)?;
+        if !self.mv_claimed.insert(lease.to_owned()) {
+            return Err("workspace_download_task_transfer_claimed".into());
+        }
+        Ok(guard)
+    }
+
     pub fn command(&mut self, gate: &WorkspaceTransport, value: Value) -> Result<Value, String> {
         let envelope: Envelope =
             serde_json::from_value(value).map_err(|_| "workspace_download_invalid_command")?;
@@ -52,6 +72,8 @@ impl Owner {
                     return Err("workspace_download_invalid_generation".into());
                 }
                 self.tasks.retain(|_, guard| guard.is_current());
+                self.mv_claimed
+                    .retain(|lease| self.tasks.contains_key(lease));
                 if self.tasks.len() >= 128 {
                     return Err("workspace_download_owner_limit".into());
                 }
@@ -82,10 +104,11 @@ impl Owner {
                     .is_some_and(WorkspaceRequestGuard::is_current)
             )),
             Command::Release { lease } => {
+                self.mv_claimed.remove(&lease);
                 let Some(guard) = self.tasks.remove(&lease) else {
                     return Ok(json!(false));
                 };
-                guard.release_current_download()?;
+                guard.retire_download_task()?;
                 Ok(json!(true))
             }
         }
