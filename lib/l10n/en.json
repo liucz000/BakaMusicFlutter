@@ -982,5 +982,7 @@
   "全部本地音乐": "All local music",
   "当前来源": "Current location",
   "云备份操作已停止。切换到在线后重试。": "Cloud backup stopped. Switch to online and try again.",
-  "创建并添加": "Create and add"
+  "创建并添加": "Create and add",
+  "本地曲库暂时不可用，请返回曲库后重试。": "Local library is unavailable. Return to your library and try again.",
+  "操作失败，请重试。": "Could not complete the action. Please try again."
 }

@@ -1,6 +1,6 @@
 # BakaMusic「表里」本地音乐设计
 
-2026-09-20 · 设计提案，尚未接入生产应用。配套原型：[prototype.html](prototype.html)。
+2026-09-20 · 原始设计提案。当前已部分接入 opt-in 生产入口，默认入口与 P0 发布验收尚未闭合。配套原型：[prototype.html](prototype.html)。
 
 正式开发已启动，模块实现、验证结果与未接线范围见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。2026-10-04 的产品交付复盘与 P0 收尾顺序见 [PRODUCT_DELIVERY_PLAN.md](PRODUCT_DELIVERY_PLAN.md)，总状态见 [P0_STATUS.md](P0_STATUS.md)。
 
@@ -404,3 +404,6 @@ LyricDocument(trackId, revision, source, indexedText, timedLines)
 ### P0 普通歌单交互补充（2026-10-04）
 
 从歌曲的“添加到歌单”入口新建目标时，使用“创建并添加”一次确认，成功返回原列表并保留搜索状态，不改变播放队列。Rust 原子创建歌单和加入首个稳定 track_id/asset_id 对应成员，身份不匹配或写入失败回滚，不留下空歌单。失联歌曲的既有索引仍可整理；不得复制或回退导入音频。失败保留名称与展开状态，等待期间防重复，离开后的完成回调不再退出其他页面。普通歌单根页仍可创建空歌单；此补充不扩大 P0 范围。交互参考与证据边界见 UI_REVIEW.md，工作顺序见 PRODUCT_DELIVERY_PLAN.md。
+
+
+共享播放器和队列的本地歌曲操作使用同一原生本地曲库与歌单选择页，不将其写入在线歌单。传递稳定歌曲/资产引用由 Rust 校验；原来源失联时整理索引无需读取或复制音频。共享菜单按歌曲类型提供适用动作，本地不出现歌曲下载、在线搜索及远端身份跳转，在线行为保留。主机整合证据见 UI_REVIEW.md，不代替设备听歌流程验收。

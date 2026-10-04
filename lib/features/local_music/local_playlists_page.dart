@@ -26,13 +26,17 @@ class LocalPlaylistsPage extends StatefulWidget {
     required this.onPlay,
     this.onPlayQueue,
     this.addEntry,
+    this.addTarget,
     this.root = false,
-  });
+  }) : assert(addEntry == null || addTarget == null);
   final bool root;
   final LocalLibraryService library;
   final Future<void> Function(Track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
   final LocalMetadataEntry? addEntry;
+
+  /// Stable identities from the shared player; Rust validates the pair.
+  final ({String trackId, String assetId})? addTarget;
 
   @override
   State<LocalPlaylistsPage> createState() => _LocalPlaylistsPageState();
@@ -51,6 +55,14 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   bool _tooLarge = false;
   bool _refreshPending = false;
   bool _nameRequired = false;
+
+  ({String trackId, String assetId})? get _addTarget {
+    final entry = widget.addEntry;
+    return widget.addTarget ??
+        (entry == null
+            ? null
+            : (trackId: entry.asset.trackId, assetId: entry.asset.id));
+  }
 
   @override
   void initState() {
@@ -151,16 +163,16 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
     setState(() => _nameRequired = false);
     final selected = _selected;
-    final entry = widget.addEntry;
+    final target = _addTarget;
     final route = ModalRoute.of(context);
     await _run(() async {
       if (selected != null) {
         await widget.library.renamePlaylist(selected.id, name);
-      } else if (entry != null) {
+      } else if (target != null) {
         await widget.library.createPlaylistWithTrack(
           name,
-          trackId: entry.asset.trackId,
-          assetId: entry.asset.id,
+          trackId: target.trackId,
+          assetId: target.assetId,
         );
         if (mounted && route?.isCurrent == true) {
           Navigator.of(context).pop(true);
@@ -176,14 +188,14 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   }
 
   Future<void> _choose(LocalPlaylist playlist) async {
-    final entry = widget.addEntry;
-    if (entry != null) {
+    final target = _addTarget;
+    if (target != null) {
       final route = ModalRoute.of(context);
       await _run(() async {
         await widget.library.setPlaylistTrack(
           playlist.id,
-          trackId: entry.asset.trackId,
-          assetId: entry.asset.id,
+          trackId: target.trackId,
+          assetId: target.assetId,
           present: true,
         );
         if (mounted && route?.isCurrent == true) {
@@ -344,9 +356,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           ? null
           : MiuixSmallTopAppBar(
               title: tr(
-                widget.addEntry == null
-                    ? (widget.root ? '歌单' : '本地歌单')
-                    : '添加到本地歌单',
+                _addTarget == null ? (widget.root ? '歌单' : '本地歌单') : '添加到本地歌单',
               ),
               navigationIcon: widget.root
                   ? null
@@ -363,7 +373,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           controller: _scroll,
           padding: insets + const EdgeInsets.fromLTRB(20, 12, 20, 24),
           children: [
-            if (selected == null && widget.addEntry == null)
+            if (selected == null && _addTarget == null)
               _card(
                 Row(
                   children: [
@@ -501,7 +511,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                             tr(
                               selected != null
                                   ? '保存名称'
-                                  : widget.addEntry != null
+                                  : _addTarget != null
                                   ? '创建并添加'
                                   : '创建',
                             ),
@@ -576,11 +586,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                         ),
                       ),
                       IconButton(
-                        tooltip: tr(
-                          widget.addEntry == null ? '打开歌单' : '添加到此歌单',
-                        ),
+                        tooltip: tr(_addTarget == null ? '打开歌单' : '添加到此歌单'),
                         icon: Icon(
-                          widget.addEntry == null
+                          _addTarget == null
                               ? Icons.chevron_right_rounded
                               : Icons.add_rounded,
                         ),

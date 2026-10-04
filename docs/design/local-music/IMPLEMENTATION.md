@@ -2349,3 +2349,16 @@ cargo build --manifest-path rust/Cargo.toml -p baka-ffi通过，测试DLL与构�
 - dart analyze lib/features/local_music/local_playlists_page.dart lib/services/local_library_service.dart test/local_playlists_page_test.dart test/local_library_service_test.dart：无问题。新增英文/繁中已生成目录并通过本地化回归。
 
 以上为 Windows 主机证据，未运行 Halcyon 或新增 Android/iOS 设备验收。不把单条主机流程等同完整产品体验；完整生产听歌/重启、默认入口迁移、冻结清单剩余接线、SAF 支持范围及发布设备验收继续待完成。复盘经验与重新排序已同步 PRODUCT_DELIVERY_PLAN.md；P0 未完成、P1 未启动。
+
+
+## P0 用户流程：共享播放器加入本地歌单（2026-10-04）
+
+对应工作包 2 的共享播放器/普通歌单整合条件。源码发现 showTrackActions 本地收藏已接原生库，但 playlist 分支仍使用旧在线 LibraryService.playlists/createPlaylist/addToPlaylist，造成整理结果不出现在本地歌单页。现以 localLibraryFor 验证绑定和非空稳定引用，打开已有 LocalPlaylistsPage（AdaptivePageRoute），通过 addTarget 身份记录复用原生加入及原子创建；旧 addEntry 调用保持兼容。Rust 校验身份和事务，不为歌曲操作重新解析媒体、不在 Flutter 构造索引元数据、无音乐复制。
+
+本地菜单隐藏歌曲下载、在线歌词/封面搜索及远端身份/分享/MV；保留现有收藏、下一首、偏移/倍速和歌词/封面保存。缺本地绑定给用户返回曲库重试的提示，操作错误不输出 native 标识或路径，补齐英文/繁中。在线分支与既有动作保持；真实菜单测试滚动到长菜单项目检验可达性。
+
+新增 local_track_actions_test.dart 的 6 项回归使用真实 Rust C ABI/索引、独立本地与旧在线数据库和受控音频 sink，覆盖收藏、失联加入、原子创建与重开库成员、错误身份无空目标/草稿保留、缺绑定无在线回退及在线原菜单。测试音频调用为零、队列为空保持，不把此条件声称为设备正在播放时的连续性证据。
+
+验证：flutter test test/local_track_actions_test.dart test/local_playlists_page_test.dart test/local_playback_test.dart test/local_all_favorites_test.dart test/workspace_queue_panel_test.dart test/track_identity_navigation_test.dart test/track_identity_menu_test.dart test/localization_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart：80 项通过。dart analyze lib/widgets/track_actions.dart lib/features/local_music/local_playlists_page.dart lib/services/library_service.dart test/local_track_actions_test.dart：无问题。原生生产代码未改变，本轮没有重新构建或声称 Rust 全套验证；FFI DLL 沿用上一提交已构建版本。
+
+回归搭建中修正了 fixture 的数据库目录创建、真实 isolate/sqflite 的 runAsync 等待、快捷图标实际点击目标和长菜单懒加载滚动。此前失败测试等待未结束，确认进程与命令后终止本次测试子进程以释放 sqlite3.dll，再修正 fixture 重跑；最终组合成功。两个数据库在 fixture 退出时显式关闭，避免 Windows 文件占用。均为 Windows 主机证据；未新增 Android/iOS 或 Halcyon 运行证据。完整产品流程、默认入口迁移和冻结清单剩余发布条件保持待验。

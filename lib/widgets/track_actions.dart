@@ -1,3 +1,4 @@
+import '../features/local_music/local_playlists_page.dart';
 import '../features/queue/queue_insertion_feedback.dart';
 
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
@@ -33,7 +34,7 @@ Future<void> showTrackActions(
 }) async {
   TrackIdentityMenu? identity;
   try {
-    identity = await TrackIdentityMenu.load(track);
+    if (!track.isLocal) identity = await TrackIdentityMenu.load(track);
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
@@ -45,8 +46,13 @@ Future<void> showTrackActions(
     favorite = await LibraryService.instance.isFavorite(track);
   } catch (e) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(tr("收藏状态加载失败：{0}", [e]))));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          track.isLocal ? tr("本地曲库暂时不可用，请返回曲库后重试。") : tr("收藏状态加载失败：{0}", [e]),
+        ),
+      ),
+    );
     return;
   }
   if (!context.mounted) return;
@@ -113,29 +119,34 @@ Future<void> showTrackActions(
         tr("下一首播放"),
         iconWidget: const TrackActionIcon(TrackActionIconKind.playNext),
       ),
-      BakaMenuItem(
-        'download',
-        tr("下载"),
-        iconWidget: const TrackActionIcon(TrackActionIconKind.download),
-      ),
+      if (!track.isLocal)
+        BakaMenuItem(
+          'download',
+          tr("下载"),
+          iconWidget: const TrackActionIcon(TrackActionIconKind.download),
+        ),
     ],
     items: [
       ...?identity?.items,
-      if (track.platform != '本地')
+      if (!track.isLocal && track.platform != '本地')
         BakaMenuItem('share', tr("分享歌曲"), icon: Icons.share_rounded),
-      if (RustBridge.isReady && RustBridge.instance.canPlayMusicVideo(track))
+      if (!track.isLocal &&
+          RustBridge.isReady &&
+          RustBridge.instance.canPlayMusicVideo(track))
         BakaMenuItem('mv', tr("播放 MV"), icon: Icons.music_video_rounded),
       if (fromPlayer) ...[
-        BakaMenuItem(
-          'search',
-          tr("搜索歌词"),
-          iconWidget: const TrackActionIcon(TrackActionIconKind.searchLyrics),
-        ),
-        BakaMenuItem(
-          'cover',
-          tr("搜索封面"),
-          iconWidget: const TrackActionIcon(TrackActionIconKind.searchCover),
-        ),
+        if (!track.isLocal)
+          BakaMenuItem(
+            'search',
+            tr("搜索歌词"),
+            iconWidget: const TrackActionIcon(TrackActionIconKind.searchLyrics),
+          ),
+        if (!track.isLocal)
+          BakaMenuItem(
+            'cover',
+            tr("搜索封面"),
+            iconWidget: const TrackActionIcon(TrackActionIconKind.searchCover),
+          ),
         BakaMenuItem(
           'lrc',
           tr("下载歌词 LRC"),
@@ -339,6 +350,27 @@ Future<void> showTrackActions(
       case 'remove':
         await onRemove!();
       case 'playlist':
+        if (track.isLocal) {
+          final library = await LibraryService.instance.localLibraryFor(track);
+          if (!context.mounted) return;
+          final added = await Navigator.of(context).push<bool>(
+            AdaptivePageRoute<bool>(
+              builder: (_) => LocalPlaylistsPage(
+                library: library,
+                onPlay: (song) => PlayerService.instance.playFromList([song]),
+                addTarget: (
+                  trackId: track.id as String,
+                  assetId: track.raw['assetId'] as String,
+                ),
+              ),
+            ),
+          );
+          if (added == true && context.mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(tr('已添加到歌单'))));
+          }
+          return;
+        }
         final playlists = await LibraryService.instance.playlists();
         if (!context.mounted) return;
         final id = await showBakaChoices<String>(
@@ -394,8 +426,21 @@ Future<void> showTrackActions(
     }
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(tr("操作失败：{0}", [e]))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            track.isLocal
+                ? tr(
+                    action == 'playlist'
+                        ? '歌单操作失败，请重试。'
+                        : action == 'favorite'
+                        ? '收藏更新失败，请重试。'
+                        : '操作失败，请重试。',
+                  )
+                : tr("操作失败：{0}", [e]),
+          ),
+        ),
+      );
     }
   }
 }

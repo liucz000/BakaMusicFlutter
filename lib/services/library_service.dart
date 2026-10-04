@@ -117,10 +117,17 @@ class LibraryService {
     _instance?.favoritesRevision.value++;
   }
 
-  Future<LocalLibraryService> _localFavorites(Track track) async {
+  /// Shared player actions use the same native library as local browsing.
+  /// This binding grants no file access; native commands validate identities.
+  Future<LocalLibraryService> localLibraryFor(Track track) async {
     final library = _localLibrary;
     final assetId = track.raw['assetId'];
-    if (library == null || assetId is! String || track.id is! String) {
+    if (!track.isLocal ||
+        library == null ||
+        assetId is! String ||
+        assetId.isEmpty ||
+        track.id is! String ||
+        (track.id as String).isEmpty) {
       throw StateError('local_favorite_library_unavailable');
     }
     return library;
@@ -209,7 +216,7 @@ class LibraryService {
 
   Future<bool> isFavorite(Track track) async {
     if (track.isLocal) {
-      return (await _localFavorites(track)).isFavorite(track.id as String);
+      return (await localLibraryFor(track)).isFavorite(track.id as String);
     }
     final rows = await _database.query(
       'favorites',
@@ -223,7 +230,7 @@ class LibraryService {
   /// 返回切换后的状态（true = 已收藏）。
   Future<bool> toggleFavorite(Track track) async {
     if (track.isLocal) {
-      final library = await _localFavorites(track);
+      final library = await localLibraryFor(track);
       final favorite = !await library.isFavorite(track.id as String);
       await library.setFavorite(
         trackId: track.id as String,
@@ -273,7 +280,7 @@ class LibraryService {
 
   Future<void> removeFavorite(Track track) async {
     if (track.isLocal) {
-      final library = await _localFavorites(track);
+      final library = await localLibraryFor(track);
       await library.setFavorite(
         trackId: track.id as String,
         assetId: track.raw['assetId'] as String,
