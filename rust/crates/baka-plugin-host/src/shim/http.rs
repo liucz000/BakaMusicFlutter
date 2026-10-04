@@ -49,7 +49,7 @@ struct HttpConfig {
 
 #[derive(Clone)]
 pub struct HttpShim {
-    workspace: crate::workspace_transport::WorkspaceTransport,
+    network: crate::lx_network::LxNetwork,
     client: Arc<OnceLock<std::result::Result<reqwest::Client, String>>>,
 }
 
@@ -59,8 +59,12 @@ impl HttpShim {
     }
 
     pub fn with_workspace(workspace: crate::workspace_transport::WorkspaceTransport) -> Self {
+        Self::with_network(crate::lx_network::LxNetwork::with_workspace(workspace))
+    }
+
+    pub fn with_network(network: crate::lx_network::LxNetwork) -> Self {
         Self {
-            workspace,
+            network,
             client: Arc::new(OnceLock::new()),
         }
     }
@@ -68,7 +72,7 @@ impl HttpShim {
     // Most plugins only declare metadata at startup. Build their HTTP client
     // on the first request, sharing it across calls but never across plugins.
     fn client(&self) -> std::result::Result<reqwest::Client, String> {
-        let workspace = self.workspace.clone();
+        let workspace = self.network.clone();
         self.client
             .get_or_init(|| {
                 reqwest::Client::builder()
@@ -114,8 +118,10 @@ impl HttpShim {
             Ok(c) => c,
             Err(e) => return error_envelope(format!("bad axios config: {e}")),
         };
-        self.workspace
-            .run(baka_core::workspace::NetworkCapability::Plugin, async {
+        let request = match self.network.admit(baka_core::workspace::NetworkCapability::Plugin) {
+            Ok(request) => request, Err(error) => return error_envelope(error),
+        };
+        request.run(async {
                 let client = self.client()?;
                 Ok(self.perform(client, config).await)
             })

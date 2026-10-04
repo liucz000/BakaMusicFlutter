@@ -15,9 +15,30 @@ struct State {
 pub struct LxNetwork {
     state: Arc<Mutex<State>>,
     pub workspace: crate::workspace_transport::WorkspaceTransport,
+    task: Option<crate::workspace_transport::WorkspaceRequestGuard>,
 }
 
 impl LxNetwork {
+    pub fn with_workspace(workspace: crate::workspace_transport::WorkspaceTransport) -> Self {
+        Self { workspace, ..Default::default() }
+    }
+    /// A disposable resolver context inherits one native download chain.
+    /// Its cached client must never share an ordinary host's redirect policy.
+    pub fn for_download(&self, task: &crate::workspace_transport::WorkspaceRequestGuard) -> Result<Self, String> {
+        task.current_download()?;
+        let state = self.state.lock().map_err(|_| "LX network state poisoned")?;
+        Ok(Self { state: Arc::new(Mutex::new(State { proxy: state.proxy.clone(), probe: state.probe, client: None })), workspace: self.workspace.clone(), task: Some(task.clone()) })
+    }
+    pub fn allowed(&self) -> bool {
+        self.task.as_ref().map_or_else(|| self.workspace.allowed(), |task| task.is_current())
+    }
+    pub fn admit(&self, capability: baka_core::workspace::NetworkCapability) -> Result<crate::workspace_transport::WorkspaceRequest, String> {
+        match &self.task {
+            Some(task) if matches!(capability, baka_core::workspace::NetworkCapability::Plugin | baka_core::workspace::NetworkCapability::Stream) => task.admit_followup(),
+            Some(_) => Err("workspace_download_invalid_child_capability".into()),
+            None => self.workspace.admit(capability),
+        }
+    }
     pub fn configure(&self, proxy: Option<&str>, probe: bool) -> Result<(), String> {
         let proxy = proxy.filter(|s| !s.trim().is_empty()).map(str::trim);
         if let Some(proxy) = proxy {
@@ -36,17 +57,18 @@ impl LxNetwork {
     }
 
     pub fn client(&self) -> Result<Client, String> {
-        if !self.workspace.allowed() {
+        if !self.allowed() {
             return Err("workspace_network_disabled".into());
         }
         let policy = self.workspace.clone();
+        let task = self.task.clone();
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(client) = &state.client {
             return Ok(client.clone());
         }
         let mut builder =
             Client::builder().redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if !policy.allowed() {
+                if !task.as_ref().map_or_else(|| policy.allowed(), |task| task.is_current()) {
                     attempt.error("workspace_network_disabled")
                 } else if !matches!(attempt.url().scheme(), "http" | "https") {
                     attempt.error("LX redirect protocol is not accepted")
@@ -71,8 +93,9 @@ impl LxNetwork {
     /// Drop the stream immediately after headers, even if Range is ignored.
     /// Only HTTP status failures are retryable, matching the desktop manager.
     pub async fn probe(&self, url: &str) -> Result<(), (String, bool)> {
-        self.workspace
-            .run(baka_core::workspace::NetworkCapability::Stream, async {
+        self.admit(baka_core::workspace::NetworkCapability::Stream)
+            .map_err(|e| (e, false))?
+            .run(async {
                 Ok(self.probe_transport(url).await)
             })
             .await

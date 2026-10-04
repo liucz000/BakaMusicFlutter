@@ -66,6 +66,16 @@ class QualityResolver {
       ? _resolveLocal(track).then((media) => media.source)
       : _bridge.getMediaSource(track, quality: quality);
 
+  Future<MediaSource> resolveDownloadOnce(
+    Track track,
+    String quality, {
+    required String taskLease,
+  }) => _bridge.getDownloadMediaSource(
+    track,
+    quality: quality,
+    taskLease: taskLease,
+  );
+
   /// Resolves a source while retaining the actual quality and fallback track.
   /// Downloads need both values for filename templates and embedded metadata.
   Future<ResolvedMedia> resolveDetailed(

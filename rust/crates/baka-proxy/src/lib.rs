@@ -170,6 +170,25 @@ impl MediaProxy {
 
     /// Apply the MusicFree/BakaMusic ekey/cek result contract before returning to Dart.
     pub async fn resolve(&self, source: Value) -> Result<Value> {
+        self.resolve_inner(source, &self.shared.client, None).await
+    }
+
+    /// Decoder discovery and subsequent reads retain the download owner too.
+    pub async fn resolve_download(&self, source: Value, guard: &WorkspaceRequestGuard) -> Result<Value> {
+        guard.current_download()?;
+        let redirect = guard.clone();
+        let client = Client::builder().no_proxy().no_gzip().no_brotli().no_deflate().no_zstd()
+            .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if !redirect.is_current() { attempt.error("workspace_request_expired") }
+                else if attempt.previous().len() >= 5 { attempt.error("media_redirect_limit") }
+                else if !matches!(attempt.url().scheme(), "http" | "https") || !attempt.url().username().is_empty() || attempt.url().password().is_some() { attempt.error("media_invalid_redirect") }
+                else { attempt.follow() }
+            })).build().map_err(|_| "Cannot create download media client")?;
+        guard.admit_followup()?.run(self.resolve_inner(source, &client, Some(guard))).await
+    }
+
+    async fn resolve_inner(&self, source: Value, client: &Client, guard: Option<&WorkspaceRequestGuard>) -> Result<Value> {
         if !Self::needs_proxy(&source) {
             return Ok(source);
         }
@@ -206,7 +225,7 @@ impl MediaProxy {
                 })
                 .filter(|k| !k.is_empty())
                 .ok_or("Failed to decrypt QMC ekey")?;
-            let (_, total) = fetch(&self.shared.client, &src, &headers, 0, 1, MAX_LAYOUT).await?;
+            let (_, total) = fetch(client, &src, &headers, 0, 1, MAX_LAYOUT).await?;
             let path = src.path().to_ascii_lowercase();
             let (mime, ext) = if path.ends_with(".mgg") || path.ends_with(".ogg") {
                 ("audio/ogg", "ogg")
@@ -226,7 +245,7 @@ impl MediaProxy {
                 .map_err(|_| "Invalid CENC key")?
                 .try_into()
                 .map_err(|_| "Invalid CENC key length")?;
-            let (ftyp, moov, offset, size) = discover(&self.shared.client, &src, &headers).await?;
+            let (ftyp, moov, offset, size) = discover(client, &src, &headers).await?;
             let decoder = CencDecoder::new(&ftyp, &moov, &key, offset, size);
             if !decoder.ok() {
                 return Err(format!("CENC: {}", decoder.error()));
@@ -251,9 +270,12 @@ impl MediaProxy {
             decoder,
             total,
             mime,
-            policy: Mutex::new(None),
+            policy: Mutex::new(guard.map(|guard| SessionPolicy { guard: guard.clone(), client: client.clone() })),
         });
-        self.register(source, session, extension)
+        match guard {
+            Some(guard) => guard.publish(|| self.register(source, session, extension)),
+            None => self.register(source, session, extension),
+        }
     }
 
     /// Bind every decoder layer and compatibility variant before publishing its

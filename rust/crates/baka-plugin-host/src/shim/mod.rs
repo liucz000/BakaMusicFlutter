@@ -70,7 +70,7 @@ pub(crate) fn install_with_network(
     install_crypto(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("crypto install failed: {e}")))?;
     install_misc(ctx).map_err(|e| BakaError::js("<shim>", format!("misc install failed: {e}")))?;
-    HttpShim::with_workspace(network.workspace.clone())
+    HttpShim::with_network(network.clone())
         .install(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
     lx_http::install(ctx, network)

@@ -1063,7 +1063,19 @@ class RustBridge {
   Future<VideoSource> getMvDownloadSource(
     Track track, {
     required String quality,
+    String? taskLease,
   }) async {
+    if (taskLease != null) {
+      final result = await callEntry('', '__downloadSource', [
+        {
+          'taskLease': taskLease,
+          'platform': pluginFor(track.platform)?.id ?? track.platform,
+          'kind': 'video',
+          'args': [track.toPluginJson(), quality],
+        },
+      ]);
+      return VideoSource.fromJson(Map<String, dynamic>.from(result as Map));
+    }
     final result = await callEntry(track.platform, '__mvDownloadSource', [
       track.toPluginJson(),
       quality,
@@ -1554,6 +1566,41 @@ class RustBridge {
     throw RustBridgeException(
       'plugin returned no url (platform: $platform, quality: $quality)',
     );
+  }
+
+  /// Task-owned source resolution does not acquire a general Plugin permit.
+  Future<MediaSource> getDownloadMediaSource(
+    Track track, {
+    required String quality,
+    required String taskLease,
+  }) async {
+    if (track.isLocal) {
+      throw StateError('local_download_requires_original_source');
+    }
+    final lx = pluginFor(selectedLxId ?? '');
+    final source = lxSourceFor(track);
+    final useLx =
+        lx?.kind == 'lx' && source != null && lx!.sources.containsKey(source);
+    final platform = useLx
+        ? lx.id
+        : (pluginFor(track.platform)?.id ?? track.platform);
+    final result = await callEntry('', '__downloadSource', [
+      {
+        'taskLease': taskLease,
+        'platform': platform,
+        'kind': 'audio',
+        'args': [track.toPluginJson(), quality, if (useLx) source],
+      },
+    ]);
+    final json = Map<String, dynamic>.from(result as Map);
+    if (json['url'] is! String ||
+        !RegExp(
+          r'^https?://',
+          caseSensitive: false,
+        ).hasMatch(json['url'] as String)) {
+      throw RustBridgeException('download plugin returned no url');
+    }
+    return MediaSource.fromJson(json);
   }
 
   /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。

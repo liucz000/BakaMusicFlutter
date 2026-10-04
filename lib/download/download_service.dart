@@ -488,7 +488,13 @@ class DownloadService {
     DownloadCancellationToken token,
   ) async {
     await _checkDownload(token);
-    final source = await _resolver.resolveOnce(track, quality);
+    final source = _workspaceManaged
+        ? await _resolver.resolveDownloadOnce(
+            track,
+            quality,
+            taskLease: _nativeTaskLeases[token]!,
+          )
+        : await _resolver.resolveOnce(track, quality);
     await _checkDownload(token);
     return source;
   }
@@ -1454,6 +1460,7 @@ class DownloadService {
     await _checkDownload(cancellation);
     final source = await _bridge.getMvDownloadSource(
       task.track,
+      taskLease: _workspaceManaged ? _nativeTaskLeases[cancellation]! : null,
       quality: task.requestedQuality ?? task.quality,
     );
     cancellation.throwIfCancelled();

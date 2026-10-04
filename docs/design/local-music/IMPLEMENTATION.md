@@ -2300,3 +2300,23 @@ main.dart 原本在本地分支返回后才 initialize BluetoothLyricService。�
 验证：flutter test test/startup_tasks_test.dart test/bluetooth_lyric_startup_test.dart test/bluetooth_lyrics_test.dart test/bluetooth_lyric_preference_test.dart test/background_playback_preferences_test.dart test/local_workspace_shell_test.dart test/localization_test.dart test/workspace_application_bootstrap_test.dart test/workspace_local_bootstrap_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart 共 74 项通过。新增启动编排及真实服务测试；本地歌词加载器没有捕获插件许可、晚到歌词关闭后不更新标题、开关保存、音频源未重载、无 play/seek/stop。真实服务测试使用 Windows native DLL/Rust 时间线、主机 SQLite、模拟平台音频，不是 Android 出声证明。首次组合失败为 fixture 未打开 LibraryService 及关于项在屏外尚未构建，完善真实依赖 fixture 和滚动动作后通过。
 
 分析：dart analyze lib/core/startup_tasks.dart lib/main.dart lib/services/bluetooth_lyric_service.dart lib/features/local_music/local_settings_page.dart test/startup_tasks_test.dart test/bluetooth_lyric_startup_test.dart test/background_playback_preferences_test.dart test/local_workspace_shell_test.dart 无问题；格式与暂存差异检查通过。本项已实现/主机已验证，车载、锁屏、后台实机与默认入口迁移仍待验证。未完成下载源码未纳入提交。
+
+
+## P0生产请求隔离：下载源解析（2026-10-04）
+
+受托管的音频/MV源解析走__downloadSource，Rust从原任务lease派生HTTP/LX请求和加密媒体探测；每次解析重新加载选定插件源码/变量/实际kind，停止时销毁上下文，不捕获普通插件许可。旧task、非法kind和本地音乐下载被拒绝；线上恢复用新上下文继续原任务。常驻插件不改变后台驱动；一次性上下文停止后台驱动，前台解析设置30秒总预算。
+
+修正了真实LXfixture误用native加载、Flutterfixture缺WorkspacePluginBinding和错误iOS沙箱目录结构。重复运行定位临时LX上下文的前台/后台执行等待，单靠超时定时器唤醒会在30秒后才成功，不能视为正常解析。新增3秒内完成断言；停止临时后台驱动后正常解析与全组合通过。另测永不完成Promise，以80ms注入预算验证超时并在同任务下重新解析成功。fixture服务器有关闭预算并限制worker线程；未改变生产代理配置。
+
+验证：
+- cargo test --manifest-path rust/Cargo.toml -p baka-ffi download_source_tests --lib：3项通过。
+- cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib -- --skip webdav::tests：216通过、1忽略、4过滤。全量运行WebDAV出现失败/等待，终止了已确认的测试子进程；本轮不能称FFI全套通过。
+- cargo test --manifest-path rust/Cargo.toml -p baka-plugin-host --lib -- --test-threads=1：最后一轮59项通过。此前并行及串行轮次出现127.0.0.1请求发送/响应解码失败，单例也出现过失败；NO_PROXY和临时移除进程代理没有稳定消除，原因未定，不宣称已修复。
+- cargo test --manifest-path rust/Cargo.toml -p baka-proxy --test workspace_streaming：10项通过，包含任务绑定的加密探测/读取和撤销。
+- cargo build --manifest-path rust/Cargo.toml -p baka-ffi通过；Flutter测试DLL与构建DLL SHA256一致。
+- flutter test test/workspace_download_source_test.dart test/workspace_audio_download_test.dart test/workspace_download_startup_test.dart test/workspace_download_task_owner_test.dart test/workspace_audio_task_chain_test.dart test/workspace_mv_task_chain_test.dart test/workspace_mv_download_test.dart：9项通过。真实插件+HTTP验证切回本地不发备用请求、原任务排队、返回在线新解析、输出字节和generation；关闭后处理以单独验证此链路。
+- 对上述3个生产Dart文件及3个改动测试运行dart analyze无问题；差异检查通过。
+
+以上均为Windows主机验证，iOS存储fixture不是iOS设备证明。本次不覆盖下载封面/歌词后处理的完整隔离、Android实际断网/后台及默认入口迁移。Android仍直接使用原音乐文件；P0未完成、P1未启动。
+
+提交前采用verify-change工作流核对22个暂存文件、文档理由与测试范围。技能脚本因用户目录type:module与CommonJS入口不兼容未成功生成报告；没有修改技能安装文件，已人工审阅暂存差异和文件清单，git diff --cached --check通过。主README模块职责与用户操作未改变，已有P0/工作区文档入口保持有效。

@@ -55,6 +55,11 @@ pub(super) fn cached_metadata(source: &PendingPlugin) -> Option<Value> {
 }
 
 impl RegisteredPlugin {
+    pub fn task_source(&self) -> PendingPlugin {
+        let mut source = self.source.clone();
+        source.requested_kind = self.metadata["kind"].as_str().unwrap_or("auto").to_owned();
+        source
+    }
     pub fn ready(host: Arc<PluginHost>, metadata: Value, source: PendingPlugin, lease: super::plugin_lifecycle::Lease) -> Arc<Self> {
         Arc::new(Self {
             metadata,

@@ -211,6 +211,11 @@ impl PluginHost {
     /// online activation must create a fresh host; it cannot resume this one.
     pub fn shutdown(&self) {
         self.lifecycle.stop();
+        self.stop_background_driver();
+    }
+
+    /// Disposable foreground resolvers do not retain an LX background executor.
+    pub fn stop_background_driver(&self) {
         if let Some(abort) = self.background_abort.lock().unwrap_or_else(|p| p.into_inner()).take() {
             abort.abort();
         }

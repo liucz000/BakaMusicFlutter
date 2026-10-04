@@ -63,6 +63,9 @@ mod plugin_lifecycle;
 mod quality_request;
 mod video_download;
 mod audio_download;
+mod download_source;
+#[cfg(test)]
+mod download_source_tests;
 mod video_request;
 mod wallpaper;
 mod webdav;
@@ -1104,6 +1107,10 @@ unsafe fn call_impl(
         return to_c_string(
             artwork_request::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
         );
+    }
+    if entry == "__downloadSource" {
+        if !platform.is_empty() || args.len() != 1 { return Err("workspace_download_invalid_envelope".into()); }
+        return download_source::command(engine, &args[0]);
     }
     if entry == "__audioDownload" {
         if !platform.is_empty() || args.len() != 1 {

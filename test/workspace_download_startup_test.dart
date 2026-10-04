@@ -18,6 +18,13 @@ class _Resolver extends QualityResolver {
   final String url;
   int calls = 0;
   @override
+  Future<MediaSource> resolveDownloadOnce(
+    Track track,
+    String quality, {
+    required String taskLease,
+  }) => resolveOnce(track, quality);
+
+  @override
   Future<MediaSource> resolveOnce(Track track, String quality) async {
     calls++;
     return MediaSource(url: url);
