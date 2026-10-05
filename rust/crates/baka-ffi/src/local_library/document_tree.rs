@@ -174,6 +174,9 @@ impl Owner {
         let mut locations = Vec::with_capacity(examined);
         // Validate/read every candidate before publishing any part of this batch.
         for entry in entries {
+            if super::lyrics::is_sidecar_name(&entry.name) {
+                continue;
+            }
             let before = documents::observation(&entry.file, &entry.uri)?;
             let metadata = metadata::read_file(entry.file.try_clone(), Path::new(&entry.name));
             let recognized = metadata["status"] == "parsed"

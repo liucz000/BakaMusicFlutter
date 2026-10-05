@@ -108,6 +108,33 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
                 } catch (_: Exception) { picker = null; result.error("original_music_unavailable", null, null) }
             }
             "probe" -> execute(result) { probe(tree(call.argument<String>("uri"))) }
+            "siblings" -> execute(result) {
+                val root = tree(call.argument<String>("uri"))
+                val parent = call.argument<String>("parentUri") ?: throw IllegalArgumentException()
+                require(parent.startsWith("$root/document/") && parent.length <= 4000)
+                val document = Uri.parse(parent)
+                require(DocumentsContract.getTreeDocumentId(document) == DocumentsContract.getTreeDocumentId(root))
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(root,
+                    DocumentsContract.getDocumentId(document))
+                val cursor = context.contentResolver.query(children, arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
+                    ?: throw java.io.FileNotFoundException()
+                val entries = mutableListOf<Map<String, String>>()
+                cursor.use {
+                    var examined = 0
+                    while (it.moveToNext()) {
+                        if (++examined > 16384) throw java.io.IOException()
+                        if (it.getString(2) != DocumentsContract.Document.MIME_TYPE_DIR) {
+                            val id = it.getString(0) ?: throw java.io.IOException()
+                            entries.add(mapOf("name" to name(it.getString(1)), "uri" to
+                                DocumentsContract.buildDocumentUriUsingTree(root, id).toString()))
+                        }
+                    }
+                }
+                entries
+            }
             "start" -> execute(result) {
                 if (sessions.isNotEmpty()) throw IllegalStateException()
                 val uri = tree(call.argument<String>("uri")); probe(uri)

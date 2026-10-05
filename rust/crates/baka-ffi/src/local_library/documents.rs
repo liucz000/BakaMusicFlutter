@@ -9,10 +9,11 @@ const MAX_BINDINGS: usize = 32;
 
 pub(super) struct Binding {
     pub source_id: String,
-    generation: String,
-    uri: String,
-    name: String,
-    file: File,
+    pub(super) generation: String,
+    pub(super) uri: String,
+    pub(super) name: String,
+    pub(super) file: File,
+    pub(super) lyric_choices: Vec<(String, String)>,
 }
 
 /// Duplicate an already OS-authorized descriptor while its platform owner is
@@ -88,6 +89,9 @@ impl Owner {
             || name.contains(['\0', '/', '\\'])
         {
             return Err("local_library_document_invalid_input".into());
+        }
+        if lyrics::is_sidecar_name(name) {
+            return Err("local_library_document_unsupported_audio".into());
         }
         let before = observation(&file, uri)?;
         let parsed = metadata::read_file(file.try_clone(), Path::new(name));
@@ -189,6 +193,7 @@ impl Owner {
                 uri: asset.observed.locator,
                 name: display_name.into(),
                 file,
+                lyric_choices: Vec::new(),
             },
         );
         Ok(Value::Null)

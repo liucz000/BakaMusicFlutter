@@ -9,6 +9,7 @@ use std::{
 };
 
 mod documents;
+mod document_lyrics;
 mod document_tree;
 mod lyrics;
 mod metadata;
@@ -87,6 +88,11 @@ enum Command {
         handle: String, source: String, generation: String, sequence: String,
         entries: Vec<document_tree::Input>, complete: bool,
     },
+    DocumentLyricsContext { handle: String, #[serde(rename = "assetId")] asset_id: String },
+    SelectDocumentLyrics { handle: String, #[serde(rename = "assetId")] asset_id: String,
+        #[serde(rename = "parentUri")] parent_uri: String, entries: Vec<document_lyrics::Name> },
+    ResolveDocumentLyrics { handle: String, #[serde(rename = "assetId")] asset_id: String,
+        entries: Vec<document_lyrics::Input> },
     ReleaseDocument { handle: String, #[serde(rename = "assetId")] asset_id: String },
     DirectoryBind {
         handle: String,
@@ -382,6 +388,15 @@ impl Owner {
                         parent_uri: entry.parent_uri, relative_directory: entry.relative_directory, file })
                 }).collect::<Result<Vec<_>, String>>()?;
                 self.import_document_tree_batch(&handle, &source, &generation, &sequence, owned, complete)
+            }
+            Command::DocumentLyricsContext { handle, asset_id } => {
+                self.document_lyrics_context(&handle, &asset_id)
+            }
+            Command::SelectDocumentLyrics { handle, asset_id, parent_uri, entries } => {
+                self.select_document_lyrics(&handle, &asset_id, &parent_uri, entries)
+            }
+            Command::ResolveDocumentLyrics { handle, asset_id, entries } => {
+                self.resolve_document_lyrics(&handle, &asset_id, entries)
             }
             Command::ReleaseDocument { handle, asset_id } => {
                 self.library(&handle)?;

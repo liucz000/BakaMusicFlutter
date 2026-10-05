@@ -296,7 +296,11 @@ impl Library {
         }
         let mut scan =
             Scan::from_checkpoint(source.to_owned(), generation, next as u64, committed as u64)?;
-        let batch = scan.prepare(generation, sequence, observations, complete)?;
+        let batch = if locations.is_some() {
+            scan.prepare_directory(generation, sequence, observations, complete)?
+        } else {
+            scan.prepare(generation, sequence, observations, complete)?
+        };
         scan.validate(&batch)?;
         for observed in batch.observations() {
             let existing = tx.query_row(

@@ -243,6 +243,14 @@ abstract interface class LocalAssetAccess {
   Future<T> read<T>(String assetId, Future<T> Function() operation);
 }
 
+/// Optional lyric-specific OS access; avoids sibling queries for artwork/tags.
+abstract interface class LocalLyricAssetAccess implements LocalAssetAccess {
+  Future<Map<String, dynamic>> readLyrics(
+    String assetId,
+    Future<Map<String, dynamic>> Function() operation,
+  );
+}
+
 /// Explicit, lazy database owner over the existing worker-isolate bridge.
 /// Does not activate plugins, request permissions or scan files on its own.
 class LocalLibraryService {
@@ -514,13 +522,40 @@ class LocalLibraryService {
     }) as Map<String, dynamic>,
   );
 
-  /// Resolves only a bound local file. No plugin or online substitution.
-  Future<Map<String, dynamic>> resolveLyrics(String assetId) => _withAsset(
-    assetId,
-    () async =>
+  Future<Map<String, dynamic>> documentLyricsContext(String id) async =>
+      await _directoryCommand({'op': 'documentLyricsContext', 'assetId': id})
+          as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> selectDocumentLyrics(
+    String id,
+    String parentUri,
+    List<Map<String, dynamic>> entries,
+  ) async => (await _directoryCommand({
+    'op': 'selectDocumentLyrics',
+    'assetId': id,
+    'parentUri': parentUri,
+    'entries': entries,
+  }) as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+  Future<Map<String, dynamic>> resolveDocumentLyrics(
+    String id,
+    List<Map<String, dynamic>> entries,
+  ) async => await _directoryCommand({
+    'op': 'resolveDocumentLyrics',
+    'assetId': id,
+    'entries': entries,
+  }) as Map<String, dynamic>;
+
+  /// Resolves only authorized original files. No plugin or online substitution.
+  Future<Map<String, dynamic>> resolveLyrics(String assetId) {
+    Future<Map<String, dynamic>> operation() async =>
         await _directoryCommand({'op': 'resolveLyrics', 'assetId': assetId})
-            as Map<String, dynamic>,
-  );
+            as Map<String, dynamic>;
+    final access = assetAccess;
+    return access is LocalLyricAssetAccess
+        ? access.readLyrics(assetId, operation)
+        : _withAsset(assetId, operation);
+  }
 
   /// Best-effort embedded art; validates the bound source without updating tags.
   Future<String?> resolveArtwork(String assetId) => _withAsset(

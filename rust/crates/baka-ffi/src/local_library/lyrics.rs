@@ -5,7 +5,7 @@ use std::{
     collections::HashMap,
     ffi::OsString,
     fs::File,
-    io::Read,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -123,6 +123,19 @@ fn all_suffixes() -> impl Iterator<Item = &'static str> {
         .chain(TRANSLATIONS)
         .chain(ROMANIZATIONS)
         .copied()
+}
+
+/// Explicit lyric artifacts are never music candidates, even if a text BOM
+/// happens to resemble a permissive audio container signature.
+pub(super) fn is_sidecar_name(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|extension| {
+            all_suffixes().any(|suffix| {
+                extension.eq_ignore_ascii_case(suffix.rsplit('.').next().unwrap_or(suffix))
+            })
+        })
 }
 
 struct Candidate {
@@ -310,6 +323,72 @@ pub(super) fn read_document(file: std::io::Result<File>) -> Value {
     let artist = artist.as_deref();
     let options: Vec<_> = raw.iter().filter_map(|raw| Candidate::parse(raw, artist)).collect();
     select(options, "embedded", vec![], vec![], artist)
+}
+
+/// Same filename policy as path sidecars, using provider names only.
+pub(super) fn document_names(media: &str, names: &[String]) -> Vec<(String, String)> {
+    Sidecars::select(
+        Path::new(media),
+        names.iter().map(|n| Ok(OsString::from(n))),
+    )
+    .unwrap_or_default()
+    .into_iter()
+    .filter_map(|(suffix, path)| Some((suffix.to_owned(), path.file_name()?.to_str()?.to_owned())))
+    .collect()
+}
+
+pub(super) fn read_tree_document(
+    media: std::io::Result<File>,
+    sidecars: Vec<(String, File)>,
+) -> Value {
+    let (embedded, artist) = super::metadata::embedded_lyrics_file(media);
+    let artist = artist.as_deref();
+    let mut texts = HashMap::new();
+    for (suffix, mut file) in sidecars {
+        let text = (|| {
+            let before = file.metadata().ok()?;
+            if !before.is_file() || before.len() > BYTE_LIMIT as u64 {
+                return None;
+            }
+            file.seek(SeekFrom::Start(0)).ok()?;
+            let mut bytes = Vec::new();
+            (&mut file)
+                .take((BYTE_LIMIT + 1) as u64)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            let after = file.metadata().ok()?;
+            if before.len() != after.len() || before.modified().ok() != after.modified().ok() {
+                return None;
+            }
+            decode_sidecar(&bytes)
+        })();
+        if let Some(text) = text {
+            texts.insert(suffix, text);
+        }
+    }
+    let parse = |suffixes: &[&str]| -> Vec<Candidate> {
+        suffixes
+            .iter()
+            .filter_map(|s| texts.get(*s).and_then(|raw| Candidate::parse(raw, artist)))
+            .collect()
+    };
+    let mut options = parse(FORMATS);
+    let source = if options.is_empty() {
+        options = embedded
+            .iter()
+            .filter_map(|raw| Candidate::parse(raw, artist))
+            .collect();
+        "embedded"
+    } else {
+        "sidecar"
+    };
+    select(
+        options,
+        source,
+        parse(TRANSLATIONS),
+        parse(ROMANIZATIONS),
+        artist,
+    )
 }
 
 fn line_key(line: &Line) -> (i64, String, bool, bool) {

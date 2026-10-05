@@ -225,6 +225,25 @@ impl Scan {
         observations: Vec<Observation>,
         enumeration_complete: bool,
     ) -> Result<Batch, ImportError> {
+        if observations.is_empty() && !enumeration_complete {
+            self.check_generation(generation)?;
+            if self.state != ScanState::Running {
+                return Err(ImportError::NotRunning);
+            }
+            return Err(ImportError::InvalidInput);
+        }
+        self.prepare_directory(generation, sequence, observations, enumeration_complete)
+    }
+
+    /// A bounded directory cursor may advance through only non-media entries.
+    /// This acknowledges progress, never successful enumeration or missing assets.
+    pub fn prepare_directory(
+        &mut self,
+        generation: u64,
+        sequence: u64,
+        observations: Vec<Observation>,
+        enumeration_complete: bool,
+    ) -> Result<Batch, ImportError> {
         self.check_generation(generation)?;
         if self.state != ScanState::Running {
             return Err(ImportError::NotRunning);
@@ -246,9 +265,7 @@ impl Scan {
         if sequence != self.sequence {
             return Err(ImportError::CursorMismatch);
         }
-        if batch.observations.len() > MAX_BATCH_SIZE
-            || (batch.observations.is_empty() && !enumeration_complete)
-        {
+        if batch.observations.len() > MAX_BATCH_SIZE {
             return Err(ImportError::InvalidInput);
         }
         let mut locators = HashSet::new();
@@ -617,4 +634,20 @@ mod tests {
         assert_eq!(scan.committed(), u64::MAX);
         assert!(scan.pending().is_none());
     }
+
+    #[test]
+    fn empty_directory_progress_advances_without_completing_or_creating_assets() {
+        let mut scan = scan();
+        let batch = scan.prepare_directory(1, 0, vec![], false).unwrap();
+        assert!(!batch.marks_unseen_missing());
+        assert_eq!(scan.prepare_directory(1, 0, vec![], false).unwrap(), batch);
+        scan.acknowledge(&batch).unwrap();
+        assert_eq!(scan.committed(), 0);
+        assert_eq!(scan.state(), ScanState::Running);
+        assert_eq!(scan.prepare(1, 1, vec![], false), Err(ImportError::InvalidInput));
+        let final_batch = scan.prepare_directory(1, 1, vec![], true).unwrap();
+        scan.cancel();
+        assert_eq!(scan.validate(&final_batch), Err(ImportError::NotRunning));
+    }
+
 }

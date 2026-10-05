@@ -141,3 +141,23 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 边界：仅该系统提供者与临时用户场景。树侧车LRC未实现，权限撤销/重新授权、外置卷、虚拟/远程文件、多提供者、大曲库、明暗横屏/大字体/读屏、真机后台/中断和完整请求观测未在此次关闭。Halcyon仍为源码参考，无新运行证据。历史“树平台未接线”的条目由此增量更新，不修改原历史结论；P0未完成，P1未启动，默认入口仍false。
 
 清理：已切回原用户并移除本次临时用户，只删除本次两首测试原文件；原用户12项Flutter偏好前后完全一致。首次移除因切换尚未结束失败，等待实际切换并停止临时用户后成功。测试目录的空目录可保留，不影响原用户音乐数据。
+
+
+### 2026-10-05：原目录侧车歌词进入共享播放器
+
+环境仍为Android15/API35 x86_64 MuMu、1440×2560，最终debug opt-in APK4008（dumpsys确认versionCode4008），Rust arm64/x86_64 release均构建成功。使用临时隔离用户，所有文件访问权限明确deny，真实DocumentsUI授权原目录。样本为一首60秒带标签WAV及同目录UTF16 `original-one.LRC`、UTF8翻译/音译各一份；不使用模拟提供者。
+
+| 路径 | 实际结果 |
+|---|---|
+| 修复前真实扫描 | 原生宽松头探测将UTF16 BOM误认音频，4文件加入2项，其中一条无标签；据此补原生歌词扩展名排除及回归 |
+| 覆盖升级并正式重扫 | 原WAV资产ID保持且available=1；旧误识别歌词记录按保留规则available=0，不删除或改指原件 |
+| 隔离用户空数据首次导入 | 只清空本次临时用户应用数据，重新授权，正式页面“检查4项/加入1项/跳过3项”；DB来源/资产/歌曲均1条，无歌词资产 |
+| 原URI播放与歌词 | 拒绝所有文件访问时媒体会话PLAYING；共享歌词页实际显示UTF16主词、中文翻译及音译，稳定截图已检查 |
+| 原侧车更新与重启 | 在测试原目录更新主词首句，强停/冷启动Status ok、749ms；明确点击继续听后PLAYING，歌词页显示新首句，而非旧进程文本，翻译/音译保持 |
+| 数据与原件 | 强停前后sources/assets/tracks/track_metadata/asset_directories逐行完全相同；WAV的SHA256与原主机样本相同，私有files仅索引/图片缓存DB及profile，无音乐副本 |
+
+测试过程中歌曲自然结束后的媒体状态NONE不计为播放失败；再次明确点击时单独观测到PLAYING。播放器转场首帧只有标题的UI快照不作为歌词验证，最终稳定帧和重新读取的新歌词另有截图。早期4007的误识别结果已保留，不能用最终空数据测试掩盖升级/重扫行为。
+
+忽略目录证据：saf-lyrics-final-app-build.txt、saf-lyrics-android-rust-final-build.txt、saf-lyrics-final-import.xml、saf-lyrics-rescan-fixed.db、saf-lyrics-final-paused.png、saf-lyrics-restart-fresh.png/xml、saf-lyrics-final-media-playing.txt、saf-lyrics-restart-media-playing.txt、saf-lyrics-before/after-restart.db及saf-lyrics-private-files.txt。临时用户已移除，切回原用户；仅删除本次4个样本文件，原用户12项Flutter偏好完全一致。
+
+仅关闭该系统提供者上基础同名侧车、翻译/音译、原件重读和不混入音乐的路径。富词逐字及损坏/超限回退有原生主机测试，不代表全部设备渲染已验；16384目录限制、15候选/256KiB读取预算见DESIGN.md。多提供者、授权撤销/原树恢复、外置卷、真机后台/锁屏/中断、请求观测及默认入口仍待完成，Halcyon无新增运行证据。P0未完成，P1未启动。

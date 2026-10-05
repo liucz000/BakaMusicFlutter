@@ -79,7 +79,7 @@ class AndroidOriginalMusicInbox extends ChangeNotifier {
 
 /// Platform access is scoped around a serialized native read. No URI-to-path
 /// conversion, file copies, or descriptor persistence in Flutter.
-class AndroidOriginalMusicAccess implements LocalAssetAccess {
+class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
   AndroidOriginalMusicAccess(
     this.library, {
     MethodChannel? channel,
@@ -173,6 +173,81 @@ class AndroidOriginalMusicAccess implements LocalAssetAccess {
     }
     await import(session, uri);
     return true;
+  }
+
+  @override
+  Future<Map<String, dynamic>> readLyrics(
+    String assetId,
+    Future<Map<String, dynamic>> Function() operation,
+  ) => read(assetId, () async {
+    final asset = await library.asset(assetId);
+    final source = await library.source(asset.sourceId);
+    if (!(source.grantRef?.startsWith(LocalLibraryService.documentTreePrefix) ??
+        false)) {
+      return operation();
+    }
+    final context = await library.documentLyricsContext(assetId);
+    List<dynamic>? listing;
+    try {
+      listing = await _treeChannel.invokeListMethod<dynamic>('siblings', {
+        'uri': context['uri'],
+        'parentUri': context['parentUri'],
+      });
+    } on PlatformException {
+      // Optional sidecars can be unavailable while the original song remains usable.
+      return operation();
+    }
+    if (listing == null) return operation();
+    final choices = await library.selectDocumentLyrics(
+      assetId,
+      context['parentUri'] as String,
+      listing.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+    );
+    return _withLyricDocuments(assetId, choices);
+  });
+
+  Future<Map<String, dynamic>> _withLyricDocuments(
+    String assetId,
+    List<Map<String, dynamic>> choices,
+  ) {
+    if (choices.length > 15 || choices.any((c) => c['uri'] is! String)) {
+      throw const FormatException('original_music_invalid_lyric_plan');
+    }
+    final opened = <Map<String, dynamic>>[];
+    Future<Map<String, dynamic>> openNext(int index) async {
+      if (index == choices.length) {
+        return library.resolveDocumentLyrics(assetId, opened);
+      }
+      Map<String, dynamic>? file;
+      try {
+        file = await _channel.invokeMapMethod<String, dynamic>('open', {
+          'uri': choices[index]['uri'],
+        });
+      } on PlatformException {
+        // One unreadable lyric must not prevent valid alternatives or embedded lyrics.
+        return openNext(index + 1);
+      }
+      final token = file?['token'];
+      try {
+        if (token is! String ||
+            file?['fd'] is! int ||
+            file?['uri'] != choices[index]['uri']) {
+          throw const FormatException('original_music_invalid_handle');
+        }
+        opened.add({'uri': file!['uri'], 'fd': file['fd']});
+        try {
+          return await openNext(index + 1);
+        } finally {
+          opened.removeLast();
+        }
+      } finally {
+        if (token is String) {
+          await _channel.invokeMethod<void>('close', {'token': token});
+        }
+      }
+    }
+
+    return openNext(0);
   }
 
   @override
