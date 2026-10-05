@@ -140,6 +140,20 @@ class LocalMusicSession extends ChangeNotifier {
     });
   }
 
+  /// Reflect a native availability change without selecting another source,
+  /// cancelling its scan, or changing playback. All-source views also refresh.
+  Future<void> refreshSource(String id) {
+    if (_closing || _disposed) return Future.value();
+    return _enqueue(() async {
+      if (_closing || _disposed) return;
+      final source = await library.source(id);
+      if (_closing || _disposed) return;
+      if (_selected?.id == id) _selected = source;
+      _revision++;
+      _notify();
+    });
+  }
+
   /// Stop using resolver before closing. Caller owns the player binding; closing
   /// never stops an already installed audio source or changes the playback queue.
   Future<void> close() {

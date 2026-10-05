@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/local_import_controller.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
+import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,57 @@ Future<void> complete(LocalMusicSession session) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('availability refresh keeps selection and queue while notifying source views', () async {
+    SharedPreferences.setMockInitialValues({});
+    final temp = await Directory.systemTemp.createTemp('baka-source-refresh-');
+    final bridge = await RustBridge.ensureCore();
+    final session = await LocalMusicSession.open(
+      bridge: bridge,
+      directory: temp.path,
+    );
+    addTearDown(() async {
+      await session.close();
+      session.dispose();
+      await temp.delete(recursive: true);
+    });
+    final original = await session.library.registerSource(
+      label: 'Original.wav',
+      kind: LocalSourceKind.documentTree,
+      grantRef: 'original-reference',
+    );
+    final other = await session.library.registerSource(
+      label: 'Other',
+      kind: LocalSourceKind.documentTree,
+      grantRef: 'other-reference',
+    );
+    await session.selectSource(original.id);
+    final before = session.revision;
+    final queue = bridge.playbackQueue({'command': 'snapshot'});
+    final scanPhase = session.importer.phase;
+    var notifications = 0;
+    session.addListener(() => notifications++);
+    await session.library.setSourceAvailability(
+      source: original.id,
+      generation: original.generation,
+      availability: LocalSourceAvailability.permissionRequired,
+    );
+    await session.refreshSource(original.id);
+    expect(session.selected!.id, original.id);
+    expect(
+      session.selected!.availability,
+      LocalSourceAvailability.permissionRequired,
+    );
+    expect(session.revision, before + 1);
+    expect(notifications, 1);
+    await session.refreshSource(other.id);
+    expect(session.selected!.id, original.id);
+    expect(notifications, 2);
+    expect(session.importer.phase, scanPhase);
+    expect(bridge.playbackQueue({'command': 'snapshot'}), queue);
+    await session.close();
+    await session.refreshSource(original.id);
+    expect(notifications, 2);
+  });
   test(
     'session owns selection import resolver and close without queue changes',
     () async {

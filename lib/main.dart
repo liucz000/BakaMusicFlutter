@@ -19,6 +19,7 @@ import 'services/workspace_service.dart';
 import 'services/workspace_application.dart';
 import 'ui/shell/workspace_home.dart';
 import 'services/android_local_music_runtime.dart';
+import 'services/android_original_music.dart';
 import 'services/quality_resolver.dart';
 import 'ui/app.dart';
 import 'ui/appearance.dart';
@@ -49,6 +50,7 @@ Future<void> main() async {
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
   await ExternalDocumentInbox.instance.initialize();
+  await AndroidOriginalMusicInbox.instance.initialize();
   // Restore branding before the first Flutter frame, avoiding a flash of the
   // bundled logo followed by the custom image. No plugin engine is needed.
   await Future.wait([

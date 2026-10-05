@@ -71,7 +71,7 @@ class LocalMediaResolver {
         raw: {'assetId': resolved.assetId},
       ),
       source: MediaSource(
-        url: resolved.uri.toString(),
+        url: resolved.originalUri,
         audioInfo: {
           'metadataStatus': metadata.status,
           'metadataPersistence': resolved.metadataPersistence,

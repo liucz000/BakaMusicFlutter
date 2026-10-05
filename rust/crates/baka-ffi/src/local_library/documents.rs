@@ -251,7 +251,7 @@ impl Owner {
             return Err("local_library_document_changed".into());
         }
         Ok(
-            json!({"assetId":asset.id,"trackId":asset.track_id,"uri":uri,
+            json!({"assetId":asset.id,"trackId":asset.track_id,"sourceId":source.id,"uri":uri,
             "metadata":parsed,"artwork":artwork,"metadataPersistence":persistence}),
         )
     }

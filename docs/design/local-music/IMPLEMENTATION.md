@@ -2453,3 +2453,24 @@ local_library新增documents模块及importDocument/bindDocument/releaseDocument
 最终验证：Windows local_library 原生38项通过；Android arm64/x86_64 release构建成功；x86_64原生测试ELF在用户提供Android15/API35模拟器直接运行local_library共39项通过，新增平台专用测试验证F_DUPFD_CLOEXEC所有权、原FD关闭后仍可读取与管道拒绝。未安装新APK或接入系统Intent，不能将该CLI证据计为ContentResolver授权、系统“打开方式”或播放器出声验收。
 
 重载当前debug DLL后，6个相关Flutter测试文件13项全部通过。回归发现local_playback_test仍预期仅播放过的一首歌具有标签、专辑/歌手成员为1及asset候选；这与已提交的目录导入前置标签和目录专辑证据不符。确认元数据payload与revision在解析前后未变，更新为两首歌在播放前已解析、同目录专辑/歌手成员为2、分页完整及directory候选；没有放宽版本号或失效来源校验，完整播放/收藏/重启恢复路径通过。`flutter analyze test/local_playback_test.dart`无问题。
+
+### 2026-10-05：Android 原文件打开接入正式 App
+
+实现 OriginalMusicPlugin 的冷启动接收与 NewIntentListener、待处理邮箱、OS 授权保留、后台只读 FD 打开/释放，以及 ACTION_OPEN_DOCUMENT 的同原件恢复选择。独立 Android 通道不复用 iOS 复制 inbox。AndroidOriginalMusicAccess 把原件访问接入现有 LocalLibraryService 的播放、封面和歌词解析；保存 URI 原字符串，解析和索引由 Rust 完成，未增加音乐副本或复制回退。
+
+正式 BakaApp 接共享操作面板和 Miuix 消息宿主。用户确认加入只登记来源，明确播放才切本地模式、先预检再调用共享播放器。关闭面板不改变队列，同一文件在面板期间重复到达会合并。来源恢复采用用户可理解的原文件提示，既有目录文案保持。en/繁中目录及新增状态同步到原本地化系统。
+
+模拟器揭示并修复两项整合缺口：原文档 ResolveAsset 返回缺 sourceId 导致共享播放器解析失败；Material ScaffoldMessenger 在实际 Miuix 页面无宿主导致提示断言。Rust 返回契约已修复并加断言，成功/失败提示增加真实 Miuix 页面回归，不能只以 Material 测试壳代替生产体验。
+
+验证：最终相关 13 个 Flutter 文件共 111 项通过，包含三个导航守卫；12 个改动 Dart 文件 flutter analyze 无问题。cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib 共 38 项通过（既有 video_download dead_code 警告）；Android arm64/x86_64 release Rust 构建成功，debug x86_64 opt-in APK build-number4002 成功并原位安装。两项新增界面回归的最初组件构造/动画时序预期修正后通过。设备证据和限制单列 ANDROID_RUNTIME_REVIEW.md；不宣布 P0 或默认迁移完成。
+
+本轮技能检查：变更分析脚本通过并提示 Manifest 配置同步（已记录设计范围）；质量脚本对 Dart、安全脚本对 Kotlin 均扫描 0 个文件，不能作为这些语言的质量/安全通过证明。以 Dart analyze、实际平台构建、回归及人工审查描述符所有权、URI 边界、只读访问和授权处理为证据。
+
+### 2026-10-05：原件来源恢复与页面状态补齐
+
+原文档访问状态改变时通知 LocalMusicSession 刷新当前来源及全部来源视图；保持来源选择、扫描及当前队列，关闭后忽略刷新。相同权限失败不重复发出刷新，避免封面/歌词重试引起界面循环。启动先验证文档、再恢复既有目录；没有目录或托管来源选择时选中已有文档来源，即使其权限已失效，确保恢复卡片可达，不自动播放或新增授权。
+
+新增真实 Rust/SQLite session 回归验证来源刷新、未选来源不抢选择、队列保持及关闭后刷新；适配器验证失效/恢复通知顺序、同状态失败无刷新循环、重启探测返回失效文档而忽略目录。最终相关 14 文件 115 项 Flutter 回归通过，5 个改动 Dart 文件 analyze 无问题，debug x86_64 APK 再构建成功并验证。原生实现沿本轮已通过的 38 项测试/两 ABI 构建。此前本机 1Password 签名失败未被绕过；本轮签名恢复，队尾停止/归零修复已独立签名提交 8fb74f4，原件入口与恢复作为本提交交付。
+
+
+最终整合验证（2026-10-05）：19 个相关 Flutter 文件以 --concurrency=1 运行，130 项全部通过；三个导航守卫单独串行运行 23 项通过。此前默认并发组合中 129 项通过、次级导航返回后的 Tooltip Element 身份断言失败，首帧画面断言通过；独立与最终串行运行未复现，原因未确认，不能将其描述为已定位的并发问题。保留失败记录 artifacts/local-p0-runtime/original-and-completion-final-tests.txt 与串行结果供后续排查。最终 Android 两 ABI Rust release 与 debug x86_64 APK build-number4004 构建成功；用户提供的模拟器已安装该 opt-in 版本，实际目录、收藏、歌单、歌词、重启及自然结束/再次播放证据见 APP_JOURNEY_REVIEW.md。默认入口仍 false，P0 未完成，P1 未启动。

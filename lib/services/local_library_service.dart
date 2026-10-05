@@ -49,6 +49,7 @@ class LocalMediaSource {
       sourceId = json['sourceId'] as String,
       metadataPersistence = json['metadataPersistence'] as String,
       artwork = json['artwork'] as String?,
+      originalUri = json['uri'] as String,
       uri = Uri.parse(json['uri'] as String),
       metadata = LocalAudioMetadata.fromJson(
         json['metadata'] as Map<String, dynamic>,
@@ -57,6 +58,7 @@ class LocalMediaSource {
   final String trackId;
   final String sourceId;
   final Uri uri;
+  final String originalUri;
   final LocalAudioMetadata metadata;
   final String metadataPersistence;
   final String? artwork;
@@ -215,11 +217,39 @@ class LocalDirectoryStep {
   final String nextSequence;
 }
 
+/// The OS adapter owns original-document access; native bindings stay scoped to a read.
+abstract interface class LocalAssetAccess {
+  Future<T> read<T>(String assetId, Future<T> Function() operation);
+}
+
 /// Explicit, lazy database owner over the existing worker-isolate bridge.
-/// Call with ensureCore's bridge and an existing application support directory.
-/// This service does not activate plugins, request permissions or scan files.
-/// Native code rejects a second open on the same engine until close completes.
+/// Does not activate plugins, request permissions or scan files on its own.
 class LocalLibraryService {
+  LocalAssetAccess? assetAccess;
+  Future<T> _withAsset<T>(String id, Future<T> Function() read) =>
+      assetAccess?.read(id, read) ?? read();
+
+  Future<LocalAsset> asset(String id) async => LocalAsset.fromJson(
+    await _action({'op': 'asset', 'assetId': id}) as Map<String, dynamic>,
+  );
+  Future<Map<String, dynamic>> importDocument({
+    required String uri,
+    required String name,
+    required int fd,
+  }) async => await _directoryCommand({
+    'op': 'importDocument',
+    'uri': uri,
+    'name': name,
+    'fd': fd,
+  }) as Map<String, dynamic>;
+  Future<void> bindDocument(String id, int fd) async {
+    await _directoryCommand({'op': 'bindDocument', 'assetId': id, 'fd': fd});
+  }
+
+  Future<void> releaseDocument(String id) async {
+    await _directoryCommand({'op': 'releaseDocument', 'assetId': id});
+  }
+
   /// Shared invalidation only; persisted state is owned by Rust, never Dart.
   static final favoritesRevision = ValueNotifier<int>(0);
   static final playlistsRevision = ValueNotifier<int>(0);
@@ -409,25 +439,33 @@ class LocalLibraryService {
   );
 
   /// Resolves only a bound local file. No plugin or online substitution.
-  Future<Map<String, dynamic>> resolveLyrics(String assetId) async =>
-      await _directoryCommand({'op': 'resolveLyrics', 'assetId': assetId})
-          as Map<String, dynamic>;
+  Future<Map<String, dynamic>> resolveLyrics(String assetId) => _withAsset(
+    assetId,
+    () async =>
+        await _directoryCommand({'op': 'resolveLyrics', 'assetId': assetId})
+            as Map<String, dynamic>,
+  );
 
   /// Best-effort embedded art; validates the bound source without updating tags.
-  Future<String?> resolveArtwork(String assetId) async {
-    final result = await _directoryCommand({
-      'op': 'resolveArtwork',
-      'assetId': assetId,
-    }) as Map;
-    final uri = Uri.tryParse(result['artwork'] as String? ?? '');
-    return uri?.scheme == 'file' && uri!.host.isEmpty ? uri.toString() : null;
-  }
+  Future<String?> resolveArtwork(String assetId) => _withAsset(
+    assetId,
+    () async {
+      final result = await _directoryCommand({
+        'op': 'resolveArtwork',
+        'assetId': assetId,
+      }) as Map;
+      final uri = Uri.tryParse(result['artwork'] as String? ?? '');
+      return uri?.scheme == 'file' && uri!.host.isEmpty ? uri.toString() : null;
+    },
+  );
 
-  Future<LocalMediaSource> resolveAsset(String assetId) async =>
-      LocalMediaSource.fromJson(
-        await _directoryCommand({'op': 'resolveAsset', 'assetId': assetId})
-            as Map<String, dynamic>,
-      );
+  Future<LocalMediaSource> resolveAsset(String assetId) => _withAsset(
+    assetId,
+    () async => LocalMediaSource.fromJson(
+      await _directoryCommand({'op': 'resolveAsset', 'assetId': assetId})
+          as Map<String, dynamic>,
+    ),
+  );
 
   Future<String> createSource() async =>
       ((await _action({'op': 'createSource'})) as Map)['sourceId'] as String;

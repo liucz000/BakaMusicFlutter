@@ -532,7 +532,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   Text(tr('来源离线')),
                 if (_source?.availability ==
                     LocalSourceAvailability.permissionRequired)
-                  Text(tr('请重新授予目录访问权限')),
+                  Text(tr('请重新授予文件访问权限')),
                 if (_loading) Text(tr('正在读取曲目…')),
                 if (_failed) Text(tr('曲目读取失败，请重试。')),
                 if (_playFailed)
@@ -546,7 +546,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                                 : widget.artist == null
                                 ? '收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。'
                                 : '艺术家曲目过多，请选择单曲播放。当前队列保持不变。')
-                          : '本地播放失败，请检查文件和目录访问状态。',
+                          : '本地播放失败，请检查原文件的访问状态。',
                     ),
                   ),
                 if (((widget.source == null && !widget.allSources) ||
@@ -729,7 +729,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         tr('来源离线')
       else if (widget.source == null &&
           source?.availability == LocalSourceAvailability.permissionRequired)
-        tr('需要重新授予目录访问权限')
+        tr('需要重新授予文件访问权限')
       else if (entry.metadata == null)
         tr('标签尚未解析')
       else if (entry.stale)

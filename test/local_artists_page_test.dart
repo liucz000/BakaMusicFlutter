@@ -112,7 +112,7 @@ void main() {
     await tester.tap(find.text('开始播放'));
     await tester.pumpAndSettle();
     expect(queues, hasLength(1));
-    expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
+    expect(find.text('本地播放失败，请检查原文件的访问状态。'), findsOneWidget);
     library.emptySnapshot = true;
     await tester.tap(button);
     await tester.pumpAndSettle();
@@ -157,7 +157,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(plays, 0);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsNothing);
+      expect(find.text('本地播放失败，请检查原文件的访问状态。'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -201,7 +201,7 @@ void main() {
       await tester.tap(find.byTooltip('播放'));
       await tester.pumpAndSettle();
       expect(played, hasLength(1));
-      expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
+      expect(find.text('本地播放失败，请检查原文件的访问状态。'), findsOneWidget);
       expect(library.searchRequests, isEmpty);
       expect(library.requests, isEmpty);
       expect(library.favoriteRequests, isEmpty);

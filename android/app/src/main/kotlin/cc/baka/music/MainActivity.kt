@@ -98,6 +98,9 @@ class MainActivity : AudioServiceActivity() {
                 }
                 result.success(opened)
             }
+        if (!flutterEngine.plugins.has(OriginalMusicPlugin::class.java)) {
+            flutterEngine.plugins.add(OriginalMusicPlugin())
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler(::handleDocumentCall)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/share")

@@ -248,7 +248,7 @@ void main() {
     await tester.tap(find.text('下一页'));
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', 'all-49', 50));
-    expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
+    expect(find.text('需要重新授予文件访问权限'), findsOneWidget);
     await tester.tap(find.text('上一页'));
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', null, 50));
@@ -272,7 +272,7 @@ void main() {
       expect(library.allRequests, [(null, null, 50)]);
       expect(find.text('全部本地音乐'), findsOneWidget);
       expect(find.text('denied-root'), findsOneWidget);
-      expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
+      expect(find.text('需要重新授予文件访问权限'), findsOneWidget);
       expect(find.text('播放全部收藏'), findsNothing);
       final buttons = find.byWidgetPredicate(
         (widget) => widget is IconButton && widget.tooltip == '播放',
@@ -400,7 +400,7 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(plays, 0);
-    expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
+    expect(find.text('本地播放失败，请检查原文件的访问状态。'), findsOneWidget);
     expect(tester.widget<IconButton>(button).onPressed, isNull);
   });
   testWidgets('leaving during source recheck prevents late playback', (
@@ -453,7 +453,7 @@ void main() {
       );
       expect(tester.widget<IconButton>(buttons.at(0)).onPressed, isNotNull);
       expect(tester.widget<IconButton>(buttons.at(1)).onPressed, isNull);
-      expect(find.text('需要重新授予目录访问权限'), findsOneWidget);
+      expect(find.text('需要重新授予文件访问权限'), findsOneWidget);
       await tester.ensureVisible(buttons.first);
       await tester.pumpAndSettle();
       await tester.tap(buttons.first);
@@ -686,7 +686,7 @@ void main() {
     await tester.ensureVisible(find.byTooltip('播放'));
     await tester.tap(find.byTooltip('播放'));
     await tester.pumpAndSettle();
-    expect(find.text('本地播放失败，请检查文件和目录访问状态。'), findsOneWidget);
+    expect(find.text('本地播放失败，请检查原文件的访问状态。'), findsOneWidget);
     expect(find.textContaining('private/path'), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../l10n/app_locale.dart';
+import '../widgets/android_music_open_host.dart';
 import 'shell/app_shell.dart';
 import 'appearance.dart';
 import 'adaptive/app_page_transitions.dart';
@@ -59,7 +60,7 @@ class BakaApp extends StatelessWidget {
                 // 只会静默回落到系统字体，反而让人以为字体已经生效。
                 // 要用 MiSans 就先把字体文件加进 pubspec 的 fonts 段。
               ),
-              home: home ?? const AppShell(),
+              home: AndroidMusicOpenHost(child: home ?? const AppShell()),
             );
           },
         ),

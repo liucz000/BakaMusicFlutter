@@ -144,6 +144,8 @@ class _LocalSourceBrowserState extends State<LocalSourceBrowser> {
 String localSourceStatus(LocalSource source) =>
     tr(switch (source.availability) {
       LocalSourceAvailability.available => '可用',
-      LocalSourceAvailability.permissionRequired => '需要目录访问权限',
+      LocalSourceAvailability.permissionRequired =>
+          source.grantRef?.startsWith('android-original-document-v1:') == true
+              ? '需要文件访问权限' : '需要目录访问权限',
       LocalSourceAvailability.offline => '来源离线',
     });

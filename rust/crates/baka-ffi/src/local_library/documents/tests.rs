@@ -74,6 +74,7 @@ fn original_uri_metadata_and_reimport_preserve_collections_without_copy() {
         )
         .unwrap();
     assert_eq!(resolved["uri"], URI);
+    assert_eq!(resolved["sourceId"], a["asset"]["sourceId"]);
     assert_eq!(resolved["metadata"]["sampleRate"], 16000);
     assert_eq!(
         owner

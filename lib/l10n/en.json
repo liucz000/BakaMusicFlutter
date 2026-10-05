@@ -1005,5 +1005,19 @@
   "选择音乐目录后导入；已有来源可直接浏览。": "Choose a music folder to add songs. You can browse folders you have already added.",
   "原有数据已保留": "Your existing data is preserved",
   "这次更新不会删除原有数据。你可以先听本地音乐。": "This update keeps your existing data. You can start by listening to local music.",
-  "知道了": "Got it"
+  "知道了": "Got it",
+  "加入曲库": "Add to library",
+  "保留当前播放队列": "Keep the current queue",
+  "立即播放": "Play now",
+  "播放这首歌并替换本地队列": "Play this song and replace the local queue",
+  "已开始播放": "Playback started",
+  "已加入曲库": "Added to library",
+  "无法打开这首音乐。请从原文件位置重新打开并允许访问。": "Could not open this song. Open it again from its original location and allow access.",
+  "音乐": "Music",
+  "需要文件访问权限": "File access is required",
+  "请重新授予文件访问权限": "Allow access to the original file again",
+  "需要重新授予文件访问权限": "Allow access to the original file again",
+  "本地播放失败，请检查原文件的访问状态。": "Local playback failed. Check access to the original file.",
+  "请重新选择原音乐文件并允许访问。音乐记录、收藏和歌单会保留。": "Select the original music file again and allow access. Your library, favorites, and playlists will be kept.",
+  "重新选择原文件": "Select the original file again"
 }

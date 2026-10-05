@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../rust/bridge.dart';
 import 'android_local_directory.dart';
+import 'android_original_music.dart';
 import 'local_library_service.dart';
 import 'library_service.dart';
 import 'local_music_session.dart';
@@ -23,7 +24,16 @@ class AndroidLocalMusicRuntime {
     final support = await getApplicationSupportDirectory();
     final session = await openLibrary(support);
     try {
+      final documents = AndroidOriginalMusicAccess(
+        session.library,
+        onSourceChanged: session.refreshSource,
+      );
+      session.library.assetAccess = documents;
+      final documentSource = await documents.restore();
       await AndroidLocalDirectory().restore(session);
+      if (session.selected == null && documentSource != null) {
+        await session.selectSource(documentSource);
+      }
       await LibraryService.instance.adoptLocalFavorites(session.library);
       PlayerService.instance.setLocalMediaResolver(session.resolver);
       return session;
@@ -113,6 +123,9 @@ class AndroidLocalMusicRuntime {
 
   /// Explicit rescan also recovers historical copies from interrupted imports.
   static Future<void> rescan(LocalMusicSession session) async {
+    if (await AndroidOriginalMusicAccess(session.library).recover(session)) {
+      return;
+    }
     if (await AndroidLocalDirectory().rescan(session)) return;
     if (session.selected?.grantRef != 'android-managed-audio-v1') {
       throw StateError('local_directory_unsupported_source');

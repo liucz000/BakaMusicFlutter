@@ -87,3 +87,34 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 平台专用测试验证新FD与平台原FD不同、Rust未关闭原FD、平台关闭原FD后Rust仍可读RIFF、无效FD拒绝、不可定位管道拒绝且原管道仍归调用者；跨平台回归同时验证精确URI身份、重复导入保留收藏/歌单、原件字节保持、读预算及富嵌入歌词。测试音频是自行生成/仓库fixture，未读取用户音乐。两个ABI构建保留既有baka-proxy未使用变量警告。
 
 这是Android进程内原生文件描述符行为证据，尚无ContentResolver提供者授权/撤销、系统Intent冷暖启动、持久访问、正式UI确认、真实content URI解码与播放证明。现有App未升级，本地默认入口不变；下一步接平台原URI授权及Flutter共享播放器，不增加复制回退、实验页面或独立播放器。P0外部入口门槛仍未关闭，P1未启动。
+
+### 2026-10-05：外部原文件确认、索引和共享播放
+
+用户提供的 Android15/API35 x86_64 模拟器用于本次验证。原用户保留，另建临时 Android 用户隔离导入/队列；使用自建测试 ContentProvider 的 4 秒 WAV，不访问用户音乐。debug opt-in APK build-number4002 安装成功。
+
+观察：原用户冷打开共享确认面板并取消，临时用户浅色确认加入原件后原生数据库保持精确 content URI、无播放队列；修复 ResolveAsset sourceId 与通知宿主后，明确立即播放成功，系统媒体会话 PLAYING(3)、曲目 Fixture Original/Local Fixture，日志记录播放源加载成功。原提供者 WAV SHA256 前后相同，App 私有 files 清单只有数据库/缓存等，无音频副本。进程保持情况下再次 VIEW 出现原共享面板，背后继续听保留原曲；取消后媒体元数据与会话仍保持。这次再次 VIEW 建立新 Activity，因此不是同 Activity onNewIntent 的设备证明。
+
+初始截图捕获系统启动图，随后页面正常呈现；不能将过早截图或 uiautomator 偶发 exit139 判断为 App 崩溃，也不能据此关闭已有首次用户启动异常待验项。实际没有验证物理出声、耳机/锁屏/音频中断。测试提供者不是 DocumentsProvider，恢复选择的正确文件成功路径、临时/持久授权重启和撤销、多个真实文件管理器、后台入口仍待验。原文档来源启动选中与失联状态即时刷新也列为后续完整恢复流程检查项。
+
+清理已完成：切回原用户，停止并移除本次临时用户，卸载自建测试提供者；原用户所有 Flutter 偏好键和值与测试前完全相同。截图、媒体会话、日志和测试数据库仅在忽略的 artifacts/local-p0-runtime 下，不提交设备诊断。此项模拟器证据不替代真机验收，不翻转默认入口。
+
+### 2026-10-05：原件授权撤销、重启与重新打开
+
+再次使用隔离临时用户与同一测试提供者，原件加入后提供者显式撤销读权限，停止 App 再启动。数据库仍保留同一来源/资产/曲目，来源 permissionRequired；正式曲库已选中原来源，显示需要文件访问权限、记录保留说明及重新选择原文件。该操作确实启动系统 DocumentsUI PickActivity，取消返回。测试提供者不在 DocumentsUI 中，正确文件经选择器成功恢复仍未证明。
+
+随后从原提供者重新授予同一 URI 并显式加入：来源回到 available，资产和曲目 ID 未变，tracks/track_metadata 全行保持；资产仅 seen_generation 改变，无重复曲目。WAV 哈希仍为同一值，App 私有 files 无音频副本。收藏/歌单为空样本，不把空表保持称为非空集合恢复证明。新 APK 构建和相关 115 项回归通过；同 Activity 暖入口、多提供者、持久授权/重启和真机矩阵继续待验。
+
+临时用户与测试提供者再次移除，原用户恢复。相较最早诊断快照，原用户仅 plugins.sources.v1 有变化：8 个插件条目的 lazySnapshot 只更新 digest，其他插件字段/快照字段、工作区/队列和其余偏好保持；源码 _persistRestoredSnapshots 会在启动保存更新的快照。本轮不宣称偏好逐字节全不变，也未回写旧 digest 覆盖正常恢复结果。所有设备诊断留在忽略目录。
+
+
+### 2026-10-05：真实系统文档、持久权限与原件恢复
+
+沿 Android15/API35 x86_64 模拟器、debug opt-in build-number4002，在独立临时 Android 用户中验证系统 ExternalStorageDocumentsProvider。辅助 Activity 仅发起系统 ACTION_OPEN_DOCUMENT 并转交授权；正式 App 通过自身恢复按钮再次打开系统选择器，不使用测试提供者模拟恢复。选中的原 WAV 经过共享确认加入曲库，数据库保存原 content URI；停止 App 再启动后 dumpsys activity permissions 仍显示读权限 persistedModeFlags=0x1，原来源可访问。明确播放后系统媒体会话显示 System Original / Local Fixture、PLAYING(3)。这是系统装载与会话证据，未测量物理出声。
+
+暖入口：同一 MainActivity 的 ActivityRecord、task 保持，系统 wm_new_intent 记录到达，正式共享确认再次出现；取消后原曲目仍在。由此补上上一轮“新 Activity 再次 VIEW”未覆盖的同 Activity 暖入口证据，不扩大到全部后台/多文件管理器情形。
+
+恢复：将自有 WAV 暂时改名，停止 App 再启动，原来源 offline，曲目记录保留。正式曲库的“重新选择原文件”可滚动到达，并启动系统 DocumentsUI；恢复原文件名称后经内部存储→Download→自有测试目录重新选回同一原件，返回曲库时离线说明消失、来源 available。来源/资产/曲目 ID 与原 URI 均保持，tracks、track_metadata、专辑/艺术家成员逐行相同，资产仅 seen_generation 和来源代次更新。收藏/歌单本次为空，不宣称非空集合恢复已由本次设备验证。队列成员、索引、循环/随机状态保持；冷启动播放位置由曲末变为0，恢复保持暂停。隔离用户的 onlineUnlocked 字段在此期间变化，因此不宣称全部工作区偏好不变。
+
+原 WAV SHA256 前后相同，App 私有 files/cache 只有索引/图片缓存等，无音频副本。诊断、截图和数据库仅留忽略目录 artifacts/local-p0-runtime。切回原用户，停止并移除临时用户，卸载辅助 App，已删除测试音频；模拟器对空测试目录 rmdir 返回 Operation not permitted，空目录残留，不触碰其他文件。与最早原用户快照比较，旧队列及其余数据保持，插件 lazySnapshot 变化和 lastMode 从 local 变 online 仍明确记录，未回写旧偏好掩盖变化。
+
+限制：DownloadsDocumentsProvider 在本次隔离用户的 raw 文档返回中被系统 UriGrantsManager 拒绝转授权限，辅助 Activity 首次持久授权抛出 SecurityException；不是正式 App 崩溃，也不能由此推断全部 Downloads 均不支持。改用真实 ExternalStorageDocumentsProvider 后上述路径成功。权限重启证据为停止/启动进程，未重启整个 Android；完整撤销、不同提供者/外置卷、真机后台/锁屏/中断、请求观测继续待验。P0未完成，P1未启动，默认入口仍false。
