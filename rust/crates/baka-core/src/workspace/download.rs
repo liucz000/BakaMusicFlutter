@@ -128,7 +128,7 @@ mod tests {
         assert!(state.permit(NetworkCapability::Download).is_err());
         let mut restarted = Workspace::default();
         let restored = restarted.restore(snapshot["preferences"].clone()).unwrap();
-        assert_eq!(restored["activeMode"], "local");
+        assert_eq!(restored["activeMode"], "online");
         assert_eq!(restored["currentDownloads"], json!([]));
         assert!(!restarted.permits_chain(&permit, NetworkCapability::Download, 9));
         let revision = state.revision;

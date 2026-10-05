@@ -6,7 +6,6 @@ import '../../features/local_music/local_startup_home.dart';
 import '../../services/player_service.dart';
 import '../../services/workspace_runtime.dart';
 import '../../services/workspace_service.dart';
-import '../../widgets/workspace_mode_control.dart';
 import '../../widgets/workspace_controls_scope.dart';
 import '../wallpaper/theme_wallpaper.dart';
 import 'app_shell.dart';
@@ -100,11 +99,6 @@ class _WorkspaceHomeState extends State<WorkspaceHome> {
         runtime: widget.runtime,
         localBuilder: widget.localBuilder ?? (_) => const LocalStartupHome(),
         onlineBuilder: widget.onlineBuilder ?? (_) => const AppShell(),
-        modeControl: WorkspaceModeControl(
-          runtime: widget.runtime,
-          player: widget.player,
-          activeDownloads: _activeDownloads,
-        ),
       ),
     ),
   );

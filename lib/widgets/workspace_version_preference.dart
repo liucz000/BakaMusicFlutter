@@ -142,7 +142,7 @@ class _WorkspaceVersionPreferenceState
         AdaptiveOverlayDialog(
           show: _confirming,
           title: tr('开启在线工作区'),
-          summary: tr('开启后可在本地与在线工作区之间切换。不会自动安装来源或上传曲库；确认后仍停留在本地。'),
+          summary: tr('开启后可在设置中切换本地与在线音乐，下次默认从在线音乐启动。不会自动安装来源或上传曲库；确认后仍停留在本地。'),
           onDismissRequest: _dismiss,
           content: Column(
             mainAxisSize: MainAxisSize.min,

@@ -86,3 +86,9 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
 - Halcyon source references must distinguish proposed rules, implemented behavior and visually/device-verified experience. Reading source is not proof of having run or validated the reference app.
 - Report P0 by implementation, product integration and device evidence. Commit/test/slice counts are not completion percentages. Do not start P1 before the frozen P0 acceptance matrix closes.
 - Follow docs/design/local-music/PRODUCT_DELIVERY_PLAN.md for the reprioritized work order; keep pending work visible without continually expanding P0.
+
+
+## Workspace product preference (2026-10-05)
+- After the user confirms enabling workspaces through repeated About/version taps, future launches default to online music. Confirming does not switch the current listening session or autoplay a saved queue.
+- Workspace mode switching belongs only inside the shared Settings workspace card. Do not add a global pinned workspace switcher or take top safe-area space from ordinary pages.
+- Remember-last is an explicit Settings choice; turning it off restores online startup. Preserve existing saved preferences and queue drafts during upgrades unless a separate migration is explicitly implemented and verified.

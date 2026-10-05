@@ -5,7 +5,7 @@ const english = <String, String>{
   "关于 BakaMusic": "About BakaMusic",
   "版本与应用信息": "Version and app information",
   "开启在线工作区": "Enable online workspace",
-  "开启后可在本地与在线工作区之间切换。不会自动安装来源或上传曲库；确认后仍停留在本地。": "Once enabled, you can switch between local and online workspaces. Sources are not installed automatically and your library is not uploaded. You will stay in the local workspace after confirming.",
+  "开启后可在设置中切换本地与在线音乐，下次默认从在线音乐启动。不会自动安装来源或上传曲库；确认后仍停留在本地。": "Once enabled, switch between local and online music in Settings. Future launches start with online music by default. Sources are not installed automatically and your library is not uploaded. You will stay in local music after confirming.",
   "开启失败，请重新打开应用后重试。":
       "Could not enable the online workspace. Reopen the app and try again.",
   "切换到在线": "Switch to online",
@@ -998,7 +998,7 @@ const english = <String, String>{
   "下载停止失败，请重试": "Downloads could not be stopped. Try again.",
   "工作区": "Workspace",
   "记住上次工作区": "Remember last workspace",
-  "关闭时始终从本地音乐启动；开启后记住上次使用的工作区。": "When off, always start with local music. When on, remember the last workspace.",
+  "关闭时默认从在线音乐启动；开启后记住上次使用的工作区。": "When off, start with online music by default. When on, remember the last workspace.",
   "工作区设置保存失败": "Could not save workspace settings.",
   "当前播放队列": "Current playback queue",
   "已保留的队列": "Saved queue",
@@ -1084,8 +1084,8 @@ const traditionalChinese = <String, String>{
   "关于 BakaMusic": "關於 BakaMusic",
   "版本与应用信息": "版本與應用資訊",
   "开启在线工作区": "開啟線上工作區",
-  "开启后可在本地与在线工作区之间切换。不会自动安装来源或上传曲库；确认后仍停留在本地。":
-      "開啟後可在本機與線上工作區之間切換。不會自動安裝來源或上傳曲庫；確認後仍停留在本機。",
+  "开启后可在设置中切换本地与在线音乐，下次默认从在线音乐启动。不会自动安装来源或上传曲库；确认后仍停留在本地。":
+      "開啟後可在設定中切換本機與線上音樂，下次預設從線上音樂啟動。不會自動安裝來源或上傳曲庫；確認後仍停留在本機。",
   "开启失败，请重新打开应用后重试。": "開啟失敗，請重新開啟應用程式後再試。",
   "切换到在线": "切換至線上",
   "切换到本地": "切換至本機",
@@ -2039,7 +2039,7 @@ const traditionalChinese = <String, String>{
   "下载停止失败，请重试": "下載停止失敗，請重試",
   "工作区": "工作區",
   "记住上次工作区": "記住上次工作區",
-  "关闭时始终从本地音乐启动；开启后记住上次使用的工作区。": "關閉時一律從本機音樂啟動；開啟後記住上次使用的工作區。",
+  "关闭时默认从在线音乐启动；开启后记住上次使用的工作区。": "關閉時預設從線上音樂啟動；開啟後記住上次使用的工作區。",
   "工作区设置保存失败": "工作區設定儲存失敗",
   "当前播放队列": "目前播放佇列",
   "已保留的队列": "已保留的佇列",

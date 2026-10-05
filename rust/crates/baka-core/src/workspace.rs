@@ -28,6 +28,7 @@ pub enum StartupMode {
     #[default]
     Local,
     RememberLast,
+    Online,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -180,6 +181,7 @@ impl Workspace {
     fn startup_target(&self) -> Mode {
         match self.preferences.startup_mode {
             StartupMode::Local => Mode::Local,
+            StartupMode::Online => Mode::Online,
             StartupMode::RememberLast => self.preferences.last_mode,
         }
     }
@@ -250,6 +252,7 @@ impl Workspace {
         };
         self.active = match preferences.startup_mode {
             StartupMode::Local => Mode::Local,
+            StartupMode::Online => Mode::Online,
             StartupMode::RememberLast => preferences.last_mode,
         };
         self.preferences = preferences;
@@ -276,7 +279,10 @@ impl Workspace {
                 return Err("workspace_confirmation_required".into());
             }
             Transition::Unlock { confirmed: true } => {
-                // Enabling the capability alone does not enter online mode.
+                // First confirmation changes future startup, never the current session.
+                if !self.preferences.online_unlocked {
+                    next.preferences.startup_mode = StartupMode::Online;
+                }
                 next.preferences.online_unlocked = true;
             }
             Transition::Switch { mode } => {
@@ -535,13 +541,34 @@ mod tests {
     }
 
     #[test]
-    fn startup_defaults_to_local_even_when_last_mode_is_online() {
-        let state = online();
+    fn explicitly_local_startup_still_overrides_last_online_mode() {
+        let mut state = online();
+        apply(&mut state, Transition::Startup { mode: StartupMode::Local });
         let mut cold = Workspace::default();
         cold.restore(json!(state.preferences)).unwrap();
         assert!(cold.preferences.online_unlocked);
         assert_eq!(cold.active, Mode::Local);
         assert!(!cold.network_allowed());
+    }
+
+    #[test]
+    fn first_unlock_defaults_future_starts_online_independently_of_switches() {
+        let mut state = local();
+        apply(&mut state, Transition::Unlock { confirmed: true });
+        assert_eq!(state.preferences.startup_mode, StartupMode::Online);
+        assert_eq!(state.active, Mode::Local);
+        assert!(!state.network_allowed());
+        apply(&mut state, Transition::Switch { mode: Mode::Online });
+        apply(&mut state, Transition::Switch { mode: Mode::Local });
+        let mut cold = Workspace::default();
+        cold.restore_local_deferred(json!(state.preferences)).unwrap();
+        assert_eq!(cold.startup_target(), Mode::Online);
+        assert_eq!(cold.active, Mode::Local);
+        assert!(!cold.network_allowed());
+        // Repeated confirmation must not overwrite an explicit preference.
+        apply(&mut state, Transition::Startup { mode: StartupMode::RememberLast });
+        apply(&mut state, Transition::Unlock { confirmed: true });
+        assert_eq!(state.preferences.startup_mode, StartupMode::RememberLast);
     }
 
     #[test]

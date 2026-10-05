@@ -6,6 +6,8 @@ fn local_bootstrap_retains_device_intent_and_never_admits_before_runtime_activat
         ("local", "online", "local"),
         ("rememberLast", "online", "online"),
         ("rememberLast", "local", "local"),
+        ("online", "local", "online"),
+        ("online", "online", "online"),
     ] {
         let prefs =
             json!({"version":1,"onlineUnlocked":true,"startupMode":startup,"lastMode":last});

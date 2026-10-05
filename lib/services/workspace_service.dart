@@ -7,7 +7,7 @@ import '../rust/bridge.dart';
 
 enum WorkspaceMode { local, online }
 
-enum WorkspaceStartupMode { local, rememberLast }
+enum WorkspaceStartupMode { local, rememberLast, online }
 
 enum WorkspaceNetworkCapability {
   plugin,

@@ -204,3 +204,14 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 MuMu Android15/API35 x86_64，debug/local opt-in；隔离临时用户完成解锁与CE目录准备。预置 flutter.playback.mixWithOtherApps 为字符串 true，正式设置页面显示关闭；控件与蓝牙歌词同处播放卡片，截图已检查。打开后存储为 boolean true，停止进程再冷启动，正式设置仍开启；关闭后存储为 boolean false，再冷启动恢复关闭。复用在线 AudioMixingPreference/AudioMixingSettings，不引入新的页面、偏好键或播放政策。
 
 证据文件位于忽略目录 artifacts/local-p0-runtime：local-mixing-off.png、local-mixing-restarted-on.png、local-mixing-restarted-off.png、local-mixing-on-prefs.xml、local-mixing-off-prefs.xml、local-mixing-tests-final.txt、local-mixing-analyze-final.txt、local-mixing-app-build.txt。这里只证明UI/保存/冷启动状态，未运行第二音频App验证实际混播，不代表真机后台/中断或iOS通过。测试未导入或复制音频。临时用户及专用偏好fixture清理后，比对主用户原12项偏好保持。Halcyon参考仍是源代码依据，本次没有运行其App。
+
+
+### 2026-10-05：在线启动默认值与设置内切换（APK4012）
+
+按本轮用户要求，首次关于连续点击并确认后保存startupMode=online，当前会话仍本地；后续默认在线，模式切换只在设置卡片。MuMu Android15/API35 x86_64 debug/local opt-in：新隔离用户注入2首旧在线队列与自动播放true，无插件、无音频样本。首次仍本地且提示旧数据保留；正式关于页7次点击出现新说明，确认后仍本地设置，旧在线队列原字符串完全一致。停止进程再冷启动进入在线首页；从在线设置切回本地，重新冷启动仍在线。主动开启rememberLast后切本地，重启本地；从本地设置关闭记忆后冷启动恢复在线，最终偏好online/lastMode online，旧队列仍完全一致。已检查在线首页稳定截图，全局模式顶栏消失，设置仍有卡片内模式控件。
+
+历史偏好隔离用户覆盖升级保留rememberLast/lastMode local，启动本地；这是旧偏好兼容样本，不是新在线默认失败。所有队列均未采用/播放；磁盘保留不等于用户能找回队列：实际在线首页没有当前歌曲时迷你栏隐藏，现有播放队列入口随之不可达，这项迁移阻断待补音乐库正式入口。两首虚构队列不能作为在线真实出声或本地音乐播放证明。没有创建或复制音乐。
+
+验证：baka-core全部60项、Flutter12文件83项（包括三个必跑转场守卫）通过；11文件analyze无问题；Windows release原生库、Android arm64/x86_64 release原生库、APK4012 debug x64构建成功。首次像素守卫采样撞到顶栏移除后移动的测试文字；截图确认并为测试页面留独立背景带，复跑保留无露底断言。普通导航回归含框架Android预测返回/iOS手势，并不等于设备手势证明。日志首次pidof因两个用户进程而拒绝，随后按当前用户筛选确切PID采集，appRunApp存在、bootstrapError不存在，不将日志当抓包。
+
+证据在忽略目录artifacts/local-p0-runtime/workspace-default-*、workspace-online-default-*；设置开关截图/偏好与每次冷启动结果分别保存。清理两个专用临时用户和XML后主用户12项偏好保持，回到主用户。P0仍未完成，默认发行入口编译开关仍false，P1未启动；既有local/rememberLast偏好未静默迁移。

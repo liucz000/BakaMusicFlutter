@@ -61,10 +61,6 @@ class Harness {
                 Editor(name: 'local', created: created, color: Colors.red),
             onlineBuilder: (_) =>
                 Editor(name: 'online', created: created, color: Colors.blue),
-            modeControl: TextButton(
-              onPressed: () {},
-              child: const Text('workspace control'),
-            ),
           ),
         ),
       ),
@@ -128,24 +124,28 @@ class EditorState extends State<Editor> {
     color: widget.color,
     child: Scaffold(
       backgroundColor: Colors.transparent,
-      body: ListView(
-        controller: scroll,
-        children: [
-          TextField(key: ValueKey('${widget.name}-input'), controller: input),
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              AdaptivePageRoute<void>(
-                settings: RouteSettings(name: '/${widget.name}/detail'),
-                builder: (_) => Scaffold(
-                  body: TextField(key: ValueKey('${widget.name}-detail')),
+      // A dedicated blank paint band keeps pixel guards independent of rows.
+      body: Padding(
+        padding: const EdgeInsets.only(bottom: 32),
+        child: ListView(
+          controller: scroll,
+          children: [
+            TextField(key: ValueKey('${widget.name}-input'), controller: input),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                AdaptivePageRoute<void>(
+                  settings: RouteSettings(name: '/${widget.name}/detail'),
+                  builder: (_) => Scaffold(
+                    body: TextField(key: ValueKey('${widget.name}-detail')),
+                  ),
                 ),
               ),
+              child: Text('${widget.name} detail'),
             ),
-            child: Text('${widget.name} detail'),
-          ),
-          for (var i = 0; i < 40; i++)
-            SizedBox(height: 48, child: Text('${widget.name} row $i')),
-        ],
+            for (var i = 0; i < 40; i++)
+              SizedBox(height: 48, child: Text('${widget.name} row $i')),
+          ],
+        ),
       ),
     ),
   );
@@ -181,9 +181,10 @@ void main() {
             await unlock;
             await tester.pumpAndSettle();
             expect(owner.starts, 0);
+            expect(find.byType(SegmentedButton<WorkspaceMode>), findsNothing);
             expect(
               find.byKey(const ValueKey('workspace-heading')),
-              findsOneWidget,
+              findsNothing,
             );
             await tester.tap(find.text('local detail'));
             await tester.pumpAndSettle();
@@ -283,13 +284,7 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('online-base'))).dx,
         closeTo(width, 0.01),
       );
-      expect(
-        tester
-            .widget<Focus>(find.byKey(const ValueKey('workspace-heading')))
-            .focusNode!
-            .hasFocus,
-        true,
-      );
+      expect(find.byKey(const ValueKey('workspace-heading')), findsNothing);
       await tester.pump(const Duration(milliseconds: 90));
       final local = tester
           .getTopLeft(find.byKey(const ValueKey('local-base')))

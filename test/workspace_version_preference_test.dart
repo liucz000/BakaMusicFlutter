@@ -139,7 +139,7 @@ void main() {
   );
 
   testWidgets(
-    'seven activations request confirmation; cancel resets and confirm only unlocks',
+    'seven activations request confirmation; cancel resets and confirm enables future online startup without switching',
     (tester) async {
       final owner = Harness();
       await owner.mount(tester);
@@ -159,6 +159,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(owner.policy.snapshot!.onlineUnlocked, true);
       expect(owner.saved, contains('"onlineUnlocked":true'));
+      expect(owner.policy.snapshot!.startupMode, WorkspaceStartupMode.online);
+      expect(owner.saved, contains('"startupMode":"online"'));
       expect(owner.runtime.mode, WorkspaceMode.local);
       expect(owner.policy.snapshot!.networkAllowed, false);
       expect(owner.starts, 0);

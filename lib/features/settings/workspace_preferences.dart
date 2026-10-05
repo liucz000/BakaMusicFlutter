@@ -27,7 +27,7 @@ class _WorkspacePreferencesState extends State<WorkspacePreferences> {
       await runtime.setStartupMode(
         remember
             ? WorkspaceStartupMode.rememberLast
-            : WorkspaceStartupMode.local,
+            : WorkspaceStartupMode.online,
       );
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -73,7 +73,7 @@ class _WorkspacePreferencesState extends State<WorkspacePreferences> {
                   MiuixSwitchPreference(
                     key: const ValueKey('workspace-startup-preference'),
                     title: tr('记住上次工作区'),
-                    summary: tr('关闭时始终从本地音乐启动；开启后记住上次使用的工作区。'),
+                    summary: tr('关闭时默认从在线音乐启动；开启后记住上次使用的工作区。'),
                     value:
                         snapshot!.startupMode ==
                         WorkspaceStartupMode.rememberLast,

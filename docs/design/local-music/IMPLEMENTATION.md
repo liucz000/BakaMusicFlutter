@@ -2554,3 +2554,10 @@ release仅证明持久授权移除；verifyDenied确认当前OS读授权被拒�
 LocalSettingsPage 在既有播放卡片内接入共享 AudioMixingPreference 和 AudioMixingSettings.instance；成功保存清除旧提示，失败沿卡片内提示。亮/暗、320×700 与200%文字测试检查每个播放设置及错误提示都在卡片中，混播监听对象与共享服务相同；滚动后明确断言电池按钮可点击，继续验证真实失败/重试。
 
 `flutter test --concurrency=1 test/background_playback_preferences_test.dart test/audio_mixing_preference_test.dart test/local_workspace_shell_test.dart`：23项通过。初次测试因新增行后旧按钮离屏导致2项失败，修正滚动定位后通过；不是屏蔽点击警告。`flutter analyze lib/features/local_music/local_settings_page.dart test/background_playback_preferences_test.dart`无问题。APK4011 debug x64/local opt-in构建成功；设备保存/重启见ANDROID_RUNTIME_REVIEW.md。没有改动导航、入口默认值、原件访问或iOS原生实现。
+
+
+### 2026-10-05：按用户要求调整工作区启动和切换入口
+
+Rust StartupMode增加Online，两种restore都识别；首次Unlock确认事务同时保存online，当前模式/生产者不变，重复确认不覆盖后来偏好。Flutter映射增加online；共享设置记忆关闭写online，开启写rememberLast；简中/繁中/英文说明同步。WorkspaceShell移除全局控件、独立顶栏焦点及顶部padding剥离，保持透明Material、RetainedTabView与双AdaptivePageRoute导航树，模式切换仍解除旧输入焦点。原版设置卡片为唯一模式切换入口。
+
+`cargo test -p baka-core --manifest-path rust/Cargo.toml`60项通过，涵盖首次确认默认在线、lastMode独立、重复确认、localDeferred激活前拒绝网络、旧偏好兼容及任务租约不继承。Windows release和Android双ABI原生构建通过。`flutter test --concurrency=1 test/workspace_service_test.dart test/workspace_version_preference_test.dart test/workspace_preferences_test.dart test/workspace_home_test.dart test/workspace_shell_test.dart test/workspace_startup_coordinator_test.dart test/workspace_online_startup_test.dart test/workspace_application_bootstrap_test.dart test/workspace_startup_fallback_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`83项通过。11个相关Dart文件analyze无问题，APK4012构建通过；正式关于/设置/冷启动证据见ANDROID_RUNTIME_REVIEW.md。测试壳页面的底部背景带避免采样到文字，同时继续检查动画中跨宽度绘制，无露底断言没有放宽。

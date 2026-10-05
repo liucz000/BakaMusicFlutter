@@ -133,7 +133,7 @@ void main() {
               expect(policy.operational, true);
               expect(policy.nativeFaultConfirmed, false);
               expect(policy.snapshot!.networkAllowed, false);
-              expect(jsonDecode(stored!)['startupMode'], 'local');
+              expect(jsonDecode(stored!)['startupMode'], 'online');
               expect(find.text(tr('工作区设置保存失败')), findsOneWidget);
               expect(
                 tester.widget<MiuixSwitchPreference>(preference).value,
@@ -179,7 +179,7 @@ void main() {
               expect(stops, 0);
               await tester.tap(find.text(tr('记住上次工作区')));
               await tester.pumpAndSettle();
-              expect(jsonDecode(stored!)['startupMode'], 'local');
+              expect(jsonDecode(stored!)['startupMode'], 'online');
               expect(runtime.mode, WorkspaceMode.online);
               expect(
                 tester.widget<MiuixSwitchPreference>(preference).value,

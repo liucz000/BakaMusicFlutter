@@ -203,7 +203,7 @@ void main() {
   );
 
   test(
-    'default cold start remains local after previous online session',
+    'explicit legacy local startup survives previous online session',
     () async {
       stored = jsonEncode({
         'version': 1,
@@ -214,6 +214,37 @@ void main() {
       await service.restore();
       expect(service.snapshot!.onlineUnlocked, isTrue);
       expect(service.snapshot!.activeMode, WorkspaceMode.local);
+    },
+  );
+
+  test(
+    'confirmed unlock defaults next startup online even after switching local',
+    () async {
+      await service.restore();
+      await service.unlock(confirmed: true);
+      expect(service.snapshot!.activeMode, WorkspaceMode.local);
+      expect(service.snapshot!.networkAllowed, false);
+      expect(service.snapshot!.startupMode, WorkspaceStartupMode.online);
+      await service.switchMode(WorkspaceMode.online);
+      await service.switchMode(WorkspaceMode.local);
+      final nextNative = NativeWorkspaceFixture();
+      final next = WorkspaceService(
+        invoke: (command) async => nextNative.call(command),
+        read: () async => stored,
+        write: (value) async => stored = value,
+        localBootstrap: true,
+      );
+      try {
+        await next.restore();
+        expect(next.snapshot!.activeMode, WorkspaceMode.local);
+        expect(next.snapshot!.startupTarget, WorkspaceMode.online);
+        expect(next.snapshot!.networkAllowed, false);
+        await next.switchMode(WorkspaceMode.online);
+        expect(next.snapshot!.networkAllowed, true);
+      } finally {
+        next.dispose();
+        nextNative.dispose();
+      }
     },
   );
 

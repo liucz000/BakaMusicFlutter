@@ -9,6 +9,7 @@ import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_startup.dart';
 import 'package:baka_music/ui/shell/workspace_home.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
+import 'package:baka_music/features/settings/workspace_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,9 +41,14 @@ class _PageState extends State<_Page> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: TextField(
-      key: ValueKey('${widget.name}-input'),
-      controller: widget.input,
+    body: ListView(
+      children: [
+        TextField(
+          key: ValueKey('${widget.name}-input'),
+          controller: widget.input,
+        ),
+        const WorkspacePreferences(),
+      ],
     ),
   );
 }
