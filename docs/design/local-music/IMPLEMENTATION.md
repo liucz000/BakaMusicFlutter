@@ -2521,3 +2521,22 @@ Android15/API35 MuMu：解锁的隔离用户通过真实 DocumentsUI 选择含Al
 
 
 整机补证：最终APK4008覆盖4007后正式重扫，原歌曲资产身份不变，误识别的LRC按旧记录保留规则失联；临时用户空数据首次导入4项仅1音乐/3跳过。共享歌词页显示UTF16主词和翻译/音译，改写原侧车后强停再播放可读新句，曲库相关表逐行一致，无音频复制；环境、清理、证据及限制见ANDROID_RUNTIME_REVIEW.md。已更新用户歌词命名说明与P0当前状态，不将单一模拟器能力扩大为完整发布验收。默认入口仍false，P0未完成、P1未启动。
+
+
+### 2026-10-05：树URI撤权守卫与设备恢复回归
+
+变更理由/边界见DESIGN.md“原目录的系统读授权边界”；实际设备发现及恢复证据见ANDROID_RUNTIME_REVIEW.md。Kotlin仅增加OS树读授权检查，放在目录probe/枚举step/siblings和原件FD打开前；Rust身份/索引规则及Flutter正式页面未改变。没有复制回退或新的监听界面。
+
+新增 `OriginalSourceRecoveryInstrumentation`（androidTest），Gradle默认测试runner指向该工具。它是带明确参数的设备验收辅助工具，不是自动执行整套P0的JUnit runner：无参数、主用户、错误目录或无持久读授权均失败且不释放其他授权。先在隔离测试用户用正式DocumentsUI选择 `Download/BakaP0SafRecoveryValidation` 并建立收藏/歌单/队列，然后运行：
+
+```powershell
+./android/gradlew.bat -p android :app:assembleDebugAndroidTest :app:testDebugUnitTest
+adb -s <device> install --no-incremental --user <test-user> -r build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s <device> shell am instrument --user <test-user> -w -e operation release -e treeUri content://com.android.externalstorage.documents/tree/primary%3ADownload%2FBakaP0SafRecoveryValidation cc.baka.music.test/cc.baka.music.OriginalSourceRecoveryInstrumentation
+adb -s <device> shell am force-stop --user <test-user> cc.baka.music
+adb -s <device> shell am instrument --user <test-user> -w -e operation verifyDenied -e treeUri content://com.android.externalstorage.documents/tree/primary%3ADownload%2FBakaP0SafRecoveryValidation cc.baka.music.test/cc.baka.music.OriginalSourceRecoveryInstrumentation
+```
+
+release仅证明持久授权移除；verifyDenied确认当前OS读授权被拒绝并调用生产根/子URI守卫。instrumentation会停止目标进程，之后须正常冷启动App再沿正式恢复按钮完成取消/选错/同树重授权、实际播放与重启的数据比对。不要在用户自己的音乐目录运行，不要用清空App数据伪造失联。测试工具不进入正式APK，不需要新增正式权限/依赖。
+
+本提交验证：App debug x64/build-number4009/local opt-in构建成功；androidTest构建及JVM4项通过；`flutter test test/android_document_tree_test.dart test/android_original_music_test.dart test/android_document_lyrics_test.dart test/local_music_view_test.dart`36项通过；设备verifyDenied、真实选择器取消/选错/同树恢复、2曲/1收藏/1歌单成员/共享队列及重启播放验证通过。未修改导航/主题，无新转场声明；不是全部P0、真机或多提供者通过。

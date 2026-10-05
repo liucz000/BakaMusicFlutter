@@ -64,6 +64,7 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
         require(raw != null && raw.length <= 4000 && !raw.contains('\u0000'))
         val uri = Uri.parse(raw)
         require(uri.scheme == "content" && !uri.authority.isNullOrEmpty() && DocumentsContract.isTreeUri(uri))
+        OriginalTreeReadAccess.requireRead(context, uri)
         return uri
     }
     private fun name(value: String?): String {
@@ -145,6 +146,7 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
             "step" -> execute(result) {
                 val scan = sessions[call.argument<String>("token")] ?: throw IllegalStateException()
                 val sequence = call.argument<String>("sequence")?.toLongOrNull() ?: throw IllegalStateException()
+                OriginalTreeReadAccess.requireRead(context, scan.tree)
                 if (scan.failed) throw java.io.IOException()
                 if (sequence == scan.sequence - 1 && scan.cached != null) return@execute scan.cached
                 if (sequence != scan.sequence) throw IllegalStateException()

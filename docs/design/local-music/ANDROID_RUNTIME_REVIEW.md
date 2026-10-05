@@ -161,3 +161,26 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 忽略目录证据：saf-lyrics-final-app-build.txt、saf-lyrics-android-rust-final-build.txt、saf-lyrics-final-import.xml、saf-lyrics-rescan-fixed.db、saf-lyrics-final-paused.png、saf-lyrics-restart-fresh.png/xml、saf-lyrics-final-media-playing.txt、saf-lyrics-restart-media-playing.txt、saf-lyrics-before/after-restart.db及saf-lyrics-private-files.txt。临时用户已移除，切回原用户；仅删除本次4个样本文件，原用户12项Flutter偏好完全一致。
 
 仅关闭该系统提供者上基础同名侧车、翻译/音译、原件重读和不混入音乐的路径。富词逐字及损坏/超限回退有原生主机测试，不代表全部设备渲染已验；16384目录限制、15候选/256KiB读取预算见DESIGN.md。多提供者、授权撤销/原树恢复、外置卷、真机后台/锁屏/中断、请求观测及默认入口仍待完成，Halcyon无新增运行证据。P0未完成，P1未启动。
+
+
+### 2026-10-05：真实树撤权、保留集合与同目录恢复
+
+本提交使用现有MuMu Android15/API35 x86_64、1440×2560，debug opt-in APK4009，临时隔离用户；所有文件访问明确deny。通过真实DocumentsUI导入测试原目录的2首WAV，在正式曲库收藏1首、创建含1成员的RecoveryKeep歌单并建立2曲共享队列。没有使用改文件名或清空数据库替代授权撤销。
+
+撤权工具调用目标App UID的 `releasePersistableUriPermission`，返回持久授权已释放、系统树URI读检查=-1。4008在授权记录移除后仍能查询/播放且来源available；不能将这个异常当恢复通过。修复增加实际OS URI授权检查后，4009冷启动来源permissionRequired，首页明确播放失败、媒体状态NONE；正式曲库有重新选择原目录的提示，音乐索引/收藏仍可见。
+
+| 验收路径 | 实际证据 |
+|---|---|
+| OS拒绝与平台守卫 | androidTest verifyDenied返回root_and_child_reads_denied；验证生产守卫拒绝根目录及原歌曲文档URI |
+| 取消选择 | 从恢复按钮进入真实DocumentsUI，返回至正式曲库；来源仍失联，所有身份/集合和队列保留 |
+| 选错目录 | 选择另一个测试目录并允许，恢复拒绝并显示重试提示；未新增来源、未改指原文件，原来源仍permissionRequired |
+| 选回同目录 | 正式恢复入口选回原目录并允许；重扫完成，原source_id/asset_id/track_id与集合保持，来源available |
+| 恢复与再次冷启动播放 | 明确点击后PLAYING；强停/811ms冷启动后再次明确播放PLAYING，歌单页仍显示RecoveryKeep/1首 |
+| 数据/原件 | baseline→失联→取消→选错→恢复→再次冷启动，资产身份/locator/文件观测、歌曲/标签、目录/分类、收藏/歌单及成员、队列与index逐项一致；来源代际/状态及seen_generation因恢复扫描正常变化，不宣称整库字节不变 |
+| 无复制与测试边界 | 两首WAV SHA256与主机样本相同；私有files只有索引/图片缓存DB及profile，无音频副本；检查正式APK dex含权限守卫、不含instrumentation工具 |
+
+首次播放状态采集未捕获到PLAYING，不计为成功；之后捕获的撤权旧版异常、恢复播放和重启播放分别记录。动画idle失败、过早点击或只返回到选择器父目录不作为取消/恢复证明；取消证据以正式App实际返回为准。未改变WiFi/飞行模式，不计为完整离线请求观测。
+
+相关Flutter4文件36项通过；Android JVM4项通过；App和androidTest构建成功。诊断证据在忽略目录artifacts/local-p0-runtime/saf-recovery-*，包括comparison、权限/appops、SQLite/偏好快照、required-source/wrong-feedback/final-playlist截图、两份PLAYING状态及构建/回归日志。诊断不提交。工具命令/安全范围见IMPLEMENTATION.md。
+
+已卸载本次用户的测试工具，切回主用户并移除临时用户，仅删除2个测试原件，主用户12项Flutter偏好完全一致。首次移除用户在切换过程中失败，确认用户状态后第二次移除成功。此次仅关闭该系统提供者上撤权/取消/选错/同树恢复与非空集合保留的模拟器路径；多提供者、整个OS重启、外置卷、真机后台/锁屏/中断、默认入口、完整请求观测及完整视觉/访问性仍待验。P0未完成，P1未启动。

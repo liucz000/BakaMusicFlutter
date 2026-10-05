@@ -125,6 +125,7 @@ class OriginalMusicPlugin : FlutterPlugin, ActivityAware, PluginRegistry.NewInte
         io.execute {
             var file: ParcelFileDescriptor? = null
             try {
+                OriginalTreeReadAccess.requireRead(context, uri)
                 val opened = context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw java.io.FileNotFoundException()
                 file = opened
