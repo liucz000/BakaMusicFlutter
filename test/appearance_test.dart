@@ -52,6 +52,60 @@ void main() {
     },
   );
 
+  for (final invalid in <Object>[
+    true,
+    1,
+    1.5,
+    <String>['broken'],
+  ]) {
+    test(
+      'mistyped appearance options retain valid legacy choice: $invalid',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          AppearanceSettings.optionsKey: invalid,
+          AppearanceSettings.preferenceKey: true,
+        });
+        final settings = AppearanceSettings();
+        addTearDown(settings.dispose);
+        await settings.restore();
+        expect(settings.value.mode, MiuixColorSchemeMode.monetSystem);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.get(AppearanceSettings.optionsKey), invalid);
+        expect(prefs.get(AppearanceSettings.preferenceKey), true);
+      },
+    );
+  }
+
+  for (final invalid in <Object>[
+    'true',
+    1,
+    1.5,
+    <String>['true'],
+  ]) {
+    test(
+      'mistyped legacy appearance restores system without rewriting: $invalid',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          AppearanceSettings.optionsKey: true,
+          AppearanceSettings.preferenceKey: invalid,
+        });
+        final settings = AppearanceSettings();
+        addTearDown(settings.dispose);
+        await settings.restore();
+        expect(settings.value.mode, MiuixColorSchemeMode.system);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.get(AppearanceSettings.optionsKey), true);
+        expect(prefs.get(AppearanceSettings.preferenceKey), invalid);
+        await settings.setMonetEnabled(true);
+        final restored = AppearanceSettings();
+        addTearDown(restored.dispose);
+        await restored.restore();
+        expect(restored.value.monet, isTrue);
+        expect(prefs.get(AppearanceSettings.preferenceKey), invalid);
+      },
+    );
+  }
+
   testWidgets('custom palette and forced brightness reach theme', (
     tester,
   ) async {

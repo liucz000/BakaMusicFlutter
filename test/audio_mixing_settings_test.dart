@@ -87,6 +87,53 @@ void main() {
     expect(activations, [false]);
   });
 
+  for (final invalid in <Object>[
+    'true',
+    1,
+    1.5,
+    <String>['true'],
+  ]) {
+    test(
+      'mistyped mixing restores exclusive focus without rewriting: $invalid',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          AudioMixingSettings.preferenceKey: invalid,
+        });
+        await settings.restore();
+        expect(settings.enabled.value, isFalse);
+        expect(
+          configurations.single.avAudioSessionCategoryOptions,
+          AVAudioSessionCategoryOptions.none,
+        );
+        expect(activations, isEmpty);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.get(AudioMixingSettings.preferenceKey), invalid);
+        expect(await settings.activateMusic(), isTrue);
+        expect(activations, [true]);
+        await settings.setEnabled(true);
+        expect(settings.enabled.value, isTrue);
+        expect(prefs.get(AudioMixingSettings.preferenceKey), true);
+      },
+    );
+  }
+
+  test('mistyped mixing does not hide an OS configuration failure', () async {
+    SharedPreferences.setMockInitialValues({
+      AudioMixingSettings.preferenceKey: 'true',
+    });
+    failConfiguration = true;
+    await expectLater(settings.restore(), throwsStateError);
+    expect(settings.enabled.value, isFalse);
+    expect(
+      (await SharedPreferences.getInstance()).get(
+        AudioMixingSettings.preferenceKey,
+      ),
+      'true',
+    );
+    await settings.restore();
+    expect(settings.enabled.value, isFalse);
+  });
+
   test(
     'turning off while paused does not acquire focus or resume playback',
     () async {

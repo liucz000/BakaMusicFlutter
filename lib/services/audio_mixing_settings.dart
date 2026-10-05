@@ -38,7 +38,9 @@ class AudioMixingSettings {
 
   Future<void> restore() => _serialize(() async {
     final prefs = await SharedPreferences.getInstance();
-    final value = prefs.getBool(preferenceKey) ?? false;
+    // A mistyped old preference must not prevent the listening UI from opening.
+    // Restore the safe default without replacing the original stored value.
+    final value = prefs.get(preferenceKey) == true;
     await _apply(value);
     enabled.value = value;
   });

@@ -184,3 +184,16 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 相关Flutter4文件36项通过；Android JVM4项通过；App和androidTest构建成功。诊断证据在忽略目录artifacts/local-p0-runtime/saf-recovery-*，包括comparison、权限/appops、SQLite/偏好快照、required-source/wrong-feedback/final-playlist截图、两份PLAYING状态及构建/回归日志。诊断不提交。工具命令/安全范围见IMPLEMENTATION.md。
 
 已卸载本次用户的测试工具，切回主用户并移除临时用户，仅删除2个测试原件，主用户12项Flutter偏好完全一致。首次移除用户在切换过程中失败，确认用户状态后第二次移除成功。此次仅关闭该系统提供者上撤权/取消/选错/同树恢复与非空集合保留的模拟器路径；多提供者、整个OS重启、外置卷、真机后台/锁屏/中断、默认入口、完整请求观测及完整视觉/访问性仍待验。P0未完成，P1未启动。
+
+
+### 2026-10-05：默认迁移前的错误类型偏好启动恢复
+
+环境为MuMu Android15/API35 x86_64、1440×2560，debug opt-in APK4009→4010。两个临时用户隔离主用户；系统用户RUNNING_UNLOCKED、CE应用目录可访问后才启动，不通过重试掩盖首次结果。4009在空数据用户首次进入正常听听；向同一用户的实际flutter前缀偏好注入错误类型appearance.options.v1(bool)、appearance.monetEnabled(String)、playback.mixWithOtherApps(String)后，冷启动复现“启动失败/type bool is not a subtype of String”，没有appRunApp，bootstrapError明确记录。最早一次未带flutter前缀的fixture未命中实际偏好，不作为故障复现或恢复证明。
+
+4010保留同一损坏数据覆盖安装后，冷启动1409ms进入正式听听，无bootstrapError；Dart appRunApp879ms，profile pluginLoadMs0/workers0/runtimeCounts全0。完整5项偏好前后逐项相同，坏值未被重写。正式本地设置→原主题模式选择深色→冷启动848ms后深色听听实际显示，证明用户能重新保存外观，而不是永久只读回退；没有新增恢复页。混播的重新保存/焦点行为和OS配置错误传播有主机回归，尚未以此项宣称设备多应用实际混播通过。
+
+另一个无偏好/无库的临时用户在4010首次启动直接进入听听，未强停重试；am报告Status ok/LaunchState UNKNOWN/WaitTime1844ms，所以不把WaitTime写成完整UI启动耗时。Dart begin/appRunApp及无bootstrapError、正式空态有独立日志/截图。历史首次新用户启动图滞留日志包含cache/files/code_cache/app_flutter的ENOENT，并早于系统用户解锁完成事件；支持环境准备问题这一排查方向，但没有证明唯一根因，不能把本次正确准备后的成功当成历史根因已解决或全新安装/默认发行矩阵全部通过。
+
+7个相关Flutter文件57项通过（含错误类型/原值保持/有效设置/重新保存/OS真实错误及三个转场守卫）；4个改动Dart文件analyze无问题；debug x64 APK4010构建成功。忽略目录证据startup-gates-*含corrupt-before/fixed、dark-restart、final-first图/日志、fixture/偏好、构建/测试及cleanup。动画中的主题选择帧不作为最终深色验收，已检查重启稳定截图。
+
+两个测试用户及自己的临时XML已删除，主用户12项偏好完全一致；未创建、复制或导入音乐文件。默认入口仍false，P0未完成/P1未启动。发现本地播放设置卡片遗漏原版AudioMixingPreference，接下来补共享控件及用户重新保存入口，再继续旧队列显式解锁/记忆启动与冻结请求矩阵；不扩大偏好修复机制。

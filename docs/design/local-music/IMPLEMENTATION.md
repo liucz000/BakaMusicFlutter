@@ -2540,3 +2540,10 @@ adb -s <device> shell am instrument --user <test-user> -w -e operation verifyDen
 release仅证明持久授权移除；verifyDenied确认当前OS读授权被拒绝并调用生产根/子URI守卫。instrumentation会停止目标进程，之后须正常冷启动App再沿正式恢复按钮完成取消/选错/同树重授权、实际播放与重启的数据比对。不要在用户自己的音乐目录运行，不要用清空App数据伪造失联。测试工具不进入正式APK，不需要新增正式权限/依赖。
 
 本提交验证：App debug x64/build-number4009/local opt-in构建成功；androidTest构建及JVM4项通过；`flutter test test/android_document_tree_test.dart test/android_original_music_test.dart test/android_document_lyrics_test.dart test/local_music_view_test.dart`36项通过；设备verifyDenied、真实选择器取消/选错/同树恢复、2曲/1收藏/1歌单成员/共享队列及重启播放验证通过。未修改导航/主题，无新转场声明；不是全部P0、真机或多提供者通过。
+
+
+### 2026-10-05：共享设置的错误类型不能阻断本地启动
+
+具体P0阻断：损坏workspace JSON已恢复，但启动并行必读的AppearanceSettings和AudioMixingSettings仍用getString/getBool，错误类型直接引发启动失败。仅改为读取Object并检查原类型，沿已有系统主题/关闭混播默认值，不自动重写原偏好；显式重新保存和真正的OS配置错误仍走原路径。没有修改入口默认值、数据库、音频复制或导航结构。
+
+新增主机测试覆盖bool/int/double/StringList等错误类型、有效legacy Monet保持、默认关闭不误开焦点混播、原值保持、显式保存及OS配置失败可见/恢复；相关7文件57项通过，命令：`flutter test --concurrency=1 test/appearance_test.dart test/audio_mixing_settings_test.dart test/workspace_upgrade_store_test.dart test/workspace_startup_fallback_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。改动范围analyze无问题，APK4010 x64/local opt-in构建成功。模拟器同数据4009失败→4010成功与主题重新保存/重启证据见ANDROID_RUNTIME_REVIEW.md；未将主机焦点断言描述成设备多应用混播或iOS验证。

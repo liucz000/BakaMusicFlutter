@@ -88,8 +88,8 @@ class AppearanceSettings extends ValueNotifier<AppearanceOptions> {
 
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString(optionsKey);
-    if (stored != null) {
+    final stored = prefs.get(optionsKey);
+    if (stored is String) {
       try {
         value = AppearanceOptions.fromJson(
           jsonDecode(stored) as Map<String, dynamic>,
@@ -100,7 +100,7 @@ class AppearanceSettings extends ValueNotifier<AppearanceOptions> {
       }
     }
     value = AppearanceOptions(
-      mode: prefs.getBool(preferenceKey) == true
+      mode: prefs.get(preferenceKey) == true
           ? MiuixColorSchemeMode.monetSystem
           : MiuixColorSchemeMode.system,
     );
