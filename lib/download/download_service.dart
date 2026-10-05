@@ -1075,6 +1075,7 @@ class DownloadService {
         track: task.track,
         bridge: _bridge,
         options: settingsNotifier.value.postprocess,
+        taskLease: _workspaceManaged ? _nativeTaskLeases[cancellation]! : null,
         checkAdmission: _workspaceManaged
             ? () => _checkDownload(cancellation)
             : null,
@@ -1264,6 +1265,16 @@ class DownloadService {
     Future<void> Function() run,
   ) async {
     String? lease;
+    Future<void>? releasing;
+    void Function()? unregisterAbort;
+    Future<void> release() => releasing ??= (() async {
+      await _bridge.callEntry('', '__workspaceDownloadTask', [
+        {
+          'version': 1,
+          'command': {'op': 'release', 'lease': lease},
+        },
+      ]);
+    })();
     try {
       if (_workspaceManaged) {
         final workspace = _workspace!;
@@ -1282,19 +1293,23 @@ class DownloadService {
         ]) as Map;
         lease = owned['lease'] as String;
         _nativeTaskLeases[cancellation] = lease;
+        unregisterAbort = cancellation.registerAbort(() {
+          // Revoke native I/O now, rather than waiting for its runner to finish.
+          // The same Future is awaited in finally; observe errors immediately.
+          unawaited(
+            release().then<void>(
+              (_) {},
+              onError: (Object error, StackTrace stack) {},
+            ),
+          );
+        });
         await _checkDownload(cancellation);
       }
       await run();
     } finally {
+      unregisterAbort?.call();
       _nativeTaskLeases.remove(cancellation);
-      if (lease != null) {
-        await _bridge.callEntry('', '__workspaceDownloadTask', [
-          {
-            'version': 1,
-            'command': {'op': 'release', 'lease': lease},
-          },
-        ]);
-      }
+      if (lease != null) await release();
     }
   }
 
@@ -1421,6 +1436,7 @@ class DownloadService {
       track: resolved.resolvedTrack,
       bridge: _bridge,
       options: settingsNotifier.value.postprocess,
+      taskLease: _workspaceManaged ? _nativeTaskLeases[cancellation]! : null,
       requestHeaders: resolved.source.headers,
       checkAdmission: _workspaceManaged
           ? () => _checkDownload(cancellation)

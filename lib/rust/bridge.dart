@@ -1641,6 +1641,41 @@ class RustBridge {
     return MediaSource.fromJson(json);
   }
 
+  Track _associatedLyricTrack(Track track) {
+    final source = playbackQueue({
+      'command': 'lyricSourceGet',
+      'platform': track.platform,
+      'id': track.id,
+    })['source'];
+    if (source is Map) {
+      return Track.fromJson(
+        Map<String, dynamic>.from(source['raw'] as Map),
+        platform: source['platform'] as String,
+      );
+    }
+    return track;
+  }
+
+  /// A download owns its lyric request, independently of playback/cache work.
+  Future<LyricText> getDownloadLyric(
+    Track track, {
+    required String taskLease,
+  }) async {
+    if (track.isLocal) {
+      throw StateError('local_download_requires_original_source');
+    }
+    track = _associatedLyricTrack(track);
+    final result = await callEntry('', '__downloadSource', [
+      {
+        'taskLease': taskLease,
+        'platform': pluginFor(track.platform)?.id ?? track.platform,
+        'kind': 'lyric',
+        'args': [track.toPluginJson()],
+      },
+    ]);
+    return _decodeLyric(result);
+  }
+
   /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。
   static final _lyricRequests = <String, Future<LyricText>>{};
 
@@ -1667,19 +1702,7 @@ class RustBridge {
     if (track.isLocal) return _getLocalLyric(track);
     final permit = await _capturePluginPermit();
     _requirePluginPermit(permit);
-    final source = useAssociatedSource
-        ? playbackQueue({
-            'command': 'lyricSourceGet',
-            'platform': track.platform,
-            'id': track.id,
-          })['source']
-        : null;
-    if (source is Map) {
-      track = Track.fromJson(
-        Map<String, dynamic>.from(source['raw'] as Map),
-        platform: source['platform'] as String,
-      );
-    }
+    if (useAssociatedSource) track = _associatedLyricTrack(track);
     final engine = _engineAddress;
     final platform = pluginFor(track.platform)?.id ?? track.platform;
     final trackJson = track.toPluginJson();
@@ -1734,26 +1757,29 @@ class RustBridge {
       final raw = _BakaFfi.instance.call(engine, platform, 'getLyric', [
         trackJson,
       ], workspacePermit: permit);
-      final json = jsonDecode(raw);
-      if (json is Map<String, dynamic>) {
-        if (json['parseError'] != null) {
-          throw RustBridgeException(tr("歌词解析失败：{0}", [json['parseError']]));
-        }
-        return LyricText(
-          rawLrc: json['rawLrc']?.toString() ?? '',
-          translation: json['translation']?.toString(),
-          romanization: json['romanization']?.toString(),
-          downloadLrc: json['downloadLrc'] as String?,
-          parsedLines: (json['parsedLines'] as List?)
-              ?.map(
-                (line) =>
-                    LyricLine.fromAmll(Map<String, dynamic>.from(line as Map)),
-              )
-              .toList(),
-        );
-      }
-      return const LyricText(rawLrc: '');
+      return _decodeLyric(jsonDecode(raw));
     });
+  }
+
+  static LyricText _decodeLyric(Object? json) {
+    if (json is Map<String, dynamic>) {
+      if (json['parseError'] != null) {
+        throw RustBridgeException(tr("歌词解析失败：{0}", [json['parseError']]));
+      }
+      return LyricText(
+        rawLrc: json['rawLrc']?.toString() ?? '',
+        translation: json['translation']?.toString(),
+        romanization: json['romanization']?.toString(),
+        downloadLrc: json['downloadLrc'] as String?,
+        parsedLines: (json['parsedLines'] as List?)
+            ?.map(
+              (line) =>
+                  LyricLine.fromAmll(Map<String, dynamic>.from(line as Map)),
+            )
+            .toList(),
+      );
+    }
+    return const LyricText(rawLrc: '');
   }
 
   /// 通用入口调用（歌词等后续功能走这里）。

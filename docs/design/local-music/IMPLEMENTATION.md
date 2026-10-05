@@ -2570,3 +2570,16 @@ LibraryPage 增加原样式播放队列卡片，openPlayerQueue/PlayerQueuePage 
 新增真实 LibraryPage → 原呈现器的回归，覆盖当前歌曲为空、未启用隐藏、启用后在线草稿可达、窄屏亮色/横屏暗色200%文字、关闭后队列/原偏好不变以及音频装载/播放/解析次数不变。原生workspaceRestore每进程只允许一次；夹具最初错误地重复restore，修正为原编辑路径建立非当前草稿，冷启动旧存储恢复另由设备验证。SQLite读取让出真实时间，避免loading帧饿死I/O。旧queue_panel_test仍断言本地歌曲无菜单，按此前已交付共享菜单修正；直接滑动移除继续覆盖未初始化本地库的队列操作。
 
 `flutter test --concurrency=1 test/workspace_queue_panel_test.dart test/library_workspace_test.dart test/library_playlist_actions_test.dart test/queue_panel_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：最终64项通过；6个改动Dart文件analyze无问题，debug x64/local opt-in APK4013构建通过。设备证据见ANDROID_RUNTIME_REVIEW.md。
+
+
+### 2026-10-05：托管歌词后处理绑定原下载任务
+
+具体P0缺口：下载正文已发布后，普通getLyric仍取得独立Plugin许可；用户取消但仍在线时不会撤销该请求。Rust download_source 增加严格单歌曲参数的lyric分支，沿原taskLease创建一次性插件上下文；歌词补全、getMusicInfo回退、原生解密/解析/增强LRC继续走现有lyric_request，不重取普通许可。RustBridge.getDownloadLyric复用原关联歌词来源和解码，只替换请求所有权，独立于普通播放歌词缓存。DownloadService两处后处理调用沿用同一租约；取消token立即发起原生release，finally注销回调并等待同一Future，避免只能等阻塞请求结束再释放。非托管下载仍走旧路径。
+
+验证：`cargo test -p baka-ffi download_source_tests --manifest-path rust/Cargo.toml`5项通过（包含2项新增），真实原生HTTP正文释放/备用请求禁止、原根保留场景无普通Plugin准入、歌词补全/增强LRC及非法参数/过期租约均覆盖。Windows release构建成功，复制后两份DLL SHA256相同；Android arm64/x64 release与debug x64/local opt-in APK4014构建成功，未覆盖安装或新增设备证明。已有baka-proxy unused变量警告未改动。
+
+`flutter test --concurrency=1 test/workspace_download_lyrics_test.dart test/workspace_download_source_test.dart test/workspace_audio_task_chain_test.dart test/workspace_mv_task_chain_test.dart test/workspace_download_task_owner_test.dart test/download_postprocess_test.dart test/download_workspace_boundaries_test.dart test/download_lyric_ffi_test.dart test/workspace_plugin_calls_test.dart test/imported_lyrics_test.dart`最终21项通过。新增真实服务/HTTP验证已发布音频→歌词正文等待→在线取消→4秒内新任务完成，路径仅audio/lyric/lyric，无旧备用请求/音频重传，原文件字节保持、增强侧车生成、generation2、无警告。初次夹具返回裸LRC触发响应处理错误并访问备用地址；改为合法JSON歌词结果后通过，未修改生产解析迎合夹具。
+
+`flutter test --concurrency=1 test/workspace_download_startup_test.dart test/workspace_audio_download_test.dart test/workspace_mv_download_test.dart test/download_service_test.dart`另7项通过，覆盖下载启动/解析与封面阶段暂停恢复、MV正文撤销及原非托管传输。合计14文件28项Flutter通过。4个相关Dart文件analyze无问题。改动Rust文件单独rustfmt检查；全workspace cargo fmt --check发现已有无关格式差异，未批量重写。verify-security脚本不识别Dart，扫描0文件不能算安全证明；人工核对原根获取、参数验证、一次性上下文、取消释放和结果发布闸门，并以原生/真实FFI回归验证。verify-change辅助检查仍以人工差异/暂存内容为准。
+
+以上是Windows主机回归和Android构建，未新增Android设备取消/恢复请求观测，也不是iOS设备证明。封面派发及侧车/标签最终写入的原生原子发布仍待完成；没有更改UI、导航、Android本地原件访问或默认入口。P0未完成，P1未启动。

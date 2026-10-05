@@ -171,6 +171,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   required Track track,
   required RustBridge bridge,
   required DownloadPostprocessOptions options,
+  String? taskLease,
   Map<String, String> requestHeaders = const {},
   Future<void> Function()? checkAdmission,
   DownloadCancellationToken? cancellation,
@@ -189,7 +190,10 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
         await checkAdmission?.call();
         cancellation?.throwIfCancelled();
         lyrics = combineDownloadedLyrics(
-          await bridge.getLyric(track).timeout(const Duration(seconds: 20)),
+          await (taskLease == null
+                  ? bridge.getLyric(track)
+                  : bridge.getDownloadLyric(track, taskLease: taskLease))
+              .timeout(const Duration(seconds: 20)),
         );
       } catch (error) {
         warnings.add(tr("歌词获取失败：{0}", [error]));

@@ -1,4 +1,4 @@
-//! Source resolution runs in a disposable, task-bound plugin context.
+//! Source and lyric requests run in disposable, task-bound plugin contexts.
 use super::*;
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
 use serde_json::Value;
@@ -34,12 +34,17 @@ pub(super) fn command_with_budget(
     let args = request["args"]
         .as_array()
         .ok_or("workspace_download_invalid_source")?;
-    if !matches!(kind, "audio" | "video")
-        || !(2..=3).contains(&args.len())
-        || !args[0].is_object()
-        || !args[1].is_string()
-        || (kind == "video" && args.len() != 2)
-    {
+    let valid = match kind {
+        "lyric" => args.len() == 1 && args[0].is_object(),
+        "audio" | "video" => {
+            (2..=3).contains(&args.len())
+                && args[0].is_object()
+                && args[1].is_string()
+                && (kind != "video" || args.len() == 2)
+        }
+        _ => false,
+    };
+    if !valid {
         return Err("workspace_download_invalid_source".into());
     }
     let source = root.publish(|| {
@@ -51,12 +56,9 @@ pub(super) fn command_with_budget(
     })?;
     let request = root.admit_followup()?;
     let result = engine.rt.block_on(request.run(async {
-        tokio::time::timeout(
-            budget,
-            execute(engine, source, kind, args, &root),
-        )
-        .await
-        .map_err(|_| "download source resolution timed out".to_owned())?
+        tokio::time::timeout(budget, execute(engine, source, kind, args, &root))
+            .await
+            .map_err(|_| "download source resolution timed out".to_owned())?
     }))?;
     root.publish(|| to_c_string(result.to_string()))
 }
@@ -89,7 +91,10 @@ async fn execute(
     })
     .await
     .map_err(|_| "download resolver initialization failed")??;
-    let result = if kind == "video" {
+    let result = if kind == "lyric" {
+        // Preserve provider enrichment, native decryption and enhanced LRC.
+        lyric_request::get_lyric(&host, args).await?
+    } else if kind == "video" {
         video_request::resolve_download(&host, args).await?
     } else if is_lx {
         host.resolve_lx_media(args)

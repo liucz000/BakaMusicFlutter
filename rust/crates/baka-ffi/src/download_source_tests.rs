@@ -275,3 +275,126 @@ fn unresolved_plugin_deadline_releases_context_and_allows_fresh_resolution() {
     .unwrap();
     assert_eq!(result["url"], "https://audio.test/ok.mp3");
 }
+
+#[test]
+fn task_lyrics_preserve_enrichment_and_export_without_a_generic_plugin_permit() {
+    let (engine, lease) = setup_source(
+        r#"module.exports={platform:'Task Sources',
+      getMusicInfo:t=>({...t,providerToken:'ready'}),
+      getLyric:t=>t.providerToken?{rawLrc:'[00:01.00]Hello',translation:'[00:01.00]Translated'}:{rawLrc:''}
+    };"#,
+    );
+    let native = unsafe { &*engine.0 };
+    let root = native.download_tasks.lock().unwrap().guard(&lease).unwrap();
+    let revision = policy(&engine, json!({"op":"snapshot"}))["revision"].clone();
+    native.lx_network.workspace.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[root.current_download().unwrap()]}}})).unwrap();
+    assert!(!native.lx_network.workspace.allowed());
+    let result = invoke(
+        &engine,
+        "__downloadSource",
+        json!([{"taskLease":lease,"platform":"test","kind":"lyric","args":[{"id":7}]}]),
+    )
+    .unwrap();
+    assert!(result["downloadLrc"].as_str().unwrap().contains("Hello"));
+    assert!(
+        result["downloadLrc"]
+            .as_str()
+            .unwrap()
+            .contains("Translated")
+    );
+    assert!(!result["parsedLines"].as_array().unwrap().is_empty());
+    for args in [json!([]), json!([{}, "128k"]), json!(["invalid"])] {
+        assert!(
+            invoke(
+                &engine,
+                "__downloadSource",
+                json!([{"taskLease":lease,"platform":"test","kind":"lyric","args":args}])
+            )
+            .is_err()
+        );
+    }
+    invoke(
+        &engine,
+        "__workspaceDownloadTask",
+        json!([{"version":1,"command":{"op":"release","lease":lease}}]),
+    )
+    .unwrap();
+    assert!(
+        invoke(
+            &engine,
+            "__downloadSource",
+            json!([{"taskLease":lease,"platform":"test","kind":"lyric","args":[{}]}])
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn task_lyric_release_cancels_body_while_online_and_blocks_plugin_fallback() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (address, started, release, server) = rt.block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (tx, started) = std::sync::mpsc::channel();
+        let (release, closed) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            loop { request.push(socket.read_u8().await.unwrap()); if request.ends_with(b"\r\n\r\n") {break;} }
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 1000\r\nConnection: close\r\n\r\npartial").await.unwrap();
+            tx.send(()).unwrap();
+            let _ = closed.await;
+            assert!(tokio::time::timeout(Duration::from_millis(150),listener.accept()).await.is_err());
+        });
+        (address, started, release, server)
+    });
+    let (engine, lease) = setup_source(
+        r#"const axios=require('axios');module.exports={platform:'Task Sources',getLyric:async t=>{
+        try{return {rawLrc:(await axios.get(t.api)).data};}catch(e){await axios.get(t.backup);throw e;}
+    }};"#,
+    );
+    let pointer = engine.0 as usize;
+    let token = lease.clone();
+    let worker = std::thread::spawn(move || {
+        let platform = CString::new("").unwrap();
+        let entry = CString::new("__downloadSource").unwrap();
+        let args = CString::new(json!([{"taskLease":token,"platform":"test","kind":"lyric","args":[{"id":1,"api":format!("http://{address}/lyric"),"backup":format!("http://{address}/fallback")}]}]).to_string()).unwrap();
+        match unsafe {
+            call_impl(
+                pointer as *mut BakaEngine,
+                platform.as_ptr(),
+                entry.as_ptr(),
+                args.as_ptr(),
+            )
+        } {
+            Ok(ptr) => {
+                unsafe {
+                    drop(CString::from_raw(ptr));
+                }
+                false
+            }
+            Err(_) => true,
+        }
+    });
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    invoke(
+        &engine,
+        "__workspaceDownloadTask",
+        json!([{"version":1,"command":{"op":"release","lease":lease}}]),
+    )
+    .unwrap();
+    assert!(worker.join().unwrap());
+    assert!(unsafe { &*engine.0 }.lx_network.workspace.allowed());
+    release.send(()).unwrap();
+    rt.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .unwrap()
+            .unwrap();
+    });
+}
