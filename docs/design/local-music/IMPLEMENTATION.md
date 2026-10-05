@@ -2485,3 +2485,14 @@ local_library新增documents模块及importDocument/bindDocument/releaseDocument
 该项关闭工作包2的一处返回/刷新画面连续性缺口。通用 SAF tree 仍未实现：当前 Android 目录入口转换为本地路径并另行验证文件系统权限；外部单文档原 URI 能力不能代替树枚举、整目录索引与来源恢复。默认入口仍 false，P0 未完成、P1 未启动；本轮没有新增 Halcyon 运行或模拟器视觉证据。
 
 验证：三个导航守卫及 library_workspace_test.dart 共28项通过，覆盖既有明暗/横竖屏、嵌套路由、预测返回与iOS手势主机条件；新增延迟数据库的空库返回场景通过。library_playlist_actions_test.dart 在明确排空读取后9项通过，含明暗/窄屏及实际导入/ID页面返回。首次五文件组合为35通过/2项测试收尾失败，修正夹具后单独9项全通过；不将首次组合写成全绿。三个改动Dart文件 flutter analyze 无问题，git diff --check 通过。这些是主机证据，本轮未更新模拟器安装版本。
+
+
+### 2026-10-05：通用 SAF 原树批次的 Rust/FFI 接口
+
+实现 documentTreeStart/documentTreeBatch 与 android-document-tree-v1 原树来源，复用原生代际、序列重放、事务扫描和元数据CAS。候选预检后复制原FD，整批识别/读取及观察值复核后提交；父目录证据进入既有asset_directories，标签在未播放前入库，同目录缺albumArtist仍按既有规则聚合。增加精确source/locator查询，避免逐候选整库查询；bindDocument兼容旧接口，树资产由bindTreeDocument明确提供平台名称。Flutter只新增协议类型和薄调用，不新增扫描规则/实验页面/复制路径。
+
+验证：baka-local-library全部61项通过；baka-ffi local_library共47项通过，其中新增9项树来源回归，覆盖双曲同源、首次标签/专辑/文件夹、重扫收藏/非空歌单身份与顺序、取消后不丢未见记录、最终失联、重复批次/空末批、代际/序列拒绝、输入/父目录/候选数量限制、非音频跳过、重启后原URI绑定、权限丢失/恢复及无音频副本。Windows新host DLL后的4个相关Flutter文件17项通过，包含真实C ABI树来源与原件回归；两个改动Dart文件analyze无问题。Android arm64/x86_64 Rust release构建成功，仅是编译证据，未新增模拟器安装或DocumentsProvider操作证据。首次编译的错误类型转换及一次nextSequence数值/字符串协议断言失败均已修正，未放宽断言。
+
+verify-change/verify-security技能脚本因安装目录的CommonJS/ESM冲突无法执行，不算检查通过；本轮人工审查原URI精确范围、FD生命周期、预检后复制、事务/代际、参数化SQL及文档/暂存范围，git diff --check通过。没有修改技能安装或不相关工作区文档。
+
+剩余交付：系统树选择及持久授权、提供者递归枚举/读取、扫描调度/暂停/取消、重启探测与重新选择恢复、共享播放器作用域绑定和侧车歌词，并由正式页面/真实系统提供者验证整条路径。当前仅完成原生接口和薄FFI，通用SAF正式功能尚未交付；不将这些测试数当P0完成比例，不翻转默认开关、不启动P1。

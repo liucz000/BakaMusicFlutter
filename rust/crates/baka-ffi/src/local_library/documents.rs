@@ -42,7 +42,7 @@ pub(super) fn open_fd(fd: i32) -> Result<File, String> {
     Err("local_library_document_platform_unsupported".into())
 }
 
-fn valid_uri(uri: &str) -> bool {
+pub(super) fn valid_uri(uri: &str) -> bool {
     uri.len() <= 4000
         && !uri.contains('\0')
         && uri.starts_with("content://")
@@ -55,7 +55,7 @@ fn valid_uri(uri: &str) -> bool {
         })
 }
 
-fn observation(file: &File, uri: &str) -> Result<Observation, String> {
+pub(super) fn observation(file: &File, uri: &str) -> Result<Observation, String> {
     let meta = file
         .metadata()
         .map_err(|_| "local_library_document_unavailable")?;
@@ -149,18 +149,29 @@ impl Owner {
         asset_id: &str,
         file: File,
     ) -> Result<Value, String> {
+        self.bind_document_named(handle, asset_id, file, None)
+    }
+
+    pub(super) fn bind_document_named(
+        &mut self, handle: &str, asset_id: &str, file: File, name: Option<&str>,
+    ) -> Result<Value, String> {
         let library = self.library(handle)?;
         let asset = library.asset(asset_id).map_err(|e| e.to_string())?;
         let source = library
             .source(&asset.source_id)
             .map_err(|e| e.to_string())?;
-        if source.kind != "documentTree"
-            || source.grant_ref.as_deref()
-                != Some(format!("{GRANT_PREFIX}{}", asset.observed.locator).as_str())
-            || !valid_uri(&asset.observed.locator)
-        {
+        let single = source.grant_ref.as_deref()
+            == Some(format!("{GRANT_PREFIX}{}", asset.observed.locator).as_str());
+        let tree = source.grant_ref.as_deref()
+            .and_then(|grant| grant.strip_prefix(super::document_tree::GRANT_PREFIX))
+            .is_some_and(|root| super::document_tree::contains_document(root, &asset.observed.locator));
+        if source.kind != "documentTree" || (!single && !tree) || !valid_uri(&asset.observed.locator) {
             return Err("local_library_document_identity_mismatch".into());
         }
+        let display_name = if tree {
+            name.filter(|n| super::document_tree::valid_name(n))
+                .ok_or("local_library_document_name_required")?
+        } else { &source.label };
         if source.availability != "available" || !asset.available {
             return Err("local_library_source_unavailable".into());
         }
@@ -176,7 +187,7 @@ impl Owner {
                 source_id: source.id,
                 generation: source.generation,
                 uri: asset.observed.locator,
-                name: source.label,
+                name: display_name.into(),
                 file,
             },
         );

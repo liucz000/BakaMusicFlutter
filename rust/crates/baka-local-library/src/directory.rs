@@ -10,12 +10,12 @@ use std::{
 
 const MAX_DEPTH: usize = 64;
 
-/// Path-adapter evidence captured during enumeration, not parsed from a URI.
+/// Parent evidence captured during enumeration, not parsed from an asset URI.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectoryLocation {
     pub locator: String,
-    /// Absolute parent path. Scope with source ID when persisting membership.
+    /// Absolute parent path or OS document URI, scoped by source ID.
     pub directory_id: String,
     /// Relative display path; empty denotes the selected root itself.
     pub relative_directory: String,

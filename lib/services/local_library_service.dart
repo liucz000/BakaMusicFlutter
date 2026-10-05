@@ -119,6 +119,27 @@ class LocalObservation {
   };
 }
 
+/// One OS-authorized original in a scoped tree batch. The caller holds [fd]
+/// until the native call completes; the descriptor is never persisted.
+class LocalDocumentTreeEntry {
+  const LocalDocumentTreeEntry({
+    required this.uri,
+    required this.name,
+    required this.parentUri,
+    required this.relativeDirectory,
+    required this.fd,
+  });
+  final String uri, name, parentUri, relativeDirectory;
+  final int fd;
+  Map<String, Object?> toJson() => {
+    'uri': uri,
+    'name': name,
+    'parentUri': parentUri,
+    'relativeDirectory': relativeDirectory,
+    'fd': fd,
+  };
+}
+
 class LocalAsset {
   LocalAsset.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -244,6 +265,47 @@ class LocalLibraryService {
   }) as Map<String, dynamic>;
   Future<void> bindDocument(String id, int fd) async {
     await _directoryCommand({'op': 'bindDocument', 'assetId': id, 'fd': fd});
+  }
+
+  /// Starts a new native generation for an OS-verified tree grant.
+  /// This method does not select a source, enumerate files or replace playback.
+  Future<LocalSource> startDocumentTree({
+    required String uri,
+    required String label,
+  }) async => LocalSource.fromJson(
+    (await _directoryCommand({
+          'op': 'documentTreeStart',
+          'uri': uri,
+          'label': label,
+        }) as Map)['source']
+        as Map<String, dynamic>,
+  );
+
+  Future<LocalDirectoryStep> commitDocumentTreeBatch({
+    required String source,
+    required String generation,
+    required String sequence,
+    required List<LocalDocumentTreeEntry> entries,
+    required bool complete,
+  }) async => LocalDirectoryStep.fromJson(
+    await _directoryCommand({
+      'op': 'documentTreeBatch',
+      'source': source,
+      'generation': generation,
+      'sequence': sequence,
+      'entries': entries.map((entry) => entry.toJson()).toList(growable: false),
+      'complete': complete,
+    }) as Map<String, dynamic>,
+  );
+
+  /// Tree assets need the provider's display name, not a decoded URI basename.
+  Future<void> bindTreeDocument(String id, int fd, String name) async {
+    await _directoryCommand({
+      'op': 'bindDocument',
+      'assetId': id,
+      'fd': fd,
+      'name': name,
+    });
   }
 
   Future<void> releaseDocument(String id) async {

@@ -237,8 +237,9 @@ impl Library {
         self.commit_batch_inner(source, generation, sequence, observations, complete, None)
     }
 
-    /// Only the path scanner supplies this evidence; no URI parent inference.
-    pub(crate) fn commit_directory_batch(
+    /// Parent membership supplied by a path scanner or an OS document adapter.
+    /// This never infers a parent from an asset URI.
+    pub fn commit_directory_batch(
         &mut self, source: &str, generation: u64, sequence: u64,
         observations: Vec<Observation>, complete: bool,
         locations: &[directory::DirectoryLocation],
@@ -385,6 +386,15 @@ impl Library {
             "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
              FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.id=?1",
             [id], row_asset).optional()?.ok_or(Error::AssetMissing)
+    }
+
+    /// Exact source/locator lookup for authorized document batch enrichment.
+    pub fn asset_by_locator(&self, source: &str, locator: &str) -> Result<Asset> {
+        self.db.query_row(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
+             FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.source_id=?1 AND a.locator=?2",
+            params![source, locator], row_asset,
+        ).optional()?.ok_or(Error::AssetMissing)
     }
 
     /// Keyset pagination, including missing assets. No full-library fetch/sort.

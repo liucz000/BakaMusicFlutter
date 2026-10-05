@@ -9,6 +9,7 @@ use std::{
 };
 
 mod documents;
+mod document_tree;
 mod lyrics;
 mod metadata;
 
@@ -80,7 +81,12 @@ enum Command {
         asset_id: String,
     },
     ImportDocument { handle: String, uri: String, name: String, fd: i32 },
-    BindDocument { handle: String, #[serde(rename = "assetId")] asset_id: String, fd: i32 },
+    BindDocument { handle: String, #[serde(rename = "assetId")] asset_id: String, fd: i32, name: Option<String> },
+    DocumentTreeStart { handle: String, uri: String, label: String },
+    DocumentTreeBatch {
+        handle: String, source: String, generation: String, sequence: String,
+        entries: Vec<document_tree::Input>, complete: bool,
+    },
     ReleaseDocument { handle: String, #[serde(rename = "assetId")] asset_id: String },
     DirectoryBind {
         handle: String,
@@ -358,9 +364,24 @@ impl Owner {
                 self.library(&handle)?;
                 self.import_document(&handle, &uri, &name, documents::open_fd(fd)?)
             }
-            Command::BindDocument { handle, asset_id, fd } => {
+            Command::BindDocument { handle, asset_id, fd, name } => {
                 self.library(&handle)?;
-                self.bind_document(&handle, &asset_id, documents::open_fd(fd)?)
+                match name {
+                    Some(name) => self.bind_document_named(&handle, &asset_id, documents::open_fd(fd)?, Some(&name)),
+                    None => self.bind_document(&handle, &asset_id, documents::open_fd(fd)?),
+                }
+            }
+            Command::DocumentTreeStart { handle, uri, label } => {
+                self.start_document_tree(&handle, &uri, &label)
+            }
+            Command::DocumentTreeBatch { handle, source, generation, sequence, entries, complete } => {
+                self.check_document_tree_batch(&handle, &source, &generation, &sequence, &entries)?;
+                let owned = entries.into_iter().map(|entry| {
+                    let file = documents::open_fd(entry.fd)?;
+                    Ok(document_tree::Entry { uri: entry.uri, name: entry.name,
+                        parent_uri: entry.parent_uri, relative_directory: entry.relative_directory, file })
+                }).collect::<Result<Vec<_>, String>>()?;
+                self.import_document_tree_batch(&handle, &source, &generation, &sequence, owned, complete)
             }
             Command::ReleaseDocument { handle, asset_id } => {
                 self.library(&handle)?;
@@ -383,7 +404,7 @@ impl Owner {
                     return Err("local_library_asset_unavailable".into());
                 }
                 if source.kind == "documentTree" && source.grant_ref.as_deref()
-                    .is_some_and(|grant| grant.starts_with(documents::GRANT_PREFIX)) {
+                    .is_some_and(|grant| grant.starts_with(documents::GRANT_PREFIX) || grant.starts_with(document_tree::GRANT_PREFIX)) {
                     return self.resolve_document(&handle, &asset_id, metadata_only, artwork_only, lyrics_only);
                 }
                 let root = self

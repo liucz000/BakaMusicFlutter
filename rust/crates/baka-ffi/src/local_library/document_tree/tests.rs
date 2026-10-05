@@ -1,0 +1,683 @@
+use super::*;
+use std::path::PathBuf;
+const TREE: &str = "content://provider/tree/opaque%2Froot";
+const PARENT: &str = "content://provider/tree/opaque%2Froot/document/not-a-path";
+const ONE: &str = "content://provider/tree/opaque%2Froot/document/music%2Fone";
+const TWO: &str = "content://provider/tree/opaque%2Froot/document/music%2Ftwo";
+fn setup() -> (tempfile::TempDir, tempfile::TempDir, Owner, String, PathBuf) {
+    let db = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let path = media.path().join("original.wav");
+    let mut bytes = Vec::new();
+    bytes.extend(b"RIFF");
+    bytes.extend(32036u32.to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(16000u32.to_le_bytes());
+    bytes.extend(32000u32.to_le_bytes());
+    bytes.extend(2u16.to_le_bytes());
+    bytes.extend(16u16.to_le_bytes());
+    bytes.extend(b"data");
+    bytes.extend(32000u32.to_le_bytes());
+    bytes.resize(bytes.len() + 32000, 0);
+    std::fs::write(&path, bytes).unwrap();
+    use lofty::{
+        config::WriteOptions,
+        prelude::TagExt,
+        tag::{ItemKey, Tag, TagType},
+    };
+    let mut tag = Tag::new(TagType::RiffInfo);
+    tag.insert_text(ItemKey::AlbumTitle, "Original Album".into());
+    tag.insert_text(ItemKey::TrackArtist, "Artist".into());
+    tag.save_to_path(&path, WriteOptions::default()).unwrap();
+    let mut owner = Owner::default();
+    let handle = owner
+        .command(json!({"version":1,"command":{"op":"open","directory":db.path()}}))
+        .unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    (db, media, owner, handle, path)
+}
+fn start(owner: &mut Owner, handle: &str) -> (String, String) {
+    let start = owner.command(json!({"version":1,"command":{"op":"documentTreeStart","handle":handle,"uri":TREE,"label":"Music"}})).unwrap();
+    (
+        start["source"]["id"].as_str().unwrap().into(),
+        start["generation"].as_str().unwrap().into(),
+    )
+}
+fn entry(path: &Path, uri: &str, name: &str) -> Entry {
+    Entry {
+        uri: uri.into(),
+        name: name.into(),
+        parent_uri: PARENT.into(),
+        relative_directory: "Album".into(),
+        file: File::open(path).unwrap(),
+    }
+}
+#[test]
+fn one_tree_groups_originals_enriches_before_play_and_preserves_collections_on_rescan() {
+    let (db, _media, mut owner, handle, path) = setup();
+    let original = std::fs::read(&path).unwrap();
+    let (source, generation) = start(&mut owner, &handle);
+    let result = owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav"), entry(&path, TWO, "Two.wav")],
+            true,
+        )
+        .unwrap();
+    assert_eq!(result["imported"], 2);
+    assert_eq!(result["metadataStored"], 2);
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .source_page(None, 256)
+            .unwrap()
+            .len(),
+        1
+    );
+    let first = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, ONE)
+        .unwrap();
+    let second = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, TWO)
+        .unwrap();
+    assert_ne!(first.id, second.id);
+    assert_eq!(first.source_id, second.source_id);
+    let metadata = owner
+        .library(&handle)
+        .unwrap()
+        .metadata_page(&source, None, 256)
+        .unwrap();
+    assert_eq!(metadata.len(), 2);
+    assert!(
+        metadata
+            .iter()
+            .all(|m| !m.stale && m.metadata.as_ref().unwrap()["status"] == "parsed")
+    );
+    let folders = owner
+        .library(&handle)
+        .unwrap()
+        .folders_page(&source, None, 256)
+        .unwrap();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].directory_id, PARENT);
+    assert_eq!(folders[0].relative_directory, "Album");
+    assert_eq!(folders[0].track_count, 2);
+    let albums = owner
+        .library(&handle)
+        .unwrap()
+        .album_groups_page(&source, None, 256)
+        .unwrap();
+    assert_eq!(albums.len(), 1);
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .album_group_tracks(&source, &albums[0].key, None, 256)
+            .unwrap()
+            .len(),
+        2
+    );
+    owner
+        .library(&handle)
+        .unwrap()
+        .set_favorite(&first.track_id, &first.id, true)
+        .unwrap();
+    let playlist = owner
+        .library(&handle)
+        .unwrap()
+        .create_playlist("Keep")
+        .unwrap();
+    owner
+        .library(&handle)
+        .unwrap()
+        .set_playlist_track(&playlist.id, &first.track_id, &first.id, true)
+        .unwrap();
+    owner
+        .library(&handle)
+        .unwrap()
+        .set_playlist_track(&playlist.id, &second.track_id, &second.id, true)
+        .unwrap();
+    let members = owner
+        .library(&handle)
+        .unwrap()
+        .playlist_playback(&playlist.id)
+        .unwrap();
+    let (again, next_generation) = start(&mut owner, &handle);
+    assert_eq!(again, source);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &next_generation,
+            "0",
+            vec![entry(&path, TWO, "Two.wav"), entry(&path, ONE, "One.wav")],
+            true,
+        )
+        .unwrap();
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset_by_locator(&source, ONE)
+            .unwrap()
+            .id,
+        first.id
+    );
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset_by_locator(&source, TWO)
+            .unwrap()
+            .track_id,
+        second.track_id
+    );
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .is_favorite(&first.track_id)
+            .unwrap()
+    );
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .playlist_playback(&playlist.id)
+            .unwrap(),
+        members
+    );
+    assert!(owner.documents.is_empty());
+    assert!(owner.roots.is_empty());
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    assert!(
+        std::fs::read_dir(db.path()).unwrap().all(|e| e
+            .unwrap()
+            .path()
+            .extension()
+            .is_none_or(|x| x != "wav"))
+    );
+}
+#[test]
+fn interrupted_and_cancelled_scans_keep_unseen_originals_until_a_successful_final_batch() {
+    let (_db, _media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav"), entry(&path, TWO, "Two.wav")],
+            true,
+        )
+        .unwrap();
+    let second = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, TWO)
+        .unwrap();
+    let (_, next) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &next,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            false,
+        )
+        .unwrap();
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset(&second.id)
+            .unwrap()
+            .available
+    );
+    owner.command(json!({"version":1,"command":{"op":"execute","handle":handle,"action":{"op":"cancel","source":source,"generation":next}}})).unwrap();
+    assert_eq!(
+        owner
+            .import_document_tree_batch(&handle, &source, &next, "1", vec![], true)
+            .unwrap_err(),
+        "local_library_document_tree_not_running"
+    );
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset(&second.id)
+            .unwrap()
+            .available
+    );
+    let (_, last) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &last,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            true,
+        )
+        .unwrap();
+    assert!(
+        !owner
+            .library(&handle)
+            .unwrap()
+            .asset(&second.id)
+            .unwrap()
+            .available
+    );
+}
+#[test]
+fn bad_scope_or_descriptor_never_publishes_a_partial_batch() {
+    let (_db, media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    let outside = "content://other/tree/opaque%2Froot/document/music%2Ftwo";
+    assert_eq!(
+        owner
+            .import_document_tree_batch(
+                &handle,
+                &source,
+                &generation,
+                "0",
+                vec![
+                    entry(&path, ONE, "One.wav"),
+                    entry(&path, outside, "Two.wav")
+                ],
+                true
+            )
+            .unwrap_err(),
+        "local_library_document_tree_invalid_batch"
+    );
+    let mut directory = entry(&path, TWO, "Two.wav");
+    directory.file = {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(0x02000000)
+                .open(media.path())
+                .unwrap()
+        }
+        #[cfg(not(windows))]
+        {
+            File::open(media.path()).unwrap()
+        }
+    };
+    assert!(
+        owner
+            .import_document_tree_batch(
+                &handle,
+                &source,
+                &generation,
+                "0",
+                vec![entry(&path, ONE, "One.wav"), directory],
+                true
+            )
+            .is_err()
+    );
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .page(&source, None, 256)
+            .unwrap()
+            .is_empty()
+    );
+    let payload = json!({"version":1,"command":{"op":"documentTreeBatch","handle":handle,"source":source,"generation":generation,"sequence":"0","complete":true,"entries":[{"uri":outside,"name":"Two.wav","parentUri":PARENT,"relativeDirectory":"Album","fd":-1}]}});
+    assert_eq!(
+        owner.command(payload).unwrap_err(),
+        "local_library_document_tree_invalid_batch"
+    );
+}
+#[test]
+fn batch_replay_and_empty_completion_are_durable_but_stale_or_changed_replays_are_rejected() {
+    let (_db, _media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    let first = owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            false,
+        )
+        .unwrap();
+    assert_eq!(first["nextSequence"], "1");
+    let replay = owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            false,
+        )
+        .unwrap();
+    assert_eq!(replay["replayed"], true);
+    assert!(
+        owner
+            .import_document_tree_batch(
+                &handle,
+                &source,
+                &generation,
+                "0",
+                vec![entry(&path, TWO, "Two.wav")],
+                false
+            )
+            .is_err()
+    );
+    assert_eq!(
+        owner
+            .import_document_tree_batch(&handle, &source, &generation, "2", vec![], true)
+            .unwrap_err(),
+        "local_library_document_tree_sequence_gap"
+    );
+    owner
+        .import_document_tree_batch(&handle, &source, &generation, "1", vec![], true)
+        .unwrap();
+    assert_eq!(
+        owner
+            .import_document_tree_batch(&handle, &source, &generation, "1", vec![], true)
+            .unwrap()["replayed"],
+        true
+    );
+    let (_, next) = start(&mut owner, &handle);
+    assert_ne!(next, generation);
+    assert_eq!(
+        owner
+            .import_document_tree_batch(&handle, &source, &generation, "0", vec![], true)
+            .unwrap_err(),
+        "local_library_document_tree_stale"
+    );
+}
+#[test]
+fn recognized_audio_only_and_bounded_batches_do_not_turn_non_audio_into_tracks() {
+    let (_db, media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    let text = media.path().join("lyrics.lrc");
+    std::fs::write(&text, b"[00:00]hello").unwrap();
+    let result = owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&text, TWO, "fake.wav"), entry(&path, ONE, "One.wav")],
+            true,
+        )
+        .unwrap();
+    assert_eq!(result["imported"], 1);
+    assert_eq!(result["skipped"], 1);
+    let (_, generation) = start(&mut owner, &handle);
+    assert_eq!(
+        owner
+            .import_document_tree_batch(
+                &handle,
+                &source,
+                &generation,
+                "0",
+                (0..9).map(|_| entry(&path, ONE, "One.wav")).collect(),
+                true
+            )
+            .unwrap_err(),
+        "local_library_document_tree_invalid_batch"
+    );
+}
+#[test]
+fn tree_bindings_require_the_platform_name_and_survive_database_reopen_without_audio_copies() {
+    let (db, _media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            true,
+        )
+        .unwrap();
+    let asset = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, ONE)
+        .unwrap();
+    assert_eq!(
+        owner
+            .bind_document(&handle, &asset.id, File::open(&path).unwrap())
+            .unwrap_err(),
+        "local_library_document_name_required"
+    );
+    owner
+        .bind_document_named(
+            &handle,
+            &asset.id,
+            File::open(&path).unwrap(),
+            Some("One.wav"),
+        )
+        .unwrap();
+    assert_eq!(
+        owner
+            .resolve_document(&handle, &asset.id, false, false, false)
+            .unwrap()["uri"],
+        ONE
+    );
+    owner
+        .command(json!({"version":1,"command":{"op":"close","handle":handle}}))
+        .unwrap();
+    assert!(owner.documents.is_empty());
+    let handle = owner
+        .command(json!({"version":1,"command":{"op":"open","directory":db.path()}}))
+        .unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    owner
+        .bind_document_named(
+            &handle,
+            &asset.id,
+            File::open(&path).unwrap(),
+            Some("One.wav"),
+        )
+        .unwrap();
+    let result = owner
+        .command(
+            json!({"version":1,"command":{"op":"resolveAsset","handle":handle,"assetId":asset.id}}),
+        )
+        .unwrap();
+    assert_eq!(result["uri"], ONE);
+    assert_eq!(result["metadata"]["title"], "One");
+}
+#[test]
+fn tree_uri_scope_preserves_opaque_ids_and_rejects_paths_queries_and_cross_tree_aliases() {
+    assert!(contains_document(TREE, ONE));
+    assert!(contains_document(TREE, PARENT));
+    for bad in [
+        "file:///root",
+        "content://provider/tree/opaque%2Froot/",
+        "content://provider/tree/root?token=1",
+        "content://provider/document/root",
+    ] {
+        assert!(!valid_tree(bad));
+    }
+    for uri in [
+        "content://provider/tree/opaque%2froot/document/music%2Fone",
+        "content://provider/tree/opaque%2Froot/document/music/one",
+        "content://provider/tree/other/document/music%2Fone",
+        "content://provider/tree/opaque%2Froot/document/music?query=1",
+    ] {
+        assert!(!contains_document(TREE, uri));
+    }
+    assert!(!valid_entry(TREE, ONE, "../a.wav", PARENT, "Album"));
+    assert!(!valid_entry(TREE, ONE, "a.wav", PARENT, "../Album"));
+}
+
+#[test]
+fn permission_loss_preserves_assets_and_explicit_regrant_requires_a_fresh_binding() {
+    let (_db, _media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            true,
+        )
+        .unwrap();
+    let asset = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, ONE)
+        .unwrap();
+    owner
+        .bind_document_named(
+            &handle,
+            &asset.id,
+            File::open(&path).unwrap(),
+            Some("One.wav"),
+        )
+        .unwrap();
+    let offline = owner
+        .library(&handle)
+        .unwrap()
+        .set_source_availability(&source, counter(&generation).unwrap(), "permissionRequired")
+        .unwrap();
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset(&asset.id)
+            .unwrap()
+            .available
+    );
+    assert_eq!(
+        owner
+            .resolve_document(&handle, &asset.id, false, false, false)
+            .unwrap_err(),
+        "local_library_source_unavailable"
+    );
+    assert!(
+        owner
+            .import_document_tree_batch(&handle, &source, &generation, "1", vec![], true)
+            .is_err()
+    );
+    owner
+        .library(&handle)
+        .unwrap()
+        .set_source_availability(&source, counter(&offline.generation).unwrap(), "available")
+        .unwrap();
+    assert_eq!(
+        owner
+            .resolve_document(&handle, &asset.id, false, false, false)
+            .unwrap_err(),
+        "local_library_document_binding_expired"
+    );
+    owner
+        .bind_document_named(
+            &handle,
+            &asset.id,
+            File::open(&path).unwrap(),
+            Some("One.wav"),
+        )
+        .unwrap();
+    assert_eq!(
+        owner
+            .resolve_document(&handle, &asset.id, false, false, false)
+            .unwrap()["uri"],
+        ONE
+    );
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .asset_by_locator(&source, ONE)
+            .unwrap()
+            .track_id,
+        asset.track_id
+    );
+}
+
+#[test]
+fn invalid_parent_labels_and_duplicate_observations_cannot_publish_partial_entries() {
+    let (_db, _media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    for (parent, relative) in [
+        ("content://other/tree/opaque%2Froot/document/root", "Album"),
+        (PARENT, "../Album"),
+        (PARENT, "/Album"),
+    ] {
+        let mut invalid = entry(&path, TWO, "Two.wav");
+        invalid.parent_uri = parent.into();
+        invalid.relative_directory = relative.into();
+        assert!(
+            owner
+                .import_document_tree_batch(
+                    &handle,
+                    &source,
+                    &generation,
+                    "0",
+                    vec![entry(&path, ONE, "One.wav"), invalid],
+                    true
+                )
+                .is_err()
+        );
+        assert!(
+            owner
+                .library(&handle)
+                .unwrap()
+                .page(&source, None, 256)
+                .unwrap()
+                .is_empty()
+        );
+    }
+    assert!(
+        owner
+            .import_document_tree_batch(
+                &handle,
+                &source,
+                &generation,
+                "0",
+                vec![entry(&path, ONE, "One.wav"), entry(&path, ONE, "One.wav")],
+                true
+            )
+            .is_err()
+    );
+    assert!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .page(&source, None, 256)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        owner
+            .library(&handle)
+            .unwrap()
+            .progress(&source)
+            .unwrap()
+            .next_sequence,
+        0
+    );
+}
