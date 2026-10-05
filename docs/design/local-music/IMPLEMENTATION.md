@@ -2474,3 +2474,14 @@ local_library新增documents模块及importDocument/bindDocument/releaseDocument
 
 
 最终整合验证（2026-10-05）：19 个相关 Flutter 文件以 --concurrency=1 运行，130 项全部通过；三个导航守卫单独串行运行 23 项通过。此前默认并发组合中 129 项通过、次级导航返回后的 Tooltip Element 身份断言失败，首帧画面断言通过；独立与最终串行运行未复现，原因未确认，不能将其描述为已定位的并发问题。保留失败记录 artifacts/local-p0-runtime/original-and-completion-final-tests.txt 与串行结果供后续排查。最终 Android 两 ABI Rust release 与 debug x86_64 APK build-number4004 构建成功；用户提供的模拟器已安装该 opt-in 版本，实际目录、收藏、歌单、歌词、重启及自然结束/再次播放证据见 APP_JOURNEY_REVIEW.md。默认入口仍 false，P0 未完成，P1 未启动。
+
+
+### 2026-10-05：返回空音乐库时保留页面内容
+
+上轮组合回归的返回后工具栏身份失败不是可以忽略的已定位并发问题。本轮沿生产页面读取发现：`LibraryPage._reload` 以收藏/历史/歌单均为空判断“尚未加载”，次级页返回会再次置整页加载，短暂卸载原列表、工具栏和滚动内容。空数据也是已加载的用户结果；现只在首次读取前显示整页加载，返回/切回标签的刷新保留已显示内容及原组件身份。去掉没有调用方的 `fromPull/_refreshing` 分支，不新增刷新页、主题或普通界面开发说明。
+
+回归用真实 SQLite 事务暂缓返回后的读取，在结果尚未到达时检查工具栏仍存在并与返回前为同一 Element；修改前稳定失败、修改后通过。首次测试夹具将 Completer 建在 fake clock 中，等待挂起，已停止该测试进程并改在 runAsync 的真实事件循环内创建；该次中断不算生产失败。音乐库按钮测试原先只等标题可见，保留内容后该条件不再代表读取完成，造成 SQLite 待执行计时器；现明确排空真实查询队列后结束测试，未修改生产读取或取消机制来迎合夹具。
+
+该项关闭工作包2的一处返回/刷新画面连续性缺口。通用 SAF tree 仍未实现：当前 Android 目录入口转换为本地路径并另行验证文件系统权限；外部单文档原 URI 能力不能代替树枚举、整目录索引与来源恢复。默认入口仍 false，P0 未完成、P1 未启动；本轮没有新增 Halcyon 运行或模拟器视觉证据。
+
+验证：三个导航守卫及 library_workspace_test.dart 共28项通过，覆盖既有明暗/横竖屏、嵌套路由、预测返回与iOS手势主机条件；新增延迟数据库的空库返回场景通过。library_playlist_actions_test.dart 在明确排空读取后9项通过，含明暗/窄屏及实际导入/ID页面返回。首次五文件组合为35通过/2项测试收尾失败，修正夹具后单独9项全通过；不将首次组合写成全绿。三个改动Dart文件 flutter analyze 无问题，git diff --check 通过。这些是主机证据，本轮未更新模拟器安装版本。

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
@@ -147,7 +148,36 @@ void main() {
         final navigator = Navigator.of(origin);
         expect(navigator.canPop(), isTrue);
         await settle(tester);
-        navigator.pop();
+        // Hold the real database read after pop. A settled-only assertion can
+        // miss the empty library being unmounted during its refresh.
+        Completer<void>? release;
+        Future<void>? held;
+        if (tab == '音乐库') {
+          await tester.runAsync(() async {
+            release = Completer<void>();
+            final started = Completer<void>();
+            final database = (await LibraryDb.open()).database;
+            held = database.transaction((_) async {
+              started.complete();
+              await release!.future;
+            });
+            await started.future;
+          });
+        }
+        try {
+          navigator.pop();
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          if (tab == '音乐库') {
+            // Inspect while _reload is still pending, before it can restore
+            // the toolbar and conceal a loading-frame regression.
+            expect(entry, findsOneWidget);
+            expect(tester.element(entry), same(origin));
+          }
+        } finally {
+          release?.complete();
+          if (held != null) await tester.runAsync(() async => await held);
+        }
         await settle(tester);
         expect(tester.element(entry), same(origin));
         expect(tester.takeException(), isNull);

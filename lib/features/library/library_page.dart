@@ -70,7 +70,6 @@ class _LibraryPageState extends State<LibraryPage> {
   PlaylistSummary? _pendingDeletePlaylist;
 
   bool _loading = true;
-  bool _refreshing = false;
   bool _showPlaylistEditor = false;
   bool _showDeleteDialog = false;
   bool _showClearHistoryDialog = false;
@@ -95,7 +94,6 @@ class _LibraryPageState extends State<LibraryPage> {
     if (!mounted) return;
     setState(() {
       _loading = false;
-      _refreshing = false;
     });
     if (active) unawaited(_reload());
   }
@@ -119,21 +117,13 @@ class _LibraryPageState extends State<LibraryPage> {
     super.dispose();
   }
 
-  Future<void> _reload({bool fromPull = false}) async {
+  Future<void> _reload() async {
     final request = _requests.capture(needsPlugin: false);
     if (request == null) return;
     final generation = ++_loadGeneration;
-    if (mounted) {
-      setState(() {
-        if (fromPull) {
-          _refreshing = true;
-        } else if (_favorites.isEmpty &&
-            _history.isEmpty &&
-            _playlists.isEmpty) {
-          _loading = true;
-        }
-      });
-    }
+    // Loading replaces the page only before the first read. An empty library
+    // is a loaded result too: keep its controls, scroll and painted content
+    // mounted while returning from a secondary page or refreshing the tab.
 
     try {
       final library = LibraryService.instance;
@@ -172,7 +162,6 @@ class _LibraryPageState extends State<LibraryPage> {
           _playlistTracks = const [];
         }
         _loading = false;
-        _refreshing = false;
       });
       final workspace = DetailWorkspaceScope.maybeOf(context);
       final selection = workspace?.selection;
@@ -192,7 +181,6 @@ class _LibraryPageState extends State<LibraryPage> {
       if (!mounted || !request.current || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
-        _refreshing = false;
       });
       widget.snackbarHost.showSnackbar(tr("音乐库刷新失败：{0}", [error]));
     }
@@ -940,7 +928,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget build(BuildContext context) {
     AppLocale.watch(context);
 
-    final content = (_loading || _refreshing)
+    final content = _loading
         ? Padding(
             padding: widget.padding,
             child: const Center(child: MiuixCircularProgressIndicator()),

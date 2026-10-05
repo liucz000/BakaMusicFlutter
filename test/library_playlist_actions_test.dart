@@ -54,6 +54,13 @@ void main() {
       );
       await tester.pump();
     }
+    // Retained content stays visible during refresh, so visibility alone is
+    // no longer a read-completion signal. Drain the real SQLite query queue
+    // before disposing the page or its database.
+    await tester.runAsync(() async {
+      await (await LibraryDb.open()).database.rawQuery('SELECT 1');
+    });
+    await tester.pump();
     expect(find.text('我的歌单'), findsOneWidget);
     await tester.ensureVisible(find.text('我的歌单'));
     await tester.pumpAndSettle();
