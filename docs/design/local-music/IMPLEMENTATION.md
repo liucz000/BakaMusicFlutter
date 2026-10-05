@@ -2583,3 +2583,23 @@ LibraryPage 增加原样式播放队列卡片，openPlayerQueue/PlayerQueuePage 
 `flutter test --concurrency=1 test/workspace_download_startup_test.dart test/workspace_audio_download_test.dart test/workspace_mv_download_test.dart test/download_service_test.dart`另7项通过，覆盖下载启动/解析与封面阶段暂停恢复、MV正文撤销及原非托管传输。合计14文件28项Flutter通过。4个相关Dart文件analyze无问题。改动Rust文件单独rustfmt检查；全workspace cargo fmt --check发现已有无关格式差异，未批量重写。verify-security脚本不识别Dart，扫描0文件不能算安全证明；人工核对原根获取、参数验证、一次性上下文、取消释放和结果发布闸门，并以原生/真实FFI回归验证。verify-change辅助检查仍以人工差异/暂存内容为准。
 
 以上是Windows主机回归和Android构建，未新增Android设备取消/恢复请求观测，也不是iOS设备证明。封面派发及侧车/标签最终写入的原生原子发布仍待完成；没有更改UI、导航、Android本地原件访问或默认入口。P0未完成，P1未启动。
+
+
+### 2026-10-05：托管封面传输与侧车/标签原子提交
+
+具体冻结P0缺口是封面仍由Dart派发，以及侧车/标签准入检查与最终文件替换之间的撤销竞态。新增严格__downloadPostprocess封装，托管cover/sidecar/tags沿原taskLease调用。Rust封面传输持有原根followup准入，取消终止正文；跨源重定向去除认证/cookie，累计和声明长度均限制10MiB，类型与签名检查。侧车同目录临时文件、flush/sync及root.publish最终rename；标签复用事务写入器，准备在策略锁外，源文件检查和最终替换在锁内。WebP转JPEG移入Rust并限制解码及转换后大小。非托管兼容路径保持，Android本地索引/播放未增加音乐复制。
+
+Windows release构建成功（6m07s），加载用DLL与release产物SHA256均为B3CF9600A7231D875F200F4DE92D91CFB8F1D2F2C4194DBDE7C2463D82B2DDFE。`flutter analyze lib/download/download_postprocess.dart test/workspace_download_postprocess_test.dart`无问题。
+
+`flutter test --concurrency=1 test/workspace_download_postprocess_test.dart test/workspace_download_lyrics_test.dart test/workspace_download_source_test.dart test/workspace_audio_task_chain_test.dart test/workspace_mv_task_chain_test.dart test/workspace_download_task_owner_test.dart test/download_postprocess_test.dart test/download_workspace_boundaries_test.dart test/download_lyric_ffi_test.dart test/workspace_plugin_calls_test.dart test/imported_lyrics_test.dart test/download_tags_ffi_test.dart test/workspace_download_startup_test.dart test/workspace_audio_download_test.dart test/workspace_mv_download_test.dart test/download_service_test.dart`：16文件31项通过。新增真实服务/HTTP/FFI测试在禁止Dart HttpClient的zone内，验证已发布FLAC→封面正文等待→在线取消→4秒内新generation完成，音频只下载一次、旧侧车未发布、重试侧车和嵌入标签完成、无警告/临时文件。既有歌词、音频/MV、任务所有权、旧非托管下载及标签失败保护同时通过。
+
+原生测试覆盖响应正文取消、跨源凭据去除、声明/流式大小及类型限制、非法/失效根、切回在线后旧根仍拒绝、提交前撤销保留MP3/FLAC及原LRC、临时文件清理、合法嵌入标签/歌词/封面和WebP转码。测试服务器最初在发送响应头后立即销毁TCP连接，引起Windows偶发10054；修正为等待客户端拒绝/关闭，未增加生产请求重试以掩盖夹具竞态。
+
+安全/变更检查沿verify-security、verify-change技能并人工核对派发/提交边界；扫描脚本不识别Dart（0文件），不能把其通过当作安全证明。无导航/主题变化；既有baka-proxy unused变量和测试video helper警告未改动。原子保证按单文件，不是音频标签/LRC整体事务。设备请求观测、默认发行、P0其他门槛继续待验，P1未启动。
+
+
+原生最终结果：`cargo test -p baka-ffi download_ --manifest-path rust/Cargo.toml`55项通过；同一已编译测试程序再次单独运行download_postprocess，6项通过。改动Rust模块rustfmt --check与git diff --check通过。以上均为主机结果，不能代替Android设备隔离/请求观测。
+
+Android arm64/x64 release构建成功（10m41s，包含等待构建锁），未覆盖安装或新增设备请求证据。
+
+Debug x64/local opt-in APK4015构建成功（136.3s）。原JNI与Gradle merged库字节一致；对原JNI使用同一NDK llvm-strip --strip-unneeded后，与Gradle stripped产物字节一致；APK中x86_64库与该stripped产物字节一致。APK库经剥离调试符号，不能直接要求与未剥离JNI哈希相同。未安装或新增设备请求验证。Gradle提示已有package_info_plus KGP后续迁移警告，未扩展本修复范围。

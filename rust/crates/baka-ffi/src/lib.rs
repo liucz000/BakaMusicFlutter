@@ -47,6 +47,7 @@ mod download_paths;
 mod download_quality;
 mod download_state;
 mod download_tags;
+mod download_postprocess;
 mod lx_updates;
 mod plugin_call;
 #[cfg(test)]
@@ -1124,6 +1125,10 @@ unsafe fn call_impl(
         return to_c_string(
             artwork_request::command(&engine.rt, &engine.lx_network.workspace, &args)?.to_string(),
         );
+    }
+    if entry == "__downloadPostprocess" {
+        if !platform.is_empty() || args.len()!=1 {return Err("download_postprocess_invalid_envelope".into());}
+        return download_postprocess::command(engine,&args[0]);
     }
     if entry == "__downloadSource" {
         if !platform.is_empty() || args.len() != 1 { return Err("workspace_download_invalid_envelope".into()); }

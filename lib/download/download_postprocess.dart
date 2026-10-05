@@ -3,6 +3,7 @@
 import 'package:baka_music/l10n/strings.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -144,6 +145,27 @@ Future<DownloadCover?> fetchDownloadCover(
   }
 }
 
+Future<DownloadCover?> _fetchTaskCover(
+  RustBridge bridge,
+  String taskLease,
+  String? url,
+  Map<String, String> headers,
+) async {
+  if (url == null || url.trim().isEmpty) return null;
+  final result = await bridge.callEntry('', '__downloadPostprocess', [
+    {
+      'version': 1,
+      'taskLease': taskLease,
+      'operation': 'cover',
+      'payload': {'url': url, 'headers': headers, 'maxBytes': 10 * 1024 * 1024},
+    },
+  ]) as Map;
+  return DownloadCover(
+    base64Decode(result['bytes'] as String),
+    result['mimeType'] as String,
+  );
+}
+
 String? _detectImageMime(Uint8List bytes) {
   bool starts(List<int> signature) {
     if (bytes.length < signature.length) return false;
@@ -203,12 +225,19 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   if (options.writeMetadata && options.writeCover) {
     futures.add(() async {
       try {
-        cover = await fetchDownloadCover(
-          track.artwork,
-          headers: requestHeaders,
-          checkAdmission: checkAdmission,
-          cancellation: cancellation,
-        );
+        cover = taskLease == null
+            ? await fetchDownloadCover(
+                track.artwork,
+                headers: requestHeaders,
+                checkAdmission: checkAdmission,
+                cancellation: cancellation,
+              )
+            : await _fetchTaskCover(
+                bridge,
+                taskLease,
+                track.artwork,
+                requestHeaders,
+              );
       } catch (error) {
         warnings.add(tr("封面获取失败：{0}", [error]));
       }
@@ -222,8 +251,20 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   if (options.writeLyricFile && lyrics.trim().isNotEmpty) {
     try {
       final destination = '${p.withoutExtension(filePath)}.lrc';
-      await File(destination).writeAsString(lyrics, flush: true);
-      lyricFilePath = destination;
+      if (taskLease == null) {
+        await File(destination).writeAsString(lyrics, flush: true);
+        lyricFilePath = destination;
+      } else {
+        final result = await bridge.callEntry('', '__downloadPostprocess', [
+          {
+            'version': 1,
+            'taskLease': taskLease,
+            'operation': 'sidecar',
+            'payload': {'path': filePath, 'lyrics': lyrics},
+          },
+        ]) as Map;
+        lyricFilePath = result['path'] as String;
+      }
     } catch (error) {
       warnings.add(tr("歌词文件写入失败：{0}", [error]));
     }
@@ -236,6 +277,8 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
       await _writeEmbeddedMetadata(
         filePath: filePath,
         track: track,
+        bridge: bridge,
+        taskLease: taskLease,
         lyrics: options.writeLyrics ? lyrics : '',
         cover: cover,
       );
@@ -253,9 +296,30 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
 Future<void> _writeEmbeddedMetadata({
   required String filePath,
   required Track track,
+  required RustBridge bridge,
+  required String? taskLease,
   required String lyrics,
   required DownloadCover? cover,
 }) async {
+  if (taskLease != null) {
+    await bridge.callEntry('', '__downloadPostprocess', [
+      {
+        'version': 1,
+        'taskLease': taskLease,
+        'operation': 'tags',
+        'payload': {
+          'path': filePath,
+          'title': track.title,
+          'artist': track.artists.join(' / '),
+          'album': track.album,
+          'album_artist': track.artists.isEmpty ? null : track.artists.first,
+          'lyrics': lyrics.trim().isEmpty ? null : lyrics,
+          'cover_base64': cover == null ? null : base64Encode(cover.bytes),
+        },
+      },
+    ]);
+    return;
+  }
   Uint8List? bytes = cover?.bytes;
   if (cover != null &&
       cover.mimeType != 'image/jpeg' &&

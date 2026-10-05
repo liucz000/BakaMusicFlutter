@@ -18,7 +18,7 @@
 | UI封面、调色与系统媒体封面 | ArtworkWorkspaceBinding → __artworkFetch；缓存按scope；MediaArtworkPublisher托管时不给OS远端URL | workspace_artwork_transport、media_artwork_publisher | 设备请求观测，失效/切换后缓存呈现 |
 | 下载源地址及加密探测 | __downloadSource一次性上下文继承原下载根；停止取消；恢复重新解析 | workspace_download_source、Rust download_source、proxy workspace_streaming | 设备取消/恢复，不等于后处理完成 |
 | 音频/MV正文、重定向/HLS与文件发布 | __audioDownload/__mvDownload共享原任务根，释放终止，原生断点/完整性/无覆盖发布 | workspace_audio_task_chain、mv_task_chain、audio_download、mv_download | 设备空间不足、重启/断点恢复；继续下载选择尚未交付 |
-| 下载封面/歌词后处理 | Dart封面HttpClient通过checkAdmission/cancellation检查；托管歌词沿原taskLease的disposable原生插件上下文，取消释放原下载根；标签Rust写入 | download_source_tests、workspace_download_lyrics、download_postprocess、download_workspace_boundaries；真实任务/HTTP回归 | 歌词请求沿原根的代码/回归本次补齐；封面Dart派发和侧车/标签最终发布尚未共享原生原子闸门，完整后处理隔离及设备路径仍待验 |
+| 下载封面/歌词后处理 | 托管歌词disposable插件上下文及封面Rust HTTP沿原taskLease；取消释放原根，侧车/标签最终替换在root.publish策略锁内；历史非托管路径兼容 | download_source_tests、download_postprocess原生测试、workspace_download_postprocess/lyrics、download_tags_ffi及原下载回归 | 主机已验证任务取消/重试、跨源凭据去除、大小/类型限制及单文件原子提交；Android设备取消/恢复请求观测待验；继续下载选择尚未交付 |
 | 本地扫描/播放/侧车歌词/封面 | AndroidLocalMusicRuntime按需打开，Rust索引与解析；目录枚举后逐首补标签；来源失联报状态，不复制音乐 | local_library_service及本地浏览/解析测试；Android10模拟器原WAV标题搜索/播放和断网冷启动增量见ANDROID_RUNTIME_REVIEW.md | SAF树递归、元数据、基础侧车、OS读授权检查与取消/选错/同树恢复已实现并有Android15单提供者证据；多提供者/外置卷/断网请求观测、完整歌词视觉及真机后台仍待验 |
 | 外部入口、系统媒体按钮与分享 | Android content/audio VIEW接原授权FD/Rust索引与共享确认/播放器；ACTION_OPEN_DOCUMENT恢复同原件。iOS复制inbox独立；TrackShareService沿原桥接 | Android原件平台/界面回归、Rust原文档回归；模拟器原件确认/加入/共享装载和进程保持再次入口 | Android15模拟器同Activity暖入口、真实ExternalStorageDocumentsProvider持久授权/进程重启及原件重选恢复已验；SAF树授权撤销/同树恢复已有独立单提供者证据；单文档完整撤销/OS重启、其他提供者待验；SEND/file://未声明；媒体按钮设备矩阵及分享支持范围继续待验 |
 
@@ -31,4 +31,8 @@ Halcyon仍只做源码对照，没有运行/截图/设备证明。本清单的�
 
 ### 2026-10-05 当前状态核对
 
-f614fec关闭无当前歌曲时旧在线队列入口不可达，61a7f7d落实确认启用后默认在线和仅设置切换；3c67efc及ANDROID_RUNTIME_REVIEW.md的SAF树原件/侧车/撤权恢复证据更新上表，历史记录不当作现状。此提交补托管歌词后处理的任务许可与用户取消传播，检查点通过不代表完整封面/最终写入原子发布已完成。设备请求观测、默认发行和其他原有门槛继续待验，不启动P1。
+f614fec关闭无当前歌曲时旧在线队列入口不可达，61a7f7d落实确认启用后默认在线和仅设置切换；3c67efc及ANDROID_RUNTIME_REVIEW.md的SAF树原件/侧车/撤权恢复证据更新上表，历史记录不当作现状。76ff287补托管歌词后处理的任务许可与用户取消传播；该提交时封面/最终写入原子发布仍待完成（本次收尾见下节）。设备请求观测、默认发行和其他原有门槛继续待验，不启动P1。
+
+### 2026-10-05 后处理收尾
+
+本次实现托管封面传输及侧车/标签最终提交沿同一原生下载根，关闭上述代码接线缺口；不是跨文件事务或Android设备验收。下一步回到冻结P0的设备请求观测、默认入口迁移与真实听歌流程，不继续扩充下载内部增强。
