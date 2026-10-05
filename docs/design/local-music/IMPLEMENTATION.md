@@ -2561,3 +2561,12 @@ LocalSettingsPage 在既有播放卡片内接入共享 AudioMixingPreference 和
 Rust StartupMode增加Online，两种restore都识别；首次Unlock确认事务同时保存online，当前模式/生产者不变，重复确认不覆盖后来偏好。Flutter映射增加online；共享设置记忆关闭写online，开启写rememberLast；简中/繁中/英文说明同步。WorkspaceShell移除全局控件、独立顶栏焦点及顶部padding剥离，保持透明Material、RetainedTabView与双AdaptivePageRoute导航树，模式切换仍解除旧输入焦点。原版设置卡片为唯一模式切换入口。
 
 `cargo test -p baka-core --manifest-path rust/Cargo.toml`60项通过，涵盖首次确认默认在线、lastMode独立、重复确认、localDeferred激活前拒绝网络、旧偏好兼容及任务租约不继承。Windows release和Android双ABI原生构建通过。`flutter test --concurrency=1 test/workspace_service_test.dart test/workspace_version_preference_test.dart test/workspace_preferences_test.dart test/workspace_home_test.dart test/workspace_shell_test.dart test/workspace_startup_coordinator_test.dart test/workspace_online_startup_test.dart test/workspace_application_bootstrap_test.dart test/workspace_startup_fallback_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`83项通过。11个相关Dart文件analyze无问题，APK4012构建通过；正式关于/设置/冷启动证据见ANDROID_RUNTIME_REVIEW.md。测试壳页面的底部背景带避免采样到文字，同时继续检查动画中跨宽度绘制，无露底断言没有放宽。
+
+
+### 2026-10-05：音乐库正式入口找回旧在线队列
+
+LibraryPage 增加原样式播放队列卡片，openPlayerQueue/PlayerQueuePage 接收可选 initialWorkspace；仅用于面板初始视图，已有在线解锁规则仍控制可见性，显式选择优先于初值。原弹出路由、播放采用、原生草稿持久化和源文件策略保持。简中/繁中/英文入口文案同步。
+
+新增真实 LibraryPage → 原呈现器的回归，覆盖当前歌曲为空、未启用隐藏、启用后在线草稿可达、窄屏亮色/横屏暗色200%文字、关闭后队列/原偏好不变以及音频装载/播放/解析次数不变。原生workspaceRestore每进程只允许一次；夹具最初错误地重复restore，修正为原编辑路径建立非当前草稿，冷启动旧存储恢复另由设备验证。SQLite读取让出真实时间，避免loading帧饿死I/O。旧queue_panel_test仍断言本地歌曲无菜单，按此前已交付共享菜单修正；直接滑动移除继续覆盖未初始化本地库的队列操作。
+
+`flutter test --concurrency=1 test/workspace_queue_panel_test.dart test/library_workspace_test.dart test/library_playlist_actions_test.dart test/queue_panel_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：最终64项通过；6个改动Dart文件analyze无问题，debug x64/local opt-in APK4013构建通过。设备证据见ANDROID_RUNTIME_REVIEW.md。

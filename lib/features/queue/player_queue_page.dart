@@ -27,9 +27,13 @@ class PlayerQueuePage extends StatefulWidget {
     super.key,
     this.sidePanel = false,
     this.localWorkspace = false,
+    this.initialWorkspace,
   });
 
   final bool sidePanel;
+
+  /// Initial view only. Unlock policy gates visibility; adoption stays explicit.
+  final WorkspaceMode? initialWorkspace;
 
   /// Local entry keeps remote drafts limited to queue operations. Local songs
   /// use the shared menu, which routes collection actions to the native library.
@@ -682,7 +686,10 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
         }
         final showOnline = player.workspace?.snapshot?.onlineUnlocked == true;
         final mode = showOnline
-            ? (_view ?? active.workspace ?? WorkspaceMode.local)
+            ? (_view ??
+                  widget.initialWorkspace ??
+                  active.workspace ??
+                  WorkspaceMode.local)
             : WorkspaceMode.local;
         final snapshot = player.workspaceQueues && mode != active.workspace
             ? _drafts.putIfAbsent(mode, () => player.workspaceDraft(mode))

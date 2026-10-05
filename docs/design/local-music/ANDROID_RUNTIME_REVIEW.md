@@ -215,3 +215,12 @@ MuMu Android15/API35 x86_64，debug/local opt-in；隔离临时用户完成解�
 验证：baka-core全部60项、Flutter12文件83项（包括三个必跑转场守卫）通过；11文件analyze无问题；Windows release原生库、Android arm64/x86_64 release原生库、APK4012 debug x64构建成功。首次像素守卫采样撞到顶栏移除后移动的测试文字；截图确认并为测试页面留独立背景带，复跑保留无露底断言。普通导航回归含框架Android预测返回/iOS手势，并不等于设备手势证明。日志首次pidof因两个用户进程而拒绝，随后按当前用户筛选确切PID采集，appRunApp存在、bootstrapError不存在，不将日志当抓包。
 
 证据在忽略目录artifacts/local-p0-runtime/workspace-default-*、workspace-online-default-*；设置开关截图/偏好与每次冷启动结果分别保存。清理两个专用临时用户和XML后主用户12项偏好保持，回到主用户。P0仍未完成，默认发行入口编译开关仍false，P1未启动；既有local/rememberLast偏好未静默迁移。
+
+
+### 2026-10-05：从正式音乐库找回旧在线队列（APK4013）
+
+MuMu Android15/API35 x86_64、1440×2560，debug/local opt-in。在已RUNNING_UNLOCKED且CE目录可访问的隔离临时用户，预置实际flutter前缀的两首旧在线队列，index1、position8000、autoplay=true；不安装来源插件、不创建音乐原件。首次仍本地，正式关于7次点击并确认后当前保持本地；冷启动进入原在线首页，无全局模式栏或迷你播放器。音乐库常驻「播放队列」卡片→共享面板显示两首旧歌曲、第二首保存标记及「已保留的队列」。返回、停止进程、冷启动后再次从该入口找到同样两首。最终文案/本地化构建覆盖安装后再次进入首页→音乐库→原面板，稳定卡片截图已检查。
+
+偏好逐项检查：在线队列字符串与fixture完全相同，index1/position8000未变，startupModeonline、onlineUnlockedtrue；对应隔离用户媒体会话active=false、PlaybackStateNONE、metadata为空。此项证明查看/关闭/冷启动保持，不证明旧平台真实解析或点按采用后出声；完整请求观测仍独立待验。
+
+诊断位于忽略目录artifacts/local-p0-runtime/queue-entry-*及library-queue-entry-*，含实际fixture、稳定页面、媒体状态、偏好/构建/64项回归和analyze日志。测试用户切回主用户后移除；首次移除遇到切换状态失败，核对仍是本次用户后重试成功，未清理其他用户。自己的临时偏好XML已删除，主用户原12项偏好完全一致，无音乐文件复制。默认入口仍false，P0未完成，P1未启动。

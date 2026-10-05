@@ -19,6 +19,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:baka_music/features/queue/player_queue_page.dart';
+import 'package:baka_music/features/library/library_page.dart';
+import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/features/queue/queue_swipe_tile.dart';
 import 'package:baka_music/features/queue/workspace_queue_selector.dart';
 import 'package:baka_music/features/queue/queue_insertion_feedback.dart';
@@ -453,6 +455,136 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  widgetCase(
+    'library opens saved online draft without a current song, unlock leak or autoplay',
+    (tester) async {
+      await player.clearQueue(workspace: WorkspaceMode.local);
+      await player.clearQueue(workspace: WorkspaceMode.online);
+      await player.stop();
+      await policy.restoreLocalOnly();
+      // Native restoration is once per process. Seed an inactive online draft
+      // through its production edit path; cold-start migration is device proof.
+      await policy.unlock(confirmed: true);
+      for (final track in [
+        Track(platform: 'test', id: 'legacy-a', title: 'Saved one'),
+        Track(platform: 'test', id: 'legacy-b', title: 'Saved two'),
+      ]) {
+        await player.insertNext(track);
+      }
+      await policy.restoreLocalOnly();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(PlayerService.autoPlayOnStartupKey, true);
+      final saved = prefs.getString('player.state.v1');
+      expect(player.currentTrack.value, isNull);
+      final installs = audio.sources.length,
+          plays = audio.plays,
+          stops = audio.stops,
+          resolutions = resolver.tracks.length;
+      Future<void> settleLibrary() async {
+        // Library SQLite futures run in real time. Yield between frames so
+        // loading animations do not starve pending database responses.
+        for (var i = 0; i < 200; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump(const Duration(milliseconds: 16));
+          if (!tester.binding.hasScheduledFrame) break;
+        }
+        await tester.pumpAndSettle();
+      }
+
+      final tabs = ValueNotifier(2);
+      try {
+        for (final config in [
+          (const Size(320, 700), Brightness.light, 2.0),
+          (const Size(844, 390), Brightness.dark, 2.0),
+        ]) {
+          await tester.binding.setSurfaceSize(config.$1);
+          await tester.pumpWidget(
+            MiuixTheme(
+              data: config.$2 == Brightness.dark
+                  ? MiuixThemeData.dark()
+                  : MiuixThemeData.light(),
+              child: MaterialApp(
+                theme: ThemeData(brightness: config.$2),
+                home: Builder(
+                  builder: (context) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: TextScaler.linear(config.$3)),
+                    child: LibraryPage(
+                      padding: EdgeInsets.zero,
+                      tabNotifier: tabs,
+                      snackbarHost: MiuixSnackbarHostState(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await (await LibraryDb.open()).database.rawQuery('SELECT 1');
+          await settleLibrary();
+          final entry = find.byKey(const ValueKey('library-playback-queue'));
+          expect(tester.widget(entry), isA<BakaCard>());
+          await tester.ensureVisible(entry);
+          await settleLibrary();
+          expect(entry.hitTestable(), findsOneWidget);
+          await tester.tap(entry);
+          await settleLibrary();
+          expect(find.byType(PlayerQueuePage), findsOneWidget);
+          if (policy.snapshot!.onlineUnlocked) {
+            expect(
+              player
+                  .workspaceDraft(WorkspaceMode.online)
+                  .tracks
+                  .map((t) => t.id),
+              ['legacy-a', 'legacy-b'],
+            );
+            await tester.scrollUntilVisible(
+              find.text('Saved one'),
+              -100,
+              scrollable: find
+                  .descendant(
+                    of: find.byType(PlayerQueuePage),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            );
+            await settleLibrary();
+            expect(find.text('Saved one'), findsOneWidget);
+            expect(find.text('Saved two'), findsOneWidget);
+            expect(find.text(tr('已保留的队列')), findsOneWidget);
+            final draft = player.workspaceDraft(WorkspaceMode.online);
+            expect(draft.currentIndex, 0);
+            expect(draft.tracks.map((t) => t.id), ['legacy-a', 'legacy-b']);
+          } else {
+            expect(find.text('Saved one'), findsNothing);
+            expect(find.text('Saved two'), findsNothing);
+            expect(find.text(tr('在线队列')), findsNothing);
+          }
+          Navigator.of(
+            tester.element(find.byType(PlayerQueuePage)),
+            rootNavigator: true,
+          ).pop();
+          await settleLibrary();
+          expect(find.byType(PlayerQueuePage), findsNothing);
+          expect(player.currentTrack.value, isNull);
+          expect(audio.sources.length, installs);
+          expect(audio.plays, plays);
+          expect(audio.stops, stops);
+          expect(resolver.tracks.length, resolutions);
+          expect(prefs.getString('player.state.v1'), saved);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+          await settleLibrary();
+          await policy.unlock(confirmed: true);
+          await policy.switchMode(WorkspaceMode.online);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await settleLibrary();
+        tabs.dispose();
       }
     },
   );

@@ -246,8 +246,8 @@ void main() {
               .localWorkspace,
           isTrue,
         );
-        expect(find.byTooltip('歌曲选项'), findsNothing);
-        expect(find.byTooltip('从列表移除'), findsNWidgets(3));
+        expect(find.byTooltip('歌曲选项'), findsNWidgets(3));
+        expect(find.byTooltip('从列表移除'), findsNothing);
         expect(
           tester
               .widgetList<TrackArtwork>(find.byType(TrackArtwork))
@@ -262,7 +262,15 @@ void main() {
         await tester.pumpAndSettle();
       }
       await open(tester);
-      await tester.tap(find.byTooltip('从列表移除').last);
+      // Real local songs now expose the shared menu. Swipe removal remains
+      // available without initializing the native library in this fixture.
+      await tester.drag(
+        find.ancestor(
+          of: find.text('Local 2'),
+          matching: find.byType(QueueSwipeTile),
+        ),
+        const Offset(-400, 0),
+      );
       await tester.pumpAndSettle();
       expect(player.queueNotifier.value.tracks.map((t) => t.id), [
         'local-0',

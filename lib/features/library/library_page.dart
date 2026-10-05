@@ -1,4 +1,6 @@
 import '../queue/queue_insertion_feedback.dart';
+import '../queue/player_queue_presenter.dart';
+import '../../services/workspace_service.dart';
 
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
@@ -593,7 +595,23 @@ class _LibraryPageState extends State<LibraryPage> {
         bottom: widget.padding.bottom + 24,
       ),
       children: [
+        BakaCard(
+          key: const ValueKey('library-playback-queue'),
+          child: MiuixBasicComponent(
+            title: tr('播放队列'),
+            summary: tr('查看队列，继续听喜欢的歌曲。'),
+            startAction: const LibraryIconBadge(
+              icon: Icons.queue_music_rounded,
+              size: 48,
+            ),
+            onClick: () => openPlayerQueue(
+              context,
+              initialWorkspace: WorkspaceMode.online,
+            ),
+          ),
+        ),
         if (Platform.isAndroid) ...[
+          const SizedBox(height: 16),
           BakaCard(
             child: MiuixBasicComponent(
               title: tr('本地音频'),

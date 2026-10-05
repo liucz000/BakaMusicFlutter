@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/strings.dart';
+import '../../services/workspace_service.dart';
 import '../../ui/adaptive/adaptive_display_region.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import 'player_queue_page.dart';
@@ -13,11 +14,13 @@ import 'player_queue_page.dart';
 Future<void> openPlayerQueue(
   BuildContext context, {
   bool localWorkspace = false,
+  WorkspaceMode? initialWorkspace,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(
     _PlayerQueueRoute(
       localWorkspace: localWorkspace,
+      initialWorkspace: initialWorkspace,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       dismissLabel: tr('关闭'),
       reduceMotion: MediaQuery.disableAnimationsOf(context),
@@ -82,6 +85,7 @@ class _PlayerQueueRoute extends PopupRoute<void> {
     required this.themes,
     required this.dismissLabel,
     required this.localWorkspace,
+    required this.initialWorkspace,
     required this.reduceMotion,
   }) : super(
          settings: const RouteSettings(name: 'player-queue'),
@@ -91,6 +95,7 @@ class _PlayerQueueRoute extends PopupRoute<void> {
        );
 
   final bool localWorkspace;
+  final WorkspaceMode? initialWorkspace;
   final CapturedThemes themes;
   final String dismissLabel;
   final bool reduceMotion;
@@ -156,6 +161,7 @@ class _PlayerQueueRoute extends PopupRoute<void> {
                       child: PlayerQueuePage(
                         sidePanel: layout.sidePanel,
                         localWorkspace: localWorkspace,
+                        initialWorkspace: initialWorkspace,
                       ),
                     ),
                   ),
