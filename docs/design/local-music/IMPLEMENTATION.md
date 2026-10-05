@@ -2547,3 +2547,10 @@ release仅证明持久授权移除；verifyDenied确认当前OS读授权被拒�
 具体P0阻断：损坏workspace JSON已恢复，但启动并行必读的AppearanceSettings和AudioMixingSettings仍用getString/getBool，错误类型直接引发启动失败。仅改为读取Object并检查原类型，沿已有系统主题/关闭混播默认值，不自动重写原偏好；显式重新保存和真正的OS配置错误仍走原路径。没有修改入口默认值、数据库、音频复制或导航结构。
 
 新增主机测试覆盖bool/int/double/StringList等错误类型、有效legacy Monet保持、默认关闭不误开焦点混播、原值保持、显式保存及OS配置失败可见/恢复；相关7文件57项通过，命令：`flutter test --concurrency=1 test/appearance_test.dart test/audio_mixing_settings_test.dart test/workspace_upgrade_store_test.dart test/workspace_startup_fallback_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。改动范围analyze无问题，APK4010 x64/local opt-in构建成功。模拟器同数据4009失败→4010成功与主题重新保存/重启证据见ANDROID_RUNTIME_REVIEW.md；未将主机焦点断言描述成设备多应用混播或iOS验证。
+
+
+### 2026-10-05：补齐本地混播设置入口
+
+LocalSettingsPage 在既有播放卡片内接入共享 AudioMixingPreference 和 AudioMixingSettings.instance；成功保存清除旧提示，失败沿卡片内提示。亮/暗、320×700 与200%文字测试检查每个播放设置及错误提示都在卡片中，混播监听对象与共享服务相同；滚动后明确断言电池按钮可点击，继续验证真实失败/重试。
+
+`flutter test --concurrency=1 test/background_playback_preferences_test.dart test/audio_mixing_preference_test.dart test/local_workspace_shell_test.dart`：23项通过。初次测试因新增行后旧按钮离屏导致2项失败，修正滚动定位后通过；不是屏蔽点击警告。`flutter analyze lib/features/local_music/local_settings_page.dart test/background_playback_preferences_test.dart`无问题。APK4011 debug x64/local opt-in构建成功；设备保存/重启见ANDROID_RUNTIME_REVIEW.md。没有改动导航、入口默认值、原件访问或iOS原生实现。

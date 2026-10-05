@@ -197,3 +197,10 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 7个相关Flutter文件57项通过（含错误类型/原值保持/有效设置/重新保存/OS真实错误及三个转场守卫）；4个改动Dart文件analyze无问题；debug x64 APK4010构建成功。忽略目录证据startup-gates-*含corrupt-before/fixed、dark-restart、final-first图/日志、fixture/偏好、构建/测试及cleanup。动画中的主题选择帧不作为最终深色验收，已检查重启稳定截图。
 
 两个测试用户及自己的临时XML已删除，主用户12项偏好完全一致；未创建、复制或导入音乐文件。默认入口仍false，P0未完成/P1未启动。发现本地播放设置卡片遗漏原版AudioMixingPreference，接下来补共享控件及用户重新保存入口，再继续旧队列显式解锁/记忆启动与冻结请求矩阵；不扩大偏好修复机制。
+
+
+### 2026-10-05：正式本地设置中的共享混播入口（APK4011）
+
+MuMu Android15/API35 x86_64，debug/local opt-in；隔离临时用户完成解锁与CE目录准备。预置 flutter.playback.mixWithOtherApps 为字符串 true，正式设置页面显示关闭；控件与蓝牙歌词同处播放卡片，截图已检查。打开后存储为 boolean true，停止进程再冷启动，正式设置仍开启；关闭后存储为 boolean false，再冷启动恢复关闭。复用在线 AudioMixingPreference/AudioMixingSettings，不引入新的页面、偏好键或播放政策。
+
+证据文件位于忽略目录 artifacts/local-p0-runtime：local-mixing-off.png、local-mixing-restarted-on.png、local-mixing-restarted-off.png、local-mixing-on-prefs.xml、local-mixing-off-prefs.xml、local-mixing-tests-final.txt、local-mixing-analyze-final.txt、local-mixing-app-build.txt。这里只证明UI/保存/冷启动状态，未运行第二音频App验证实际混播，不代表真机后台/中断或iOS通过。测试未导入或复制音频。临时用户及专用偏好fixture清理后，比对主用户原12项偏好保持。Halcyon参考仍是源代码依据，本次没有运行其App。

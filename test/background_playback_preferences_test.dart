@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:baka_music/features/local_music/local_settings_page.dart';
 import 'package:baka_music/features/settings/background_playback_preferences.dart';
+import 'package:baka_music/features/settings/audio_mixing_preference.dart';
+import 'package:baka_music/services/audio_mixing_settings.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -103,7 +105,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (final title in ['播放通知设置', '后台播放电池设置', '蓝牙歌词']) {
+        for (final title in ['播放通知设置', '后台播放电池设置', '蓝牙歌词', '与其他应用同时播放']) {
           await tester.scrollUntilVisible(
             find.text(title),
             150,
@@ -117,13 +119,52 @@ void main() {
             findsOneWidget,
           );
         }
-        await tester.ensureVisible(find.text('后台播放电池设置'));
+        final mixing = tester.widget<AudioMixingPreference>(
+          find.byType(AudioMixingPreference),
+        );
+        expect(
+          identical(mixing.enabled, AudioMixingSettings.instance.enabled),
+          isTrue,
+        );
+        mixing.onError();
+        await tester.pumpAndSettle();
+        expect(find.text('设置未保存，请重试'), findsOneWidget);
+        expect(
+          find.ancestor(
+            of: find.text('设置未保存，请重试'),
+            matching: find.byType(BakaCard),
+          ),
+          findsOneWidget,
+        );
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('后台播放电池设置'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('后台播放电池设置').hitTestable(), findsOneWidget);
         await tester.tap(find.text('后台播放电池设置'));
         await tester.pumpAndSettle();
         expect(find.text('无法打开系统电池设置'), findsOneWidget);
         expect(find.textContaining('private/path'), findsNothing);
         succeeds = true;
-        await tester.ensureVisible(find.text('后台播放电池设置'));
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('后台播放电池设置'),
+          150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('后台播放电池设置').hitTestable(), findsOneWidget);
         await tester.tap(find.text('后台播放电池设置'));
         await tester.pumpAndSettle();
         expect(find.text('无法打开系统电池设置'), findsNothing);
