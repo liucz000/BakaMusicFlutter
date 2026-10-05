@@ -274,6 +274,10 @@ impl Queue {
                         "play"
                     };
                     self.index = Some(next);
+                } else if auto && self.index.is_some() {
+                    // End of a non-repeating queue must stop the platform player.
+                    // Keep the queue and selection so an explicit replay remains possible.
+                    action = "stop";
                 }
             }
             "previous" => {
@@ -311,7 +315,11 @@ impl Queue {
                 track["raw"]["artwork"] = cover["artwork"].clone();
             }
         }
-        Ok(self.snapshot(action, !small))
+        let mut state = self.snapshot(action, !small);
+        if input["command"] == "ended" && action == "stop" {
+            state["resumePositionMs"] = json!(0);
+        }
+        Ok(state)
     }
 }
 
@@ -534,12 +542,43 @@ mod tests {
         assert_eq!(result["index"], -1);
     }
     #[test]
+    fn queue_completion_stops_without_discarding_selection_or_tracks() {
+        for platform in ["__local_library__", "test"] {
+            for count in [1, 4] {
+                for shuffled in [false, true] {
+                    let tracks: Vec<_> = (0..count)
+                        .map(|id| json!({"platform":platform,"raw":{"id":id}}))
+                        .collect();
+                    let mut q = Queue::default();
+                    q.command(&json!({"command":"replace","tracks":tracks})).unwrap();
+                    if shuffled {
+                        q.command(&json!({"command":"shuffle"})).unwrap();
+                    }
+                    let last = *q.order.last().unwrap();
+                    q.command(&json!({"command":"play","index":last})).unwrap();
+                    let ended = q.command(&json!({"command":"ended"})).unwrap();
+                    assert_eq!(ended["action"], "stop");
+                    assert_eq!(ended["resumePositionMs"], 0);
+                    assert_eq!(ended["index"], last);
+                    assert_eq!(ended["loopMode"], "off");
+                    assert!(ended["nextIndex"].is_null());
+                    assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap()["tracks"], json!(tracks));
+                    let next = q.command(&json!({"command":"next"})).unwrap();
+                    assert_eq!(next["action"], "play");
+                    assert_eq!(next["index"], q.order[0]);
+                }
+            }
+        }
+        assert_eq!(Queue::default().command(&json!({"command":"ended"})).unwrap()["action"], "none");
+    }
+
+    #[test]
     fn repeat_end_previous_and_shuffle() {
         let mut q = queue();
         q.command(&json!({"command":"play","index":3})).unwrap();
         assert_eq!(
             q.command(&json!({"command":"ended"})).unwrap()["action"],
-            "none"
+            "stop"
         );
         assert_eq!(q.command(&json!({"command":"next"})).unwrap()["index"], 0);
         assert_eq!(

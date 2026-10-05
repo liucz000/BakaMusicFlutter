@@ -320,3 +320,24 @@ fn stale_row_identity_cannot_adopt_remove_or_reorder_another_track() {
         );
     }
 }
+
+#[test]
+fn completion_retains_both_drafts_and_stops_the_active_local_song() {
+    let mut q = restored();
+    let before = q.command(&json!({"command":"snapshot"})).unwrap();
+    let online_before = q.command(&json!({"command":"workspaceDraft","workspace":"online"})).unwrap();
+    let ended = q.command_checked(&json!({"command":"ended","positionMs":60_000}), false).unwrap();
+    assert_eq!(ended["action"], "stop");
+    assert_eq!(ended["resumePositionMs"], 0);
+    assert_eq!(ended["workspace"], "local");
+    let after = q.command(&json!({"command":"snapshot"})).unwrap();
+    assert_eq!(after["tracks"], before["tracks"]);
+    assert_eq!(after["index"], before["index"]);
+    let online_after = q.command(&json!({"command":"workspaceDraft","workspace":"online"})).unwrap();
+    assert_eq!(online_after, online_before);
+    assert_eq!(online_after["tracks"], json!([remote(json!(1))]));
+    let replay = q.command_checked(&json!({"command":"next"}), false).unwrap();
+    assert_eq!(replay["action"], "play");
+    assert_eq!(replay["workspace"], "local");
+    assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap()["tracks"], before["tracks"]);
+}

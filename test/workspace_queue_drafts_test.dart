@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,7 +16,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _Audio extends AudioPlayer {
+  final processing = StreamController<ProcessingState>.broadcast();
+  int stops = 0;
   bool audible = false;
+  @override
+  Stream<ProcessingState> get processingStateStream => processing.stream;
   final sources = <String>[];
   Duration? initial;
   @override
@@ -34,6 +39,7 @@ class _Audio extends AudioPlayer {
 
   @override
   Future<void> stop() async {
+    stops++;
     audible = false;
   }
 
@@ -134,6 +140,7 @@ void main() {
     await player.restoreFromPrefs();
     addTearDown(() async {
       await player.clearQueue();
+      await audio.processing.close();
       await audio.dispose();
       await db.database.close();
       policy.dispose();
@@ -187,5 +194,31 @@ void main() {
       player.workspaceDraft(WorkspaceMode.online).tracks.map((t) => t.id),
       [1, '1'],
     );
+    // Actual platform completion stops the single local song, without
+    // reinstalling a source or discarding either workspace's listening context.
+    await handler.play();
+    expect(audio.audible, true);
+    final stopsBefore = audio.stops;
+    final requestsBefore = resolver.tracks.length;
+    final installedBeforeCompletion = audio.sources.length;
+    final untouchedOnline = prefs.getString(onlineKey);
+    audio.processing.add(ProcessingState.completed);
+    await pumpEventQueue();
+    expect(audio.stops, stopsBefore + 1);
+    expect(audio.audible, false);
+    expect(audio.sources.length, installedBeforeCompletion);
+    expect(resolver.tracks.length, requestsBefore);
+    expect(player.queueNotifier.value.current!.id, 'local-track');
+    expect(
+      player.workspaceDraft(WorkspaceMode.online).tracks.map((t) => t.id),
+      [1, '1'],
+    );
+    expect(prefs.getString(onlineKey), untouchedOnline);
+    expect(player.position, Duration.zero);
+    expect(jsonDecode(prefs.getString(localKey)!)['positionMs'], 0);
+    await handler.play();
+    expect(audio.audible, true);
+    expect(audio.initial, Duration.zero);
+    expect(player.queueNotifier.value.current!.id, 'local-track');
   });
 }

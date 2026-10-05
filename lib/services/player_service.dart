@@ -1272,8 +1272,8 @@ class PlayerService {
     await _applyQueueAction(_queueCommand('previous'));
   }
 
-  Future<void> stop() async {
-    _resumePositionMs = position;
+  Future<void> stop({Duration? resumePosition}) async {
+    _resumePositionMs = resumePosition ?? position;
     await handler.stop();
     await _persist();
   }
@@ -1583,7 +1583,7 @@ class PlayerService {
       case 'seekStart':
         await handler.seek(Duration.zero);
       case 'stop':
-        await stop();
+        await stop(resumePosition: _queueResumePosition);
         if (_queue.isNotEmpty) return;
         _resumePositionMs = null;
         resolvedTrack.value = null;

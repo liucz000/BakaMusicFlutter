@@ -88,4 +88,37 @@ void main() {
       expect(last['action'], 'stop');
     },
   );
+
+  test(
+    'native queue completion stops while preserving replay and repeat',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final bridge = await RustBridge.ensure({});
+      final tracks = [
+        {
+          'platform': Track.localPlatform,
+          'raw': {'id': 'original', 'assetId': 'asset'},
+        },
+      ];
+      Map<String, dynamic> command(String name) =>
+          bridge.playbackQueue({'command': name});
+      bridge.playbackQueue({
+        'command': 'restore',
+        'tracks': tracks,
+        'loopMode': 'off',
+        'shuffle': false,
+      });
+      final completed = command('ended');
+      expect(completed['action'], 'stop');
+      expect(completed['resumePositionMs'], 0);
+      final retained = command('snapshot');
+      expect(retained['tracks'], tracks);
+      expect(retained['index'], 0);
+      expect(command('next')['action'], 'play');
+      expect(command('repeat')['loopMode'], 'all');
+      expect(command('ended')['action'], 'play');
+      expect(command('repeat')['loopMode'], 'one');
+      expect(command('ended')['action'], 'repeat');
+    },
+  );
 }
