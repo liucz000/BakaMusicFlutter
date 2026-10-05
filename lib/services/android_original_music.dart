@@ -83,12 +83,16 @@ class AndroidOriginalMusicAccess implements LocalAssetAccess {
   AndroidOriginalMusicAccess(
     this.library, {
     MethodChannel? channel,
+    MethodChannel? treeChannel,
     this.onSourceChanged,
-  }) : _channel = channel ?? const MethodChannel('cc.baka.music/originalMusic');
+  }) : _channel = channel ?? const MethodChannel('cc.baka.music/originalMusic'),
+       _treeChannel =
+           treeChannel ?? const MethodChannel('cc.baka.music/documentTree');
   static const prefix = 'android-original-document-v1:';
   final LocalLibraryService library;
   final Future<void> Function(String sourceId)? onSourceChanged;
   final MethodChannel _channel;
+  final MethodChannel _treeChannel;
   Future<void> _tail = Future.value();
 
   Future<T> _open<T>(
@@ -115,6 +119,31 @@ class AndroidOriginalMusicAccess implements LocalAssetAccess {
         await _channel.invokeMethod<void>('close', {'token': token});
       }
     }
+  }
+
+  /// Keep all platform handles alive around one bounded native tree batch.
+  /// Closing unwinds in reverse order on success or failure.
+  Future<T> withOriginalBatch<T>(
+    List<String> uris,
+    Future<T> Function(List<Map<String, dynamic>>) work,
+  ) {
+    final handles = <Map<String, dynamic>>[];
+    Future<T> openNext(int index) {
+      if (index == uris.length) return work(handles);
+      return _open(uris[index], (file) async {
+        handles.add(file);
+        try {
+          return await openNext(index + 1);
+        } finally {
+          handles.removeLast();
+        }
+      });
+    }
+
+    if (uris.length > 8) {
+      return Future.error(ArgumentError('original_music_batch_too_large'));
+    }
+    return openNext(0);
   }
 
   Future<String> name(String uri) =>
@@ -151,7 +180,12 @@ class AndroidOriginalMusicAccess implements LocalAssetAccess {
     final next = _tail.then((_) async {
       final asset = await library.asset(assetId);
       var source = await library.source(asset.sourceId);
-      if (!(source.grantRef?.startsWith(prefix) ?? false)) return operation();
+      final isTree =
+          source.grantRef?.startsWith(LocalLibraryService.documentTreePrefix) ??
+          false;
+      if (!isTree && !(source.grantRef?.startsWith(prefix) ?? false)) {
+        return operation();
+      }
       try {
         return await _open(asset.observation.locator, (file) async {
           if (source.availability != LocalSourceAvailability.available) {
@@ -162,7 +196,15 @@ class AndroidOriginalMusicAccess implements LocalAssetAccess {
             );
             if (onSourceChanged != null) await onSourceChanged!(source.id);
           }
-          await library.bindDocument(assetId, file['fd'] as int);
+          if (isTree) {
+            await library.bindTreeDocument(
+              assetId,
+              file['fd'] as int,
+              file['name'] as String,
+            );
+          } else {
+            await library.bindDocument(assetId, file['fd'] as int);
+          }
           try {
             return await operation();
           } finally {
@@ -172,10 +214,31 @@ class AndroidOriginalMusicAccess implements LocalAssetAccess {
       } on PlatformException catch (failure) {
         if (failure.code == 'original_music_permission_required' ||
             failure.code == 'original_music_unavailable') {
-          final availability =
+          var availability =
               failure.code == 'original_music_permission_required'
               ? LocalSourceAvailability.permissionRequired
               : LocalSourceAvailability.offline;
+          if (isTree) {
+            // Losing one child is not proof that its whole tree is offline.
+            // Probe the saved root; a rescan can mark that child missing.
+            final root = source.grantRef!.substring(
+              LocalLibraryService.documentTreePrefix.length,
+            );
+            try {
+              final probe = await _treeChannel.invokeMapMethod<String, dynamic>(
+                'probe',
+                {'uri': root},
+              );
+              if (probe?['uri'] != root) {
+                throw const FormatException('document_tree_invalid_probe');
+              }
+              availability = LocalSourceAvailability.available;
+            } on PlatformException catch (error) {
+              availability = error.code == 'original_music_permission_required'
+                  ? LocalSourceAvailability.permissionRequired
+                  : LocalSourceAvailability.offline;
+            }
+          }
           if (source.availability != availability) {
             await library.setSourceAvailability(
               source: source.id,

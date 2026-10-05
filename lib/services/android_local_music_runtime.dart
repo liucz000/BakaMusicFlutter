@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../rust/bridge.dart';
 import 'android_local_directory.dart';
+import 'android_document_tree.dart';
 import 'android_original_music.dart';
 import 'local_library_service.dart';
 import 'library_service.dart';
@@ -30,9 +31,11 @@ class AndroidLocalMusicRuntime {
       );
       session.library.assetAccess = documents;
       final documentSource = await documents.restore();
+      final treeSource = await AndroidDocumentTree().restore(session);
       await AndroidLocalDirectory().restore(session);
-      if (session.selected == null && documentSource != null) {
-        await session.selectSource(documentSource);
+      final selectedDocument = documentSource ?? treeSource;
+      if (session.selected == null && selectedDocument != null) {
+        await session.selectSource(selectedDocument);
       }
       await LibraryService.instance.adoptLocalFavorites(session.library);
       PlayerService.instance.setLocalMediaResolver(session.resolver);
@@ -122,7 +125,11 @@ class AndroidLocalMusicRuntime {
   }
 
   /// Explicit rescan also recovers historical copies from interrupted imports.
+  static Future<bool> chooseDirectory(LocalMusicSession session) =>
+      AndroidDocumentTree().chooseAndScan(session);
+
   static Future<void> rescan(LocalMusicSession session) async {
+    if (await AndroidDocumentTree().rescan(session)) return;
     if (await AndroidOriginalMusicAccess(session.library).recover(session)) {
       return;
     }

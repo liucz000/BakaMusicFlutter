@@ -241,8 +241,14 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                           : () => _run(widget.onChooseDirectory),
                     ),
                     MiuixTextButton(
-                      tr(selected?.grantRef?.startsWith('android-original-document-v1:') == true
-                          ? '重新选择原文件' : widget.sourceLabel),
+                      tr(
+                        selected?.grantRef?.startsWith(
+                                  'android-original-document-v1:',
+                                ) ==
+                                true
+                            ? '重新选择原文件'
+                            : widget.sourceLabel,
+                      ),
                       minHeight: 48,
                       onPressed: disabled
                           ? null
@@ -298,10 +304,13 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     const SizedBox(height: 8),
                     Text(
                       tr(
-                        selected.grantRef?.startsWith('android-original-document-v1:') == true
+                        selected.grantRef?.startsWith(
+                                  'android-original-document-v1:',
+                                ) ==
+                                true
                             ? '请重新选择原音乐文件并允许访问。音乐记录、收藏和歌单会保留。'
                             : selected.availability ==
-                                LocalSourceAvailability.permissionRequired
+                                  LocalSourceAvailability.permissionRequired
                             ? '请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。'
                             : '请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。',
                       ),
@@ -309,10 +318,13 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     const SizedBox(height: 8),
                     MiuixTextButton(
                       tr(
-                        selected.grantRef?.startsWith('android-original-document-v1:') == true
+                        selected.grantRef?.startsWith(
+                                  'android-original-document-v1:',
+                                ) ==
+                                true
                             ? '重新选择原文件'
                             : selected.availability ==
-                                LocalSourceAvailability.permissionRequired
+                                  LocalSourceAvailability.permissionRequired
                             ? widget.importLabel
                             : widget.sourceLabel,
                       ),
@@ -320,9 +332,18 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                       onPressed: disabled
                           ? null
                           : () => _run(
-                              selected.grantRef?.startsWith('android-original-document-v1:') != true &&
-                                  selected.availability ==
-                                      LocalSourceAvailability.permissionRequired
+                              selected.grantRef?.startsWith(
+                                            'android-original-document-v1:',
+                                          ) !=
+                                          true &&
+                                      selected.grantRef?.startsWith(
+                                            LocalLibraryService
+                                                .documentTreePrefix,
+                                          ) !=
+                                          true &&
+                                      selected.availability ==
+                                          LocalSourceAvailability
+                                              .permissionRequired
                                   ? widget.onChooseDirectory
                                   : widget.onChooseSource,
                             ),

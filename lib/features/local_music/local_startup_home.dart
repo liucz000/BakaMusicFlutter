@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../widgets/workspace_upgrade_notice.dart';
 
-import '../../services/android_local_directory.dart';
 import '../../services/player_service.dart';
 import '../../services/android_local_music_runtime.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
@@ -50,7 +49,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
               select(1);
               await WidgetsBinding.instance.endOfFrame;
               if (!context.mounted) return;
-              await AndroidLocalDirectory().chooseAndScan(session);
+              await AndroidLocalMusicRuntime.chooseDirectory(session);
             },
           ),
           1 => AndroidLocalMusicPage(root: true, searchRequest: _searchRequest),

@@ -118,3 +118,26 @@ uiautomator dump在本模拟器间歇返回139；直接adb dump/pull与截图可
 原 WAV SHA256 前后相同，App 私有 files/cache 只有索引/图片缓存等，无音频副本。诊断、截图和数据库仅留忽略目录 artifacts/local-p0-runtime。切回原用户，停止并移除临时用户，卸载辅助 App，已删除测试音频；模拟器对空测试目录 rmdir 返回 Operation not permitted，空目录残留，不触碰其他文件。与最早原用户快照比较，旧队列及其余数据保持，插件 lazySnapshot 变化和 lastMode 从 local 变 online 仍明确记录，未回写旧偏好掩盖变化。
 
 限制：DownloadsDocumentsProvider 在本次隔离用户的 raw 文档返回中被系统 UriGrantsManager 拒绝转授权限，辅助 Activity 首次持久授权抛出 SecurityException；不是正式 App 崩溃，也不能由此推断全部 Downloads 均不支持。改用真实 ExternalStorageDocumentsProvider 后上述路径成功。权限重启证据为停止/启动进程，未重启整个 Android；完整撤销、不同提供者/外置卷、真机后台/锁屏/中断、请求观测继续待验。P0未完成，P1未启动，默认入口仍false。
+
+
+### 2026-10-05：真实树目录、拒绝宽权限与重启保持
+
+环境：用户提供的MuMu Android15/API35 x86_64，1440×2560；debug opt-in APK4006。创建并解锁临时隔离用户，保留原用户数据，网络保持开启。真实DocumentsUI选择测试目录，其Album子目录含2首带标题/艺术家/专辑标签的WAV；未使用模拟提供者或直接写DB。
+
+| 验收步骤 | 实际结果 |
+|---|---|
+| 首次选择/递归索引 | 根树只有1个来源，2资产/2歌曲/2份元数据/2条Album父目录证据；首次播放前标题和艺术家已呈现 |
+| 所有文件访问 | 初始未授权；之后明确设为deny，冷启动仍显示两曲，不要求此权限 |
+| 收藏与普通歌单 | 正式曲库收藏首曲；现有“添加到本地歌单”创建并添加，返回曲库；1收藏、1歌单、1成员 |
+| 原URI播放 | 接受系统通知权限后媒体会话PLAYING、时长60秒及正确标签；原件经作用域FD解析、播放器使用原content URI |
+| 强停/冷启动 | 启动Status ok、860ms；首页恢复继续听及共享迷你播放器，歌单页可见1曲歌单，进入共享播放器再次明确播放，系统状态PLAYING |
+| 身份保持 | 强停前后sources/assets/tracks/track_metadata/asset_directories/favorites/playlists/playlist_entries逐行完全一致 |
+| 无音频复制 | run-as列出的私有files仅索引/图片缓存数据库及profile文件；2首原文件SHA256和主机原样本完全相同 |
+
+过程说明：显式更改all-files appop导致进程退出到桌面，之后一次冷启动成功；不计为应用崩溃或权限恢复失败。播放动画期间uiautomator不能取得idle快照，使用dumpsys媒体状态另行验证，并检查重启首页稳定截图。没有断网操作，不计为离线请求零发生证明。
+
+证据保存在忽略目录artifacts/local-p0-runtime：saf-final-tests.txt（81项）、saf-final-analyze.txt、saf-tree-app-build-final.txt、saf-media-session.txt/saf-media-after-restart-playing.txt、saf-final-restart.png、saf-restored-playlist.xml、saf-collections-before/after.db、saf-private-files.txt。这些包含本地运行信息，不进入提交。
+
+边界：仅该系统提供者与临时用户场景。树侧车LRC未实现，权限撤销/重新授权、外置卷、虚拟/远程文件、多提供者、大曲库、明暗横屏/大字体/读屏、真机后台/中断和完整请求观测未在此次关闭。Halcyon仍为源码参考，无新运行证据。历史“树平台未接线”的条目由此增量更新，不修改原历史结论；P0未完成，P1未启动，默认入口仍false。
+
+清理：已切回原用户并移除本次临时用户，只删除本次两首测试原文件；原用户12项Flutter偏好前后完全一致。首次移除因切换尚未结束失败，等待实际切换并停止临时用户后成功。测试目录的空目录可保留，不影响原用户音乐数据。

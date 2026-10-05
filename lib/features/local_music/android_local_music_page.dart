@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
-import '../../services/android_local_directory.dart';
 import '../../services/android_local_music_runtime.dart';
 import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
@@ -117,7 +116,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                 sourceLabel: '重新扫描当前来源',
                 description: '选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。',
                 onChooseDirectory: () async {
-                  await AndroidLocalDirectory().chooseAndScan(session);
+                  await AndroidLocalMusicRuntime.chooseDirectory(session);
                 },
                 onChooseSource: () => AndroidLocalMusicRuntime.rescan(session),
                 onPlayQueue: (tracks) async {

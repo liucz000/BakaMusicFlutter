@@ -121,6 +121,45 @@ class LocalMusicSession extends ChangeNotifier {
     });
   }
 
+  /// The platform has verified the original tree grant. Native code owns its
+  /// durable source/generation, batches and metadata; no path or copy is made.
+  Future<void> importDocumentTree({
+    required String uri,
+    required String label,
+    required LocalImportDriver driver,
+  }) {
+    if (_closing || _disposed) {
+      return Future.error(StateError('local_music_session_closed'));
+    }
+    return _enqueue(() async {
+      _checkOpen();
+      _busy = true;
+      _error = null;
+      _notify();
+      try {
+        await importer.cancel();
+        _checkOpen();
+        final source = await library.registerSource(
+          label: label,
+          kind: LocalSourceKind.documentTree,
+          grantRef: '${LocalLibraryService.documentTreePrefix}$uri',
+        );
+        _checkOpen();
+        _importSource = source.id;
+        await importer.start(source: source.id, directory: uri, driver: driver);
+        _checkOpen();
+        _selected = await library.source(source.id);
+        _revision++;
+      } catch (failure) {
+        _error = failure;
+        rethrow;
+      } finally {
+        _busy = false;
+        _notify();
+      }
+    });
+  }
+
   /// The UI may browse persisted sources without regranting/restarting scans.
   Future<void> selectSource(String id) {
     if (_closing || _disposed) {

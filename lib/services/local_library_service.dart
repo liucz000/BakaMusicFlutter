@@ -246,6 +246,7 @@ abstract interface class LocalAssetAccess {
 /// Explicit, lazy database owner over the existing worker-isolate bridge.
 /// Does not activate plugins, request permissions or scan files on its own.
 class LocalLibraryService {
+  static const documentTreePrefix = 'android-document-tree-v1:';
   LocalAssetAccess? assetAccess;
   Future<T> _withAsset<T>(String id, Future<T> Function() read) =>
       assetAccess?.read(id, read) ?? read();
@@ -280,6 +281,19 @@ class LocalLibraryService {
         }) as Map)['source']
         as Map<String, dynamic>,
   );
+
+  Future<LocalDirectorySession> startDocumentTreeImport({
+    required String uri,
+    required String label,
+  }) async {
+    final source = await startDocumentTree(uri: uri, label: label);
+    return LocalDirectorySession._(
+      this,
+      'document-tree',
+      source.id,
+      source.generation,
+    );
+  }
 
   Future<LocalDirectoryStep> commitDocumentTreeBatch({
     required String source,
