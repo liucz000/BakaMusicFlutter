@@ -224,6 +224,16 @@ Future<void> showPlaylistEditor(WidgetTester tester) async {
     await tester.pumpAndSettle();
     return;
   }
+  if (find.byTooltip('创建歌单').evaluate().isNotEmpty) {
+    await tester.scrollUntilVisible(
+      find.byTooltip('创建歌单'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byTooltip('创建歌单'));
+    await tester.pumpAndSettle();
+    return;
+  }
   final editor = find.byKey(const ValueKey('local-playlist-editor'));
   await tester.ensureVisible(editor);
   await tester.tap(
@@ -601,6 +611,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Created from library'), findsOneWidget);
       expect(find.text('Unsaved draft'), findsOneWidget);
+      if (find.text('取消').evaluate().isNotEmpty) {
+        await tester.tap(find.text('取消').last);
+        await tester.pumpAndSettle();
+      }
       await tapText(tester, '打开歌单');
       await showPlaylistEditor(tester);
       await tester.enterText(
@@ -645,6 +659,10 @@ void main() {
         find.byKey(const ValueKey('local-playlist-name')),
         'Draft playlist',
       );
+      if (find.text('取消').evaluate().isNotEmpty) {
+        await tester.tap(find.text('取消').last);
+        await tester.pumpAndSettle();
+      }
       await tapText(tester, '我喜欢');
       expect(routes.last, isA<AdaptivePageRoute<void>>());
       expect(
@@ -667,6 +685,7 @@ void main() {
       expect(library.favoriteQuery, 'a');
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
+      await showPlaylistEditor(tester);
       expect(find.text('Draft playlist'), findsOneWidget);
       expect(plays, 0);
     },
@@ -705,9 +724,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('歌单'), findsWidgets);
+    expect(find.text('音乐库'), findsWidgets);
     expect(find.byTooltip('返回'), findsNothing);
-    expect(find.text('创建歌单'), findsOneWidget);
+    expect(find.byTooltip('创建歌单'), findsOneWidget);
   });
 
   testWidgets('reorder sends stable identity even offline without playback', (
@@ -913,6 +932,10 @@ void main() {
       expect(find.textContaining('private/path'), findsNothing);
       library.failing = false;
       await tapText(tester, '创建');
+      if (find.text('取消').evaluate().isNotEmpty) {
+        await tester.tap(find.text('取消').last);
+        await tester.pumpAndSettle();
+      }
       await tapText(tester, '打开歌单');
       await showPlaylistEditor(tester);
       await tester.enterText(

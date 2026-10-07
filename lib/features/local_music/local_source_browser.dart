@@ -13,11 +13,12 @@ class LocalSourceBrowser extends StatefulWidget {
     this.selectedId,
     this.revision = 0,
     this.disabled = false,
+    this.initiallyExpanded = false,
   });
   final LocalLibraryService library;
   final Future<void> Function(String) onSelect;
   final String? selectedId;
-  final bool disabled;
+  final bool disabled, initiallyExpanded;
   final int revision;
   @override
   State<LocalSourceBrowser> createState() => _LocalSourceBrowserState();
@@ -31,14 +32,23 @@ class _LocalSourceBrowserState extends State<LocalSourceBrowser> {
   int _request = 0;
 
   @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded;
+    if (_expanded) _load();
+  }
+
+  @override
   void didUpdateWidget(LocalSourceBrowser oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.library != widget.library) {
       _request++;
-      _expanded = _loading = _failed = false;
+      _expanded = widget.initiallyExpanded;
+      _loading = _failed = false;
       _sources = const [];
       _previous.clear();
       _cursor = null;
+      if (_expanded) _load();
     } else if (oldWidget.revision != widget.revision && _expanded) {
       _load();
     }

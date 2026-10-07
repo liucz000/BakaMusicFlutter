@@ -1,3 +1,6 @@
+import 'package:baka_music/ui/shell/app_shell.dart';
+import 'package:baka_music/widgets/mini_player_bar.dart';
+
 import 'dart:io';
 
 import 'package:baka_music/data/db/library_db.dart';
@@ -550,6 +553,38 @@ void main() {
         await settleLibrary();
         tabs.dispose();
       }
+    },
+  );
+  widgetCase(
+    'saved online queue is reachable through the shared dock without autoplay',
+    (tester) async {
+      await player.clearQueue(workspace: WorkspaceMode.local);
+      await player.clearQueue(workspace: WorkspaceMode.online);
+      await player.stop();
+      await policy.unlock(confirmed: true);
+      await player.insertNext(
+        Track(platform: 'test', id: 'saved-dock', title: 'Saved draft'),
+      );
+      await policy.switchMode(WorkspaceMode.online);
+      final plays = audio.plays, installs = audio.sources.length;
+      expect(player.currentTrack.value, isNull);
+      await tester.pumpWidget(
+        MiuixSystemTheme(child: MaterialApp(home: const AppShell())),
+      );
+      for (var i = 0; i < 30; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(MiniPlayerBar), findsOneWidget);
+      await tester.tap(find.byTooltip('播放队列'));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved draft'), findsOneWidget);
+      expect(audio.plays, plays);
+      expect(audio.sources.length, installs);
+      expect(player.currentTrack.value, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
     },
   );
 }

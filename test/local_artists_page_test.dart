@@ -246,6 +246,12 @@ void main() {
       ]);
       await tester.pumpAndSettle();
       expect(find.text('Stale'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('上一页'),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
       expect(
         tester
             .widget<MiuixTextButton>(
@@ -311,6 +317,12 @@ void main() {
       await tester.tap(find.text('刷新'));
       await tester.pumpAndSettle();
       expect(library.cursors.last, isNull);
+      await tester.scrollUntilVisible(
+        find.text('上一页'),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
       expect(
         tester
             .widget<MiuixTextButton>(

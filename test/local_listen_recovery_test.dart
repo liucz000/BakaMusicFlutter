@@ -264,6 +264,7 @@ void main() {
       expect(PlayerService.instance.position, Duration.zero);
       await tester.pumpWidget(page());
       expect(find.text('继续听'), findsOneWidget);
+      await tester.pump();
       await tester.runAsync(() => tester.tap(playButton()));
       await settleUntil(tester, () => find.text(failure).evaluate().isNotEmpty);
       expect(audio.installed, isEmpty);
@@ -335,6 +336,19 @@ void main() {
       await runTask(tester, () async {
         await session.library.source(source.id);
       });
+      // Drain reads enqueued by lazy history/album artwork before the test's
+      // fake async zone disappears; later tests use the same serial facade.
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      // End the facade tail in runAsync, so the next test is not chained to a
+      // completed Future owned by this test's retired fake async zone.
+      await runTask(tester, () async {
+        await session.library.source(source.id);
+      });
       await tester.pump();
     },
   );
@@ -345,9 +359,28 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await runTask(tester, PlayerService.instance.stop);
+      await runTask(tester, () async {
+        source = await session.library.setSourceAvailability(
+          source: source.id,
+          generation: source.generation,
+          availability: LocalSourceAvailability.available,
+        );
+        await session.library.bindDirectoryImport(
+          source: source.id,
+          generation: source.generation,
+          grantRef: source.grantRef!,
+          directory: original.parent.path,
+        );
+        await session.selectSource(source.id);
+      });
       audio.loadGate = Completer<void>();
+      addTearDown(() {
+        if (audio.loadGate?.isCompleted == false) audio.loadGate!.complete();
+        audio.loadGate = null;
+      });
       final before = audio.installed.length;
       await tester.pumpWidget(page());
+      await tester.pump();
       await tester.runAsync(() => tester.tap(playButton()));
       await settleUntil(tester, () => audio.installed.length == before + 1);
       final button = tester.widget<IconButton>(
@@ -365,6 +398,18 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(PlayerService.instance.queueNotifier.value.current!.id, track.id);
       audio.loadGate = null;
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      // End the facade tail in runAsync, so the next test is not chained to a
+      // completed Future owned by this test's retired fake async zone.
+      await runTask(tester, () async {
+        await session.library.source(source.id);
+      });
+      await tester.pump();
     },
   );
 }

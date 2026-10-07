@@ -1,4 +1,4 @@
-import '../../widgets/track_artwork.dart';
+import 'local_collection_artwork.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -99,6 +99,51 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
         controller: _scroll,
         padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          if (!_loading && !_failed)
+            for (final artist in _artists)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: BakaCard(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Row(
+                      children: [
+                        LocalCollectionArtwork(
+                          library: widget.library,
+                          identity: (widget.source, artist.name, _request),
+                          loadFirst: () => widget.library.artistTracks(
+                            widget.source,
+                            artist.name,
+                            limit: 1,
+                          ),
+                          label: artist.name,
+                          icon: Icons.person_outline_rounded,
+                          size: 50,
+                        ),
+                        Expanded(
+                          child: MiuixArrowPreference(
+                            title: artist.name,
+                            summary: tr('{0} 首', [artist.trackCount]),
+                            onClick: () => Navigator.of(context).push(
+                              AdaptivePageRoute<void>(
+                                builder: (context) => LocalTrackList(
+                                  library: widget.library,
+                                  source: widget.source,
+                                  artist: artist.name,
+                                  onPlay: widget.onPlay,
+                                  onPlayQueue: widget.onPlayQueue,
+                                  collectionDetail: true,
+                                  detailCount: artist.trackCount,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Column(
@@ -147,43 +192,6 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
               ],
             ),
           ),
-          if (!_loading && !_failed)
-            for (final artist in _artists)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: BakaCard(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Row(
-                      children: [
-                        TrackArtwork(
-                          placeholderLabel: artist.name,
-                          placeholderIcon: Icons.person_outline_rounded,
-                        ),
-                        Expanded(
-                          child: MiuixArrowPreference(
-                            title: artist.name,
-                            summary: tr('{0} 首', [artist.trackCount]),
-                            onClick: () => Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (context) => LocalTrackList(
-                                  library: widget.library,
-                                  source: widget.source,
-                                  artist: artist.name,
-                                  onPlay: widget.onPlay,
-                                  onPlayQueue: widget.onPlayQueue,
-                                  collectionDetail: true,
-                                  detailCount: artist.trackCount,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
         ],
       ),
     ),

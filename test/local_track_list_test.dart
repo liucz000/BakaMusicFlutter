@@ -603,16 +603,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('歌曲选项'), findsOneWidget);
       expect(library.favorites, {'other'});
-      await tester.tap(find.text('我喜欢'));
+      await tester.pumpWidget(
+        host(
+          library,
+          source: null,
+          play: (_) async {
+            played++;
+          },
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(library.favoriteRequests.last, ('other', null, null, 50));
+      expect(library.favoriteRequests.last, ('all', null, null, 50));
       await tester.enterText(
         find.byKey(const ValueKey('local-library-search')),
         'other',
       );
       await tester.pump(const Duration(milliseconds: 251));
       await tester.pumpAndSettle();
-      expect(library.favoriteRequests.last, ('other', 'other', null, 50));
+      expect(library.favoriteRequests.last, ('all', 'other', null, 50));
       await tapLocalFavorite(tester, '取消收藏');
       await tester.pumpAndSettle();
       expect(find.text('没有找到匹配项'), findsOneWidget);

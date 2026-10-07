@@ -1,5 +1,7 @@
 # BakaMusic「表里」本地音乐设计
 
+当前四页采用 **首页 / 音乐 / 音乐库 / 设置**：内容、共享 UI、参考源码依据、验证边界见 [四页产品设计与交付记录](UI_REDESIGN.md)。本次移除歌曲页来源/收藏 MD3 筛选框，音乐库共用在线收藏/历史/统计/歌单布局，分类卡片读取首曲封面；P0 发布门槛仍未全部关闭。下方旧页面名称与切片为历史记录，以当前设计为准。
+
 2026-09-20 · 原始设计提案。Android 普通构建已默认本地启动；完整升级矩阵与 P0 发布验收尚未闭合。配套原型：[prototype.html](prototype.html)。
 
 正式开发已启动，模块实现、验证结果与未接线范围见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。2026-10-04 的产品交付复盘与 P0 收尾顺序见 [PRODUCT_DELIVERY_PLAN.md](PRODUCT_DELIVERY_PLAN.md)，总状态见 [P0_STATUS.md](P0_STATUS.md)。

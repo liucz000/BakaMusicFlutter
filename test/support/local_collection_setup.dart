@@ -56,6 +56,14 @@ Future<void> tapCollectionText(WidgetTester tester, String text) async {
           .first,
     );
   }
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      target,
+      500,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 100,
+    );
+  }
   await tester.ensureVisible(target.last);
   await tester.tap(target.last);
   await tester.pumpAndSettle();

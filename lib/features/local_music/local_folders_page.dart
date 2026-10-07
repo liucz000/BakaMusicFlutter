@@ -1,4 +1,4 @@
-import '../../widgets/track_artwork.dart';
+import 'local_collection_artwork.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -99,6 +99,59 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
         controller: _scroll,
         padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          if (!_loading && !_failed)
+            for (final folder in _folders)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: BakaCard(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Row(
+                      children: [
+                        LocalCollectionArtwork(
+                          library: widget.library,
+                          identity: (
+                            widget.source,
+                            folder.directoryId,
+                            _request,
+                          ),
+                          loadFirst: () => widget.library.folderTracks(
+                            widget.source,
+                            folder.directoryId,
+                            limit: 1,
+                          ),
+                          label: folder.relativeDirectory.isEmpty
+                              ? tr('根目录')
+                              : folder.relativeDirectory,
+                          icon: Icons.folder_open_rounded,
+                          size: 50,
+                        ),
+                        Expanded(
+                          child: MiuixArrowPreference(
+                            title: folder.relativeDirectory.isEmpty
+                                ? tr('根目录')
+                                : folder.relativeDirectory,
+                            summary: tr('{0} 首', [folder.trackCount]),
+                            onClick: () => Navigator.of(context).push(
+                              AdaptivePageRoute<void>(
+                                builder: (context) => LocalTrackList(
+                                  library: widget.library,
+                                  source: widget.source,
+                                  folder: folder,
+                                  onPlay: widget.onPlay,
+                                  onPlayQueue: widget.onPlayQueue,
+                                  collectionDetail: true,
+                                  detailCount: folder.trackCount,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Column(
@@ -147,47 +200,6 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
               ],
             ),
           ),
-          if (!_loading && !_failed)
-            for (final folder in _folders)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: BakaCard(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Row(
-                      children: [
-                        TrackArtwork(
-                          placeholderLabel: folder.relativeDirectory.isEmpty
-                              ? tr('根目录')
-                              : folder.relativeDirectory,
-                          placeholderIcon: Icons.folder_open_rounded,
-                        ),
-                        Expanded(
-                          child: MiuixArrowPreference(
-                            title: folder.relativeDirectory.isEmpty
-                                ? tr('根目录')
-                                : folder.relativeDirectory,
-                            summary: tr('{0} 首', [folder.trackCount]),
-                            onClick: () => Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (context) => LocalTrackList(
-                                  library: widget.library,
-                                  source: widget.source,
-                                  folder: folder,
-                                  onPlay: widget.onPlay,
-                                  onPlayQueue: widget.onPlayQueue,
-                                  collectionDetail: true,
-                                  detailCount: folder.trackCount,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
         ],
       ),
     ),

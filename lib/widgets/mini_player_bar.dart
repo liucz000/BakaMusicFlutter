@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../features/queue/player_queue_presenter.dart';
 import '../player/player_navigation.dart';
 import '../services/player_service.dart';
+import '../services/workspace_service.dart';
 import 'track_artwork.dart';
 import 'glass_dock.dart';
 import 'playback_progress.dart';
@@ -65,7 +66,7 @@ class MiniPlayerBar extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                current?.title ?? tr("让音乐开始"),
+                                current?.title ?? tr("播放队列"),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -79,7 +80,7 @@ class MiniPlayerBar extends StatelessWidget {
                                 player.continuingCurrentInLocal
                                     ? tr('在线音源 · 只听完当前曲')
                                     : current?.artists.join(' / ') ??
-                                          tr("从搜索或音乐库选择一首歌"),
+                                          tr(localWorkspace ? '本地队列' : '在线队列'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -122,6 +123,12 @@ class MiniPlayerBar extends StatelessWidget {
                           onPressed: () => openPlayerQueue(
                             context,
                             localWorkspace: localWorkspace,
+                            initialWorkspace:
+                                player.workspaceQueues && current == null
+                                ? (localWorkspace
+                                      ? WorkspaceMode.local
+                                      : WorkspaceMode.online)
+                                : null,
                           ),
                         ),
                       ],

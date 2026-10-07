@@ -1,3 +1,5 @@
+import 'home_intro_section.dart';
+
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/l10n/app_locale.dart';
@@ -327,17 +329,16 @@ class _HomePageState extends State<HomePage> {
             ),
           if (_platform.isEmpty) ...[
             SizedBox(height: compact ? 12 : 40),
-            Icon(Icons.explore_outlined, size: compact ? 40 : 56),
-            _heading(
-              tr('音乐世界，从这里开始'),
-              tr('安装音乐插件，发现推荐歌单与各平台排行榜。'),
-              compact: compact,
-            ),
-            MiuixButton(
-              onPressed: () => Navigator.of(context).push(
-                AdaptivePageRoute<void>(builder: (_) => const PluginsPage()),
+            HomeIntroSection(
+              icon: Icons.explore_outlined,
+              title: tr('音乐世界，从这里开始'),
+              summary: tr('安装音乐插件，发现推荐歌单与各平台排行榜。'),
+              action: MiuixButton(
+                onPressed: () => Navigator.of(context).push(
+                  AdaptivePageRoute<void>(builder: (_) => const PluginsPage()),
+                ),
+                child: Text(tr('管理音乐插件')),
               ),
-              child: Text(tr("管理音乐插件")),
             ),
           ] else ...[
             if (_loading) const LinearProgressIndicator(minHeight: 2),

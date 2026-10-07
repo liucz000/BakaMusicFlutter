@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/player_service.dart';
+import '../../services/workspace_service.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../widgets/mini_player_bar.dart';
 
@@ -14,12 +15,15 @@ class LocalWorkspaceMiniPlayer extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([
         player.currentTrack,
+        player.queueNotifier,
         if (player.workspace != null) player.workspace!,
       ]),
       builder: (context, _) {
         final track = player.currentTrack.value;
-        if (track == null ||
-            (!track.isLocal && !player.continuingCurrentInLocal)) {
+        if ((track == null && !player.hasSavedQueue(WorkspaceMode.local)) ||
+            (track != null &&
+                !track.isLocal &&
+                !player.continuingCurrentInLocal)) {
           return const SizedBox.shrink();
         }
         final bottomNavigation = AdaptiveLayout.of(context)

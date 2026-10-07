@@ -43,6 +43,16 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                 throw StateError('local_playback_failed');
               }
             },
+            onPlayQueue: (tracks) async {
+              final session = await AndroidLocalMusicRuntime.open();
+              if (!context.mounted) return;
+              final player = PlayerService.instance;
+              player.setLocalMediaResolver(session.resolver);
+              await player.playQueue(tracks);
+              if (player.playbackError.value != null) {
+                throw StateError('local_playback_failed');
+              }
+            },
             onAddDirectory: () async {
               final session = await AndroidLocalMusicRuntime.open();
               if (!context.mounted) return;

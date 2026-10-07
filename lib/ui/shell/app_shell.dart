@@ -8,6 +8,7 @@ import '../../features/library/library_page.dart';
 import '../../features/search/search_page.dart';
 import '../../features/settings/settings_page.dart';
 import '../../services/player_service.dart';
+import '../../services/workspace_service.dart';
 import '../../widgets/baka_menu.dart';
 import '../../widgets/glass_dock.dart';
 import '../../widgets/mini_player_bar.dart';
@@ -123,10 +124,18 @@ class _AppShellState extends State<AppShell> {
 
   Widget _dock(AdaptiveLayout layout) {
     if (layout.keyboardVisible) return const SizedBox.shrink();
-    return ValueListenableBuilder(
-      valueListenable: PlayerService.instance.currentTrack,
-      builder: (context, track, _) {
-        if (track == null && !layout.showBottomNavigation) {
+    final player = PlayerService.instance;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        player.currentTrack,
+        player.queueNotifier,
+        if (player.workspace != null) player.workspace!,
+      ]),
+      builder: (context, _) {
+        final showPlayer =
+            player.currentTrack.value != null ||
+            player.hasSavedQueue(WorkspaceMode.online);
+        if (!showPlayer && !layout.showBottomNavigation) {
           return const SizedBox.shrink();
         }
         return Padding(
@@ -146,9 +155,9 @@ class _AppShellState extends State<AppShell> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (track != null)
+                    if (showPlayer)
                       MiniPlayerBar(compact: !layout.showBottomNavigation),
-                    if (track != null && layout.showBottomNavigation)
+                    if (showPlayer && layout.showBottomNavigation)
                       const SizedBox(height: 8),
                     if (layout.showBottomNavigation)
                       GlassNavigationBar(index: _tab, onSelected: _switchTab),

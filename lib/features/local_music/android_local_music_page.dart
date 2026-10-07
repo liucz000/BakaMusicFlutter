@@ -73,8 +73,8 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
       );
     }
     return WorkspacePageScaffold(
-      title: tr('曲库'),
-      subtitle: tr('收藏热爱，随时重听'),
+      title: tr('音乐'),
+      subtitle: tr('找到此刻想听的音乐'),
       secondary: !widget.root,
       topBar: widget.root
           ? null

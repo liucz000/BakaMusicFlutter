@@ -1102,6 +1102,19 @@ class PlayerService {
     );
   }
 
+  /// A saved queue keeps the shared dock reachable without adopting playback.
+  /// Never expose an online draft before the user has enabled online music.
+  bool hasSavedQueue(WorkspaceMode mode) {
+    if (mode == WorkspaceMode.online &&
+        workspace != null &&
+        workspace!.snapshot?.onlineUnlocked != true) {
+      return false;
+    }
+    return workspaceQueues
+        ? workspaceDraft(mode).tracks.isNotEmpty
+        : queueNotifier.value.tracks.isNotEmpty;
+  }
+
   PlayerQueueSnapshot workspaceDraft(WorkspaceMode mode) {
     if (!workspaceQueues) throw StateError('workspace_queues_not_enabled');
     final state = RustBridge.instance.playbackQueue({

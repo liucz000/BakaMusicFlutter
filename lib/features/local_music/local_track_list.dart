@@ -658,37 +658,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
                       ),
                     ),
                   ),
-                if (widget.source != null &&
-                    widget.artist == null &&
-                    widget.album == null &&
-                    widget.folder == null)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: Text(tr('全部曲目')),
-                        selected: !_favoritesOnly,
-                        onSelected: _loading
-                            ? null
-                            : (_) {
-                                _searchTimer?.cancel();
-                                _favoritesOnly = false;
-                                _load(reset: true);
-                              },
-                      ),
-                      ChoiceChip(
-                        label: Text(tr('我喜欢')),
-                        selected: _favoritesOnly,
-                        onSelected: _loading
-                            ? null
-                            : (_) {
-                                _searchTimer?.cancel();
-                                _favoritesOnly = true;
-                                _load(reset: true);
-                              },
-                      ),
-                    ],
-                  ),
                 if (!_loading && !_failed && _rows.isEmpty)
                   Text(
                     tr(

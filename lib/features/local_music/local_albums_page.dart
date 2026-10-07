@@ -1,4 +1,4 @@
-import '../../widgets/track_artwork.dart';
+import 'local_collection_artwork.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -98,6 +98,93 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
         controller: _scroll,
         padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
+          if (!_loading && !_failed)
+            LayoutBuilder(
+              builder: (context, bounds) {
+                final columns = MediaQuery.textScalerOf(context).scale(1) > 1.3
+                    ? 1
+                    : bounds.maxWidth >= 650
+                    ? 3
+                    : 2;
+                final width = (bounds.maxWidth - (columns - 1) * 16) / columns;
+                return Wrap(
+                  spacing: 16,
+                  runSpacing: 24,
+                  children: [
+                    for (final album in _albums)
+                      SizedBox(
+                        width: width,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(22),
+                            onTap: () => Navigator.of(context).push(
+                              AdaptivePageRoute<void>(
+                                builder: (context) => LocalTrackList(
+                                  library: widget.library,
+                                  source: widget.source,
+                                  album: album,
+                                  onPlay: widget.onPlay,
+                                  onPlayQueue: widget.onPlayQueue,
+                                  collectionDetail: true,
+                                  detailCount: album.trackCount,
+                                ),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                LocalCollectionArtwork(
+                                  library: widget.library,
+                                  identity: (
+                                    widget.source,
+                                    album.key,
+                                    _request,
+                                  ),
+                                  loadFirst: () =>
+                                      widget.library.albumGroupTracks(
+                                        widget.source,
+                                        album.key,
+                                        limit: 1,
+                                      ),
+                                  label: album.displayAlbum ?? tr('未知专辑'),
+                                  icon: Icons.album_rounded,
+                                  size: width,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  album.displayAlbum ?? tr('未知专辑'),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  [
+                                    ...album.displayAlbumArtists,
+                                    tr('{0} 首', [album.trackCount]),
+                                  ].join(' · '),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: MiuixTheme.of(context)
+                                        .colors
+                                        .onSurfaceVariantSummary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Column(
@@ -145,81 +232,6 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
               ],
             ),
           ),
-          if (!_loading && !_failed)
-            LayoutBuilder(
-              builder: (context, bounds) {
-                final columns = MediaQuery.textScalerOf(context).scale(1) > 1.3
-                    ? 1
-                    : bounds.maxWidth >= 650
-                    ? 3
-                    : 2;
-                final width = (bounds.maxWidth - (columns - 1) * 16) / columns;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 24,
-                  children: [
-                    for (final album in _albums)
-                      SizedBox(
-                        width: width,
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(22),
-                            onTap: () => Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (context) => LocalTrackList(
-                                  library: widget.library,
-                                  source: widget.source,
-                                  album: album,
-                                  onPlay: widget.onPlay,
-                                  onPlayQueue: widget.onPlayQueue,
-                                  collectionDetail: true,
-                                  detailCount: album.trackCount,
-                                ),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                TrackArtwork(
-                                  placeholderLabel:
-                                      album.displayAlbum ?? tr('未知专辑'),
-                                  size: width,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  album.displayAlbum ?? tr('未知专辑'),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  [
-                                    ...album.displayAlbumArtists,
-                                    tr('{0} 首', [album.trackCount]),
-                                  ].join(' · '),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: MiuixTheme.of(context)
-                                        .colors
-                                        .onSurfaceVariantSummary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
         ],
       ),
     ),

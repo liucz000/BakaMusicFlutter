@@ -31,11 +31,11 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
   final _railState = MiuixNavigationRailState(
     initialValue: MiuixNavigationRailValue.expanded,
   );
-  static const _labels = ['听听', '曲库', '歌单', '设置'];
+  static const _labels = ['首页', '音乐', '音乐库', '设置'];
   static const _icons = [
-    Icons.headphones_rounded,
+    Icons.home_rounded,
+    Icons.music_note_rounded,
     Icons.library_music_rounded,
-    Icons.queue_music_rounded,
     Icons.settings_rounded,
   ];
 

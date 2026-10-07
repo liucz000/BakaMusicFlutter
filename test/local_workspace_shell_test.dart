@@ -31,7 +31,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      for (final label in ['听听', '曲库', '歌单', '设置']) {
+      for (final label in ['首页', '音乐', '音乐库', '设置']) {
         expect(find.byTooltip(label), findsOneWidget);
       }
       await tester.tap(find.byKey(const ValueKey('local-tab-3')));

@@ -1,3 +1,4 @@
+import 'library_overview_sections.dart';
 import 'library_playlist_editor.dart';
 import 'library_playlist_card.dart';
 import '../queue/queue_insertion_feedback.dart';
@@ -31,8 +32,6 @@ import '../../services/workspace_page_requests.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'music_input_page.dart';
-import 'library_stat_card.dart';
-import 'library_icon_badge.dart';
 
 enum _LibraryView { overview, favorites, history, playlist }
 
@@ -439,16 +438,6 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  String _formatListenedTime(int milliseconds) {
-    final minutes = Duration(milliseconds: milliseconds).inMinutes;
-    if (minutes < 60) return tr("{0} 分钟", [minutes]);
-    final hours = minutes ~/ 60;
-    final remainingMinutes = minutes % 60;
-    return remainingMinutes == 0
-        ? tr("{0} 小时", [hours])
-        : tr("{0} 小时 {1} 分", [hours, remainingMinutes]);
-  }
-
   Future<void> _syncPlaylist(PlaylistSummary playlist) async {
     final request = _requests.capture(needsPlugin: false);
     if (request == null) return;
@@ -600,134 +589,49 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: LibraryStatCard(
-                  label: tr("我喜欢"),
-                  selected:
-                      DetailWorkspaceScope.maybeOf(context)?.selection ==
-                      ('library', 'favorites'),
-                  value: tr("{0} 首", [_favorites.length]),
-                  icon: Icons.favorite_rounded,
-                  onPressed: () => _openCollection(_LibraryView.favorites),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LibraryStatCard(
-                  label: tr("最近播放"),
-                  selected:
-                      DetailWorkspaceScope.maybeOf(context)?.selection ==
-                      ('library', 'history'),
-                  value: tr("{0} 首", [_history.length]),
-                  icon: Icons.history_rounded,
-                  onPressed: () => _openCollection(_LibraryView.history),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
-          child: Text(tr("听歌统计"), style: theme.textStyles.title3),
-        ),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: LibraryStatCard(
-                  icon: Icons.play_circle_outline_rounded,
-                  value: tr("{0} 次", [_stats.totalPlayCount]),
-                  label: tr("累计播放"),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LibraryStatCard(
-                  icon: Icons.timer_outlined,
-                  value: _formatListenedTime(_stats.totalListenedMs),
-                  label: tr("累计聆听"),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        BakaCard(
-          child: MiuixBasicComponent(
-            title: _stats.topTrack?.title ?? tr("还没有最常播放的歌曲"),
-            summary: _stats.topTrack == null
-                ? tr("开始播放后，这里会显示真实统计")
-                : '${_stats.topTrack!.artists.join(' / ')} · '
-                      '${tr("播放 {0} 次 · ", [_stats.topTrackPlayCount])}'
-                      '${tr("共 {0} 首", [_stats.uniqueTrackCount])}',
-            startAction: const LibraryIconBadge(
-              icon: Icons.equalizer_rounded,
-              size: 48,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 24, 4, 10),
-          child: Row(
-            children: [
-              Expanded(child: Text(tr("我的歌单"), style: theme.textStyles.title3)),
-              for (final importing in [true, false]) ...[
-                Tooltip(
-                  message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
-                  child: MiuixIconButton(
-                    onPressed: () async {
-                      await Navigator.of(context).push(
-                        AdaptivePageRoute<void>(
-                          builder: (_) =>
-                              MusicInputPage(importPlaylist: importing),
-                        ),
-                      );
-                      if (mounted) await _reload();
-                    },
-                    child: Icon(
-                      importing ? Icons.playlist_add : Icons.pin_outlined,
-                      color: theme.colors.primary,
-                    ),
+        ...LibraryOverviewSections(
+          favoriteCount: _favorites.length,
+          historyCount: _history.length,
+          stats: _stats,
+          favoritesSelected:
+              DetailWorkspaceScope.maybeOf(context)?.selection ==
+              ('library', 'favorites'),
+          historySelected:
+              DetailWorkspaceScope.maybeOf(context)?.selection ==
+              ('library', 'history'),
+          onFavorites: () => _openCollection(_LibraryView.favorites),
+          onHistory: () => _openCollection(_LibraryView.history),
+          playlistActions: [
+            for (final importing in [true, false]) ...[
+              Tooltip(
+                message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
+                child: MiuixIconButton(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      AdaptivePageRoute<void>(
+                        builder: (_) =>
+                            MusicInputPage(importPlaylist: importing),
+                      ),
+                    );
+                    if (mounted) await _reload();
+                  },
+                  child: Icon(
+                    importing ? Icons.playlist_add : Icons.pin_outlined,
+                    color: theme.colors.primary,
                   ),
                 ),
-                const SizedBox(width: 8),
-              ],
-              MiuixIconButton(
-                onPressed: _openPlaylistEditor,
-                child: Icon(Icons.add_rounded, color: theme.colors.primary),
               ),
+              const SizedBox(width: 8),
             ],
-          ),
-        ),
-        if (_playlists.isEmpty)
-          BakaCard(
-            insideMargin: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.playlist_add_rounded,
-                  color: theme.colors.onSurfaceVariantSummary,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    tr("创建歌单后，可从搜索结果把歌曲加入这里"),
-                    style: theme.textStyles.body2.copyWith(
-                      color: theme.colors.onSurfaceVariantSummary,
-                    ),
-                  ),
-                ),
-              ],
+            MiuixIconButton(
+              onPressed: _openPlaylistEditor,
+              child: Icon(Icons.add_rounded, color: theme.colors.primary),
             ),
-          )
-        else
-          for (final playlist in _playlists) _playlistCard(context, playlist),
+          ],
+          playlists: [
+            for (final playlist in _playlists) _playlistCard(context, playlist),
+          ],
+        ).buildItems(context),
       ],
     );
   }

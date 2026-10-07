@@ -126,6 +126,7 @@ class LibraryImportResult {
 }
 
 class LibraryService {
+  static final listeningRevision = ValueNotifier<int>(0);
   LibraryService._(this._db) {
     LocalLibraryService.favoritesRevision.addListener(
       () => favoritesRevision.value++,
@@ -333,24 +334,33 @@ class LibraryService {
       'DELETE FROM history WHERE (platform, played_at) IN '
       '(SELECT platform, played_at FROM history ORDER BY played_at DESC LIMIT -1 OFFSET 500)',
     );
+    listeningRevision.value++;
   }
 
-  Future<List<Track>> history({int limit = 100}) async {
+  Future<List<Track>> history({int limit = 100, bool localOnly = false}) async {
     final rows = await _database.query(
       'history',
+      where: localOnly ? 'platform = ?' : null,
+      whereArgs: localOnly ? [Track.localPlatform] : null,
       orderBy: 'played_at DESC',
       limit: limit,
     );
     return decodeLibraryTracks(rows);
   }
 
-  Future<void> removeFromHistory(Track track) => _database.delete(
-    'history',
-    where: 'platform = ? AND track_key = ?',
-    whereArgs: [track.platform, _trackKey(track)],
-  );
+  Future<void> removeFromHistory(Track track) async {
+    await _database.delete(
+      'history',
+      where: 'platform = ? AND track_key = ?',
+      whereArgs: [track.platform, _trackKey(track)],
+    );
+    listeningRevision.value++;
+  }
 
-  Future<void> clearHistory() => _database.delete('history');
+  Future<void> clearHistory() async {
+    await _database.delete('history');
+    listeningRevision.value++;
+  }
 
   // ---- 听歌统计 ----
 
@@ -378,6 +388,7 @@ class LibraryService {
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
+    listeningRevision.value++;
   }
 
   /// 把播放器实际走过的 position 差值写入累计时长。
@@ -405,17 +416,23 @@ class LibraryService {
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
+    listeningRevision.value++;
   }
 
-  Future<ListeningStatsSummary> listeningStatsSummary() async {
+  Future<ListeningStatsSummary> listeningStatsSummary({
+    bool localOnly = false,
+  }) async {
     final aggregate = (await _database.rawQuery('''
       SELECT COUNT(*) AS track_count,
              COALESCE(SUM(play_count), 0) AS play_count,
              COALESCE(SUM(listened_ms), 0) AS listened_ms
       FROM listening_stats
-    ''')).single;
+      ${localOnly ? 'WHERE platform = ?' : ''}
+    ''', localOnly ? [Track.localPlatform] : [])).single;
     final topRows = await _database.query(
       'listening_stats',
+      where: localOnly ? 'platform = ?' : null,
+      whereArgs: localOnly ? [Track.localPlatform] : null,
       orderBy: 'play_count DESC, listened_ms DESC, last_played_at DESC',
       limit: 1,
     );

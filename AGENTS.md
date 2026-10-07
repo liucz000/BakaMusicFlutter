@@ -103,3 +103,10 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
 - Android ordinary builds must default to the local entry without requiring BAKA_LOCAL_STARTUP=true. Fresh/locked preferences start local; desktop entry and explicit developer overrides remain separate.
 - Settings > About > version requires five consecutive activations and explicit confirmation to enable online. Once enabled, switch local/online only in Settings, and preserve the previously agreed future-online/remember-last startup policy and saved queues on upgrade.
 - Do not add a playback queue card to the online Library overview. The existing minibar/player queue affordance owns that action.
+
+
+## Local home content and Library overview
+- Design the actual local page content and listening journeys, not only tab names or responsibilities. The current four entries are Home / Music / Library / Settings; see docs/design/local-music/UI_REDESIGN.md.
+- Local Library must reuse the actual online overview sections (favorites, history, listening statistics, playlists). Favorite actions belong in song menus and a separate favorites collection, not a song-list filter toggle.
+- Local category cards show their first member's artwork through the existing cache resolver; do not present empty decorative category cards when artwork exists. Keep source controls secondary to music browsing.
+- Reference NagoMusic and RawS-Music source with exact versions and paths; source inspection does not prove running their UI. Keep real local history separate from online history, and do not label native-order previews as recommendations or recent additions.
