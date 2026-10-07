@@ -98,3 +98,8 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
 - Local playlists, favorites, albums, artists and folders must use the actual shared online collection detail viewport and page frame (`CollectionView`, `CollectionPageFrame`), including the floating player and current-track locator. Do not copy the header/layout into another local implementation.
 - Keep source authorization, original-file availability, native identity, ordering and playback confirmation in local data/actions. Adapt these into shared UI; do not expose developer descriptions or duplicate settings/navigation for them.
 - A shared row or card alone does not satisfy detail-page parity. Validate the whole route, hero, toolbar, lazy song viewport, player/locator, editing and return journey.
+
+## Android install entry preference (2026-10-07)
+- Android ordinary builds must default to the local entry without requiring BAKA_LOCAL_STARTUP=true. Fresh/locked preferences start local; desktop entry and explicit developer overrides remain separate.
+- Settings > About > version requires five consecutive activations and explicit confirmation to enable online. Once enabled, switch local/online only in Settings, and preserve the previously agreed future-online/remember-last startup policy and saved queues on upgrade.
+- Do not add a playback queue card to the online Library overview. The existing minibar/player queue affordance owns that action.

@@ -224,3 +224,12 @@ MuMu Android15/API35 x86_64、1440×2560，debug/local opt-in。在已RUNNING_UN
 偏好逐项检查：在线队列字符串与fixture完全相同，index1/position8000未变，startupModeonline、onlineUnlockedtrue；对应隔离用户媒体会话active=false、PlaybackStateNONE、metadata为空。此项证明查看/关闭/冷启动保持，不证明旧平台真实解析或点按采用后出声；完整请求观测仍独立待验。
 
 诊断位于忽略目录artifacts/local-p0-runtime/queue-entry-*及library-queue-entry-*，含实际fixture、稳定页面、媒体状态、偏好/构建/64项回归和analyze日志。测试用户切回主用户后移除；首次移除遇到切换状态失败，核对仍是本次用户后重试成功，未清理其他用户。自己的临时偏好XML已删除，主用户原12项偏好完全一致，无音乐文件复制。默认入口仍false，P0未完成，P1未启动。
+
+
+## 2026-10-07 普通 Android 本地启动 / 五次开启在线
+
+原因：main.dart 的编译开关无参数默认 false，普通 APK 绕过工作区入口。当前无参数 Android 默认本地工作区入口，显式编译覆盖与桌面原入口保留；关于版本手势从七次改为五次。Rust 已保存策略不变，不迁移或重置开启状态、记忆偏好与队列。开启确认不切当前会话；开启后默认在线、设置内可自由切换和选择记住上次。
+
+验证：flutter test --concurrency=1 的 workspace_version_preference / workspace_service / workspace_preferences / workspace_home / workspace_startup 共 39 项通过；app_page_transitions / secondary_navigation / adaptive_detail_workspace_transition 共 23 项通过；main.dart、版本控件及对应测试 analyze 无问题。flutter build apk --debug --target-platform android-x64 --build-number=4020 无 BAKA_LOCAL_STARTUP 参数构建成功。
+
+设备证据：MuMu Android15/API35 x86_64，覆盖安装保留原用户，并新建独立全新测试用户。首次普通启动本地听听（local-default-fresh4020）；锁定设置无工作区卡；五次版本点击出现开启确认（local-default-five-confirm4020）；确认后仍本地；设置卡切在线，再从在线设置切回本地；强停冷启动默认在线（local-default-unlocked-restart4020）。在线 Library 首屏无“播放队列”卡（local-default-online-library4020），minibar 与既有队列功能未改。截图/XML及测试日志在忽略目录 artifacts/local-p0-runtime。完成后返回原用户并移除本轮测试用户，不清原用户数据。仅为上述启动与界面流程证明，不是音频/真机/全 P0 证明。

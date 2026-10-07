@@ -128,7 +128,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await owner.tap(tester, 7);
+      await owner.tap(tester, 5);
       expect(find.text('开启在线工作区'), findsOneWidget);
       expect(owner.policy.snapshot!.networkAllowed, false);
       expect(owner.starts, 0);
@@ -139,11 +139,11 @@ void main() {
   );
 
   testWidgets(
-    'seven activations request confirmation; cancel resets and confirm enables future online startup without switching',
+    'five activations request confirmation; cancel resets and confirm enables future online startup without switching',
     (tester) async {
       final owner = Harness();
       await owner.mount(tester);
-      await owner.tap(tester, 6);
+      await owner.tap(tester, 4);
       expect(find.text('开启在线工作区'), findsNothing);
       expect(owner.policy.snapshot!.onlineUnlocked, false);
       await owner.tap(tester);
@@ -152,7 +152,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(owner.policy.snapshot!.onlineUnlocked, false);
       expect(owner.saved, owner.baseline);
-      await owner.tap(tester, 6);
+      await owner.tap(tester, 4);
       expect(find.text('开启在线工作区'), findsNothing);
       await owner.tap(tester);
       await tester.tap(find.byKey(const ValueKey('workspace-unlock-confirm')));
@@ -164,7 +164,7 @@ void main() {
       expect(owner.runtime.mode, WorkspaceMode.local);
       expect(owner.policy.snapshot!.networkAllowed, false);
       expect(owner.starts, 0);
-      await owner.tap(tester, 7);
+      await owner.tap(tester, 5);
       expect(find.text('开启在线工作区'), findsNothing);
       await owner.finish(tester);
     },
@@ -176,7 +176,7 @@ void main() {
       final owner = Harness();
       await owner.mount(tester);
       owner.failWrite = true;
-      await owner.tap(tester, 7);
+      await owner.tap(tester, 5);
       await tester.tap(find.byKey(const ValueKey('workspace-unlock-confirm')));
       await tester.pumpAndSettle();
       expect(find.text('开启失败，请重试。'), findsOneWidget);
@@ -208,7 +208,7 @@ void main() {
     (tester) async {
       final owner = Harness();
       await owner.mount(tester);
-      await owner.tap(tester, 6);
+      await owner.tap(tester, 4);
       // Stopwatch uses real monotonic time; fake animation time is not a gesture clock.
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 2100)),
@@ -217,7 +217,7 @@ void main() {
       expect(find.text('开启在线工作区'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 4; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pump();
       }
@@ -240,7 +240,7 @@ void main() {
       );
       expect(node.label, '版本 0.1.0');
       expect(node.getSemanticsData().hasAction(SemanticsAction.tap), true);
-      for (var i = 0; i < 7; i++) {
+      for (var i = 0; i < 5; i++) {
         tester.binding.performSemanticsAction(
           SemanticsActionEvent(
             type: SemanticsAction.tap,

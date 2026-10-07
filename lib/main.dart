@@ -37,7 +37,11 @@ import 'services/audio_mixing_settings.dart';
 import 'services/external_document_inbox.dart';
 import 'desktop_lyrics/desktop_lyric_overlay.dart';
 
-const _localStartup = bool.fromEnvironment('BAKA_LOCAL_STARTUP');
+// Android installs start locally unless a developer explicitly overrides entry.
+// Desktop retains its existing entry until native local startup is supported.
+final _localStartup = const bool.hasEnvironment('BAKA_LOCAL_STARTUP')
+    ? const bool.fromEnvironment('BAKA_LOCAL_STARTUP')
+    : Platform.isAndroid;
 
 @pragma('vm:entry-point')
 void desktopLyricsMain() {

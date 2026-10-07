@@ -60,7 +60,7 @@ class _WorkspaceVersionPreferenceState
     if (_lastTap == null || now - _lastTap! > 2000) _taps = 0;
     _lastTap = now;
     _taps++;
-    if (_taps == 7) {
+    if (_taps == 5) {
       _reset();
       setState(() {
         _confirming = true;
