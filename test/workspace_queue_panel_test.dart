@@ -20,7 +20,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:baka_music/features/queue/player_queue_page.dart';
 import 'package:baka_music/features/library/library_page.dart';
-import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/features/queue/queue_swipe_tile.dart';
 import 'package:baka_music/features/queue/workspace_queue_selector.dart';
 import 'package:baka_music/features/queue/queue_insertion_feedback.dart';
@@ -460,7 +459,7 @@ void main() {
   );
 
   widgetCase(
-    'library opens saved online draft without a current song, unlock leak or autoplay',
+    'library has no duplicate queue entry and preserves inactive drafts without autoplay',
     (tester) async {
       await player.clearQueue(workspace: WorkspaceMode.local);
       await player.clearQueue(workspace: WorkspaceMode.online);
@@ -525,50 +524,15 @@ void main() {
           );
           await (await LibraryDb.open()).database.rawQuery('SELECT 1');
           await settleLibrary();
-          final entry = find.byKey(const ValueKey('library-playback-queue'));
-          expect(tester.widget(entry), isA<BakaCard>());
-          await tester.ensureVisible(entry);
-          await settleLibrary();
-          expect(entry.hitTestable(), findsOneWidget);
-          await tester.tap(entry);
-          await settleLibrary();
-          expect(find.byType(PlayerQueuePage), findsOneWidget);
-          if (policy.snapshot!.onlineUnlocked) {
-            expect(
-              player
-                  .workspaceDraft(WorkspaceMode.online)
-                  .tracks
-                  .map((t) => t.id),
-              ['legacy-a', 'legacy-b'],
-            );
-            await tester.scrollUntilVisible(
-              find.text('Saved one'),
-              -100,
-              scrollable: find
-                  .descendant(
-                    of: find.byType(PlayerQueuePage),
-                    matching: find.byType(Scrollable),
-                  )
-                  .first,
-            );
-            await settleLibrary();
-            expect(find.text('Saved one'), findsOneWidget);
-            expect(find.text('Saved two'), findsOneWidget);
-            expect(find.text(tr('已保留的队列')), findsOneWidget);
-            final draft = player.workspaceDraft(WorkspaceMode.online);
-            expect(draft.currentIndex, 0);
-            expect(draft.tracks.map((t) => t.id), ['legacy-a', 'legacy-b']);
-          } else {
-            expect(find.text('Saved one'), findsNothing);
-            expect(find.text('Saved two'), findsNothing);
-            expect(find.text(tr('在线队列')), findsNothing);
-          }
-          Navigator.of(
-            tester.element(find.byType(PlayerQueuePage)),
-            rootNavigator: true,
-          ).pop();
-          await settleLibrary();
+          expect(
+            find.byKey(const ValueKey('library-playback-queue')),
+            findsNothing,
+          );
           expect(find.byType(PlayerQueuePage), findsNothing);
+          expect(
+            player.workspaceDraft(WorkspaceMode.online).tracks.map((t) => t.id),
+            ['legacy-a', 'legacy-b'],
+          );
           expect(player.currentTrack.value, isNull);
           expect(audio.sources.length, installs);
           expect(audio.plays, plays);
