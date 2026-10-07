@@ -18,8 +18,7 @@ import '../../ui/adaptive/adaptive_page_route.dart';
 
 /// Local settings never instantiate the legacy plugin/download settings owner.
 class LocalSettingsPage extends StatefulWidget {
-  const LocalSettingsPage({super.key, required this.onOpenLibrary});
-  final VoidCallback onOpenLibrary;
+  const LocalSettingsPage({super.key});
 
   @override
   State<LocalSettingsPage> createState() => _LocalSettingsPageState();
@@ -38,14 +37,6 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
       builder: (context, insets) => ListView(
         padding: insets + const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
-          BakaCard(
-            child: MiuixArrowPreference(
-              title: tr('曲库与文件'),
-              summary: tr('音乐目录、扫描与来源状态'),
-              onClick: widget.onOpenLibrary,
-            ),
-          ),
-          const SizedBox(height: 16),
           const WorkspacePreferences(),
           if (BackgroundPlayback.supported ||
               BluetoothLyricService.supported ||

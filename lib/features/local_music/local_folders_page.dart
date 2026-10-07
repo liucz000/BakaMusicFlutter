@@ -170,34 +170,14 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
                             summary: tr('{0} 首', [folder.trackCount]),
                             onClick: () => Navigator.of(context).push(
                               AdaptivePageRoute<void>(
-                                builder: (context) => MiuixScaffold(
-                                  containerColor: localWorkspaceSurface(
-                                    context,
-                                  ),
-                                  topBar: MiuixSmallTopAppBar(
-                                    title: (folder.relativeDirectory.isEmpty
-                                        ? tr('根目录')
-                                        : folder.relativeDirectory),
-                                    navigationIcon: IconButton(
-                                      tooltip: tr('返回'),
-                                      onPressed: () =>
-                                          Navigator.of(context).pop(),
-                                      icon: const Icon(Icons.arrow_back),
-                                    ),
-                                  ),
-                                  content: (padding) => AdaptivePageBody(
-                                    padding: padding,
-                                    builder: (_, insets) => Padding(
-                                      padding: insets,
-                                      child: LocalTrackList(
-                                        library: widget.library,
-                                        source: widget.source,
-                                        folder: folder,
-                                        onPlay: widget.onPlay,
-                                        onPlayQueue: widget.onPlayQueue,
-                                      ),
-                                    ),
-                                  ),
+                                builder: (context) => LocalTrackList(
+                                  library: widget.library,
+                                  source: widget.source,
+                                  folder: folder,
+                                  onPlay: widget.onPlay,
+                                  onPlayQueue: widget.onPlayQueue,
+                                  collectionDetail: true,
+                                  detailCount: folder.trackCount,
                                 ),
                               ),
                             ),

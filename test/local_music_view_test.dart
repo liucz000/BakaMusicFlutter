@@ -421,6 +421,12 @@ void main() {
         await tester.tap(find.text('音乐来源'));
         await tester.pumpAndSettle();
         expect(find.text('选择音乐目录'), findsOneWidget);
+        final chooseRect = tester.getRect(find.text('选择音乐目录'));
+        final rescanRect = tester.getRect(find.text('切换来源'));
+        final switchRect = tester.getRect(find.text('切换音乐来源'));
+        expect(chooseRect.overlaps(rescanRect), isFalse);
+        expect(rescanRect.overlaps(switchRect), isFalse);
+        expect(find.text('本地歌单'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         session.dispose();

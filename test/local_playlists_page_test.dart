@@ -1,6 +1,9 @@
+import 'support/local_collection_setup.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
@@ -214,6 +217,13 @@ Future<void> showPlaylistEditor(WidgetTester tester) async {
   if (find.byKey(const ValueKey('local-playlist-name')).evaluate().isNotEmpty) {
     return;
   }
+  if (find.byType(CollectionView).evaluate().isNotEmpty) {
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名').last);
+    await tester.pumpAndSettle();
+    return;
+  }
   final editor = find.byKey(const ValueKey('local-playlist-editor'));
   await tester.ensureVisible(editor);
   await tester.tap(
@@ -223,6 +233,57 @@ Future<void> showPlaylistEditor(WidgetTester tester) async {
 }
 
 Future<void> tapText(WidgetTester tester, String text) async {
+  if (find.byType(CollectionView).evaluate().isNotEmpty) {
+    if (text == '全部歌单') {
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      return;
+    }
+    if (text == '播放全部' || text == '刷新') {
+      final target = text == '播放全部'
+          ? collectionPlayAll()
+          : find.byTooltip(text);
+      if (text == '播放全部') {
+        tester
+            .widget<CollectionView>(find.byType(CollectionView))
+            .controller!
+            .jumpTo(0);
+        await tester.pumpAndSettle();
+      }
+      if (text != '播放全部') await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      return;
+    }
+    if (text == '删除歌单' && find.text(text).evaluate().isEmpty) {
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除').last);
+      await tester.pumpAndSettle();
+      return;
+    }
+    if (text == '保存名称') {
+      await showPlaylistEditor(tester);
+      text = '保存';
+    }
+  }
+  if (text == '打开歌单') {
+    if (find.byTooltip('歌单选项').evaluate().isEmpty) {
+      await tester.scrollUntilVisible(
+        find.byTooltip('歌单选项'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+    }
+    await tester.ensureVisible(find.byTooltip('歌单选项').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('歌单选项').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(text).last);
+    await tester.pumpAndSettle();
+    return;
+  }
   if (text == '刷新' && find.byType(LocalTrackList).evaluate().isNotEmpty) {
     await tester.ensureVisible(find.byTooltip('刷新'));
     await tester.tap(find.byTooltip('刷新'));
@@ -246,12 +307,7 @@ Future<void> tapText(WidgetTester tester, String text) async {
     await tester.scrollUntilVisible(
       target,
       150,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView).first,
-            matching: find.byType(Scrollable),
-          )
-          .first,
+      scrollable: find.byType(Scrollable).first,
     );
   }
   await tester.ensureVisible(target.last);
@@ -261,6 +317,40 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initializeLocalCollectionPlayer);
+  testWidgets(
+    'playlist menu opens rename and keeps deletion behind confirmation',
+    (tester) async {
+      final library = Playlists()..titles['p'] = 'Evening';
+      await tester.pumpWidget(
+        host(LocalPlaylistsPage(library: library, onPlay: (_) async {})),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('歌单选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      final name = find.byKey(const ValueKey('local-playlist-name'));
+      await tester.ensureVisible(name);
+      await tester.pumpAndSettle();
+      await tester.enterText(name, 'Quiet evening');
+      await tapText(tester, '保存名称');
+      expect(library.titles['p'], 'Quiet evening');
+      await tapText(tester, '全部歌单');
+      await tester.ensureVisible(find.byTooltip('歌单选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('歌单选项'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(library.titles['p'], 'Quiet evening');
+      await tapText(tester, '取消');
+      expect(library.titles['p'], 'Quiet evening');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final language in ['en', 'zh-Hant']) {
     testWidgets(
       'create and add playlist translates controls but preserves its name in $language',
@@ -429,13 +519,14 @@ void main() {
     await tester.ensureVisible(find.text('Whole card'));
     await tester.tap(find.text('Whole card'));
     await tester.pumpAndSettle();
-    expect(find.text('全部歌单'), findsOneWidget);
+    expect(find.byType(CollectionView), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
     expect(find.byTooltip('播放'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'switching tabs and returning cancels pending playlist playback without disposing page',
+    'leaving full screen detail cancels pending playback and retains root playlist page',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -461,15 +552,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('local-tab-2')));
       await tester.pumpAndSettle();
       await tapText(tester, '打开歌单');
-      final state = tester.state(find.byType(LocalPlaylistsPage));
+      final state = tester.state(
+        find.byType(LocalPlaylistsPage, skipOffstage: false).first,
+      );
       await tapText(tester, '播放全部');
       library.sourcePending = Completer<LocalSource>();
       await tapText(tester, '开始播放');
+      await tapText(tester, '全部歌单');
       await tester.tap(find.byKey(const ValueKey('local-tab-0')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('local-tab-2')));
       await tester.pumpAndSettle();
       expect(tester.state(find.byType(LocalPlaylistsPage)), same(state));
+      await tapText(tester, '打开歌单');
       library.sourcePending!.complete(source);
       await tester.pumpAndSettle();
       expect(plays, 0);
@@ -515,7 +610,10 @@ void main() {
       library.members.add('c');
       LocalLibraryService.playlistsRevision.value++;
       await tester.pumpAndSettle();
-      expect(find.text('3 首'), findsOneWidget);
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).count,
+        3,
+      );
       expect(find.text('Rename draft'), findsOneWidget);
       expect(plays, 0);
       await tester.pumpWidget(const SizedBox());
@@ -555,6 +653,8 @@ void main() {
       );
       expect(library.favoriteReads, 1);
       expect(plays, 0);
+      await tester.tap(find.byTooltip('搜索'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'a');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
@@ -701,7 +801,7 @@ void main() {
       await tapText(tester, '播放全部');
       library.sourcePending = Completer<LocalSource>();
       await tapText(tester, '开始播放');
-      await tester.pumpWidget(host(const SizedBox()));
+      await tapText(tester, '全部歌单');
       library.sourcePending!.complete(source);
       await tester.pumpAndSettle();
       expect(queues, 0);
@@ -729,7 +829,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapText(tester, '打开歌单');
     await tapText(tester, '播放全部');
-    await tester.pumpWidget(host(const SizedBox()));
+    await tapText(tester, '全部歌单');
     library.pending!.complete(
       LocalPlaylistPlayback.fromJson({
         'tracks': [trackJson('a')],

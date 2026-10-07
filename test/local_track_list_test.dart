@@ -1,3 +1,9 @@
+import 'package:baka_music/widgets/baka_menu.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
+import 'package:baka_music/widgets/music_track_row.dart';
+
+import 'support/local_favorite_action.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/data/model/models.dart';
@@ -232,6 +238,67 @@ Widget host(
 );
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'local song geometry matches online at large type $brightness',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 900);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        Widget frame(Widget body) => MiuixSystemTheme(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: Scaffold(body: body),
+          ),
+        );
+        await tester.pumpWidget(
+          frame(
+            LocalTrackList(
+              library: Library(),
+              source: 'other',
+              onPlay: (_) async {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final localHeight = tester.getSize(find.byType(MusicTrackRow)).height;
+        final localTitle = tester.widget<Text>(find.text('未读取标题'));
+        expect(localTitle.maxLines, 1);
+        expect(find.byTooltip('收藏'), findsNothing);
+        expect(find.byTooltip('歌曲选项'), findsOneWidget);
+        await tester.pumpWidget(
+          frame(
+            ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              children: [
+                MusicTrackTile(
+                  track: Track(
+                    platform: 'online',
+                    id: 'reference',
+                    title: '未读取标题',
+                    artists: const [],
+                  ),
+                  onTap: () {},
+                  onMore: () {},
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getSize(find.byType(MusicTrackRow)).height, localHeight);
+        expect(tester.widget<Text>(find.text('未读取标题')).style, localTitle.style);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('all-source search pages with the native asset cursor', (
     tester,
   ) async {
@@ -248,7 +315,7 @@ void main() {
     await tester.tap(find.text('下一页'));
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', 'all-49', 50));
-    expect(find.text('需要重新授予文件访问权限'), findsOneWidget);
+    expect(find.textContaining('需要重新授予文件访问权限'), findsOneWidget);
     await tester.tap(find.text('上一页'));
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', null, 50));
@@ -271,8 +338,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(library.allRequests, [(null, null, 50)]);
       expect(find.text('全部本地音乐'), findsOneWidget);
-      expect(find.text('denied-root'), findsOneWidget);
-      expect(find.text('需要重新授予文件访问权限'), findsOneWidget);
+      expect(find.textContaining('denied-root'), findsOneWidget);
+      expect(find.textContaining('需要重新授予文件访问权限'), findsOneWidget);
       expect(find.text('播放全部收藏'), findsNothing);
       final buttons = find.byWidgetPredicate(
         (widget) => widget is IconButton && widget.tooltip == '播放',
@@ -453,7 +520,7 @@ void main() {
       );
       expect(tester.widget<IconButton>(buttons.at(0)).onPressed, isNotNull);
       expect(tester.widget<IconButton>(buttons.at(1)).onPressed, isNull);
-      expect(find.text('需要重新授予文件访问权限'), findsOneWidget);
+      expect(find.textContaining('需要重新授予文件访问权限'), findsOneWidget);
       await tester.ensureVisible(buttons.first);
       await tester.pumpAndSettle();
       await tester.tap(buttons.first);
@@ -472,17 +539,15 @@ void main() {
       await tester.pumpWidget(host(library, source: null));
       await tester.pumpAndSettle();
       expect(find.text('全部本地收藏'), findsOneWidget);
-      expect(find.text('Source s'), findsOneWidget);
-      expect(find.text('来源离线'), findsOneWidget);
+      expect(find.textContaining('Source s'), findsOneWidget);
+      expect(find.textContaining('来源离线'), findsOneWidget);
       expect(find.text('全部曲目'), findsNothing);
       expect(library.favoriteRequests.single.$1, 'all');
       final button = tester.widget<IconButton>(
         find.byWidgetPredicate((w) => w is IconButton && w.tooltip == '播放'),
       );
       expect(button.onPressed, isNull);
-      await tester.tap(
-        find.byKey(const ValueKey('local-favorite-track-saved')),
-      );
+      await tapLocalFavorite(tester, '取消收藏');
       await tester.pumpAndSettle();
       expect(library.favorites, isEmpty);
       expect(find.text('本页没有收藏曲目'), findsOneWidget);
@@ -497,9 +562,12 @@ void main() {
       await tester.pumpAndSettle();
       final favorite = find.byKey(const ValueKey('local-favorite-track-0'));
       await tester.ensureVisible(favorite);
-      await tester.tap(favorite);
+      await tapLocalFavorite(tester, '收藏');
       await tester.pump();
-      expect(tester.widget<IconButton>(favorite).onPressed, isNull);
+      expect(
+        tester.widget<BakaMenu<String>>(favorite).items.first.enabled,
+        isFalse,
+      );
       await tester.pumpWidget(host(library, source: 'other'));
       await tester.pumpAndSettle();
       library.favoriteFailing = true;
@@ -525,15 +593,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       library.favoriteFailing = true;
-      await tester.tap(find.byTooltip('收藏'));
+      await tapLocalFavorite(tester, '收藏');
       await tester.pumpAndSettle();
       expect(find.text('收藏更新失败，请重试。'), findsOneWidget);
       expect(find.textContaining('private/path'), findsNothing);
       expect(library.favorites, isEmpty);
       library.favoriteFailing = false;
-      await tester.tap(find.byTooltip('收藏'));
+      await tapLocalFavorite(tester, '收藏');
       await tester.pumpAndSettle();
-      expect(find.byTooltip('取消收藏'), findsOneWidget);
+      expect(find.byTooltip('歌曲选项'), findsOneWidget);
       expect(library.favorites, {'other'});
       await tester.tap(find.text('我喜欢'));
       await tester.pumpAndSettle();
@@ -545,7 +613,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 251));
       await tester.pumpAndSettle();
       expect(library.favoriteRequests.last, ('other', 'other', null, 50));
-      await tester.tap(find.byTooltip('取消收藏'));
+      await tapLocalFavorite(tester, '取消收藏');
       await tester.pumpAndSettle();
       expect(find.text('没有找到匹配项'), findsOneWidget);
       expect(played, 0);
@@ -613,7 +681,7 @@ void main() {
       old.complete([entry('old')]);
       await tester.pumpAndSettle();
       expect(find.text('Source other'), findsOneWidget);
-      expect(find.text('来源离线'), findsOneWidget);
+      expect(find.textContaining('来源离线'), findsOneWidget);
       expect(
         tester
             .widget<IconButton>(

@@ -166,32 +166,14 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
                             summary: tr('{0} 首', [artist.trackCount]),
                             onClick: () => Navigator.of(context).push(
                               AdaptivePageRoute<void>(
-                                builder: (context) => MiuixScaffold(
-                                  containerColor: localWorkspaceSurface(
-                                    context,
-                                  ),
-                                  topBar: MiuixSmallTopAppBar(
-                                    title: artist.name,
-                                    navigationIcon: IconButton(
-                                      tooltip: tr('返回'),
-                                      onPressed: () =>
-                                          Navigator.of(context).pop(),
-                                      icon: const Icon(Icons.arrow_back),
-                                    ),
-                                  ),
-                                  content: (padding) => AdaptivePageBody(
-                                    padding: padding,
-                                    builder: (_, insets) => Padding(
-                                      padding: insets,
-                                      child: LocalTrackList(
-                                        library: widget.library,
-                                        source: widget.source,
-                                        artist: artist.name,
-                                        onPlay: widget.onPlay,
-                                        onPlayQueue: widget.onPlayQueue,
-                                      ),
-                                    ),
-                                  ),
+                                builder: (context) => LocalTrackList(
+                                  library: widget.library,
+                                  source: widget.source,
+                                  artist: artist.name,
+                                  onPlay: widget.onPlay,
+                                  onPlayQueue: widget.onPlayQueue,
+                                  collectionDetail: true,
+                                  detailCount: artist.trackCount,
                                 ),
                               ),
                             ),

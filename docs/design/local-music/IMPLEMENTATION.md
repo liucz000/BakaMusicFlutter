@@ -2603,3 +2603,29 @@ Windows release构建成功（6m07s），加载用DLL与release产物SHA256均�
 Android arm64/x64 release构建成功（10m41s，包含等待构建锁），未覆盖安装或新增设备请求证据。
 
 Debug x64/local opt-in APK4015构建成功（136.3s）。原JNI与Gradle merged库字节一致；对原JNI使用同一NDK llvm-strip --strip-unneeded后，与Gradle stripped产物字节一致；APK中x86_64库与该stripped产物字节一致。APK库经剥离调试符号，不能直接要求与未剥离JNI哈希相同。未安装或新增设备请求验证。Gradle提示已有package_info_plus KGP后续迁移警告，未扩展本修复范围。
+
+
+### 2026-10-07：本地列表与在线共享样式
+
+阻断的具体 P0 条件是本地歌曲/歌单的产品一致性与来源操作可用性。MusicTrackTile 支持本地 artwork/subtitle/menu 插槽及不可播放行；在线默认行为保持。LibraryPlaylistCard 从在线音乐库原组件提取，本地普通歌单共用卡片、48 图标、标题/歌曲数及整行点击。收藏和加入歌单放入歌曲更多菜单；歌单更多菜单保留打开、重命名和确认删除。音乐来源卡片使用纵向 MiuixArrowPreference，设置删除重复入口及无用回调。来源失联/权限/缺失提示保留并优先可见，解析工程状态不再占副标题。Rust 来源、扫描、授权、播放及队列规则未改变，没有音乐复制回退。
+
+设备：Android15/API35 x86_64 模拟器 APK4016 已检查来源卡片、设置入口移除、实际新建空歌单卡片。独立调试 profile 外部存储不可达，选择器为空，本轮非空歌曲列表、重新扫描与出声设备证据未新增。临时用户及原测试音频清理；旧 iptables/ip6tables 计数链在模拟器重启后已不存在，未修改其他规则；主用户偏好前后比较未变化。Halcyon未运行。主机验证结果补于下方，P0仍未闭合、P1未开始。
+
+
+验证：13 文件组合回归 120 项通过（local_track_list、albums、artists、folders、playlists、music_view、source_browser、workspace_shell、background_playback_preferences、library_playlist_actions 及三个导航守卫）；新增歌单菜单重命名/删除确认测试另 1 项通过，共 121 项主机用例。320 窄屏、横屏、明暗、200% 字体及本地/在线歌曲行高度/文字样式对比通过。定向 flutter analyze 无问题，git diff --check 通过。最终 `flutter build apk --debug --target-platform android-x64 --build-number=4016 --dart-define=BAKA_LOCAL_STARTUP=true --dart-define=BAKA_STARTUP_TRACE=true` 成功（增量23.8s），已覆盖安装并冷启动。既有 package_info_plus KGP 迁移提示未扩展本轮范围。上述结果不代替未取得的非空列表、原件重新扫描/出声或真机验收。
+
+## 2026-10-07：详情页使用在线实现
+
+用户指出先前只共用歌曲行与歌单卡片，详情页仍是“小标题＋表单＋列表”的另一套布局。本轮关闭工作包 2 的这一产品整合断点：本地普通歌单、我喜欢、专辑、艺术家、文件夹详情直接构造原版 `CollectionView`，在线与本地共同使用 `CollectionPageFrame`。共用封面大图/色调、折叠工具栏、播放全部、搜索、懒加载歌曲视口、滚动锚点、CurrentTrackLocator 与 FloatingPlayer；不复制另一份本地详情头部。歌单名称弹窗从在线音乐库提取为 LibraryPlaylistEditor，两侧使用同一个编辑器。详情页独立 AdaptivePageRoute，返回后保留列表/创建草稿。
+
+本地适配器仍负责调用原生有界查询、原始 trackId/assetId、来源可用性检查、整单播放确认与迟到结果撤销。封面只异步解析本地缓存 URI，不阻塞歌曲浏览/编辑，读取失败仍可听歌；本次不复制音频、不改 Rust 身份/队列/权限规则。在线下载操作仅在线显示。分类搜索仍筛选当前已加载页（我喜欢仍走原生跨来源搜索）；曲目原生分页尚保留，不将当前页冒称完整搜索结果或 P0 完成。
+
+共享页面建立自己的 Miuix 弹窗作用域和宿主，避免重命名弹窗绘制到已被覆盖的根页。主机回归覆盖四种详情的明暗、横竖屏、真实共享悬浮球出现、滚动后定位当前本地曲目；保留来源离线/整单取消/返回后迟到播放撤销、重命名删除、200% 字体与转场测试。主机覆盖与模拟器视觉检查分别记录，不替代后台出声、锁屏、外置卷和 P0 冻结矩阵设备验收。
+
+本轮验证：两批主机回归 79 + 75 = 154 项通过；最后将本地歌单的重命名/删除并入共享「更多操作」、禁用空歌单整单播放后，相关 63 项再次通过。包含导航要求的 app_page_transitions_test.dart、secondary_navigation_test.dart、adaptive_detail_workspace_transition_test.dart，覆盖中间 push/pop 帧及手势取消/完成；这些是主机证据。变更相关目录 flutter analyze 无问题；全仓分析只有 third_party/just_audio 既有 7 条 use_super_parameters 信息，无本轮错误。格式与 git diff --check 通过。
+
+UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STARTUP_TRACE=true）构建成功、安装后核对版本并冷启动。Android 15/API 35 模拟器上创建自有临时空歌单→共享大图详情→统一更多菜单→共享重命名弹窗→取消→确认删除→返回列表，已截图检查，临时歌单已清除。设备图保存在忽略目录 artifacts/local-p0-runtime/shared-detail-*4018.png/xml，不进入 Git。模拟器这次只证明空歌单与弹窗/返回流程；非空分类、悬浮球和定位目前有主机测试证据，没有冒称该设备已播放/验证所有分类。P0 未闭合，P1 未启动。
+
+收尾发现未标记专辑的 displayAlbum 为空时曾错误回退到「我喜欢」，已改为「未知专辑」，补充独立回归；详情明暗/横竖屏测试同时设置系统亮度，覆盖实际 Miuix 主题。该文件最终 17 项通过，本轮不重复计数的主机用例总数为 155。
+
+最终源码 debug APK build 4019 构建成功，安装后核对 versionCode 并冷启动；4018 的详情/弹窗截图证明范围如上，未知专辑回退由新增主机测试验证。签名提交首次被本机 1Password 签名程序以 failed to fill whole buffer 拒绝；随后使用 Windows SSH 签名通道成功完成本次原子提交，签名校验通过，未推送。

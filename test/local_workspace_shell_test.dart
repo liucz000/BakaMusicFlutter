@@ -188,7 +188,7 @@ void main() {
   );
 
   testWidgets(
-    'local settings groups controls and opens the library without online entries',
+    'local settings groups controls without redundant library or online entries',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       PackageInfo.setMockInitialValues(
@@ -198,7 +198,6 @@ void main() {
         buildNumber: '1',
         buildSignature: '',
       );
-      var opens = 0;
       await tester.pumpWidget(
         MiuixSystemTheme(
           child: MaterialApp(
@@ -206,28 +205,25 @@ void main() {
               data: MediaQuery.of(context).copyWith(disableAnimations: true),
               child: child!,
             ),
-            home: LocalSettingsPage(onOpenLibrary: () => opens++),
+            home: const LocalSettingsPage(),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.ancestor(of: find.text('曲库与文件'), matching: find.byType(BakaCard)),
-        findsOneWidget,
-      );
+      expect(find.text('曲库与文件'), findsNothing);
       expect(
         find.ancestor(of: find.text('语言'), matching: find.byType(BakaCard)),
         findsOneWidget,
       );
       expect(find.text('插件'), findsNothing);
       expect(find.text('下载'), findsNothing);
-      await tester.tap(find.text('曲库与文件'));
-      expect(opens, 1);
       await tester.scrollUntilVisible(
         find.text('BakaMusic'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('BakaMusic'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('BakaMusic'));
       await tester.pumpAndSettle();
       expect(find.byType(AboutPage), findsOneWidget);

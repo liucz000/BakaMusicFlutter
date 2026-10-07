@@ -1,3 +1,6 @@
+import 'support/local_collection_setup.dart';
+import 'support/local_favorite_action.dart';
+
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/features/local_music/local_albums_page.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -61,6 +64,8 @@ class Albums extends Library {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initializeLocalCollectionPlayer);
   testWidgets(
     'album queue confirmation preserves native order and blocks offline or empty playback',
     (tester) async {
@@ -81,7 +86,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Album 0'));
       await tester.pumpAndSettle();
-      final button = find.widgetWithText(MiuixTextButton, '播放整张专辑');
+      final button = collectionPlayAll();
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(lib.snapshots.single, ('s', 'opaque-0'));
@@ -114,6 +119,7 @@ void main() {
       lib.tooLarge = true;
       await tester.tap(button);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('专辑曲目过多，请选择单曲播放。当前队列保持不变。'));
       expect(find.text('专辑曲目过多，请选择单曲播放。当前队列保持不变。'), findsOneWidget);
       expect(queues, hasLength(1));
     },
@@ -136,18 +142,18 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pumpAndSettle();
       expect(lib.cursors.last, 'opaque-49');
       await tester.tap(find.text('Last album'));
       await tester.pumpAndSettle();
       expect(lib.members.last, ('s', 'last-key', null));
       expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pumpAndSettle();
       expect(lib.members.last, ('s', 'last-key', '49'));
-      await tester.ensureVisible(find.byTooltip('收藏'));
-      await tester.tap(find.byTooltip('收藏'));
+
+      await tapLocalFavorite(tester, '收藏');
       await tester.pumpAndSettle();
       expect(lib.members.last, ('s', 'last-key', '49'));
       await tester.ensureVisible(find.byTooltip('播放'));
@@ -166,7 +172,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(lib.cursors.last, isNull);
       lib.failPage = true;
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pumpAndSettle();
       expect(find.textContaining('private/path'), findsNothing);
       lib.failPage = false;

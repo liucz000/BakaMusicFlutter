@@ -1,5 +1,11 @@
+import '../collections/collection_page.dart';
+import '../../services/player_service.dart';
+import '../../ui/adaptive/adaptive_detail_workspace.dart';
+
+import 'package:scroll_to_index/scroll_to_index.dart';
+
 import '../../widgets/baka_menu.dart';
-import '../../widgets/music_track_row.dart';
+import '../../widgets/music_track_tile.dart';
 
 import 'dart:async';
 
@@ -32,6 +38,8 @@ class LocalTrackList extends StatefulWidget {
     this.artist,
     this.album,
     this.folder,
+    this.collectionDetail = false,
+    this.detailCount,
   });
   final LocalLibraryService library;
 
@@ -43,6 +51,8 @@ class LocalTrackList extends StatefulWidget {
   final String? artist;
   final LocalAlbumGroup? album;
   final LocalFolder? folder;
+  final bool collectionDetail;
+  final int? detailCount;
   final Future<void> Function(Track track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
 
@@ -60,7 +70,7 @@ class LocalTrackList extends StatefulWidget {
 
 class _LocalTrackListState extends State<LocalTrackList> {
   static const _pageSize = 50;
-  final _scroll = ScrollController();
+  final _scroll = AutoScrollController(suggestedRowHeight: 80);
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   List<LocalMetadataEntry> _rows = const [];
@@ -76,6 +86,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
   int _ownerRevision = 0;
+  bool _detailSearch = false;
+  String _detailQuery = '';
+  String? _detailArtwork;
 
   @override
   void initState() {
@@ -293,6 +306,29 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _rows = rows;
         _loading = false;
       });
+      if (widget.collectionDetail) {
+        _detailArtwork = null;
+        final coverEntry = rows
+            .where(
+              (e) =>
+                  e.asset.available &&
+                  _sources[e.asset.sourceId]?.availability ==
+                      LocalSourceAvailability.available,
+            )
+            .firstOrNull;
+        if (coverEntry != null) {
+          unawaited(() async {
+            try {
+              final artwork = await library.resolveArtwork(coverEntry.asset.id);
+              if (mounted && request == _request) {
+                setState(() => _detailArtwork = artwork);
+              }
+            } catch (_) {
+              /* A missing cover does not prevent browsing. */
+            }
+          }());
+        }
+      }
       if (!preserveScroll && _scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) {
@@ -493,6 +529,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.collectionDetail) return _collectionDetail(context);
     final theme = MiuixTheme.of(context);
     return Material(
       type: MaterialType.transparency,
@@ -709,8 +746,164 @@ class _LocalTrackListState extends State<LocalTrackList> {
     );
   }
 
+  Track _collectionTrack(LocalMetadataEntry entry) => Track(
+    platform: Track.localPlatform,
+    id: entry.asset.trackId,
+    title: entry.metadata?.title ?? tr('未读取标题'),
+    artists: entry.metadata?.artists ?? const [],
+    album: entry.metadata?.album,
+    durationMs: entry.metadata?.durationMs,
+    raw: {'assetId': entry.asset.id},
+  );
+
+  Widget _collectionDetail(BuildContext context) {
+    final embedded = DetailPaneScope.embeddedOf(context);
+    final title = widget.album != null
+        ? widget.album!.displayAlbum ?? tr('未知专辑')
+        : widget.artist ??
+              (widget.folder == null
+                  ? tr('我喜欢')
+                  : widget.folder!.relativeDirectory.isEmpty
+                  ? tr('根目录')
+                  : widget.folder!.relativeDirectory);
+    final type = widget.album != null
+        ? tr('专辑')
+        : widget.artist != null
+        ? tr('艺术家')
+        : widget.folder != null
+        ? tr('文件夹')
+        : tr('歌单');
+    final query = _detailQuery.trim().toLowerCase();
+    final rows = query.isEmpty
+        ? _rows
+        : _rows
+              .where(
+                (entry) =>
+                    collectionTrackMatches(_collectionTrack(entry), query),
+              )
+              .toList();
+    final tracks = rows.map(_collectionTrack).toList();
+    final count =
+        widget.album?.trackCount ??
+        widget.folder?.trackCount ??
+        widget.detailCount ??
+        _rows.length;
+    return CollectionPageFrame(
+      child: CollectionView(
+        controller: _scroll,
+        title: title,
+        artwork: _detailArtwork,
+        subtitle: [if (_source != null) _source!.label, type].join(' · '),
+        count: count,
+        loadedCount: _rows.length,
+        playCount: count,
+        itemCount: rows.length,
+        tracks: tracks,
+        currentTrack: PlayerService.instance.currentTrack,
+        closeButton: embedded,
+        bottomClearance: embedded ? 16 : 80,
+        showDownload: false,
+        onBack: () => Navigator.of(context).pop(),
+        onRefresh: () => _load(reset: true),
+        onSearch: () => setState(() => _detailSearch = !_detailSearch),
+        onPlay: _loading || _playing || count == 0 || widget.onPlayQueue == null
+            ? null
+            : _playSnapshot,
+        filter: !_detailSearch
+            ? null
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: TextField(
+                  key: const ValueKey('local-library-search'),
+                  controller: _search,
+                  decoration: musicSearchDecoration(context, tr('在此列表中搜索')),
+                  onChanged: (value) {
+                    if (widget.source == null) {
+                      _searchTimer?.cancel();
+                      _searchTimer = Timer(
+                        const Duration(milliseconds: 250),
+                        () => _load(reset: true, query: value),
+                      );
+                    } else {
+                      setState(() => _detailQuery = value);
+                    }
+                  },
+                ),
+              ),
+        sectionHeader: !_playFailed
+            ? null
+            : Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    if (_playFailed)
+                      Text(
+                        tr(
+                          _snapshotTooLarge
+                              ? (widget.folder != null
+                                    ? '文件夹曲目过多，请选择单曲播放。当前队列保持不变。'
+                                    : widget.album != null
+                                    ? '专辑曲目过多，请选择单曲播放。当前队列保持不变。'
+                                    : widget.artist == null
+                                    ? '收藏结果过多，请缩小搜索范围后重试。当前队列保持不变。'
+                                    : '艺术家曲目过多，请选择单曲播放。当前队列保持不变。')
+                              : '本地播放失败，请检查原文件的访问状态。',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+        itemBuilder: (context, index) => _trackRow(context, rows[index]),
+        footer: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              if (_loading) const CircularProgressIndicator(),
+              if (_failed) Text(tr('曲目读取失败，请重试。')),
+              if (_favoriteFailed) Text(tr('收藏操作失败，请重试。')),
+              if (_playlistAdded) Text(tr('已加入歌单')),
+              if (_source?.availability == LocalSourceAvailability.offline)
+                Text(tr('来源离线')),
+              if (_source?.availability ==
+                  LocalSourceAvailability.permissionRequired)
+                Text(tr('请重新授予文件访问权限')),
+              if (!_loading && rows.isEmpty) Text(tr('这里还没有歌曲')),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (_failed)
+                    TextButton(onPressed: () => _load(), child: Text(tr('重试'))),
+                  if (_previous.isNotEmpty)
+                    TextButton(
+                      onPressed: _loading
+                          ? null
+                          : () {
+                              _cursor = _previous.removeLast();
+                              _load();
+                            },
+                      child: Text(tr('上一页')),
+                    ),
+                  if (!_failed && _rows.length == _pageSize)
+                    TextButton(
+                      onPressed: _loading
+                          ? null
+                          : () {
+                              _previous.add(_cursor);
+                              _cursor = _rows.last.asset.id;
+                              _load();
+                            },
+                      child: Text(tr('下一页')),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _trackRow(BuildContext context, LocalMetadataEntry entry) {
-    final colors = MiuixTheme.of(context).colors;
     final source = widget.source == null
         ? _sources[entry.asset.sourceId]
         : _source;
@@ -718,10 +911,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         !_playing &&
         entry.asset.available &&
         source?.availability == LocalSourceAvailability.available;
-    final title = entry.metadata?.title ?? tr('未读取标题');
     final details = <String>[
-      if (entry.metadata?.artists.isNotEmpty ?? false)
-        entry.metadata!.artists.join(' / '),
       if (!entry.asset.available)
         tr('文件缺失')
       else if (widget.source == null &&
@@ -729,15 +919,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
         tr('来源离线')
       else if (widget.source == null &&
           source?.availability == LocalSourceAvailability.permissionRequired)
-        tr('需要重新授予文件访问权限')
-      else if (entry.metadata == null)
-        tr('标签尚未解析')
-      else if (entry.stale)
-        tr('标签待更新'),
+        tr('需要重新授予文件访问权限'),
+      if (entry.metadata?.artists.isNotEmpty ?? false)
+        entry.metadata!.artists.join(' / '),
+      if (entry.metadata?.album?.isNotEmpty ?? false) entry.metadata!.album!,
+      if (widget.source == null && source != null) source.label,
     ];
-    return MusicTrackRow(
-      title: title,
-      maxTitleLines: 2,
+    return MusicTrackTile(
+      key: ValueKey('local-track-${entry.asset.trackId}'),
+      track: _collectionTrack(entry),
       onTap: playable ? () => _play(entry) : null,
       leading: IconButton(
         tooltip: tr('播放'),
@@ -753,48 +943,34 @@ class _LocalTrackListState extends State<LocalTrackList> {
           ),
         ),
       ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.source == null && source != null)
-            Text(source.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          if (details.isNotEmpty)
-            Text(
+      subtitle: details.isEmpty
+          ? null
+          : Text(
               details.join(' · '),
-              maxLines: 2,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            key: ValueKey('local-favorite-${entry.asset.trackId}'),
-            tooltip: tr(entry.favorite ? '取消收藏' : '收藏'),
-            isSelected: entry.favorite,
-            icon: const Icon(Icons.favorite_border_rounded, size: 21),
-            selectedIcon: Icon(
-              Icons.favorite_rounded,
-              size: 21,
-              color: colors.primary,
-            ),
-            onPressed: _favoriteBusy.contains(entry.asset.trackId)
-                ? null
-                : () => _setFavorite(entry),
+      trailing: BakaMenu<String>(
+        key: ValueKey('local-favorite-${entry.asset.trackId}'),
+        tooltip: tr('歌曲选项'),
+        onSelected: (action) =>
+            action == 'favorite' ? _setFavorite(entry) : _addToPlaylist(entry),
+        items: [
+          BakaMenuItem(
+            'favorite',
+            tr(entry.favorite ? '取消收藏' : '收藏'),
+            enabled: !_favoriteBusy.contains(entry.asset.trackId),
+            icon: entry.favorite
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
           ),
-          BakaMenu<String>(
-            tooltip: tr('歌曲选项'),
-            onSelected: (_) => _addToPlaylist(entry),
-            items: [
-              BakaMenuItem(
-                'playlist',
-                tr('添加到歌单'),
-                icon: Icons.playlist_add_rounded,
-              ),
-            ],
+          BakaMenuItem(
+            'playlist',
+            tr('添加到歌单'),
+            icon: Icons.playlist_add_rounded,
           ),
         ],
+        child: const Icon(Icons.more_vert_rounded, size: 21),
       ),
     );
   }

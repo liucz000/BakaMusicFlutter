@@ -70,10 +70,9 @@ class _LocalSourceBrowserState extends State<LocalSourceBrowser> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MiuixTextButton(
-          tr(_expanded ? '收起来源' : '切换音乐来源'),
-          minHeight: 48,
-          onPressed: widget.disabled
+        MiuixArrowPreference(
+          title: tr(_expanded ? '收起来源' : '切换音乐来源'),
+          onClick: widget.disabled
               ? null
               : () {
                   setState(() => _expanded = !_expanded);
@@ -145,7 +144,8 @@ String localSourceStatus(LocalSource source) =>
     tr(switch (source.availability) {
       LocalSourceAvailability.available => '可用',
       LocalSourceAvailability.permissionRequired =>
-          source.grantRef?.startsWith('android-original-document-v1:') == true
-              ? '需要文件访问权限' : '需要目录访问权限',
+        source.grantRef?.startsWith('android-original-document-v1:') == true
+            ? '需要文件访问权限'
+            : '需要目录访问权限',
       LocalSourceAvailability.offline => '来源离线',
     });

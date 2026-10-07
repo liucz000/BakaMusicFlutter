@@ -1,3 +1,5 @@
+import 'library_playlist_editor.dart';
+import 'library_playlist_card.dart';
 import '../queue/queue_insertion_feedback.dart';
 import '../queue/player_queue_presenter.dart';
 import '../../services/workspace_service.dart';
@@ -522,59 +524,49 @@ class _LibraryPageState extends State<LibraryPage> {
               _playlistContextMenu(playlist, event.globalPosition),
           onLongPressStart: (event) =>
               _playlistContextMenu(playlist, event.globalPosition),
-          child: BakaCard(
-            colors: selected
-                ? MiuixCardColors(
-                    color: MiuixTheme.of(context).colors.secondaryContainer,
-                    contentColor: MiuixTheme.of(context).colors.onSurface,
-                  )
-                : null,
-            child: MiuixBasicComponent(
-              title: playlist.title,
-              summary: tr("{0} 首歌曲", [playlist.trackCount]),
-              startAction: playlist.artwork == null
-                  ? const LibraryIconBadge(
-                      icon: Icons.queue_music_rounded,
-                      size: 48,
-                    )
-                  : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
-              endActions: [
-                MiuixOverlayIconDropdownMenu.entries(
-                  entries: [
-                    MiuixDropdownEntry(
-                      items: [
-                        if (playlist.canSync)
-                          MiuixDropdownItem(
-                            text:
-                                LibraryService.instance.isSyncingPlaylist(
-                                  playlist.id,
-                                )
-                                ? tr("正在同步…")
-                                : tr("同步歌单"),
-                            enabled: !LibraryService.instance.isSyncingPlaylist(
-                              playlist.id,
-                            ),
-                            icon: const Icon(Icons.sync_rounded),
-                            onClick: () => _syncPlaylist(playlist),
+          child: LibraryPlaylistCard(
+            title: playlist.title,
+            trackCount: playlist.trackCount,
+            selected: selected,
+            artwork: playlist.artwork == null
+                ? null
+                : TrackArtwork(url: playlist.artwork, size: 48, radius: 8),
+            endActions: [
+              MiuixOverlayIconDropdownMenu.entries(
+                entries: [
+                  MiuixDropdownEntry(
+                    items: [
+                      if (playlist.canSync)
+                        MiuixDropdownItem(
+                          text:
+                              LibraryService.instance.isSyncingPlaylist(
+                                playlist.id,
+                              )
+                              ? tr("正在同步…")
+                              : tr("同步歌单"),
+                          enabled: !LibraryService.instance.isSyncingPlaylist(
+                            playlist.id,
                           ),
-                        MiuixDropdownItem(
-                          text: tr("重命名"),
-                          icon: const Icon(Icons.edit_outlined),
-                          onClick: () => _openPlaylistEditor(playlist),
+                          icon: const Icon(Icons.sync_rounded),
+                          onClick: () => _syncPlaylist(playlist),
                         ),
-                        MiuixDropdownItem(
-                          text: tr("删除"),
-                          icon: const Icon(Icons.delete_outline),
-                          onClick: () => _askDeletePlaylist(playlist),
-                        ),
-                      ],
-                    ),
-                  ],
-                  child: const Icon(Icons.more_vert),
-                ),
-              ],
-              onClick: () => _openPlaylist(playlist),
-            ),
+                      MiuixDropdownItem(
+                        text: tr("重命名"),
+                        icon: const Icon(Icons.edit_outlined),
+                        onClick: () => _openPlaylistEditor(playlist),
+                      ),
+                      MiuixDropdownItem(
+                        text: tr("删除"),
+                        icon: const Icon(Icons.delete_outline),
+                        onClick: () => _askDeletePlaylist(playlist),
+                      ),
+                    ],
+                  ),
+                ],
+                child: const Icon(Icons.more_vert),
+              ),
+            ],
+            onOpen: () => _openPlaylist(playlist),
           ),
         ),
       ),
@@ -861,40 +853,12 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _dialogs(BuildContext context) {
     return Stack(
       children: [
-        AdaptiveOverlayDialog(
+        LibraryPlaylistEditor(
           show: _showPlaylistEditor,
-          title: _editingPlaylist == null ? tr("新建歌单") : tr("重命名歌单"),
-          onDismissRequest: () => setState(() => _showPlaylistEditor = false),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              MiuixTextField(
-                controller: _playlistTitleController,
-                label: tr("歌单名称"),
-                singleLine: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _savePlaylist(),
-              ),
-              const SizedBox(height: 18),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  MiuixTextButton(
-                    tr("取消"),
-                    onPressed: () =>
-                        setState(() => _showPlaylistEditor = false),
-                  ),
-                  MiuixButton(
-                    onPressed: _savePlaylist,
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                    child: Text(tr("保存")),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          title: _editingPlaylist == null ? tr('新建歌单') : tr('重命名歌单'),
+          controller: _playlistTitleController,
+          onDismiss: () => setState(() => _showPlaylistEditor = false),
+          onSave: _savePlaylist,
         ),
         AdaptiveOverlayDialog(
           show: _showDeleteDialog,

@@ -1,3 +1,6 @@
+import 'support/local_collection_setup.dart';
+import 'support/local_favorite_action.dart';
+
 import 'dart:async';
 
 import 'package:baka_music/data/model/models.dart';
@@ -68,6 +71,8 @@ class Artists extends Library {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initializeLocalCollectionPlayer);
   testWidgets('artist whole queue confirms cancels and rechecks source', (
     tester,
   ) async {
@@ -88,7 +93,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Artist 0'));
     await tester.pumpAndSettle();
-    final button = find.widgetWithText(MiuixTextButton, '播放艺术家全部曲目');
+    final button = collectionPlayAll();
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(library.snapshots.single, ('s', 'Artist 0'));
@@ -122,6 +127,7 @@ void main() {
     library.tooLarge = true;
     await tester.tap(button);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('艺术家曲目过多，请选择单曲播放。当前队列保持不变。'));
     expect(find.text('艺术家曲目过多，请选择单曲播放。当前队列保持不变。'), findsOneWidget);
     expect(queues, hasLength(1));
   });
@@ -149,7 +155,7 @@ void main() {
       );
       await tester.pumpWidget(host('Ann'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('播放艺术家全部曲目'));
+      await tester.tap(collectionPlayAll());
       await tester.pump();
       await tester.pumpWidget(host('Anna'));
       await tester.pumpAndSettle();
@@ -182,15 +188,15 @@ void main() {
       await tester.tap(find.text('Artist 0'));
       await tester.pumpAndSettle();
       expect(played, isEmpty);
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pumpAndSettle();
       expect(library.detailRequests.last, ('s', 'Artist 0', 'a49', 50));
-      await tester.ensureVisible(find.byTooltip('收藏'));
-      await tester.tap(find.byTooltip('收藏'));
+
+      await tapLocalFavorite(tester, '收藏');
       await tester.pumpAndSettle();
       expect(library.favorites, contains('last'));
       expect(library.detailRequests.last, ('s', 'Artist 0', 'a49', 50));
-      expect(find.byTooltip('取消收藏'), findsOneWidget);
+      expect(find.byTooltip('歌曲选项'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('播放'));
       await tester.tap(find.byTooltip('播放'));
       await tester.pumpAndSettle();
@@ -226,7 +232,7 @@ void main() {
       await tester.pumpWidget(host(first, 'one'));
       await tester.pumpAndSettle();
       first.artistPending = Completer<List<LocalArtist>>();
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pump();
       expect(first.cursors.last, 'Artist 49');
       final old = first.artistPending!;
@@ -279,7 +285,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       library.failPage = true;
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pumpAndSettle();
       expect(library.cursors.last, 'Artist 49');
       expect(find.textContaining('private/path'), findsNothing);
@@ -296,10 +302,10 @@ void main() {
       expect(plays, 0);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('上一页'));
+      await tapCollectionText(tester, '上一页');
       await tester.pumpAndSettle();
       expect(library.cursors.last, isNull);
-      await tester.tap(find.text('下一页'));
+      await tapCollectionText(tester, '下一页');
       await tester.pumpAndSettle();
       expect(library.cursors.last, 'Artist 49');
       await tester.tap(find.text('刷新'));

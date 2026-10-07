@@ -39,12 +39,16 @@ class MusicTrackTile extends StatelessWidget {
     required this.track,
     required this.onTap,
     this.onMore,
+    this.leading,
+    this.subtitle,
+    this.trailing,
     this.selected = false,
     this.surface,
   });
   final Track track;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final VoidCallback? onMore;
+  final Widget? leading, subtitle, trailing;
   final bool selected;
   final Color? surface;
   @override
@@ -58,49 +62,60 @@ class MusicTrackTile extends StatelessWidget {
       onTap: onTap,
       selected: selected,
       surface: surface,
-      leading: TrackArtwork(url: track.artwork, size: 50, radius: 12),
-      subtitle: Row(
-        children: [
-          if (badge != null)
-            Container(
-              margin: const EdgeInsets.only(right: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: colors.primary.withValues(alpha: .65),
+      leading:
+          leading ?? TrackArtwork(url: track.artwork, size: 50, radius: 12),
+      subtitle:
+          subtitle ??
+          Row(
+            children: [
+              if (badge != null)
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: .65),
+                    ),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: colors.primary,
+                    ),
+                  ),
                 ),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                badge,
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: colors.primary,
+              MusicVideoBadge(track: track),
+              Expanded(
+                child: Text(
+                  [
+                    track.artists.join(' / '),
+                    if (track.album?.isNotEmpty ?? false) track.album!,
+                  ].where((v) => v.isNotEmpty).join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
               ),
-            ),
-          MusicVideoBadge(track: track),
-          Expanded(
-            child: Text(
-              [
-                track.artists.join(' / '),
-                if (track.album?.isNotEmpty ?? false) track.album!,
-              ].where((v) => v.isNotEmpty).join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
-            ),
+            ],
           ),
-        ],
-      ),
-      trailing: onMore == null
-          ? null
-          : IconButton(
-              tooltip: tr('歌曲选项'),
-              onPressed: onMore,
-              icon: const Icon(Icons.more_vert_rounded, size: 21),
-            ),
+      trailing:
+          trailing ??
+          (onMore == null
+              ? null
+              : IconButton(
+                  tooltip: tr('歌曲选项'),
+                  onPressed: onMore,
+                  icon: const Icon(Icons.more_vert_rounded, size: 21),
+                )),
     );
   }
 }

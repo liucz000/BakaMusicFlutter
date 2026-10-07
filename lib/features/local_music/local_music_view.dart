@@ -11,7 +11,6 @@ import '../../services/local_music_session.dart';
 import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
-import 'local_playlists_page.dart';
 import 'local_artists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
@@ -218,54 +217,23 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                       style: const TextStyle(fontSize: 12),
                     ),
               children: [
-                Text(
-                  tr(widget.description),
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.5,
-                    color: MiuixTheme.of(context)
-                        .colors
-                        .onSurfaceVariantSummary,
-                  ),
+                MiuixArrowPreference(
+                  title: tr(widget.importLabel),
+                  summary: tr(widget.description),
+                  onClick: disabled
+                      ? null
+                      : () => _run(widget.onChooseDirectory),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    MiuixTextButton(
-                      tr(widget.importLabel),
-                      minHeight: 48,
-                      onPressed: disabled
-                          ? null
-                          : () => _run(widget.onChooseDirectory),
-                    ),
-                    MiuixTextButton(
-                      tr(
-                        selected?.grantRef?.startsWith(
-                                  'android-original-document-v1:',
-                                ) ==
-                                true
-                            ? '重新选择原文件'
-                            : widget.sourceLabel,
-                      ),
-                      minHeight: 48,
-                      onPressed: disabled
-                          ? null
-                          : () => _run(widget.onChooseSource),
-                    ),
-                    MiuixTextButton(
-                      tr('本地歌单'),
-                      minHeight: 48,
-                      onPressed: () => _open(
-                        LocalPlaylistsPage(
-                          library: session.library,
-                          onPlay: widget.onPlay,
-                          onPlayQueue: widget.onPlayQueue,
-                        ),
-                      ),
-                    ),
-                  ],
+                MiuixArrowPreference(
+                  title: tr(
+                    selected?.grantRef?.startsWith(
+                              'android-original-document-v1:',
+                            ) ==
+                            true
+                        ? '重新选择原文件'
+                        : widget.sourceLabel,
+                  ),
+                  onClick: disabled ? null : () => _run(widget.onChooseSource),
                 ),
                 LocalSourceBrowser(
                   key: ObjectKey(session),

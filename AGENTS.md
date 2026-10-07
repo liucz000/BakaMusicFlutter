@@ -92,3 +92,9 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
 - After the user confirms enabling workspaces through repeated About/version taps, future launches default to online music. Confirming does not switch the current listening session or autoplay a saved queue.
 - Workspace mode switching belongs only inside the shared Settings workspace card. Do not add a global pinned workspace switcher or take top safe-area space from ordinary pages.
 - Remember-last is an explicit Settings choice; turning it off restores online startup. Preserve existing saved preferences and queue drafts during upgrades unless a separate migration is explicitly implemented and verified.
+
+## Local collection UI ownership (2026-10-07)
+- Local music is an extension of the original online BakaMusic app. The local-only presentation before online is enabled is a temporary product entry, not a separate app or a second design system.
+- Local playlists, favorites, albums, artists and folders must use the actual shared online collection detail viewport and page frame (`CollectionView`, `CollectionPageFrame`), including the floating player and current-track locator. Do not copy the header/layout into another local implementation.
+- Keep source authorization, original-file availability, native identity, ordering and playback confirmation in local data/actions. Adapt these into shared UI; do not expose developer descriptions or duplicate settings/navigation for them.
+- A shared row or card alone does not satisfy detail-page parity. Validate the whole route, hero, toolbar, lazy song viewport, player/locator, editing and return journey.

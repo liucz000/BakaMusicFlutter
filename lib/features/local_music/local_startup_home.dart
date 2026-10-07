@@ -54,7 +54,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
           ),
           1 => AndroidLocalMusicPage(root: true, searchRequest: _searchRequest),
           2 => const AndroidLocalMusicPage(root: true, playlists: true),
-          _ => LocalSettingsPage(onOpenLibrary: () => select(1)),
+          _ => const LocalSettingsPage(),
         },
         miniPlayer: const LocalWorkspaceMiniPlayer(),
       ),

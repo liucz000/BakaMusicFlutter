@@ -100,7 +100,7 @@ void main() {
                     .copyWith(textScaler: const TextScaler.linear(2)),
                 child: child!,
               ),
-              home: LocalSettingsPage(onOpenLibrary: () {}),
+              home: const LocalSettingsPage(),
             ),
           ),
         );
