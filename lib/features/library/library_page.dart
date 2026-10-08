@@ -630,6 +630,7 @@ class _LibraryPageState extends State<LibraryPage> {
                       ),
                     ),
                   ],
+                  playlistCount: _playlists.length,
                   playlists: const [],
                 ).buildItems(context),
               ],

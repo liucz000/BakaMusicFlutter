@@ -26,11 +26,13 @@ class LibraryOverviewSections extends StatelessWidget {
     required this.onHistory,
     required this.playlistActions,
     required this.playlists,
+    this.playlistCount,
     this.favoritesSelected = false,
     this.historySelected = false,
   });
   final int? favoriteCount;
   final int historyCount;
+  final int? playlistCount;
   final ListeningStatsSummary stats;
   final VoidCallback onFavorites, onHistory;
   final List<Widget> playlistActions, playlists;
@@ -119,7 +121,7 @@ class LibraryOverviewSections extends StatelessWidget {
           ],
         ),
       ),
-      if (playlists.isEmpty)
+      if ((playlistCount ?? playlists.length) == 0)
         BakaCard(
           insideMargin: const EdgeInsets.all(20),
           child: Text(tr("创建歌单后，可从搜索结果把歌曲加入这里")),

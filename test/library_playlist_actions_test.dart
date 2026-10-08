@@ -110,6 +110,30 @@ void main() {
     matching: find.byType(MiuixIconButton),
   );
 
+  testWidgets(
+    'existing lazy playlists hide the empty hint and retain spacing',
+    (tester) async {
+      late String id;
+      await tester.runAsync(() async {
+        id = await LibraryService.instance.createPlaylist('已有歌单间距验证');
+      });
+      await mount(tester);
+      expect(find.text('创建歌单后，可从搜索结果把歌曲加入这里'), findsNothing);
+      final card = find.byKey(ValueKey(('library-playlist', id)));
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      final heading = find
+          .ancestor(of: find.text('我的歌单'), matching: find.byType(Row))
+          .first;
+      expect(
+        tester.getTopLeft(card).dy - tester.getBottomLeft(heading).dy,
+        greaterThanOrEqualTo(10),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => LibraryService.instance.deletePlaylist(id));
+    },
+  );
+
   const icons = [Icons.playlist_add, Icons.pin_outlined, Icons.add_rounded];
   for (final brightness in Brightness.values) {
     for (final width in [320.0, 390.0]) {
@@ -117,6 +141,7 @@ void main() {
         tester,
       ) async {
         await mount(tester, width: width, brightness: brightness);
+        expect(find.text('创建歌单后，可从搜索结果把歌曲加入这里'), findsOneWidget);
         expect(find.byType(AlphabeticRail), findsNothing);
         expect(find.byType(AlphabeticListView), findsNothing);
         expect(find.byTooltip('按名称 A–Z 排序'), findsNothing);
