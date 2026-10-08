@@ -33,10 +33,11 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
         val visited = mutableSetOf(root)
         var folder: Folder? = null
         var cursor: Cursor? = null
+        var directoryGate: DocumentTreeDirectoryGate? = null
         var sequence = 0L
         var cached: Map<String, Any>? = null
         var failed = false
-        fun close() { cursor?.close(); cursor = null; pending.clear() }
+        fun close() { cursor?.close(); cursor = null; directoryGate = null; pending.clear() }
     }
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -180,14 +181,35 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                     DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
                     ?: throw java.io.FileNotFoundException()
+                scan.directoryGate = DocumentTreeDirectoryGate()
             }
             val cursor = scan.cursor!!
-            if (!cursor.moveToNext()) { cursor.close(); scan.cursor = null; continue }
+            val gate = scan.directoryGate!!
+            if (gate.state == DocumentTreeDirectoryGate.State.Checking) {
+                val state = gate.advance(128 - examined,
+                    nextName = {
+                        if (cursor.moveToNext()) { examined++; name(cursor.getString(1)) } else null
+                    },
+                    rewind = { cursor.moveToPosition(-1) })
+                if (state == DocumentTreeDirectoryGate.State.Checking) break
+                if (state == DocumentTreeDirectoryGate.State.Ignored) {
+                    cursor.close(); scan.cursor = null; scan.directoryGate = null
+                    continue
+                }
+                // Yield if preflight consumed the row budget. Emit only after
+                // the entire directory has been checked for a late .nomedia.
+                if (examined >= 128) break
+            }
+            if (!cursor.moveToNext()) {
+                cursor.close(); scan.cursor = null; scan.directoryGate = null; continue
+            }
             examined++
             val id = cursor.getString(0) ?: throw java.io.IOException()
             val display = name(cursor.getString(1))
             val folder = scan.folder!!
             if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                // Media browsing must not descend into thumbnail/cache folders.
+                if (display.startsWith(".")) continue
                 if (scan.visited.add(id)) {
                     if (scan.visited.size > 4096 || folder.depth >= 64) throw java.io.IOException()
                     val relative = if (folder.relative.isEmpty()) display else "${folder.relative}/$display"

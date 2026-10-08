@@ -56,7 +56,11 @@ impl DirectoryScan {
         }
         let root = root.canonicalize()?;
         Ok(Self {
-            stack: vec![fs::read_dir(&root)?],
+            stack: if has_nomedia(&root)? {
+                Vec::new()
+            } else {
+                vec![fs::read_dir(&root)?]
+            },
             root,
             terminal: false,
         })
@@ -112,6 +116,10 @@ impl DirectoryScan {
                 continue;
             }
             if kind.is_dir() {
+                if ignored_directory(&entry.path())? {
+                    batch.skipped += 1;
+                    continue;
+                }
                 if self.stack.len() >= MAX_DEPTH {
                     return Err(io::Error::other("directory depth limit exceeded"));
                 }
@@ -169,6 +177,25 @@ impl DirectoryScan {
         Ok(batch)
     }
 }
+/// Media exclusion applies before descent, so marker position never matters.
+fn ignored_directory(path: &Path) -> io::Result<bool> {
+    if path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    {
+        return Ok(true);
+    }
+    has_nomedia(path)
+}
+
+fn has_nomedia(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path.join(".nomedia")) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Candidate selection only, not a decoder capability or valid-audio verdict.
 fn audio_candidate(path: &Path) -> bool {
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
@@ -196,6 +223,45 @@ fn audio_candidate(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nomedia_and_hidden_subtrees_are_never_enumerated() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("visible.mp3"), [1]).unwrap();
+        for folder in [".thumbnails/nested", "ignored/nested", "visible"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+            fs::write(dir.path().join(folder).join("song.mp3"), [1]).unwrap();
+        }
+        fs::write(dir.path().join("ignored/.nomedia"), []).unwrap();
+        let mut scan = DirectoryScan::open(dir.path()).unwrap();
+        let mut found = Vec::new();
+        let mut examined = 0;
+        loop {
+            let batch = scan.next_batch(1).unwrap();
+            examined += batch.examined;
+            found.extend(batch.observations);
+            if batch.complete {
+                break;
+            }
+        }
+        assert_eq!(found.len(), 2);
+        assert_eq!(examined, 5); // root's four entries plus visible/song.mp3
+        assert!(
+            found
+                .iter()
+                .all(|item| !item.locator.contains(".thumbnails")
+                    && !item.locator.contains("ignored"))
+        );
+        // A marker in the selected root excludes the entire tree too.
+        fs::write(dir.path().join(".nomedia"), []).unwrap();
+        let batch = DirectoryScan::open(dir.path())
+            .unwrap()
+            .next_batch(1)
+            .unwrap();
+        assert!(batch.complete);
+        assert!(batch.observations.is_empty());
+        assert_eq!(batch.examined, 0);
+    }
+
     #[test]
     fn directory_evidence_preserves_unicode_and_separates_equal_leaf_names() {
         let dir = tempfile::tempdir().unwrap();

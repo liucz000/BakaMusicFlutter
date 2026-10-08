@@ -52,15 +52,15 @@ class Library extends Fake implements LocalLibraryService {
     required bool complete,
   }) async {
     calls.add('commit:$sequence');
-    expect(held, [one, two]);
+    expect(held, entries.map((entry) => entry.uri).toList());
     this.entries.addAll(entries);
     if (failCommit) throw StateError('database_write');
     return LocalDirectoryStep.fromJson({
-      'examined': 2,
+      'examined': entries.length,
       'skipped': 0,
-      'imported': 2,
+      'imported': entries.length,
       'complete': complete,
-      'nextSequence': '1',
+      'nextSequence': '${int.parse(sequence) + 1}',
     });
   }
 
@@ -128,6 +128,55 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(originalChannel, null);
   });
+
+  test(
+    'bounded nomedia preflight can yield empty batches without opening files',
+    () async {
+      final library = Library();
+      var released = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(originalChannel, (call) async {
+            fail('Excluded directory must not open an original file');
+          });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(treeChannel, (call) async {
+            switch (call.method) {
+              case 'start':
+                return 'token';
+              case 'step':
+                final sequence = (call.arguments as Map)['sequence'];
+                return {'entries': <dynamic>[], 'complete': sequence == '1'};
+              case 'release':
+                released = true;
+                return null;
+            }
+            throw StateError(call.method);
+          });
+      final driver = AndroidDocumentTreeDriver(
+        library,
+        channel: treeChannel,
+        originals: AndroidOriginalMusicAccess(
+          library,
+          channel: originalChannel,
+        ),
+      );
+      final scan = await driver.start(source: 'source', directory: tree);
+      final checking = await driver.step(scan, sequence: '0', budget: 128);
+      expect(checking.complete, isFalse);
+      expect(checking.examined, 0);
+      final ignored = await driver.step(
+        scan,
+        sequence: checking.nextSequence,
+        budget: 128,
+      );
+      expect(ignored.complete, isTrue);
+      expect(ignored.imported, 0);
+      expect(library.entries, isEmpty);
+      expect(library.calls, ['commit:0', 'commit:1']);
+      await driver.release(scan);
+      expect(released, isTrue);
+    },
+  );
 
   for (final failed in [false, true]) {
     test(
