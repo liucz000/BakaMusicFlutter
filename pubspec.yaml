@@ -61,7 +61,7 @@ dependencies:
   audio_session: ^0.1.0
 
   # ---- misc ----
-  package_info_plus: ^8.1.2
+  package_info_plus: ^10.2.2
   url_launcher: ^6.3.2
   permission_handler: ^11.3.1
   flutter_localizations:

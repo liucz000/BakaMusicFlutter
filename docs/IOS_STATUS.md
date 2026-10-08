@@ -1,6 +1,11 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-10-02（Asia/Singapore）。
+最后更新：2026-10-08（Asia/Singapore）。
+
+## 共享 package_info_plus 升级（2026-10-08）
+
+- 已实现（this commit，Windows host）：package_info_plus 8.3.1 升级到 10.2.2，用于 Android AGP 9 Built-in Kotlin 兼容；平台接口升级到 4.1.0，传递 win32 升级到 6.4.0。iOS 工程最低版本仍为 15.0，未修改 Apple 签名或原生工程。
+- 主机关于页/版本解锁/本地入口回归 22 项通过；Android x64 debug APK4038 构建成功且无 KGP 警告，相关 Dart 分析无问题。升级包含上游 Apple SPM 配置变化，Apple 构建和设备版本读取仍待验证，不能视为 iOS parity 或免费账户签名/续签门槛闭合。
 
 ## 系统媒体封面本地发布（2026-10-02）
 

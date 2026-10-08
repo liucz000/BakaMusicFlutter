@@ -139,6 +139,16 @@ artifacts/release/VERSION-TIMESTAMP/
 
 ## 兼容性说明
 
-当前依赖中的 `audiotags`、`package_info_plus` 等插件仍使用旧 Kotlin Gradle Plugin
-接线，因此 `android.newDsl=false` 与 `android.builtInKotlin=false` 暂时保留。升级这些
-插件并验证 AGP 9 内建 Kotlin 后，再移除兼容开关；这不影响现有 R8 和资源裁剪。
+2026-10-08：`package_info_plus` 升级到 10.2.2（平台接口 4.1.0），启用
+`android.builtInKotlin=true`。`settings.gradle.kts` 保留 Kotlin 2.4.0 的
+`apply false` 声明以固定编译工具链版本，避免 AGP 默认 2.2.10 低于本机 Flutter
+要求的 2.2.20；它不向应用或插件应用 KGP。`android.newDsl=false` 仍保留，
+新 AGP DSL 的全量迁移不属于此修复。原 R8、资源裁剪和签名配置不变。
+
+官方更新记录：https://pub.dev/packages/package_info_plus/changelog
+Flutter 迁移说明：https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-app-developers
+
+验证：Flutter 3.47.2 / Dart 3.13.2 / AGP 9.1.0 的普通 x64 debug APK4038
+构建成功，完整构建日志未出现 KGP 兼容警告；关于页、版本解锁和本地入口 22 项
+主机测试通过，相关 Dart 分析无问题。日志位于忽略目录
+`artifacts/local-p0-runtime/kgp-*`。本次未验证 release/R8 或 Apple 构建。
