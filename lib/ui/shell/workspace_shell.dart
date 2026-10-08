@@ -59,7 +59,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     enabled: mode == _mode,
     onPopWithResult: (result) {
       if (mode == _mode) {
-        _navigators[mode.index].currentState!.pop(result);
+        // Respect dialogs, PopScope vetoes and local tab history. A forced
+        // pop can remove the workspace base route and leave an empty Navigator.
+        _navigators[mode.index].currentState!.maybePop(result);
       }
     },
     child: Navigator(

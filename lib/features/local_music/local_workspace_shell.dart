@@ -25,6 +25,8 @@ class LocalWorkspaceShell extends StatefulWidget {
 }
 
 class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
+  LocalHistoryEntry? _tabHistory;
+  ModalRoute<dynamic>? _route;
   int _selected = 0;
   int _playIntentRevision = 0;
   final _visited = <int>{0};
@@ -40,7 +42,42 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
   ];
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!identical(route, _route)) {
+      final old = _tabHistory;
+      _tabHistory = null;
+      _route = route;
+      old?.remove();
+      _syncTabHistory();
+    }
+  }
+
+  void _syncTabHistory() {
+    if (_selected == 0) {
+      final entry = _tabHistory;
+      _tabHistory = null;
+      entry?.remove();
+    } else if (_tabHistory == null && _route != null) {
+      late final LocalHistoryEntry entry;
+      entry = LocalHistoryEntry(
+        onRemove: () {
+          if (!identical(_tabHistory, entry)) return;
+          _tabHistory = null;
+          if (mounted) _select(0);
+        },
+      );
+      _tabHistory = entry;
+      _route!.addLocalHistoryEntry(entry);
+    }
+  }
+
+  @override
   void dispose() {
+    final entry = _tabHistory;
+    _tabHistory = null;
+    entry?.remove();
     _railState.dispose();
     super.dispose();
   }
@@ -67,18 +104,20 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
       _playIntentRevision++;
       _visited.add(index);
     });
+    _syncTabHistory();
   }
 
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
     final layout = AdaptiveLayout.of(context);
-    return PopScope(
-      canPop: _selected == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _select(0);
-      },
-      child: AdaptiveLayoutScope(
+    // The popup host owns the full window and applies IME avoidance once.
+    // Tab back navigation uses route history so a blocked dialog/menu back
+    // cannot also switch tabs or discard this workspace's base route.
+    return MiuixScaffold(
+      containerColor: Colors.transparent,
+      contentWindowInsets: EdgeInsets.zero,
+      content: (_) => AdaptiveLayoutScope(
         layout: layout,
         child: Material(
           color: Colors.transparent,

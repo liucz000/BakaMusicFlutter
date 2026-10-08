@@ -20,6 +20,12 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
   never fade both routes through a solid theme surface or hide the origin at push.
 - Preserve the library workspace's transparent base route and transition-aware
   underlay. Retaining State alone does not guarantee a painted frame.
+- System-back delegation from `NavigatorPopHandler` must use `maybePop`, never
+  force-pop a nested Navigator's base route. Cover real `WorkspaceShell` ancestry,
+  popup dismissal and the following back event; a standalone page test is insufficient.
+- In-place dialogs must intercept back before tab history. Keep the local popup
+  host full-window, outside content IME padding, and measure keyboard displacement
+  so already-consumed insets cannot raise an editor twice.
 - Navigation/theme changes must run `app_page_transitions_test.dart`,
   `secondary_navigation_test.dart` and `adaptive_detail_workspace_transition_test.dart`.
   Check frame zero AND intermediate push/pop frames, nested routes, Android

@@ -782,7 +782,8 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   Widget _libraryOverview(BuildContext context) {
     final disabled = _loading || _busy;
     return MiuixPopupScope(
-      establishRoot: true,
+      // Use the shell's full-window host. Standalone routes still own a host.
+      establishRoot: MiuixPopupScope.maybeOf(context, root: true) == null,
       child: MiuixPopupHost(
         child: Stack(
           children: [

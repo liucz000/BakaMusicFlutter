@@ -30,6 +30,8 @@ class Harness {
     WidgetTester tester, {
     TargetPlatform platform = TargetPlatform.android,
     Brightness brightness = Brightness.light,
+    WidgetBuilder? localBuilder,
+    Widget Function(Widget)? wrap,
   }) async {
     await policy.restore();
     runtime = WorkspaceRuntime(
@@ -46,25 +48,25 @@ class Harness {
       policy.dispose();
       native.dispose();
     });
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(
-          platform: platform,
-          brightness: brightness,
-          pageTransitionsTheme: appPageTransitionsTheme,
-        ),
-        home: RepaintBoundary(
-          key: const ValueKey('workspace-paint'),
-          child: WorkspaceShell(
-            runtime: runtime,
-            localBuilder: (_) =>
-                Editor(name: 'local', created: created, color: Colors.red),
-            onlineBuilder: (_) =>
-                Editor(name: 'online', created: created, color: Colors.blue),
-          ),
+    final app = MaterialApp(
+      theme: ThemeData(
+        platform: platform,
+        brightness: brightness,
+        pageTransitionsTheme: appPageTransitionsTheme,
+      ),
+      home: RepaintBoundary(
+        key: const ValueKey('workspace-paint'),
+        child: WorkspaceShell(
+          runtime: runtime,
+          localBuilder:
+              localBuilder ??
+              (_) => Editor(name: 'local', created: created, color: Colors.red),
+          onlineBuilder: (_) =>
+              Editor(name: 'online', created: created, color: Colors.blue),
         ),
       ),
     );
+    await tester.pumpWidget(wrap?.call(app) ?? app);
     await tester.pumpAndSettle();
   }
 
@@ -152,6 +154,31 @@ class EditorState extends State<Editor> {
 }
 
 void main() {
+  testWidgets(
+    'workspace back respects the base route veto instead of popping it',
+    (tester) async {
+      final owner = Harness();
+      var attempts = 0;
+      await owner.mount(
+        tester,
+        localBuilder: (_) => PopScope<void>(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) attempts++;
+          },
+          child: const Scaffold(body: Text('Retained base')),
+        ),
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Retained base'), findsOneWidget);
+      }
+      expect(attempts, 3);
+      await owner.finish(tester);
+    },
+  );
+
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     for (final brightness in Brightness.values) {
       for (final size in [const Size(390, 844), const Size(844, 390)]) {

@@ -2,8 +2,52 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/ui/adaptive/adaptive_dialog.dart';
+import 'package:baka_music/ui/adaptive/adaptive_detail_workspace.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
 
 void main() {
+  testWidgets('shared collection frame keeps dialog above IME exactly once', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = TextEditingController(text: 'Retained name');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: DetailPaneScope(
+            embedded: true,
+            child: CollectionPageFrame(
+              child: AdaptiveOverlayDialog(
+                show: true,
+                title: '重命名',
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MiuixTextField(controller: controller),
+                    MiuixButton(onPressed: () {}, child: const Text('保存')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final resting = tester.getBottomLeft(find.text('保存')).dy;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    final raised = tester.getBottomLeft(find.text('保存')).dy;
+    expect(resting - raised, closeTo(300, 1));
+    expect(tester.getTopLeft(find.byType(MiuixTextField)).dy, greaterThan(0));
+    expect(raised, lessThan(544));
+    expect(controller.text, 'Retained name');
+    expect(tester.takeException(), isNull);
+  });
+
   for (final title in ['下载路径', '文件命名模板']) {
     testWidgets('$title avoids the keyboard exactly once', (tester) async {
       tester.view.physicalSize = const Size(390, 844);

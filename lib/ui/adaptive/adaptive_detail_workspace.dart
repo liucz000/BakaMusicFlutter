@@ -344,7 +344,7 @@ class _AdaptiveDetailWorkspaceState extends State<AdaptiveDetailWorkspace> {
                         onPopWithResult: (_) {
                           if (widget.active &&
                               _navigator.currentState!.canPop()) {
-                            _navigator.currentState!.pop();
+                            _navigator.currentState!.maybePop();
                           }
                         },
                         child: Navigator(

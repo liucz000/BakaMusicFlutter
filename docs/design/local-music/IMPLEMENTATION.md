@@ -2693,3 +2693,15 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 主机验证：`cargo test --manifest-path rust/Cargo.toml -p baka-local-library` 65 项，`cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib` 52 项；`flutter test test/local_library_service_test.dart test/local_playlists_page_test.dart test/local_library_overview_test.dart test/library_playlist_actions_test.dart` 50 项通过，四个变更 Dart 文件分析无问题。覆盖真实 FFI 的 0/增加/重复收藏/取消/离线来源，以及共享卡片的 0 首、revision 更新、乱序响应和失败重试。
 - Android 两种 ABI 构建通过，普通 x64 debug APK 4028 在 Android15/API35 MuMu 模拟器保留数据安装。既有自建原件验证 0 首 → 收藏后 1 首 → 取消后 0 首，重启后 1 首保持；未新增或复制音乐。测试收藏状态已恢复。截图/XML 保留在忽略目录 `artifacts/local-p0-runtime/favorite-count-{zero,one-live,zero-final,one-restart}.*`。
 - 独立待定位：第一次点击收藏关闭菜单后立即发送系统返回、再点音乐库，Activity 前台出现空白，强停重启恢复；证据 `favorite-count-current.png` 和日志已保存。后续收藏/取消正常返回音乐库未复现，不能据此宣称系统返回问题关闭；不属于计数修复完成范围。
+
+
+## 2026-10-08：共享返回链路空白页与本地歌单键盘修复
+
+- P0 用户路径：歌曲更多菜单返回、收藏动作关闭菜单后继续返回、普通歌单/收藏详情的歌曲菜单返回、创建歌单输入/返回，以及同类共享弹层。阻断条件是基础路由被误移除或编辑器不可见；本次不扩展 P1。
+- 共同根因：`WorkspaceShell` 的 `NavigatorPopHandler` 把“子导航可处理返回”（也包括被 PopScope 拦截的基础页）当作可以强制 `pop`，绕过弹层/本地标签的拦截后移除基础路由。`AdaptiveDetailWorkspace` 的返回转发也使用强制 pop。两处统一用 `maybePop` 尊重子路由的返回规则；显式确认的弹层操作仍只关闭其自己的弹层。
+- 本地标签返回从与弹层竞争的 PopScope 改为 LocalHistoryEntry：先关闭菜单/编辑器，再返回详情/标签，基础工作区保留。共享 `AdaptiveOverlayDialog` 在可见时拦截返回并调用对应关闭回调，不穿透到页或标签。
+- 键盘根因：本地音乐库强制建立自己的弹层根，宿主位于已经扣掉 IME 的内容区；对话框再扣一次。`LocalWorkspaceShell` 提供全窗口 Miuix 宿主，音乐库优先继承该宿主，独立页面保留自身宿主。共享 `CollectionPageFrame` 对照测试原本正确，因此不改其布局，只新增防回归覆盖。
+- 旧代码对照：恢复工作区强制 pop 后，新增基础路由 veto 测试失败、页面丢失；恢复本地强制弹层根后，300px IME 对照实际上移约 496px，测试失败。最终代码生产层级测试恰好上移 300px。证据为忽略目录 `artifacts/local-p0-runtime/blank-return-before-proof.txt`、`blank-return-before-local-ime.txt`。
+- 主机验证：11 文件共 124 个 Flutter 测试通过（含三个导航守卫、独立工作区、详情区、真实本地嵌套歌单/编辑器、共享设置弹层、版本确认及关于页）。新用例覆盖横竖屏/浅深色、普通返回、预测返回取消/完成、首帧与中间帧、0/300px IME、短屏及已保留草稿；变更 Dart 分析无问题。命令和输出见 `blank-return-full.txt`、`blank-return-analyze.txt`。
+- Android15/API35 MuMu 普通 x64 APK 4030 保留数据安装：歌曲菜单返回后歌曲页可见、下一次返回首页；创建歌单输入后两次系统返回仍在音乐库；新建自有 QA 歌单加入既有原件、歌曲菜单返回仍在详情，收藏动作关闭菜单后返回音乐库；收藏详情菜单返回保留详情；删除确认框系统返回保留详情。自有测试歌单已删除、收藏恢复 0 首，未新增或复制音乐。截图/XML 保存为 `blank-return-*.{png,xml}`，最终代码 APK 4031 保留数据更新。
+- 验证边界：该模拟器当前唯一输入法虽报告输入已开启，但窗口没有可见软键盘/IME inset，不能将输入截图当作真实软键盘避让证明；临时硬键盘显示设置已恢复。键盘避让有生产层级主机证据，真实输入法/设备视觉验证仍待补。设备预测侧滑取消/完成也不以主机注入代替。此次修复关闭已复现的空基础导航路径，不宣称所有提供者、所有设备和完整 P0 发布矩阵完成。

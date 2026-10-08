@@ -4,6 +4,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'support/local_collection_setup.dart';
+import 'workspace_shell_test.dart' show Harness;
+
+import 'package:baka_music/ui/adaptive/adaptive_dialog.dart';
 
 import 'dart:async';
 
@@ -414,6 +417,158 @@ String? favoriteCardValue(WidgetTester tester) => tester
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
+
+  for (final brightness in Brightness.values) {
+    for (final size in [const Size(390, 844), const Size(844, 390)]) {
+      testWidgets(
+        'production nested workspace keeps editor/menu back painted $size $brightness',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final library = Playlists()..titles['p'] = 'Evening';
+          final owner = Harness();
+          await owner.mount(
+            tester,
+            brightness: brightness,
+            wrap: (child) => MiuixSystemTheme(child: child),
+            localBuilder: (_) => LocalWorkspaceShell(
+              miniPlayer: const Text('Retained player'),
+              pageBuilder: (_, index, _) => index == 2
+                  ? LocalPlaylistsPage(
+                      root: true,
+                      library: library,
+                      onPlay: (_) async {},
+                    )
+                  : Center(child: Text('Local tab $index')),
+            ),
+          );
+          await tester.tap(
+            find.byKey(
+              ValueKey(
+                size.width > size.height
+                    ? 'local-navigation-rail-2'
+                    : 'local-tab-2',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.byTooltip('创建歌单'),
+            250,
+            scrollable: find
+                .descendant(
+                  of: find.byType(LocalPlaylistsPage),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await showPlaylistEditor(tester);
+          await tester.enterText(
+            find.byKey(const ValueKey('local-playlist-name')),
+            'Keyboard draft',
+          );
+          final restingSaveBottom = tester.getBottomLeft(find.text('保存')).dy;
+          final ime = size.height > 600 ? 300.0 : 150.0;
+          tester.view.viewInsets = FakeViewPadding(bottom: ime);
+          await tester.pumpAndSettle();
+          final field = tester.getRect(
+            find.byKey(const ValueKey('local-playlist-name')),
+          );
+          expect(field.top, greaterThanOrEqualTo(0));
+          expect(field.bottom, lessThanOrEqualTo(size.height - ime));
+          if (size.height > 600) {
+            expect(
+              restingSaveBottom - tester.getBottomLeft(find.text('保存')).dy,
+              closeTo(ime, 1),
+              reason: 'The production dialog must avoid IME once',
+            );
+          }
+          expect(tester.takeException(), isNull);
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          expect(find.byType(LocalPlaylistsPage), findsOneWidget);
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<AdaptiveOverlayDialog>(
+                  find.byType(AdaptiveOverlayDialog),
+                )
+                .show,
+            false,
+          );
+          expect(find.byType(LocalPlaylistsPage), findsOneWidget);
+          expect(find.byType(CollectionView), findsNothing);
+          // Dismissing a popup must leave this tab/route intact; the next back
+          // consumes tab history, without removing the workspace base route.
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.text('Local tab 0'), findsOneWidget);
+          await tester.tap(
+            find.byKey(
+              ValueKey(
+                size.width > size.height
+                    ? 'local-navigation-rail-2'
+                    : 'local-tab-2',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tapText(tester, '打开歌单');
+          await tester.ensureVisible(find.byTooltip('歌曲选项').last);
+          await tester.tap(find.byTooltip('歌曲选项').last);
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          expect(find.byType(CollectionView), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsNothing);
+          await tester.tap(find.byTooltip('歌曲选项').last);
+          await tester.pumpAndSettle();
+          Future<void> gesture(String method, [double progress = 0]) async {
+            await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+              'flutter/backgesture',
+              const StandardMethodCodec().encodeMethodCall(
+                MethodCall(method, {
+                  'touchOffset': [5.0 + progress * 300, 160.0],
+                  'progress': progress,
+                  'swipeEdge': 0,
+                }),
+              ),
+              (_) {},
+            );
+          }
+
+          await gesture('startBackGesture');
+          await gesture('updateBackGestureProgress', .25);
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(find.byType(CollectionView), findsOneWidget);
+          await gesture('cancelBackGesture');
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsOneWidget);
+          await gesture('startBackGesture');
+          await gesture('updateBackGestureProgress', .8);
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(find.byType(CollectionView), findsOneWidget);
+          await gesture('commitBackGesture');
+          await tester.pump();
+          expect(find.byType(CollectionView), findsOneWidget);
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsNothing);
+
+          expect(find.byType(CollectionView), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(LocalPlaylistsPage), findsOneWidget);
+          expect(find.byType(CollectionView), findsNothing);
+          expect(tester.takeException(), isNull);
+          await owner.finish(tester);
+        },
+      );
+    }
+  }
 
   testWidgets(
     'root favorites count includes zero and follows favorite changes',

@@ -43,6 +43,7 @@ Future<void> _mount(
   WidgetTester tester,
   TargetPlatform platform, {
   Size size = const Size(390, 844),
+  WidgetBuilder? detailBuilder,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -65,9 +66,10 @@ Future<void> _mount(
               child: Align(
                 alignment: Alignment.topLeft,
                 child: TextButton(
-                  onPressed: () =>
-                      DetailWorkspaceScope.maybeOf(context)!
-                          .open('playlist', (_) => const _DetailPane()),
+                  onPressed: () => DetailWorkspaceScope.maybeOf(context)!.open(
+                    'playlist',
+                    detailBuilder ?? (_) => const _DetailPane(),
+                  ),
                   child: const Text('Open playlist'),
                 ),
               ),
@@ -95,6 +97,38 @@ Future<void> _checkTransitionFrames(WidgetTester tester, String phase) async {
 }
 
 void main() {
+  testWidgets('detail back forwarding respects an in-page popup veto', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    var attempts = 0;
+    await _mount(
+      tester,
+      TargetPlatform.android,
+      detailBuilder: (_) => PopScope<void>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) attempts++;
+        },
+        child: const Scaffold(
+          backgroundColor: _detailColor,
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: Text('Retained dialog owner'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open playlist'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await _checkTransitionFrames(tester, 'blocked detail back');
+    await tester.pumpAndSettle();
+    expect(find.text('Retained dialog owner'), findsOneWidget);
+    expect(attempts, 1);
+  });
+
   for (final (platform, size) in [
     (TargetPlatform.android, const Size(390, 844)),
     (TargetPlatform.iOS, const Size(390, 844)),
