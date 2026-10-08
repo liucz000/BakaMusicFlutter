@@ -4,13 +4,18 @@ import '../l10n/app_locale.dart';
 
 /// Original-file facts, independent of the current device's playback output.
 class TrackFileQuality {
-  const TrackFileQuality({required this.label, required this.properties});
+  const TrackFileQuality({
+    required this.label,
+    required this.properties,
+    this.channels,
+  });
 
   final String label;
+  final int? channels;
   final List<(String, String)> properties;
 }
 
-/// One readable information block shared by track actions and playback quality.
+/// File parameters in the local playback-quality sheet.
 /// Read-only metadata uses normal contrast, rather than disabled-action opacity.
 class TrackFileQualityCard extends StatelessWidget {
   const TrackFileQualityCard({
@@ -86,6 +91,56 @@ class TrackFileQualityCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// File channel layout; never describes or promises the device's actual output.
+class TrackChannelCard extends StatelessWidget {
+  const TrackChannelCard({super.key, required this.channels});
+
+  final int channels;
+
+  @override
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            Icons.graphic_eq_rounded,
+            size: 36,
+            color: colors.onPrimaryContainer,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            tr(switch (channels) {
+              1 => '单声道',
+              2 => '立体声',
+              _ => '多声道',
+            }),
+            style: theme.textTheme.headlineSmall?.copyWith(
+              color: colors.onPrimaryContainer,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            tr('{0} 声道', [channels]),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onPrimaryContainer,
+            ),
+          ),
         ],
       ),
     );

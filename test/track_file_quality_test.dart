@@ -1,4 +1,7 @@
-import 'package:baka_music/widgets/baka_menu.dart';
+import 'dart:async';
+
+import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
+import 'package:baka_music/widgets/track_quality_picker.dart';
 import 'package:baka_music/widgets/track_file_quality.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -6,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 const quality = TrackFileQuality(
   label: '无损',
+  channels: 2,
   properties: [
     ('格式', 'M4A'),
     ('编码', 'ALAC'),
@@ -57,7 +61,7 @@ void main() {
     });
 
     testWidgets(
-      'action footer matches app theme under immersive player: $brightness',
+      'local sheet keeps file facts above channels and app colors: $brightness',
       (tester) async {
         final appTheme = MiuixThemeData.of(brightness);
         await tester.pumpWidget(
@@ -69,13 +73,10 @@ void main() {
                 child: Builder(
                   builder: (context) => Scaffold(
                     body: TextButton(
-                      onPressed: () => showBakaChoices<void>(
+                      onPressed: () => showAppAdaptiveSheet<void>(
                         context,
-                        title: 'Song',
-                        items: const [],
-                        footer: const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: TrackFileQualityCard(quality: quality),
+                        builder: (_) => LocalTrackQualityDetails(
+                          quality: Future.value(quality),
                         ),
                       ),
                       child: const Text('open'),
@@ -97,6 +98,18 @@ void main() {
           tester.widget<Text>(find.text('无损')).style!.color,
           appTheme.colors.onSurface,
         );
+        expect(find.text('立体声'), findsOneWidget);
+        expect(find.text('2 声道'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byType(TrackChannelCard)).dy,
+          greaterThan(
+            tester.getBottomLeft(find.byType(TrackFileQualityCard)).dy,
+          ),
+        );
+        expect(find.text('ALAC'), findsOneWidget);
+        for (final title in ['音源', '当前播放', '技术信息', '系统接收声道']) {
+          expect(find.text(title), findsNothing);
+        }
         expect(find.text('文件音质: 无损'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -120,4 +133,51 @@ void main() {
       expect(find.text('未分级'), findsNothing);
     },
   );
+
+  for (final entry in [(1, '单声道'), (6, '多声道'), (0, '')]) {
+    testWidgets('local file channels ${entry.$1} stay factual', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LocalTrackQualityDetails(
+              quality: Future.value(
+                TrackFileQuality(
+                  label: '无损',
+                  properties: const [],
+                  channels: entry.$1,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (entry.$1 > 0) {
+        expect(find.text(entry.$2), findsOneWidget);
+        expect(find.text('${entry.$1} 声道'), findsOneWidget);
+      } else {
+        expect(find.byType(TrackChannelCard), findsNothing);
+      }
+      expect(find.textContaining('空间'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('local sheet reports a failed read without inventing stereo', (
+    tester,
+  ) async {
+    final pending = Completer<TrackFileQuality?>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: LocalTrackQualityDetails(quality: pending.future)),
+      ),
+    );
+    expect(find.text('正在读取文件信息…'), findsOneWidget);
+    expect(find.byType(TrackChannelCard), findsNothing);
+    pending.completeError(StateError('source unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('文件信息暂不可用'), findsOneWidget);
+    expect(find.byType(TrackChannelCard), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

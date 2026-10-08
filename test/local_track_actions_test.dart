@@ -410,6 +410,8 @@ void main() {
       ))!;
       expect(identity.data['song']['title'], 'ID: 本地 · original-name.flac');
       expect(identity.fileQuality!.label, '文件音质: 高解析无损');
+      expect(identity.items.last.value, 'local:file-quality');
+      expect(identity.items.last.icon, Icons.graphic_eq_rounded);
       expect(trackQualityBadge(tagged), 'HR');
       expect(tagged.artists, ['Fixture artist']);
       await openMenu(tester, track: tagged);

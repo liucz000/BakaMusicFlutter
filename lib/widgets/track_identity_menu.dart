@@ -246,6 +246,7 @@ class _LocalTrackIdentityMenu extends TrackIdentityMenu {
     };
     return TrackFileQuality(
       label: label,
+      channels: (metadata?['channels'] as num?)?.toInt(),
       properties: [
         if (metadata?['format'] != null)
           (tr('格式'), metadata!['format'] as String),
@@ -269,12 +270,16 @@ class _LocalTrackIdentityMenu extends TrackIdentityMenu {
     return BakaMenuItem(
       'local:file-quality',
       '${tr("文件音质")}: ${quality.label}',
+      icon: Icons.graphic_eq_rounded,
       summary: quality.properties.isEmpty
           ? tr('文件信息暂不可用')
           : quality.properties.map((p) => p.$2).join(' · '),
       enabled: false,
     );
   }
+
+  @override
+  List<BakaMenuItem<String>> get items => [...super.items, fileQuality];
 
   @override
   Future<void> open(

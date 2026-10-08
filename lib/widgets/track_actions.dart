@@ -17,7 +17,6 @@ import 'lyric_offset_sheet.dart';
 import 'baka_menu.dart';
 import 'track_quality_picker.dart';
 import 'track_identity_menu.dart';
-import 'track_file_quality.dart';
 
 import '../data/model/models.dart';
 import '../services/library_service.dart';
@@ -113,12 +112,6 @@ Future<void> showTrackActions(
         ],
       ),
     ),
-    footer: identity?.fileQualityDetails == null
-        ? null
-        : Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-            child: TrackFileQualityCard(quality: identity!.fileQualityDetails),
-          ),
     quickActions: [
       BakaMenuItem(
         'favorite',

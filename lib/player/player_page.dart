@@ -778,14 +778,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             : () async {
                 final track = _player.currentTrack.value!;
                 if (track.isLocal) {
-                  await showLocalTrackQualityDetails(
-                    context,
-                    track,
-                    playbackDetails: AudioPlaybackDetails(
-                      source: _player.handler.audioInfo,
-                      inspect: _player.handler.player.audioDiagnostics,
-                    ),
-                  );
+                  await showLocalTrackQualityDetails(context, track);
                   return;
                 }
                 final choice = await showTrackQualityPicker(

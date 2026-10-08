@@ -1033,5 +1033,8 @@
   "未分级": "Unclassified",
   "格式": "Format",
   "编码": "Codec",
-  "码率": "Bitrate"
+  "码率": "Bitrate",
+  "单声道": "Mono",
+  "立体声": "Stereo",
+  "多声道": "Multichannel"
 }

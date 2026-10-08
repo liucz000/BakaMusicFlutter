@@ -2725,3 +2725,12 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 共享动作菜单支持独立 footer，并映射已有 Miuix 容器/辅助文字色，避免继承沉浸播放器的深色 Material 颜色；没有改变返回路由、收藏和歌单操作。新增文案包含英文与繁体中文。
 - 验证：`track_file_quality_test`、`track_quality_picker_test`、三个导航守卫合计 36 项通过，`local_track_actions_test` 9 项通过，变更 Dart 分析无问题。覆盖浅/深色、320px 窄屏、2 倍字号、主要文字对比度、加载/缺失信息，以及沉浸播放器下菜单仍使用应用主题。扩展信息使菜单产生滚动后，测试在 ensureVisible 后等待绘制，再点击顶部操作；未忽略命中失败。
 - Android15/API35 MuMu 普通 x64 APK4034 保留数据安装，实际检查 ALAC 24 bit / 48.0 kHz / 950 kbps 的播放器音质详情和歌曲菜单信息区：字段分组、自然换行、所有内容可滚动到达，系统返回仍显示播放器。截图/XML 位于忽略目录 `artifacts/local-p0-runtime/quality-redesign-*`。深色/大字号此处为主机证据，未冒充设备验证。
+
+
+## 2026-10-08：本地音质弹层采用方案一，菜单恢复列表样式
+
+- 用户最终决定采用方案一：文件音质样式保持，声道卡片在下方；删去重复的“音源”“当前播放”“技术信息”和一般性听感说明。此前 736ec5b 将信息区同时用于歌曲菜单的设计已被该决定取代，歌曲菜单恢复原列表行和图标。
+- `LocalTrackQualityDetails` 使用同一次本地文件元数据读取展示等级、参数与声道；声道卡片主标题为单声道/立体声/多声道，下方显示原文件声道数量，不重复编码名称。未获取声道时不猜测，读取失败显示文件信息暂不可用。保持现有文件参数信息区布局、应用主题和共享自适应弹层。
+- 本地入口不再构造 `AudioPlaybackDetails` 或轮询系统输出；在线音质选项及其播放详情不受影响。共享菜单移除本次引入的 footer 扩展，回到原版列表样式。
+- 主机验证：`flutter test` 的 track_file_quality、track_quality_picker、audio_playback_details、local_track_actions，以及三个导航守卫合计 54 项通过；8 个变更 Dart 文件分析无问题。覆盖浅/深主题、320px 窄屏、2 倍字号、文件音质在声道上方、1/2/6 声道及缺失声道、失败读取、去除重复栏目、原菜单操作和在线详情回归。输出保留在忽略目录 `artifacts/local-p0-runtime/local-quality-simple-*`。
+- Android15/API35 MuMu 普通 x64 APK4035 保留数据安装，实际检查暂停/尚未恢复解码状态下的 ALAC 文件：文件等级与 M4A / ALAC / 24 bit / 48.0 kHz / 950 kbps 参数正常显示，下面直接显示立体声 / 2 声道，没有音源、当前播放或技术信息；无需播放或轮询输出即可读取文件声道。歌曲菜单的文件音质恢复原版列表行，音质弹层系统返回回到播放器。截图/XML 为 `local-quality-simple-sheet`、`local-quality-simple-menu-row`、`local-quality-simple-return`；设备证据仅覆盖该模拟器浅色主题，深色、大字号与多声道为主机验证。

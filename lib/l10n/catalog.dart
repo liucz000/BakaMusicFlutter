@@ -1091,6 +1091,9 @@ const english = <String, String>{
   "格式": "Format",
   "编码": "Codec",
   "码率": "Bitrate",
+  "单声道": "Mono",
+  "立体声": "Stereo",
+  "多声道": "Multichannel",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -2142,4 +2145,7 @@ const traditionalChinese = <String, String>{
   "格式": "格式",
   "编码": "編碼",
   "码率": "位元率",
+  "单声道": "單聲道",
+  "立体声": "立體聲",
+  "多声道": "多聲道",
 };

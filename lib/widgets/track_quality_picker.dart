@@ -26,46 +26,57 @@ Future<(Track, String)?> showTrackQualityPicker(
 
 /// Local files have one original quality; this sheet never offers transcoding
 /// or sends a local asset to the online quality resolver.
-Future<void> showLocalTrackQualityDetails(
-  BuildContext context,
-  Track track, {
-  required Widget playbackDetails,
-}) {
-  final info = TrackIdentityMenu.load(track);
+Future<void> showLocalTrackQualityDetails(BuildContext context, Track track) {
+  final quality = TrackIdentityMenu.load(track)
+      .then((info) => info.fileQualityDetails);
   return showAppAdaptiveSheet<void>(
     context,
-    builder: (context) => AdaptiveSheetBody(
+    builder: (_) => LocalTrackQualityDetails(quality: quality),
+  );
+}
+
+/// A local file has one quality. Present its channels and file facts once,
+/// without mounting the online playback diagnostics or polling the audio sink.
+class LocalTrackQualityDetails extends StatelessWidget {
+  const LocalTrackQualityDetails({super.key, required this.quality});
+
+  final Future<TrackFileQuality?> quality;
+
+  @override
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    return AdaptiveSheetBody(
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
-              child: Text(
-                tr('文件音质'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            FutureBuilder<TrackIdentityMenu>(
-              future: info,
-              builder: (context, snapshot) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                  child: TrackFileQualityCard(
+            Text(tr('文件音质'), style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            FutureBuilder<TrackFileQuality?>(
+              future: quality,
+              builder: (context, snapshot) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TrackFileQualityCard(
                     showHeading: false,
-                    quality: snapshot.data?.fileQualityDetails,
+                    quality: snapshot.data,
                     loading: snapshot.connectionState != ConnectionState.done,
                   ),
-                );
-              },
+                  if ((snapshot.data?.channels ?? 0) > 0) ...[
+                    const SizedBox(height: 16),
+                    TrackChannelCard(channels: snapshot.data!.channels!),
+                  ],
+                ],
+              ),
             ),
-            playbackDetails,
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Shared playback/download sheet. No leading or selection icons.
