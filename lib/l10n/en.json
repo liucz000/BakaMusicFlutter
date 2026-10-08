@@ -1036,5 +1036,7 @@
   "码率": "Bitrate",
   "单声道": "Mono",
   "立体声": "Stereo",
-  "多声道": "Multichannel"
+  "多声道": "Multichannel",
+  "隐藏字母索引": "Hide letter index",
+  "显示字母索引": "Show letter index"
 }

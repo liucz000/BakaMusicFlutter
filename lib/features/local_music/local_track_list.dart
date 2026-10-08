@@ -860,6 +860,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         title: title,
         artwork: _detailArtwork,
         subtitle: [if (_source != null) _source!.label, type].join(' · '),
+        sort: 'title',
         alphabeticSections: _sections,
         onAlphabeticSelect: (i) {
           _ensurePage(i);

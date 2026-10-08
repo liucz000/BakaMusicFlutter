@@ -14,6 +14,7 @@ class AlphabeticRail extends StatefulWidget {
     required this.onSelect,
     this.onEnable,
     this.reserveSpace = true,
+    this.right = 0,
     this.top = 64,
     this.bottom = 24,
   });
@@ -21,7 +22,7 @@ class AlphabeticRail extends StatefulWidget {
   final Map<String, int> sections;
   final ValueChanged<int> onSelect;
   final VoidCallback? onEnable;
-  final double top, bottom;
+  final double top, bottom, right;
   final bool reserveSpace;
   @override
   State<AlphabeticRail> createState() => _AlphabeticRailState();
@@ -81,7 +82,7 @@ class _AlphabeticRailState extends State<AlphabeticRail> {
         ),
         if (widget.onEnable != null)
           Positioned(
-            right: 0,
+            right: widget.right,
             top: widget.top,
             child: SizedBox(
               width: 32,
@@ -95,7 +96,7 @@ class _AlphabeticRailState extends State<AlphabeticRail> {
           ),
         if (widget.sections.isNotEmpty)
           Positioned(
-            right: 0,
+            right: widget.right,
             top: widget.top,
             bottom: widget.bottom,
             child: SizedBox(
@@ -182,7 +183,7 @@ class _AlphabeticRailState extends State<AlphabeticRail> {
           ),
         if (_active != null && widget.sections.containsKey(_active))
           Positioned(
-            right: 48,
+            right: widget.right + 48,
             top: widget.top + 48,
             child: IgnorePointer(
               child: Container(

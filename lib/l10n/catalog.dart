@@ -1094,6 +1094,8 @@ const english = <String, String>{
   "单声道": "Mono",
   "立体声": "Stereo",
   "多声道": "Multichannel",
+  "隐藏字母索引": "Hide letter index",
+  "显示字母索引": "Show letter index",
 };
 const traditionalChinese = <String, String>{
   "开启失败，请重试。": "開啟失敗，請再試一次。",
@@ -2148,4 +2150,6 @@ const traditionalChinese = <String, String>{
   "单声道": "單聲道",
   "立体声": "立體聲",
   "多声道": "多聲道",
+  "隐藏字母索引": "隱藏字母索引",
+  "显示字母索引": "顯示字母索引",
 };

@@ -1,4 +1,4 @@
-import '../../widgets/alphabetic_rail.dart';
+import '../../widgets/collection_list_rail.dart';
 
 import 'package:flutter_miuix/miuix.dart' show MiuixPopupScope, MiuixPopupHost;
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
@@ -101,43 +101,6 @@ class _CollectionPageState extends State<CollectionPage> {
   bool _showAlbums = false, _albumsLoading = false, _albumsEnd = false;
   int _albumPage = 0, _albumGeneration = 0;
   String? _albumError;
-  Map<String, int> _albumAlphabeticSections = {};
-  bool _albumAlphabetic = false;
-  Future<void> _enableAlbumAlphabetic() async {
-    if (_albumsLoading) return;
-    final generation = _albumGeneration;
-    while (mounted &&
-        generation == _albumGeneration &&
-        !_albumsEnd &&
-        !_albumsLoading &&
-        _albumError == null &&
-        _albums.length < 50000) {
-      final count = _albums.length;
-      await _loadAlbums();
-      if (_albums.length == count) break;
-    }
-    if (!mounted || generation != _albumGeneration || !_albumsEnd) return;
-    final albums = List<MusicEntity>.of(_albums);
-    try {
-      final result = await NativeCollectionOrder.alphabetic(
-        albums.map((a) => a.title).toList(),
-      );
-      if (mounted && generation == _albumGeneration) {
-        setState(() {
-          _albumAlphabetic = true;
-          _albums
-            ..clear()
-            ..addAll([for (final i in result.indices) albums[i]]);
-          _albumAlphabeticSections = result.sections;
-        });
-      }
-    } catch (_) {
-      if (mounted && generation == _albumGeneration) {
-        setState(() => _albumError = tr('名称排序暂不可用，请重试。'));
-      }
-    }
-  }
-
   final _albums = <MusicEntity>[];
   final _albumKeys = <Object?>{};
   double _songOffset = 0, _albumOffset = 0;
@@ -154,8 +117,6 @@ class _CollectionPageState extends State<CollectionPage> {
       _albumError = null;
       if (reset) {
         _albumPage = 0;
-        _albumAlphabetic = false;
-        _albumAlphabeticSections = {};
         _albumsEnd = false;
         _albums.clear();
         _albumKeys.clear();
@@ -720,14 +681,9 @@ class _CollectionPageState extends State<CollectionPage> {
                 ),
               )
             : null,
-        alphabeticSections: _showAlbums
-            ? _albumAlphabeticSections
+        alphabeticSections: _showAlbums || _sort != 'title'
+            ? const {}
             : _alphabeticSections,
-        onAlphabeticEnable: _showAlbums
-            ? (_albumAlphabetic ? null : _enableAlbumAlphabetic)
-            : (_sort == 'title' || _sort == 'artist'
-                  ? null
-                  : () => _selectSort('title')),
         itemCount: _showAlbums ? _albums.length : _visible.length,
         tracks: _showAlbums ? const [] : _visible,
         currentTrack: PlayerService.instance.currentTrack,
@@ -872,7 +828,13 @@ class CollectionView extends StatefulWidget {
     this.playCount,
     this.alphabeticSections = const {},
     this.onAlphabeticSelect,
-    this.onAlphabeticEnable,
+    this.availableSorts = const [
+      'default',
+      'title',
+      'artist',
+      'reverse',
+      'custom',
+    ],
     this.extraActions = const [],
     this.onExtraAction,
   });
@@ -898,7 +860,7 @@ class CollectionView extends StatefulWidget {
   final ValueChanged<String>? onExtraAction;
   final Map<String, int> alphabeticSections;
   final ValueChanged<int>? onAlphabeticSelect;
-  final VoidCallback? onAlphabeticEnable;
+  final List<String> availableSorts;
   final double bottomClearance;
   @override
   State<CollectionView> createState() => _CollectionViewState();
@@ -906,6 +868,14 @@ class CollectionView extends StatefulWidget {
 
 class _CollectionViewState extends State<CollectionView> {
   final _viewportKey = GlobalKey();
+  final _trackSliverKey = GlobalKey();
+  bool _showAlphabetic = true;
+  bool get _alphabeticEligible =>
+      widget.sort == 'title' && !widget.albumMode && widget.onReorder == null;
+  bool get _indexVisible =>
+      _alphabeticEligible &&
+      _showAlphabetic &&
+      widget.alphabeticSections.isNotEmpty;
   (Size, double, double)? _lastLayout;
   int _layoutRevision = 0;
   late final _ownedScroll = AutoScrollController(
@@ -1072,12 +1042,13 @@ class _CollectionViewState extends State<CollectionView> {
       tracks: widget.tracks,
       currentTrack: widget.currentTrack,
       bottom: 16 + widget.bottomClearance,
-      child: AlphabeticRail(
-        reserveSpace: false,
+      child: CollectionListRail(
+        sliverKey: _trackSliverKey,
+        enabled: _indexVisible,
+        right: contentPadding.right,
+        minimumTop: safe.top + kToolbarHeight,
+        bottomClearance: 24 + widget.bottomClearance,
         sections: widget.alphabeticSections,
-        top: MediaQuery.paddingOf(context).top + kToolbarHeight + 16,
-        bottom: 24 + widget.bottomClearance,
-        onEnable: widget.itemCount == 0 ? null : widget.onAlphabeticEnable,
         onSelect:
             widget.onAlphabeticSelect ??
             (i) => _scroll.scrollToIndex(
@@ -1348,19 +1319,29 @@ class _CollectionViewState extends State<CollectionView> {
                           onPressed: widget.onToggleOrderEditing,
                           icon: const Icon(Icons.edit_rounded, size: 20),
                         ),
+                    if (_alphabeticEligible && widget.itemCount > 0)
+                      IconButton(
+                        tooltip: tr(_showAlphabetic ? '隐藏字母索引' : '显示字母索引'),
+                        onPressed: () =>
+                            setState(() => _showAlphabetic = !_showAlphabetic),
+                        icon: Icon(Icons.sort_by_alpha, size: 18),
+                      ),
                     if (widget.onSort != null && widget.onReorder == null)
                       BakaMenu<String>(
                         tooltip: tr("排序"),
                         selected: widget.sort,
                         onSelected: widget.onSort,
                         items: [
-                          for (final e in {
-                            'default': tr("默认排序"),
-                            'title': tr("按歌曲名称"),
-                            'artist': tr("按作者"),
-                            'reverse': tr("倒序"),
-                            'custom': tr("自定义"),
-                          }.entries)
+                          for (final e
+                              in {
+                                'default': tr("默认排序"),
+                                'title': tr("按歌曲名称"),
+                                'artist': tr("按作者"),
+                                'reverse': tr("倒序"),
+                                'custom': tr("自定义"),
+                              }.entries.where(
+                                (e) => widget.availableSorts.contains(e.key),
+                              ))
                             BakaMenuItem(e.key, e.value),
                         ],
                         child: Padding(
@@ -1383,62 +1364,61 @@ class _CollectionViewState extends State<CollectionView> {
                 key: const ValueKey('collection-filter'),
                 child: widget.filter,
               ),
-            SliverPadding(
-              key: const ValueKey('collection-tracks'),
-              padding: contentPadding.copyWith(
-                right:
-                    contentPadding.right +
-                    (widget.alphabeticSections.isNotEmpty ||
-                            widget.onAlphabeticEnable != null
-                        ? 30
-                        : 0),
-              ),
-              sliver: widget.onReorder != null
-                  ? SliverReorderableList(
-                      itemCount: widget.itemCount,
-                      onReorderItem: (oldIndex, newIndex) => widget.onReorder!(
-                        oldIndex,
-                        newIndex > oldIndex ? newIndex + 1 : newIndex,
-                      ),
-                      itemBuilder: (context, i) => AutoScrollTag(
-                        key: ValueKey(
-                          NativeCollectionOrder.identity(widget.tracks[i]),
-                        ),
-                        controller: _scroll,
-                        index: i,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Expanded(child: widget.itemBuilder(context, i)),
-                              ReorderableDragStartListener(
-                                index: i,
-                                child: Tooltip(
-                                  message: tr("拖动排序"),
-                                  child: SizedBox(
-                                    width: 48,
-                                    height: 56,
-                                    child: Icon(Icons.drag_handle_rounded),
+            SliverLayoutBuilder(
+              key: _trackSliverKey,
+              builder: (context, constraints) => SliverPadding(
+                key: const ValueKey('collection-tracks'),
+                padding: contentPadding.copyWith(
+                  right: contentPadding.right + (_indexVisible ? 30 : 0),
+                ),
+                sliver: widget.onReorder != null
+                    ? SliverReorderableList(
+                        itemCount: widget.itemCount,
+                        onReorderItem: (oldIndex, newIndex) =>
+                            widget.onReorder!(
+                              oldIndex,
+                              newIndex > oldIndex ? newIndex + 1 : newIndex,
+                            ),
+                        itemBuilder: (context, i) => AutoScrollTag(
+                          key: ValueKey(
+                            NativeCollectionOrder.identity(widget.tracks[i]),
+                          ),
+                          controller: _scroll,
+                          index: i,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Expanded(child: widget.itemBuilder(context, i)),
+                                ReorderableDragStartListener(
+                                  index: i,
+                                  child: Tooltip(
+                                    message: tr("拖动排序"),
+                                    child: SizedBox(
+                                      width: 48,
+                                      height: 56,
+                                      child: Icon(Icons.drag_handle_rounded),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : SliverList.builder(
+                        itemCount: widget.itemCount,
+                        itemBuilder: (context, i) => AutoScrollTag(
+                          key: ValueKey(i),
+                          controller: _scroll,
+                          index: i,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: widget.itemBuilder(context, i),
                           ),
                         ),
                       ),
-                    )
-                  : SliverList.builder(
-                      itemCount: widget.itemCount,
-                      itemBuilder: (context, i) => AutoScrollTag(
-                        key: ValueKey(i),
-                        controller: _scroll,
-                        index: i,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: widget.itemBuilder(context, i),
-                        ),
-                      ),
-                    ),
+              ),
             ),
             if (widget.footer != null)
               SliverToBoxAdapter(

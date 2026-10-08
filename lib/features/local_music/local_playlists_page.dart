@@ -594,9 +594,16 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
             subtitle: tr('歌单'),
             artwork: _detailArtwork,
             alphabeticSections: _alphaSections,
-            onAlphabeticEnable: _alphabetic || _entries.isEmpty
-                ? null
-                : _enableAlphabetic,
+            sort: _alphabetic ? 'title' : 'default',
+            availableSorts: const ['default', 'title'],
+            onSort: (value) {
+              setState(() {
+                _alphabetic = value == 'title';
+                _alphaSections = {};
+                ++_alphaGeneration;
+              });
+              _load(reset: true);
+            },
             count: selected.trackCount,
             loadedCount: _entries.length,
             playCount: selected.trackCount,

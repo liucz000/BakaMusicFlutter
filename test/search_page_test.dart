@@ -1,3 +1,5 @@
+import 'package:baka_music/widgets/alphabetic_rail.dart';
+import 'package:baka_music/widgets/alphabetic_list_view.dart';
 import 'package:baka_music/features/search/search_page.dart';
 import 'package:baka_music/features/search/search_tabs.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -44,6 +46,9 @@ void main() {
       expect(find.byIcon(Icons.history_rounded), findsOneWidget);
       expect(find.byIcon(Icons.local_fire_department_rounded), findsOneWidget);
       expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byType(AlphabeticRail), findsNothing);
+      expect(find.byType(AlphabeticListView), findsNothing);
+      expect(find.byTooltip('按名称 A–Z 排序'), findsNothing);
       expect(tester.takeException(), isNull);
       for (final chip in tester.renderObjectList<RenderBox>(
         find.byType(InputChip),
@@ -84,6 +89,9 @@ void main() {
     await tester.tap(find.byTooltip('返回搜索'));
     await tester.pumpAndSettle();
     expect(find.byType(SearchTabs), findsNothing);
+    expect(find.byType(AlphabeticRail), findsNothing);
+    expect(find.byType(AlphabeticListView), findsNothing);
+    expect(find.byTooltip('按名称 A–Z 排序'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

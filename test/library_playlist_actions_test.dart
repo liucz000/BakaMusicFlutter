@@ -1,3 +1,6 @@
+import 'package:baka_music/widgets/alphabetic_rail.dart';
+import 'package:baka_music/widgets/alphabetic_list_view.dart';
+
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -114,6 +117,9 @@ void main() {
         tester,
       ) async {
         await mount(tester, width: width, brightness: brightness);
+        expect(find.byType(AlphabeticRail), findsNothing);
+        expect(find.byType(AlphabeticListView), findsNothing);
+        expect(find.byTooltip('按名称 A–Z 排序'), findsNothing);
         final theme = MiuixTheme.of(tester.element(find.byType(LibraryPage)));
         expect(theme.brightness, brightness);
         final rects = <Rect>[];

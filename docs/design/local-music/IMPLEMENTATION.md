@@ -2734,3 +2734,15 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 本地入口不再构造 `AudioPlaybackDetails` 或轮询系统输出；在线音质选项及其播放详情不受影响。共享菜单移除本次引入的 footer 扩展，回到原版列表样式。
 - 主机验证：`flutter test` 的 track_file_quality、track_quality_picker、audio_playback_details、local_track_actions，以及三个导航守卫合计 54 项通过；8 个变更 Dart 文件分析无问题。覆盖浅/深主题、320px 窄屏、2 倍字号、文件音质在声道上方、1/2/6 声道及缺失声道、失败读取、去除重复栏目、原菜单操作和在线详情回归。输出保留在忽略目录 `artifacts/local-p0-runtime/local-quality-simple-*`。
 - Android15/API35 MuMu 普通 x64 APK4035 保留数据安装，实际检查暂停/尚未恢复解码状态下的 ALAC 文件：文件等级与 M4A / ALAC / 24 bit / 48.0 kHz / 950 kbps 参数正常显示，下面直接显示立体声 / 2 声道，没有音源、当前播放或技术信息；无需播放或轮询输出即可读取文件声道。歌曲菜单的文件音质恢复原版列表行，音质弹层系统返回回到播放器。截图/XML 为 `local-quality-simple-sheet`、`local-quality-simple-menu-row`、`local-quality-simple-return`；设备证据仅覆盖该模拟器浅色主题，深色、大字号与多声道为主机验证。
+
+
+## 2026-10-08：A–Z 入口收敛与共享详情列表边界
+
+- 用户指定：在线搜索和在线音乐库概览去掉 A–Z 功能及预留区；通用歌单仅按歌曲名称排序时启用，侧栏位于歌曲列表右侧。本地音乐页、歌曲、专辑、艺术家、文件夹分类保留当前索引。
+- 搜索移除整结果 A–Z 包装及额外排序/拉取循环，保留提供者原结果顺序。在线音乐库恢复普通懒列表，标题、收藏/历史/统计和歌单不再被索引压窄。
+- `CollectionView` 仅在 title 排序、歌曲模式且非重排编辑时显示索引。封面、介绍、工具栏和筛选保持正常宽度；歌曲行仅在索引有效且显示时预留 30px。工具栏提供显示/隐藏字母索引，排序状态不随隐藏改变。移除详情页外侧快速启用按钮、作者排序的字母栏及在线专辑模式的额外 A–Z 拉取。
+- 新增 `CollectionListRail` 测量歌曲 sliver 实际绘制范围，结合工具栏与播放器避让得到索引上下边界；横向使用歌曲列表相同的 boundedContentPadding，宽屏索引跟随居中列表。滚动/布局改变后更新测量，窗口变化先隐藏旧边界再使用新边界。复用原 AlphabeticRail 点按/拖动与拼音索引，不更改原生排序逻辑。
+- 本地分类入口保持既有实现；已按名称排序的本地歌曲详情显式声明 title。普通本地歌单详情通过共享排序工具栏在默认/名称排序间切换，重新读取原成员恢复默认顺序，不改数据库成员顺序。
+- 主机验证：14 文件 110 项通过，包含新增 7 个几何/模式测试、在线搜索与音乐库无索引断言、现有中文排序/拖动、本地共享详情、搜索选择、详情宽屏/横屏与三个导航守卫；追加几何测试验证点击 Z 跳到第 50 首也通过。10 个变更 Dart 文件分析无问题。证据位于忽略目录 `artifacts/local-p0-runtime/alphabetic-scope-*`。不累加测试次数为 P0 完成比例，完整发布门槛与在线真实提供者设备证据仍待闭合。
+
+- 设备验证：Android15/API35 MuMu 普通 x64 APK4036 保留数据安装。在线音乐库概览、QQ 搜索实际结果均无字母栏或预留区；最近播放 42 首的共享详情在默认/作者排序下无索引，名称排序后索引从首个歌曲行开始、贴列表右边，封面和工具栏保持原宽度。隐藏索引后歌曲行恢复完整宽度且顺序不变；切回默认并系统返回正常。测试期间未触发播放或复制音乐；工作区恢复截图未能稳定取得，不计入验证结果。截图/XML 为 alphabetic-scope-online-results、alphabetic-scope-title-detail、alphabetic-scope-title-hidden、alphabetic-scope-artist-detail、alphabetic-scope-return-library；设备证据限该模拟器浅色竖屏，深色、横屏/宽屏及字母定位为主机测试，不代替 P0 完整设备矩阵。
