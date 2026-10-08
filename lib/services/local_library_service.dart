@@ -763,6 +763,10 @@ class LocalLibraryService {
     ),
   );
 
+  /// Native total includes retained favorites whose originals are unavailable.
+  Future<int> favoriteCount() async =>
+      await _action({'op': 'favoriteCount'}) as int;
+
   /// Favorites remain readable without a root binding or an available file.
   Future<bool> isFavorite(String trackId) async =>
       await _action({'op': 'isFavorite', 'trackId': trackId}) as bool;

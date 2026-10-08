@@ -87,6 +87,37 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   bool _listeningFailed = false;
   int _listeningRequest = 0;
 
+  int? _favoriteCount;
+  bool _favoritesFailed = false;
+  int _favoriteCountRequest = 0;
+
+  Future<void> _loadFavoriteCount() async {
+    if (!widget.root) return;
+    final request = ++_favoriteCountRequest;
+    final library = widget.library;
+    try {
+      final count = await library.favoriteCount();
+      if (mounted &&
+          widget.root &&
+          request == _favoriteCountRequest &&
+          identical(library, widget.library)) {
+        setState(() {
+          _favoriteCount = count;
+          _favoritesFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted &&
+          widget.root &&
+          request == _favoriteCountRequest &&
+          identical(library, widget.library)) {
+        setState(() => _favoritesFailed = true);
+      }
+    }
+  }
+
+  void _favoritesChanged() => unawaited(_loadFavoriteCount());
+
   Future<void> _loadListening() async {
     if (!widget.root) {
       return;
@@ -126,8 +157,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     _name.text = _selected?.title ?? '';
     if (widget.root) {
       LibraryService.listeningRevision.addListener(_listeningChanged);
+      LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
     }
     unawaited(_loadListening());
+    unawaited(_loadFavoriteCount());
     _load(reset: true).then((_) {
       if (!mounted || widget.initialPlaylist == null) return;
       if (widget.initialAction == 'rename') {
@@ -137,6 +170,26 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     });
   }
 
+  @override
+  void didUpdateWidget(LocalPlaylistsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.root != widget.root) {
+      LibraryService.listeningRevision.removeListener(_listeningChanged);
+      LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
+      if (widget.root) {
+        LibraryService.listeningRevision.addListener(_listeningChanged);
+        LocalLibraryService.favoritesRevision.addListener(_favoritesChanged);
+        unawaited(_loadListening());
+      }
+    }
+    if (oldWidget.root != widget.root || oldWidget.library != widget.library) {
+      _favoriteCountRequest++;
+      _favoriteCount = null;
+      _favoritesFailed = false;
+      unawaited(_loadFavoriteCount());
+    }
+  }
+
   void _listeningChanged() {
     unawaited(_loadListening());
   }
@@ -144,6 +197,8 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   @override
   void dispose() {
     LibraryService.listeningRevision.removeListener(_listeningChanged);
+    LocalLibraryService.favoritesRevision.removeListener(_favoritesChanged);
+    _favoriteCountRequest++;
     LocalLibraryService.playlistsRevision.removeListener(_playlistsChanged);
     _request++;
     _listeningRequest++;
@@ -761,6 +816,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                     ),
                     children: [
                       ...LibraryOverviewSections(
+                        favoriteCount: _favoriteCount,
                         historyCount: _history.length,
                         stats: _stats,
                         onFavorites: () => Navigator.of(context).push(
@@ -807,6 +863,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                                 : () {
                                     _load(reset: true);
                                     _loadListening();
+                                    _loadFavoriteCount();
                                   },
                             icon: const Icon(Icons.refresh_rounded),
                           ),
@@ -881,11 +938,12 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                         ],
                       ).buildItems(context),
                       if (_loading || _busy) const LinearProgressIndicator(),
-                      if (_failed || _listeningFailed)
+                      if (_failed || _listeningFailed || _favoritesFailed)
                         TextButton(
                           onPressed: () {
                             _load();
                             _loadListening();
+                            _loadFavoriteCount();
                           },
                           child: Text(tr('重试')),
                         ),

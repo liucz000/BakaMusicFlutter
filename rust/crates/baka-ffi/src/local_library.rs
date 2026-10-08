@@ -287,6 +287,7 @@ enum Action {
         source: String,
         artist: String,
     },
+    FavoriteCount {},
     FavoritesPlayback {
         query: Option<String>,
     },
@@ -813,6 +814,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             after_id,
             limit,
         } => json!(library.metadata_page(&source, after_id.as_deref(), limit)?),
+        Action::FavoriteCount {} => json!(library.favorite_count()?),
         Action::IsFavorite { track_id } => json!(library.is_favorite(&track_id)?),
         Action::CreatePlaylist { title } => json!(library.create_playlist(&title)?),
         Action::CreatePlaylistWithTrack { title, track_id, asset_id } => json!(library.create_playlist_with_track(&title, &track_id, &asset_id)?),

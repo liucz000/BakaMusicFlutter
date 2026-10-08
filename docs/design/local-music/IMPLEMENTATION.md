@@ -2684,3 +2684,12 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 最终验证：22 个 Flutter 文件 207 项全部通过（包含新增 5 个字母索引用例、队列顺序保持及三个导航守卫）；最终定向 flutter analyze 无问题，git diff --check 通过。追加全宽封面回归 7 文件 64 项通过，与组合回归重叠。Rust 质量扫描 0 错误、3 个已有大文件长度警告与长行提示；Dart 以官方 analyzer 检查，不把不支持 Dart 的辅助扫描当作通过证明。
 - 最终 Android：arm64/x86_64 原生库构建成功，普通 `flutter build apk --debug --target-platform android-x64 --build-number=4027` 成功，保留数据覆盖安装；流式安装首次失败后采用 --no-streaming 安装成功。Android15/API35 MuMu 检查本地音乐页完整字母、不裁切、不显示翻页按钮、专辑封面列表、全宽共享详情/原悬浮播放器及短横屏仅显示匹配字母；恢复原旋转设置。只使用既有自建 1 首 FLAC 测试原件，本轮不增加/复制音乐，不以 1 首设备数据宣称大曲库性能或设备跨页验收。跨第 125 首定位属于主机回归证据，在线真实提供者与真机性能仍待验。截图/XML保存在忽略目录 artifacts/local-p0-runtime/alphabetic-verified-*，不提交设备诊断。
 - P0 发布矩阵仍未闭合；本轮不启动 P1，不把 UI 增量或测试数量当作总进度比例。
+
+
+## 2026-10-08：音乐库“我喜欢”数量修复
+
+- 根因：本地根音乐库调用共享 `LibraryOverviewSections` 时没有传入 `favoriteCount`，也未订阅收藏变化；共享卡片因此省略数量。
+- Rust 新增 `favorite_count` SQL 聚合和 `favoriteCount` FFI 命令，以收藏列表相同的曲目/资产身份计数，包含离线来源及缺失原件，不加载全量元数据。Flutter 接入共享卡片、收藏 revision、手动刷新及失败重试；请求代际/服务身份/生命周期保护避免旧响应覆盖新值，读取失败保留上次成功数量。
+- 主机验证：`cargo test --manifest-path rust/Cargo.toml -p baka-local-library` 65 项，`cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib` 52 项；`flutter test test/local_library_service_test.dart test/local_playlists_page_test.dart test/local_library_overview_test.dart test/library_playlist_actions_test.dart` 50 项通过，四个变更 Dart 文件分析无问题。覆盖真实 FFI 的 0/增加/重复收藏/取消/离线来源，以及共享卡片的 0 首、revision 更新、乱序响应和失败重试。
+- Android 两种 ABI 构建通过，普通 x64 debug APK 4028 在 Android15/API35 MuMu 模拟器保留数据安装。既有自建原件验证 0 首 → 收藏后 1 首 → 取消后 0 首，重启后 1 首保持；未新增或复制音乐。测试收藏状态已恢复。截图/XML 保留在忽略目录 `artifacts/local-p0-runtime/favorite-count-{zero,one-live,zero-final,one-restart}.*`。
+- 独立待定位：第一次点击收藏关闭菜单后立即发送系统返回、再点音乐库，Activity 前台出现空白，强停重启恢复；证据 `favorite-count-current.png` 和日志已保存。后续收藏/取消正常返回音乐库未复现，不能据此宣称系统返回问题关闭；不属于计数修复完成范围。

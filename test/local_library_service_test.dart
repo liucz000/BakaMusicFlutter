@@ -62,12 +62,36 @@ void main() {
         ),
         isEmpty,
       );
+      expect(await service.favoriteCount(), 0);
       await service.setFavorite(
         trackId: first.single.asset.trackId,
         assetId: first.single.asset.id,
         favorite: true,
       );
       expect((await service.allMetadataPage(limit: 1)).single.favorite, isTrue);
+      expect(await service.favoriteCount(), 1);
+      await service.setFavorite(
+        trackId: second.single.asset.trackId,
+        assetId: second.single.asset.id,
+        favorite: true,
+      );
+      expect(await service.favoriteCount(), 2); // Includes the offline source.
+      await service.setFavorite(
+        trackId: second.single.asset.trackId,
+        assetId: second.single.asset.id,
+        favorite: true,
+      );
+      expect(
+        await service.favoriteCount(),
+        2,
+      ); // Explicit desired state is idempotent.
+      await service.setFavorite(
+        trackId: first.single.asset.trackId,
+        assetId: first.single.asset.id,
+        favorite: false,
+      );
+      expect(await service.favoriteCount(), 1);
+
       expect(
         (await service.source(ids.last)).availability,
         LocalSourceAvailability.offline,

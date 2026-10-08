@@ -12,6 +12,7 @@ import 'package:baka_music/features/collections/collection_page.dart';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_playlists_page.dart';
+import 'package:baka_music/features/library/library_stat_card.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -62,6 +63,9 @@ class Playlists extends Fake implements LocalLibraryService {
       favoriteIds.remove(assetId);
     }
   }
+
+  @override
+  Future<int> favoriteCount() async => favoriteIds.length;
 
   final favoriteIds = <String>{'a', 'b'};
   String? favoriteQuery;
@@ -392,9 +396,91 @@ Future<void> expectPainted(WidgetTester tester, Key key) async {
   );
 }
 
+class PendingFavoritePlaylists extends Playlists {
+  final counts = <Completer<int>>[];
+  @override
+  Future<int> favoriteCount() {
+    final count = Completer<int>();
+    counts.add(count);
+    return count.future;
+  }
+}
+
+String? favoriteCardValue(WidgetTester tester) => tester
+    .widgetList<LibraryStatCard>(find.byType(LibraryStatCard))
+    .singleWhere((card) => card.label == '我喜欢')
+    .value;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
+
+  testWidgets(
+    'root favorites count includes zero and follows favorite changes',
+    (tester) async {
+      final library = Playlists();
+      await tester.pumpWidget(
+        host(
+          LocalPlaylistsPage(
+            root: true,
+            library: library,
+            onPlay: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(favoriteCardValue(tester), '2 首');
+      expect(library.favoriteReads, 0);
+      library.favoriteIds.add('c');
+      LocalLibraryService.favoritesRevision.value++;
+      await tester.pumpAndSettle();
+      expect(favoriteCardValue(tester), '3 首');
+      library.favoriteIds.clear();
+      LocalLibraryService.favoritesRevision.value++;
+      await tester.pumpAndSettle();
+      expect(favoriteCardValue(tester), '0 首');
+    },
+  );
+
+  testWidgets('favorite totals reject stale reads and recover through retry', (
+    tester,
+  ) async {
+    final library = PendingFavoritePlaylists();
+    await tester.pumpWidget(
+      host(
+        LocalPlaylistsPage(root: true, library: library, onPlay: (_) async {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    LocalLibraryService.favoritesRevision.value++;
+    library.counts.last.complete(3);
+    await tester.pumpAndSettle();
+    library.counts.first.complete(1);
+    await tester.pumpAndSettle();
+    expect(favoriteCardValue(tester), '3 首');
+    LocalLibraryService.favoritesRevision.value++;
+    library.counts.last.completeError(StateError('unavailable'));
+    await tester.pumpAndSettle();
+    expect(favoriteCardValue(tester), '3 首');
+    await tester.ensureVisible(find.text('重试'));
+    await tester.runAsync(() async {
+      await tester.tap(find.text('重试'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    await tester.runAsync(() async {
+      library.counts.last.complete(4);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(favoriteCardValue(tester), '4 首');
+    expect(find.text('重试'), findsNothing);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'leaving detail during song info load cannot attach an orphan menu',
     (tester) async {

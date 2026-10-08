@@ -46,6 +46,16 @@ impl Library {
         Ok(serde_json::json!({"tracks": tracks, "skipped": skipped}))
     }
 
+    /// Count the same cross-source records as the favorites browser, including
+    /// offline sources and missing originals, without loading track metadata.
+    pub fn favorite_count(&self) -> Result<i64> {
+        Ok(self.db.query_row(
+            "SELECT COUNT(*) FROM favorites f JOIN tracks t ON t.id=f.track_id JOIN assets a ON a.id=t.asset_id",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn is_favorite(&self, track_id: &str) -> Result<bool> {
         Ok(self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM favorites WHERE track_id=?1)",
@@ -175,6 +185,7 @@ mod playback_tests {
         let snapshot = lib.favorites_playback(None).unwrap();
         let tracks = snapshot["tracks"].as_array().unwrap();
         assert_eq!(tracks.len(), 300);
+        assert_eq!(lib.favorite_count().unwrap(), 300);
         assert!(
             tracks
                 .windows(2)
@@ -203,6 +214,7 @@ mod playback_tests {
             .unwrap();
         let unavailable = lib.favorites_playback(None).unwrap();
         assert_eq!(unavailable["skipped"], 300);
+        assert_eq!(lib.favorite_count().unwrap(), 300);
         assert!(unavailable["tracks"].as_array().unwrap().is_empty());
         assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 300);
     }
