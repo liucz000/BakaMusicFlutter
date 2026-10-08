@@ -116,3 +116,8 @@ Prefer `mcp__fast-context__fast_context_search` for exploratory code search when
 - Local Library must reuse the actual online overview sections (favorites, history, listening statistics, playlists). Favorite actions belong in song menus and a separate favorites collection, not a song-list filter toggle.
 - Local category cards show their first member's artwork through the existing cache resolver; do not present empty decorative category cards when artwork exists. Keep source controls secondary to music browsing.
 - Reference NagoMusic and RawS-Music source with exact versions and paths; source inspection does not prove running their UI. Keep real local history separate from online history, and do not label native-order previews as recommendations or recent additions.
+
+
+## Global desktop lyrics (2026-10-08)
+- Desktop lyrics are shared playback functionality, independent of local/online workspaces. Both Android startup entries must initialize the same service after playback restore and before workspace activation; both Settings pages reuse DesktopLyricPreferences.
+- Overlay settings writes must await initialization and persist globally. Verify notification actions and opacity restoration through a real service test and separate device evidence; a visible notification button alone is not proof of a bound action.

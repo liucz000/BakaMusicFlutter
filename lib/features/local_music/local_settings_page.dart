@@ -5,6 +5,8 @@ import '../../ui/shell/workspace_page_scaffold.dart';
 import '../../l10n/strings.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
+import '../../desktop_lyrics/desktop_lyric_preferences.dart';
+import '../../desktop_lyrics/desktop_lyric_service.dart';
 import '../settings/appearance_preferences.dart';
 import '../settings/background_playback_preferences.dart';
 import '../settings/audio_mixing_preference.dart';
@@ -80,6 +82,10 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                 ],
               ),
             ),
+          ],
+          if (DesktopLyricService.supported) ...[
+            MiuixSmallTitle(tr('桌面歌词')),
+            const DesktopLyricPreferences(),
           ],
           MiuixSmallTitle(tr('外观')),
           AppearancePreferences(onError: () => setState(() => _failed = true)),

@@ -15,7 +15,13 @@ import '../services/player_service.dart';
 import 'desktop_lyric_settings.dart';
 
 class DesktopLyricService with WidgetsBindingObserver {
-  DesktopLyricService._();
+  DesktopLyricService._() : _supported = supported;
+
+  @visibleForTesting
+  DesktopLyricService.forTesting() : _supported = true;
+
+  final bool _supported;
+  Future<void>? _initialization;
   static final instance = DesktopLyricService._();
   static bool get supported => !kIsWeb && Platform.isAndroid;
   static const channel = MethodChannel('cc.baka.music/desktop_lyrics');
@@ -30,8 +36,10 @@ class DesktopLyricService with WidgetsBindingObserver {
   Future<void> _writes = Future.value();
   Map<String, dynamic> _document = {'lines': <dynamic>[], 'title': 'BakaMusic'};
 
-  Future<void> initialize() async {
-    if (!supported || _prefs != null) return;
+  Future<void> initialize() => _initialization ??= _initialize();
+
+  Future<void> _initialize() async {
+    if (!_supported) return;
     _prefs = await SharedPreferences.getInstance();
     try {
       settings.value = DesktopLyricSettings.fromMap(
@@ -98,6 +106,8 @@ class DesktopLyricService with WidgetsBindingObserver {
     Map<dynamic, dynamic> Function(DesktopLyricSettings) changesFor,
   ) {
     final operation = _writes.then((_) async {
+      await initialize();
+      if (!_supported) return;
       // Resolve against the latest state inside the queue, not at tap time.
       final changes = changesFor(settings.value);
       var next = settings.value.patch(changes);
@@ -113,13 +123,18 @@ class DesktopLyricService with WidgetsBindingObserver {
       settings.value = next;
       try {
         await _apply(reload: !wasEnabled && next.enabled);
-        await _prefs?.setString('desktopLyrics.v1', jsonEncode(next.toMap()));
+        if (!await _prefs!.setString(
+          'desktopLyrics.v1',
+          jsonEncode(next.toMap()),
+        )) {
+          throw StateError(tr('设置未保存，请重试'));
+        }
         error.value = null;
       } catch (e) {
         next = next.patch({'enabled': false});
         settings.value = next;
         _timer?.cancel();
-        await _prefs?.setString('desktopLyrics.v1', jsonEncode(next.toMap()));
+        await _prefs!.setString('desktopLyrics.v1', jsonEncode(next.toMap()));
         error.value = tr("桌面歌词启动失败：{0}", [e]);
         rethrow;
       }

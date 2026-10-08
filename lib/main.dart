@@ -199,18 +199,17 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
         ? null
         : () => DownloadService.open(resolver, readyBridge),
   );
+  // Global playback controls and persisted overlay settings must be ready
+  // before either workspace becomes interactive.
+  await StartupTrace.stage(
+    'desktopLyrics',
+    DesktopLyricService.instance.initialize,
+  ).catchError((Object error) {
+    DesktopLyricService.instance.error.value = error.toString();
+  });
   if (_localStartup) {
     await application!.activateStartup();
-    return;
   }
-  unawaited(
-    StartupTrace.stage(
-      'desktopLyrics',
-      DesktopLyricService.instance.initialize,
-    ).catchError((Object error) {
-      DesktopLyricService.instance.error.value = error.toString();
-    }),
-  );
 }
 
 /// Android 前台媒体服务 + 音频会话。与 Rust 引擎无关，可并行启动。
