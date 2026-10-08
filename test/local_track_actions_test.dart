@@ -1,3 +1,10 @@
+import 'support/local_tagged_flac.dart';
+
+import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/widgets/track_identity_menu.dart';
+import 'package:baka_music/widgets/music_track_tile.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,7 +35,7 @@ void main() {
   late Directory directory;
   late LocalLibraryService library;
   late RustBridge bridge;
-  late Track song;
+  late Track song, tagged;
   late ControlledAudioPlayer audio;
   late String existing;
   Future<void>? action;
@@ -68,12 +75,66 @@ void main() {
       generation: generation,
       availability: LocalSourceAvailability.offline,
     );
+    final media = await Directory('${directory.path}/originals').create();
+    await File('${media.path}/original-name.flac')
+        .writeAsBytes(await localTaggedFlac());
+    var taggedSource = await library.registerSource(
+      label: 'Fixtures',
+      kind: LocalSourceKind.directory,
+      grantRef: 'fixture',
+    );
+    taggedSource = await library.setSourceAvailability(
+      source: taggedSource.id,
+      generation: taggedSource.generation,
+      availability: LocalSourceAvailability.available,
+    );
+    final root = await library.bindDirectoryImport(
+      source: taggedSource.id,
+      generation: taggedSource.generation,
+      grantRef: 'fixture',
+      directory: media.path,
+    );
+    final scan = await library.startDirectoryImport(
+      source: taggedSource.id,
+      directory: root,
+    );
+    var next = '0';
+    while (true) {
+      final step = await library.stepDirectoryImport(scan, sequence: next);
+      next = step.nextSequence;
+      if (step.complete) break;
+    }
+    await library.releaseDirectoryImport(scan);
+    final taggedAsset = (await library.page(taggedSource.id)).single;
+    tagged = (await LocalMediaResolver(library).resolveDetailed(
+      LocalMediaResolver.track(taggedAsset, title: 'Fallback'),
+    )).track;
     existing = (await library.createPlaylist('Offline set')).id;
     audio = ControlledAudioPlayer();
     audio.loaded.complete(const Duration(minutes: 3));
     PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
     PlayerService.instance.setLocalMediaResolver(LocalMediaResolver(library));
   });
+
+  void actionsTest(String description, WidgetTesterCallback body) {
+    testWidgets(description, (tester) async {
+      try {
+        await body(tester);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        for (var i = 0; i < 8; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.runAsync(
+          () => library.asset(song.raw['assetId'] as String),
+        );
+        await tester.pump();
+      }
+    });
+  }
 
   tearDownAll(() async {
     PlayerService.instance.setLocalMediaResolver(null);
@@ -122,15 +183,36 @@ void main() {
 
   Future<void> tap(WidgetTester tester, String text) async {
     final tooltip = find.byTooltip(text);
-    final target = tooltip.evaluate().isNotEmpty
-        ? tooltip.last
-        : find.text(text).last;
-    await tester.ensureVisible(target);
-    await tester.runAsync(() => tester.tap(target));
+    final target = tooltip.evaluate().isNotEmpty ? tooltip : find.text(text);
+    if (target.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(
+        find.text(text),
+        -200,
+        scrollable: find.byType(Scrollable).last,
+      );
+    }
+    await tester.ensureVisible(target.last);
+    await tester.runAsync(() => tester.tap(target.last));
     await tester.pump(const Duration(milliseconds: 600));
   }
 
-  testWidgets(
+  Future<void> finishAction(WidgetTester tester) async {
+    var done = false;
+    action!.then((_) => done = true);
+    for (var i = 0; i < 200 && !done; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(
+      done,
+      isTrue,
+      reason: 'Song action must settle while artwork reads drain',
+    );
+  }
+
+  actionsTest(
     'shared local song actions exclude remote operations and favorite in native library',
     (tester) async {
       await openMenu(tester);
@@ -138,10 +220,20 @@ void main() {
       for (final label in ['下载', '搜索歌词', '搜索封面', '分享歌曲', '播放 MV']) {
         expect(find.text(label), findsNothing);
       }
-      expect(find.text('歌词偏移'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('倍速调整'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('倍速调整'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('歌词偏移'),
+        -200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('歌词偏移'), findsOneWidget);
       await tap(tester, '收藏');
-      await tester.runAsync(() => action!);
+      await finishAction(tester);
       await tester.pumpAndSettle();
       expect(
         await tester.runAsync(() => library.isFavorite(song.id as String)),
@@ -153,7 +245,7 @@ void main() {
       );
       await openMenu(tester);
       await tap(tester, '取消收藏');
-      await tester.runAsync(() => action!);
+      await finishAction(tester);
       await tester.pumpAndSettle();
       expect(
         await tester.runAsync(() => library.isFavorite(song.id as String)),
@@ -164,7 +256,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  actionsTest(
     'shared player adds offline identity to existing native playlist without touching online store',
     (tester) async {
       await openMenu(tester);
@@ -198,7 +290,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  actionsTest(
     'shared player creates native destination atomically and retains it after reopen',
     (tester) async {
       await openMenu(tester);
@@ -258,7 +350,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  actionsTest(
     'shared player rejects mismatched identity without creating an empty destination',
     (tester) async {
       final before = (await tester.runAsync(() => library.playlists()))!;
@@ -302,8 +394,53 @@ void main() {
       expect(find.textContaining('local_library_asset_missing'), findsNothing);
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pumpAndSettle();
-      await tester.runAsync(() => action!);
+      await finishAction(tester);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  actionsTest(
+    'local identity shows filename quality and navigates real indexed artist and album',
+    (tester) async {
+      final identity = (await tester.runAsync(
+        () => TrackIdentityMenu.load(tagged),
+      ))!;
+      expect(identity.data['song']['title'], 'ID: 本地 · original-name.flac');
+      expect(identity.fileQuality!.label, '文件音质: 高解析无损');
+      expect(trackQualityBadge(tagged), 'HR');
+      expect(tagged.artists, ['Fixture artist']);
+      await openMenu(tester, track: tagged);
+      await tap(tester, '作者: Fixture artist');
+      await waitFor(tester, find.byType(CollectionView));
+      final artistView = tester.widget<CollectionView>(
+        find.byType(CollectionView),
+      );
+      expect(artistView.title, 'Fixture artist');
+      expect(
+        tester.widget<LocalTrackList>(find.byType(LocalTrackList)).artist,
+        'Fixture artist',
+      );
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      await finishAction(tester);
+      await openMenu(tester, track: tagged);
+      await tap(tester, '专辑: Fixture album');
+      await waitFor(tester, find.byType(CollectionView));
+      expect(
+        tester.widget<CollectionView>(find.byType(CollectionView)).title,
+        'Fixture album',
+      );
+      expect(
+        tester
+            .widget<LocalTrackList>(find.byType(LocalTrackList))
+            .album!
+            .trackCount,
+        1,
+      );
+      expect(audio.plays, 0);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      await finishAction(tester);
     },
   );
 
@@ -332,7 +469,7 @@ void main() {
   }
 
   for (final fromQueue in [false, true]) {
-    testWidgets(
+    actionsTest(
       'actual local ${fromQueue ? "queue" : "player"} opens shared song menu and native destination',
       (tester) async {
         tester.view.physicalSize = const Size(390, 844);
@@ -365,6 +502,7 @@ void main() {
         await waitFor(tester, find.byTooltip('歌曲选项'));
         expect(find.byTooltip('歌曲评论'), findsNothing);
         expect(find.byTooltip('播放音质'), findsNothing);
+        if (!fromQueue) expect(find.byTooltip('文件音质'), findsOneWidget);
         await tester.runAsync(() => tester.tap(find.byTooltip('歌曲选项').last));
         await waitFor(tester, find.text('加入歌单'));
         for (final label in ['下载', '搜索歌词', '搜索封面', '分享歌曲']) {
@@ -410,7 +548,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  actionsTest(
     'missing local binding reports recovery without showing online destinations',
     (tester) async {
       LibraryService.bindLocalLibrary(null);
@@ -443,7 +581,7 @@ void main() {
     },
   );
 
-  testWidgets('online song keeps original download and search actions', (
+  actionsTest('online song keeps original download and search actions', (
     tester,
   ) async {
     await openMenu(
@@ -459,7 +597,7 @@ void main() {
     }
     tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await tester.pumpAndSettle();
-    await tester.runAsync(() => action!);
+    await finishAction(tester);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

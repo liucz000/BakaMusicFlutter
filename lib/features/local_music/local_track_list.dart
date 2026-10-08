@@ -1,10 +1,10 @@
+import '../../widgets/track_actions.dart';
 import '../collections/collection_page.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 
 import 'package:scroll_to_index/scroll_to_index.dart';
 
-import '../../widgets/baka_menu.dart';
 import '../../widgets/music_track_tile.dart';
 
 import 'dart:async';
@@ -18,8 +18,6 @@ import '../../rust/bridge.dart';
 import '../../services/local_library_service.dart';
 import 'local_track_artwork.dart';
 import '../../widgets/music_search_decoration.dart';
-import '../../ui/adaptive/adaptive_page_route.dart';
-import 'local_playlists_page.dart';
 import 'local_playback_intent.dart';
 
 /// Bounded source browser with native favorites. Parent owns grants and playback.
@@ -80,9 +78,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
   LocalSource? _source;
   Map<String, LocalSource> _sources = {};
   String _query = '';
-  bool _favoritesOnly = false, _favoriteFailed = false;
-  bool _playlistAdded = false, _snapshotTooLarge = false;
-  final _favoriteBusy = <String>{};
+  bool _favoritesOnly = false;
+  bool _snapshotTooLarge = false;
   bool _loading = true, _failed = false, _playing = false, _playFailed = false;
   int _request = 0;
   int _ownerRevision = 0;
@@ -119,9 +116,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _search.clear();
         _query = '';
       }
-      _favoriteBusy.clear();
-      _favoriteFailed = false;
-      _playlistAdded = false;
     }
     if (scopeChanged ||
         oldWidget.library != widget.library ||
@@ -182,39 +176,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
   void _favoritesChanged() {
     if (_searchTimer?.isActive ?? false) return;
     _load(preserveScroll: true);
-  }
-
-  Future<void> _setFavorite(LocalMetadataEntry entry) async {
-    final library = widget.library;
-    final source = widget.source;
-    final ownerRevision = _ownerRevision;
-    final id = entry.asset.trackId;
-    if (!_favoriteBusy.add(id)) return;
-    setState(() => _favoriteFailed = false);
-    try {
-      await library.setFavorite(
-        trackId: id,
-        assetId: entry.asset.id,
-        favorite: !entry.favorite,
-      );
-      if (mounted && ownerRevision == _ownerRevision) {
-        await _load(preserveScroll: true);
-      }
-    } catch (_) {
-      if (mounted &&
-          ownerRevision == _ownerRevision &&
-          identical(widget.library, library) &&
-          widget.source == source) {
-        setState(() => _favoriteFailed = true);
-      }
-    } finally {
-      if (mounted &&
-          ownerRevision == _ownerRevision &&
-          identical(widget.library, library) &&
-          widget.source == source) {
-        setState(() => _favoriteBusy.remove(id));
-      }
-    }
   }
 
   Future<void> _load({
@@ -443,7 +404,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
                 artists: entry.metadata?.artists ?? const [],
                 album: entry.metadata?.album,
                 durationMs: entry.metadata?.durationMs,
-                raw: {'assetId': entry.asset.id},
+                raw: {
+                  'assetId': entry.asset.id,
+                  'localQuality': entry.metadata?.quality,
+                },
               ),
             )
             .toList(growable: false),
@@ -497,7 +461,10 @@ class _LocalTrackListState extends State<LocalTrackList> {
           artists: metadata?.artists ?? const [],
           album: metadata?.album,
           durationMs: metadata?.durationMs,
-          raw: {'assetId': entry.asset.id},
+          raw: {
+            'assetId': entry.asset.id,
+            'localQuality': entry.metadata?.quality,
+          },
         ),
       );
     } catch (_) {
@@ -506,24 +473,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
       }
     } finally {
       if (mounted) setState(() => _playing = false);
-    }
-  }
-
-  Future<void> _addToPlaylist(LocalMetadataEntry entry) async {
-    final ownerRevision = _ownerRevision;
-    final library = widget.library;
-    final onPlay = widget.onPlay;
-    final added = await Navigator.of(context).push<bool>(
-      AdaptivePageRoute<bool>(
-        builder: (_) => LocalPlaylistsPage(
-          library: library,
-          onPlay: onPlay,
-          addEntry: entry,
-        ),
-      ),
-    );
-    if (mounted && ownerRevision == _ownerRevision && added == true) {
-      setState(() => _playlistAdded = true);
     }
   }
 
@@ -604,8 +553,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
                     minHeight: 48,
                     onPressed: _loading || _playing ? null : _playSnapshot,
                   ),
-                if (_favoriteFailed) Text(tr('收藏更新失败，请重试。')),
-                if (_playlistAdded) Text(tr('已添加到歌单')),
                 if (widget.header != null && widget.source != null) ...[
                   Text(
                     tr('当前来源：{0}', [_source?.label ?? tr('本地曲目')]),
@@ -722,7 +669,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     artists: entry.metadata?.artists ?? const [],
     album: entry.metadata?.album,
     durationMs: entry.metadata?.durationMs,
-    raw: {'assetId': entry.asset.id},
+    raw: {'assetId': entry.asset.id, 'localQuality': entry.metadata?.quality},
   );
 
   Widget _collectionDetail(BuildContext context) {
@@ -829,8 +776,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
             children: [
               if (_loading) const CircularProgressIndicator(),
               if (_failed) Text(tr('曲目读取失败，请重试。')),
-              if (_favoriteFailed) Text(tr('收藏操作失败，请重试。')),
-              if (_playlistAdded) Text(tr('已加入歌单')),
               if (_source?.availability == LocalSourceAvailability.offline)
                 Text(tr('来源离线')),
               if (_source?.availability ==
@@ -870,6 +815,33 @@ class _LocalTrackListState extends State<LocalTrackList> {
         ),
       ),
     );
+  }
+
+  final _actionBusy = <String>{};
+  Future<void> _openActions(LocalMetadataEntry entry) async {
+    final owner = _ownerRevision;
+    final library = widget.library;
+    if (!_actionBusy.add(entry.asset.trackId)) return;
+    setState(() {});
+    try {
+      await showTrackActions(
+        context,
+        _collectionTrack(entry),
+        localLibrary: library,
+        onFeedback: (message) {
+          if (mounted &&
+              owner == _ownerRevision &&
+              identical(widget.library, library)) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(message)));
+          }
+        },
+      );
+      if (mounted && owner == _ownerRevision) await _load(preserveScroll: true);
+    } finally {
+      _actionBusy.remove(entry.asset.trackId);
+      if (mounted) setState(() {});
+    }
   }
 
   Widget _trackRow(BuildContext context, LocalMetadataEntry entry) {
@@ -919,27 +891,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-      trailing: BakaMenu<String>(
+      trailing: IconButton(
         key: ValueKey('local-favorite-${entry.asset.trackId}'),
         tooltip: tr('歌曲选项'),
-        onSelected: (action) =>
-            action == 'favorite' ? _setFavorite(entry) : _addToPlaylist(entry),
-        items: [
-          BakaMenuItem(
-            'favorite',
-            tr(entry.favorite ? '取消收藏' : '收藏'),
-            enabled: !_favoriteBusy.contains(entry.asset.trackId),
-            icon: entry.favorite
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
-          ),
-          BakaMenuItem(
-            'playlist',
-            tr('添加到歌单'),
-            icon: Icons.playlist_add_rounded,
-          ),
-        ],
-        child: const Icon(Icons.more_vert_rounded, size: 21),
+        onPressed: _actionBusy.contains(entry.asset.trackId)
+            ? null
+            : () => _openActions(entry),
+        icon: const Icon(Icons.more_vert_rounded, size: 21),
       ),
     );
   }

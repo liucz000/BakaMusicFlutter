@@ -1,3 +1,4 @@
+import '../../widgets/track_actions.dart';
 import 'local_collection_artwork.dart';
 import '../../services/plugin_discovery.dart';
 import '../library/library_overview_sections.dart';
@@ -453,7 +454,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     artists: item.track.metadata?.artists ?? const [],
     album: item.track.metadata?.album,
     durationMs: item.track.metadata?.durationMs,
-    raw: {'assetId': item.track.asset.id},
+    raw: {
+      'assetId': item.track.asset.id,
+      'localQuality': item.track.metadata?.quality,
+    },
   );
 
   Widget _collectionDetail(BuildContext context, LocalPlaylist selected) {
@@ -627,38 +631,52 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 13),
       ),
-      trailing: BakaMenu<String>(
-        tooltip: tr('歌曲选项'),
-        enabled: !disabled,
-        items: [
-          BakaMenuItem('up', tr('上移'), icon: Icons.arrow_upward_rounded),
-          BakaMenuItem('down', tr('下移'), icon: Icons.arrow_downward_rounded),
-          BakaMenuItem(
-            'remove',
-            tr('移出歌单'),
-            icon: Icons.playlist_remove_rounded,
-          ),
-        ],
-        onSelected: (action) => _run(() async {
-          if (action == 'remove') {
-            await widget.library.setPlaylistTrack(
-              selected.id,
-              trackId: item.track.asset.trackId,
-              assetId: item.track.asset.id,
-              present: false,
-            );
-          } else {
-            await widget.library.movePlaylistTrack(
-              selected.id,
-              trackId: item.track.asset.trackId,
-              assetId: item.track.asset.id,
-              expectedPosition: item.position,
-              up: action == 'up',
-            );
-          }
-          if (mounted) await _load();
-        }),
-      ),
+      onMore: disabled
+          ? null
+          : () async {
+              await showTrackActions(
+                context,
+                _memberTrack(item),
+                localLibrary: widget.library,
+                extraItems: [
+                  BakaMenuItem(
+                    'up',
+                    tr('上移'),
+                    icon: Icons.arrow_upward_rounded,
+                  ),
+                  BakaMenuItem(
+                    'down',
+                    tr('下移'),
+                    icon: Icons.arrow_downward_rounded,
+                  ),
+                  BakaMenuItem(
+                    'remove',
+                    tr('移出歌单'),
+                    icon: Icons.playlist_remove_rounded,
+                  ),
+                ],
+                onExtraAction: (action) => _run(() async {
+                  if (action == 'remove') {
+                    await widget.library.setPlaylistTrack(
+                      selected.id,
+                      trackId: item.track.asset.trackId,
+                      assetId: item.track.asset.id,
+                      present: false,
+                    );
+                  } else {
+                    await widget.library.movePlaylistTrack(
+                      selected.id,
+                      trackId: item.track.asset.trackId,
+                      assetId: item.track.asset.id,
+                      expectedPosition: item.position,
+                      up: action == 'up',
+                    );
+                  }
+                  if (mounted) await _load();
+                }),
+              );
+              if (mounted && !_failed) await _load();
+            },
     );
   }
 

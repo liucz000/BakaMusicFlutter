@@ -2,7 +2,7 @@
 //! Limits bound I/O and response text, not wall-clock latency or total allocator use.
 use lofty::{
     config::ParseOptions,
-    file::{AudioFile, TaggedFileExt},
+    file::{AudioFile, FileType, TaggedFileExt},
     probe::Probe,
     tag::{Accessor, ItemKey},
 };
@@ -120,10 +120,20 @@ fn text(value: &str) -> Option<String> {
 /// A bounded container probe is separate from complete metadata extraction.
 /// Recognizing a header is not proof of successful playback.
 pub(super) fn recognizes_audio(file: io::Result<File>) -> bool {
-    let Ok(mut file) = file else { return false; };
-    if file.seek(SeekFrom::Start(0)).is_err() { return false; }
-    let mut reader = Budget { inner: file, bytes: 4096, ops: 256, exhausted: false };
-    let recognized = Probe::new(&mut reader).guess_file_type()
+    let Ok(mut file) = file else {
+        return false;
+    };
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return false;
+    }
+    let mut reader = Budget {
+        inner: file,
+        bytes: 4096,
+        ops: 256,
+        exhausted: false,
+    };
+    let recognized = Probe::new(&mut reader)
+        .guess_file_type()
         .is_ok_and(|p| p.file_type().is_some());
     recognized && !reader.exhausted
 }
@@ -139,7 +149,7 @@ pub(super) fn read_file(file: io::Result<File>, name: &Path) -> Value {
     let unavailable = |status| {
         json!({"status":status,"title":fallback,"artists":[],
         "releaseDate":null,"recordingDate":null,"originalReleaseDate":null,
-        "album":null,"albumArtists":[],"discNumber":null,"trackNumber":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
+        "fileName":path.file_name().and_then(|n| n.to_str()),"album":null,"albumArtists":[],"discNumber":null,"trackNumber":null,"durationMs":null,"sampleRate":null,"channels":null,"bitDepth":null})
     };
     let Ok(mut file) = file else {
         return unavailable("unavailable");
@@ -203,7 +213,33 @@ pub(super) fn read_file(file: io::Result<File>, name: &Path) -> Value {
     let duration = u64::try_from(properties.duration().as_millis())
         .ok()
         .filter(|v| *v > 0);
+    let format = match file.file_type() {
+        FileType::Flac => "FLAC",
+        FileType::Ape => "APE",
+        FileType::Wav => "WAV",
+        FileType::Aiff => "AIFF",
+        FileType::Mp4 => "M4A",
+        FileType::Mpeg => "MPEG",
+        FileType::Aac => "AAC",
+        FileType::Opus => "Opus",
+        FileType::Vorbis => "Vorbis",
+        FileType::WavPack => "WavPack",
+        FileType::Speex => "Speex",
+        FileType::Mpc => "Musepack",
+        _ => "Unknown",
+    };
+    let (codec, lossless, quality_format) = codec_details(file.file_type(), &mut reader);
+
+    let bitrate = properties.audio_bitrate(); // kbps, never inferred from file size.
+    let quality = quality_tier(
+        lossless,
+        quality_format,
+        properties.sample_rate(),
+        properties.bit_depth(),
+        bitrate,
+    );
     json!({"status":"parsed","title":title,"artists":artists,"album":album,
+        "fileName":path.file_name().and_then(|n| n.to_str()),"format":format,"codec":codec,"bitrateKbps":bitrate.filter(|b| *b > 0),"quality":quality,
         "albumArtists":album_artists,"discNumber":disc_number,"trackNumber":track_number,
         "releaseDate":release_date,"recordingDate":recording_date,"originalReleaseDate":original_release_date,
         "durationMs":duration,"sampleRate":properties.sample_rate(),
@@ -319,8 +355,141 @@ fn cache_artwork(bytes: &[u8], cache: &Path) -> Option<String> {
         .map(|u| u.to_string())
 }
 
+// Retain codec-specific evidence discarded by TaggedFile's generic properties.
+// The second read shares the same byte/operation budget and never reads artwork.
+fn codec_details(
+    format: FileType,
+    reader: &mut Budget<File>,
+) -> (Option<&'static str>, bool, FileType) {
+    use lofty::iff::{
+        aiff::{AiffCompressionType, AiffFile},
+        wav::{WavFile, WavFormat},
+    };
+    use lofty::mp4::{Mp4Codec, Mp4File};
+    use lofty::wavpack::WavPackFile;
+    let options = ParseOptions::new().read_cover_art(false);
+    if matches!(format, FileType::Flac | FileType::Ape) {
+        return (
+            Some(if format == FileType::Flac {
+                "FLAC"
+            } else {
+                "APE"
+            }),
+            true,
+            format,
+        );
+    }
+    if reader.seek(SeekFrom::Start(0)).is_err() {
+        return (None, false, format);
+    }
+    match format {
+        FileType::Wav => {
+            WavFile::read_from(reader, options)
+                .ok()
+                .map(|f| match f.properties().format() {
+                    WavFormat::PCM => (Some("PCM"), true, format),
+                    WavFormat::IEEE_FLOAT => (Some("Float PCM"), true, format),
+                    _ => (None, false, format),
+                })
+        }
+        FileType::Mp4 => Mp4File::read_from(reader, options)
+            .ok()
+            .and_then(|f| f.properties().codec())
+            .map(|codec| match codec {
+                Mp4Codec::ALAC => (Some("ALAC"), true, format),
+                Mp4Codec::FLAC => (Some("FLAC"), true, format),
+                Mp4Codec::AAC => (Some("AAC"), false, FileType::Aac),
+                Mp4Codec::MP3 => (Some("MP3"), false, FileType::Mpeg),
+                _ => (None, false, format),
+            }),
+        FileType::WavPack => WavPackFile::read_from(reader, options)
+            .ok()
+            .map(|f| (Some("WavPack"), f.properties().is_lossless(), format)),
+        FileType::Aiff => AiffFile::read_from(reader, options).ok().map(|f| {
+            let lossless = matches!(
+                f.properties().compression_type(),
+                None | Some(
+                    AiffCompressionType::None
+                        | AiffCompressionType::sowt
+                        | AiffCompressionType::fl32
+                        | AiffCompressionType::fl64
+                        | AiffCompressionType::FL32
+                )
+            );
+            (if lossless { Some("PCM") } else { None }, lossless, format)
+        }),
+        _ => None,
+    }
+    .unwrap_or((None, false, format))
+}
+
+/// File quality only, independent of decoder/output/device settings.
+fn quality_tier(
+    lossless: bool,
+    format: FileType,
+    rate: Option<u32>,
+    bits: Option<u8>,
+    bitrate: Option<u32>,
+) -> Option<&'static str> {
+    if lossless {
+        return Some(
+            if rate.is_some_and(|r| r > 48_000) && bits.is_some_and(|b| b > 16) {
+                "HR"
+            } else {
+                "SQ"
+            },
+        );
+    }
+    if matches!(
+        format,
+        FileType::Mpeg | FileType::Aac | FileType::Opus | FileType::Vorbis | FileType::Mpc
+    ) && bitrate.is_some_and(|b| b > 0)
+    {
+        return Some(if bitrate.is_some_and(|b| b >= 320) {
+            "HQ"
+        } else {
+            "standard"
+        });
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quality_requires_actual_codec_and_properties() {
+        use super::*;
+        assert_eq!(
+            quality_tier(true, FileType::Flac, Some(96_000), Some(24), None),
+            Some("HR")
+        );
+        assert_eq!(
+            quality_tier(true, FileType::Flac, Some(44_100), Some(16), None),
+            Some("SQ")
+        );
+        assert_eq!(
+            quality_tier(true, FileType::Flac, Some(96_000), Some(16), None),
+            Some("SQ")
+        );
+        assert_eq!(
+            quality_tier(false, FileType::Mpeg, Some(96_000), None, Some(320)),
+            Some("HQ")
+        );
+        assert_eq!(
+            quality_tier(false, FileType::Mpeg, Some(44_100), None, Some(128)),
+            Some("standard")
+        );
+        assert_eq!(
+            quality_tier(false, FileType::Mp4, Some(96_000), Some(24), Some(1500)),
+            None
+        );
+        assert_eq!(
+            quality_tier(false, FileType::WavPack, Some(96_000), Some(24), Some(1500)),
+            None
+        );
+        assert_eq!(quality_tier(false, FileType::Wav, None, None, None), None);
+    }
+
     use super::super::lyrics::{BYTE_LIMIT as LYRIC_BUDGET, read as lyrics};
     use super::*;
     use std::io::Cursor;
@@ -519,6 +688,10 @@ mod tests {
         assert_eq!(plain["sampleRate"], 8000);
         assert_eq!(plain["channels"], 1);
         assert_eq!(plain["bitDepth"], 16);
+        assert_eq!(plain["fileName"], "无标签.wav");
+        assert_eq!(plain["format"], "WAV");
+        assert_eq!(plain["codec"], "PCM");
+        assert_eq!(plain["quality"], "SQ");
         let mut info = b"INFO".to_vec();
         for (key, value) in [
             (b"INAM", b"Tagged title\0".as_slice()),

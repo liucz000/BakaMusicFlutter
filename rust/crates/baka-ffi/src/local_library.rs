@@ -127,6 +127,7 @@ enum Command {
 )]
 enum Action {
     Asset { asset_id: String },
+    TrackDetails { asset_id: String },
     CreateSource {},
     RegisterSource {
         label: String,
@@ -761,6 +762,7 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             json!(library.set_source_availability(&source, counter(&generation)?, &availability)?)
         }
         Action::Asset { asset_id } => json!(library.asset(&asset_id)?),
+        Action::TrackDetails { asset_id } => library.track_details(&asset_id)?,
         Action::CreateSource {} => json!({"sourceId":library.create_source()?}),
         Action::Sources { after_id, limit } => json!(library.sources(after_id.as_deref(), limit)?),
         Action::StartScan { source } => {

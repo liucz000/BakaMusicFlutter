@@ -9,7 +9,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../features/search/search_page.dart';
 import '../services/backup_file_service.dart';
 import '../download/download_postprocess.dart';
-import 'track_artwork.dart';
+import 'saved_track_artwork.dart';
 import 'track_download_icon.dart';
 import 'track_action_icon.dart';
 import 'lyric_offset_sheet.dart';
@@ -20,6 +20,7 @@ import 'track_identity_menu.dart';
 
 import '../data/model/models.dart';
 import '../services/library_service.dart';
+import '../services/local_library_service.dart';
 import '../services/player_service.dart';
 import '../services/track_share_service.dart';
 import '../rust/bridge.dart';
@@ -31,8 +32,13 @@ Future<void> showTrackActions(
   Track track, {
   Future<void> Function()? onRemove,
   bool fromPlayer = false,
+  LocalLibraryService? localLibrary,
   void Function(String message)? onFeedback,
+  List<BakaMenuItem<String>> extraItems = const [],
+  Future<void> Function(String action)? onExtraAction,
 }) async {
+  final ownerRoute = ModalRoute.of(context);
+  bool ownerActive() => context.mounted && (ownerRoute?.isCurrent ?? true);
   void feedback(String message) {
     if (!context.mounted) return;
     if (onFeedback != null) {
@@ -45,22 +51,24 @@ Future<void> showTrackActions(
 
   TrackIdentityMenu? identity;
   try {
-    if (!track.isLocal) identity = await TrackIdentityMenu.load(track);
+    identity = await TrackIdentityMenu.load(track, localLibrary: localLibrary);
   } catch (e) {
     if (!context.mounted) return;
-    feedback(tr("歌曲信息加载失败：{0}", [e]));
+    if (!track.isLocal) feedback(tr("歌曲信息加载失败：{0}", [e]));
   }
-  if (!context.mounted) return;
+  if (!context.mounted || !ownerActive()) return;
   final bool favorite;
   try {
-    favorite = await LibraryService.instance.isFavorite(track);
+    favorite = track.isLocal && localLibrary != null
+        ? await localLibrary.isFavorite(track.id as String)
+        : await LibraryService.instance.isFavorite(track);
   } catch (e) {
     feedback(
       track.isLocal ? tr("本地曲库暂时不可用，请返回曲库后重试。") : tr("收藏状态加载失败：{0}", [e]),
     );
     return;
   }
-  if (!context.mounted) return;
+  if (!context.mounted || !ownerActive()) return;
   final action = await showBakaChoices<String>(
     context,
     title: track.title,
@@ -68,7 +76,7 @@ Future<void> showTrackActions(
       padding: const EdgeInsets.fromLTRB(24, 18, 24, 12),
       child: Row(
         children: [
-          TrackArtwork(url: track.artwork, size: 56),
+          SavedTrackArtwork(track: track, size: 56),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -133,6 +141,7 @@ Future<void> showTrackActions(
     ],
     items: [
       ...?identity?.items,
+      ...extraItems,
       if (!track.isLocal && track.platform != '本地')
         BakaMenuItem('share', tr("分享歌曲"), icon: Icons.share_rounded),
       if (!track.isLocal &&
@@ -189,8 +198,16 @@ Future<void> showTrackActions(
         ),
     ],
   );
-  if (action == null || !context.mounted) return;
+  // A modal's completion precedes the navigator's next route-history flush.
+  // Its owner remains active while isCurrent may still be false in this tick.
+  if (action == null || !context.mounted || ownerRoute?.isActive == false) {
+    return;
+  }
   try {
+    if (extraItems.any((item) => item.value == action)) {
+      await onExtraAction?.call(action);
+      return;
+    }
     if (action.startsWith('identity:')) {
       await identity!.handle(context, action);
       return;
@@ -324,7 +341,15 @@ Future<void> showTrackActions(
         feedback(queueInsertionMessage(result, track.title));
         return;
       case 'favorite':
-        await LibraryService.instance.toggleFavorite(track);
+        if (track.isLocal && localLibrary != null) {
+          await localLibrary.setFavorite(
+            trackId: track.id as String,
+            assetId: track.raw['assetId'] as String,
+            favorite: !favorite,
+          );
+        } else {
+          await LibraryService.instance.toggleFavorite(track);
+        }
         return;
       case 'download':
         final choice = await showTrackQualityPicker(
@@ -352,7 +377,9 @@ Future<void> showTrackActions(
         await onRemove!();
       case 'playlist':
         if (track.isLocal) {
-          final library = await LibraryService.instance.localLibraryFor(track);
+          final library =
+              localLibrary ??
+              await LibraryService.instance.localLibraryFor(track);
           if (!context.mounted) return;
           final added = await Navigator.of(context).push<bool>(
             AdaptivePageRoute<bool>(

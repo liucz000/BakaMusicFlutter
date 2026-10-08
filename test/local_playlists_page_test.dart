@@ -1,3 +1,8 @@
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+
 import 'support/local_collection_setup.dart';
 
 import 'dart:async';
@@ -33,6 +38,31 @@ Map<String, dynamic> trackJson(String id, {bool available = true}) => {
 };
 
 class Playlists extends Fake implements LocalLibraryService {
+  @override
+  Future<LocalAsset> asset(String id) async =>
+      LocalAsset.fromJson(trackJson(id)['asset'] as Map<String, dynamic>);
+  @override
+  Future<Map<String, dynamic>> trackDetails(String id) async => {
+    'asset': trackJson(id)['asset'],
+    'metadata': {'fileName': '$id.flac'},
+    'albumGroup': null,
+  };
+  @override
+  Future<bool> isFavorite(String trackId) async =>
+      favoriteIds.contains(trackId.replaceFirst('track-', ''));
+  @override
+  Future<void> setFavorite({
+    required String trackId,
+    required String assetId,
+    required bool favorite,
+  }) async {
+    if (favorite) {
+      favoriteIds.add(assetId);
+    } else {
+      favoriteIds.remove(assetId);
+    }
+  }
+
   final favoriteIds = <String>{'a', 'b'};
   String? favoriteQuery;
   int favoriteReads = 0;
@@ -184,6 +214,13 @@ class Playlists extends Fake implements LocalLibraryService {
   }) async => [LocalMetadataEntry.fromJson(trackJson('a'))];
 }
 
+class DelayedSongDetails extends Playlists {
+  final identityPending = Completer<Map<String, dynamic>>();
+  @override
+  Future<Map<String, dynamic>> trackDetails(String id) =>
+      identityPending.future;
+}
+
 class Routes extends NavigatorObserver {
   Route<dynamic>? last;
   @override
@@ -326,9 +363,172 @@ Future<void> tapText(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> expectPainted(WidgetTester tester, Key key) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+  final colors = (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    final bytes = (await image.toByteData(format: ImageByteFormat.rawRgba))!;
+    final values = <int>[];
+    for (final fx in [.2, .5, .8]) {
+      for (final fy in [.2, .4, .6]) {
+        final offset =
+            ((image.height * fy).floor() * image.width +
+                (image.width * fx).floor()) *
+            4;
+        values.add(
+          bytes.getUint8(offset) +
+              bytes.getUint8(offset + 1) +
+              bytes.getUint8(offset + 2),
+        );
+      }
+    }
+    image.dispose();
+    return values;
+  }))!;
+  expect(
+    colors.any((v) => v > 15),
+    isTrue,
+    reason: 'Collection/menu content must remain painted, not a black frame',
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
+  testWidgets(
+    'leaving detail during song info load cannot attach an orphan menu',
+    (tester) async {
+      final library = DelayedSongDetails()..titles['p'] = 'Evening';
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            navigatorKey: nav,
+            home: const Scaffold(body: Text('Library origin')),
+          ),
+        ),
+      );
+      nav.currentState!.push(
+        AdaptivePageRoute<void>(
+          builder: (_) => LocalPlaylistsPage(
+            library: library,
+            initialPlaylist: LocalPlaylist.fromJson({
+              'id': 'p',
+              'title': 'Evening',
+              'trackCount': 2,
+            }),
+            onPlay: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('歌曲选项').last);
+      await tester.pump();
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      library.identityPending.complete({
+        'asset': {'trackId': 'track-b', 'sourceId': 's'},
+        'metadata': {'fileName': 'b.flac'},
+        'albumGroup': null,
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Library origin'), findsOneWidget);
+      expect(find.text('加入歌单'), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'song menu back retains detail and origin $size $brightness',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final library = Playlists()..titles['p'] = 'Evening';
+          final nav = GlobalKey<NavigatorState>();
+          const capture = ValueKey('song-menu-back-frame');
+          await tester.pumpWidget(
+            MiuixSystemTheme(
+              child: RepaintBoundary(
+                key: capture,
+                child: MaterialApp(
+                  navigatorKey: nav,
+                  theme: ThemeData(
+                    brightness: brightness,
+                    platform: TargetPlatform.android,
+                    pageTransitionsTheme: appPageTransitionsTheme,
+                  ),
+                  home: const Scaffold(body: Text('Library origin')),
+                ),
+              ),
+            ),
+          );
+          nav.currentState!.push(
+            AdaptivePageRoute<void>(
+              builder: (_) => LocalPlaylistsPage(
+                library: library,
+                initialPlaylist: LocalPlaylist.fromJson({
+                  'id': 'p',
+                  'title': 'Evening',
+                  'trackCount': 2,
+                }),
+                onPlay: (_) async {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.byTooltip('歌曲选项').last);
+          await tester.tap(find.byTooltip('歌曲选项').last);
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsOneWidget);
+          await expectPainted(tester, capture);
+          Future<void> event(String method, [double progress = 0]) async {
+            await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+              'flutter/backgesture',
+              const StandardMethodCodec().encodeMethodCall(
+                MethodCall(method, {
+                  'touchOffset': [5.0 + progress * 300, 160.0],
+                  'progress': progress,
+                  'swipeEdge': 0,
+                }),
+              ),
+              (_) {},
+            );
+          }
+
+          await event('startBackGesture');
+          await event('updateBackGestureProgress', .25);
+          await tester.pump(const Duration(milliseconds: 80));
+          await expectPainted(tester, capture);
+          await event('cancelBackGesture');
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsOneWidget);
+          await event('startBackGesture');
+          await event('updateBackGestureProgress', .8);
+          await tester.pump(const Duration(milliseconds: 80));
+          await expectPainted(tester, capture);
+          await event('commitBackGesture');
+          await tester.pump();
+          await expectPainted(tester, capture);
+          await tester.pump(const Duration(milliseconds: 80));
+          await expectPainted(tester, capture);
+          await tester.pumpAndSettle();
+          expect(find.text('加入歌单'), findsNothing);
+          expect(find.byType(CollectionView), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          await expectPainted(tester, capture);
+          await tester.pumpAndSettle();
+          expect(find.text('Library origin'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets(
     'playlist menu opens rename and keeps deletion behind confirmation',
     (tester) async {
@@ -993,7 +1193,7 @@ void main() {
       await tester.ensureVisible(find.byTooltip('歌曲选项'));
       await tester.tap(find.byTooltip('歌曲选项'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('添加到歌单'));
+      await tester.tap(find.text('加入歌单'));
       await tester.pumpAndSettle();
       await showPlaylistEditor(tester);
       await tester.enterText(
@@ -1039,8 +1239,8 @@ void main() {
       await tester.ensureVisible(find.byTooltip('歌曲选项').first);
       await tester.tap(find.byTooltip('歌曲选项').first);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('添加到歌单'));
-      await tester.tap(find.text('添加到歌单'));
+      await tester.ensureVisible(find.text('加入歌单'));
+      await tester.tap(find.text('加入歌单'));
       await tester.pump();
       expect(observer.last, isA<AdaptivePageRoute<bool>>());
       expect(tester.takeException(), isNull);

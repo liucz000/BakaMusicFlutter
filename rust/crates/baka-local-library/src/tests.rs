@@ -1158,3 +1158,29 @@ fn all_metadata_search_is_bounded_cross_source_and_retains_offline_identity() {
         4
     );
 }
+
+#[test]
+fn track_details_retain_offline_asset_and_exact_album_membership() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true)
+        .unwrap();
+    let asset = lib.page(&source, None, 1).unwrap().remove(0);
+    let mut metadata = parsed_metadata("Title");
+    metadata["fileName"] = serde_json::json!("one.flac");
+    metadata["format"] = serde_json::json!("FLAC");
+    metadata["codec"] = serde_json::json!("FLAC");
+    metadata["quality"] = serde_json::json!("SQ");
+    assert!(lib.store_metadata(&asset, generation, &metadata).unwrap());
+    let details = lib.track_details(&asset.id).unwrap();
+    assert_eq!(details["asset"]["trackId"], asset.track_id);
+    assert_eq!(details["metadata"]["fileName"], "one.flac");
+    assert_eq!(details["albumGroup"]["trackCount"], 1);
+    assert_eq!(details["albumGroup"]["displayAlbum"], "Album");
+    lib.set_source_availability(&source, generation, "offline")
+        .unwrap();
+    assert_eq!(lib.track_details(&asset.id).unwrap()["metadata"], metadata);
+    assert!(lib.track_details("missing").is_err());
+    metadata["quality"] = serde_json::json!("invented-tier");
+    assert!(lib.store_metadata(&asset, generation, &metadata).is_err());
+}

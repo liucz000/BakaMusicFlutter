@@ -5,6 +5,7 @@ import '../data/model/models.dart';
 import '../rust/bridge.dart';
 import '../services/quality_resolver.dart';
 import '../ui/adaptive/adaptive_sheet.dart';
+import 'track_identity_menu.dart';
 
 Future<(Track, String)?> showTrackQualityPicker(
   BuildContext context,
@@ -21,6 +22,56 @@ Future<(Track, String)?> showTrackQualityPicker(
     load: () => RustBridge.instance.qualityChoicesFor(track),
   ),
 );
+
+/// Local files have one original quality; this sheet never offers transcoding
+/// or sends a local asset to the online quality resolver.
+Future<void> showLocalTrackQualityDetails(
+  BuildContext context,
+  Track track, {
+  required Widget playbackDetails,
+}) {
+  final info = TrackIdentityMenu.load(track);
+  return showAppAdaptiveSheet<void>(
+    context,
+    builder: (context) => AdaptiveSheetBody(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
+              child: Text(
+                tr('文件音质'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            FutureBuilder<TrackIdentityMenu>(
+              future: info,
+              builder: (context, snapshot) {
+                final item = snapshot.data?.fileQuality;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 8,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item?.label ?? tr('文件信息暂不可用')),
+                      if (item?.summary != null) Text(item!.summary!),
+                    ],
+                  ),
+                );
+              },
+            ),
+            playbackDetails,
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 /// Shared playback/download sheet. No leading or selection icons.
 class TrackQualityPicker extends StatefulWidget {

@@ -145,27 +145,35 @@ Future<T?> showBakaChoices<T>(
                 children: [
                   for (final item in quickActions)
                     Expanded(
-                      child: Column(
-                        children: [
-                          Tooltip(
-                            message: item.label,
-                            child: MiuixIconButton(
-                              onPressed: item.enabled
-                                  ? () =>
-                                        Navigator.pop(sheetContext, item.value)
-                                  : null,
-                              child:
-                                  item.buildIcon(context, size: 26) ??
-                                  const SizedBox.square(dimension: 26),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: item.enabled
+                            ? () => Navigator.pop(sheetContext, item.value)
+                            : null,
+                        child: Column(
+                          children: [
+                            Tooltip(
+                              message: item.label,
+                              child: MiuixIconButton(
+                                onPressed: item.enabled
+                                    ? () => Navigator.pop(
+                                        sheetContext,
+                                        item.value,
+                                      )
+                                    : null,
+                                child:
+                                    item.buildIcon(context, size: 26) ??
+                                    const SizedBox.square(dimension: 26),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            item.label,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Text(
+                              item.label,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                 ],

@@ -767,12 +767,27 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     builder: (context, actual, _) => ValueListenableBuilder<String>(
       valueListenable: _player.preferredQualityNotifier,
       builder: (context, preferred, _) => IconButton(
-        tooltip: tr("播放音质"),
+        tooltip: tr(
+          _player.currentTrack.value?.isLocal == true || widget.localWorkspace
+              ? "文件音质"
+              : "播放音质",
+        ),
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         onPressed: _player.currentTrack.value == null
             ? null
             : () async {
                 final track = _player.currentTrack.value!;
+                if (track.isLocal) {
+                  await showLocalTrackQualityDetails(
+                    context,
+                    track,
+                    playbackDetails: AudioPlaybackDetails(
+                      source: _player.handler.audioInfo,
+                      inspect: _player.handler.player.audioDiagnostics,
+                    ),
+                  );
+                  return;
+                }
                 final choice = await showTrackQualityPicker(
                   context,
                   track,
@@ -809,7 +824,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           height: 24,
           child: Center(
             child: Text(
-              qualityAbbreviation(actual ?? preferred),
+              _player.currentTrack.value?.isLocal == true
+                  ? switch (_player.currentTrack.value!.raw['localQuality']) {
+                      'HR' => 'HR',
+                      'SQ' => 'SQ',
+                      'HQ' => 'HQ',
+                      'standard' => tr('标准'),
+                      _ => tr('本地'),
+                    }
+                  : qualityAbbreviation(actual ?? preferred),
               textScaler: TextScaler.noScaling,
               style: TextStyle(
                 color: _player.currentTrack.value == null
@@ -838,7 +861,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   Widget _bottomActions() => Row(
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
-      if (!widget.localWorkspace) _qualityButton(),
+      _qualityButton(),
       ValueListenableBuilder<bool>(
         valueListenable: _player.shuffleNotifier,
         builder: (_, active, _) => IconButton(

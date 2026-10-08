@@ -21,6 +21,11 @@ struct Metadata {
     sample_rate: Option<u32>,
     channels: Option<u8>,
     bit_depth: Option<u8>,
+    file_name: Option<String>,
+    format: Option<String>,
+    codec: Option<String>,
+    bitrate_kbps: Option<u32>,
+    quality: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +36,45 @@ pub struct MetadataEntry {
     pub favorite: bool,
 }
 impl Library {
+    /// One indexed identity lookup; readable without granting source access.
+    pub fn track_details(&self, id: &str) -> Result<Value> {
+        let asset = self.asset(id)?;
+        let payload: Option<String> = self
+            .db
+            .query_row(
+                "SELECT payload FROM track_metadata WHERE asset_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        let metadata: Value = payload
+            .map(|p| serde_json::from_str(&p))
+            .transpose()?
+            .unwrap_or(Value::Null);
+        let key: Option<String> = self
+            .db
+            .query_row(
+                "SELECT candidate_key FROM album_memberships WHERE asset_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let album = if let Some(key) = key {
+            let count: i64 = self.db.query_row(
+                "SELECT COUNT(*) FROM album_memberships WHERE source_id=?1 AND candidate_key=?2",
+                params![asset.source_id, key],
+                |r| r.get(0),
+            )?;
+            serde_json::json!({"key":key,"candidate":serde_json::from_str::<Value>(&key)?,
+                "trackCount":count,"displayAlbum":metadata["album"],
+                "displayAlbumArtists":metadata["albumArtists"].as_array().cloned().unwrap_or_default()})
+        } else {
+            Value::Null
+        };
+        Ok(serde_json::json!({"asset":asset,"metadata":metadata,"albumGroup":album}))
+    }
+
     /// False means stale input. Failed transactions leave both payload and revision intact.
     pub fn store_metadata(
         &mut self,
@@ -40,11 +84,28 @@ impl Library {
     ) -> Result<bool> {
         let metadata: Metadata = serde_json::from_value(payload.clone())?;
         let valid_text = |s: &str| !s.trim().is_empty() && s.chars().count() <= 4096;
-        if metadata.status != "parsed"
+        if metadata
+            .file_name
+            .as_deref()
+            .is_some_and(|s| !valid_text(s) || s.contains(['/', '\\', '\0']))
+            || metadata.format.as_deref().is_some_and(|s| !valid_text(s))
+            || metadata.codec.as_deref().is_some_and(|s| !valid_text(s))
+            || metadata.bitrate_kbps == Some(0)
+            || metadata
+                .quality
+                .as_deref()
+                .is_some_and(|q| !["HR", "SQ", "HQ", "standard"].contains(&q))
+            || metadata.status != "parsed"
             || metadata.album_artists.len() > 32
             || metadata.album_artists.iter().any(|s| !valid_text(s))
-            || [&metadata.release_date, &metadata.recording_date, &metadata.original_release_date]
-                .into_iter().flatten().any(|s| !valid_text(s))
+            || [
+                &metadata.release_date,
+                &metadata.recording_date,
+                &metadata.original_release_date,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|s| !valid_text(s))
             || metadata.disc_number == Some(0)
             || metadata.track_number == Some(0)
             || metadata.artists.len() > 32
@@ -101,7 +162,10 @@ impl Library {
                 search_text=excluded.search_text",
                 params![expected.id, serialized, search_text],
             )?;
-            tx.execute("DELETE FROM artist_memberships WHERE asset_id=?1", [&expected.id])?;
+            tx.execute(
+                "DELETE FROM artist_memberships WHERE asset_id=?1",
+                [&expected.id],
+            )?;
             albums::index_asset(&tx, &expected.source_id, &expected.id, Some(payload))?;
             for artist in &metadata.artists {
                 tx.execute(

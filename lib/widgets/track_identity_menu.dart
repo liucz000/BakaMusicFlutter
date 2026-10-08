@@ -7,15 +7,44 @@ import '../data/model/models.dart';
 import '../features/collections/collection_page.dart';
 import '../rust/bridge.dart';
 import '../services/plugin_discovery.dart';
+import '../services/library_service.dart';
+import '../services/local_library_service.dart';
+import '../services/player_service.dart';
+import '../features/local_music/local_track_list.dart';
 import 'baka_menu.dart';
 
-/// Rust owns all field aliases, formatting, copy payloads and navigation data.
+/// Native storage/providers own identity and album grouping; the host renders
+/// localized headings and adapts native entities into the shared detail route.
 class TrackIdentityMenu {
   TrackIdentityMenu(this.data, this.platform);
   final Map<String, dynamic> data;
   final String platform;
 
-  static Future<TrackIdentityMenu> load(Track track) async {
+  static Future<TrackIdentityMenu> load(
+    Track track, {
+    LocalLibraryService? localLibrary,
+  }) async {
+    if (track.isLocal) {
+      final library =
+          localLibrary ??
+          await (await LibraryService.open()).localLibraryFor(track);
+      final assetId = track.raw['assetId'] as String;
+      var details = await library.trackDetails(assetId);
+      if ((details['asset'] as Map)['trackId'] != track.id) {
+        throw StateError('local_playback_identity_mismatch');
+      }
+      // Old indexes lack names/quality. Refresh only this explicitly opened
+      // original through the platform's existing authorization adapter.
+      if ((details['metadata'] as Map?)?['fileName'] == null) {
+        try {
+          await library.resolveMetadata(assetId);
+          details = await library.trackDetails(assetId);
+        } catch (_) {
+          /* Offline metadata remains useful. */
+        }
+      }
+      return _LocalTrackIdentityMenu(details, library, track);
+    }
     final result = await RustBridge.instance.callEntry(
       track.platform,
       '__musicIdentity',
@@ -44,6 +73,8 @@ class TrackIdentityMenu {
         ? tr(message, [title.substring(prefix.length)])
         : title;
   }
+
+  BakaMenuItem<String>? get fileQuality => null;
 
   List<BakaMenuItem<String>> get items => [
     BakaMenuItem(
@@ -155,4 +186,113 @@ class TrackIdentityMenu {
       }
     }
   }
+}
+
+class _LocalTrackIdentityMenu extends TrackIdentityMenu {
+  _LocalTrackIdentityMenu(this.details, this.library, Track track)
+    : super(_data(details, track), Track.localPlatform);
+  final Map<String, dynamic> details;
+  final LocalLibraryService library;
+
+  static Map<String, dynamic> _data(Map<String, dynamic> details, Track track) {
+    final metadata = details['metadata'] as Map?;
+    final asset = details['asset'] as Map;
+    final fileName = metadata?['fileName'] as String?;
+    final authors =
+        (metadata?['artists'] as List?)?.cast<String>() ?? track.artists;
+    final album = metadata?['album'] as String? ?? track.album;
+    return {
+      'song': {
+        'title': 'ID: ${tr("本地")} · ${fileName ?? tr("文件名暂不可用")}',
+        'copy': fileName ?? track.title,
+      },
+      'artist': {
+        'title': '作者: ${authors.isEmpty ? tr("未知艺术家") : authors.join(" / ")}',
+        'copy': authors.join(' / '),
+        'children': [
+          for (final author in authors)
+            {
+              'title': author,
+              'copy': author,
+              'entity': {'sourceId': asset['sourceId'], 'artist': author},
+            },
+        ],
+      },
+      'album': {
+        'title': '专辑: ${album ?? tr("未知专辑")}',
+        'copy': album ?? '',
+        'visible': album?.isNotEmpty == true,
+        'entity': album?.isNotEmpty == true && details['albumGroup'] != null
+            ? {
+                'sourceId': asset['sourceId'],
+                'albumGroup': details['albumGroup'],
+              }
+            : null,
+      },
+    };
+  }
+
+  @override
+  BakaMenuItem<String> get fileQuality {
+    final metadata = details['metadata'] as Map?;
+    final quality = metadata?['quality'];
+    final label = switch (quality) {
+      'HR' => tr('高解析无损'),
+      'SQ' => tr('无损'),
+      'HQ' => tr('高品质'),
+      'standard' => tr('标准音质'),
+      _ => tr('未分级'),
+    };
+    final specs = <String>[
+      if (metadata?['format'] != null) metadata!['format'] as String,
+      if (metadata?['codec'] != null &&
+          metadata?['codec'] != metadata?['format'])
+        metadata!['codec'] as String,
+      if (metadata?['bitDepth'] != null) '${metadata!['bitDepth']} bit',
+      if (metadata?['sampleRate'] != null)
+        '${(metadata!['sampleRate'] as num) / 1000} kHz',
+      if (metadata?['bitrateKbps'] != null) '${metadata!['bitrateKbps']} kbps',
+    ];
+    return BakaMenuItem(
+      'local:file-quality',
+      '${tr("文件音质")}: $label',
+      icon: Icons.graphic_eq_rounded,
+      summary: specs.isEmpty ? tr('文件信息暂不可用') : specs.join(' · '),
+      enabled: false,
+    );
+  }
+
+  @override
+  List<BakaMenuItem<String>> get items => [...super.items, fileQuality];
+
+  @override
+  Future<void> open(
+    BuildContext context,
+    Map<String, dynamic> raw,
+    SearchKind kind,
+  ) => Navigator.of(context).push<void>(
+    AdaptivePageRoute(
+      builder: (_) => LocalTrackList(
+        library: library,
+        source: raw['sourceId'] as String,
+        artist: kind == SearchKind.artist ? raw['artist'] as String : null,
+        album: kind == SearchKind.album
+            ? LocalAlbumGroup.fromJson(
+                Map<String, dynamic>.from(raw['albumGroup'] as Map),
+              )
+            : null,
+        collectionDetail: true,
+        onPlay: (track) async {
+          await PlayerService.instance.playQueue([track]);
+          final error = PlayerService.instance.playbackError.value;
+          if (error != null) throw StateError(error);
+        },
+        onPlayQueue: (tracks) async {
+          await PlayerService.instance.playQueue(tracks);
+          final error = PlayerService.instance.playbackError.value;
+          if (error != null) throw StateError(error);
+        },
+      ),
+    ),
+  );
 }

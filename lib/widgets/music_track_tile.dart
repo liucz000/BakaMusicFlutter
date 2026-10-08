@@ -10,6 +10,10 @@ import 'music_track_row.dart';
 /// Show one factual badge, capped at HR; source-wide capabilities are not proof
 /// that an individual track is available at that quality.
 String? trackQualityBadge(Track track) {
+  if (track.isLocal) {
+    final value = track.raw['localQuality'];
+    return const {'HR', 'SQ', 'HQ'}.contains(value) ? value as String : null;
+  }
   final q = track.raw['qualities'];
   final source = track.raw['source'];
   final keys = <String>{
@@ -68,35 +72,32 @@ class MusicTrackTile extends StatelessWidget {
           (track.isLocal
               ? SavedTrackArtwork(track: track, size: 50)
               : TrackArtwork(url: track.artwork, size: 50, radius: 12)),
-      subtitle:
-          subtitle ??
-          Row(
-            children: [
-              if (badge != null)
-                Container(
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: .65),
-                    ),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: colors.primary,
-                    ),
-                  ),
+      subtitle: Row(
+        children: [
+          if (badge != null)
+            Container(
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: colors.primary.withValues(alpha: .65),
                 ),
-              MusicVideoBadge(track: track),
-              Expanded(
-                child: Text(
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                badge,
+                style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w800,
+                  color: colors.primary,
+                ),
+              ),
+            ),
+          MusicVideoBadge(track: track),
+          Expanded(
+            child:
+                subtitle ??
+                Text(
                   [
                     track.artists.join(' / '),
                     if (track.album?.isNotEmpty ?? false) track.album!,
@@ -108,9 +109,9 @@ class MusicTrackTile extends StatelessWidget {
                     color: colors.onSurfaceVariant,
                   ),
                 ),
-              ),
-            ],
           ),
+        ],
+      ),
       trailing:
           trailing ??
           (onMore == null

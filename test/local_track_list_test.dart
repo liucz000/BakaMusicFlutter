@@ -1,4 +1,3 @@
-import 'package:baka_music/widgets/baka_menu.dart';
 import 'package:baka_music/widgets/music_track_tile.dart';
 import 'package:baka_music/widgets/music_track_row.dart';
 
@@ -71,6 +70,17 @@ class Library extends Fake implements LocalLibraryService {
   bool favoriteFailing = false;
   Completer<void>? favoritePending;
   final favoriteRequests = <(String, String?, String?, int)>[];
+  @override
+  Future<LocalAsset> asset(String id) async => entry(id).asset;
+  @override
+  Future<Map<String, dynamic>> trackDetails(String id) async => {
+    'asset': {'id': id, 'trackId': 'track-$id', 'sourceId': 's'},
+    'metadata': {'fileName': '$id.flac'},
+    'albumGroup': null,
+  };
+  @override
+  Future<bool> isFavorite(String trackId) async =>
+      favorites.contains(trackId.replaceFirst('track-', ''));
   @override
   Future<void> setFavorite({
     required String trackId,
@@ -564,10 +574,7 @@ void main() {
       await tester.ensureVisible(favorite);
       await tapLocalFavorite(tester, '收藏');
       await tester.pump();
-      expect(
-        tester.widget<BakaMenu<String>>(favorite).items.first.enabled,
-        isFalse,
-      );
+      expect(tester.widget<IconButton>(favorite).onPressed, isNull);
       await tester.pumpWidget(host(library, source: 'other'));
       await tester.pumpAndSettle();
       library.favoriteFailing = true;
@@ -645,7 +652,7 @@ void main() {
       await tester.tap(find.byTooltip('播放').first);
       await tester.pumpAndSettle();
       expect(played?.id, 'track-0');
-      expect(played?.raw, {'assetId': '0'});
+      expect(played?.raw['assetId'], '0');
       expect(played?.isLocal, isTrue);
       library.failing = true;
       await tester.tap(find.text('下一页'));

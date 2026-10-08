@@ -22,7 +22,12 @@ class LocalAudioMetadata {
       durationMs = json['durationMs'] as int?,
       sampleRate = json['sampleRate'] as int?,
       channels = json['channels'] as int?,
-      bitDepth = json['bitDepth'] as int?;
+      bitDepth = json['bitDepth'] as int?,
+      fileName = json['fileName'] as String?,
+      format = json['format'] as String?,
+      codec = json['codec'] as String?,
+      bitrateKbps = json['bitrateKbps'] as int?,
+      quality = json['quality'] as String?;
   final String status;
   final String? title;
   final List<String> artists;
@@ -39,6 +44,8 @@ class LocalAudioMetadata {
   final int? sampleRate;
   final int? channels;
   final int? bitDepth;
+  final String? fileName, format, codec, quality;
+  final int? bitrateKbps;
 }
 
 /// Native local URI and optional-quality metadata, not proof of playability.
@@ -262,6 +269,12 @@ class LocalLibraryService {
   Future<LocalAsset> asset(String id) async => LocalAsset.fromJson(
     await _action({'op': 'asset', 'assetId': id}) as Map<String, dynamic>,
   );
+
+  /// Indexed metadata and exact album membership, including offline sources.
+  Future<Map<String, dynamic>> trackDetails(String id) async =>
+      Map<String, dynamic>.from(
+        await _action({'op': 'trackDetails', 'assetId': id}) as Map,
+      );
   Future<Map<String, dynamic>> importDocument({
     required String uri,
     required String name,
@@ -545,6 +558,17 @@ class LocalLibraryService {
     'assetId': id,
     'entries': entries,
   }) as Map<String, dynamic>;
+
+  Future<LocalAudioMetadata> resolveMetadata(String assetId) =>
+      _withAsset(assetId, () async {
+        final result = await _directoryCommand({
+          'op': 'resolveMetadata',
+          'assetId': assetId,
+        }) as Map;
+        return LocalAudioMetadata.fromJson(
+          Map<String, dynamic>.from(result['metadata'] as Map),
+        );
+      });
 
   /// Resolves only authorized original files. No plugin or online substitution.
   Future<Map<String, dynamic>> resolveLyrics(String assetId) {

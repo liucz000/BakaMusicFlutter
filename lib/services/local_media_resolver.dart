@@ -68,7 +68,7 @@ class LocalMediaResolver {
         album: metadata.album,
         artwork: resolved.artwork,
         durationMs: metadata.durationMs,
-        raw: {'assetId': resolved.assetId},
+        raw: {'assetId': resolved.assetId, 'localQuality': metadata.quality},
       ),
       source: MediaSource(
         url: resolved.originalUri,
@@ -78,6 +78,12 @@ class LocalMediaResolver {
           'sampleRate': metadata.sampleRate,
           'channels': metadata.channels,
           'bitDepth': metadata.bitDepth,
+          'sourceBits': metadata.bitDepth,
+          'sourceChannels': metadata.channels,
+          'format': metadata.format,
+          'codec': metadata.codec,
+          'bitrateKbps': metadata.bitrateKbps,
+          'fileQuality': metadata.quality,
         },
       ),
     );
