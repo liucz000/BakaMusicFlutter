@@ -2652,3 +2652,9 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 修复：Android 游标先分步检查完整目录，找到 `.nomedia` 就关闭/跳过，不下发早于标记的文件；隐藏子目录不入待遍历队列。Rust 路径扫描同样在根目录和递归下降前检查标记、排除隐藏子目录。暂停/取消、序号重放、原文件读取与 Rust 音频识别保留。
 - 主机：`cargo test --manifest-path rust/Cargo.toml -p baka-local-library`，62 项通过；Android `:app:testDebugUnitTest` 的目录 gate 3 项与格式过滤 4 项通过；Flutter 文档树、真实原生树、路径扫描和控制器 4 文件 13 项通过，含跨步预检空批次不打开音频文件。
 - 普通 debug x86_64 APK 4025 构建、安装成功（Android15/API35 模拟器）。尝试隔离测试用户与自建目录：56 个 WAV、隐藏缩略图目录 54 个图片占位及一个 WAV、带 `.nomedia` 的普通目录一个 WAV；系统目录选择流程未完成，因此没有本次设备歌曲数量证明。已切回原用户、移除临时用户；模拟器共享存储中遗留的自建目录逐文件校验 114 项内容一致后清理，不清除原用户应用数据或其他媒体。本提交不替代多提供者/真机全矩阵。
+
+### 2026-10-08：本地历史与继续听封面
+
+成功播放后以已解析曲目记录历史，持久化标题、艺术家、专辑、封面及原 assetId。旧历史和保留队列缺少封面时，共享曲目行及首页按原始 asset/track 配对补取封面；来源不可用则保留占位，不复制音频。最近播放详情显示“最近听过的歌曲”，不展示内部平台标识。
+
+验证：local_library_overview_test、local_listen_recovery_test 及三项导航守卫共 28 测试通过；针对修改文件 analyze 无问题。当前仅主机验证，实际已有歌曲的模拟器视觉结果另行记录。

@@ -326,7 +326,9 @@ class LibraryService {
     await db.insert('history', {
       'platform': track.platform,
       'track_key': _trackKey(track),
-      'track_json': jsonEncode(track.raw),
+      'track_json': jsonEncode(
+        track.isLocal ? track.toPluginJson() : track.raw,
+      ),
       'played_at': now,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     // 历史上限 500 条。

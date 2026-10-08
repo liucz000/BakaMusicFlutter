@@ -56,7 +56,9 @@ class MusicEntity {
           )
           .join(' / ');
     }
-    return _displayCreator(creator ?? platform);
+    return _displayCreator(
+      creator ?? (platform == Track.localPlatform ? tr("本地音乐") : platform),
+    );
   }
 
   /// Search-only presentation, matching MusicFree's album `date` contract.

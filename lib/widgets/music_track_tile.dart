@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../data/model/models.dart';
 import 'music_video_badge.dart';
 import 'track_artwork.dart';
+import 'saved_track_artwork.dart';
 import 'music_track_row.dart';
 
 /// Show one factual badge, capped at HR; source-wide capabilities are not proof
@@ -63,7 +64,10 @@ class MusicTrackTile extends StatelessWidget {
       selected: selected,
       surface: surface,
       leading:
-          leading ?? TrackArtwork(url: track.artwork, size: 50, radius: 12),
+          leading ??
+          (track.isLocal
+              ? SavedTrackArtwork(track: track, size: 50)
+              : TrackArtwork(url: track.artwork, size: 50, radius: 12)),
       subtitle:
           subtitle ??
           Row(

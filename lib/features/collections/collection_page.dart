@@ -575,7 +575,11 @@ class _CollectionPageState extends State<CollectionPage> {
         closeButton: embedded,
         controller: _scroll,
         title: _entity.title,
-        subtitle: '${_entity.subtitle} · ${_entity.kind.label}',
+        subtitle:
+            _entity.platform == Track.localPlatform &&
+                _entity.id == 'local-history'
+            ? tr('最近听过的歌曲')
+            : '${_entity.subtitle} · ${_entity.kind.label}',
         description: _entity.description,
         artwork: _entity.artwork ?? _tracks.firstOrNull?.artwork,
         count: _showAlbums

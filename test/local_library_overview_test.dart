@@ -65,6 +65,30 @@ void main() {
     expect(stats.topTrack?.id, 'local-ui');
     expect((await library.listeningStatsSummary()).totalPlayCount, 3);
   });
+  test(
+    'local history persists resolved presentation and original identity',
+    () async {
+      final library = await LibraryService.open();
+      final track = Track(
+        platform: Track.localPlatform,
+        id: 'with-cover',
+        title: 'Resolved title',
+        artists: ['Artist'],
+        album: 'Album',
+        artwork: 'file:///artwork/cache.jpg',
+        raw: {'assetId': 'original-asset'},
+      );
+      await library.recordPlayed(track);
+      final stored = (await library.history(localOnly: true)).first;
+      expect(stored.id, track.id);
+      expect(stored.title, track.title);
+      expect(stored.artists, track.artists);
+      expect(stored.album, track.album);
+      expect(stored.artwork, track.artwork);
+      expect(stored.raw['assetId'], 'original-asset');
+      await library.removeFromHistory(track);
+    },
+  );
   testWidgets('late representative cover cannot use the replacement library', (
     tester,
   ) async {

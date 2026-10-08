@@ -18,7 +18,7 @@ import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
-import '../../widgets/track_artwork.dart';
+import '../../widgets/saved_track_artwork.dart';
 import '../../ui/shell/workspace_page_scaffold.dart';
 import '../../services/local_library_service.dart';
 
@@ -359,7 +359,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                         for (final track in _recent)
                           MusicTrackRow(
                             title: track.title,
-                            leading: TrackArtwork(url: track.artwork),
+                            leading: SavedTrackArtwork(track: track),
                             subtitle: Text(
                               track.artists.join(' / '),
                               maxLines: 1,
@@ -599,13 +599,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            if (Uri.tryParse(current.artwork ?? '')?.scheme == 'file')
-              TrackArtwork(url: current.artwork, size: 72, radius: 22)
-            else
-              TrackArtwork(
-                placeholderLabel: current.album ?? current.title,
-                size: 72,
-              ),
+            SavedTrackArtwork(track: current, size: 72, radius: 22),
             const SizedBox(width: 16),
             Expanded(
               child: Column(

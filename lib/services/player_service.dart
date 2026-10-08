@@ -1422,15 +1422,19 @@ class PlayerService {
       activeQualityNotifier.value = resolved.quality;
       _nativePlayToken = track.isLocal ? null : nativeToken;
       resolvedTrack.value = resolved.resolvedTrack;
-      _beginListeningSession(track);
+      _beginListeningSession(track.isLocal ? displayTrack : track);
       _resumePositionMs = null;
       _pendingPlaybackToken = null;
       _publishPlaybackIntent();
       // 历史是旁路能力：本地库写失败时，已经开始的音频不能被标成播放失败。
       try {
         await Future.wait([
-          LibraryService.instance.recordPlayed(track),
-          LibraryService.instance.recordPlayStarted(track),
+          LibraryService.instance.recordPlayed(
+            track.isLocal ? displayTrack : track,
+          ),
+          LibraryService.instance.recordPlayStarted(
+            track.isLocal ? displayTrack : track,
+          ),
         ]);
       } catch (_) {}
       await _persist();
