@@ -190,9 +190,9 @@ pub(super) async fn serve(
         response.headers_mut().insert("access-control-allow-origin", HeaderValue::from_static("*"));
         Ok(response)
     }).await;
-    result.unwrap_or_else(|error| {
+    result.unwrap_or_else(|_error| {
         #[cfg(debug_assertions)]
-        eprintln!("Media relay failed: {error}");
+        eprintln!("Media relay failed: {_error}");
         (StatusCode::BAD_GATEWAY, "Media upstream failed").into_response()
     })
 }
