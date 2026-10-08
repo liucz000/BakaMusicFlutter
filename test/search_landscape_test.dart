@@ -246,7 +246,14 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
     );
     const book = Rect.fromLTWH(700, 0, 40, 840);
     await mount(tester, const Size(1440, 840), features: [hinge(book)]);
-    await tester.tap(find.byKey(const ValueKey('navigation-rail-1')));
+    // Each 700 x 840 book pane is portrait and follows the bottom-dock policy.
+    expect(find.byType(MiuixNavigationRail), findsNothing);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GlassNavigationBar),
+        matching: find.byIcon(GlassNavigationBar.icons[1]),
+      ),
+    );
     await settle(tester);
     final state = tester.state(find.byType(SearchPage));
     await tester.enterText(
@@ -255,7 +262,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
     );
     for (final finder in [
       find.byType(MiniPlayerBar),
-      find.byType(MiuixNavigationRail),
+      find.byType(GlassNavigationBar),
       find.byKey(const ValueKey('search-input')),
     ]) {
       expect(tester.getRect(finder).right, lessThanOrEqualTo(book.left));

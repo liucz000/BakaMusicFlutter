@@ -12,6 +12,7 @@ mod artists;
 mod favorites;
 mod folders;
 mod metadata;
+pub mod alphabetic;
 mod playlists;
 mod sources;
 pub use albums::{AlbumCandidateEntry, AlbumGroup};

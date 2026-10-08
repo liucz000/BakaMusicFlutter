@@ -7,6 +7,16 @@ fn strings(input: &Value, key: &str) -> Result<Vec<String>, String> {
 }
 
 fn resolve(input: &Value) -> Result<Value, String> {
+    if !input["labels"].is_null() {
+        let labels = strings(input, "labels")?;
+        if labels.len() > 50_000
+            || labels.iter().any(|s| s.len() > 16384)
+            || labels.iter().map(String::len).sum::<usize>() > 8 * 1024 * 1024
+        {
+            return Err("Alphabetic index too large".into());
+        }
+        return Ok(baka_local_library::alphabetic::order(&labels));
+    }
     let saved = strings(input, "saved")?;
     let loaded = strings(input, "loaded")?;
     let mut seen = HashSet::new();

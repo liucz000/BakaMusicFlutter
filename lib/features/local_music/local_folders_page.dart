@@ -1,3 +1,4 @@
+import '../../widgets/alphabetic_list_view.dart';
 import 'local_collection_artwork.dart';
 
 import 'package:flutter/material.dart';
@@ -29,9 +30,6 @@ class LocalFoldersPage extends StatefulWidget {
 }
 
 class _LocalFoldersPageState extends State<LocalFoldersPage> {
-  final _scroll = ScrollController();
-  final _previous = <String?>[];
-  String? _cursor;
   List<LocalFolder> _folders = const [];
   bool _loading = true, _failed = false;
   int _request = 0;
@@ -47,8 +45,6 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
         oldWidget.library != widget.library) {
-      _cursor = null;
-      _previous.clear();
       _folders = const [];
       _load();
     }
@@ -57,7 +53,6 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
   @override
   void dispose() {
     _request++;
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -68,13 +63,20 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
       _failed = false;
     });
     try {
-      final rows = await widget.library.foldersPage(
-        widget.source,
-        afterId: _cursor,
-      );
-      if (!mounted || request != _request) return;
+      final rows = <LocalFolder>[];
+      String? cursor;
+      while (true) {
+        final page = await widget.library.foldersPage(
+          widget.source,
+          afterId: cursor,
+        );
+        if (!mounted || request != _request) return;
+        rows.addAll(page);
+        if (page.length < 50 || page.last.directoryId == cursor) break;
+        if (rows.length > 50000) throw StateError('Category index too large');
+        cursor = page.last.directoryId;
+      }
       setState(() => _folders = rows);
-      if (_scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) setState(() => _failed = true);
     } finally {
@@ -95,112 +97,74 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
     ),
     content: (padding) => AdaptivePageBody(
       padding: padding,
-      builder: (context, insets) => ListView(
-        controller: _scroll,
-        padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        children: [
-          if (!_loading && !_failed)
-            for (final folder in _folders)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: BakaCard(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Row(
-                      children: [
-                        LocalCollectionArtwork(
-                          library: widget.library,
-                          identity: (
-                            widget.source,
-                            folder.directoryId,
-                            _request,
-                          ),
-                          loadFirst: () => widget.library.folderTracks(
-                            widget.source,
-                            folder.directoryId,
-                            limit: 1,
-                          ),
-                          label: folder.relativeDirectory.isEmpty
-                              ? tr('根目录')
-                              : folder.relativeDirectory,
-                          icon: Icons.folder_open_rounded,
-                          size: 50,
-                        ),
-                        Expanded(
-                          child: MiuixArrowPreference(
-                            title: folder.relativeDirectory.isEmpty
-                                ? tr('根目录')
-                                : folder.relativeDirectory,
-                            summary: tr('{0} 首', [folder.trackCount]),
-                            onClick: () => Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (context) => LocalTrackList(
-                                  library: widget.library,
-                                  source: widget.source,
-                                  folder: folder,
-                                  onPlay: widget.onPlay,
-                                  onPlayQueue: widget.onPlayQueue,
-                                  collectionDetail: true,
-                                  detailCount: folder.trackCount,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+      builder: (context, insets) => RefreshIndicator(
+        onRefresh: _load,
+        child: AlphabeticListView<LocalFolder>(
+          items: _folders,
+          label: (item) => item.relativeDirectory.isEmpty
+              ? tr('根目录')
+              : item.relativeDirectory,
+          padding: insets + const EdgeInsets.fromLTRB(20, 8, 12, 24),
+          header: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_loading) Text(tr('正在读取曲目…')),
-                if (_failed) Text(tr('曲目读取失败，请重试。')),
+                if (_loading) const LinearProgressIndicator(),
+                if (_failed)
+                  TextButton(onPressed: _load, child: Text(tr('读取失败，点击重试'))),
                 if (!_loading && !_failed && _folders.isEmpty)
-                  Text(tr('暂无文件夹信息，已有曲目仍可在歌曲列表查看。')),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    MiuixTextButton(
-                      tr(_failed ? '重试' : '刷新'),
-                      onPressed: _loading
-                          ? null
-                          : () {
-                              if (!_failed) {
-                                _cursor = null;
-                                _previous.clear();
-                              }
-                              _load();
-                            },
-                    ),
-                    MiuixTextButton(
-                      tr('上一页'),
-                      onPressed: _loading || _previous.isEmpty
-                          ? null
-                          : () {
-                              _cursor = _previous.removeLast();
-                              _load();
-                            },
-                    ),
-                    MiuixTextButton(
-                      tr('下一页'),
-                      onPressed: _loading || _failed || _folders.length < 50
-                          ? null
-                          : () {
-                              _previous.add(_cursor);
-                              _cursor = _folders.last.directoryId;
-                              _load();
-                            },
-                    ),
-                  ],
-                ),
+                  Text(tr('这里还没有内容')),
               ],
             ),
           ),
-        ],
+          itemBuilder: (context, item) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: BakaCard(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Row(
+                  children: [
+                    LocalCollectionArtwork(
+                      library: widget.library,
+                      identity: (widget.source, item.directoryId, _request),
+                      loadFirst: () => widget.library.folderTracks(
+                        widget.source,
+                        item.directoryId,
+                        limit: 1,
+                      ),
+                      label: item.relativeDirectory.isEmpty
+                          ? tr('根目录')
+                          : item.relativeDirectory,
+                      icon: Icons.folder_open_rounded,
+                      size: 50,
+                    ),
+                    Expanded(
+                      child: MiuixArrowPreference(
+                        title: item.relativeDirectory.isEmpty
+                            ? tr('根目录')
+                            : item.relativeDirectory,
+                        summary: tr('{0} 首', [item.trackCount]),
+                        onClick: () => Navigator.of(context).push(
+                          AdaptivePageRoute<void>(
+                            builder: (_) => LocalTrackList(
+                              library: widget.library,
+                              source: widget.source,
+                              folder: item,
+                              onPlay: widget.onPlay,
+                              onPlayQueue: widget.onPlayQueue,
+                              collectionDetail: true,
+                              detailCount: item.trackCount,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     ),
   );

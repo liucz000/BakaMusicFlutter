@@ -553,7 +553,7 @@ void main() {
       expect(find.byType(LocalTrackList), findsOneWidget);
       expect(session.library.reads, 1);
       expect(find.text('目录扫描完成'), findsOneWidget);
-      expect(find.text('本页没有曲目'), findsOneWidget);
+      expect(find.text('这里还没有歌曲'), findsOneWidget);
       session.update();
       await tester.pumpAndSettle();
       expect(session.library.reads, 2);

@@ -1,3 +1,5 @@
+import '../../widgets/alphabetic_rail.dart';
+import '../../rust/collection_order.dart';
 import '../../widgets/music_search_decoration.dart';
 
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
@@ -50,6 +52,58 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchPageState extends State<SearchPage> {
+  bool _alphabetic = false;
+  Map<String, int> _alphabeticSections = {};
+  int _alphaRequest = 0;
+  Future<void> _orderResults() async {
+    if (!_alphabetic) return;
+    final request = ++_alphaRequest;
+    final generation = _generation;
+    final items = List<Map<String, dynamic>>.of(_items);
+    try {
+      final result = await NativeCollectionOrder.alphabetic(
+        items.map((v) => (v['title'] ?? v['name'] ?? '') as String).toList(),
+      );
+      if (!mounted || generation != _generation || request != _alphaRequest) {
+        return;
+      }
+      setState(() {
+        _items
+          ..clear()
+          ..addAll([for (final i in result.indices) items[i]]);
+        _tracks
+          ..clear()
+          ..addAll(
+            _kind == SearchKind.music
+                ? _items.map((v) => Track.fromJson(v, platform: _platform))
+                : const <Track>[],
+          );
+        _alphabeticSections = _end ? result.sections : {};
+      });
+    } catch (_) {
+      if (mounted && generation == _generation && request == _alphaRequest) {
+        setState(() => _error = tr('名称排序暂不可用，请重试。'));
+      }
+    }
+  }
+
+  Future<void> _enableAlphabetic() async {
+    if (_loading) return;
+    final generation = _generation;
+    _alphabetic = true;
+    while (mounted &&
+        generation == _generation &&
+        !_end &&
+        !_loading &&
+        _error == null &&
+        _items.length < 50000) {
+      final count = _items.length;
+      await _search(more: true);
+      if (_items.length == count) break;
+    }
+    if (mounted && generation == _generation) await _orderResults();
+  }
+
   final _query = TextEditingController();
   final _focus = FocusNode();
   final _platformScroll = ScrollController();
@@ -195,6 +249,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!platforms.contains(_platform)) {
       _platform = platforms.firstOrNull ?? '';
       _generation++;
+      _alphabeticSections = {};
       _items.clear();
       _tracks.clear();
       _loading = false;
@@ -221,6 +276,7 @@ class _SearchPageState extends State<SearchPage> {
           : platforms.firstOrNull ?? '';
       _generation++;
       _loading = false;
+      _alphabeticSections = {};
       _items.clear();
       _tracks.clear();
       _error = null;
@@ -288,6 +344,7 @@ class _SearchPageState extends State<SearchPage> {
       _searched = false;
       _loading = false;
       _error = null;
+      _alphabeticSections = {};
       _items.clear();
       _tracks.clear();
     });
@@ -308,10 +365,13 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
     if (!more) {
+      _alphabetic = false;
+      _alphaRequest++;
       _focus.unfocus();
       _generation++;
       _page = 0;
       _end = false;
+      _alphabeticSections = {};
       _items.clear();
       _tracks.clear();
       _seen.clear();
@@ -362,6 +422,7 @@ class _SearchPageState extends State<SearchPage> {
     } finally {
       if (mounted && request.current && gen == _generation) {
         setState(() => _loading = false);
+        if (_alphabetic) unawaited(_orderResults());
       }
     }
   }
@@ -898,97 +959,111 @@ class _SearchPageState extends State<SearchPage> {
                       : PlayerService.instance.currentTrack,
                   controller: _scroll,
                   tracks: _kind == SearchKind.music ? _tracks : const [],
-                  child: CustomScrollView(
-                    key: const PageStorageKey('search-main-scroll'),
-                    controller: _scroll,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    slivers: [
-                      if (showSearchTabs)
-                        SliverToBoxAdapter(
-                          child: Column(
-                            children: [
-                              if (!widget.selectCover && !widget.selectLyric)
-                                kinds,
-                              if (platforms.isNotEmpty && !compact)
-                                SearchTabs(
-                                  key: const PageStorageKey(
-                                    'search-platform-tabs',
-                                  ),
-                                  secondary: true,
-                                  controller: _platformScroll,
-                                  labels: {for (final p in platforms) p: p},
-                                  selected: _platform,
-                                  onSelected: (p) {
-                                    if (p != _platform) _select(platform: p);
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
-                      if (_searchActive && platforms.isEmpty && _restored)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 12,
-                            ),
-                            child: Text(
-                              tr('暂无支持{0}搜索的平台', [_kind.label]),
-                              style: TextStyle(color: colors.onSurfaceVariant),
-                            ),
-                          ),
-                        ),
-                      if (_searched)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(22, 0, 12, 2),
-                            child: Row(
+                  child: AlphabeticRail(
+                    sections: _searched ? _alphabeticSections : const {},
+                    onEnable: !_searched || _items.isEmpty || _alphabetic
+                        ? null
+                        : _enableAlphabetic,
+                    onSelect: (i) => _scroll.scrollToIndex(
+                      i,
+                      preferPosition: AutoScrollPosition.begin,
+                    ),
+                    top: 48,
+                    bottom: widget.padding.bottom + 24,
+                    child: CustomScrollView(
+                      key: const PageStorageKey('search-main-scroll'),
+                      controller: _scroll,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      slivers: [
+                        if (showSearchTabs)
+                          SliverToBoxAdapter(
+                            child: Column(
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    '${tr('“{0}” · {1} 个结果', [_submitted, _items.length])}${compact && _platform.isNotEmpty ? ' · $_platform' : ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.onSurfaceVariant,
+                                if (!widget.selectCover && !widget.selectLyric)
+                                  kinds,
+                                if (platforms.isNotEmpty && !compact)
+                                  SearchTabs(
+                                    key: const PageStorageKey(
+                                      'search-platform-tabs',
                                     ),
+                                    secondary: true,
+                                    controller: _platformScroll,
+                                    labels: {for (final p in platforms) p: p},
+                                    selected: _platform,
+                                    onSelected: (p) {
+                                      if (p != _platform) _select(platform: p);
+                                    },
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: tr('刷新结果'),
-                                  onPressed: _loading || _platform.isEmpty
-                                      ? null
-                                      : () => _search(word: _submitted),
-                                  icon: const Icon(
-                                    Icons.refresh_rounded,
-                                    size: 20,
-                                  ),
-                                ),
                               ],
                             ),
                           ),
-                        ),
-                      if (!_searched)
-                        SliverToBoxAdapter(child: _discoveryBody())
-                      else
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 24),
-                          sliver: SliverList.builder(
-                            itemCount: _items.length + 1,
-                            itemBuilder: (context, i) => i == _items.length
-                                ? _resultFooter()
-                                : AutoScrollTag(
-                                    key: ValueKey(i),
-                                    controller: _scroll,
-                                    index: i,
-                                    child: _result(i),
-                                  ),
+                        if (_searchActive && platforms.isEmpty && _restored)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 22,
+                                vertical: 12,
+                              ),
+                              child: Text(
+                                tr('暂无支持{0}搜索的平台', [_kind.label]),
+                                style: TextStyle(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                    ],
+                        if (_searched)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(22, 0, 12, 2),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${tr('“{0}” · {1} 个结果', [_submitted, _items.length])}${compact && _platform.isNotEmpty ? ' · $_platform' : ''}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: tr('刷新结果'),
+                                    onPressed: _loading || _platform.isEmpty
+                                        ? null
+                                        : () => _search(word: _submitted),
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (!_searched)
+                          SliverToBoxAdapter(child: _discoveryBody())
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 10, 24),
+                            sliver: SliverList.builder(
+                              itemCount: _items.length + 1,
+                              itemBuilder: (context, i) => i == _items.length
+                                  ? _resultFooter()
+                                  : AutoScrollTag(
+                                      key: ValueKey(i),
+                                      controller: _scroll,
+                                      index: i,
+                                      child: _result(i),
+                                    ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

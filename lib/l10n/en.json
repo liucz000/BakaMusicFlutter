@@ -1019,5 +1019,8 @@
   "需要重新授予文件访问权限": "Allow access to the original file again",
   "本地播放失败，请检查原文件的访问状态。": "Local playback failed. Check access to the original file.",
   "请重新选择原音乐文件并允许访问。音乐记录、收藏和歌单会保留。": "Select the original music file again and allow access. Your library, favorites, and playlists will be kept.",
-  "重新选择原文件": "Select the original file again"
+  "重新选择原文件": "Select the original file again",
+  "按名称 A–Z 排序": "Sort by name A–Z",
+  "定位到 {0}": "Jump to {0}",
+  "名称排序暂不可用，请重试。": "Name sorting is unavailable. Try again."
 }

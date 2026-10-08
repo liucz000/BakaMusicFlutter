@@ -1,3 +1,4 @@
+import '../../widgets/alphabetic_list_view.dart';
 import 'local_collection_artwork.dart';
 
 import 'package:flutter/material.dart';
@@ -29,9 +30,6 @@ class LocalArtistsPage extends StatefulWidget {
 }
 
 class _LocalArtistsPageState extends State<LocalArtistsPage> {
-  final _scroll = ScrollController();
-  final _previous = <String?>[];
-  String? _cursor;
   List<LocalArtist> _artists = const [];
   bool _loading = true, _failed = false;
   int _request = 0;
@@ -47,8 +45,6 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
         oldWidget.library != widget.library) {
-      _cursor = null;
-      _previous.clear();
       _artists = const [];
       _load();
     }
@@ -57,7 +53,6 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
   @override
   void dispose() {
     _request++;
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -68,13 +63,20 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
       _failed = false;
     });
     try {
-      final rows = await widget.library.artistsPage(
-        widget.source,
-        afterName: _cursor,
-      );
-      if (!mounted || request != _request) return;
+      final rows = <LocalArtist>[];
+      String? cursor;
+      while (true) {
+        final page = await widget.library.artistsPage(
+          widget.source,
+          afterName: cursor,
+        );
+        if (!mounted || request != _request) return;
+        rows.addAll(page);
+        if (page.length < 50 || page.last.name == cursor) break;
+        if (rows.length > 50000) throw StateError('Category index too large');
+        cursor = page.last.name;
+      }
       setState(() => _artists = rows);
-      if (_scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) setState(() => _failed = true);
     } finally {
@@ -95,104 +97,68 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
     ),
     content: (padding) => AdaptivePageBody(
       padding: padding,
-      builder: (context, insets) => ListView(
-        controller: _scroll,
-        padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        children: [
-          if (!_loading && !_failed)
-            for (final artist in _artists)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: BakaCard(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: Row(
-                      children: [
-                        LocalCollectionArtwork(
-                          library: widget.library,
-                          identity: (widget.source, artist.name, _request),
-                          loadFirst: () => widget.library.artistTracks(
-                            widget.source,
-                            artist.name,
-                            limit: 1,
-                          ),
-                          label: artist.name,
-                          icon: Icons.person_outline_rounded,
-                          size: 50,
-                        ),
-                        Expanded(
-                          child: MiuixArrowPreference(
-                            title: artist.name,
-                            summary: tr('{0} 首', [artist.trackCount]),
-                            onClick: () => Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (context) => LocalTrackList(
-                                  library: widget.library,
-                                  source: widget.source,
-                                  artist: artist.name,
-                                  onPlay: widget.onPlay,
-                                  onPlayQueue: widget.onPlayQueue,
-                                  collectionDetail: true,
-                                  detailCount: artist.trackCount,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+      builder: (context, insets) => RefreshIndicator(
+        onRefresh: _load,
+        child: AlphabeticListView<LocalArtist>(
+          items: _artists,
+          label: (item) => item.name,
+          padding: insets + const EdgeInsets.fromLTRB(20, 8, 12, 24),
+          header: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_loading) Text(tr('正在读取曲目…')),
-                if (_failed) Text(tr('曲目读取失败，请重试。')),
+                if (_loading) const LinearProgressIndicator(),
+                if (_failed)
+                  TextButton(onPressed: _load, child: Text(tr('读取失败，点击重试'))),
                 if (!_loading && !_failed && _artists.isEmpty)
-                  Text(tr('暂无艺术家标签')),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    MiuixTextButton(
-                      tr(_failed ? '重试' : '刷新'),
-                      onPressed: _loading
-                          ? null
-                          : () {
-                              if (!_failed) {
-                                _cursor = null;
-                                _previous.clear();
-                              }
-                              _load();
-                            },
-                    ),
-                    MiuixTextButton(
-                      tr('上一页'),
-                      onPressed: _loading || _previous.isEmpty
-                          ? null
-                          : () {
-                              _cursor = _previous.removeLast();
-                              _load();
-                            },
-                    ),
-                    MiuixTextButton(
-                      tr('下一页'),
-                      onPressed: _loading || _failed || _artists.length < 50
-                          ? null
-                          : () {
-                              _previous.add(_cursor);
-                              _cursor = _artists.last.name;
-                              _load();
-                            },
-                    ),
-                  ],
-                ),
+                  Text(tr('这里还没有内容')),
               ],
             ),
           ),
-        ],
+          itemBuilder: (context, item) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: BakaCard(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Row(
+                  children: [
+                    LocalCollectionArtwork(
+                      library: widget.library,
+                      identity: (widget.source, item.name, _request),
+                      loadFirst: () => widget.library.artistTracks(
+                        widget.source,
+                        item.name,
+                        limit: 1,
+                      ),
+                      label: item.name,
+                      icon: Icons.person_outline_rounded,
+                      size: 50,
+                    ),
+                    Expanded(
+                      child: MiuixArrowPreference(
+                        title: item.name,
+                        summary: tr('{0} 首', [item.trackCount]),
+                        onClick: () => Navigator.of(context).push(
+                          AdaptivePageRoute<void>(
+                            builder: (_) => LocalTrackList(
+                              library: widget.library,
+                              source: widget.source,
+                              artist: item.name,
+                              onPlay: widget.onPlay,
+                              onPlayQueue: widget.onPlayQueue,
+                              collectionDetail: true,
+                              detailCount: item.trackCount,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     ),
   );

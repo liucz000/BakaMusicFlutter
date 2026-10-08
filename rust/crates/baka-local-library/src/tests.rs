@@ -1184,3 +1184,28 @@ fn track_details_retain_offline_asset_and_exact_album_membership() {
     metadata["quality"] = serde_json::json!("invented-tier");
     assert!(lib.store_metadata(&asset, generation, &metadata).is_err());
 }
+
+
+#[test]
+fn compact_alphabetic_index_covers_later_pages_and_exact_scopes() {
+    let (_dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    let files: Vec<_> = (0..125).map(|i| obs(&format!("{i}.flac"))).collect();
+    lib.commit_batch(&source, generation, 0, files, true).unwrap();
+    let assets = lib.page(&source, None, 256).unwrap();
+    for (i, asset) in assets.iter().enumerate() {
+        let title = if i == 0 { "张三".into() } else { format!("Alpha {i:03}") };
+        lib.store_metadata(asset, generation, &parsed_metadata(&title)).unwrap();
+    }
+    let index = lib.browse_index(&serde_json::json!({"source":source})).unwrap();
+    assert_eq!(index["entries"].as_array().unwrap().len(),125);
+    assert_eq!(index["sections"]["Z"],124);
+    let last = index["entries"][124]["assetId"].as_str().unwrap().to_owned();
+    let rows = lib.metadata_by_ids(&[last.clone()]).unwrap();
+    assert_eq!(rows[0].metadata.as_ref().unwrap()["title"],"张三");
+    assert!(lib.metadata_by_ids(&vec![last;65]).is_err());
+    assert_eq!(lib.browse_index(&serde_json::json!({"source":source,"query":"张三"})).unwrap()["entries"].as_array().unwrap().len(),1);
+    assert!(lib.browse_index(&serde_json::json!({"source":source,"artist":"missing"})).unwrap()["entries"].as_array().unwrap().is_empty());
+    lib.set_source_availability(&source, generation, "offline").unwrap();
+    assert_eq!(lib.browse_index(&serde_json::json!({"source":source})).unwrap()["entries"].as_array().unwrap().len(),125);
+}

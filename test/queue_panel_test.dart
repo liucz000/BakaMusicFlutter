@@ -404,6 +404,31 @@ void main() {
   );
 
   queueWidgetTest(
+    'alphabetic queue navigation keeps playback order and identity',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      await queue(tester, 125);
+      final player = PlayerService.instance;
+      final before = player.queueNotifier.value;
+      await mount(tester, const Size(390, 844));
+      await open(tester);
+      await tester.pumpAndSettle();
+      // Fixture titles are Queue N: navigation must preserve numeric queue order.
+      for (var i = 0; i < 40 && find.text('Q').evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Q'));
+      await tester.pumpAndSettle();
+      expect(player.queueNotifier.value, same(before));
+      expect(player.queueNotifier.value.tracks, orderedEquals(before.tracks));
+      expect(player.queueNotifier.value.currentIndex, before.currentIndex);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  queueWidgetTest(
     'one lazy queue retains state and reading anchor through all postures',
     (tester) async {
       addTearDown(tester.view.reset);

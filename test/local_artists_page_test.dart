@@ -188,7 +188,7 @@ void main() {
       await tester.tap(find.text('Artist 0'));
       await tester.pumpAndSettle();
       expect(played, isEmpty);
-      await tapCollectionText(tester, '下一页');
+      await reachCollectionEnd(tester);
       await tester.pumpAndSettle();
       expect(library.detailRequests.last, ('s', 'Artist 0', 'a49', 50));
 
@@ -196,17 +196,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(library.favorites, contains('last'));
       expect(library.detailRequests.last, ('s', 'Artist 0', 'a49', 50));
-      expect(find.byTooltip('歌曲选项'), findsOneWidget);
-      await tester.ensureVisible(find.byTooltip('播放'));
-      await tester.tap(find.byTooltip('播放'));
+      expect(find.byTooltip('歌曲选项'), findsWidgets);
+      await tester.ensureVisible(find.byTooltip('播放').last);
+      await tester.tap(find.byTooltip('播放').last);
       await tester.pumpAndSettle();
       expect(played.single.platform, Track.localPlatform);
       expect(played.single.id, 'track-last');
       expect(played.single.raw['assetId'], 'last');
       library.offline = true;
-      await tester.tap(find.byTooltip('播放'));
+      await tester.tap(find.byTooltip('播放').last);
       await tester.pumpAndSettle();
       expect(played, hasLength(1));
+      await resetCollectionScroll(tester);
       expect(find.text('本地播放失败，请检查原文件的访问状态。'), findsOneWidget);
       expect(library.searchRequests, isEmpty);
       expect(library.requests, isEmpty);
@@ -232,42 +233,34 @@ void main() {
       await tester.pumpWidget(host(first, 'one'));
       await tester.pumpAndSettle();
       first.artistPending = Completer<List<LocalArtist>>();
-      await tapCollectionText(tester, '下一页');
-      await tester.pump();
-      expect(first.cursors.last, 'Artist 49');
+      tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+          .onRefresh();
+      await tester.pump(const Duration(seconds: 1));
+      expect(first.cursors.last, isNull);
       final old = first.artistPending!;
       first.artistPending = null;
       await tester.pumpWidget(host(first, 'two'));
       await tester.pumpAndSettle();
       expect(first.artistSources.last, 'two');
-      expect(first.cursors.last, isNull);
+      expect(first.cursors, contains(null));
       old.complete([
         LocalArtist.fromJson({'name': 'Stale', 'trackCount': 1}),
       ]);
       await tester.pumpAndSettle();
       expect(find.text('Stale'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.text('上一页'),
-        500,
-        scrollable: find.byType(Scrollable).first,
-        maxScrolls: 100,
-      );
-      expect(
-        tester
-            .widget<MiuixTextButton>(
-              find.widgetWithText(MiuixTextButton, '上一页'),
-            )
-            .onPressed,
-        isNull,
-      );
+      expect(find.text('上一页'), findsNothing);
+      expect(find.text('下一页'), findsNothing);
       first.artistPending = Completer<List<LocalArtist>>();
-      await tester.tap(find.text('刷新'));
-      await tester.pump();
+      tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+          .onRefresh();
+      await tester.pump(const Duration(seconds: 1));
       await tester.pumpWidget(host(second, 'two'));
       await tester.pumpAndSettle();
       first.artistPending!.completeError(StateError('old owner'));
       await tester.pumpAndSettle();
-      expect(second.cursors, [null]);
+      expect(second.cursors, [null, 'Artist 49']);
       expect(find.text('曲目读取失败，请重试。'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -291,15 +284,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       library.failPage = true;
-      await tapCollectionText(tester, '下一页');
+      await refreshCollection(tester);
       await tester.pumpAndSettle();
-      expect(library.cursors.last, 'Artist 49');
+      expect(library.cursors.last, isNull);
       expect(find.textContaining('private/path'), findsNothing);
       library.failPage = false;
-      await tester.tap(find.text('重试'));
+      await tester.tap(find.text('读取失败，点击重试'));
       await tester.pumpAndSettle();
       expect(library.cursors.last, 'Artist 49');
-      await tester.tap(find.text('Last artist'));
+      await tapCollectionText(tester, 'Last artist');
       await tester.pumpAndSettle();
       expect(library.selected, 'Last artist');
       expect(find.byType(LocalTrackList), findsOneWidget);
@@ -308,29 +301,17 @@ void main() {
       expect(plays, 0);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
-      await tapCollectionText(tester, '上一页');
+      await refreshCollection(tester);
       await tester.pumpAndSettle();
-      expect(library.cursors.last, isNull);
-      await tapCollectionText(tester, '下一页');
+      expect(library.cursors, contains(null));
+      await reachCollectionEnd(tester);
       await tester.pumpAndSettle();
       expect(library.cursors.last, 'Artist 49');
-      await tester.tap(find.text('刷新'));
+      await refreshCollection(tester);
       await tester.pumpAndSettle();
-      expect(library.cursors.last, isNull);
-      await tester.scrollUntilVisible(
-        find.text('上一页'),
-        500,
-        scrollable: find.byType(Scrollable).first,
-        maxScrolls: 100,
-      );
-      expect(
-        tester
-            .widget<MiuixTextButton>(
-              find.widgetWithText(MiuixTextButton, '上一页'),
-            )
-            .onPressed,
-        isNull,
-      );
+      expect(library.cursors, contains(null));
+      expect(find.text('上一页'), findsNothing);
+      expect(find.text('下一页'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

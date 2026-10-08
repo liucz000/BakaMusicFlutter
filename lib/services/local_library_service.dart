@@ -602,6 +602,17 @@ class LocalLibraryService {
     ),
   );
 
+  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async =>
+      Map<String, dynamic>.from(
+        await _action({'op': 'browseIndex', 'scope': scope}) as Map,
+      );
+
+  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async => [
+    for (final entry
+        in await _action({'op': 'metadataByIds', 'assetIds': ids}) as List)
+      LocalMetadataEntry.fromJson(Map<String, dynamic>.from(entry as Map)),
+  ];
+
   Future<String> createSource() async =>
       ((await _action({'op': 'createSource'})) as Map)['sourceId'] as String;
 

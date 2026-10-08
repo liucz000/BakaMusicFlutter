@@ -1,3 +1,5 @@
+import '../../widgets/alphabetic_rail.dart';
+import '../../rust/collection_order.dart';
 import '../../widgets/track_actions.dart';
 import 'local_collection_artwork.dart';
 import '../../services/plugin_discovery.dart';
@@ -66,11 +68,12 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   final _name = TextEditingController();
   final _scroll = AutoScrollController(suggestedRowHeight: 80);
   final _editor = ExpansibleController();
-  final _previous = <String?>[];
+  bool _alphabetic = false;
+  Map<String, int> _alphaSections = {};
+  int _alphaGeneration = 0;
   List<LocalPlaylist> _playlists = const [];
   List<LocalPlaylistEntry> _entries = const [];
   LocalPlaylist? _selected;
-  String? _cursor;
   bool _loading = true, _busy = false, _failed = false;
   int _request = 0;
   bool _tooLarge = false;
@@ -159,12 +162,49 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     _load(preserveScroll: true);
   }
 
+  Future<void> _orderAlphabetically() async {
+    final generation = ++_alphaGeneration;
+    if (!_alphabetic) {
+      _alphaSections = {};
+      return;
+    }
+    final selected = _selected;
+    final query = _detailFilter.text.trim().toLowerCase();
+    final members = _entries
+        .where((e) => collectionTrackMatches(_memberTrack(e), query))
+        .toList();
+    final playlists = List<LocalPlaylist>.of(_playlists);
+    try {
+      final result = await NativeCollectionOrder.alphabetic(
+        selected == null
+            ? playlists.map((e) => e.title).toList()
+            : members.map((e) => _memberTrack(e).title).toList(),
+      );
+      if (!mounted || generation != _alphaGeneration) return;
+      setState(() {
+        _alphaSections = result.sections;
+        if (selected == null) {
+          _playlists = [for (final i in result.indices) playlists[i]];
+        } else {
+          final order = [for (final i in result.indices) members[i]];
+          final visible = members.toSet();
+          _entries = [...order, ..._entries.where((e) => !visible.contains(e))];
+        }
+      });
+    } catch (_) {
+      if (mounted && generation == _alphaGeneration) {
+        setState(() => _failed = true);
+      }
+    }
+  }
+
+  void _enableAlphabetic() {
+    setState(() => _alphabetic = true);
+    _orderAlphabetically();
+  }
+
   Future<void> _load({bool reset = false, bool preserveScroll = false}) async {
     final request = ++_request;
-    if (reset) {
-      _cursor = null;
-      _previous.clear();
-    }
     setState(() {
       _loading = true;
       _failed = false;
@@ -173,15 +213,37 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     try {
       final selected = _selected;
       if (selected == null) {
-        final items = await widget.library.playlists(afterId: _cursor);
+        final items = <LocalPlaylist>[];
+        String? cursor;
+        while (true) {
+          final page = await widget.library.playlists(afterId: cursor);
+          if (!mounted || request != _request) return;
+          items.addAll(page);
+          if (page.length < 50 || page.last.id == cursor) break;
+          if (items.length > 50000) {
+            throw StateError('Playlist index too large');
+          }
+          cursor = page.last.id;
+        }
         if (!mounted || request != _request) return;
         setState(() => _playlists = items);
       } else {
         final summary = await widget.library.playlist(selected.id);
-        final items = await widget.library.playlistPage(
-          selected.id,
-          afterPosition: _cursor ?? '0',
-        );
+        final items = <LocalPlaylistEntry>[];
+        var position = '0';
+        while (true) {
+          final page = await widget.library.playlistPage(
+            selected.id,
+            afterPosition: position,
+          );
+          if (!mounted || request != _request) return;
+          items.addAll(page);
+          if (page.length < 50 || page.last.position == position) break;
+          if (items.length > 50000) {
+            throw StateError('Playlist index too large');
+          }
+          position = page.last.position;
+        }
         if (!mounted || request != _request) return;
         setState(() {
           _selected = summary;
@@ -210,6 +272,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           }());
         }
       }
+      await _orderAlphabetically();
       if (!preserveScroll && _scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) setState(() => _failed = true);
@@ -475,6 +538,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
             title: selected.title,
             subtitle: tr('歌单'),
             artwork: _detailArtwork,
+            alphabeticSections: _alphaSections,
+            onAlphabeticEnable: _alphabetic || _entries.isEmpty
+                ? null
+                : _enableAlphabetic,
             count: selected.trackCount,
             loadedCount: _entries.length,
             playCount: selected.trackCount,
@@ -522,7 +589,10 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                     child: TextField(
                       controller: _detailFilter,
                       decoration: musicSearchDecoration(context, tr('在此列表中搜索')),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) {
+                        setState(() {});
+                        _orderAlphabetically();
+                      },
                     ),
                   ),
             sectionHeader: !_failed
@@ -545,32 +615,6 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                 children: [
                   if (_loading || _busy) Text(tr('正在处理…')),
                   if (!_loading && entries.isEmpty) Text(tr('这里还没有歌曲')),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      if (_previous.isNotEmpty)
-                        TextButton(
-                          onPressed: disabled
-                              ? null
-                              : () {
-                                  _cursor = _previous.removeLast();
-                                  _load();
-                                },
-                          child: Text(tr('上一页')),
-                        ),
-                      if (_entries.length == 50)
-                        TextButton(
-                          onPressed: disabled
-                              ? null
-                              : () {
-                                  _previous.add(_cursor);
-                                  _cursor = _entries.last.position;
-                                  _load();
-                                },
-                          child: Text(tr('下一页')),
-                        ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -693,158 +737,160 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
               content: (padding) => AdaptivePageBody(
                 padding: padding,
                 maxWidth: 960,
-                builder: (context, insets) => ListView(
-                  controller: _scroll,
-                  padding: insets.copyWith(
-                    left: 16,
-                    right: 16,
-                    bottom: insets.bottom + 24,
+                builder: (context, insets) => AlphabeticRail(
+                  sections: _alphaSections,
+                  onEnable:
+                      _alphabetic ||
+                          (_selected == null
+                              ? _playlists.isEmpty
+                              : _entries.isEmpty)
+                      ? null
+                      : _enableAlphabetic,
+                  onSelect: (i) => _scroll.scrollToIndex(
+                    i,
+                    preferPosition: AutoScrollPosition.begin,
                   ),
-                  children: [
-                    ...LibraryOverviewSections(
-                      historyCount: _history.length,
-                      stats: _stats,
-                      onFavorites: () => Navigator.of(context).push(
-                        AdaptivePageRoute<void>(
-                          builder: (_) => LocalTrackList(
-                            library: widget.library,
-                            source: null,
-                            onPlay: widget.onPlay,
-                            onPlayQueue: widget.onPlayQueue,
-                            collectionDetail: true,
-                          ),
-                        ),
-                      ),
-                      onHistory: () async {
-                        await Navigator.of(context).push(
+                  top: insets.top + 72,
+                  bottom: insets.bottom + 24,
+                  child: ListView(
+                    controller: _scroll,
+                    padding: insets.copyWith(
+                      left: 16,
+                      right: 16,
+                      bottom: insets.bottom + 24,
+                    ),
+                    children: [
+                      ...LibraryOverviewSections(
+                        historyCount: _history.length,
+                        stats: _stats,
+                        onFavorites: () => Navigator.of(context).push(
                           AdaptivePageRoute<void>(
-                            builder: (_) => CollectionPage(
-                              entity: MusicEntity(
-                                kind: SearchKind.sheet,
-                                platform: Track.localPlatform,
-                                raw: {
-                                  'id': 'local-history',
-                                  'title': tr('最近播放'),
-                                  'artwork': _history.firstOrNull?.artwork,
-                                },
-                              ),
-                              localLoader: () async =>
-                                  (await LibraryService.open()).history(
-                                    localOnly: true,
-                                  ),
-                              removeTrack: (track) async =>
-                                  (await LibraryService.open())
-                                      .removeFromHistory(track),
+                            builder: (_) => LocalTrackList(
+                              library: widget.library,
+                              source: null,
+                              onPlay: widget.onPlay,
+                              onPlayQueue: widget.onPlayQueue,
+                              collectionDetail: true,
                             ),
                           ),
-                        );
-                        await _loadListening();
-                      },
-                      playlistActions: [
-                        IconButton(
-                          tooltip: tr('刷新'),
-                          onPressed: disabled
-                              ? null
-                              : () {
-                                  _load(reset: true);
-                                  _loadListening();
-                                },
-                          icon: const Icon(Icons.refresh_rounded),
                         ),
-                        IconButton(
-                          tooltip: tr('创建歌单'),
-                          onPressed: disabled
-                              ? null
-                              : () {
-                                  setState(() => _showNameEditor = true);
-                                },
-                          icon: const Icon(Icons.add_rounded),
-                        ),
-                      ],
-                      playlists: [
-                        for (final playlist in _playlists)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: LibraryPlaylistCard(
-                              artwork: LocalCollectionArtwork(
-                                library: widget.library,
-                                identity: (
-                                  playlist.id,
-                                  playlist.trackCount,
-                                  _request,
+                        onHistory: () async {
+                          await Navigator.of(context).push(
+                            AdaptivePageRoute<void>(
+                              builder: (_) => CollectionPage(
+                                entity: MusicEntity(
+                                  kind: SearchKind.sheet,
+                                  platform: Track.localPlatform,
+                                  raw: {
+                                    'id': 'local-history',
+                                    'title': tr('最近播放'),
+                                    'artwork': _history.firstOrNull?.artwork,
+                                  },
                                 ),
-                                loadFirst: () async =>
-                                    (await widget.library.playlistPage(
-                                      playlist.id,
-                                      limit: 1,
-                                    )).map((item) => item.track).toList(),
-                                label: playlist.title,
-                                icon: Icons.queue_music_rounded,
-                                size: 48,
+                                localLoader: () async =>
+                                    (await LibraryService.open()).history(
+                                      localOnly: true,
+                                    ),
+                                removeTrack: (track) async =>
+                                    (await LibraryService.open())
+                                        .removeFromHistory(track),
                               ),
-                              title: playlist.title,
-                              trackCount: playlist.trackCount,
-                              onOpen: disabled ? null : () => _choose(playlist),
-                              endActions: [
-                                BakaMenu<String>(
-                                  tooltip: tr('歌单选项'),
-                                  enabled: !disabled,
-                                  items: [
-                                    BakaMenuItem(
-                                      'open',
-                                      tr('打开歌单'),
-                                      icon: Icons.queue_music_rounded,
+                            ),
+                          );
+                          await _loadListening();
+                        },
+                        playlistActions: [
+                          IconButton(
+                            tooltip: tr('刷新'),
+                            onPressed: disabled
+                                ? null
+                                : () {
+                                    _load(reset: true);
+                                    _loadListening();
+                                  },
+                            icon: const Icon(Icons.refresh_rounded),
+                          ),
+                          IconButton(
+                            tooltip: tr('创建歌单'),
+                            onPressed: disabled
+                                ? null
+                                : () {
+                                    setState(() => _showNameEditor = true);
+                                  },
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ],
+                        playlists: [
+                          for (final playlist in _playlists)
+                            AutoScrollTag(
+                              key: ValueKey(playlist.id),
+                              controller: _scroll,
+                              index: _playlists.indexOf(playlist),
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: LibraryPlaylistCard(
+                                  artwork: LocalCollectionArtwork(
+                                    library: widget.library,
+                                    identity: (
+                                      playlist.id,
+                                      playlist.trackCount,
+                                      _request,
                                     ),
-                                    BakaMenuItem(
-                                      'rename',
-                                      tr('重命名'),
-                                      icon: Icons.edit_outlined,
-                                    ),
-                                    BakaMenuItem(
-                                      'delete',
-                                      tr('删除'),
-                                      icon: Icons.delete_outline,
+                                    loadFirst: () async =>
+                                        (await widget.library.playlistPage(
+                                          playlist.id,
+                                          limit: 1,
+                                        )).map((item) => item.track).toList(),
+                                    label: playlist.title,
+                                    icon: Icons.queue_music_rounded,
+                                    size: 48,
+                                  ),
+                                  title: playlist.title,
+                                  trackCount: playlist.trackCount,
+                                  onOpen: disabled
+                                      ? null
+                                      : () => _choose(playlist),
+                                  endActions: [
+                                    BakaMenu<String>(
+                                      tooltip: tr('歌单选项'),
+                                      enabled: !disabled,
+                                      items: [
+                                        BakaMenuItem(
+                                          'open',
+                                          tr('打开歌单'),
+                                          icon: Icons.queue_music_rounded,
+                                        ),
+                                        BakaMenuItem(
+                                          'rename',
+                                          tr('重命名'),
+                                          icon: Icons.edit_outlined,
+                                        ),
+                                        BakaMenuItem(
+                                          'delete',
+                                          tr('删除'),
+                                          icon: Icons.delete_outline,
+                                        ),
+                                      ],
+                                      onSelected: (action) =>
+                                          _choose(playlist, action: action),
                                     ),
                                   ],
-                                  onSelected: (action) =>
-                                      _choose(playlist, action: action),
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                      ],
-                    ).buildItems(context),
-                    if (_loading || _busy) const LinearProgressIndicator(),
-                    if (_failed || _listeningFailed)
-                      TextButton(
-                        onPressed: () {
-                          _load();
-                          _loadListening();
-                        },
-                        child: Text(tr('重试')),
-                      ),
-                    if (_previous.isNotEmpty)
-                      TextButton(
-                        onPressed: disabled
-                            ? null
-                            : () {
-                                _cursor = _previous.removeLast();
-                                _load();
-                              },
-                        child: Text(tr('上一页')),
-                      ),
-                    if (_playlists.length == 50)
-                      TextButton(
-                        onPressed: disabled
-                            ? null
-                            : () {
-                                _previous.add(_cursor);
-                                _cursor = _playlists.last.id;
-                                _load();
-                              },
-                        child: Text(tr('下一页')),
-                      ),
-                  ],
+                        ],
+                      ).buildItems(context),
+                      if (_loading || _busy) const LinearProgressIndicator(),
+                      if (_failed || _listeningFailed)
+                        TextButton(
+                          onPressed: () {
+                            _load();
+                            _loadListening();
+                          },
+                          child: Text(tr('重试')),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -870,8 +916,6 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     final selected = _selected;
     if (selected != null) return _collectionDetail(context, selected);
     if (widget.root && _addTarget == null) return _libraryOverview(context);
-    final hasNext =
-        (selected == null ? _playlists.length : _entries.length) == 50;
     return WorkspacePageScaffold(
       title: tr('歌单'),
       subtitle: tr('把喜欢的歌，留在一起'),
@@ -893,207 +937,200 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       content: (padding) => AdaptivePageBody(
         padding: padding,
         maxWidth: 960,
-        builder: (context, insets) => ListView(
-          controller: _scroll,
-          padding: insets + const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          children: [
-            if (selected == null && _addTarget == null)
-              _card(
-                Row(
-                  children: [
-                    const TrackArtwork(
-                      placeholderLabel: '',
-                      placeholderIcon: Icons.favorite_rounded,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: MiuixArrowPreference(
-                        title: tr('我喜欢'),
-                        onClick: () => Navigator.of(context).push(
-                          AdaptivePageRoute<void>(
-                            builder: (context) => LocalTrackList(
-                              library: widget.library,
-                              source: null,
-                              onPlay: widget.onPlay,
-                              onPlayQueue: widget.onPlayQueue,
-                              collectionDetail: true,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (_failed)
-              Text(
-                tr(
-                  _tooLarge ? '歌单过大，无法整单播放。请拆分歌单后重试，当前队列保持不变。' : '歌单操作失败，请重试。',
-                ),
-              ),
-            if (_loading || _busy) Text(tr('正在处理…')),
-            _card(
-              ExpansionTile(
-                key: const ValueKey('local-playlist-editor'),
-                controller: _editor,
-                maintainState: true,
-                tilePadding: EdgeInsets.zero,
-                shape: const Border(),
-                collapsedShape: const Border(),
-                leading: Icon(
-                  selected == null ? Icons.add_rounded : Icons.edit_outlined,
-                ),
-                title: Text(
-                  tr(selected == null ? '创建歌单' : '编辑歌单'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        key: const ValueKey('local-playlist-name'),
-                        controller: _name,
-                        maxLength: 120,
-                        enabled: !disabled,
-                        decoration: InputDecoration(
-                          labelText: tr('歌单名称'),
-                          errorText: _nameRequired ? tr('请输入歌单名称') : null,
-                        ),
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => _saveName(),
-                        onChanged: (_) {
-                          if (_nameRequired) {
-                            setState(() => _nameRequired = false);
-                          }
-                        },
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          MiuixTextButton(
-                            tr(
-                              selected != null
-                                  ? '保存名称'
-                                  : _addTarget != null
-                                  ? '创建并添加'
-                                  : '创建',
-                            ),
-                            minHeight: 48,
-                            onPressed: disabled ? null : _saveName,
-                          ),
-                          MiuixTextButton(
-                            tr('刷新'),
-                            minHeight: 48,
-                            onPressed: disabled ? null : () => _load(),
-                          ),
-                          if (selected != null)
-                            MiuixTextButton(
-                              tr('删除歌单'),
-                              minHeight: 48,
-                              onPressed: disabled ? null : _delete,
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              key: const ValueKey('local-playlist-editor-card'),
-            ),
-            if (!_loading && selected == null) ...[
-              if (_playlists.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  child: Column(
+        builder: (context, insets) => AlphabeticRail(
+          sections: _alphaSections,
+          onEnable:
+              _alphabetic ||
+                  (_selected == null ? _playlists.isEmpty : _entries.isEmpty)
+              ? null
+              : _enableAlphabetic,
+          onSelect: (i) => _scroll.scrollToIndex(
+            i,
+            preferPosition: AutoScrollPosition.begin,
+          ),
+          top: insets.top + 72,
+          bottom: insets.bottom + 24,
+          child: ListView(
+            controller: _scroll,
+            padding: insets + const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            children: [
+              if (selected == null && _addTarget == null)
+                _card(
+                  Row(
                     children: [
                       const TrackArtwork(
                         placeholderLabel: '',
-                        size: 72,
-                        placeholderIcon: Icons.queue_music_rounded,
+                        placeholderIcon: Icons.favorite_rounded,
                       ),
-                      const SizedBox(height: 16),
-                      Text(tr('还没有本地歌单')),
-                    ],
-                  ),
-                ),
-              for (final playlist in _playlists)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: LibraryPlaylistCard(
-                    title: playlist.title,
-                    trackCount: playlist.trackCount,
-                    onOpen: disabled ? null : () => _choose(playlist),
-                    endActions: [
-                      if (_addTarget != null)
-                        IconButton(
-                          tooltip: tr('添加到此歌单'),
-                          icon: const Icon(Icons.add_rounded),
-                          onPressed: disabled ? null : () => _choose(playlist),
-                        )
-                      else
-                        BakaMenu<String>(
-                          tooltip: tr('歌单选项'),
-                          enabled: !disabled,
-                          items: [
-                            BakaMenuItem(
-                              'open',
-                              tr('打开歌单'),
-                              icon: Icons.queue_music_rounded,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: MiuixArrowPreference(
+                          title: tr('我喜欢'),
+                          onClick: () => Navigator.of(context).push(
+                            AdaptivePageRoute<void>(
+                              builder: (context) => LocalTrackList(
+                                library: widget.library,
+                                source: null,
+                                onPlay: widget.onPlay,
+                                onPlayQueue: widget.onPlayQueue,
+                                collectionDetail: true,
+                              ),
                             ),
-                            BakaMenuItem(
-                              'rename',
-                              tr('重命名'),
-                              icon: Icons.edit_outlined,
-                            ),
-                            BakaMenuItem(
-                              'delete',
-                              tr('删除'),
-                              icon: Icons.delete_outline,
-                            ),
-                          ],
-                          onSelected: (action) =>
-                              _choose(playlist, action: action),
+                          ),
                         ),
+                      ),
                     ],
                   ),
                 ),
-            ],
-            Wrap(
-              spacing: 8,
-              children: [
-                if (_previous.isNotEmpty)
-                  MiuixTextButton(
-                    tr('上一页'),
-                    minHeight: 48,
-                    onPressed: disabled
-                        ? null
-                        : () {
-                            _cursor = _previous.removeLast();
-                            _load();
-                          },
+              if (_failed)
+                Text(
+                  tr(
+                    _tooLarge
+                        ? '歌单过大，无法整单播放。请拆分歌单后重试，当前队列保持不变。'
+                        : '歌单操作失败，请重试。',
                   ),
-                if (hasNext)
-                  MiuixTextButton(
-                    tr('下一页'),
-                    minHeight: 48,
-                    onPressed: disabled
-                        ? null
-                        : () {
-                            _previous.add(_cursor);
-                            _cursor = selected == null
-                                ? _playlists.last.id
-                                : _entries.last.position;
-                            _load();
+                ),
+              if (_loading || _busy) Text(tr('正在处理…')),
+              _card(
+                ExpansionTile(
+                  key: const ValueKey('local-playlist-editor'),
+                  controller: _editor,
+                  maintainState: true,
+                  tilePadding: EdgeInsets.zero,
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  leading: Icon(
+                    selected == null ? Icons.add_rounded : Icons.edit_outlined,
+                  ),
+                  title: Text(
+                    tr(selected == null ? '创建歌单' : '编辑歌单'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          key: const ValueKey('local-playlist-name'),
+                          controller: _name,
+                          maxLength: 120,
+                          enabled: !disabled,
+                          decoration: InputDecoration(
+                            labelText: tr('歌单名称'),
+                            errorText: _nameRequired ? tr('请输入歌单名称') : null,
+                          ),
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _saveName(),
+                          onChanged: (_) {
+                            if (_nameRequired) {
+                              setState(() => _nameRequired = false);
+                            }
                           },
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            MiuixTextButton(
+                              tr(
+                                selected != null
+                                    ? '保存名称'
+                                    : _addTarget != null
+                                    ? '创建并添加'
+                                    : '创建',
+                              ),
+                              minHeight: 48,
+                              onPressed: disabled ? null : _saveName,
+                            ),
+                            MiuixTextButton(
+                              tr('刷新'),
+                              minHeight: 48,
+                              onPressed: disabled ? null : () => _load(),
+                            ),
+                            if (selected != null)
+                              MiuixTextButton(
+                                tr('删除歌单'),
+                                minHeight: 48,
+                                onPressed: disabled ? null : _delete,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                key: const ValueKey('local-playlist-editor-card'),
+              ),
+              if (!_loading && selected == null) ...[
+                if (_playlists.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Column(
+                      children: [
+                        const TrackArtwork(
+                          placeholderLabel: '',
+                          size: 72,
+                          placeholderIcon: Icons.queue_music_rounded,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(tr('还没有本地歌单')),
+                      ],
+                    ),
+                  ),
+                for (final playlist in _playlists)
+                  AutoScrollTag(
+                    key: ValueKey(playlist.id),
+                    controller: _scroll,
+                    index: _playlists.indexOf(playlist),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: LibraryPlaylistCard(
+                        title: playlist.title,
+                        trackCount: playlist.trackCount,
+                        onOpen: disabled ? null : () => _choose(playlist),
+                        endActions: [
+                          if (_addTarget != null)
+                            IconButton(
+                              tooltip: tr('添加到此歌单'),
+                              icon: const Icon(Icons.add_rounded),
+                              onPressed: disabled
+                                  ? null
+                                  : () => _choose(playlist),
+                            )
+                          else
+                            BakaMenu<String>(
+                              tooltip: tr('歌单选项'),
+                              enabled: !disabled,
+                              items: [
+                                BakaMenuItem(
+                                  'open',
+                                  tr('打开歌单'),
+                                  icon: Icons.queue_music_rounded,
+                                ),
+                                BakaMenuItem(
+                                  'rename',
+                                  tr('重命名'),
+                                  icon: Icons.edit_outlined,
+                                ),
+                                BakaMenuItem(
+                                  'delete',
+                                  tr('删除'),
+                                  icon: Icons.delete_outline,
+                                ),
+                              ],
+                              onSelected: (action) =>
+                                  _choose(playlist, action: action),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
               ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

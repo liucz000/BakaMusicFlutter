@@ -126,6 +126,8 @@ enum Command {
     deny_unknown_fields
 )]
 enum Action {
+    BrowseIndex { scope: Value },
+    MetadataByIds { asset_ids: Vec<String> },
     Asset { asset_id: String },
     TrackDetails { asset_id: String },
     CreateSource {},
@@ -761,6 +763,8 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         } => {
             json!(library.set_source_availability(&source, counter(&generation)?, &availability)?)
         }
+        Action::BrowseIndex { scope } => library.browse_index(&scope)?,
+        Action::MetadataByIds { asset_ids } => serde_json::to_value(library.metadata_by_ids(&asset_ids)?)?,
         Action::Asset { asset_id } => json!(library.asset(&asset_id)?),
         Action::TrackDetails { asset_id } => library.track_details(&asset_id)?,
         Action::CreateSource {} => json!({"sourceId":library.create_source()?}),

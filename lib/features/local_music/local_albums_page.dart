@@ -1,3 +1,5 @@
+import '../../widgets/baka_card.dart';
+import '../../widgets/alphabetic_list_view.dart';
 import 'local_collection_artwork.dart';
 
 import 'package:flutter/material.dart';
@@ -28,9 +30,6 @@ class LocalAlbumsPage extends StatefulWidget {
 }
 
 class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
-  final _scroll = ScrollController();
-  final _previous = <String?>[];
-  String? _cursor;
   List<LocalAlbumGroup> _albums = const [];
   bool _loading = true, _failed = false;
   int _request = 0;
@@ -46,8 +45,6 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
         oldWidget.library != widget.library) {
-      _cursor = null;
-      _previous.clear();
       _albums = const [];
       _load();
     }
@@ -56,7 +53,6 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
   @override
   void dispose() {
     _request++;
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -67,13 +63,20 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
       _failed = false;
     });
     try {
-      final rows = await widget.library.albumGroupsPage(
-        widget.source,
-        afterKey: _cursor,
-      );
-      if (!mounted || request != _request) return;
+      final rows = <LocalAlbumGroup>[];
+      String? cursor;
+      while (true) {
+        final page = await widget.library.albumGroupsPage(
+          widget.source,
+          afterKey: cursor,
+        );
+        if (!mounted || request != _request) return;
+        rows.addAll(page);
+        if (page.length < 50 || page.last.key == cursor) break;
+        if (rows.length > 50000) throw StateError('Category index too large');
+        cursor = page.last.key;
+      }
       setState(() => _albums = rows);
-      if (_scroll.hasClients) _scroll.jumpTo(0);
     } catch (_) {
       if (mounted && request == _request) setState(() => _failed = true);
     } finally {
@@ -94,145 +97,68 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
     ),
     content: (padding) => AdaptivePageBody(
       padding: padding,
-      builder: (context, insets) => ListView(
-        controller: _scroll,
-        padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        children: [
-          if (!_loading && !_failed)
-            LayoutBuilder(
-              builder: (context, bounds) {
-                final columns = MediaQuery.textScalerOf(context).scale(1) > 1.3
-                    ? 1
-                    : bounds.maxWidth >= 650
-                    ? 3
-                    : 2;
-                final width = (bounds.maxWidth - (columns - 1) * 16) / columns;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 24,
+      builder: (context, insets) => RefreshIndicator(
+        onRefresh: _load,
+        child: AlphabeticListView<LocalAlbumGroup>(
+          items: _albums,
+          label: (item) => item.displayAlbum ?? tr('未知专辑'),
+          padding: insets + const EdgeInsets.fromLTRB(20, 8, 12, 24),
+          header: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              children: [
+                if (_loading) const LinearProgressIndicator(),
+                if (_failed)
+                  TextButton(onPressed: _load, child: Text(tr('读取失败，点击重试'))),
+                if (!_loading && !_failed && _albums.isEmpty)
+                  Text(tr('这里还没有内容')),
+              ],
+            ),
+          ),
+          itemBuilder: (context, item) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: BakaCard(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Row(
                   children: [
-                    for (final album in _albums)
-                      SizedBox(
-                        width: width,
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(22),
-                            onTap: () => Navigator.of(context).push(
-                              AdaptivePageRoute<void>(
-                                builder: (context) => LocalTrackList(
-                                  library: widget.library,
-                                  source: widget.source,
-                                  album: album,
-                                  onPlay: widget.onPlay,
-                                  onPlayQueue: widget.onPlayQueue,
-                                  collectionDetail: true,
-                                  detailCount: album.trackCount,
-                                ),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                LocalCollectionArtwork(
-                                  library: widget.library,
-                                  identity: (
-                                    widget.source,
-                                    album.key,
-                                    _request,
-                                  ),
-                                  loadFirst: () =>
-                                      widget.library.albumGroupTracks(
-                                        widget.source,
-                                        album.key,
-                                        limit: 1,
-                                      ),
-                                  label: album.displayAlbum ?? tr('未知专辑'),
-                                  icon: Icons.album_rounded,
-                                  size: width,
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  album.displayAlbum ?? tr('未知专辑'),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  [
-                                    ...album.displayAlbumArtists,
-                                    tr('{0} 首', [album.trackCount]),
-                                  ].join(' · '),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: MiuixTheme.of(context)
-                                        .colors
-                                        .onSurfaceVariantSummary,
-                                  ),
-                                ),
-                              ],
+                    LocalCollectionArtwork(
+                      library: widget.library,
+                      identity: (widget.source, item.key, _request),
+                      loadFirst: () => widget.library.albumGroupTracks(
+                        widget.source,
+                        item.key,
+                        limit: 1,
+                      ),
+                      label: item.displayAlbum ?? tr('未知专辑'),
+                      icon: Icons.album_rounded,
+                      size: 50,
+                    ),
+                    Expanded(
+                      child: MiuixArrowPreference(
+                        title: item.displayAlbum ?? tr('未知专辑'),
+                        summary: tr('{0} 首', [item.trackCount]),
+                        onClick: () => Navigator.of(context).push(
+                          AdaptivePageRoute<void>(
+                            builder: (_) => LocalTrackList(
+                              library: widget.library,
+                              source: widget.source,
+                              album: item,
+                              onPlay: widget.onPlay,
+                              onPlayQueue: widget.onPlayQueue,
+                              collectionDetail: true,
+                              detailCount: item.trackCount,
                             ),
                           ),
                         ),
                       ),
-                  ],
-                );
-              },
-            ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_loading) Text(tr('正在读取曲目…')),
-                if (_failed) Text(tr('曲目读取失败，请重试。')),
-                if (!_loading && !_failed && _albums.isEmpty) Text(tr('暂无专辑')),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    MiuixTextButton(
-                      tr(_failed ? '重试' : '刷新'),
-                      onPressed: _loading
-                          ? null
-                          : () {
-                              if (!_failed) {
-                                _cursor = null;
-                                _previous.clear();
-                              }
-                              _load();
-                            },
-                    ),
-                    MiuixTextButton(
-                      tr('上一页'),
-                      onPressed: _loading || _previous.isEmpty
-                          ? null
-                          : () {
-                              _cursor = _previous.removeLast();
-                              _load();
-                            },
-                    ),
-                    MiuixTextButton(
-                      tr('下一页'),
-                      onPressed: _loading || _failed || _albums.length < 50
-                          ? null
-                          : () {
-                              _previous.add(_cursor);
-                              _cursor = _albums.last.key;
-                              _load();
-                            },
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
-        ],
+        ),
       ),
     ),
   );

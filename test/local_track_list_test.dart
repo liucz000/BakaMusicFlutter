@@ -1,3 +1,6 @@
+import 'support/local_collection_setup.dart'
+    show reachCollectionEnd, resetCollectionScroll;
+
 import 'package:baka_music/widgets/music_track_tile.dart';
 import 'package:baka_music/widgets/music_track_row.dart';
 
@@ -322,11 +325,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 251));
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', null, 50));
-    await tester.tap(find.text('下一页'));
+    await reachCollectionEnd(tester);
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', 'all-49', 50));
     expect(find.textContaining('需要重新授予文件访问权限'), findsOneWidget);
-    await tester.tap(find.text('上一页'));
+    await resetCollectionScroll(tester);
+    await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
     expect(library.allRequests.last, ('shared', null, 50));
     expect(tester.takeException(), isNull);
@@ -560,7 +564,7 @@ void main() {
       await tapLocalFavorite(tester, '取消收藏');
       await tester.pumpAndSettle();
       expect(library.favorites, isEmpty);
-      expect(find.text('本页没有收藏曲目'), findsOneWidget);
+      expect(find.text('这里还没有歌曲'), findsOneWidget);
     },
   );
 
@@ -572,7 +576,7 @@ void main() {
       await tester.pumpAndSettle();
       final favorite = find.byKey(const ValueKey('local-favorite-track-0'));
       await tester.ensureVisible(favorite);
-      await tapLocalFavorite(tester, '收藏');
+      await tapLocalFavorite(tester, '收藏', trackId: 'track-0');
       await tester.pump();
       expect(tester.widget<IconButton>(favorite).onPressed, isNull);
       await tester.pumpWidget(host(library, source: 'other'));
@@ -630,7 +634,7 @@ void main() {
       expect(library.favoriteRequests.last, ('all', 'other', null, 50));
       await tapLocalFavorite(tester, '取消收藏');
       await tester.pumpAndSettle();
-      expect(find.text('没有找到匹配项'), findsOneWidget);
+      expect(find.text('没有找到匹配的歌曲'), findsOneWidget);
       expect(played, 0);
     },
   );
@@ -655,26 +659,31 @@ void main() {
       expect(played?.raw['assetId'], '0');
       expect(played?.isLocal, isTrue);
       library.failing = true;
-      await tester.tap(find.text('下一页'));
+      await reachCollectionEnd(tester);
       await tester.pumpAndSettle();
+      await resetCollectionScroll(tester);
       expect(find.text('曲目读取失败，请重试。'), findsOneWidget);
       expect(find.textContaining('private/path'), findsNothing);
       library.failing = false;
-      await tester.tap(find.byTooltip('重试'));
+      await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(library.requests.last, ('s', '49', 50));
+      await reachCollectionEnd(tester);
       expect(find.text('文件缺失'), findsOneWidget);
       expect(
         tester
             .widget<IconButton>(
-              find.byWidgetPredicate(
-                (w) => w is IconButton && w.tooltip == '播放',
-              ),
+              find
+                  .byWidgetPredicate(
+                    (w) => w is IconButton && w.tooltip == '播放',
+                  )
+                  .last,
             )
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('上一页'));
+      await resetCollectionScroll(tester);
+      await tester.tap(find.byTooltip('刷新'));
       await tester.pumpAndSettle();
       expect(library.requests.last, ('s', null, 50));
       expect(tester.takeException(), isNull);
@@ -700,9 +709,11 @@ void main() {
       expect(
         tester
             .widget<IconButton>(
-              find.byWidgetPredicate(
-                (w) => w is IconButton && w.tooltip == '播放',
-              ),
+              find
+                  .byWidgetPredicate(
+                    (w) => w is IconButton && w.tooltip == '播放',
+                  )
+                  .last,
             )
             .onPressed,
         isNull,
@@ -728,11 +739,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(library.searchRequests, [('s', 'music', null, 50)]);
 
-    await tester.tap(find.text('下一页'));
+    await reachCollectionEnd(tester);
     await tester.pumpAndSettle();
     expect(library.searchRequests.last, ('s', 'music', 'search-49', 50));
     expect(find.text('文件缺失'), findsOneWidget);
 
+    await resetCollectionScroll(tester);
     await tester.tap(find.byTooltip('清除'));
     await tester.pump(const Duration(milliseconds: 251));
     await tester.pumpAndSettle();

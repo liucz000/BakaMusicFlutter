@@ -1,3 +1,4 @@
+import '../../widgets/alphabetic_list_view.dart';
 import 'library_overview_sections.dart';
 import 'library_playlist_editor.dart';
 import 'library_playlist_card.dart';
@@ -56,7 +57,6 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   final _playlistTitleController = TextEditingController();
-  final _overviewScroll = ScrollController();
 
   List<Track> _favorites = const [];
   Set<(String, Object?)> _favoriteKeys = {};
@@ -114,7 +114,6 @@ class _LibraryPageState extends State<LibraryPage> {
     widget.tabNotifier.removeListener(_onTabChanged);
     PlayerService.instance.currentTrack.removeListener(_onCurrentTrackChanged);
     _playlistTitleController.dispose();
-    _overviewScroll.dispose();
     super.dispose();
   }
 
@@ -563,76 +562,77 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget _overview(BuildContext context) {
     final theme = MiuixTheme.of(context);
     // BISECT: bypass PullToRefresh
-    return ListView(
-      key: const PageStorageKey('library-overview'),
-      controller: _overviewScroll,
-      primary: false,
-      physics: const AlwaysScrollableScrollPhysics(),
+    return AlphabeticListView<PlaylistSummary>(
+      preserveOrder: true,
+      items: _playlists,
+      label: (playlist) => playlist.title,
+      itemBuilder: _playlistCard,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (Platform.isAndroid) ...[
+            const SizedBox(height: 16),
+            BakaCard(
+              child: MiuixBasicComponent(
+                title: tr('本地音频'),
+                summary: tr('选择音乐目录，扫描并播放本地音频'),
+                startAction: const Icon(Icons.folder_open),
+                onClick: () => Navigator.of(context).push(
+                  AdaptivePageRoute<void>(
+                    builder: (_) => const AndroidLocalMusicPage(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          ...LibraryOverviewSections(
+            favoriteCount: _favorites.length,
+            historyCount: _history.length,
+            stats: _stats,
+            favoritesSelected:
+                DetailWorkspaceScope.maybeOf(context)?.selection ==
+                ('library', 'favorites'),
+            historySelected:
+                DetailWorkspaceScope.maybeOf(context)?.selection ==
+                ('library', 'history'),
+            onFavorites: () => _openCollection(_LibraryView.favorites),
+            onHistory: () => _openCollection(_LibraryView.history),
+            playlistActions: [
+              for (final importing in [true, false]) ...[
+                Tooltip(
+                  message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
+                  child: MiuixIconButton(
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        AdaptivePageRoute<void>(
+                          builder: (_) =>
+                              MusicInputPage(importPlaylist: importing),
+                        ),
+                      );
+                      if (mounted) await _reload();
+                    },
+                    child: Icon(
+                      importing ? Icons.playlist_add : Icons.pin_outlined,
+                      color: theme.colors.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              MiuixIconButton(
+                onPressed: _openPlaylistEditor,
+                child: Icon(Icons.add_rounded, color: theme.colors.primary),
+              ),
+            ],
+            playlists: const [],
+          ).buildItems(context),
+        ],
+      ),
       padding: widget.padding.copyWith(
         left: 16,
         right: 16,
         bottom: widget.padding.bottom + 24,
       ),
-      children: [
-        if (Platform.isAndroid) ...[
-          const SizedBox(height: 16),
-          BakaCard(
-            child: MiuixBasicComponent(
-              title: tr('本地音频'),
-              summary: tr('选择音乐目录，扫描并播放本地音频'),
-              startAction: const Icon(Icons.folder_open),
-              onClick: () => Navigator.of(context).push(
-                AdaptivePageRoute<void>(
-                  builder: (_) => const AndroidLocalMusicPage(),
-                ),
-              ),
-            ),
-          ),
-        ],
-        ...LibraryOverviewSections(
-          favoriteCount: _favorites.length,
-          historyCount: _history.length,
-          stats: _stats,
-          favoritesSelected:
-              DetailWorkspaceScope.maybeOf(context)?.selection ==
-              ('library', 'favorites'),
-          historySelected:
-              DetailWorkspaceScope.maybeOf(context)?.selection ==
-              ('library', 'history'),
-          onFavorites: () => _openCollection(_LibraryView.favorites),
-          onHistory: () => _openCollection(_LibraryView.history),
-          playlistActions: [
-            for (final importing in [true, false]) ...[
-              Tooltip(
-                message: importing ? tr("导入歌单") : tr("通过 ID 播放"),
-                child: MiuixIconButton(
-                  onPressed: () async {
-                    await Navigator.of(context).push(
-                      AdaptivePageRoute<void>(
-                        builder: (_) =>
-                            MusicInputPage(importPlaylist: importing),
-                      ),
-                    );
-                    if (mounted) await _reload();
-                  },
-                  child: Icon(
-                    importing ? Icons.playlist_add : Icons.pin_outlined,
-                    color: theme.colors.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-            MiuixIconButton(
-              onPressed: _openPlaylistEditor,
-              child: Icon(Icons.add_rounded, color: theme.colors.primary),
-            ),
-          ],
-          playlists: [
-            for (final playlist in _playlists) _playlistCard(context, playlist),
-          ],
-        ).buildItems(context),
-      ],
     );
   }
 

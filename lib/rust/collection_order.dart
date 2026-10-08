@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
@@ -18,6 +19,25 @@ class NativeCollectionOrder {
         Void Function(Pointer<Utf8>),
         void Function(Pointer<Utf8>)
       >('baka_string_free');
+
+  static Future<({List<int> indices, Map<String, int> sections})> alphabetic(
+    List<String> labels,
+  ) => Isolate.run(() {
+    final input = jsonEncode({'labels': labels}).toNativeUtf8();
+    Pointer<Utf8> output = nullptr;
+    try {
+      output = _resolve(input);
+      if (output == nullptr) throw StateError('Alphabetic ordering failed');
+      final result = jsonDecode(output.toDartString()) as Map;
+      return (
+        indices: (result['indices'] as List).cast<int>(),
+        sections: (result['sections'] as Map).cast<String, int>(),
+      );
+    } finally {
+      malloc.free(input);
+      if (output != nullptr) _free(output);
+    }
+  });
 
   static String identity(Track track) => jsonEncode([track.platform, track.id]);
 

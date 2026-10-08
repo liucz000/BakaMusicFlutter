@@ -68,3 +68,30 @@ Future<void> tapCollectionText(WidgetTester tester, String text) async {
   await tester.tap(target.last);
   await tester.pumpAndSettle();
 }
+
+Future<void> reachCollectionEnd(WidgetTester tester) async {
+  final scrollable = find.byType(Scrollable).first;
+  for (var i = 0; i < 18; i++) {
+    final state = tester.state<ScrollableState>(scrollable);
+    state.position.jumpTo(state.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> refreshCollection(WidgetTester tester) async {
+  final state = tester.state<ScrollableState>(find.byType(Scrollable).first);
+  state.position.jumpTo(0);
+  await tester.pumpAndSettle();
+  tester
+      .state<RefreshIndicatorState>(find.byType(RefreshIndicator).first)
+      .show();
+  await tester.pumpAndSettle();
+}
+
+Future<void> resetCollectionScroll(WidgetTester tester) async {
+  tester
+      .state<ScrollableState>(find.byType(Scrollable).first)
+      .position
+      .jumpTo(0);
+  await tester.pumpAndSettle();
+}
