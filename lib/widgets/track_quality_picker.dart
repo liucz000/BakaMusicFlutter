@@ -6,6 +6,7 @@ import '../rust/bridge.dart';
 import '../services/quality_resolver.dart';
 import '../ui/adaptive/adaptive_sheet.dart';
 import 'track_identity_menu.dart';
+import 'track_file_quality.dart';
 
 Future<(Track, String)?> showTrackQualityPicker(
   BuildContext context,
@@ -49,18 +50,12 @@ Future<void> showLocalTrackQualityDetails(
             FutureBuilder<TrackIdentityMenu>(
               future: info,
               builder: (context, snapshot) {
-                final item = snapshot.data?.fileQuality;
                 return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 8,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item?.label ?? tr('文件信息暂不可用')),
-                      if (item?.summary != null) Text(item!.summary!),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                  child: TrackFileQualityCard(
+                    showHeading: false,
+                    quality: snapshot.data?.fileQualityDetails,
+                    loading: snapshot.connectionState != ConnectionState.done,
                   ),
                 );
               },

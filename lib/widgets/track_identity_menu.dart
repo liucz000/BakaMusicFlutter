@@ -12,6 +12,7 @@ import '../services/local_library_service.dart';
 import '../services/player_service.dart';
 import '../features/local_music/local_track_list.dart';
 import 'baka_menu.dart';
+import 'track_file_quality.dart';
 
 /// Native storage/providers own identity and album grouping; the host renders
 /// localized headings and adapts native entities into the shared detail route.
@@ -75,6 +76,7 @@ class TrackIdentityMenu {
   }
 
   BakaMenuItem<String>? get fileQuality => null;
+  TrackFileQuality? get fileQualityDetails => null;
 
   List<BakaMenuItem<String>> get items => [
     BakaMenuItem(
@@ -233,37 +235,46 @@ class _LocalTrackIdentityMenu extends TrackIdentityMenu {
   }
 
   @override
-  BakaMenuItem<String> get fileQuality {
+  TrackFileQuality get fileQualityDetails {
     final metadata = details['metadata'] as Map?;
-    final quality = metadata?['quality'];
-    final label = switch (quality) {
+    final label = switch (metadata?['quality']) {
       'HR' => tr('高解析无损'),
       'SQ' => tr('无损'),
       'HQ' => tr('高品质'),
       'standard' => tr('标准音质'),
       _ => tr('未分级'),
     };
-    final specs = <String>[
-      if (metadata?['format'] != null) metadata!['format'] as String,
-      if (metadata?['codec'] != null &&
-          metadata?['codec'] != metadata?['format'])
-        metadata!['codec'] as String,
-      if (metadata?['bitDepth'] != null) '${metadata!['bitDepth']} bit',
-      if (metadata?['sampleRate'] != null)
-        '${(metadata!['sampleRate'] as num) / 1000} kHz',
-      if (metadata?['bitrateKbps'] != null) '${metadata!['bitrateKbps']} kbps',
-    ];
-    return BakaMenuItem(
-      'local:file-quality',
-      '${tr("文件音质")}: $label',
-      icon: Icons.graphic_eq_rounded,
-      summary: specs.isEmpty ? tr('文件信息暂不可用') : specs.join(' · '),
-      enabled: false,
+    return TrackFileQuality(
+      label: label,
+      properties: [
+        if (metadata?['format'] != null)
+          (tr('格式'), metadata!['format'] as String),
+        if (metadata?['codec'] != null &&
+            metadata?['codec'] != metadata?['format'])
+          (tr('编码'), metadata!['codec'] as String),
+        if (metadata?['bitDepth'] != null)
+          (tr('位深'), '${metadata!['bitDepth']} bit'),
+        if (metadata?['sampleRate'] != null)
+          (tr('采样率'), '${(metadata!['sampleRate'] as num) / 1000} kHz'),
+        if (metadata?['bitrateKbps'] != null)
+          (tr('码率'), '${metadata!['bitrateKbps']} kbps'),
+      ],
     );
   }
 
+  // Preserve the metadata adapter for consumers that only need plain text.
   @override
-  List<BakaMenuItem<String>> get items => [...super.items, fileQuality];
+  BakaMenuItem<String> get fileQuality {
+    final quality = fileQualityDetails;
+    return BakaMenuItem(
+      'local:file-quality',
+      '${tr("文件音质")}: ${quality.label}',
+      summary: quality.properties.isEmpty
+          ? tr('文件信息暂不可用')
+          : quality.properties.map((p) => p.$2).join(' · '),
+      enabled: false,
+    );
+  }
 
   @override
   Future<void> open(

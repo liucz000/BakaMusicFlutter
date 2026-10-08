@@ -2716,3 +2716,12 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 主机验证：`flutter test` 的 desktop_lyric_service、desktop_lyric_lock_persistence、desktop_lyric_custom_colors、desktop_lyrics、desktop_lyric_layout、desktop_lyric_drag、desktop_lyric_motion、media_notification、startup_tasks 九文件 34 项通过；四个变更 Dart 文件 `flutter analyze` 无问题。新增真实服务测试使用真实 BakaAudioHandler 和偏好存储、模拟原生 channel，覆盖初始化去重、通知接线、锁定/解锁、并发透明度写入/关闭、偏好重载、关闭状态下编辑不请求悬浮权限；启动位置/共享卡片另有源码接线守卫。没有修改页面转场或导航。
 - Android15/API35 MuMu 普通 x64 APK4032 保留数据安装。实际设置开启与悬浮控制锁定成功，系统媒体卡片依次显示“桌面歌词：锁定→启用→关闭→启用”。背景滑杆由 0 改至约 53%，强停冷启动后面板仍显示 53；在线工作区同一通知动作可开启，两侧共享设置入口均可见。证据保留在忽略目录 `artifacts/local-p0-runtime/desktop-lyrics-*`。测试后恢复歌词关闭、未锁定、原透明度 0 和本地工作区，未复制音乐或清除数据。
 - 验证边界：设备使用既有自建原文件及暂停的媒体会话，验证的是桌面歌词控制/存储/工作区接线；不将其等同于真实在线音源歌词、厂商真机后台保活或完整 P0 发布矩阵验证。P1 未启动。
+
+
+## 2026-10-08：文件音质信息与共享菜单视觉统一
+
+- 用户问题：更多菜单将“文件音质：无损”和 M4A、ALAC、位深、采样率、码率拼成普通禁用行，信息挤在一起、文字灰暗，与共享背景不协调。播放器音质详情同样直接绘制标签/参数，且重复“文件音质”标题。
+- 改为共享 `TrackFileQualityCard`：音质等级为主要信息，格式/编码/位深/采样率/码率使用标签与数值层级，随可用宽度自动换行。使用应用 `surfaceContainer` / `onSurface` / `onSurfaceVariant`，不采用禁用操作透明度；不添加选框、按钮或技术性解释。歌曲菜单的信息区与播放器文件音质详情使用同一个组件及结构化元数据。
+- 共享动作菜单支持独立 footer，并映射已有 Miuix 容器/辅助文字色，避免继承沉浸播放器的深色 Material 颜色；没有改变返回路由、收藏和歌单操作。新增文案包含英文与繁体中文。
+- 验证：`track_file_quality_test`、`track_quality_picker_test`、三个导航守卫合计 36 项通过，`local_track_actions_test` 9 项通过，变更 Dart 分析无问题。覆盖浅/深色、320px 窄屏、2 倍字号、主要文字对比度、加载/缺失信息，以及沉浸播放器下菜单仍使用应用主题。扩展信息使菜单产生滚动后，测试在 ensureVisible 后等待绘制，再点击顶部操作；未忽略命中失败。
+- Android15/API35 MuMu 普通 x64 APK4034 保留数据安装，实际检查 ALAC 24 bit / 48.0 kHz / 950 kbps 的播放器音质详情和歌曲菜单信息区：字段分组、自然换行、所有内容可滚动到达，系统返回仍显示播放器。截图/XML 位于忽略目录 `artifacts/local-p0-runtime/quality-redesign-*`。深色/大字号此处为主机证据，未冒充设备验证。

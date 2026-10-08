@@ -92,6 +92,7 @@ Future<T?> showBakaChoices<T>(
   required List<BakaMenuItem<T>> items,
   T? selected,
   Widget? header,
+  Widget? footer,
   List<BakaMenuItem<T>> quickActions = const [],
 }) => showAdaptiveSheet<T>(
   context,
@@ -99,12 +100,18 @@ Future<T?> showBakaChoices<T>(
   builder: (sheetContext) => Theme(
     data: ThemeData(
       brightness: MiuixTheme.of(context).brightness,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: MiuixTheme.of(context).colors.primary,
-        brightness: MiuixTheme.of(context).brightness,
-        surface: MiuixTheme.of(context).colors.surface,
-        onSurface: MiuixTheme.of(context).colors.onSurface,
-      ),
+      colorScheme:
+          ColorScheme.fromSeed(
+            seedColor: MiuixTheme.of(context).colors.primary,
+            brightness: MiuixTheme.of(context).brightness,
+            surface: MiuixTheme.of(context).colors.surface,
+            onSurface: MiuixTheme.of(context).colors.onSurface,
+          ).copyWith(
+            surfaceContainer: MiuixTheme.of(context).colors.surfaceContainer,
+            onSurfaceVariant: MiuixTheme.of(context)
+                .colors
+                .onSurfaceVariantSummary,
+          ),
     ),
     child: AdaptiveSheetBody(
       child: ListView(
@@ -203,6 +210,7 @@ Future<T?> showBakaChoices<T>(
                 onClick: () => Navigator.pop(sheetContext, item.value),
               ),
             ),
+          ?footer,
         ],
       ),
     ),

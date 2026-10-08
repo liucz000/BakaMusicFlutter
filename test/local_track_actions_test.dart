@@ -192,6 +192,9 @@ void main() {
       );
     }
     await tester.ensureVisible(target.last);
+    // The expanded file information makes this a scrolling sheet. Paint the
+    // new scroll position before hit-testing a quick action at the top.
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.runAsync(() => tester.tap(target.last));
     await tester.pump(const Duration(milliseconds: 600));
   }
