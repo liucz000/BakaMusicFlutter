@@ -836,3 +836,42 @@ alpha before/during/after the independent romanization timing, plus backward
 seeking with reduced motion. These are host checks, not physical-device proof;
 real wallpaper readability and device visual verification remain pending.
 Targeted flutter analyze and git diff --check also pass.
+
+## Waiting-row edge alignment and retained transitions (2026-10-09)
+
+Reference source: BakaMusic 72864ab599c3af03751923c39648a185f10a22fa,
+src/amll-core/lyric-player/dom/interlude-dots.ts,
+src/amll-core/lyric-player/base/index.ts and
+src/amll-core/styles/lyric-player.module.css. PC retains its dot element and
+toggles the enabled class with a 250ms CSS opacity transition, independently of
+the audio-driven entrance/breathing/exit calculations. Source inspection is not
+evidence of running the reference application.
+
+The Flutter row previously mounted/unmounted immediately and changed its lazy
+item height in one frame. Extra 0.75em horizontal dot padding, a trailing spacer
+and center-origin scaling also inset the painted dots from the lyric edges.
+Dots now share the actual lyric content padding, have no trailing spacer and
+scale around the selected left/right edge (center alignment stays centered).
+This adapts the reference layout to Flutter's existing lyric content frame;
+it does not copy desktop CSS padding values into the mobile viewport.
+
+A retained presence controller supplies the 250ms ease fade and waiting-space
+expansion/collapse. The real lazy-list extent cache uses that same animated
+height, so the surrounding rows no longer jump by the full waiting-row height.
+Exit holds the last dot pose until the fade finishes; re-entry reverses from the
+current value. Existing Rust audio-time breathing, progressive dot opacity and
+entrance/exit scale remain unchanged. Seeking/hidden catch-up and reduced motion
+snap presence rather than retaining a stale waiting row. Settled/paused dots do
+not acquire a continuous animation ticker.
+
+Validation: 75 Flutter tests across 16 lyric/viewport/pager/immersion files pass;
+four changed Dart files pass targeted flutter analyze. New checks cover actual
+painted left/right edges during entrance and exit, narrow widths/large fonts,
+the production waiting-space container in a lazy list, frame zero/intermediate
+entry and exit, cached item extents, frozen exit ink, reversal and snap cleanup.
+An expanded run including player_landscape_test.dart passed 84 tests and failed
+two existing tests (local home expects an absent "浏览曲库" label; hidden manual
+browsing expects offset 6220 but receives 6860). Both failures reproduce with
+the production files temporarily restored to the unchanged 5b41e43 baseline;
+neither is repaired by this scoped change. No PC runtime, APK install or
+physical-device visual/frame-time verification is claimed.

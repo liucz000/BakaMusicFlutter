@@ -80,6 +80,7 @@ class LyricFont {
   const LyricFont._();
 
   static const family = 'sans-serif';
+  static const horizontalPadding = 8.0;
 
   // Match desktop lyrics; every role scales from the same original-line size.
   static const romanizationScale = .7;

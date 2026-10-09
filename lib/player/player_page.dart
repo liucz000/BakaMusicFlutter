@@ -168,6 +168,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   bool _needsLyricTimelineSeek = true;
   bool _interludeRestartRequested = false;
   NativeLyricInterlude? _interlude;
+  late final _interludePresence = LyricInterludePresence(vsync: this);
+  bool _reducedInterludeMotion = false;
   int _lyricResumeRevision = 0;
   bool _needsLyricResumePosition = false;
 
@@ -189,6 +191,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   }
 
   void _onLyricTick() {
+    final snapInterlude =
+        _needsLyricTimelineSeek ||
+        !_clock.lyricsVisible ||
+        _reducedInterludeMotion;
     final state = _nativeTimeline.at(
       _clock.lyricPosition.value,
       seeking: _needsLyricTimelineSeek,
@@ -196,6 +202,11 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     );
     _needsLyricTimelineSeek = false;
     _interludeRestartRequested = false;
+    _interludePresence.update(
+      state.interlude,
+      position: _clock.lyricPosition.value,
+      snap: snapInterlude,
+    );
     final buffered = state.active;
     final changedSpring = _lyricSpringParameters != state.spring;
     final changedInterlude = _interlude != state.interlude;
@@ -218,6 +229,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _reducedInterludeMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reducedInterludeMotion) {
+      _interludePresence.update(
+        _interlude,
+        position: _clock.lyricPosition.value,
+        snap: true,
+      );
+    }
     // Rotation/reflow can expose a previously hidden lyric pane during layout.
     // Prime it here, before building; the layout reports full occlusion again
     // after the frame if it still ends up on the narrow cover page.
@@ -309,6 +328,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _lyricGeometry.dispose();
     _autoScrollRevision++;
     _nativeTimeline.dispose();
+    _interludePresence.dispose();
     _lyricSpring.dispose();
     _lyricScrollTarget.dispose();
     _scrollController.dispose();
@@ -344,6 +364,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _lines = const [];
       _groups = const [];
       _interlude = null;
+      _interludePresence.update(null, position: Duration.zero, snap: true);
       _interludeRestartRequested = false;
       _lineHeights.clear();
       _groupBeforeHeights.clear();
@@ -967,9 +988,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       );
     }
 
-    return ValueListenableBuilder<int>(
-      valueListenable: _activeLine,
-      builder: (context, currentIndex, _) {
+    return AnimatedBuilder(
+      animation: Listenable.merge([_activeLine, _interludePresence]),
+      builder: (context, _) {
+        final currentIndex = _activeLine.value;
         if (currentIndex >= 0) {
           // 每帧调用 animateTo 会打断手势，只在行切换时滚动。
           _scheduleAutoScroll(currentIndex);
@@ -1001,16 +1023,18 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             final resized =
                 (_lyricViewportHeight - constraints.maxHeight).abs() > .5;
             _lyricViewportHeight = constraints.maxHeight;
-            final interlude = _interlude;
+            final interlude = _interludePresence.interval;
             final dotsGeometry = LyricInterludeGeometry(
               fontSize: MediaQuery.textScalerOf(context)
                   .scale(_lyricDisplay.fontSize),
               windowHeight: MediaQuery.sizeOf(context).height,
               contentWidth: constraints.maxWidth,
             );
+            final dotsHeight =
+                dotsGeometry.height * _interludePresence.visibility;
             if (_viewportMetrics.setInterludeSpace(
               interlude?.nextGroup ?? -1,
-              interlude == null ? 0 : dotsGeometry.height,
+              interlude == null ? 0 : dotsHeight,
               shiftPrevious: interlude != null && interlude.nextGroup > 0,
             )) {
               _lyricGeometry.invalidate();
@@ -1290,22 +1314,18 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                           return Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              SizedBox(
-                                height: waitingHere ? dotsGeometry.height : 0,
-                                child: waitingHere
-                                    ? LyricInterludeDots(
-                                        interval: interlude!,
-                                        position: _clock.lyricPosition,
-                                        geometry: dotsGeometry,
-                                        color: palette.current,
-                                        alignment:
-                                            _lyricDisplay.alignment ??
-                                            (_lines[interlude.nextLine].isDuet
-                                                ? TextAlign.right
-                                                : TextAlign.left),
-                                      )
-                                    : null,
-                              ),
+                              if (waitingHere)
+                                LyricInterludeSpace(
+                                  presence: _interludePresence,
+                                  position: _clock.lyricPosition,
+                                  geometry: dotsGeometry,
+                                  color: palette.current,
+                                  alignment:
+                                      _lyricDisplay.alignment ??
+                                      (_lines[interlude!.nextLine].isDuet
+                                          ? TextAlign.right
+                                          : TextAlign.left),
+                                ),
                               lyricGroup,
                             ],
                           );
@@ -1567,7 +1587,10 @@ class _LyricLineTileState extends State<LyricLineTile>
               child: child,
             );
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
+          padding: const EdgeInsets.symmetric(
+            horizontal: LyricFont.horizontalPadding,
+            vertical: 16,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
