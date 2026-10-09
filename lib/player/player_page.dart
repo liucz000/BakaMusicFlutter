@@ -1513,6 +1513,13 @@ class LyricLineTile extends StatefulWidget {
 class _LyricLineTileState extends State<LyricLineTile>
     with SingleTickerProviderStateMixin {
   Duration? _releasePosition;
+  LyricLine? _romanization;
+  LyricLine get _romanizationLine => _romanization ??= LyricLine(
+    startTime: widget.line.startTime,
+    text: widget.line.romanization!,
+    words: widget.line.romanizationWords,
+    lineDuration: widget.line.lineDuration,
+  );
   late final AnimationController _fade = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1000),
@@ -1521,6 +1528,7 @@ class _LyricLineTileState extends State<LyricLineTile>
   @override
   void didUpdateWidget(covariant LyricLineTile oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.line != widget.line) _romanization = null;
     if (widget.nonDynamic ||
         oldWidget.nonDynamic != widget.nonDynamic ||
         oldWidget.line != widget.line ||
@@ -1598,12 +1606,7 @@ class _LyricLineTileState extends State<LyricLineTile>
                 subline(
                   timedRomanization
                       ? KaraokeText(
-                          line: LyricLine(
-                            startTime: line.startTime,
-                            text: line.romanization!,
-                            words: line.romanizationWords,
-                            lineDuration: line.lineDuration,
-                          ),
+                          line: _romanizationLine,
                           position: clock.lyricPosition,
                           frozenPosition: _releasePosition,
                           textAlign: alignment,

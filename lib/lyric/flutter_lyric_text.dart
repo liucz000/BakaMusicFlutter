@@ -1,4 +1,5 @@
 import 'dart:ffi' hide Size;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -83,7 +84,7 @@ class _FlutterLyricTextState extends State<FlutterLyricText> {
       final width = constraints.hasBoundedWidth ? constraints.maxWidth : 8192.0;
       final signature = (
         widget.line,
-        widget.style,
+        widget.style.copyWith(color: Colors.white, shadows: const []),
         widget.textAlign,
         scaler,
         direction,
@@ -242,11 +243,21 @@ class _LyricLayout {
       }
     }
     frame = NativeLyricFrame(boxes, timings);
+    maskValues = frame.masks.asTypedList(frame.boxCount * 5);
+    motionValues = frame.motions.asTypedList(frame.wordCount * 3);
+    remainder = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect((Offset.zero & Size(text.width, height)).inflate(8));
+    for (final piece in pieces) {
+      remainder.addRect(piece.rect.shift(Offset(0, rubyHeight)));
+    }
     texture = LyricTextTexture(text, ratio);
   }
   late final TextPainter text;
   late final LyricTextTexture texture;
   late final NativeLyricFrame frame;
+  late final Float64List maskValues, motionValues;
+  late final Path remainder;
   late final double rubyHeight;
   final pieces = <_LyricPiece>[];
   late final List<double> haloStrengths;
@@ -265,17 +276,19 @@ class _LyricLayout {
 
 class _LyricPainter extends CustomPainter {
   _LyricPainter(this.layout, this.widget, this.reduceMotion)
-    : super(
+    : positionAtBuild = widget.frozenPosition ?? widget.position.value,
+      super(
         repaint:
             widget.frozenPosition == null &&
-                !(widget.dimColor == widget.brightColor &&
-                    (reduceMotion || widget.activity <= 0))
+                widget.activity > 0 &&
+                !(widget.dimColor == widget.brightColor && reduceMotion)
             ? widget.position
             : null,
       );
   final _LyricLayout layout;
   final FlutterLyricText widget;
   final bool reduceMotion;
+  final Duration positionAtBuild;
 
   @override
   void paint(Canvas canvas, Size size) => _paintLayout(canvas, size, layout);
@@ -291,7 +304,8 @@ class _LyricPainter extends CustomPainter {
         canvas,
         Offset.zero & size,
         Paint()..color = widget.dimColor,
-        () => layout.texture.paint(canvas, Offset(0, layout.rubyHeight)),
+        layout.texture,
+        Offset(0, layout.rubyHeight),
       );
       for (final label in layout.ruby) {
         canvas.save();
@@ -310,28 +324,21 @@ class _LyricPainter extends CustomPainter {
       amplitude,
       activity,
     );
-    final masks = layout.frame.masks.asTypedList(layout.frame.boxCount * 5);
-    final motions = layout.frame.motions.asTypedList(
-      layout.frame.wordCount * 3,
-    );
+    final masks = layout.maskValues;
+    final motions = layout.motionValues;
     final bounds = Offset.zero & size;
     final inkOffset = Offset(0, layout.rubyHeight);
 
     // Untimed characters use the dim ink. Timed regions are excluded so each
     // glyph receives one alpha coverage, including partially released tails.
-    final remainder = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(bounds.inflate(8));
-    for (final piece in layout.pieces) {
-      remainder.addRect(piece.rect.shift(inkOffset));
-    }
     canvas.save();
-    canvas.clipPath(remainder, doAntiAlias: false);
+    canvas.clipPath(layout.remainder, doAntiAlias: false);
     _ink(
       canvas,
       bounds,
       Paint()..color = widget.dimColor,
-      () => layout.texture.paint(canvas, inkOffset),
+      layout.texture,
+      inkOffset,
     );
     canvas.restore();
 
@@ -372,16 +379,11 @@ class _LyricPainter extends CustomPainter {
             ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         );
         canvas.clipRect(rect, doAntiAlias: false);
-        _ink(
-          canvas,
-          rect,
-          paint,
-          () => layout.texture.paint(canvas, inkOffset),
-        );
+        _ink(canvas, rect, paint, layout.texture, inkOffset);
         canvas.restore();
       }
       canvas.clipRect(rect, doAntiAlias: false);
-      _ink(canvas, rect, paint, () => layout.texture.paint(canvas, inkOffset));
+      _ink(canvas, rect, paint, layout.texture, inkOffset);
       canvas.restore();
     }
     for (final label in layout.ruby) {
@@ -396,9 +398,23 @@ class _LyricPainter extends CustomPainter {
     }
   }
 
-  void _ink(Canvas canvas, Rect bounds, Paint color, VoidCallback draw) {
+  void _ink(
+    Canvas canvas,
+    Rect bounds,
+    Paint color,
+    LyricTextTexture texture,
+    Offset offset,
+  ) {
+    if (color.shader == null) {
+      texture.paint(canvas, offset, color: color.color);
+      return;
+    }
+    assert(() {
+      LyricTextTexture.debugInkLayers++;
+      return true;
+    }());
     canvas.saveLayer(bounds.inflate(2), Paint());
-    draw();
+    texture.paint(canvas, offset);
     canvas.drawRect(bounds.inflate(2), color..blendMode = BlendMode.srcIn);
     canvas.restore();
   }
@@ -406,14 +422,26 @@ class _LyricPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LyricPainter old) =>
       old.layout != layout ||
-      old.widget != widget ||
+      old.widget.dimColor != widget.dimColor ||
+      old.widget.brightColor != widget.brightColor ||
+      old.widget.activity != widget.activity ||
+      old.widget.position != widget.position ||
+      old.positionAtBuild != positionAtBuild ||
+      old.widget.frozenPosition != widget.frozenPosition ||
       old.reduceMotion != reduceMotion;
 }
 
 /// Rasterize at device resolution once; transforms sample the same glyph ink
 /// instead of snapping freshly rasterized text to different pixel positions.
 class LyricTextTexture {
+  static int debugRasterizations = 0;
+  static int debugInkLayers = 0;
+
   LyricTextTexture(TextPainter text, double ratio) {
+    assert(() {
+      debugRasterizations++;
+      return true;
+    }());
     final density = ratio.isFinite && ratio > 0 ? ratio : 1.0;
     const padding = 2.0;
     final width = ((text.width + padding * 2) * density).ceil().clamp(1, 32768);
@@ -441,13 +469,22 @@ class LyricTextTexture {
   late final ui.Image _image;
   late final Rect _destination;
   final _paint = Paint()..filterQuality = FilterQuality.low;
+  Color? _color;
 
-  void paint(Canvas canvas, Offset offset) => canvas.drawImageRect(
-    _image,
-    Rect.fromLTWH(0, 0, _image.width.toDouble(), _image.height.toDouble()),
-    _destination.shift(offset),
-    _paint,
-  );
+  void paint(Canvas canvas, Offset offset, {Color? color}) {
+    if (_color != color) {
+      _color = color;
+      _paint.colorFilter = color == null
+          ? null
+          : ColorFilter.mode(color, BlendMode.srcIn);
+    }
+    canvas.drawImageRect(
+      _image,
+      Rect.fromLTWH(0, 0, _image.width.toDouble(), _image.height.toDouble()),
+      _destination.shift(offset),
+      _paint,
+    );
+  }
 
   void dispose() => _image.dispose();
 }
