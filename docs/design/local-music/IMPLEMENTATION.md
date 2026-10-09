@@ -6,6 +6,15 @@
 
 当前 P0 总进度、未完成门槛及收尾顺序见 [P0_STATUS.md](P0_STATUS.md)。下方切片按历史记录保留，早期“待完成”描述不代表最新状态。
 
+## Android 原文件 ALAC 解码接线（2026-10-09）
+
+- 对应 P0 条件：已授权的本地原文件应通过同一播放器播放，不复制音乐、不通过转码缓存替代来源；本次补齐 Android ALAC 的 Rust 解码接线，不扩大 P0 范围或宣称发布门槛已关闭。
+- 实现：just_audio 的 BakaAlacDataSource 仅对 file/content 来源探测，复用系统授权的文件描述符、起始偏移和长度；JNI 复制描述符并管理解码句柄，Rust AlacReader 按需提供可定位的虚拟 WAV 字节。网络来源、其他编码和不可定位提供器继续走原平台数据源，不引入音乐复制兜底。来源不可用或 ALAC 解码异常交由原播放错误链处理。
+- 依赖与隔离：Symphonia 开启 alac/isomp4，原 FLAC 路径显式注册 FlacReader；Android JNI 成为正常播放依赖，native-lyric-renderer 仍为非默认归档功能。R8 保留 ALAC native 方法对应的类名与方法名。
+- 校验音频：tests/fixtures/alac 的 16 bit / 44.1 kHz 与 24 bit / 48 kHz 双声道 M4A 用于 PCM SHA-256 校验；本轮用独立 FFmpeg 解码复核字节长度与 expected.json 的哈希均一致。测试覆盖连续解码、任意字节定位、头部/EOF、提供器偏移/长度、无效长度和非 ALAC 保持原路径。
+- 本轮验证：cargo test --locked -p baka-proxy 共 31 项通过、2 项外部 FLAC/Vorbis 样本测试跳过；cargo check --locked -p baka-ffi --target aarch64-linux-android --target x86_64-linux-android 通过；cargo fmt --all -- --check 通过。NDK 29.0.14206865 llvm-nm 确认现有两架构库各有 4 个 ALAC JNI 导出。上一轮当前工作区 release APK 构建已通过，非本轮重建原生库或安装运行证据。
+- 边界：未做 Android 真机/模拟器 ALAC 播放、拖动定位、来源撤销或后台播放验证；其他位深/多声道、损坏文件与不同文件提供器仍需专项验证。此接线不代表 bit-perfect 设备输出，也不代表 AC-4 解码已实现。AC-4 草案与原始会话文档不纳入此功能提交。
+
 ## 当前交付边界
 
 - **已实现 / 主机已验证**：Rust 工作区策略、设备偏好与部分网络准入；Rust 分批目录扫描、独立 SQLite v9 资产/标签/收藏/普通歌单及分类索引存储、来源代际及文件解析；Flutter 曲目列表、基础搜索、当前来源收藏筛选、跨来源收藏总览与播放器接线，支持收藏/收藏搜索结果整单快照播放（切片 53）。Android 正式入口现以原目录扫描为主（切片 32），旧单文件托管副本仍可恢复；本地收藏与播放器/通知栏共用 native 状态（切片 39）；普通歌单基础管理、跨来源曲目引用和单曲播放已接线（切片 40），上移/下移排序已接线（切片 52）；Android 歌单整单快照播放已接共享队列（切片 41）；本地队列静默恢复及点击播放时惰性重绑定已接线（切片 42）。

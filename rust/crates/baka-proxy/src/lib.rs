@@ -2,6 +2,7 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod flac;
+pub mod local_alac;
 mod vorbis;
 mod relay;
 

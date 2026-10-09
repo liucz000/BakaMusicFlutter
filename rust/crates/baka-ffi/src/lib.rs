@@ -26,6 +26,8 @@
 
 use std::cell::RefCell;
 mod lazy_plugin;
+#[cfg(target_os = "android")]
+mod local_alac_jni;
 mod local_library;
 mod music_identity;
 use lazy_plugin::RegisteredPlugin;

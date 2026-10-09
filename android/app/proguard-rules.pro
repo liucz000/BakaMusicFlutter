@@ -17,3 +17,6 @@
 -keep class cc.baka.music.DesktopLyricsPlugin { *; }
 -keep class com.ryanheise.audioservice.AudioService { *; }
 -keep class com.ryanheise.audioservice.MediaButtonReceiver { *; }
+
+# Rust ALAC JNI exports use this class and its native method names.
+-keep class com.ryanheise.just_audio.BakaAlacDataSource { native <methods>; }

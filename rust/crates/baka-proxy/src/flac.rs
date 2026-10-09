@@ -9,7 +9,7 @@ use symphonia::core::{
     formats::{FormatOptions, SeekMode, SeekTo},
     io::{MediaSource, MediaSourceStream},
     meta::{Limit, MetadataOptions},
-    probe::Hint,
+    probe::{Hint, Probe},
 };
 use tokio::sync::mpsc;
 
@@ -348,7 +348,9 @@ fn decode(
     let stream = MediaSourceStream::new(Box::new(reader), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("flac");
-    let mut format = symphonia::default::get_probe()
+    let mut probe = Probe::default();
+    probe.register_all::<symphonia::default::formats::FlacReader>();
+    let mut format = probe
         .format(
             &hint,
             stream,
