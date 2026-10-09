@@ -3,6 +3,48 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'offstage and background app freeze motion without losing phase',
+    (tester) async {
+      Future<void> show(bool enabled) => tester.pumpWidget(
+        MaterialApp(
+          home: TickerMode(
+            enabled: enabled,
+            child: const FlowingBackground(artworkUrl: null),
+          ),
+        ),
+      );
+      List<double> phase() => tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byType(FlowingBackground),
+              matching: find.byType(Transform),
+            ),
+          )
+          .expand((widget) => widget.transform.storage)
+          .toList();
+      await show(true);
+      await tester.pump(const Duration(seconds: 2));
+      final initial = phase();
+      await show(false);
+      await tester.pump(const Duration(seconds: 10));
+      expect(phase(), initial);
+      expect(tester.binding.transientCallbackCount, 0);
+      await show(true);
+      expect(phase(), initial);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 10));
+      expect(phase(), initial);
+      expect(tester.binding.transientCallbackCount, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(phase(), isNot(equals(initial)));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('pause retains background phase and stops scheduling frames', (
     tester,
   ) async {

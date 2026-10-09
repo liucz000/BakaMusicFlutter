@@ -27,6 +27,7 @@ import 'package:image/image.dart' as img;
 
 import 'artwork_network.dart';
 import 'artwork_palette.dart';
+import 'flowing_artwork_surface.dart';
 
 /// Apple Music 参数的 6×6 网格（72 floats），照抄上游。
 const List<double> _kMeshFloats = [
@@ -380,11 +381,17 @@ class FlowingBackground extends StatefulWidget {
 }
 
 class _FlowingBackgroundState extends State<FlowingBackground>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _motion = AnimationController(
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController _motion = AnimationController.unbounded(
     vsync: this,
-    duration: const Duration(seconds: 24),
   );
+  bool _foreground = true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncMotion();
+  }
 
   @override
   void didChangeDependencies() {
@@ -393,16 +400,20 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   }
 
   void _syncMotion() {
-    if (!widget.isPlaying || MediaQuery.disableAnimationsOf(context)) {
+    if (!widget.isPlaying ||
+        !_foreground ||
+        !TickerMode.valuesOf(context).enabled ||
+        MediaQuery.disableAnimationsOf(context)) {
       // Retain the current phase instead of resetting the paused backdrop.
       _motion.stop();
     } else if (!_motion.isAnimating) {
-      _motion.repeat();
+      _motion.animateWith(_FlowingClock(_motion.value));
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _image?.dispose();
     _motion.dispose();
     super.dispose();
@@ -447,10 +458,7 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   void _showEntry(_FlowingCacheEntry entry) {
     final old = _image;
     _image = entry.image.clone();
-    // AnimatedSwitcher retains the outgoing image until its fade completes.
-    if (old != null) {
-      Timer(const Duration(seconds: 1), old.dispose);
-    }
+    old?.dispose();
   }
 
   ui.Image? _image;
@@ -459,6 +467,9 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     final current = _cache.entries.where(
       (entry) => entry.key == artworkCacheKey(entry.value.url),
     );
@@ -527,7 +538,20 @@ class _FlowingBackgroundState extends State<FlowingBackground>
   Widget build(BuildContext context) {
     final image = _image;
     final backdrop = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 600),
+      key: ValueKey(MediaQuery.disableAnimationsOf(context)),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 600),
+      transitionBuilder: (child, animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, child) => Opacity(
+          opacity: animation.status == AnimationStatus.reverse
+              ? 1
+              : animation.value,
+          child: child,
+        ),
+      ),
       child: image == null
           ? const DecoratedBox(
               key: ValueKey('bg-placeholder'),
@@ -544,14 +568,10 @@ class _FlowingBackgroundState extends State<FlowingBackground>
               ),
               child: SizedBox.expand(),
             )
-          : SizedBox(
+          : FlowingArtworkSurface(
               key: ValueKey('bg-image-${identityHashCode(image)}'),
-              width: double.infinity,
-              height: double.infinity,
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: RawImage(image: image, fit: BoxFit.cover),
-              ),
+              image: image,
+              seconds: _motion,
             ),
     );
     return ClipRect(
@@ -559,7 +579,7 @@ class _FlowingBackgroundState extends State<FlowingBackground>
         animation: _motion,
         child: backdrop,
         builder: (context, child) {
-          final phase = _motion.value * math.pi * 2;
+          final phase = _motion.value / 24 * math.pi * 2;
           return Transform.scale(
             scale: 1.18,
             child: Transform.rotate(
@@ -577,6 +597,20 @@ class _FlowingBackgroundState extends State<FlowingBackground>
       ),
     );
   }
+}
+
+class _FlowingClock extends Simulation {
+  _FlowingClock(this.start);
+  final double start;
+
+  @override
+  double x(double time) => start + time;
+
+  @override
+  double dx(double time) => 1;
+
+  @override
+  bool isDone(double time) => false;
 }
 
 class _FlowingCacheEntry {

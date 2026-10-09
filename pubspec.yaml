@@ -82,3 +82,4 @@ flutter:
     - assets/about/wechat.jpg
   shaders:
     - shaders/about_os3.frag
+    - shaders/player_flowing.frag
