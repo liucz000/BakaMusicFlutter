@@ -7,6 +7,34 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
+    'mobile viewport disables old row blur without replacing content',
+    (tester) async {
+      Future<void> show(bool enabled) => tester.pumpWidget(
+        MaterialApp(
+          home: LyricGroupEffect(
+            blur: 5,
+            blurEnabled: enabled,
+            resumeRevision: 0,
+            child: const Text('retained lyric'),
+          ),
+        ),
+      );
+      await show(true);
+      final ink = tester.element(find.text('retained lyric'));
+      expect(
+        tester.widget<ImageFiltered>(find.byType(ImageFiltered)).enabled,
+        isTrue,
+      );
+      await show(false);
+      expect(
+        tester.widget<ImageFiltered>(find.byType(ImageFiltered)).enabled,
+        isFalse,
+      );
+      expect(tester.element(find.text('retained lyric')), same(ink));
+      expect(tester.binding.transientCallbackCount, 0);
+    },
+  );
+  testWidgets(
     'opacity and blur retarget independently and settle without replacing ink',
     (tester) async {
       Future<void> show(

@@ -2,6 +2,14 @@
 
 最后更新：2026-10-09（Asia/Singapore）。
 
+## 手机歌词边界渐变模糊（2026-10-09）
+
+- 已实现（this commit）：撤回未提交的固定三行方案，手机/窄栏使用按视窗坐标的连续边界渐变。上下各约 8% 高度、最多 48 logical px；最大 sigma 1.4 logical px，smoothstep 连续回落至中间 0。范围不依赖歌词索引，长句/副行/对唱随真实画面穿过边界，中央不叠加旧行级滤镜。宽屏保留既有 PC 算法。
+- 已实现：Rust 提供边界宽度/强度曲线，Flutter 的单子树 ImageFilter fragment shader 完成逐像素合成；双线性采样消除采样台阶，GLES 输入 y 轴反转已处理。无需复制歌词树、截图回读或额外 ticker，滚动弹簧与文本动效仍在原子树。手动浏览/高对比度关闭边界滤镜，原有透明渐隐保留。
+- 后端边界：ImageFilter.shader 依赖 Impeller；不支持的后端及资源加载失败时安全保留清晰文本与既有边缘淡出，不冒充已实现 Skia 边界模糊，也不回退到大范围浓模糊。Apple/Android 真实 Impeller 合成、Vulkan/GLES 方向、GPU 帧耗时仍待设备验证。
+- 已验证（host/build）：23 个歌词/服务文件 101 项 Flutter（含实际着色器像素、中间清晰、渐变单调性、保留内容/点击及旧行滤镜禁用）通过；18 项 Rust lyric_render、34 项 iOS 脚本和 38 项生产 FFI 清单通过。6 个实现/测试 Dart 文件 analyze 无问题，另有组效果测试单独 analyze 检查；flutter build bundle --no-pub 完成且资源内含编译后的 lyric_edge_blur.frag。
+- 已验证（Android 构建）：ARM64/x86_64 release 库重建并复制 JNI，NDK 29.0.14206865 llvm-nm 确认两架构导出 baka_lyric_edge_blur。Windows DLL 已重建；未安装 APK、未做 Apple 构建/模拟器/真机视觉证明。逐字 live-scale mask、精确锚点和 inline roman-word 排版等仍待对齐；免费账户签名/续签限制不变。
+
 ## 三点等待行（2026-10-09）
 
 - 已实现（this commit）：对照 PC 72864ab 的 interlude-dots.ts、base/layout.ts 和 CSS，Rust 判定前奏/间奏：20ms 提前量、至少 4 秒空档、下一句前 250ms 截止，不在末句后添加等待行。原生计算三点渐亮、呼吸、2 秒缩放入场、750ms 缩放退出及末 375ms 淡出。

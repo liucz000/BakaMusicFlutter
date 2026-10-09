@@ -82,4 +82,5 @@ flutter:
     - assets/about/wechat.jpg
   shaders:
     - shaders/about_os3.frag
+    - shaders/lyric_edge_blur.frag
 

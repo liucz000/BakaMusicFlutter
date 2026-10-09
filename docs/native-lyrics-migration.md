@@ -1,5 +1,40 @@
 # Native lyric migration
 
+## Viewport-edge gradient blur for phones (2026-10-09)
+
+User clarification supersedes copying PC distance blur on phones: blur belongs
+near the top/bottom viewport boundaries, continuously graded, not a fixed
+number of lyric rows. The uncommitted three-neighbor proposal was removed.
+Each band is 8% of viewport height (12..48 logical px, bounded by half-height
+for tiny viewports). Sigma follows symmetric smoothstep from 1.4 logical px at
+the edge to zero inward. Ordinary viewports retain a sharp central region.
+Phone shortest-side or lyric-pane width below 600 selects this policy; wider
+layouts retain existing PC groupBlur. Mobile group ImageFiltered is explicitly
+disabled, including during breakpoint changes, to avoid double blur.
+
+Rust exports baka_lyric_edge_blur for band/profile parameters. Flutter owns
+shaders/lyric_edge_blur.frag and the single-child viewport filter. A small
+Gaussian kernel with explicit bilinear interpolation avoids sampling steps;
+GLES texture y inversion is handled. The shader reads the current painted
+lyric texture, including row springs, without duplicate widget trees, frame
+readback or a new ticker. Manual browsing/high-contrast disables it; the
+existing edge-opacity mask is retained independently.
+
+ImageFilter.shader requires Impeller. Unsupported backends or load failures
+retain sharp text and existing edge fade, not a fake Skia gradient blur or
+wide-distance fallback. This backend limitation stays visible until a validated
+alternative exists; do not equate host shader pixels with Impeller device proof.
+
+Validation: 101 Flutter checks in 23 lyric/service files, including shader pixel
+contrast and monotonic edge strength, retained child/taps, and disabling old
+row filters; 18 Rust lyric_render tests; 34 iOS script tests and 38 production
+ABI symbols. Scoped Dart analysis clean. flutter build bundle packages the
+compiled fragment asset. ARM64/x86_64 Android libraries rebuilt and both export
+baka_lyric_edge_blur. No APK install, Apple build, native Impeller/Vulkan/GLES
+visual or GPU frame-time proof. Live-scale masks, precise anchors and inline
+roman-word layout remain separate pending work.
+
+
 ## Three-dot intro/interlude waiting row (2026-10-09)
 
 Compared PC 72864ab src/amll-core/lyric-player/dom/interlude-dots.ts,

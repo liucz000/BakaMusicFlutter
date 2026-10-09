@@ -22,6 +22,7 @@ import '../lyric/native_lyric_timeline.dart';
 import '../lyric/lyric_scroll_motion.dart';
 import '../lyric/lyric_group_view.dart';
 import '../lyric/lyric_group_effect.dart';
+import '../lyric/lyric_viewport_edge_blur.dart';
 import '../lyric/lyric_subline_opacity.dart';
 import '../lyric/lyric_interlude_dots.dart';
 
@@ -591,20 +592,28 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     openPlayerQueue(context, localWorkspace: widget.localWorkspace),
   );
 
-  Widget _lyrics(LyricPalette palette) => ShaderMask(
-    blendMode: BlendMode.dstIn,
-    shaderCallback: (rect) => const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        Colors.transparent,
-        Colors.white,
-        Colors.white,
-        Colors.transparent,
-      ],
-      stops: [0, .1, .88, 1],
-    ).createShader(rect),
-    child: _buildLyricViewport(palette),
+  Widget _lyrics(LyricPalette palette) => LayoutBuilder(
+    builder: (context, constraints) => ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.transparent,
+          Colors.white,
+          Colors.white,
+          Colors.transparent,
+        ],
+        stops: [0, .1, .88, 1],
+      ).createShader(rect),
+      child: LyricViewportEdgeBlur(
+        enabled:
+            !_manualMode &&
+            (constraints.maxWidth < 600 ||
+                MediaQuery.sizeOf(context).shortestSide < 600),
+        child: _buildLyricViewport(palette),
+      ),
+    ),
   );
 
   Widget _largeCover(Track? track, double size) => StreamBuilder<bool>(
@@ -967,6 +976,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     topPadding: _lyricTopPadding,
                   )
                 : null;
+            final mobileLyrics =
+                constraints.maxWidth < 600 ||
+                MediaQuery.sizeOf(context).shortestSide < 600;
             var latestBufferedGroup = _activeLine.value;
             for (
               var groupIndex = 0;
@@ -1215,14 +1227,17 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 _nativeTimeline.isNonDynamic,
                                 groupActive,
                               ),
-                              blur: NativeLyricMath.groupBlur(
-                                groupIndex,
-                                _activeLine.value,
-                                latestBufferedGroup,
-                                groupActive,
-                                _manualMode,
-                                MediaQuery.sizeOf(context).width <= 1024,
-                              ),
+                              blurEnabled: !mobileLyrics,
+                              blur: mobileLyrics
+                                  ? 0
+                                  : NativeLyricMath.groupBlur(
+                                      groupIndex,
+                                      _activeLine.value,
+                                      latestBufferedGroup,
+                                      groupActive,
+                                      _manualMode,
+                                      MediaQuery.sizeOf(context).width <= 1024,
+                                    ),
                               resumeRevision: _lyricResumeRevision,
                               child: LyricGroupView(
                                 group: group,

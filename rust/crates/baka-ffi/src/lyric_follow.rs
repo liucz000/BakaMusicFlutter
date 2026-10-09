@@ -384,6 +384,23 @@ pub extern "C" fn baka_lyric_background_motion(slide: f64, kind: i32) -> f64 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_edge_blur(position: f64, height: f64, kind: i32) -> f64 {
+    if !position.is_finite() || !height.is_finite() || height <= 0. {
+        return 0.;
+    }
+    let band = (height * 0.08).clamp(12., 48.).min(height / 2.);
+    if kind == 1 {
+        return band;
+    }
+    if position < 0. || position > height {
+        return 0.;
+    }
+    let distance = position.min(height - position);
+    let amount = (1. - distance / band).clamp(0., 1.);
+    1.4 * amount * amount * (3. - 2. * amount)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn baka_lyric_group_blur(
     index: i32,
     anchor: i32,
@@ -542,6 +559,26 @@ mod tests {
         }
         assert_eq!(baka_lyric_group_opacity(true, false), 0.2);
         assert_eq!(baka_lyric_group_opacity(false, false), 1.);
+    }
+    #[test]
+    fn edge_blur_is_continuous_symmetric_and_bounded_by_viewport() {
+        for height in [100., 400., 800., 2000.] {
+            let band = baka_lyric_edge_blur(0., height, 1);
+            assert!(band <= 48. && band <= height / 2.);
+            assert_eq!(baka_lyric_edge_blur(height / 2., height, 0), 0.);
+            let mut previous = 1.4;
+            for index in 0..=100 {
+                let position = band * index as f64 / 100.;
+                let blur = baka_lyric_edge_blur(position, height, 0);
+                assert!(blur <= previous + 1e-10);
+                assert!((blur - previous).abs() < 0.025);
+                assert!((blur - baka_lyric_edge_blur(height - position, height, 0)).abs() < 1e-10);
+                previous = blur;
+            }
+        }
+        assert_eq!(baka_lyric_edge_blur(f64::NAN, 400., 0), 0.);
+        assert_eq!(baka_lyric_edge_blur(0., 0., 0), 0.);
+        assert_eq!(baka_lyric_edge_blur(-1., 400., 0), 0.);
     }
     #[test]
     fn group_blur_matches_pc_compact_wide_and_buffered_region() {

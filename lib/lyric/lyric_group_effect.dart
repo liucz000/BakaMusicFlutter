@@ -9,8 +9,10 @@ class LyricGroupEffect extends StatefulWidget {
     required this.child,
     required this.resumeRevision,
     this.opacity = 1,
+    this.blurEnabled = true,
   });
   final double blur, opacity;
+  final bool blurEnabled;
   final Widget child;
   final int resumeRevision;
 
@@ -99,7 +101,7 @@ class _LyricGroupEffectState extends State<LyricGroupEffect>
       return Opacity(
         opacity: _reduced ? widget.opacity : _opacity,
         child: ImageFiltered(
-          enabled: blur > 0,
+          enabled: widget.blurEnabled && blur > 0,
           imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
           child: child,
         ),

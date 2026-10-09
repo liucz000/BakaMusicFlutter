@@ -40,6 +40,11 @@ class NativeLyricMath {
         'baka_lyric_group_opacity',
         isLeaf: true,
       );
+  static final edgeBlur = _lib
+      .lookupFunction<
+        Double Function(Double, Double, Int32),
+        double Function(double, double, int)
+      >('baka_lyric_edge_blur', isLeaf: true);
   static final groupBlur = _lib
       .lookupFunction<
         Double Function(Int32, Int32, Int32, Bool, Bool, Bool),
