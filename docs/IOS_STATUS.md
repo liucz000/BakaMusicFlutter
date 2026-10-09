@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## 普通高斯边缘模糊与视窗坐标修正（2026-10-09）
+
+- 已实现（this commit）：移除歌词自定义像素采样 shader 及资源注册，改用 Flutter 普通 ImageFilter.blur，模糊类型与 PC 72864ab CSS blur 一致。每行依据 getTransformTo(真实视窗) 得到的绘制中心计算 Rust edgeBlur，包含滚动、spring、背景排布与行缩放；不再使用过滤纹理尺寸或 DPR 换算作为边界。中部 sigma=0，当前 buffered 行保持清晰，上下小边界带按实际位置连续改变强度，不固定三行。
+- 已实现：手机行级 sliver RepaintBoundary 关闭，滚动/位移动画绘制时重新计算位置；内部字形缓存保留，不复制歌词树、不新增轮询 ticker。高对比度和浏览开关跨已有视窗缓存显式失效，图层偏移只应用一次。宽屏 PC 距离模糊、视窗透明度渐隐、点击 seek 与手动浏览自然跟随保持。
+- 已验证（Windows host）：39 个 Dart 歌词/服务与生产 ABI 文件共 169 项 Flutter 通过，新增真正普通高斯像素对比（上下边界软化、中部清晰）、首句位于视窗中部不模糊、真实 scroll/非零视窗原点、DPR 3 坐标、旋转/开关/高对比度更新、位移逐帧连续强度及点击/状态/ticker 回归。另有 5 项真实 PlayerPage 横竖屏控件、大字体/旋转及浏览 reflow 回归通过；4 个 Dart 文件 analyze、格式检查、flutter build bundle --no-pub 通过；39 个生产 ABI 清单检查通过。Rust 数值/ABI 未改，无需原生库重建。
+- 待验证：未安装 APK，Apple 构建/模拟器/真机、手机/PC 同曲运行画面与 GPU 帧耗时仍未验证；host 像素测试不是设备证明。此前记录的两项整页既有断言失败未在本轮修改。精确锚点、逐字符强调、inline roman-word 排版及免费账户签名/续签限制保持待办。
+
 ## 实时缩放与主行亮度联动（2026-10-09）
 
 - 已实现（this commit）：对照 PC 72864ab，主行 bright/dark mask 使用当前绘制的行缩放值；Rust 计算 .97..1 映射、默认 .2 非活动亮度、梯度/纯色目标及 exp(-50*dt) 提亮、exp(-7*dt) 淡出。Flutter 行缩放和 mask 共用一个 ticker，快速换句保留缩放速度与当前亮度，结算后停止；不再将旧的颜色淡出叠乘到 mask。逐词运动尾部冻结保持，纯文档歌词与副行透明度不改。

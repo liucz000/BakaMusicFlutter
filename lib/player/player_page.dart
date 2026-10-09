@@ -1198,6 +1198,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                       );
                       return ListView.builder(
                         controller: _scrollController,
+                        addRepaintBoundaries: !mobileLyrics,
                         itemExtentBuilder: (index, _) =>
                             _viewportMetrics.heightAt(index),
 

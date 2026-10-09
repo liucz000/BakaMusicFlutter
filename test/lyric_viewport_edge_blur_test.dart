@@ -1,9 +1,10 @@
 import 'dart:ui' as ui;
+import 'dart:typed_data';
 
 import 'package:baka_music/lyric/lyric_viewport_edge_blur.dart';
 import 'package:baka_music/lyric/native_lyric_timeline.dart';
 import 'package:flutter/material.dart';
-
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -33,105 +34,244 @@ void main() {
     },
   );
 
-  testWidgets(
-    'shader pixels blur only edges with continuously falling strength',
-    (tester) async {
-      final capture = await tester.runAsync(() async {
-        final program = await ui.FragmentProgram.fromAsset(
-          'shaders/lyric_edge_blur.frag',
-        );
-        final shader = program.fragmentShader();
-        final inputRecorder = ui.PictureRecorder();
-        final inputCanvas = Canvas(inputRecorder);
-        inputCanvas.drawRect(
-          const Rect.fromLTWH(0, 0, 100, 400),
-          Paint()..color = Colors.black,
-        );
-        inputCanvas.drawRect(
-          const Rect.fromLTWH(100, 0, 100, 400),
-          Paint()..color = Colors.white,
-        );
-        final inputPicture = inputRecorder.endRecording();
-        final input = await inputPicture.toImage(200, 400);
-        inputPicture.dispose();
-        shader
-          ..setFloat(0, 200)
-          ..setFloat(1, 400)
-          ..setFloat(2, NativeLyricMath.edgeBlur(0, 400, 1))
-          ..setFloat(3, NativeLyricMath.edgeBlur(0, 400, 0))
-          ..setImageSampler(0, input);
-        final recorder = ui.PictureRecorder();
-        Canvas(recorder).drawRect(
-          const Rect.fromLTWH(0, 0, 200, 400),
-          Paint()..shader = shader,
-        );
-        final picture = recorder.endRecording();
-        final output = await picture.toImage(200, 400);
-        final bytes = await output.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        );
-        output.dispose();
-        picture.dispose();
-        shader.dispose();
-        input.dispose();
-        return bytes!;
-      });
-      int red(int y) => capture!.getUint8((y * 200 + 99) * 4);
-      expect(red(200), 0);
-      expect(red(1), greaterThan(0));
-      expect(red(398), greaterThan(0));
-      expect(red(31), lessThan(red(1)));
-      for (var y = 3; y < 31; y++) {
-        expect(red(y), lessThanOrEqualTo(red(y - 1) + 1));
-      }
-    },
-  );
+  testWidgets('native Gaussian pixels keep the viewport middle sharp', (
+    tester,
+  ) async {
+    final captureKey = GlobalKey();
+    final topKey = GlobalKey();
+    final middleKey = GlobalKey();
+    final bottomKey = GlobalKey();
+    Widget stripe(GlobalKey key) => LyricEdgeBlurLine(
+      key: key,
+      child: const ColoredBox(
+        color: Colors.white,
+        child: Center(
+          child: SizedBox(
+            width: 2,
+            height: 16,
+            child: ColoredBox(color: Colors.black),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: captureKey,
+            child: SizedBox(
+              width: 160,
+              height: 400,
+              child: LyricViewportEdgeBlur(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 16,
+                      child: stripe(topKey),
+                    ),
+                    Positioned(
+                      top: 200,
+                      left: 0,
+                      right: 0,
+                      height: 16,
+                      child: stripe(middleKey),
+                    ),
+                    Positioned(
+                      top: 384,
+                      left: 0,
+                      right: 0,
+                      height: 16,
+                      child: stripe(bottomKey),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final top =
+        topKey.currentContext!.findRenderObject()! as RenderLyricEdgeBlurLine;
+    final middle =
+        middleKey.currentContext!.findRenderObject()!
+            as RenderLyricEdgeBlurLine;
+    expect(top.blur, greaterThan(0));
+    expect(top.debugLayer, isA<ImageFilterLayer>());
+    expect(
+      (top.debugLayer! as ImageFilterLayer).imageFilter.toString(),
+      contains('blur'),
+    );
+    expect(middle.blur, 0);
+    final boundary =
+        captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    late ByteData pixels;
+    await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      pixels = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      image.dispose();
+    });
+    int red(int y) => pixels.getUint8((y * 160 + 80) * 4);
+    expect(red(208), 0);
+    expect(red(8), greaterThan(0));
+    expect(red(392), closeTo(red(8), 1));
+  });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
     testWidgets(
-      'edge toggle retains child and taps without another ticker: $brightness',
+      'first lyric stays sharp until real scroll reaches an edge: $brightness',
       (tester) async {
-        final inkKey = GlobalKey();
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        final lineKey = GlobalKey();
         var taps = 0;
-        Future<void> show(bool enabled, Size size) => tester.pumpWidget(
+        final line = LyricEdgeBlurLine(
+          key: lineKey,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => taps++,
+            child: const SizedBox(height: 16, child: Text('first lyric')),
+          ),
+        );
+        Future<void> show({
+          bool enabled = true,
+          bool highContrast = false,
+          Size size = const Size(200, 400),
+        }) => tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(brightness: brightness),
-            home: Center(
-              child: SizedBox(
-                width: size.width,
-                height: size.height,
-                child: LyricViewportEdgeBlur(
-                  enabled: enabled,
-                  child: GestureDetector(
-                    key: inkKey,
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => taps++,
-                    child: const Text('lyric'),
+            home: MediaQuery(
+              data: MediaQueryData(
+                devicePixelRatio: 3,
+                highContrast: highContrast,
+              ),
+              child: Center(
+                child: SizedBox(
+                  width: size.width,
+                  height: size.height,
+                  child: LyricViewportEdgeBlur(
+                    enabled: enabled,
+                    child: ListView(
+                      controller: scroll,
+                      addRepaintBoundaries: false,
+                      padding: const EdgeInsets.only(top: 200, bottom: 400),
+                      children: [
+                        line,
+                        for (var index = 0; index < 20; index++)
+                          const SizedBox(height: 16),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         );
-        await show(true, const Size(300, 500));
-        final original = inkKey.currentContext;
-        if (!ui.ImageFilter.isShaderFilterSupported) {
-          expect(
-            tester.widget<ImageFiltered>(find.byType(ImageFiltered)).enabled,
-            isFalse,
-          );
-        }
-        await show(false, const Size(500, 300));
-        expect(inkKey.currentContext, same(original));
+        await show();
+        final original = lineKey.currentContext;
+        RenderLyricEdgeBlurLine render() =>
+            lineKey.currentContext!.findRenderObject()!
+                as RenderLyricEdgeBlurLine;
+        expect(render().blur, 0);
+        scroll.jumpTo(192);
+        await tester.pump();
         expect(
-          tester.widget<ImageFiltered>(find.byType(ImageFiltered)).enabled,
-          isFalse,
+          render().blur,
+          closeTo(NativeLyricMath.edgeBlur(16, 400, 0), 1e-9),
         );
-        await tester.tap(find.text('lyric'));
+        expect(render().blur, greaterThan(0));
+        scroll.jumpTo(160);
+        await tester.pump();
+        expect(render().blur, 0);
+        scroll.jumpTo(200);
+        await tester.pump();
+        expect(render().blur, greaterThan(0));
+        await show(highContrast: true);
+        expect(render().blur, 0);
+        await show(size: const Size(200, 600));
+        expect(
+          render().blur,
+          closeTo(NativeLyricMath.edgeBlur(8, 600, 0), 1e-9),
+        );
+        await show(enabled: false, size: const Size(400, 200));
+        expect(lineKey.currentContext, same(original));
+        expect(render().blur, 0);
+        await tester.tap(find.text('first lyric'));
         expect(taps, 1);
         expect(tester.binding.transientCallbackCount, 0);
         expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
       },
     );
   }
+
+  testWidgets(
+    'paint transforms update natural edge strength without a polling ticker',
+    (tester) async {
+      final position = ValueNotifier(0.0);
+      addTearDown(position.dispose);
+      final lineKey = GlobalKey();
+      final line = LyricEdgeBlurLine(
+        key: lineKey,
+        child: const SizedBox(height: 16, width: 120),
+      );
+      Future<void> show(bool active) => tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 200,
+              height: 400,
+              child: LyricViewportEdgeBlur(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      child: AnimatedBuilder(
+                        animation: position,
+                        child: active
+                            ? LyricEdgeBlurLine(
+                                key: lineKey,
+                                active: true,
+                                child: const SizedBox(height: 16, width: 120),
+                              )
+                            : line,
+                        builder: (context, child) => Transform.translate(
+                          offset: Offset(0, position.value),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await show(false);
+      RenderLyricEdgeBlurLine render() =>
+          lineKey.currentContext!.findRenderObject()!
+              as RenderLyricEdgeBlurLine;
+      var previous = render().blur;
+      for (var step = 1; step <= 32; step++) {
+        position.value = step.toDouble();
+        await tester.pump();
+        expect(render().blur, lessThanOrEqualTo(previous));
+        expect(
+          render().blur,
+          closeTo(NativeLyricMath.edgeBlur(step + 8, 400, 0), 1e-9),
+        );
+        previous = render().blur;
+      }
+      expect(render().blur, 0);
+      position.value = 0;
+      await show(true);
+      expect(render().blur, 0);
+      expect(tester.binding.transientCallbackCount, 0);
+    },
+  );
 }

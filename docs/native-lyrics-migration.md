@@ -1,5 +1,38 @@
 # Native lyric migration
 
+## Ordinary Gaussian edge blur in viewport coordinates (2026-10-09)
+
+The latest user request supersedes the earlier pixel-sampling edge shader.
+Remove lyric_edge_blur.frag and its asset registration. Like PC 72864ab's CSS
+blur, use the engine's ordinary ImageFilter.blur rather than manual texture
+sampling. There is no shader backend gate, shader load, texture-size/DPR
+conversion or duplicate lyric tree.
+
+The viewport is a full-sized RenderProxyBox marker. Each main/background row
+computes its painted center through getTransformTo(viewport), including scroll,
+row spring transforms, background placement and line scale. The unchanged Rust
+edgeBlur profile supplies a continuous sigma by logical viewport position:
+short top/bottom bands (8% height, bounded 12..48 logical px), max sigma 1.4,
+zero in the middle. This is per-row natural Gaussian blur with continuously
+varying strength, not a per-pixel shader or fixed three-row cutoff. Buffered
+current rows remain sharp like PC. Intro first rows positioned in the middle
+are not mistaken for the top of a cropped input texture.
+
+Mobile sliver row repaint boundaries are disabled so each scroll/spring paint
+updates position-dependent blur; the existing inner glyph RepaintBoundaries
+still cache shaped ink. There is no polling ticker or geometry post-frame
+setState. The filter layer uses one local paint offset, and enabling/disabling
+invalidates rows across the viewport's retained repaint boundary. High contrast
+and manual browsing retain their existing clear-text policy. Wide layouts keep
+the prior PC group-distance blur. The viewport alpha fade remains unchanged.
+
+Host regressions cover actual Gaussian pixel contrast at both edges, sharp
+middle ink, first-row top padding, real scrolling, nonzero viewport origin,
+DPR-independent coordinates, resize, high contrast/disable, retained taps and
+transform-only movement. Device rendering/GPU timings still require separate
+verification; see docs/IOS_STATUS.md for commands and results. No Rust ABI change.
+
+
 ## Live-scale bright/dark masks (2026-10-09)
 
 Compared with PC BakaMusic 72864ab, dom/lyric-line.ts updateMaskAlphaTargets

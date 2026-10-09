@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'lyric_line_scale.dart';
+import 'lyric_viewport_edge_blur.dart';
 import 'native_lyric_timeline.dart';
 
 class LyricGroupView extends StatefulWidget {
@@ -123,14 +124,17 @@ class _LyricGroupViewState extends State<LyricGroupView>
             enabled: widget.motionEnabled,
             alignment: widget.alignment,
             resumeRevision: widget.resumeRevision,
-            child: Opacity(
-              opacity: NativeLyricMath.lineAlpha(
-                false,
-                widget.active,
-                index != widget.group.main,
-                1,
+            child: LyricEdgeBlurLine(
+              active: widget.active,
+              child: Opacity(
+                opacity: NativeLyricMath.lineAlpha(
+                  false,
+                  widget.active,
+                  index != widget.group.main,
+                  1,
+                ),
+                child: widget.lineBuilder(index),
               ),
-              child: widget.lineBuilder(index),
             ),
           ),
         ),
