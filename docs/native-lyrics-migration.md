@@ -1,5 +1,31 @@
 # Native lyric migration
 
+## Previous-line release correction (2026-10-09)
+
+The earlier scrolling fix did not align previous-line dimming. BakaMusic
+checkout 72864ab, src/amll-core/lyric-player/dom/lyric-line.ts,
+applyAlphaToDom uses RELEASE_SPEED=7.0 with 1-exp(-speed*dt). The Flutter
+presentation was instead retaining a one-second smoothstep envelope: at
+100 ms it retained 97.2% of the highlight difference. Rust motion kind 2 now
+uses the equivalent exponential exp(-7*t) over the one-second release window:
+49.7% at 100 ms, 12.2% at 300 ms and 3.0% at 500 ms, settling to zero at
+one second when the remaining difference is below 0.001. Flutter still owns
+painting and the release ticker; no application timing math moves into Dart.
+
+Active overlapping lines remain active according to the native timeline;
+starting another vocal line does not forcibly extinguish an ongoing duet or
+background vocal. Reactivation, reduced-motion and hidden-page restoration
+retain their existing behavior. This aligns the release envelope, not PC DOM
+mask/scale/subline compositing or full buffered-group timeline parity.
+
+Validation in this commit: cargo test -p baka-ffi lyric_motion_tests --lib
+passes 3 tests; the native host library rebuild succeeds; 41 Flutter regressions
+pass across presentation, native math, rendering, scrolling, paging, offset,
+clock idle and viewport tests; targeted flutter analyze reports no issues.
+The new rapid-line regression first failed against the previous host library
+with activity=0.972 at 100 ms, then passed with activity=0.496585 after rebuilding.
+No Android package rebuild or physical-device visual validation is claimed.
+
 ## Scroll scheduling correction (2026-10-09)
 
 Compared against BakaMusic checkout 72864ab, src/amll-core/lyric-player/base/timeline.ts and

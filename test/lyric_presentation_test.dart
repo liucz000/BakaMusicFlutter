@@ -9,6 +9,75 @@ import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_palette.dart';
 
 void main() {
+  testWidgets('fast line changes release old ink at the desktop rate', (
+    tester,
+  ) async {
+    final clock = LyricClock();
+    final lines = [
+      for (var index = 0; index < 2; index++)
+        LyricLine(
+          startTime: Duration(milliseconds: index * 300),
+          text: 'line $index',
+          words: [
+            LyricWord(
+              text: 'line $index',
+              startTime: Duration(milliseconds: index * 300),
+              duration: const Duration(milliseconds: 300),
+            ),
+          ],
+        ),
+    ];
+    Future<void> show(Set<int> active, {bool reduced = false}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduced),
+              child: Column(
+                children: [
+                  for (var index = 0; index < lines.length; index++)
+                    LyricLineTile(
+                      key: ValueKey(index),
+                      line: lines[index],
+                      clock: clock,
+                      palette: const LyricPalette(
+                        current: Colors.white,
+                        normal: Colors.white38,
+                        translation: Colors.white54,
+                      ),
+                      isActive: active.contains(index),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+    double activity(int index) =>
+        tester.widget<KaraokeText>(find.byType(KaraokeText).at(index)).activity;
+    await show({0});
+    clock.position.value = const Duration(milliseconds: 300);
+    await show({1});
+    expect(activity(0), 1);
+    expect(activity(1), 1);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(activity(0), closeTo(.4965853, .00001));
+    expect(activity(1), 1);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(activity(0), closeTo(.1224564, .00001));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(activity(0), closeTo(.0301974, .00001));
+    expect(
+      tester.widget<KaraokeText>(find.byType(KaraokeText).first).frozenPosition,
+      const Duration(milliseconds: 300),
+    );
+    await show({0, 1});
+    expect(activity(0), 1);
+    expect(activity(1), 1);
+    await show({1}, reduced: true);
+    expect(activity(0), 0);
+    expect(activity(1), 1);
+    await tester.pumpWidget(const SizedBox());
+    clock.dispose();
+  });
   testWidgets(
     'resuming retained lyrics settles missed releases without replacing ink',
     (tester) async {
@@ -199,7 +268,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 160));
       expect(
         tester.widget<KaraokeText>(karaoke).activity,
-        inExclusiveRange(.6, .7),
+        closeTo(NativeLyricMath.motion(410, 1000, 2), .00001),
       );
       await tester.pump(const Duration(milliseconds: 600));
       expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(0, .00001));

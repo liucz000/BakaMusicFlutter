@@ -1834,10 +1834,13 @@ pub extern "C" fn baka_lyric_motion(elapsed: f64, duration: f64, kind: i32) -> f
     match kind {
         // Successive visible lines: 50 ms, with a 1.05 falloff after anchor.
         3 => 0.05 * (1. - (1. / 1.05_f64).powf(elapsed.clamp(0., 20.))) / (1. - 1. / 1.05),
-        // Flutter blends the actual ink, not the DOM mask alpha. An exponential
-        // loses half its contrast in 100 ms here. Smoothstep keeps the onset
-        // continuous and gives the outgoing line a visible, finite tail.
-        2 => 1. - t * t * (3. - 2. * t),
+        2 => {
+            if t >= 1. {
+                0.
+            } else {
+                (-7. * t).exp()
+            }
+        }
         // Duration-dependent halo strength (milliseconds), based on desktop's
         // emphasize-word curve. Keep mobile ink crisp with a lower peak.
         5 => {
@@ -1953,18 +1956,25 @@ pub extern "C" fn baka_lyric_spring(
 mod lyric_motion_tests {
     use super::*;
     #[test]
-    fn release_preserves_contrast_and_has_smooth_finite_endpoints() {
+    fn release_matches_desktop_exponential_and_has_finite_endpoints() {
         assert_eq!(baka_lyric_motion(0., 1000., 2), 1.);
-        assert!(baka_lyric_motion(100., 1000., 2) > 0.95);
-        assert!(baka_lyric_motion(400., 1000., 2) > 0.6);
-        assert_eq!(baka_lyric_motion(500., 1000., 2), 0.5);
+        for elapsed in [16., 90., 100., 200., 300., 400., 500.] {
+            let expected = (-7.0_f64 * elapsed / 1000.).exp();
+            assert!((baka_lyric_motion(elapsed, 1000., 2) - expected).abs() < 1e-12);
+        }
+        let step = baka_lyric_motion(16., 1000., 2);
+        assert!((step.powi(25) - baka_lyric_motion(400., 1000., 2)).abs() < 1e-12);
+        assert!(baka_lyric_motion(100., 1000., 2) < 0.5);
+        assert!(baka_lyric_motion(300., 1000., 2) < 0.13);
+        assert!(baka_lyric_motion(500., 1000., 2) < 0.031);
         assert_eq!(baka_lyric_motion(1000., 1000., 2), 0.);
         assert_eq!(baka_lyric_motion(-100., 1000., 2), 1.);
         assert_eq!(baka_lyric_motion(1100., 1000., 2), 0.);
+        assert_eq!(baka_lyric_motion(f64::NAN, 1000., 2), 0.);
         let mut previous = 1.;
         for elapsed in 0..=1000 {
             let alpha = baka_lyric_motion(elapsed as f64, 1000., 2);
-            assert!(alpha <= previous && previous - alpha < 0.002);
+            assert!(alpha <= previous && previous - alpha < 0.007);
             previous = alpha;
         }
     }
