@@ -1,5 +1,34 @@
 # Native lyric migration
 
+## Natural follow continues during lyric browsing (2026-10-09)
+
+The latest user request overrides the prior manual-browse freeze. PlayerPage
+continues scheduling native spring follow targets and applying natural displacement
+while the listener browses. The natural baseline is separate from the displayed
+browse offset; a custom Flutter ScrollPosition adds playback deltas without
+jumpTo cancelling DragScrollActivity or BallisticScrollActivity. Ballistic setPixels
+retains cumulative playback displacement until the activity is replaced. Bounds
+protect existing overscroll instead of inventing a copy of playback time.
+
+Retargeting can start from the natural baseline, preserving current spring
+velocity. Nonanimated/reduced-motion settlement applies a delta too, not a jump
+to the active row. BG/subline animation stays live; manual browsing disables only
+the additional per-row follow transform that would cancel a finger's movement.
+The shared Rust spring still advances the viewport. Reflow retains the reader's
+anchor and rebases natural geometry. The five-second return starts after scroll
+activity ends, and a new drag cancels it. Explicit lyric taps keep direct seek.
+Edge blur's prior browsing/contrast behavior is unchanged.
+
+Validation: 107 Flutter checks across 24 lyric/service files, including real
+Clamping/Bouncing drag and ballistic activity identity, continued inertial ticks,
+spring retargeting with retained browsing displacement, nonanimated settlement,
+end clamps and production scheduling wiring. Five scoped Dart files analyze
+clean; flutter build bundle succeeds. Rust spring formulas/ABI/native libraries
+are unchanged. Full PlayerPage real-playback browsing/reflow/hidden-resume,
+APK installation, Apple builds and physical-device visual/GPU proof remain
+pending; host activity tests are not device proof.
+
+
 ## Viewport-edge gradient blur for phones (2026-10-09)
 
 User clarification supersedes copying PC distance blur on phones: blur belongs

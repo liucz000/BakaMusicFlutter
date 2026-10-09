@@ -10,6 +10,8 @@ void retargetLyricScroll({
   required int anchor,
   required bool animate,
   NativeLyricSpringParameters parameters = const NativeLyricSpringParameters(),
+  double? followOffset,
+  ValueChanged<double>? onSettled,
 }) {
   if (!scroll.hasClients) return;
   final previous = target.value;
@@ -21,7 +23,8 @@ void retargetLyricScroll({
       (previous.offset - offset).abs() < .5) {
     return;
   }
-  final distance = (scroll.offset - offset).abs();
+  final start = followOffset ?? scroll.offset;
+  final distance = (start - offset).abs();
   if (animate && distance < .5 && !spring.isAnimating) return;
   target.value = LyricScrollTarget(
     offset,
@@ -32,16 +35,15 @@ void retargetLyricScroll({
   if (animate) {
     final velocity = spring.isAnimating ? spring.velocity : 0.0;
     spring.animateWith(
-      NativeLyricSpring(
-        scroll.offset,
-        offset,
-        velocity,
-        parameters: parameters,
-      ),
+      NativeLyricSpring(start, offset, velocity, parameters: parameters),
     );
   } else {
     spring.stop();
-    if (distance >= .5) scroll.jumpTo(offset);
+    if (onSettled != null) {
+      onSettled(offset);
+    } else if (distance >= .5) {
+      scroll.jumpTo(offset);
+    }
   }
 }
 

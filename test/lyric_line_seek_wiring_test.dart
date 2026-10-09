@@ -13,7 +13,12 @@ void main() {
     expect(source, contains('opacity: NativeLyricMath.groupOpacity('));
     expect(source, contains('nonDynamic: _nativeTimeline.isNonDynamic'));
     expect(source, contains('presentationActive: groupActive'));
-    expect(source, contains('browsing: _manualMode'));
+    expect(source, contains('browsing: false'));
+    expect(source, contains('LyricBrowseScrollController()'));
+    expect(
+      source,
+      contains('followOffset: _manualMode ? _followOffset : null'),
+    );
     expect(source, contains('NativeLyricMath.groupBlur('));
     expect(source, contains('child: LyricViewportEdgeBlur('));
     expect(source, contains('blurEnabled: !mobileLyrics'));

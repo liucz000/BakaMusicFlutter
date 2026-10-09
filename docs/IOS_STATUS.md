@@ -2,6 +2,13 @@
 
 最后更新：2026-10-09（Asia/Singapore）。
 
+## 浏览歌词仍自然跟随（2026-10-09）
+
+- 已实现（this commit）：手动浏览不再停止自然跟随弹簧或跳过换句/测量后的跟随调度。自然跟随基准与用户查看偏移分开，播放位移以增量推动真实 ScrollPosition，不使用 jumpTo 抢占手势；惯性模拟持续叠加该位移，活动切换时重置模拟修正量。
+- 已实现：BG/副行继续随播放变化，不再因为 manualMode 冻结或瞬间改变背景几何。手动时不使用会抵消用户拖动的附加行级跟随平移，共用 Rust spring 继续推进视窗。拖动/惯性真正结束后才开始 5 秒回归计时；新拖动取消计时，点击歌词仍立即 seek，旋转/reflow 保留查看锚点并重置自然几何基准。
+- 已验证（Windows host）：24 个歌词/服务文件 107 项 Flutter 通过，新测试涵盖 Clamping/Bouncing 实际 DragScrollActivity 与 BallisticScrollActivity 保持、连续惯性 tick、换句 spring retarget 保留查看偏移、减少动效直接结算/边界裁剪及生产接线；5 个实现/测试 Dart 文件 analyze 无问题，flutter build bundle --no-pub 完成。无需新 Rust ABI 或原生库重建，原生数值弹簧未改动。
+- 待验证：未安装 APK、未做 Apple 构建/模拟器或真机滚动/视觉/GPU 帧耗时证明。完整 PlayerPage 的真实播放+浏览+旋转/隐藏恢复旅程仍需设备验收；host 控制器活动测试不是设备证明。既有渐变模糊的 Impeller 后端边界、逐字 mask/锚点待对齐与免费账户签名/续签限制不变。
+
 ## 手机歌词边界渐变模糊（2026-10-09）
 
 - 已实现（this commit）：撤回未提交的固定三行方案，手机/窄栏使用按视窗坐标的连续边界渐变。上下各约 8% 高度、最多 48 logical px；最大 sigma 1.4 logical px，smoothstep 连续回落至中间 0。范围不依赖歌词索引，长句/副行/对唱随真实画面穿过边界，中央不叠加旧行级滤镜。宽屏保留既有 PC 算法。

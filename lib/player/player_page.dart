@@ -20,6 +20,7 @@ import '../data/lyric/lyric_line.dart';
 import '../lyric/karaoke_text.dart';
 import '../lyric/native_lyric_timeline.dart';
 import '../lyric/lyric_scroll_motion.dart';
+import '../lyric/lyric_browse_scroll_controller.dart';
 import '../lyric/lyric_group_view.dart';
 import '../lyric/lyric_group_effect.dart';
 import '../lyric/lyric_viewport_edge_blur.dart';
@@ -227,7 +228,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     );
   }
 
-  final ScrollController _scrollController = ScrollController();
+  final _scrollController = LyricBrowseScrollController();
+  double _followOffset = 0;
   final LyricViewportMetrics _viewportMetrics = LyricViewportMetrics();
   double _lyricViewportHeight = 0;
   double _lyricTopPadding = 0;
@@ -264,13 +266,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     unawaited(_restoreLyricDisplay());
     _lyricSpring = AnimationController.unbounded(vsync: this)
       ..addListener(() {
-        if (_scrollController.hasClients && !_manualMode) {
-          _scrollController.jumpTo(
-            _lyricSpring.value.clamp(
-              0.0,
-              _scrollController.position.maxScrollExtent,
-            ),
-          );
+        if (_scrollController.hasClients) {
+          _applyFollowOffset(_lyricSpring.value);
         }
       });
     _clock.bind(
@@ -416,6 +413,17 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   // ---- 手动模式 ----
 
+  void _applyFollowOffset(double value) {
+    final next = value.clamp(0.0, _scrollController.position.maxScrollExtent);
+    final delta = next - _followOffset;
+    _followOffset = next;
+    if (_manualMode) {
+      _scrollController.shiftForPlayback(delta);
+    } else {
+      _scrollController.jumpTo(next);
+    }
+  }
+
   void _scrollToLine(int index, {bool animate = true}) {
     if (index < 0 ||
         index >= _viewportMetrics.lineCount ||
@@ -439,8 +447,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       offset: safeTarget,
       anchor: index,
       parameters: _lyricSpringParameters,
-      animate:
-          animate && !MediaQuery.disableAnimationsOf(context) && !_manualMode,
+      followOffset: _manualMode ? _followOffset : null,
+      onSettled: _manualMode ? _applyFollowOffset : null,
+      animate: animate && !MediaQuery.disableAnimationsOf(context),
     );
   }
 
@@ -957,11 +966,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       );
     }
 
-    // 自动跟随：非手动模式时滚到当前行。
     return ValueListenableBuilder<int>(
       valueListenable: _activeLine,
       builder: (context, currentIndex, _) {
-        if (!_manualMode && currentIndex >= 0) {
+        if (currentIndex >= 0) {
           // 每帧调用 animateTo 会打断手势，只在行切换时滚动。
           _scheduleAutoScroll(currentIndex);
         }
@@ -1082,7 +1090,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               final active = _hotLines.contains(group.main);
               final snapGeometry =
                   _needsLyricResumePosition ||
-                  _manualMode ||
                   MediaQuery.disableAnimationsOf(context);
               final beforeTotal = group.backgrounds
                   .where((row) => row.before)
@@ -1153,6 +1160,11 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     viewportHeight: _lyricViewportHeight,
                     topPadding: _lyricTopPadding,
                   );
+                  _followOffset = _viewportMetrics.offsetFor(
+                    index: _activeLine.value,
+                    viewportHeight: _lyricViewportHeight,
+                    topPadding: _lyricTopPadding,
+                  );
                   _scrollController.jumpTo(
                     target.clamp(
                       0.0,
@@ -1166,9 +1178,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             }
             return NotificationListener<ScrollNotification>(
               onNotification: (notification) {
-                if (notification is ScrollUpdateNotification &&
+                if (notification is ScrollStartNotification &&
                     notification.dragDetails != null) {
                   _enterManualDrag();
+                } else if (notification is ScrollEndNotification &&
+                    _manualMode) {
+                  _scheduleBrowseReturn();
                 }
                 return false;
               },
@@ -1206,7 +1221,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               isActive: _hotLines.contains(index),
                               nonDynamic: _nativeTimeline.isNonDynamic,
                               presentationActive: groupActive,
-                              browsing: _manualMode,
+                              browsing: false,
                               alignmentOverride: _lines[group.main].isDuet
                                   ? TextAlign.right
                                   : TextAlign.left,
@@ -1260,9 +1275,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 lineBuilder: row,
                                 active: groupActive,
                                 playing: _player.isPlaying,
-                                motionEnabled:
-                                    !_manualMode &&
-                                    !MediaQuery.disableAnimationsOf(context),
+                                motionEnabled: !MediaQuery.disableAnimationsOf(
+                                  context,
+                                ),
                                 parameters: _lyricSpringParameters,
                                 resumeRevision: _lyricResumeRevision,
                               ),
@@ -1365,10 +1380,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     final changed = _viewportMetrics.recordHeight(index, height);
     if (!changed) return;
     _lyricGeometry.invalidate();
-    if (_manualMode || index > _lastAutoScrollIndex) return;
+    if (index > _lastAutoScrollIndex) return;
     _measurementCorrection?.cancel();
     _measurementCorrection = Timer(Duration.zero, () {
-      if (mounted && !_manualMode && _clock.lyricsVisible) {
+      if (mounted && _clock.lyricsVisible) {
         _lyricTopPadding = _viewportMetrics.topPaddingFor(_lyricViewportHeight);
         _scrollToLine(_lastAutoScrollIndex, animate: _initialLyricPositioned);
       }
@@ -1383,7 +1398,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           revision != _autoScrollRevision ||
-          _manualMode ||
           !_clock.lyricsVisible) {
         return;
       }
@@ -1421,18 +1435,28 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   }
 
   void _enterManualDrag() {
-    _lyricSpring.stop();
     _manualExitTimer?.cancel();
-    setState(() {
-      _manualMode = true;
-    });
+    if (_manualMode) return;
+    if (!_lyricSpring.isAnimating) {
+      _followOffset = _scrollController.offset;
+    }
+    setState(() => _manualMode = true);
+  }
+
+  void _scheduleBrowseReturn() {
+    _manualExitTimer?.cancel();
     _manualExitTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted) {
-        setState(() {
-          _manualMode = false;
-          _lastAutoScrollIndex = -1;
-        });
+      if (!mounted ||
+          !_manualMode ||
+          (_scrollController.hasClients &&
+              _scrollController.position.isScrollingNotifier.value)) {
+        return;
       }
+      _lyricSpring.stop();
+      setState(() {
+        _manualMode = false;
+        _lastAutoScrollIndex = -1;
+      });
     });
   }
 }
