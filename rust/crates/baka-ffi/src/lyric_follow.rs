@@ -200,8 +200,20 @@ pub extern "C" fn baka_lyric_follow_spring(
     {
         return 0.;
     }
+    spring(time, start, target, velocity, stiffness, damping, 0.9, kind)
+}
+
+fn spring(
+    time: f64,
+    start: f64,
+    target: f64,
+    velocity: f64,
+    stiffness: f64,
+    damping: f64,
+    mass: f64,
+    kind: i32,
+) -> f64 {
     let time = time.max(0.);
-    let mass = 0.9;
     let delta = target - start;
     if damping >= 2. * (stiffness * mass).sqrt() {
         let angular = -(stiffness / mass).sqrt();
@@ -230,6 +242,42 @@ pub extern "C" fn baka_lyric_follow_spring(
             target + decay * wave
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_line_scale(
+    time: f64,
+    start: f64,
+    velocity: f64,
+    active: bool,
+    playing: bool,
+    background: bool,
+    kind: i32,
+) -> f64 {
+    let target = if active || !playing {
+        1.
+    } else if background {
+        0.75
+    } else {
+        0.97
+    };
+    if kind == 2 {
+        return target;
+    }
+    if ![time, start, velocity]
+        .iter()
+        .all(|value| value.is_finite())
+    {
+        return target;
+    }
+    let (mass, stiffness, damping) = if background {
+        (1., 50., 20.)
+    } else {
+        (2., 100., 25.)
+    };
+    spring(
+        time, start, target, velocity, stiffness, damping, mass, kind,
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -358,6 +406,47 @@ mod tests {
         }
         assert_eq!(baka_lyric_background_motion(-80., 0), 0.8);
         assert_eq!(baka_lyric_background_motion(0., 0), 1.);
+    }
+    #[test]
+    fn line_scales_use_independent_pc_springs_and_pause_targets() {
+        for (background, target, mass, stiffness, damping) in
+            [(false, 0.97, 2., 100., 25.), (true, 0.75, 1., 50., 20.)]
+        {
+            assert_eq!(
+                baka_lyric_line_scale(0., 1., 0., false, true, background, 2),
+                target
+            );
+            assert_eq!(
+                baka_lyric_line_scale(0., 1., 0., true, true, background, 2),
+                1.
+            );
+            assert_eq!(
+                baka_lyric_line_scale(0., 1., 0., false, false, background, 2),
+                1.
+            );
+            assert_eq!(
+                baka_lyric_line_scale(0., 1., -0.2, false, true, background, 0),
+                1.
+            );
+            assert!(
+                (baka_lyric_line_scale(0., 1., -0.2, false, true, background, 1) + 0.2).abs()
+                    < 1e-10
+            );
+            for time in [0.08, 0.2, 0.4, 1.] {
+                assert_eq!(
+                    baka_lyric_line_scale(time, 1., -0.2, false, true, background, 0),
+                    spring(time, 1., target, -0.2, stiffness, damping, mass, 0)
+                );
+            }
+            assert!(
+                (baka_lyric_line_scale(5., 1., 0., false, true, background, 0) - target).abs()
+                    < 1e-6
+            );
+            assert_eq!(
+                baka_lyric_line_scale(f64::NAN, 1., 0., false, true, background, 0),
+                target
+            );
+        }
     }
     #[test]
     fn large_duplicate_plain_timelines_have_bounded_grouping_and_safe_limits() {

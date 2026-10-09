@@ -2,9 +2,17 @@
 
 最后更新：2026-10-09（Asia/Singapore）。
 
-## 共享歌词分组与节奏弹簧（2026-10-09）
+## 共享歌词缩放与背景高度（2026-10-09）
 
-- 已实现（this commit，Windows host）：Rust 主句/背景句分组、热组/缓冲组时间线、跳转重置和节奏弹簧；Flutter 保留组内背景句布局、滑入/淡出、主句对唱对齐与直接点击定位。恢复隐藏歌词时不重播旧动画。Apple 头文件和链接 smoke 清单同步新增 5 个共享 FFI，并移除库存中已无生产引用的 WebDAV 符号（共 29 项）。
+- 已实现（this commit，Windows host）：Rust 按 PC 参数提供主句 97%/背景内行 75% 的独立缩放弹簧，活动/暂停恢复 100%；Flutter 保留歌词元素、对唱缩放原点与速度连续性。一个背景滑动弹簧同步前置句连续占高，后置句仍只在活动时占高。歌词列表保留可变高度惰性定位，布局前更新几何、合并构建期通知；捕获活动状态避免同帧时钟/动效交接误算高度，测量修正取消额外 16ms 防抖。
+- 已验证（host）：`cargo test -p baka-ffi lyric_render --lib` 11 项、`lyric_motion_tests` 3 项通过；Windows DLL 重建成功。19 个歌词/蓝牙/悬浮歌词测试文件共 80 项 Flutter 回归通过，含 8/16ms 模拟帧更新、200 组歌词跳转第 150 组且构建少于 20 行、暂停/宽度与高度重排、快速反向及隐藏恢复；最新定向复跑 15 项通过。10 个相关 Dart 文件 analyze 无问题，`python scripts/test_ios_build.py` 34 项通过，`ios_ffi.py check` 校验 30 个生产符号。
+- 已验证（Android 构建）：`scripts/build-plugin-android.ps1` 重建 ARM64/x86_64 release 原生库并复制到 JNI 目录，`llvm-nm` 确认双架构新增 `baka_lyric_line_scale` 导出。未重建/安装 APK；模拟帧测试不等于真机高刷、GPU 或帧耗时证明。
+- 待对齐：组模糊/视口透明度、间奏点、精确锚点间距和与缩放耦合的逐字/副行透明度合成。多背景句是保留信息的有意扩展，PC 仅单背景槽位；详见 `docs/native-lyrics-migration.md`。
+- Apple 编译/模拟器/真机尚未验证；本轮不闭合其余 PC parity 或免费账户签名/续签限制。
+
+## 共享歌词分组与节奏弹簧（2026-10-09，`3d02b35`）
+
+- 已实现（`3d02b35`，Windows host）：Rust 主句/背景句分组、热组/缓冲组时间线、跳转重置和节奏弹簧；Flutter 保留组内背景句布局、滑入/淡出、主句对唱对齐与直接点击定位。恢复隐藏歌词时不重播旧动画。Apple 头文件和链接 smoke 清单同步新增 5 个共享 FFI，并移除库存中已无生产引用的 WebDAV 符号（当时共 29 项，本轮新增缩放后为 30 项）。
 - 已验证（host）：`cargo test -p baka-ffi lyric_render --lib` 10 项、`lyric_motion_tests` 3 项通过，Windows DLL 重建成功；17 个歌词/蓝牙/悬浮歌词测试文件共 73 项 Flutter 回归通过，相关 Dart 文件 analyze 无问题；`python scripts/test_ios_build.py` 34 项及 `python scripts/ios_ffi.py check` 29 项生产符号检查通过。蓝牙和悬浮歌词继续使用旧时间线接口，避免本轮分组改变其间奏/前奏语义。
 - 已验证（Android 构建）：`scripts/build-plugin-android.ps1` 成功重建 ARM64/x86_64 release 原生库并复制到 JNI 目录，`llvm-nm` 确认双架构均导出新增 5 个符号。未重建/安装 APK，未验真机。背景句连续 margin/高度插值、整句缩放/模糊、间奏点和逐字/副行合成仍未完全与 PC 对齐，详见 `docs/native-lyrics-migration.md`。
 - 尚未验证：Apple 编译、模拟器和真机歌词/后台播放表现；既有 parity 待办及免费账户签名/续签限制不变。

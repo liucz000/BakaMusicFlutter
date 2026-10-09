@@ -94,6 +94,11 @@ class NativeLyricMath {
         Double Function(Double, Double, Double, Double, Double, Double, Int32),
         double Function(double, double, double, double, double, double, int)
       >('baka_lyric_follow_spring', isLeaf: true);
+  static final lineScale = _lib
+      .lookupFunction<
+        Double Function(Double, Double, Double, Bool, Bool, Bool, Int32),
+        double Function(double, double, double, bool, bool, bool, int)
+      >('baka_lyric_line_scale', isLeaf: true);
   static final backgroundMotion = _lib
       .lookupFunction<
         Double Function(Double, Int32),
@@ -228,6 +233,50 @@ class NativeLyricSpring extends Simulation {
   @override
   bool isDone(double time) =>
       time >= delay && (x(time) - target).abs() < .25 && dx(time).abs() < .25;
+}
+
+class NativeLyricScaleSpring extends Simulation {
+  NativeLyricScaleSpring(
+    this.start,
+    this.velocity, {
+    required this.active,
+    required this.playing,
+    required this.background,
+  });
+  final double start, velocity;
+  final bool active, playing, background;
+  double get target => NativeLyricMath.lineScale(
+    0,
+    start,
+    velocity,
+    active,
+    playing,
+    background,
+    2,
+  );
+  @override
+  double x(double time) => NativeLyricMath.lineScale(
+    time,
+    start,
+    velocity,
+    active,
+    playing,
+    background,
+    0,
+  );
+  @override
+  double dx(double time) => NativeLyricMath.lineScale(
+    time,
+    start,
+    velocity,
+    active,
+    playing,
+    background,
+    1,
+  );
+  @override
+  bool isDone(double time) =>
+      (x(time) - target).abs() < .0001 && dx(time).abs() < .0001;
 }
 
 class NativeLyricBackground {

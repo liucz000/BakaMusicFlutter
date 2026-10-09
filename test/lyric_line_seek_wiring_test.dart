@@ -9,6 +9,12 @@ void main() {
     expect(source, contains('onTap: () => _seekToLyricLine(index)'));
     expect(source, contains('NativeLyricFollowTimeline()'));
     expect(source, contains('itemCount: _groups.length'));
+    expect(source, contains('itemExtentBuilder:'));
+    expect(source, contains('valueListenable: _lyricGeometry'));
+    expect(source, contains('_groupBeforeHeights'));
+    expect(source, contains('bool reportedActive'));
+    expect(source, contains('onHeightChanged:'));
+    expect(source, isNot(contains('_MeasureSize(')));
     expect(source, contains('index: groupIndex'));
     expect(source, contains('parameters: _lyricSpringParameters'));
     expect(source, contains('alignmentOverride: _lines[group.main].isDuet'));

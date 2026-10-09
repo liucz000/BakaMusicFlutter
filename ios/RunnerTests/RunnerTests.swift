@@ -42,6 +42,7 @@ class RunnerTests: XCTestCase {
     "baka_lyric_follow_new",
     "baka_lyric_follow_spring",
     "baka_lyric_glyph_plan",
+    "baka_lyric_line_scale",
     "baka_lyric_masks",
     "baka_lyric_motion",
     "baka_lyric_offset_position",

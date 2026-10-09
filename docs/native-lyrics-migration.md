@@ -1,5 +1,56 @@
 # Native lyric migration
 
+## Line scale and continuous background geometry (2026-10-09)
+
+Reference remains BakaMusic checkout 72864ab: base/group.ts, base/index.ts
+scaleSpringParams/scaleForBGSpringParams, dom/lyric-group.ts renderStyles,
+styles/lyric-player.module.css and utils/spring.ts. Source inspection does not
+constitute running the PC reference.
+
+Rust now supplies whole-row scale targets and springs through
+baka_lyric_line_scale(time, start, velocity, active, playing, background, kind).
+Kind 0 returns scale, kind 1 velocity and kind 2 target. Inactive playing main
+rows target 0.97 with mass 2, stiffness 100, damping 25; background inner rows
+target 0.75 with mass 1, stiffness 50, damping 20. Active or paused rows target
+1.0. The PC soft-critical/underdamped solver is shared with Y motion, without
+changing its default parameters. Flutter scales retained ink around the shared
+left/center/right pivot, preserving velocity on interruption and snapping on
+hidden restoration, manual mode or reduced motion. Background inner scaling
+is separate from its existing 0.8..1 wrapper scale.
+
+One retained slide spring drives both wrapper paint and before-background
+occupied height, using Rust's clamped progress. Before rows enter/leave with
+continuous negative-margin-equivalent geometry; after rows reserve height only
+while active, as on PC. Pause moves the wrapper to zero, including before-row
+space, but inactive background opacity and tap exclusion remain unchanged.
+The wrapper now uses the main duet/display alignment for its transform origin.
+
+Variable item extents remain enabled: frame-time geometry reports update the
+measured prefix cache before lazy layout, and LyricGeometryRevision coalesces
+build-time changes safely. Only the lyric list is invalidated, not the whole
+player page. Cached before-height is separate from instant after-height;
+reported membership is captured so a clock/ticker handover cannot misclassify
+an old after-height as a new before-height. Unmounted groups clear their
+transient geometry. Measurement corrections no longer wait an additional
+16 ms debounce, which could starve updates at higher frame rates.
+
+Host validation: cargo test -p baka-ffi lyric_render --lib passes 11 tests,
+lyric_motion_tests passes 3 tests and
+the Windows DLL rebuild succeeds. The 19-file Flutter regression suite passes
+80 tests, including native scale/velocity, light/dark geometry, pause/reflow,
+rapid reversal, hidden restoration, 8/16 ms simulated frame updates and a
+200-group direct jump to group 150 with fewer than 20 built rows. These are
+host widgets, not physical-device performance evidence. Targeted analysis,
+Apple ABI generation and Android build outcomes are recorded in IOS_STATUS.md.
+The Apple inventory adds this one symbol, bringing the production total to 30.
+
+Remaining PC parity: group blur/viewport opacity, interlude dots, exact anchor
+spacing, scale-driven bright/dark mask compositing and subline alpha. Multiple
+background rows remain an intentional extension of PC's single background slot.
+No APK install, physical Android, Apple build or frame-time profiling is claimed.
+
+
+
 ## Grouped follow timeline and tempo springs (2026-10-09)
 
 Reference: local BakaMusic checkout 72864ab, src/amll-core/lyric-player/
@@ -53,7 +104,8 @@ host DLL rebuild succeeds. scripts/build-plugin-android.ps1 rebuilds both
 ARM64 and x86_64 release libraries; llvm-nm confirms all five new exports in
 each copied JNI library. No APK rebuild/install or device run is claimed.
 
-Not full PC visual parity: inactive main/background inner 97%/75% scaling,
+At this grouped-follow checkpoint (scale and before-height are superseded by
+the implementation above), remaining parity included inner 97%/75% scaling,
 PC blur/viewport opacity, interlude dots, before-background continuously animated
 margin/height, precise anchor spacing and word/subline compositing remain open.
 Group footprints currently switch on membership; wrapper paint motion is

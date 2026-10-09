@@ -15,7 +15,6 @@ import 'dart:async';
 import '../ui/system_bars.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../data/lyric/lyric_line.dart';
 import '../lyric/karaoke_text.dart';
@@ -226,6 +225,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   List<LyricLine> _lines = const [];
   List<NativeLyricGroup> _groups = const [];
   final List<double> _lineHeights = [];
+  final Map<int, double> _groupBeforeHeights = {};
+  final _lyricGeometry = LyricGeometryRevision();
   bool _loadingLyric = true;
   String? _lyricError;
   String? _loadedForTrackKey;
@@ -297,7 +298,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _lyricRequest++;
     _manualExitTimer?.cancel();
     _measurementCorrection?.cancel();
-    _paddingRefresh?.cancel();
+    _lyricGeometry.dispose();
     _autoScrollRevision++;
     _nativeTimeline.dispose();
     _lyricSpring.dispose();
@@ -335,6 +336,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _lines = const [];
       _groups = const [];
       _lineHeights.clear();
+      _groupBeforeHeights.clear();
       _needsLyricTimelineSeek = true;
       _nativeTimeline.setLines(_lines);
       _lyricSpring.stop();
@@ -955,6 +957,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               // Measure once per content/width/font change, not while animating.
               // Exact prefix heights avoid repeated estimate/correction jumps.
               _lineHeights.clear();
+              _groupBeforeHeights.clear();
               for (var i = 0; i < _lines.length; i++) {
                 final line = _lines[i];
                 final originalSize = LyricFont.originalSize(
@@ -1015,22 +1018,35 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               groupIndex++
             ) {
               final group = _groups[groupIndex];
+              final active = _hotLines.contains(group.main);
+              final snapGeometry =
+                  _needsLyricResumePosition ||
+                  _manualMode ||
+                  MediaQuery.disableAnimationsOf(context);
+              final beforeTotal = group.backgrounds
+                  .where((row) => row.before)
+                  .fold<double>(0, (sum, row) => sum + _lineHeights[row.line]);
+              final beforeHeight = snapGeometry
+                  ? (active || !_player.isPlaying ? beforeTotal : 0.0)
+                  : (_groupBeforeHeights[groupIndex] ??
+                        (active || !_player.isPlaying ? beforeTotal : 0.0));
               final height =
                   _lineHeights[group.main] +
-                  (_hotLines.contains(group.main)
-                      ? group.backgrounds.fold<double>(
-                          0,
-                          (sum, row) => sum + _lineHeights[row.line],
-                        )
-                      : 0);
+                  beforeHeight +
+                  (active
+                      ? group.backgrounds
+                            .where((row) => !row.before)
+                            .fold<double>(
+                              0,
+                              (sum, row) => sum + _lineHeights[row.line],
+                            )
+                      : 0.0);
               _onLineMeasured(groupIndex, height);
             }
             _lyricTopPadding = _viewportMetrics.topPaddingFor(
               _lyricViewportHeight,
             );
-            final bottomPadding = _viewportMetrics.bottomPaddingFor(
-              _lyricViewportHeight,
-            );
+
             if (_needsLyricResumePosition &&
                 _clock.lyricsVisible &&
                 !_manualMode &&
@@ -1097,59 +1113,80 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               },
               child: Stack(
                 children: [
-                  ListView.builder(
-                    controller: _scrollController,
-                    // All line heights were measured above. Reusing them for
-                    // lazy layout avoids stale prefix offsets after rewrapping
-                    // rows that are currently outside the viewport.
-                    itemExtentBuilder: (index, _) =>
-                        _viewportMetrics.heightAt(index),
-                    padding: EdgeInsets.only(
-                      top: _lyricTopPadding,
-                      bottom: bottomPadding,
-                    ),
-                    itemCount: _groups.length,
-                    itemBuilder: (context, groupIndex) {
-                      final group = _groups[groupIndex];
-                      Widget row(int index) => GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _seekToLyricLine(index),
-                        child: LyricLineTile(
-                          line: _lines[index],
-                          clock: _clock,
-                          palette: palette,
-                          isActive: _hotLines.contains(index),
-                          alignmentOverride: _lines[group.main].isDuet
-                              ? TextAlign.right
-                              : TextAlign.left,
-                          resumeRevision: _lyricResumeRevision,
-                          display: _lyricDisplay,
-                        ),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _lyricGeometry,
+                    builder: (context, revision, child) {
+                      _lyricTopPadding = _viewportMetrics.topPaddingFor(
+                        _lyricViewportHeight,
                       );
-                      return _MeasureSize(
-                        onChange: (size) =>
-                            _onLineMeasured(groupIndex, size.height),
-                        child: LyricScrollMotion(
-                          key: ObjectKey(_lines[group.main]),
-                          scroll: _scrollController,
-                          target: _lyricScrollTarget,
-                          index: groupIndex,
-                          enabled:
-                              !_manualMode &&
-                              !MediaQuery.disableAnimationsOf(context),
-                          child: LyricGroupView(
-                            group: group,
-                            heights: _lineHeights,
-                            lineBuilder: row,
-                            active: _hotLines.contains(group.main),
-                            playing: _player.isPlaying,
-                            motionEnabled:
-                                !_manualMode &&
-                                !MediaQuery.disableAnimationsOf(context),
-                            parameters: _lyricSpringParameters,
-                            resumeRevision: _lyricResumeRevision,
+                      return ListView.builder(
+                        controller: _scrollController,
+                        itemExtentBuilder: (index, _) =>
+                            _viewportMetrics.heightAt(index),
+
+                        padding: EdgeInsets.only(
+                          top: _lyricTopPadding,
+                          bottom: _viewportMetrics.bottomPaddingFor(
+                            _lyricViewportHeight,
                           ),
                         ),
+                        itemCount: _groups.length,
+                        itemBuilder: (context, groupIndex) {
+                          final group = _groups[groupIndex];
+                          final sourceLines = _lines;
+                          final groupActive = _hotLines.contains(group.main);
+                          Widget row(int index) => GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _seekToLyricLine(index),
+                            child: LyricLineTile(
+                              line: _lines[index],
+                              clock: _clock,
+                              palette: palette,
+                              isActive: _hotLines.contains(index),
+                              alignmentOverride: _lines[group.main].isDuet
+                                  ? TextAlign.right
+                                  : TextAlign.left,
+                              resumeRevision: _lyricResumeRevision,
+                              display: _lyricDisplay,
+                            ),
+                          );
+                          return LyricScrollMotion(
+                            key: ObjectKey(_lines[group.main]),
+                            scroll: _scrollController,
+                            target: _lyricScrollTarget,
+                            index: groupIndex,
+                            enabled:
+                                !_manualMode &&
+                                !MediaQuery.disableAnimationsOf(context),
+                            child: LyricGroupView(
+                              group: group,
+                              heights: _lineHeights,
+                              alignment:
+                                  _lyricDisplay.alignment ??
+                                  (_lines[group.main].isDuet
+                                      ? TextAlign.right
+                                      : TextAlign.left),
+                              onHeightChanged: (height) => _onGroupMeasured(
+                                groupIndex,
+                                sourceLines,
+                                height,
+                                groupActive,
+                              ),
+                              onUnmount: () => _forgetGroupMeasurement(
+                                groupIndex,
+                                sourceLines,
+                              ),
+                              lineBuilder: row,
+                              active: groupActive,
+                              playing: _player.isPlaying,
+                              motionEnabled:
+                                  !_manualMode &&
+                                  !MediaQuery.disableAnimationsOf(context),
+                              parameters: _lyricSpringParameters,
+                              resumeRevision: _lyricResumeRevision,
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
@@ -1167,21 +1204,64 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   int _lastAutoScrollIndex = -1;
   int _autoScrollRevision = 0;
   Timer? _measurementCorrection;
-  Timer? _paddingRefresh;
+
+  void _onGroupMeasured(
+    int index,
+    List<LyricLine> source,
+    double height,
+    bool reportedActive,
+  ) {
+    if (!mounted || source != _lines) return;
+    final group = _groups[index];
+    final after = reportedActive
+        ? group.backgrounds
+              .where((row) => !row.before)
+              .fold<double>(0, (sum, row) => sum + _lineHeights[row.line])
+        : 0.0;
+    _groupBeforeHeights[index] = (height - _lineHeights[group.main] - after)
+        .clamp(0, double.infinity);
+    final currentAfter = _hotLines.contains(group.main)
+        ? group.backgrounds
+              .where((row) => !row.before)
+              .fold<double>(0, (sum, row) => sum + _lineHeights[row.line])
+        : 0.0;
+    _onLineMeasured(
+      index,
+      _lineHeights[group.main] + _groupBeforeHeights[index]! + currentAfter,
+    );
+  }
+
+  void _forgetGroupMeasurement(int index, List<LyricLine> source) {
+    if (!mounted ||
+        source != _lines ||
+        index >= _groups.length ||
+        _lineHeights.isEmpty) {
+      return;
+    }
+    _groupBeforeHeights.remove(index);
+    final group = _groups[index];
+    final active = _hotLines.contains(group.main);
+    final height =
+        _lineHeights[group.main] +
+        group.backgrounds.fold<double>(
+          0,
+          (sum, row) =>
+              sum +
+              ((row.before ? active || !_player.isPlaying : active)
+                  ? _lineHeights[row.line]
+                  : 0),
+        );
+    _onLineMeasured(index, height);
+  }
 
   void _onLineMeasured(int index, double height) {
     if (!mounted) return;
     final changed = _viewportMetrics.recordHeight(index, height);
     if (!changed) return;
-    if (index == 0 || index == _viewportMetrics.lineCount - 1) {
-      _paddingRefresh?.cancel();
-      _paddingRefresh = Timer(const Duration(milliseconds: 16), () {
-        if (mounted) setState(() {});
-      });
-    }
+    _lyricGeometry.invalidate();
     if (_manualMode || index > _lastAutoScrollIndex) return;
     _measurementCorrection?.cancel();
-    _measurementCorrection = Timer(const Duration(milliseconds: 16), () {
+    _measurementCorrection = Timer(Duration.zero, () {
       if (mounted && !_manualMode && _clock.lyricsVisible) {
         _lyricTopPadding = _viewportMetrics.topPaddingFor(_lyricViewportHeight);
         _scrollToLine(_lastAutoScrollIndex, animate: _initialLyricPositioned);
@@ -1404,38 +1484,5 @@ class _LyricLineTileState extends State<LyricLineTile>
         );
       },
     );
-  }
-}
-
-class _MeasureSize extends SingleChildRenderObjectWidget {
-  const _MeasureSize({required this.onChange, required super.child});
-
-  final ValueChanged<Size> onChange;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _MeasureSizeRenderObject(onChange);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    covariant _MeasureSizeRenderObject renderObject,
-  ) {
-    renderObject.onChange = onChange;
-  }
-}
-
-class _MeasureSizeRenderObject extends RenderProxyBox {
-  _MeasureSizeRenderObject(this.onChange);
-
-  ValueChanged<Size> onChange;
-  Size? _lastSize;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    if (_lastSize == size) return;
-    _lastSize = size;
-    WidgetsBinding.instance.addPostFrameCallback((_) => onChange(size));
   }
 }

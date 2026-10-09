@@ -31,6 +31,7 @@ void baka_lyric_follow_free(uint8_t * handle);
 uint8_t * baka_lyric_follow_new(const double * input, size_t count, int32_t * mapping);
 double baka_lyric_follow_spring(double time, double start, double target, double velocity, double stiffness, double damping, int32_t kind);
 char * baka_lyric_glyph_plan(const char * input);
+double baka_lyric_line_scale(double time, double start, double velocity, bool active, bool playing, bool background, int32_t kind);
 void baka_lyric_masks(const double * input, size_t count, double time, double * output);
 double baka_lyric_motion(double elapsed, double duration, int32_t kind);
 int64_t baka_lyric_offset_position(int64_t position_us, int64_t offset_ms, bool seek);

@@ -1,4 +1,31 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+
+class LyricGeometryRevision extends ValueNotifier<int> {
+  LyricGeometryRevision() : super(0);
+  bool _pending = false;
+  bool _disposed = false;
+  void invalidate() {
+    if (_disposed) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_pending) return;
+      _pending = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _pending = false;
+        if (!_disposed) value++;
+      });
+    } else {
+      value++;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
 
 /// A visual position within a laid-out line, independent of wrapping/height.
 @immutable

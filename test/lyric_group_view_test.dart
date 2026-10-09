@@ -56,7 +56,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('line-0')));
         expect(taps, 1);
         await show(true);
-        expect(tester.getSize(find.byType(LyricGroupView)).height, 170);
+        expect(tester.getSize(find.byType(LyricGroupView)).height, 130);
         expect(
           tester.element(find.byKey(const ValueKey('line-1'))),
           same(background),
@@ -66,11 +66,17 @@ void main() {
           same(main),
         );
         await tester.pump(const Duration(milliseconds: 80));
+        expect(
+          tester.getSize(find.byType(LyricGroupView)).height,
+          inExclusiveRange(130, 170),
+        );
         final translating = find.descendant(
           of: find.byType(LyricBackgroundMotion).first,
           matching: find.byWidgetPredicate(
             (widget) =>
-                widget is Transform && widget.transform.storage[13] != 0,
+                widget is Transform &&
+                widget.transform.storage[0] == 1 &&
+                widget.transform.storage[13] != 0,
           ),
         );
         expect(translating, findsOneWidget);
@@ -90,12 +96,16 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('line-2')));
         expect(taps, 2);
         await show(false);
-        expect(tester.getSize(find.byType(LyricGroupView)).height, 80);
+        expect(
+          tester.getSize(find.byType(LyricGroupView)).height,
+          closeTo(120, .5),
+        );
         expect(
           tester.element(find.byKey(const ValueKey('line-1'))),
           same(background),
         );
         await tester.pumpAndSettle();
+        expect(tester.getSize(find.byType(LyricGroupView)).height, 80);
         final ignoring = find.descendant(
           of: find.byType(LyricBackgroundMotion),
           matching: find.byType(IgnorePointer),
@@ -136,4 +146,80 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'pause, reflow and hidden resume settle background geometry without replacing ink',
+    (tester) async {
+      Future<void> show(
+        bool active, {
+        bool playing = true,
+        int revision = 0,
+        List<double> heights = const [80, 40],
+        double width = 300,
+      }) => tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              child: LyricGroupView(
+                group: const NativeLyricGroup(0, [
+                  NativeLyricBackground(1, true),
+                ]),
+                heights: heights,
+                active: active,
+                playing: playing,
+                parameters: const NativeLyricSpringParameters(),
+                resumeRevision: revision,
+                alignment: TextAlign.right,
+                lineBuilder: (index) =>
+                    ColoredBox(key: ValueKey('ink-$index'), color: Colors.blue),
+              ),
+            ),
+          ),
+        ),
+      );
+      await show(false);
+      final ink = tester.element(find.byKey(const ValueKey('ink-0')));
+      await show(true);
+      await tester.pump(const Duration(milliseconds: 64));
+      final entering = tester.getSize(find.byType(LyricGroupView)).height;
+      expect(entering, inExclusiveRange(80, 120));
+      await show(false);
+      expect(
+        tester.getSize(find.byType(LyricGroupView)).height,
+        closeTo(entering, .01),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      await show(false, playing: false);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(LyricGroupView)).height,
+        closeTo(120, .01),
+      );
+      expect(tester.element(find.byKey(const ValueKey('ink-0'))), same(ink));
+      await show(true, heights: const [110, 60], width: 220);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(LyricGroupView)).height,
+        closeTo(170, .01),
+      );
+      expect(tester.element(find.byKey(const ValueKey('ink-0'))), same(ink));
+      await show(false, heights: const [110, 60], width: 220, revision: 1);
+      await tester.pump();
+      expect(tester.getSize(find.byType(LyricGroupView)).height, 110);
+      final wrapper = tester
+          .widgetList<Transform>(
+            find.descendant(
+              of: find.byType(LyricBackgroundMotion),
+              matching: find.byType(Transform),
+            ),
+          )
+          .firstWhere(
+            (transform) => transform.alignment == Alignment.bottomRight,
+          );
+      expect(wrapper.transform.storage[0], closeTo(.8, .0001));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

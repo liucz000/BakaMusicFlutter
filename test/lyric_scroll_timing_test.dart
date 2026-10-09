@@ -186,6 +186,9 @@ void main() {
           .split('void _onLineMeasured(int index, double height)')[1]
           .split('void _scheduleAutoScroll')[0];
       expect(measuring, contains('animate: _initialLyricPositioned'));
+      expect(measuring, contains('_lyricGeometry.invalidate()'));
+      expect(measuring, contains('Timer(Duration.zero'));
+      expect(measuring, isNot(contains('Duration(milliseconds: 16)')));
       expect(measuring, isNot(contains('animate: false')));
     },
   );
