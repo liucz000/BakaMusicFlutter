@@ -9,6 +9,14 @@
 - `test/lyric_performance_test.dart` 覆盖纹理复用、颜色更新/字号失效、非活跃行休眠/跳转，以及 DPR 1/3 下新旧着色路径的像素误差（每通道最多 1）。运行歌词相关测试（排除下载、导入、Android 文档、蓝牙和桌面歌词测试）及三个导航守卫测试，共 156 项通过。
 - `flutter analyze lib/lyric/flutter_lyric_text.dart lib/player/player_page.dart test/lyric_performance_test.dart` 无问题，格式检查通过。当前 `adb devices` 无已连接设备；尚无本次优化的真机 Profile 帧耗时或视觉证据。后续应在同一设备、歌词和设置下对比播放、拖动、切歌的 UI/Raster P95 与超预算帧，不能由主机测试耗时推断真机 FPS。
 
+### 滚动弹簧的逐帧重建（2026-10-09）
+
+- 基线场景：12 个歌词组，共用滚动控制器，发布带延迟的原生弹簧目标后，连续 60 帧推进滚动。通过 `debugOnRebuildDirtyWidget` 统计歌词组内部的重建，优化前为 720 次；优化后为 0 次。该计数只覆盖滚动位移组件，不表示整个歌词页零重建或真机 FPS。
+- `LyricScrollMotion` 不再通过 `AnimatedBuilder` 每帧生成位移组件；保留原生 Rust 弹簧及行间延迟，渲染对象监听弹簧/滚动变化并直接更新 `RenderTransform`，位移不变时跳过更新。复用监听源，替换控制器及渲染对象挂载/卸载时正确切换监听器；保留绘制坐标、点击命中和语义变换。
+- 新增真实位移/点击、禁用动画、控制器替换、卸载后通知与重建计数回归；既有手动浏览测试改为检查实际绘制位置，不再依赖 `Transform` Widget 的具体实现。
+- 在上一轮歌词及三个导航守卫测试集合上增加 `test/player_landscape_test.dart`，以 `flutter test --concurrency=2` 运行，共 170 项通过；`flutter analyze lib/lyric/lyric_scroll_motion.dart test/lyric_scroll_timing_test.dart test/lyric_presentation_test.dart` 无问题，格式及差异检查通过。
+- 首次批量测试因 C 盘临时目录空间不足中断，随后仅在测试进程内将 `TEMP`/`TMP` 指向被 Git 忽略的 `build/lyric-test-temp` 并重跑通过，没有删除用户文件或更改系统环境变量。此轮仍无真机 Profile 验证，不把主机重建计数换算为流畅度百分比。
+
 ## 确认的实现问题
 
 1. 胶囊每次 PointerMove 重启刚度1000的弹簧，在持续移动时形成跟随延迟。修正为拖动阶段直接更新位置，按压缩放、松手吸附仍使用弹簧。测试验证单次移动后一个渲染帧位置就匹配指针位移。

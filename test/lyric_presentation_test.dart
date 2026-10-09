@@ -258,18 +258,14 @@ void main() {
     target.value = const LyricScrollTarget(100, 0, true);
     scroll.jumpTo(100);
     await tester.pump();
-    final transform = find.descendant(
-      of: find.byType(LyricScrollMotion),
-      matching: find.byType(Transform),
-    );
-    expect(
-      tester.widget<Transform>(transform).transform.storage[13],
-      closeTo(100, .01),
-    );
+    double translation() =>
+        tester.getTopLeft(find.text('row')).dy -
+        tester.getTopLeft(find.byType(LyricScrollMotion)).dy;
+    expect(translation(), closeTo(100, .01));
     await tester.pumpWidget(view(false));
-    expect(tester.widget<Transform>(transform).transform.storage[13], 0);
+    expect(translation(), 0);
     await tester.pump(const Duration(seconds: 1));
-    expect(tester.widget<Transform>(transform).transform.storage[13], 0);
+    expect(translation(), 0);
     await tester.pumpWidget(const SizedBox());
     target.dispose();
     scroll.dispose();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'native_lyric_timeline.dart';
 
@@ -86,6 +87,10 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
     vsync: this,
   );
   bool _following = false;
+  late Listenable _translationChanges = Listenable.merge([
+    _motion,
+    widget.scroll,
+  ]);
   @override
   void initState() {
     super.initState();
@@ -96,6 +101,9 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
   @override
   void didUpdateWidget(covariant LyricScrollMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.scroll != widget.scroll) {
+      _translationChanges = Listenable.merge([_motion, widget.scroll]);
+    }
     if (oldWidget.target != widget.target) {
       oldWidget.target.removeListener(_retarget);
       widget.target.addListener(_retarget);
@@ -140,17 +148,76 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([_motion, widget.scroll]),
+  Widget build(BuildContext context) => _LyricScrollTransform(
+    changes: _translationChanges,
+    translation: _translation,
     child: widget.child,
-    builder: (context, child) => Transform.translate(
-      offset: Offset(
-        0,
-        widget.enabled && _following && widget.scroll.hasClients
-            ? widget.scroll.offset - _motion.value
-            : 0,
-      ),
-      child: child,
-    ),
   );
+
+  double _translation() =>
+      widget.enabled && _following && widget.scroll.hasClients
+      ? widget.scroll.offset - _motion.value
+      : 0;
+}
+
+class _LyricScrollTransform extends SingleChildRenderObjectWidget {
+  const _LyricScrollTransform({
+    required this.changes,
+    required this.translation,
+    required super.child,
+  });
+
+  final Listenable changes;
+  final ValueGetter<double> translation;
+
+  @override
+  RenderTransform createRenderObject(BuildContext context) =>
+      _RenderLyricScrollTransform(changes, translation);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderLyricScrollTransform renderObject,
+  ) => renderObject.update(changes, translation);
+}
+
+class _RenderLyricScrollTransform extends RenderTransform {
+  _RenderLyricScrollTransform(this._changes, this._translation)
+    : super(transform: Matrix4.identity()) {
+    _syncTranslation();
+  }
+
+  Listenable _changes;
+  ValueGetter<double> _translation;
+  double? _lastTranslation;
+
+  void update(Listenable changes, ValueGetter<double> translation) {
+    if (_changes != changes) {
+      if (attached) _changes.removeListener(_syncTranslation);
+      _changes = changes;
+      if (attached) _changes.addListener(_syncTranslation);
+    }
+    _translation = translation;
+    _syncTranslation();
+  }
+
+  void _syncTranslation() {
+    final next = _translation();
+    if (next == _lastTranslation) return;
+    _lastTranslation = next;
+    transform = Matrix4.translationValues(0, next, 0);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _changes.addListener(_syncTranslation);
+    _syncTranslation();
+  }
+
+  @override
+  void detach() {
+    _changes.removeListener(_syncTranslation);
+    super.detach();
+  }
 }
