@@ -15,6 +15,7 @@ import 'dart:async';
 import '../ui/system_bars.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../data/lyric/lyric_line.dart';
 import '../lyric/karaoke_text.dart';
@@ -1512,6 +1513,12 @@ class LyricLineTile extends StatefulWidget {
 
 class _LyricLineTileState extends State<LyricLineTile>
     with SingleTickerProviderStateMixin {
+  ValueListenable<LyricLineInk>? _liveInk;
+  bool _reduced = false;
+  late final _mainInk = ValueNotifier<LyricTextInk>(_currentInk());
+  late final _romanizationInk = ValueNotifier<LyricTextInk>(
+    _currentRomanizationInk(),
+  );
   Duration? _releasePosition;
   LyricLine? _romanization;
   LyricLine get _romanizationLine => _romanization ??= LyricLine(
@@ -1525,6 +1532,79 @@ class _LyricLineTileState extends State<LyricLineTile>
     duration: const Duration(milliseconds: 1000),
     value: widget.isActive ? 0 : 1,
   );
+
+  double get _activity => _reduced
+      ? (widget.isActive ? 1 : 0)
+      : NativeLyricMath.motion(_fade.value * 1000, 1000, 2);
+
+  LyricTextInk _currentInk([double? currentActivity]) {
+    final palette = widget.palette;
+    final activity = currentActivity ?? _activity;
+    final ink = _liveInk?.value;
+    final bright = widget.nonDynamic
+        ? palette.current
+        : ink != null
+        ? palette.current.withValues(alpha: palette.current.a * ink.bright)
+        : Color.lerp(palette.normal, palette.current, activity)!;
+    final dark = ink != null
+        ? palette.current.withValues(alpha: palette.current.a * ink.dark)
+        : Color.lerp(
+            palette.normal,
+            palette.current.withValues(alpha: .38),
+            activity,
+          )!;
+    return LyricTextInk(
+      dimColor: dark,
+      brightColor: bright,
+      activity: activity,
+    );
+  }
+
+  LyricTextInk _currentRomanizationInk([double? currentActivity]) =>
+      LyricTextInk(
+        dimColor: widget.palette.current.withValues(
+          alpha: widget.palette.current.a * .55,
+        ),
+        brightColor: widget.palette.current.withValues(
+          alpha: widget.palette.current.a * .85,
+        ),
+        activity: currentActivity ?? _activity,
+      );
+
+  void _refreshInk() {
+    void update(ValueNotifier<LyricTextInk> target, LyricTextInk next) {
+      final old = target.value;
+      if (old.dimColor != next.dimColor ||
+          old.brightColor != next.brightColor ||
+          old.activity != next.activity) {
+        target.value = next;
+      }
+    }
+
+    final activity = _activity;
+    update(_mainInk, _currentInk(activity));
+    update(_romanizationInk, _currentRomanizationInk(activity));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _fade.addListener(_refreshInk);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    final ink = LyricLineInkScope.maybeOf(context);
+    if (_liveInk != ink) {
+      _liveInk?.removeListener(_refreshInk);
+      _liveInk = ink;
+      _liveInk?.addListener(_refreshInk);
+    }
+    _refreshInk();
+  }
+
   @override
   void didUpdateWidget(covariant LyricLineTile oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -1541,10 +1621,15 @@ class _LyricLineTileState extends State<LyricLineTile>
       _releasePosition = widget.clock.lyricPosition.value;
       _fade.forward(from: 0);
     }
+    _refreshInk();
   }
 
   @override
   void dispose() {
+    _liveInk?.removeListener(_refreshInk);
+    _fade.removeListener(_refreshInk);
+    _mainInk.dispose();
+    _romanizationInk.dispose();
     _fade.dispose();
     super.dispose();
   }
@@ -1552,122 +1637,100 @@ class _LyricLineTileState extends State<LyricLineTile>
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    final liveInk = LyricLineInkScope.maybeOf(context);
-    return AnimatedBuilder(
-      animation: Listenable.merge([_fade, liveInk]),
-      builder: (context, _) {
-        final line = widget.line;
-        final clock = widget.clock;
-        final palette = widget.palette;
-        final display = widget.display;
-        final originalSize = LyricFont.originalSize(
-          display.fontSize,
-          background: line.isBG,
+    final line = widget.line;
+    final palette = widget.palette;
+    final display = widget.display;
+    final originalSize = LyricFont.originalSize(
+      display.fontSize,
+      background: line.isBG,
+    );
+    final alignment =
+        display.alignment ??
+        widget.alignmentOverride ??
+        (line.isDuet ? TextAlign.right : TextAlign.left);
+    final timedRomanization =
+        !widget.nonDynamic && line.romanizationWords.isNotEmpty;
+    Widget subline(Widget child, {required bool romanization}) =>
+        LyricSecondaryOpacity(
+          primaryAlpha: _mainInk.value.brightColor.a,
+          baseAlpha: palette.current.a,
+          romanization: romanization,
+          wordTimed: romanization && timedRomanization,
+          paintInk: _mainInk,
+          child: child,
         );
-        final alignment =
-            display.alignment ??
-            widget.alignmentOverride ??
-            (line.isDuet ? TextAlign.right : TextAlign.left);
-        final activity = MediaQuery.disableAnimationsOf(context)
-            ? (widget.isActive ? 1.0 : 0.0)
-            : NativeLyricMath.motion(_fade.value * 1000, 1000, 2);
-        final ink = liveInk?.value;
-        final bright = widget.nonDynamic
-            ? palette.current
-            : ink != null
-            ? palette.current.withValues(alpha: palette.current.a * ink.bright)
-            : Color.lerp(palette.normal, palette.current, activity)!;
-        final dark = ink != null
-            ? palette.current.withValues(alpha: palette.current.a * ink.dark)
-            : Color.lerp(
-                palette.normal,
-                palette.current.withValues(alpha: .38),
-                activity,
-              )!;
-        final timedRomanization =
-            !widget.nonDynamic && line.romanizationWords.isNotEmpty;
-        Widget subline(Widget child, {required bool romanization}) =>
-            LyricSecondaryOpacity(
-              primaryAlpha: bright.a,
-              baseAlpha: palette.current.a,
-              romanization: romanization,
-              wordTimed: romanization && timedRomanization,
-              child: child,
-            );
-        return Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: LyricFont.horizontalPadding,
-            vertical: 16,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (display.romaji && line.romanization?.isNotEmpty == true)
-                subline(
-                  timedRomanization
-                      ? KaraokeText(
-                          line: _romanizationLine,
-                          position: clock.lyricPosition,
-                          frozenPosition: _releasePosition,
-                          textAlign: alignment,
-                          style: LyricFont.romanizationStyle(
-                            originalSize,
-                            palette.current,
-                          ),
-                          dimColor: palette.current.withValues(
-                            alpha: palette.current.a * .55,
-                          ),
-                          brightColor: palette.current.withValues(
-                            alpha: palette.current.a * .85,
-                          ),
-                          activity: activity,
-                        )
-                      : NativePlainLyric(
-                          line.romanization!,
-                          textAlign: alignment,
-                          style: LyricFont.romanizationStyle(
-                            originalSize,
-                            palette.current,
-                          ),
-                        ),
-                  romanization: true,
-                ),
-              if (!widget.nonDynamic && line.hasWordByWord)
-                KaraokeText(
-                  line: line,
-                  position: clock.lyricPosition,
-                  frozenPosition: _releasePosition,
-                  activity: activity,
-                  style: LyricFont.lineStyle(originalSize, palette.current),
-                  textAlign: alignment,
-                  dimColor: dark,
-                  brightColor: bright,
-                )
-              else
-                NativePlainLyric(
-                  line.text,
-                  textAlign: alignment,
-                  style: LyricFont.lineStyle(originalSize, bright),
-                ),
-              if (display.translation && line.translation?.isNotEmpty == true)
-                subline(
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: NativePlainLyric(
-                      line.translation!,
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: LyricFont.horizontalPadding,
+        vertical: 16,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (display.romaji && line.romanization?.isNotEmpty == true)
+            subline(
+              timedRomanization
+                  ? KaraokeText(
+                      line: _romanizationLine,
+                      position: widget.clock.lyricPosition,
+                      frozenPosition: _releasePosition,
                       textAlign: alignment,
-                      style: LyricFont.translationStyle(
+                      style: LyricFont.romanizationStyle(
+                        originalSize,
+                        palette.current,
+                      ),
+                      dimColor: _romanizationInk.value.dimColor,
+                      brightColor: _romanizationInk.value.brightColor,
+                      paintInk: _romanizationInk,
+                    )
+                  : NativePlainLyric(
+                      line.romanization!,
+                      textAlign: alignment,
+                      style: LyricFont.romanizationStyle(
                         originalSize,
                         palette.current,
                       ),
                     ),
+              romanization: true,
+            ),
+          if (!widget.nonDynamic && line.hasWordByWord)
+            KaraokeText(
+              line: line,
+              position: widget.clock.lyricPosition,
+              frozenPosition: _releasePosition,
+              style: LyricFont.lineStyle(originalSize, palette.current),
+              textAlign: alignment,
+              dimColor: _mainInk.value.dimColor,
+              brightColor: _mainInk.value.brightColor,
+              paintInk: _mainInk,
+            )
+          else
+            NativePlainLyric(
+              line.text,
+              textAlign: alignment,
+              style: LyricFont.lineStyle(
+                originalSize,
+                _mainInk.value.brightColor,
+              ),
+              paintInk: _mainInk,
+            ),
+          if (display.translation && line.translation?.isNotEmpty == true)
+            subline(
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: NativePlainLyric(
+                  line.translation!,
+                  textAlign: alignment,
+                  style: LyricFont.translationStyle(
+                    originalSize,
+                    palette.current,
                   ),
-                  romanization: false,
                 ),
-            ],
-          ),
-        );
-      },
+              ),
+              romanization: false,
+            ),
+        ],
+      ),
     );
   }
 }

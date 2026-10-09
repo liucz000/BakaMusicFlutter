@@ -86,18 +86,22 @@ void main() {
           expect(roles, hasLength(2));
           final primary = plain
               ? color.a
-              : tester.widget<KaraokeText>(mainInk()).brightColor.a;
+              : tester.widget<KaraokeText>(mainInk()).effectiveBrightColor.a;
           for (final role in roles) {
             expect(
               role.wordTimed,
               role.romanization && timedRomanization && !plain,
             );
             final opacity = tester
-                .widget<Opacity>(
+                .renderObject<RenderOpacity>(
                   find
                       .descendant(
                         of: find.byWidget(role),
-                        matching: find.byType(Opacity),
+                        matching: find.byElementPredicate(
+                          (element) =>
+                              element is RenderObjectElement &&
+                              element.renderObject is RenderOpacity,
+                        ),
                       )
                       .first,
                 )
@@ -131,8 +135,14 @@ void main() {
             );
             expect(roman.style.fontSize, closeTo(size * .7, 1e-6));
             expect(roman.style.color, color);
-            expect(roman.dimColor, color.withValues(alpha: color.a * .55));
-            expect(roman.brightColor, color.withValues(alpha: color.a * .85));
+            expect(
+              roman.effectiveDimColor,
+              color.withValues(alpha: color.a * .55),
+            );
+            expect(
+              roman.effectiveBrightColor,
+              color.withValues(alpha: color.a * .85),
+            );
             expect(roman.line.words, same(line.romanizationWords));
             expect(roman.position, same(clock.lyricPosition));
             expect(
@@ -278,7 +288,7 @@ void main() {
         ),
       ),
     );
-    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 0);
+    expect(tester.renderObject<RenderOpacity>(find.byType(Opacity)).opacity, 0);
     expect(tester.binding.transientCallbackCount, 0);
     expect(tester.takeException(), isNull);
   });

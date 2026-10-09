@@ -7,6 +7,7 @@ import 'package:baka_music/lyric/native_lyric_timeline.dart';
 import 'package:baka_music/player/lyric_palette.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -69,28 +70,38 @@ void main() {
             tester.widget<KaraokeText>(find.byType(KaraokeText));
         void checkInk() {
           final frame = ink();
-          final transform = tester.widget<Transform>(
+          final transform = tester.renderObject<RenderTransform>(
             find
                 .descendant(
                   of: find.byType(LyricLineScale),
-                  matching: find.byType(Transform),
+                  matching: find.byElementPredicate(
+                    (element) =>
+                        element is RenderObjectElement &&
+                        element.renderObject is RenderTransform,
+                  ),
                 )
                 .first,
           );
-          expect(transform.transform.storage[0], frame.scale);
-          expect(text().brightColor.a, closeTo(frame.bright, 1e-6));
-          expect(text().dimColor.a, closeTo(frame.dark, 1e-6));
+          final matrix = Matrix4.identity();
+          transform.applyPaintTransform(transform.child!, matrix);
+          expect(matrix.storage[0], frame.scale);
+          expect(text().effectiveBrightColor.a, closeTo(frame.bright, 1e-6));
+          expect(text().effectiveDimColor.a, closeTo(frame.dark, 1e-6));
           final secondary = tester.widgetList<LyricSecondaryOpacity>(
             find.byType(LyricSecondaryOpacity),
           );
           expect(secondary, hasLength(2));
           for (final row in secondary) {
             final alpha = tester
-                .widget<Opacity>(
+                .renderObject<RenderOpacity>(
                   find
                       .descendant(
                         of: find.byWidget(row),
-                        matching: find.byType(Opacity),
+                        matching: find.byElementPredicate(
+                          (element) =>
+                              element is RenderObjectElement &&
+                              element.renderObject is RenderOpacity,
+                        ),
                       )
                       .first,
                 )
@@ -99,7 +110,7 @@ void main() {
               alpha,
               closeTo(frame.bright * (row.romanization ? .6 : .7), 1e-6),
             );
-            expect(alpha, lessThanOrEqualTo(text().brightColor.a));
+            expect(alpha, lessThanOrEqualTo(text().effectiveBrightColor.a));
           }
           expect(find.byType(LyricSublineOpacity), findsNothing);
         }

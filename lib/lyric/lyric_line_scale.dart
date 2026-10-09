@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/rendering.dart';
 
 import 'native_lyric_timeline.dart';
 
@@ -148,18 +149,75 @@ class _LyricLineScaleState extends State<LyricLineScale>
   @override
   Widget build(BuildContext context) => LyricLineInkScope(
     ink: _ink,
-    child: ValueListenableBuilder<LyricLineInk>(
-      valueListenable: _ink,
+    child: _LyricScaleTransform(
+      ink: _ink,
+      alignment: switch (widget.alignment) {
+        TextAlign.right => Alignment.centerRight,
+        TextAlign.center => Alignment.center,
+        _ => Alignment.centerLeft,
+      },
       child: widget.child,
-      builder: (context, ink, child) => Transform.scale(
-        scale: ink.scale,
-        alignment: switch (widget.alignment) {
-          TextAlign.right => Alignment.centerRight,
-          TextAlign.center => Alignment.center,
-          _ => Alignment.centerLeft,
-        },
-        child: child,
-      ),
     ),
   );
+}
+
+class _LyricScaleTransform extends SingleChildRenderObjectWidget {
+  const _LyricScaleTransform({
+    required this.ink,
+    required this.alignment,
+    required super.child,
+  });
+  final ValueListenable<LyricLineInk> ink;
+  final Alignment alignment;
+
+  @override
+  RenderTransform createRenderObject(BuildContext context) =>
+      _RenderLyricScaleTransform(ink, alignment);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderLyricScaleTransform renderObject,
+  ) {
+    renderObject.alignment = alignment;
+    renderObject.updateInk(ink);
+  }
+}
+
+class _RenderLyricScaleTransform extends RenderTransform {
+  _RenderLyricScaleTransform(this._ink, Alignment alignment)
+    : super(transform: Matrix4.identity(), alignment: alignment) {
+    _syncScale();
+  }
+  ValueListenable<LyricLineInk> _ink;
+  double? _lastScale;
+
+  void updateInk(ValueListenable<LyricLineInk> ink) {
+    if (_ink != ink) {
+      if (attached) _ink.removeListener(_syncScale);
+      _ink = ink;
+      if (attached) _ink.addListener(_syncScale);
+    }
+    _syncScale();
+  }
+
+  void _syncScale() {
+    final scale = _ink.value.scale;
+    if (_lastScale == scale) return;
+    _lastScale = scale;
+    transform = Matrix4.diagonal3Values(scale, scale, 1);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _ink.addListener(_syncScale);
+    _syncScale();
+  }
+
+  @override
+  void detach() {
+    _ink.removeListener(_syncScale);
+    super.detach();
+  }
 }

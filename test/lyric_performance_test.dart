@@ -80,10 +80,22 @@ void main() {
       final initial = LyricTextTexture.debugRasterizations - before;
       await tester.pumpWidget(view(false));
       final timer = Stopwatch()..start();
+      final previousObserver = debugOnRebuildDirtyWidget;
+      var rebuilds = 0;
+      addTearDown(() => debugOnRebuildDirtyWidget = previousObserver);
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        previousObserver?.call(element, builtOnce);
+        if (element.findAncestorWidgetOfExactType<LyricLineTile>() != null) {
+          rebuilds++;
+        }
+      };
       for (var frame = 0; frame < 60; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       timer.stop();
+      debugOnRebuildDirtyWidget = previousObserver;
+      debugPrint('lyric row release: frames=60 rebuilds=$rebuilds');
+      expect(rebuilds, 0);
       final total = LyricTextTexture.debugRasterizations - before;
       debugPrint(
         'lyric release: initial=$initial total=$total '

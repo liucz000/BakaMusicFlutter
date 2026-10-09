@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/karaoke_text.dart';
@@ -76,11 +77,15 @@ void main() {
         );
         expect(sublines, hasLength(2));
         for (final subline in sublines) {
-          final opacity = tester.widget<Opacity>(
+          final opacity = tester.renderObject<RenderOpacity>(
             find
                 .descendant(
                   of: find.byWidget(subline),
-                  matching: find.byType(Opacity),
+                  matching: find.byElementPredicate(
+                    (element) =>
+                        element is RenderObjectElement &&
+                        element.renderObject is RenderOpacity,
+                  ),
                 )
                 .first,
           );
@@ -93,7 +98,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 401));
         expect(plain('original').style.color, palette.current);
         expect(plain('translation').style.color, palette.current);
-        expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, .2);
+        expect(
+          tester
+              .renderObject<RenderOpacity>(find.byType(Opacity).first)
+              .opacity,
+          .2,
+        );
         expect(
           tester.element(
             find.byWidgetPredicate(
@@ -106,7 +116,12 @@ void main() {
         expect(tester.binding.transientCallbackCount, 0);
         await show(true);
         await tester.pump(const Duration(milliseconds: 401));
-        expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, .85);
+        expect(
+          tester
+              .renderObject<RenderOpacity>(find.byType(Opacity).first)
+              .opacity,
+          .85,
+        );
         expect(tester.binding.transientCallbackCount, 0);
         await tester.pumpWidget(const SizedBox());
       },
@@ -154,8 +169,9 @@ void main() {
             ),
           ),
         );
-    double activity(int index) =>
-        tester.widget<KaraokeText>(find.byType(KaraokeText).at(index)).activity;
+    double activity(int index) => tester
+        .widget<KaraokeText>(find.byType(KaraokeText).at(index))
+        .effectiveActivity;
     await show({0});
     clock.position.value = const Duration(milliseconds: 300);
     await show({1});
@@ -219,15 +235,21 @@ void main() {
       clock.setLyricsVisible(true);
       await show(false, 1);
       expect(tester.element(find.byType(KaraokeText)), same(ink));
-      expect(tester.widget<KaraokeText>(find.byType(KaraokeText)).activity, 0);
+      expect(
+        tester.widget<KaraokeText>(find.byType(KaraokeText)).effectiveActivity,
+        0,
+      );
       expect(tester.binding.transientCallbackCount, 0);
       await show(true, 1);
-      expect(tester.widget<KaraokeText>(find.byType(KaraokeText)).activity, 1);
+      expect(
+        tester.widget<KaraokeText>(find.byType(KaraokeText)).effectiveActivity,
+        1,
+      );
       // Normal visible release keeps its original envelope.
       await show(false, 1);
       await tester.pump(const Duration(milliseconds: 90));
       expect(
-        tester.widget<KaraokeText>(find.byType(KaraokeText)).activity,
+        tester.widget<KaraokeText>(find.byType(KaraokeText)).effectiveActivity,
         closeTo(NativeLyricMath.motion(90, 1000, 2), .00001),
       );
       await tester.pumpWidget(const SizedBox());
@@ -351,7 +373,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 90));
       expect(tester.element(karaoke), same(element));
       expect(
-        tester.widget<KaraokeText>(karaoke).activity,
+        tester.widget<KaraokeText>(karaoke).effectiveActivity,
         closeTo(NativeLyricMath.motion(90, 1000, 2), .00001),
       );
       clock.position.value = const Duration(milliseconds: 1200);
@@ -361,16 +383,19 @@ void main() {
         const Duration(milliseconds: 850),
       );
       expect(
-        tester.widget<KaraokeText>(karaoke).activity,
+        tester.widget<KaraokeText>(karaoke).effectiveActivity,
         inExclusiveRange(0, 1),
       );
       await tester.pump(const Duration(milliseconds: 160));
       expect(
-        tester.widget<KaraokeText>(karaoke).activity,
+        tester.widget<KaraokeText>(karaoke).effectiveActivity,
         closeTo(NativeLyricMath.motion(410, 1000, 2), .00001),
       );
       await tester.pump(const Duration(milliseconds: 600));
-      expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(0, .00001));
+      expect(
+        tester.widget<KaraokeText>(karaoke).effectiveActivity,
+        closeTo(0, .00001),
+      );
       expect(
         tester
             .widget<NativePlainLyric>(
@@ -383,7 +408,10 @@ void main() {
         palette.current,
       );
       await tester.pumpWidget(view(true));
-      expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(1, .00001));
+      expect(
+        tester.widget<KaraokeText>(karaoke).effectiveActivity,
+        closeTo(1, .00001),
+      );
       expect(tester.widget<KaraokeText>(karaoke).frozenPosition, isNull);
       await tester.pumpWidget(const SizedBox());
       clock.dispose();

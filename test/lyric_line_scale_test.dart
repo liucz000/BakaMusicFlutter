@@ -1,9 +1,45 @@
 import 'package:baka_music/lyric/lyric_line_scale.dart';
 import 'package:baka_music/lyric/native_lyric_timeline.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('scale spring does not rebuild its transform per frame', (
+    tester,
+  ) async {
+    Future<void> show(bool active) => tester.pumpWidget(
+      MaterialApp(
+        home: LyricLineScale(
+          active: active,
+          playing: true,
+          background: false,
+          alignment: TextAlign.right,
+          resumeRevision: 0,
+          child: const SizedBox(width: 200, height: 80),
+        ),
+      ),
+    );
+    await show(false);
+    await show(true);
+    final previousObserver = debugOnRebuildDirtyWidget;
+    var rebuilds = 0;
+    addTearDown(() => debugOnRebuildDirtyWidget = previousObserver);
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      previousObserver?.call(element, builtOnce);
+      if (element.findAncestorWidgetOfExactType<LyricLineScale>() != null) {
+        rebuilds++;
+      }
+    };
+    for (var frame = 0; frame < 60; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugPrint('lyric scale: frames=60 rebuilds=$rebuilds');
+    expect(rebuilds, 0);
+    debugOnRebuildDirtyWidget = previousObserver;
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test(
     'Rust scale targets and analytic velocity use PC main/background springs',
     () {
@@ -80,25 +116,32 @@ void main() {
             ),
           ),
         );
-        double scale() => tester
-            .widget<Transform>(
-              find.descendant(
-                of: find.byType(LyricLineScale),
-                matching: find.byType(Transform),
-              ),
-            )
-            .transform
-            .storage[0];
+        Finder transform() => find.descendant(
+          of: find.byType(LyricLineScale),
+          matching: find.byElementPredicate(
+            (element) =>
+                element is RenderObjectElement &&
+                element.renderObject is RenderTransform,
+          ),
+        );
+        double scale() {
+          final render = tester.renderObject<RenderTransform>(transform());
+          final matrix = Matrix4.identity();
+          render.applyPaintTransform(render.child!, matrix);
+          expect(
+            matrix.storage[12],
+            closeTo(200 * (1 - matrix.storage[0]), .00001),
+          );
+          return matrix.storage[0];
+        }
+
         await show(false);
         final ink = tester.element(find.byKey(const ValueKey('ink')));
         expect(scale(), background ? .75 : .97);
-        final transform = tester.widget<Transform>(
-          find.descendant(
-            of: find.byType(LyricLineScale),
-            matching: find.byType(Transform),
-          ),
+        expect(
+          tester.renderObject<RenderTransform>(transform()).alignment,
+          Alignment.centerRight,
         );
-        expect(transform.alignment, Alignment.centerRight);
         await show(true);
         expect(tester.element(find.byKey(const ValueKey('ink'))), same(ink));
         await tester.pump(const Duration(milliseconds: 80));

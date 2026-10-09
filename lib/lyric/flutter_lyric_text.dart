@@ -1,8 +1,9 @@
 import 'dart:ffi' hide Size;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 
 import '../data/lyric/lyric_line.dart';
 import 'native_lyric_timeline.dart';
@@ -31,14 +32,124 @@ class NativePlainLyric extends StatelessWidget {
     super.key,
     required this.style,
     this.textAlign = TextAlign.left,
+    this.paintInk,
   });
   final String text;
   final TextStyle style;
+  TextStyle get effectiveStyle => paintInk == null
+      ? style
+      : style.copyWith(color: paintInk!.value.brightColor);
+  final ValueListenable<LyricTextInk>? paintInk;
   final TextAlign textAlign;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: style, textAlign: textAlign);
+  Widget build(BuildContext context) {
+    return paintInk == null
+        ? Text(text, style: style, textAlign: textAlign)
+        : _LyricPlainInk(
+            ink: paintInk!,
+            child: _LyricLivePlainText(
+              text,
+              style: style,
+              textAlign: textAlign,
+              ink: paintInk!,
+            ),
+          );
+  }
+}
+
+class _LyricLivePlainText extends Text {
+  const _LyricLivePlainText(
+    super.data, {
+    required super.style,
+    required super.textAlign,
+    required this.ink,
+  });
+  final ValueListenable<LyricTextInk> ink;
+
+  @override
+  TextStyle? get style => super.style?.copyWith(color: ink.value.brightColor);
+}
+
+class LyricTextInk {
+  const LyricTextInk({
+    required this.dimColor,
+    required this.brightColor,
+    required this.activity,
+  });
+  final Color dimColor, brightColor;
+  final double activity;
+}
+
+class _LyricPlainInk extends SingleChildRenderObjectWidget {
+  const _LyricPlainInk({required this.ink, required super.child});
+  final ValueListenable<LyricTextInk> ink;
+
+  @override
+  RenderProxyBox createRenderObject(BuildContext context) =>
+      _RenderLyricPlainInk(ink);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderLyricPlainInk renderObject,
+  ) => renderObject.updateInk(ink);
+}
+
+class _RenderLyricPlainInk extends RenderProxyBox {
+  _RenderLyricPlainInk(this._ink);
+  ValueListenable<LyricTextInk> _ink;
+
+  void updateInk(ValueListenable<LyricTextInk> ink) {
+    if (_ink != ink) {
+      if (attached) _ink.removeListener(_syncInk);
+      _ink = ink;
+      if (attached) _ink.addListener(_syncInk);
+    }
+    _syncInk();
+  }
+
+  void _syncInk() {
+    void tint(RenderObject object) {
+      if (object is RenderParagraph) {
+        final source = object.text as TextSpan;
+        final color = _ink.value.brightColor;
+        if (source.style?.color == color) return;
+        object.text = TextSpan(
+          text: source.text,
+          style: source.style?.copyWith(color: color),
+          children: source.children,
+          locale: source.locale,
+          semanticsLabel: source.semanticsLabel,
+          semanticsIdentifier: source.semanticsIdentifier,
+          spellOut: source.spellOut,
+        );
+      } else {
+        object.visitChildren(tint);
+      }
+    }
+
+    visitChildren(tint);
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    _syncInk();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _ink.addListener(_syncInk);
+    _syncInk();
+  }
+
+  @override
+  void detach() {
+    _ink.removeListener(_syncInk);
+    super.detach();
+  }
 }
 
 class FlutterLyricText extends StatefulWidget {
@@ -52,13 +163,18 @@ class FlutterLyricText extends StatefulWidget {
     this.textAlign = TextAlign.left,
     this.activity = 1,
     this.frozenPosition,
+    this.paintInk,
   });
   final LyricLine line;
   final ValueNotifier<Duration> position;
   final TextStyle style;
   final Color dimColor, brightColor;
+  Color get effectiveDimColor => paintInk?.value.dimColor ?? dimColor;
+  Color get effectiveBrightColor => paintInk?.value.brightColor ?? brightColor;
   final TextAlign textAlign;
   final double activity;
+  double get effectiveActivity => paintInk?.value.activity ?? activity;
+  final ValueListenable<LyricTextInk>? paintInk;
   final Duration? frozenPosition;
 
   @override
@@ -68,9 +184,31 @@ class FlutterLyricText extends StatefulWidget {
 class _FlutterLyricTextState extends State<FlutterLyricText> {
   _LyricLayout? _layout;
   Object? _signature;
+  late final _repaint = _LyricTextRepaint(() => widget);
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _repaint.update(_reduceMotion);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _repaint.update(_reduceMotion);
+  }
+
+  @override
+  void didUpdateWidget(covariant FlutterLyricText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _repaint.update(_reduceMotion);
+  }
 
   @override
   void dispose() {
+    _repaint.dispose();
     _layout?.dispose();
     super.dispose();
   }
@@ -117,12 +255,55 @@ class _FlutterLyricTextState extends State<FlutterLyricText> {
               layout,
               widget,
               MediaQuery.disableAnimationsOf(context),
+              _repaint,
             ),
           ),
         ),
       );
     },
   );
+}
+
+class _LyricTextRepaint extends ChangeNotifier {
+  _LyricTextRepaint(this._widget);
+  final ValueGetter<FlutterLyricText> _widget;
+  ValueListenable<LyricTextInk>? _ink;
+  ValueNotifier<Duration>? _position;
+  bool _reduceMotion = false;
+
+  void update(bool reduceMotion) {
+    _reduceMotion = reduceMotion;
+    final widget = _widget();
+    if (_ink != widget.paintInk) {
+      _ink?.removeListener(_onInk);
+      _ink = widget.paintInk;
+      _ink?.addListener(_onInk);
+    }
+    final position =
+        widget.frozenPosition == null &&
+            widget.effectiveActivity > 0 &&
+            !(widget.effectiveDimColor == widget.effectiveBrightColor &&
+                reduceMotion)
+        ? widget.position
+        : null;
+    if (_position != position) {
+      _position?.removeListener(notifyListeners);
+      _position = position;
+      _position?.addListener(notifyListeners);
+    }
+  }
+
+  void _onInk() {
+    update(_reduceMotion);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _ink?.removeListener(_onInk);
+    _position?.removeListener(notifyListeners);
+    super.dispose();
+  }
 }
 
 class _LyricPiece {
@@ -275,35 +456,33 @@ class _LyricLayout {
 }
 
 class _LyricPainter extends CustomPainter {
-  _LyricPainter(this.layout, this.widget, this.reduceMotion)
+  _LyricPainter(this.layout, this.widget, this.reduceMotion, Listenable repaint)
     : positionAtBuild = widget.frozenPosition ?? widget.position.value,
-      super(
-        repaint:
-            widget.frozenPosition == null &&
-                widget.activity > 0 &&
-                !(widget.dimColor == widget.brightColor && reduceMotion)
-            ? widget.position
-            : null,
-      );
+      dimAtBuild = widget.effectiveDimColor,
+      brightAtBuild = widget.effectiveBrightColor,
+      activityAtBuild = widget.effectiveActivity,
+      super(repaint: repaint);
   final _LyricLayout layout;
   final FlutterLyricText widget;
   final bool reduceMotion;
   final Duration positionAtBuild;
+  final Color dimAtBuild, brightAtBuild;
+  final double activityAtBuild;
 
   @override
   void paint(Canvas canvas, Size size) => _paintLayout(canvas, size, layout);
 
   void _paintLayout(Canvas canvas, Size size, _LyricLayout layout) {
-    final activity = widget.activity.clamp(0.0, 1.0);
+    final activity = widget.effectiveActivity.clamp(0.0, 1.0);
     final amplitude = reduceMotion
         ? 0.0
         : (widget.style.fontSize ?? 28) * .05 * activity;
-    if (widget.dimColor == widget.brightColor &&
+    if (widget.effectiveDimColor == widget.effectiveBrightColor &&
         (reduceMotion || activity == 0)) {
       _ink(
         canvas,
         Offset.zero & size,
-        Paint()..color = widget.dimColor,
+        Paint()..color = widget.effectiveDimColor,
         layout.texture,
         Offset(0, layout.rubyHeight),
       );
@@ -336,7 +515,7 @@ class _LyricPainter extends CustomPainter {
     _ink(
       canvas,
       bounds,
-      Paint()..color = widget.dimColor,
+      Paint()..color = widget.effectiveDimColor,
       layout.texture,
       inkOffset,
     );
@@ -355,19 +534,22 @@ class _LyricPainter extends CustomPainter {
       final paint = Paint();
       if (progress <= 0 ||
           progress >= 1 ||
-          widget.dimColor == widget.brightColor) {
-        paint.color = progress >= 1 ? widget.brightColor : widget.dimColor;
+          widget.effectiveDimColor == widget.effectiveBrightColor) {
+        paint.color = progress >= 1
+            ? widget.effectiveBrightColor
+            : widget.effectiveDimColor;
       } else {
         paint.shader = ui.Gradient.linear(
           Offset(masks[i * 5 + 1], rect.center.dy),
           Offset(masks[i * 5 + 2], rect.center.dy),
-          [widget.brightColor, widget.dimColor],
+          [widget.effectiveBrightColor, widget.effectiveDimColor],
         );
       }
       final glow =
           ((scale - 1) / .035).clamp(0.0, 1.0) *
           layout.haloStrengths[piece.word];
-      if (glow > .001 && widget.brightColor != widget.dimColor) {
+      if (glow > .001 &&
+          widget.effectiveBrightColor != widget.effectiveDimColor) {
         // A restrained halo behind crisp ink, sized with the laid-out glyph
         // rather than a fixed blur at every font size. Use the karaoke mask
         // for the halo too, so unsung portions do not receive full bright ink.
@@ -422,9 +604,10 @@ class _LyricPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LyricPainter old) =>
       old.layout != layout ||
-      old.widget.dimColor != widget.dimColor ||
-      old.widget.brightColor != widget.brightColor ||
-      old.widget.activity != widget.activity ||
+      old.dimAtBuild != widget.effectiveDimColor ||
+      old.brightAtBuild != widget.effectiveBrightColor ||
+      old.activityAtBuild != widget.effectiveActivity ||
+      old.widget.paintInk != widget.paintInk ||
       old.widget.position != widget.position ||
       old.positionAtBuild != positionAtBuild ||
       old.widget.frozenPosition != widget.frozenPosition ||

@@ -14,5 +14,6 @@ class KaraokeText extends FlutterLyricText {
     super.textAlign,
     super.activity,
     super.frozenPosition,
+    super.paintInk,
   });
 }
