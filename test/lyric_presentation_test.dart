@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/karaoke_text.dart';
 import 'package:baka_music/lyric/lyric_group_effect.dart';
+import 'package:baka_music/lyric/lyric_subline_opacity.dart';
 import 'package:baka_music/lyric/lyric_clock.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/lyric/native_lyric_timeline.dart';
@@ -70,22 +71,18 @@ void main() {
           ),
         );
         expect(find.byType(KaraokeText), findsNothing);
+        for (final subline in tester.widgetList<LyricSublineOpacity>(
+          find.byType(LyricSublineOpacity),
+        )) {
+          expect(subline.opacity, .5);
+        }
         expect(plain('original').style.color, palette.current);
-        expect(
-          plain('translation').style.color,
-          Colors.white.withValues(alpha: .5),
-        );
-        expect(
-          plain('romanization').style.color,
-          Colors.white.withValues(alpha: .5),
-        );
+        expect(plain('translation').style.color, palette.current);
+        expect(plain('romanization').style.color, palette.current);
         await show(false);
         await tester.pump(const Duration(milliseconds: 401));
         expect(plain('original').style.color, palette.current);
-        expect(
-          plain('translation').style.color,
-          Colors.white.withValues(alpha: .5),
-        );
+        expect(plain('translation').style.color, palette.current);
         expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, .2);
         expect(
           tester.element(
@@ -319,7 +316,7 @@ void main() {
             )
             .style
             .color,
-        palette.current.withValues(alpha: palette.current.a * .618),
+        palette.current,
       );
       final karaoke = find.byType(KaraokeText);
       expect(
@@ -377,7 +374,7 @@ void main() {
             )
             .style
             .color,
-        palette.translation,
+        palette.current,
       );
       await tester.pumpWidget(view(true));
       expect(tester.widget<KaraokeText>(karaoke).activity, closeTo(1, .00001));

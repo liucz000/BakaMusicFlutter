@@ -22,6 +22,7 @@ import '../lyric/native_lyric_timeline.dart';
 import '../lyric/lyric_scroll_motion.dart';
 import '../lyric/lyric_group_view.dart';
 import '../lyric/lyric_group_effect.dart';
+import '../lyric/lyric_subline_opacity.dart';
 
 import 'immersive_controls_controller.dart';
 import '../lyric/lyric_clock.dart';
@@ -1155,6 +1156,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               palette: palette,
                               isActive: _hotLines.contains(index),
                               nonDynamic: _nativeTimeline.isNonDynamic,
+                              presentationActive: groupActive,
+                              browsing: _manualMode,
                               alignmentOverride: _lines[group.main].isDuet
                                   ? TextAlign.right
                                   : TextAlign.left,
@@ -1368,11 +1371,14 @@ class LyricLineTile extends StatefulWidget {
     this.resumeRevision = 0,
     this.alignmentOverride,
     this.nonDynamic = false,
+    this.presentationActive,
+    this.browsing = false,
   });
   final LyricLine line;
   final LyricClock clock;
   final LyricPalette palette;
-  final bool isActive, nonDynamic;
+  final bool isActive, nonDynamic, browsing;
+  final bool? presentationActive;
   final LyricDisplayOptions display;
   final int resumeRevision;
   final TextAlign? alignmentOverride;
@@ -1435,8 +1441,16 @@ class _LyricLineTileState extends State<LyricLineTile>
         final bright = widget.nonDynamic
             ? palette.current
             : Color.lerp(palette.normal, palette.current, activity)!;
-        final plainSubline = palette.current.withValues(
-          alpha: palette.current.a * .5,
+        Widget subline(Widget child) => LyricSublineOpacity(
+          opacity: NativeLyricMath.lineAlpha(
+            widget.nonDynamic,
+            widget.presentationActive ?? widget.isActive,
+            line.isBG,
+            0,
+          ),
+          resumeRevision: widget.resumeRevision,
+          browsing: widget.browsing,
+          child: child,
         );
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
@@ -1444,38 +1458,35 @@ class _LyricLineTileState extends State<LyricLineTile>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (display.romaji && line.romanization?.isNotEmpty == true)
-                if (!widget.nonDynamic && line.romanizationWords.isNotEmpty)
-                  KaraokeText(
-                    line: LyricLine(
-                      startTime: line.startTime,
-                      text: line.romanization!,
-                      words: line.romanizationWords,
-                      lineDuration: line.lineDuration,
-                    ),
-                    position: clock.lyricPosition,
-                    frozenPosition: _releasePosition,
-                    textAlign: alignment,
-                    style: LyricFont.romanizationStyle(
-                      originalSize,
-                      palette.translation,
-                    ),
-                    dimColor: palette.translation,
-                    activity: activity,
-                    brightColor: Color.lerp(
-                      palette.translation,
-                      palette.current,
-                      activity,
-                    )!,
-                  )
-                else
-                  NativePlainLyric(
-                    line.romanization!,
-                    textAlign: alignment,
-                    style: LyricFont.romanizationStyle(
-                      originalSize,
-                      widget.nonDynamic ? plainSubline : palette.translation,
-                    ),
-                  ),
+                subline(
+                  !widget.nonDynamic && line.romanizationWords.isNotEmpty
+                      ? KaraokeText(
+                          line: LyricLine(
+                            startTime: line.startTime,
+                            text: line.romanization!,
+                            words: line.romanizationWords,
+                            lineDuration: line.lineDuration,
+                          ),
+                          position: clock.lyricPosition,
+                          frozenPosition: _releasePosition,
+                          textAlign: alignment,
+                          style: LyricFont.romanizationStyle(
+                            originalSize,
+                            palette.current,
+                          ),
+                          dimColor: palette.current,
+                          brightColor: palette.current,
+                          activity: activity,
+                        )
+                      : NativePlainLyric(
+                          line.romanization!,
+                          textAlign: alignment,
+                          style: LyricFont.romanizationStyle(
+                            originalSize,
+                            palette.current,
+                          ),
+                        ),
+                ),
               if (!widget.nonDynamic && line.hasWordByWord)
                 KaraokeText(
                   line: line,
@@ -1498,22 +1509,16 @@ class _LyricLineTileState extends State<LyricLineTile>
                   style: LyricFont.lineStyle(originalSize, bright),
                 ),
               if (display.translation && line.translation?.isNotEmpty == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: NativePlainLyric(
-                    line.translation!,
-                    textAlign: alignment,
-                    style: LyricFont.translationStyle(
-                      originalSize,
-                      widget.nonDynamic
-                          ? plainSubline
-                          : Color.lerp(
-                              palette.translation,
-                              palette.current.withValues(
-                                alpha: palette.current.a * .618,
-                              ),
-                              activity,
-                            )!,
+                subline(
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: NativePlainLyric(
+                      line.translation!,
+                      textAlign: alignment,
+                      style: LyricFont.translationStyle(
+                        originalSize,
+                        palette.current,
+                      ),
                     ),
                   ),
                 ),

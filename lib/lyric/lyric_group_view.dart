@@ -123,7 +123,15 @@ class _LyricGroupViewState extends State<LyricGroupView>
             enabled: widget.motionEnabled,
             alignment: widget.alignment,
             resumeRevision: widget.resumeRevision,
-            child: widget.lineBuilder(index),
+            child: Opacity(
+              opacity: NativeLyricMath.lineAlpha(
+                false,
+                widget.active,
+                index != widget.group.main,
+                1,
+              ),
+              child: widget.lineBuilder(index),
+            ),
           ),
         ),
     };

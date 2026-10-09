@@ -10,6 +10,16 @@ import '../rust/native_library.dart';
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
 class NativeLyricMath {
+  static final lineAlpha = _lib
+      .lookupFunction<
+        Double Function(Bool, Bool, Bool, Int32),
+        double Function(bool, bool, bool, int)
+      >('baka_lyric_line_alpha', isLeaf: true);
+  static final sublineMotion = _lib
+      .lookupFunction<
+        Double Function(Double, Double, Double, Int32),
+        double Function(double, double, double, int)
+      >('baka_lyric_subline_motion', isLeaf: true);
   static final nonDynamic = _lib
       .lookupFunction<
         Bool Function(Pointer<Int32>, UintPtr),
@@ -292,6 +302,20 @@ class NativeLyricScaleSpring extends Simulation {
   @override
   bool isDone(double time) =>
       (x(time) - target).abs() < .0001 && dx(time).abs() < .0001;
+}
+
+class NativeLyricSublineSimulation extends Simulation {
+  NativeLyricSublineSimulation(this.start, this.target);
+  final double start, target;
+  @override
+  double x(double time) =>
+      NativeLyricMath.sublineMotion(time, start, target, 0);
+  @override
+  double dx(double time) =>
+      NativeLyricMath.sublineMotion(time, start, target, 1);
+  @override
+  bool isDone(double time) =>
+      time >= NativeLyricMath.sublineMotion(0, start, target, 2);
 }
 
 class NativeLyricBackground {

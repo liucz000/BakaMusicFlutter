@@ -341,9 +341,103 @@ pub extern "C" fn baka_lyric_group_opacity(non_dynamic: bool, buffered: bool) ->
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_line_alpha(
+    non_dynamic: bool,
+    active: bool,
+    background: bool,
+    kind: i32,
+) -> f64 {
+    if kind == 1 {
+        if background { 0.4 } else { 1. }
+    } else if non_dynamic {
+        0.5
+    } else if active {
+        0.618
+    } else {
+        0.3
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_subline_motion(time: f64, start: f64, target: f64, kind: i32) -> f64 {
+    if kind == 2 {
+        return 0.45;
+    }
+    let target = if target.is_finite() {
+        target.clamp(0., 1.)
+    } else {
+        1.
+    };
+    if !time.is_finite() || !start.is_finite() || time >= 0.45 {
+        return if kind == 1 { 0. } else { target };
+    }
+    let start = start.clamp(0., 1.);
+    if time < 0.25 {
+        return if kind == 1 { 0. } else { start };
+    }
+    let progress = ((time - 0.25) / 0.2).clamp(0., 1.);
+    let mut low: f64 = 0.;
+    let mut high = 1.;
+    for _ in 0..48 {
+        let parameter = (low + high) / 2.;
+        let inverse = 1. - parameter;
+        let x = 0.75 * inverse * inverse * parameter
+            + 0.75 * inverse * parameter * parameter
+            + parameter.powi(3);
+        if x < progress {
+            low = parameter;
+        } else {
+            high = parameter;
+        }
+    }
+    let parameter = (low + high) / 2.;
+    let inverse = 1. - parameter;
+    if kind == 1 {
+        let derivative_x = 0.75 * inverse * inverse + 2.25 * parameter * parameter;
+        let derivative_y = 0.3 * inverse * inverse + 5.4 * inverse * parameter;
+        (target - start) * derivative_y / derivative_x / 0.2
+    } else {
+        let ease = 0.3 * inverse * inverse * parameter
+            + 3. * inverse * parameter * parameter
+            + parameter.powi(3);
+        start + (target - start) * ease
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sublines_and_background_use_pc_alpha_and_delayed_css_ease() {
+        assert_eq!(baka_lyric_line_alpha(true, true, false, 0), 0.5);
+        assert_eq!(baka_lyric_line_alpha(true, false, true, 0), 0.5);
+        assert_eq!(baka_lyric_line_alpha(false, true, true, 0), 0.618);
+        assert_eq!(baka_lyric_line_alpha(false, false, false, 0), 0.3);
+        assert_eq!(baka_lyric_line_alpha(false, true, true, 1), 0.4);
+        assert_eq!(baka_lyric_line_alpha(false, false, false, 1), 1.);
+        for (start, target) in [(0.3, 0.618), (0.618, 0.3)] {
+            assert_eq!(baka_lyric_subline_motion(0.249, start, target, 0), start);
+            assert_eq!(baka_lyric_subline_motion(0.249, start, target, 1), 0.);
+            assert!(
+                (baka_lyric_subline_motion(0.35, start, target, 0)
+                    - (start + (target - start) * 0.8024033877))
+                    .abs()
+                    < 1e-8
+            );
+            let derivative = (baka_lyric_subline_motion(0.350001, start, target, 0)
+                - baka_lyric_subline_motion(0.349999, start, target, 0))
+                / 0.000002;
+            assert!((baka_lyric_subline_motion(0.35, start, target, 1) - derivative).abs() < 1e-5);
+            assert_eq!(baka_lyric_subline_motion(0.45, start, target, 0), target);
+            assert_eq!(baka_lyric_subline_motion(1., start, target, 1), 0.);
+            assert_eq!(
+                baka_lyric_subline_motion(f64::NAN, start, target, 0),
+                target
+            );
+        }
+        assert_eq!(baka_lyric_subline_motion(0., 0., 0., 2), 0.45);
+    }
     #[test]
     fn document_mode_and_group_opacity_match_pc() {
         unsafe {

@@ -50,6 +50,17 @@ void main() {
           ),
         );
         await show(false);
+        for (final index in [1, 2]) {
+          final alpha = tester.widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byKey(ValueKey('line-$index')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          );
+          expect(alpha.opacity, .4);
+        }
         final main = tester.element(find.byKey(const ValueKey('line-0')));
         final background = tester.element(find.byKey(const ValueKey('line-1')));
         expect(tester.getSize(find.byType(LyricGroupView)).height, 80);

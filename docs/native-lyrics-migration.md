@@ -1,5 +1,27 @@
 # Native lyric migration
 
+## Delayed subline and background alpha (2026-10-09)
+
+PC 72864ab dom/lyric-line.ts setTransform and styles/lyric-player.module.css
+set dynamic sublines to 0.618/0.3, plain sublines to 0.5, with 250ms delay and
+200ms CSS ease; background rows use a separate 0.4 alpha. Rust exports
+baka_lyric_line_alpha and baka_lyric_subline_motion for targets, delayed cubic
+Bezier interpolation and velocity. Flutter retains content, scopes opacity once
+per layer, freezes subline changes while manually browsing and settles on resume
+or reduced motion. Timed standalone romanization keeps its timing/motion data,
+but uses uniform ink like PC's standalone romanization text; inline roman-word
+layout is not declared complete. Main-line release and grouped geometry are
+unchanged. Rapid reversal starts from the rendered value with a fresh delay;
+exact browser CSS reversing-shortening behavior has not been runtime verified.
+
+Host validation: 90 Flutter tests, 14 Rust lyric_render tests, eight Dart files
+analyze clean, 34 iOS script tests and 35 production ABI symbols. Android export
+verification follows in the separately requested interlude-dot change. No Apple
+build, APK installation or physical-device visual/frame-time proof is claimed.
+Remaining: three-dot interlude waiting row, live-scale bright/dark masks and
+exact anchor spacing. Source comparison is not PC runtime evidence.
+
+
 ## Group opacity and plain lyric ink (2026-10-09)
 
 Reference: BakaMusic checkout 72864ab, src/amll-core/lyric-player/base/index.ts
