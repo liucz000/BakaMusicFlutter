@@ -5,40 +5,49 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('scale spring does not rebuild its transform per frame', (
-    tester,
-  ) async {
-    Future<void> show(bool active) => tester.pumpWidget(
-      MaterialApp(
-        home: LyricLineScale(
-          active: active,
-          playing: true,
-          background: false,
-          alignment: TextAlign.right,
-          resumeRevision: 0,
-          child: const SizedBox(width: 200, height: 80),
-        ),
-      ),
+  for (final frameRate in [60, 120]) {
+    testWidgets(
+      'scale spring does not rebuild its transform at $frameRate Hz',
+      (tester) async {
+        Future<void> show(bool active) => tester.pumpWidget(
+          MaterialApp(
+            home: LyricLineScale(
+              active: active,
+              playing: true,
+              background: false,
+              alignment: TextAlign.right,
+              resumeRevision: 0,
+              child: const SizedBox(width: 200, height: 80),
+            ),
+          ),
+        );
+        await show(false);
+        await show(true);
+        final previousObserver = debugOnRebuildDirtyWidget;
+        var rebuilds = 0;
+        addTearDown(() => debugOnRebuildDirtyWidget = previousObserver);
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previousObserver?.call(element, builtOnce);
+          if (element.findAncestorWidgetOfExactType<LyricLineScale>() != null) {
+            rebuilds++;
+          }
+        };
+        for (var frame = 0; frame < frameRate; frame++) {
+          await tester.pump(
+            Duration(
+              microseconds:
+                  ((frame + 1) * 1000000 / frameRate).round() -
+                  (frame * 1000000 / frameRate).round(),
+            ),
+          );
+        }
+        debugPrint('lyric scale: frames=$frameRate rebuilds=$rebuilds');
+        expect(rebuilds, 0);
+        debugOnRebuildDirtyWidget = previousObserver;
+        await tester.pumpWidget(const SizedBox());
+      },
     );
-    await show(false);
-    await show(true);
-    final previousObserver = debugOnRebuildDirtyWidget;
-    var rebuilds = 0;
-    addTearDown(() => debugOnRebuildDirtyWidget = previousObserver);
-    debugOnRebuildDirtyWidget = (element, builtOnce) {
-      previousObserver?.call(element, builtOnce);
-      if (element.findAncestorWidgetOfExactType<LyricLineScale>() != null) {
-        rebuilds++;
-      }
-    };
-    for (var frame = 0; frame < 60; frame++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    debugPrint('lyric scale: frames=60 rebuilds=$rebuilds');
-    expect(rebuilds, 0);
-    debugOnRebuildDirtyWidget = previousObserver;
-    await tester.pumpWidget(const SizedBox());
-  });
+  }
 
   test(
     'Rust scale targets and analytic velocity use PC main/background springs',

@@ -109,56 +109,65 @@ void main() {
     },
   );
 
-  testWidgets(
-    'scroll springs update row placement without rebuilding row widgets',
-    (tester) async {
-      final scroll = ScrollController();
-      final target = ValueNotifier<LyricScrollTarget?>(null);
-      final previousObserver = debugOnRebuildDirtyWidget;
-      var rebuilds = 0;
-      addTearDown(() {
-        debugOnRebuildDirtyWidget = previousObserver;
-        target.dispose();
-        scroll.dispose();
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SingleChildScrollView(
-            controller: scroll,
-            child: Column(
-              children: [
-                for (var index = 0; index < 12; index++)
-                  LyricScrollMotion(
-                    scroll: scroll,
-                    target: target,
-                    index: index,
-                    enabled: true,
-                    child: const SizedBox(height: 100),
-                  ),
-              ],
+  for (final frameRate in [60, 120]) {
+    testWidgets(
+      'scroll springs update row placement without rebuilding row widgets at $frameRate Hz',
+      (tester) async {
+        final scroll = ScrollController();
+        final target = ValueNotifier<LyricScrollTarget?>(null);
+        final previousObserver = debugOnRebuildDirtyWidget;
+        var rebuilds = 0;
+        addTearDown(() {
+          debugOnRebuildDirtyWidget = previousObserver;
+          target.dispose();
+          scroll.dispose();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SingleChildScrollView(
+              controller: scroll,
+              child: Column(
+                children: [
+                  for (var index = 0; index < 12; index++)
+                    LyricScrollMotion(
+                      scroll: scroll,
+                      target: target,
+                      index: index,
+                      enabled: true,
+                      child: const SizedBox(height: 100),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      debugOnRebuildDirtyWidget = (element, builtOnce) {
-        previousObserver?.call(element, builtOnce);
-        if (element.findAncestorWidgetOfExactType<LyricScrollMotion>() !=
-            null) {
-          rebuilds++;
+        );
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previousObserver?.call(element, builtOnce);
+          if (element.findAncestorWidgetOfExactType<LyricScrollMotion>() !=
+              null) {
+            rebuilds++;
+          }
+        };
+        target.value = const LyricScrollTarget(200, 3, true);
+        for (var frame = 0; frame < frameRate; frame++) {
+          scroll.jumpTo((frame + 1) * 200 / frameRate);
+          await tester.pump(
+            Duration(
+              microseconds:
+                  ((frame + 1) * 1000000 / frameRate).round() -
+                  (frame * 1000000 / frameRate).round(),
+            ),
+          );
         }
-      };
-      target.value = const LyricScrollTarget(200, 3, true);
-      for (var frame = 0; frame < 60; frame++) {
-        scroll.jumpTo((frame + 1) * 200 / 60);
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      debugPrint('lyric scroll: rows=12 frames=60 rebuilds=$rebuilds');
-      expect(rebuilds, 0);
-      debugOnRebuildDirtyWidget = previousObserver;
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
-
+        debugPrint(
+          'lyric scroll: rows=12 frames=$frameRate rebuilds=$rebuilds',
+        );
+        expect(rebuilds, 0);
+        debugOnRebuildDirtyWidget = previousObserver;
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   testWidgets('newly mounted rows join an already published scroll target', (
     tester,
   ) async {

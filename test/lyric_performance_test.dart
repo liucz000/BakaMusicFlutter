@@ -30,85 +30,92 @@ Future<List<int>> _pixels(WidgetTester tester, GlobalKey key) async =>
     }))!;
 
 void main() {
-  testWidgets(
-    'release animation reuses original and romanization rasterization',
-    (tester) async {
-      final clock = LyricClock();
-      addTearDown(clock.dispose);
-      final line = LyricLine(
-        startTime: Duration.zero,
-        text: 'original original original',
-        words: [
-          LyricWord(
-            text: 'original original original',
-            startTime: Duration.zero,
-            duration: const Duration(seconds: 3),
-          ),
-        ],
-        romanization: 'romanization romanization',
-        romanizationWords: [
-          LyricWord(
-            text: 'romanization romanization',
-            startTime: Duration.zero,
-            duration: const Duration(seconds: 3),
-          ),
-        ],
-      );
-      Widget view(bool active) => MaterialApp(
-        home: LyricLineScale(
-          active: active,
-          playing: true,
-          background: false,
-          alignment: TextAlign.left,
-          resumeRevision: 0,
-          child: LyricLineTile(
-            line: line,
-            clock: clock,
-            isActive: active,
-            display: LyricDisplayOptions(fontSize: 28),
-            palette: const LyricPalette(
-              current: Colors.white,
-              normal: Colors.white38,
-              translation: Colors.white54,
+  for (final frameRate in [60, 120]) {
+    testWidgets(
+      'release animation reuses original and romanization rasterization at $frameRate Hz',
+      (tester) async {
+        final clock = LyricClock();
+        addTearDown(clock.dispose);
+        final line = LyricLine(
+          startTime: Duration.zero,
+          text: 'original original original',
+          words: [
+            LyricWord(
+              text: 'original original original',
+              startTime: Duration.zero,
+              duration: const Duration(seconds: 3),
+            ),
+          ],
+          romanization: 'romanization romanization',
+          romanizationWords: [
+            LyricWord(
+              text: 'romanization romanization',
+              startTime: Duration.zero,
+              duration: const Duration(seconds: 3),
+            ),
+          ],
+        );
+        Widget view(bool active) => MaterialApp(
+          home: LyricLineScale(
+            active: active,
+            playing: true,
+            background: false,
+            alignment: TextAlign.left,
+            resumeRevision: 0,
+            child: LyricLineTile(
+              line: line,
+              clock: clock,
+              isActive: active,
+              display: LyricDisplayOptions(fontSize: 28),
+              palette: const LyricPalette(
+                current: Colors.white,
+                normal: Colors.white38,
+                translation: Colors.white54,
+              ),
             ),
           ),
-        ),
-      );
-      final before = LyricTextTexture.debugRasterizations;
-      final layersBefore = LyricTextTexture.debugInkLayers;
-      await tester.pumpWidget(view(true));
-      final initial = LyricTextTexture.debugRasterizations - before;
-      await tester.pumpWidget(view(false));
-      final timer = Stopwatch()..start();
-      final previousObserver = debugOnRebuildDirtyWidget;
-      var rebuilds = 0;
-      addTearDown(() => debugOnRebuildDirtyWidget = previousObserver);
-      debugOnRebuildDirtyWidget = (element, builtOnce) {
-        previousObserver?.call(element, builtOnce);
-        if (element.findAncestorWidgetOfExactType<LyricLineTile>() != null) {
-          rebuilds++;
+        );
+        final before = LyricTextTexture.debugRasterizations;
+        final layersBefore = LyricTextTexture.debugInkLayers;
+        await tester.pumpWidget(view(true));
+        final initial = LyricTextTexture.debugRasterizations - before;
+        await tester.pumpWidget(view(false));
+        final timer = Stopwatch()..start();
+        final previousObserver = debugOnRebuildDirtyWidget;
+        var rebuilds = 0;
+        addTearDown(() => debugOnRebuildDirtyWidget = previousObserver);
+        debugOnRebuildDirtyWidget = (element, builtOnce) {
+          previousObserver?.call(element, builtOnce);
+          if (element.findAncestorWidgetOfExactType<LyricLineTile>() != null) {
+            rebuilds++;
+          }
+        };
+        for (var frame = 0; frame < frameRate; frame++) {
+          await tester.pump(
+            Duration(
+              microseconds:
+                  ((frame + 1) * 1000000 / frameRate).round() -
+                  (frame * 1000000 / frameRate).round(),
+            ),
+          );
         }
-      };
-      for (var frame = 0; frame < 60; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      timer.stop();
-      debugOnRebuildDirtyWidget = previousObserver;
-      debugPrint('lyric row release: frames=60 rebuilds=$rebuilds');
-      expect(rebuilds, 0);
-      final total = LyricTextTexture.debugRasterizations - before;
-      debugPrint(
-        'lyric release: initial=$initial total=$total '
-        'layers=${LyricTextTexture.debugInkLayers - layersBefore} '
-        'hostMs=${timer.elapsedMilliseconds}',
-      );
-      expect(total, initial);
-      expect(LyricTextTexture.debugInkLayers - layersBefore, 0);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
-
+        timer.stop();
+        debugOnRebuildDirtyWidget = previousObserver;
+        debugPrint('lyric row release: frames=$frameRate rebuilds=$rebuilds');
+        expect(rebuilds, 0);
+        final total = LyricTextTexture.debugRasterizations - before;
+        debugPrint(
+          'lyric release: initial=$initial total=$total '
+          'layers=${LyricTextTexture.debugInkLayers - layersBefore} '
+          'hostMs=${timer.elapsedMilliseconds}',
+        );
+        expect(total, initial);
+        expect(LyricTextTexture.debugInkLayers - layersBefore, 0);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   testWidgets('paint-only style changes retain the same glyph texture', (
     tester,
   ) async {
