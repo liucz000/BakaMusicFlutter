@@ -247,46 +247,86 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     },
   );
 
-  testWidgets('local listen home imports a folder or opens the library', (
-    tester,
-  ) async {
-    addTearDown(tester.view.reset);
-    var additions = 0;
-    var opens = 0, searches = 0;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    await tester.pumpWidget(
-      MiuixSystemTheme(
-        child: MaterialApp(
-          home: RepaintBoundary(
-            key: const ValueKey('player-qa'),
-            child: LocalListenPage(
-              session: Future.value(localHomeSession),
+  testWidgets(
+    'local listen empty home imports a folder and searches the library',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      var additions = 0;
+      var opens = 0, searches = 0;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: RepaintBoundary(
+              key: const ValueKey('player-qa'),
+              child: LocalListenPage(
+                session: Future.value(localHomeSession),
+                onOpenLibrary: () => opens++,
+                onSearchLibrary: () => searches++,
+                onPlay: (_, _) async {},
+                onAddDirectory: () async => additions++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('让音乐住进来'), findsOneWidget);
+      expect(find.text('添加音乐目录'), findsOneWidget);
+      expect(find.text('浏览曲库'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await screenshot(tester, 'local-home-empty');
+      await tester.tap(find.text('添加音乐目录'));
+      await tester.pumpAndSettle();
+      expect(additions, 1);
+      await tester.tap(find.byTooltip('搜索本地曲库'));
+      expect(searches, 1);
+      expect(opens, 0);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'local listen populated home opens the library without autoplay',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      final session = _HomeSession(_HomeLibrary());
+      addTearDown(session.dispose);
+      var opens = 0;
+      var plays = 0;
+      var additions = 0;
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalListenPage(
+              session: Future.value(session),
               onOpenLibrary: () => opens++,
-              onSearchLibrary: () => searches++,
-              onPlay: (_, _) async {},
+              onSearchLibrary: () {},
+              onPlay: (_, _) async => plays++,
               onAddDirectory: () async => additions++,
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('让音乐住进来'), findsOneWidget);
-    expect(find.text('添加音乐目录'), findsOneWidget);
-    expect(find.text('浏览曲库'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await screenshot(tester, 'local-home-empty');
-    await tester.tap(find.text('添加音乐目录'));
-    await tester.pumpAndSettle();
-    expect(additions, 1);
-    await tester.tap(find.byTooltip('搜索本地曲库'));
-    expect(searches, 1);
-    expect(opens, 0);
-    await tester.tap(find.text('浏览曲库'));
-    expect(opens, 1);
-    await tester.pumpWidget(const SizedBox());
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('随时，听点喜欢的。'), findsOneWidget);
+      expect(find.text('浏览曲库'), findsOneWidget);
+      expect(find.text('添加音乐目录'), findsNothing);
+      expect(find.text('Home song'), findsOneWidget);
+      expect(opens, 0);
+      expect(plays, 0);
+      await tester.tap(find.text('浏览曲库'));
+      await tester.pump();
+      expect(opens, 1);
+      expect(plays, 0);
+      expect(additions, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'local listen preview plays its exact song, retries and rejects stale intents',
