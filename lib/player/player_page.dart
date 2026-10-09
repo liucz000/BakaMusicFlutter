@@ -6,7 +6,7 @@ import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 // 时间源：LyricClock 单 notifier，整页共享。
 // 进度条：preview-then-seek（拖动本地预览，松手才 seek——CyreneMusic 三套
 // slider 都没做的统一组件）。
-// 手动模式：拖歌词步进 + 时间胶囊（点按 seek 到该行），5 秒无操作自动回弹。
+// 歌词点按直接跳转；拖动浏览后 5 秒无操作自动回弹。
 
 import 'package:baka_music/l10n/app_locale.dart';
 
@@ -221,8 +221,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   // 手动模式状态机
   bool _manualMode = false;
   Timer? _manualExitTimer;
-  int _manualTargetLine = -1;
-  Duration _manualTargetTime = Duration.zero;
 
   // 进度条预览（preview-then-seek）
   double? _previewPositionMs;
@@ -302,7 +300,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _lyricRequest++;
     _manualExitTimer?.cancel();
     _manualMode = false;
-    _manualTargetLine = -1;
     _activeLine.value = -1;
     _controls.activity();
     setState(() {
@@ -372,24 +369,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   }
 
   // ---- 手动模式 ----
-
-  void _enterManualMode(int targetLine, Duration targetTime) {
-    _lyricSpring.stop();
-    _manualExitTimer?.cancel();
-    setState(() {
-      _manualMode = true;
-      _manualTargetLine = targetLine;
-      _manualTargetTime = targetTime;
-    });
-    _manualExitTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted) {
-        setState(() {
-          _manualMode = false;
-          _lastAutoScrollIndex = -1;
-        });
-      }
-    });
-  }
 
   void _scrollToLine(int index, {bool animate = true}) {
     if (index < 0 ||
@@ -1105,7 +1084,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               !MediaQuery.disableAnimationsOf(context),
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => _enterManualModeAt(index),
+                            onTap: () => _seekToLyricLine(index),
                             child: LyricLineTile(
                               line: _lines[index],
                               clock: _clock,
@@ -1119,43 +1098,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                       );
                     },
                   ),
-                  if (_manualMode && _manualTargetLine >= 0)
-                    Positioned(
-                      right: 24,
-                      bottom: 24,
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white.withValues(alpha: .9),
-                          backgroundColor: Colors.black.withValues(alpha: .28),
-                          overlayColor: Colors.white,
-                          minimumSize: const Size(112, 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          side: BorderSide(
-                            color: Colors.white.withValues(alpha: .16),
-                          ),
-                          shape: const StadiumBorder(),
-                          textStyle: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 0,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        onPressed: () {
-                          _player.handler.seek(
-                            _clock.audioPositionForLyric(_manualTargetTime),
-                          );
-                          setState(() => _manualMode = false);
-                        },
-                        label: Text(
-                          _format(
-                            _clock.audioPositionForLyric(_manualTargetTime),
-                          ),
-                          maxLines: 1,
-                        ),
-                        icon: const Icon(Icons.play_arrow_rounded, size: 22),
-                      ),
-                    ),
                 ],
               ),
             );
@@ -1205,10 +1147,21 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     });
   }
 
-  void _enterManualModeAt(int index) {
+  void _seekToLyricLine(int index) {
     if (index < 0 || index >= _lines.length) return;
-    _enterManualMode(index, _lines[index].startTime);
-    _scrollToLine(index);
+    _lyricSpring.stop();
+    _manualExitTimer?.cancel();
+    _autoScrollDebounce?.cancel();
+    _measurementCorrection?.cancel();
+    setState(() {
+      _manualMode = false;
+      _lastAutoScrollIndex = -1;
+    });
+    unawaited(
+      _player.handler.seek(
+        _clock.audioPositionForLyric(_lines[index].startTime),
+      ),
+    );
   }
 
   void _enterManualDrag() {
@@ -1216,7 +1169,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _manualExitTimer?.cancel();
     setState(() {
       _manualMode = true;
-      _manualTargetLine = -1;
     });
     _manualExitTimer = Timer(const Duration(seconds: 5), () {
       if (mounted) {
@@ -1226,12 +1178,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         });
       }
     });
-  }
-
-  static String _format(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
   }
 }
 
