@@ -6,6 +6,7 @@ import '../../widgets/glass_dock.dart';
 import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/shell/workspace_navigation_rail.dart';
+import '../../ui/shell/workspace_content_body.dart';
 
 import '../../l10n/app_locale.dart';
 import 'local_playback_intent.dart';
@@ -122,7 +123,9 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
         child: Material(
           color: Colors.transparent,
           child: Padding(
-            padding: layout.bodyInsets,
+            padding: layout.bodyInsets.copyWith(
+              bottom: MediaQuery.viewPaddingOf(context).bottom,
+            ),
             child: MediaQuery.removePadding(
               context: context,
               removeLeft: true,
@@ -158,69 +161,68 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                   else
                     const SizedBox.shrink(),
                   Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: LocalPlaybackIntent(
-                            revision: _playIntentRevision,
-                            child: IndexedStack(
-                              index: _selected,
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < _labels.length;
-                                  index++
-                                )
-                                  TickerMode(
-                                    enabled: index == _selected,
-                                    child: _visited.contains(index)
-                                        ? widget.pageBuilder(
-                                            context,
-                                            index,
-                                            _select,
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                              ],
-                            ),
+                    child: MiuixScaffold(
+                      containerColor: Colors.transparent,
+                      contentWindowInsets: EdgeInsets.zero,
+                      content: (padding) => WorkspaceContentBody(
+                        padding: padding,
+                        bottomOffset: MediaQuery.viewPaddingOf(context).bottom,
+                        child: LocalPlaybackIntent(
+                          revision: _playIntentRevision,
+                          child: IndexedStack(
+                            index: _selected,
+                            children: [
+                              for (
+                                var index = 0;
+                                index < _labels.length;
+                                index++
+                              )
+                                TickerMode(
+                                  enabled: index == _selected,
+                                  child: _visited.contains(index)
+                                      ? widget.pageBuilder(
+                                          context,
+                                          index,
+                                          _select,
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                            ],
                           ),
                         ),
-                        if (!layout.keyboardVisible)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              16,
-                              layout.showBottomNavigation ? 8 : 4,
-                              16,
-                              layout.showBottomNavigation ? 12 : 8,
+                      ),
+                      bottomBar: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          layout.showBottomNavigation ? 8 : 4,
+                          16,
+                          layout.showBottomNavigation ? 12 : 8,
+                        ),
+                        child: Center(
+                          heightFactor: 1,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: layout.showBottomNavigation ? 520 : 960,
                             ),
-                            child: Center(
-                              heightFactor: 1,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: layout.showBottomNavigation
-                                      ? 520
-                                      : 960,
-                                ),
-                                child: BackdropGroup(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      widget.miniPlayer,
-                                      if (layout.showBottomNavigation)
-                                        GlassNavigationBar(
-                                          index: _selected,
-                                          onSelected: _select,
-                                          itemLabels: _labels,
-                                          itemIcons: _icons,
-                                          itemKeyPrefix: 'local-tab-',
-                                        ),
-                                    ],
-                                  ),
-                                ),
+                            child: BackdropGroup(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  widget.miniPlayer,
+                                  if (layout.showBottomNavigation)
+                                    GlassNavigationBar(
+                                      index: _selected,
+                                      onSelected: _select,
+                                      itemLabels: _labels,
+                                      itemIcons: _icons,
+                                      itemKeyPrefix: 'local-tab-',
+                                    ),
+                                ],
                               ),
                             ),
                           ),
-                      ],
+                        ),
+                      ),
                     ),
                   ),
                 ],

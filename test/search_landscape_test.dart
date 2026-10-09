@@ -68,6 +68,7 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
     double scale = 1,
     EdgeInsets safe = EdgeInsets.zero,
     List<DisplayFeature> features = const [],
+    bool settleFrames = true,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -88,8 +89,63 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
         ),
       ),
     );
-    await settle(tester);
+    if (settleFrames) await settle(tester);
   }
+
+  testWidgets('portrait search retains fixed dock through IME frames', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    PlayerService.instance.currentTrack.value = Track(
+      platform: 'Landscape fixture',
+      id: 100,
+      title: 'Keyboard playback',
+    );
+    addTearDown(() => PlayerService.instance.currentTrack.value = null);
+    const size = Size(390, 844);
+    const safe = EdgeInsets.only(bottom: 24);
+    await mount(tester, size, safe: safe);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GlassNavigationBar),
+        matching: find.byIcon(GlassNavigationBar.icons[1]),
+      ),
+    );
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('search-input')),
+      'fixed draft',
+    );
+    final state = tester.state(find.byType(SearchPage));
+    final dockRect = tester.getRect(find.byType(GlassNavigationBar));
+    final playerRect = tester.getRect(find.byType(MiniPlayerBar));
+    for (final keyboard in [90.0, 300.0, 360.0, 0.0]) {
+      await mount(
+        tester,
+        size,
+        safe: safe,
+        keyboard: keyboard,
+        settleFrames: false,
+      );
+      expect(tester.getRect(find.byType(GlassNavigationBar)), dockRect);
+      expect(tester.getRect(find.byType(MiniPlayerBar)), playerRect);
+      await settle(tester);
+      expect(tester.getRect(find.byType(GlassNavigationBar)), dockRect);
+      expect(tester.getRect(find.byType(MiniPlayerBar)), playerRect);
+      expect(tester.state(find.byType(SearchPage)), same(state));
+      if (keyboard >= 300) {
+        expect(
+          tester
+              .getRect(find.byKey(const ValueKey('app-retained-pages')))
+              .bottom,
+          closeTo(size.height - keyboard, .01),
+        );
+      }
+      expect(find.text('fixed draft'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final size in [
     const Size(568, 320),

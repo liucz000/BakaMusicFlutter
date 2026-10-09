@@ -63,7 +63,7 @@ void main() {
   });
 
   test(
-    'small keyboard viewport stays nonnegative; tall IME hides the dock',
+    'small keyboard viewport stays nonnegative; tall IME retains the dock',
     () {
       final tiny = AdaptiveLayout.from(
         const MediaQueryData(
@@ -79,7 +79,7 @@ void main() {
         ),
       );
       expect(portrait.inputFocused, isFalse);
-      expect(portrait.showBottomNavigation, isFalse);
+      expect(portrait.showBottomNavigation, isTrue);
       expect(portrait.isLandscape, isFalse);
     },
   );

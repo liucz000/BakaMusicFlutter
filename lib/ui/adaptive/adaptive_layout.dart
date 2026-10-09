@@ -82,8 +82,7 @@ class AdaptiveLayout {
       !inputFocused &&
       (navigation == AppNavigationLayout.rail ||
           navigation == AppNavigationLayout.expandedRail);
-  bool get showBottomNavigation =>
-      !keyboardVisible && navigation == AppNavigationLayout.bottom;
+  bool get showBottomNavigation => navigation == AppNavigationLayout.bottom;
   bool get showNavigationMenu =>
       inputFocused || navigation == AppNavigationLayout.menu;
 

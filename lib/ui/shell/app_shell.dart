@@ -16,6 +16,7 @@ import '../adaptive/adaptive_layout.dart';
 import '../adaptive/adaptive_detail_workspace.dart';
 import 'retained_tab_view.dart';
 import 'workspace_page_scaffold.dart';
+import 'workspace_content_body.dart';
 import 'workspace_navigation_rail.dart';
 import '../system_bars.dart';
 import '../wallpaper/theme_wallpaper.dart';
@@ -123,7 +124,6 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _dock(AdaptiveLayout layout) {
-    if (layout.keyboardVisible) return const SizedBox.shrink();
     final player = PlayerService.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -229,7 +229,9 @@ class _AppShellState extends State<AppShell> {
               child: MiuixScaffold(
                 containerColor: wallpaper ? Colors.transparent : null,
                 content: (_) => Padding(
-                  padding: layout.bodyInsets,
+                  padding: layout.bodyInsets.copyWith(
+                    bottom: MediaQuery.viewPaddingOf(context).bottom,
+                  ),
                   child: MediaQuery.removePadding(
                     context: context,
                     removeLeft: true,
@@ -274,13 +276,24 @@ class _AppShellState extends State<AppShell> {
                               state: _snackbarHost,
                             ),
                             bottomBar: _dock(layout),
-                            content: (padding) => RetainedTabView(
-                              key: const ValueKey('app-retained-pages'),
-                              index: _tab,
-                              children: [
-                                for (var i = 0; i < 4; i++)
-                                  _page(context, i, padding, layout, wallpaper),
-                              ],
+                            content: (padding) => WorkspaceContentBody(
+                              padding: padding,
+                              bottomOffset: MediaQuery.viewPaddingOf(context)
+                                  .bottom,
+                              child: RetainedTabView(
+                                key: const ValueKey('app-retained-pages'),
+                                index: _tab,
+                                children: [
+                                  for (var i = 0; i < 4; i++)
+                                    _page(
+                                      context,
+                                      i,
+                                      EdgeInsets.zero,
+                                      layout,
+                                      wallpaper,
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

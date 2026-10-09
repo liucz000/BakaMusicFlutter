@@ -2,6 +2,9 @@ import 'package:baka_music/features/settings/about_page.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/features/local_music/local_settings_page.dart';
 import 'package:baka_music/widgets/baka_card.dart';
+import 'package:baka_music/widgets/glass_dock.dart';
+import 'package:baka_music/ui/adaptive/adaptive_page_body.dart';
+import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,72 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('local search consumes IME once with fixed dock: $brightness', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+      addTearDown(tester.view.reset);
+      final created = <int>[];
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: LocalWorkspaceShell(
+              miniPlayer: const SizedBox(
+                height: 56,
+                child: Text('mini-player'),
+              ),
+              pageBuilder: (_, index, _) => WorkspacePageScaffold(
+                title: '音乐',
+                subtitle: '找到此刻想听的音乐',
+                content: (padding) => AdaptivePageBody(
+                  padding: padding,
+                  builder: (_, _) => SizedBox.expand(
+                    key: ValueKey('local-keyboard-viewport-$index'),
+                    child: _DraftPage(index: index, created: created),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('local-tab-1')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).hitTestable(),
+        'local draft',
+      );
+      final dockRect = tester.getRect(find.byType(GlassNavigationBar));
+      final playerRect = tester.getRect(find.text('mini-player'));
+      for (final keyboard in [90.0, 300.0, 360.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pump();
+        expect(tester.getRect(find.byType(GlassNavigationBar)), dockRect);
+        expect(tester.getRect(find.text('mini-player')), playerRect);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(GlassNavigationBar)), dockRect);
+        expect(tester.getRect(find.text('mini-player')), playerRect);
+        if (keyboard >= 300) {
+          expect(
+            tester
+                .getRect(
+                  find.byKey(const ValueKey('local-keyboard-viewport-1')),
+                )
+                .bottom,
+            closeTo(844 - keyboard, .01),
+          );
+        }
+        expect(find.text('local draft'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      expect(created, [0, 1]);
+    });
+  }
   testWidgets(
     'shared local dock stays usable at 200 percent on a narrow screen',
     (tester) async {
@@ -168,7 +237,7 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 200);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('local-navigation-rail')), findsNothing);
-      expect(find.text('mini-player'), findsNothing);
+      expect(find.text('mini-player'), findsOneWidget);
       expect(find.text('landscape draft'), findsOneWidget);
       await tester.tap(find.byTooltip('导航'));
       await tester.pumpAndSettle();

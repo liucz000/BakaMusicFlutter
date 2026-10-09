@@ -1,5 +1,13 @@
 # 本地音乐 P0 产品交付复盘与收尾计划
 
+## 2026-10-10：搜索键盘布局 P0 修复
+
+- 对应现有四页浏览搜索门槛：在线搜索页、本地音乐页输入搜索词时，底栏与 minibar 保持原位置和组件状态，不随 IME 隐藏、抬升或重新出现；系统键盘正常覆盖其所在区域。
+- 两个工作区共用内容避让容器，键盘与 dock 留白取最大值，扣除外层已消费的底部安全区，并清除传给页面的底部 IME inset。本地页不再由 shell 和 AdaptivePageBody 重复消费键盘高度。
+- 主机验证：新增首帧、多段键盘高度、关闭恢复、草稿保留和本地明暗主题回归；10 个相关测试文件共 94 项通过，包含 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test、workspace_shell_test、shell_top_bar_test、settings_keyboard_layout_test、workspace_page_scaffold_test、search_landscape_test、local_workspace_shell_test 和 adaptive_layout_test。最后补强在线首帧后单独重跑 search_landscape_test，7 项通过；修改涉及的 7 个 Dart 文件 flutter analyze 无问题，git diff --check 通过。
+- 本地实际页面附加回归：flutter test --concurrency=1 test/local_music_view_test.dart test/local_playlists_page_test.dart，53 项通过（既有拖动命中警告非失败）；与上述主回归合计 147 项通过，不重复计数在线单独重跑。
+- 首次测试受 C 盘临时目录空间不足阻断，改用 D 盘临时目录并串行重跑通过。当前 adb devices 未连接 Android 设备，主机测试不作为设备证据；需设备复核在线搜索/本地音乐输入→收起键盘、原位 dock 和无额外空白，完整 P0 发布矩阵仍未关闭。以上证据对应本提交。
+
 当前四页采用 **首页 / 音乐 / 音乐库 / 设置**：内容、共享 UI、参考源码依据、验证边界见 [四页产品设计与交付记录](UI_REDESIGN.md)。本次移除歌曲页来源/收藏 MD3 筛选框，音乐库共用在线收藏/历史/统计/歌单布局，分类卡片读取首曲封面；P0 发布门槛仍未全部关闭。下方旧页面名称与切片为历史记录，以当前设计为准。
 
 更新：2026-10-05。范围仍以 DESIGN.md 第 8 节为准；证据与未完成项见 P0_STATUS.md。
