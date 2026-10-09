@@ -815,3 +815,24 @@ A final wide-viewport check adds a seventh native-surface regression: emphasis
 must leave the texture edges transparent at 1200 logical pixels. Texture padding
 now includes word-scale expansion as well as vertical lift; the affected Flutter
 pixel/centering tests were rerun after this change.
+
+## Romanization progressive ink restoration (2026-10-09)
+
+Word-timed romanization now sweeps between 55% unsung and 85% sung alpha of the
+primary palette color. The existing secondary-opacity wrapper applies only the
+shared primary-line fade for timed romanization, without multiplying by the
+untimed role's 60% again. Untimed/static romanization remains at 60%, translation
+at 70%, and primary ink is unchanged. Palette hue and base alpha are preserved.
+
+The independent Rust-supplied romanization word timeline still drives Flutter's
+karaoke mask, lift and sustain halo, with the shared release-position freeze.
+Reduced motion disables emphasis but preserves the timing-driven sweep.
+
+Validation: Flutter host tests in lyric_secondary_ink_test.dart,
+flutter_lyric_rendering_test.dart and lyric_texture_motion_test.dart pass
+(11 tests). Coverage includes intermediate release frames, semi-transparent
+palette alpha, static fallback, clock/freeze wiring and rendered progressive
+alpha before/during/after the independent romanization timing, plus backward
+seeking with reduced motion. These are host checks, not physical-device proof;
+real wallpaper readability and device visual verification remain pending.
+Targeted flutter analyze and git diff --check also pass.

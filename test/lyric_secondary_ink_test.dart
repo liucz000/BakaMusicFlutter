@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/lyric_clock.dart';
 import 'package:baka_music/lyric/lyric_line_scale.dart';
@@ -7,6 +9,7 @@ import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/lyric_palette.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -85,6 +88,10 @@ void main() {
               ? color.a
               : tester.widget<KaraokeText>(mainInk()).brightColor.a;
           for (final role in roles) {
+            expect(
+              role.wordTimed,
+              role.romanization && timedRomanization && !plain,
+            );
             final opacity = tester
                 .widget<Opacity>(
                   find
@@ -97,7 +104,10 @@ void main() {
                 .opacity;
             expect(
               color.a * opacity,
-              closeTo(primary * (role.romanization ? .6 : .7), 1e-6),
+              closeTo(
+                primary * (role.romanization ? (role.wordTimed ? 1 : .6) : .7),
+                1e-6,
+              ),
             );
           }
           final translation = tester.widget<NativePlainLyric>(
@@ -121,8 +131,14 @@ void main() {
             );
             expect(roman.style.fontSize, closeTo(size * .7, 1e-6));
             expect(roman.style.color, color);
-            expect(roman.dimColor, color);
-            expect(roman.brightColor, color);
+            expect(roman.dimColor, color.withValues(alpha: color.a * .55));
+            expect(roman.brightColor, color.withValues(alpha: color.a * .85));
+            expect(roman.line.words, same(line.romanizationWords));
+            expect(roman.position, same(clock.lyricPosition));
+            expect(
+              roman.frozenPosition,
+              tester.widget<KaraokeText>(mainInk()).frozenPosition,
+            );
           } else {
             final roman = tester.widget<NativePlainLyric>(romanFinder);
             expect(roman.style.fontSize, closeTo(size * .7, 1e-6));
@@ -161,6 +177,94 @@ void main() {
       },
     );
   }
+  testWidgets('romanization sweeps on its own clock with reduced motion', (
+    tester,
+  ) async {
+    final clock = LyricClock();
+    addTearDown(clock.dispose);
+    final boundaryKey = GlobalKey();
+    final line = LyricLine(
+      startTime: Duration.zero,
+      text: 'original',
+      words: [
+        LyricWord(
+          text: 'original',
+          startTime: Duration.zero,
+          duration: const Duration(seconds: 1),
+        ),
+      ],
+      romanization: 'AAAA',
+      romanizationWords: [
+        LyricWord(
+          text: 'AAAA',
+          startTime: const Duration(seconds: 2),
+          duration: const Duration(seconds: 2),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: 300,
+                child: LyricLineTile(
+                  line: line,
+                  clock: clock,
+                  isActive: true,
+                  nonDynamic: false,
+                  display: LyricDisplayOptions(fontSize: 36),
+                  palette: const LyricPalette(
+                    current: Colors.white,
+                    normal: Colors.white38,
+                    translation: Colors.white54,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<int> inkAt(int milliseconds) async {
+      clock.lyricPosition.value = Duration(milliseconds: milliseconds);
+      await tester.pump();
+      return (await tester.runAsync(() async {
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        var alpha = 0;
+        for (
+          var byteIndex = 3;
+          byteIndex < data.lengthInBytes;
+          byteIndex += 4
+        ) {
+          alpha += data.getUint8(byteIndex);
+        }
+        image.dispose();
+        return alpha;
+      }))!;
+    }
+
+    final before = await inkAt(1500);
+    expect(await inkAt(2000), before);
+    final middle = await inkAt(3000);
+    final complete = await inkAt(4000);
+    expect(middle, greaterThan(before));
+    expect(complete, greaterThan(middle));
+    expect(await inkAt(4500), complete);
+    expect(await inkAt(1500), before);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('transparent base is safe and secondary opacity adds no ticker', (
     tester,
   ) async {

@@ -1556,11 +1556,14 @@ class _LyricLineTileState extends State<LyricLineTile>
                 palette.current.withValues(alpha: .38),
                 activity,
               )!;
+        final timedRomanization =
+            !widget.nonDynamic && line.romanizationWords.isNotEmpty;
         Widget subline(Widget child, {required bool romanization}) =>
             LyricSecondaryOpacity(
               primaryAlpha: bright.a,
               baseAlpha: palette.current.a,
               romanization: romanization,
+              wordTimed: romanization && timedRomanization,
               child: child,
             );
         return Padding(
@@ -1570,7 +1573,7 @@ class _LyricLineTileState extends State<LyricLineTile>
             children: [
               if (display.romaji && line.romanization?.isNotEmpty == true)
                 subline(
-                  !widget.nonDynamic && line.romanizationWords.isNotEmpty
+                  timedRomanization
                       ? KaraokeText(
                           line: LyricLine(
                             startTime: line.startTime,
@@ -1585,8 +1588,12 @@ class _LyricLineTileState extends State<LyricLineTile>
                             originalSize,
                             palette.current,
                           ),
-                          dimColor: palette.current,
-                          brightColor: palette.current,
+                          dimColor: palette.current.withValues(
+                            alpha: palette.current.a * .55,
+                          ),
+                          brightColor: palette.current.withValues(
+                            alpha: palette.current.a * .85,
+                          ),
                           activity: activity,
                         )
                       : NativePlainLyric(

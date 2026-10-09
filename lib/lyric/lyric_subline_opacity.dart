@@ -8,19 +8,19 @@ class LyricSecondaryOpacity extends StatelessWidget {
     required this.primaryAlpha,
     required this.baseAlpha,
     required this.romanization,
+    this.wordTimed = false,
     required this.child,
   });
   final double primaryAlpha, baseAlpha;
   final bool romanization;
+  final bool wordTimed;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Opacity(
-    opacity: NativeLyricMath.secondaryAlpha(
-      primaryAlpha,
-      baseAlpha,
-      romanization,
-    ),
+    opacity:
+        NativeLyricMath.secondaryAlpha(primaryAlpha, baseAlpha, romanization) /
+        (romanization && wordTimed ? .6 : 1),
     child: child,
   );
 }
