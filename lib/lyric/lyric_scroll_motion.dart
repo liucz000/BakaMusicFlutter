@@ -2,6 +2,35 @@ import 'package:flutter/material.dart';
 
 import 'native_lyric_timeline.dart';
 
+void retargetLyricScroll({
+  required ScrollController scroll,
+  required AnimationController spring,
+  required ValueNotifier<LyricScrollTarget?> target,
+  required double offset,
+  required int anchor,
+  required bool animate,
+}) {
+  if (!scroll.hasClients) return;
+  final previous = target.value;
+  if (animate &&
+      spring.isAnimating &&
+      previous != null &&
+      previous.anchor == anchor &&
+      (previous.offset - offset).abs() < .5) {
+    return;
+  }
+  final distance = (scroll.offset - offset).abs();
+  if (animate && distance < .5 && !spring.isAnimating) return;
+  target.value = LyricScrollTarget(offset, anchor, animate);
+  if (animate) {
+    final velocity = spring.isAnimating ? spring.velocity : 0.0;
+    spring.animateWith(NativeLyricSpring(scroll.offset, offset, velocity));
+  } else {
+    spring.stop();
+    if (distance >= .5) scroll.jumpTo(offset);
+  }
+}
+
 class LyricScrollTarget {
   const LyricScrollTarget(this.offset, this.anchor, this.animate);
   final double offset;
@@ -39,6 +68,7 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
   void initState() {
     super.initState();
     widget.target.addListener(_retarget);
+    if (widget.target.value != null) _retarget();
   }
 
   @override

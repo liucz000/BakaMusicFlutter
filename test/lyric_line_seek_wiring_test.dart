@@ -19,7 +19,7 @@ void main() {
     );
     expect(seek, contains('_player.handler.seek('));
     expect(seek, contains('_manualExitTimer?.cancel()'));
-    expect(seek, contains('_autoScrollDebounce?.cancel()'));
+    expect(seek, contains('_autoScrollRevision++'));
     expect(seek, contains('_measurementCorrection?.cancel()'));
     expect(seek, contains('_manualMode = false'));
     expect(seek, contains('_lastAutoScrollIndex = -1'));

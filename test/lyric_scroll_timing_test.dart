@@ -1,0 +1,178 @@
+import 'dart:io';
+
+import 'package:baka_music/lyric/lyric_scroll_motion.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('newly mounted rows join an already published scroll target', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    final target = ValueNotifier<LyricScrollTarget?>(null);
+    Widget view(bool showRow) => MaterialApp(
+      home: SingleChildScrollView(
+        controller: scroll,
+        child: Column(
+          children: [
+            if (showRow)
+              LyricScrollMotion(
+                scroll: scroll,
+                target: target,
+                index: 4,
+                enabled: true,
+                child: const SizedBox(height: 200),
+              ),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(view(false));
+    scroll.jumpTo(20);
+    target.value = const LyricScrollTarget(200, 1, true);
+    await tester.pumpWidget(view(true));
+    scroll.jumpTo(40);
+    await tester.pump(const Duration(milliseconds: 16));
+    final transform = find.descendant(
+      of: find.byType(LyricScrollMotion),
+      matching: find.byType(Transform),
+    );
+    expect(
+      tester.widget<Transform>(transform).transform.storage[13],
+      closeTo(20, .01),
+    );
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    target.dispose();
+    scroll.dispose();
+  });
+  testWidgets('measurements preserve the live scroll and delayed row springs', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    final target = ValueNotifier<LyricScrollTarget?>(null);
+    final spring = AnimationController.unbounded(vsync: tester);
+    spring.addListener(() {
+      if (scroll.hasClients) scroll.jumpTo(spring.value);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SingleChildScrollView(
+          controller: scroll,
+          child: Column(
+            children: [
+              LyricScrollMotion(
+                scroll: scroll,
+                target: target,
+                index: 4,
+                enabled: true,
+                child: const SizedBox(height: 200, child: Text('row')),
+              ),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      ),
+    );
+    void follow(double offset, {bool animate = true}) => retargetLyricScroll(
+      scroll: scroll,
+      spring: spring,
+      target: target,
+      offset: offset,
+      anchor: 1,
+      animate: animate,
+    );
+    follow(200);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(scroll.offset, inExclusiveRange(0, 200));
+    final before = scroll.offset;
+    final velocity = spring.velocity;
+    final previous = target.value;
+    follow(200);
+    expect(target.value, same(previous));
+    expect(spring.velocity, closeTo(velocity, .001));
+    follow(225);
+    expect(scroll.offset, closeTo(before, .001));
+    expect(spring.velocity, closeTo(velocity, .001));
+    expect(spring.isAnimating, isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(scroll.offset, greaterThan(before));
+    expect(scroll.offset, lessThan(225));
+    final transform = find.descendant(
+      of: find.byType(LyricScrollMotion),
+      matching: find.byType(Transform),
+    );
+    expect(
+      tester.widget<Transform>(transform).transform.storage[13],
+      greaterThan(0),
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.offset, closeTo(225, .5));
+    expect(
+      tester.widget<Transform>(transform).transform.storage[13],
+      closeTo(0, .5),
+    );
+    follow(225, animate: false);
+    await tester.pump();
+    expect(target.value!.animate, isFalse);
+    expect(tester.widget<Transform>(transform).transform.storage[13], 0);
+    await tester.pumpWidget(const SizedBox());
+    spring.dispose();
+    target.dispose();
+    scroll.dispose();
+  });
+
+  testWidgets('explicit reflow settles even while already near its target', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    final target = ValueNotifier<LyricScrollTarget?>(null);
+    final spring = AnimationController.unbounded(vsync: tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SingleChildScrollView(
+          controller: scroll,
+          child: const SizedBox(height: 2000),
+        ),
+      ),
+    );
+    scroll.jumpTo(100);
+    target.value = const LyricScrollTarget(100, 1, true);
+    retargetLyricScroll(
+      scroll: scroll,
+      spring: spring,
+      target: target,
+      offset: 100.1,
+      anchor: 1,
+      animate: false,
+    );
+    expect(target.value!.animate, isFalse);
+    expect(spring.isAnimating, isFalse);
+    expect(scroll.offset, 100);
+    await tester.pumpWidget(const SizedBox());
+    spring.dispose();
+    target.dispose();
+    scroll.dispose();
+  });
+
+  test(
+    'auto-follow uses frame layout and measurements do not force-settle',
+    () {
+      final source = File('lib/player/player_page.dart').readAsStringSync();
+      final scheduling = source
+          .split('void _scheduleAutoScroll(int index)')[1]
+          .split('void _seekToLyricLine')[0];
+      expect(scheduling, contains('addPostFrameCallback'));
+      expect(scheduling, isNot(contains('Timer(')));
+      expect(scheduling, contains('revision != _autoScrollRevision'));
+      final measuring = source
+          .split('void _onLineMeasured(int index, double height)')[1]
+          .split('void _scheduleAutoScroll')[0];
+      expect(measuring, contains('animate: _initialLyricPositioned'));
+      expect(measuring, isNot(contains('animate: false')));
+    },
+  );
+}

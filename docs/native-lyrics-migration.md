@@ -1,5 +1,27 @@
 # Native lyric migration
 
+## Scroll scheduling correction (2026-10-09)
+
+Compared against BakaMusic checkout 72864ab, src/amll-core/lyric-player/base/timeline.ts and
+base/layout.ts: playback timeline selection remains in Rust; Flutter schedules
+alignment after the current layout rather than waiting an additional 16 ms.
+Measured row-height corrections now retarget the live Rust-backed spring with
+its current velocity instead of force-settling it. Identical measurements do
+not restart the spring or downstream staggered row animations. Explicit initial
+placement, reflow, hidden-page restoration and reduced motion still settle.
+Newly mounted lazy rows subscribe to the existing target instead of waiting for
+another line change. Queued frame callbacks are invalidated on hide, track change,
+seek and disposal.
+This addresses interrupted scrolling, not full AMLL timeline/group parity or
+physical-device frame-rate proof.
+
+Validation in this commit: targeted flutter analyze passes; flutter test passes
+40 tests across lyric_scroll_timing, lyric_line_seek_wiring, native_lyric_math,
+lyric_presentation, lyric_viewport, lyric_pager_regression, lyric_offset,
+lyric_clock_idle and flutter_lyric_rendering. The new motion tests inspect live
+intermediate offsets, velocity continuity, delayed rows and explicit settling.
+These are host regressions, not physical-device or reference-app visual evidence.
+
 ## Superseding decision: Flutter rendering (2026-09-10)
 
 Follow-up: restored the Flutter DPR-aware text texture cache for fractional

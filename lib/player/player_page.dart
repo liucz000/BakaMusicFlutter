@@ -171,7 +171,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       setState(() {});
     } else {
       _lyricSpring.stop();
-      _autoScrollDebounce?.cancel();
+      _autoScrollRevision++;
       _measurementCorrection?.cancel();
     }
   }
@@ -273,7 +273,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _manualExitTimer?.cancel();
     _measurementCorrection?.cancel();
     _paddingRefresh?.cancel();
-    _autoScrollDebounce?.cancel();
+    _autoScrollRevision++;
     _nativeTimeline.dispose();
     _lyricSpring.dispose();
     _lyricScrollTarget.dispose();
@@ -298,6 +298,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     }
     _loadedForTrackKey = key;
     _lyricRequest++;
+    _autoScrollRevision++;
+    _measurementCorrection?.cancel();
     _manualExitTimer?.cancel();
     _manualMode = false;
     _activeLine.value = -1;
@@ -386,25 +388,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       0.0,
       _scrollController.position.maxScrollExtent,
     );
-    final distance = (_scrollController.offset - safeTarget).abs();
-    if (distance < .5) return;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _lyricScrollTarget.value = LyricScrollTarget(
-      safeTarget,
-      index,
-      animate && !reduceMotion && !_manualMode,
+    retargetLyricScroll(
+      scroll: _scrollController,
+      spring: _lyricSpring,
+      target: _lyricScrollTarget,
+      offset: safeTarget,
+      anchor: index,
+      animate:
+          animate && !MediaQuery.disableAnimationsOf(context) && !_manualMode,
     );
-    if (animate && !reduceMotion && !_manualMode) {
-      final velocity = _lyricSpring.isAnimating ? _lyricSpring.velocity : 0.0;
-      _lyricSpring.animateWith(
-        NativeLyricSpring(_scrollController.offset, safeTarget, velocity),
-      );
-    } else {
-      _lyricSpring.stop();
-      if ((_scrollController.position.pixels - safeTarget).abs() >= 0.5) {
-        _scrollController.jumpTo(safeTarget);
-      }
-    }
   }
 
   @override
@@ -1006,7 +998,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 topPadding: _lyricTopPadding,
               );
               _lyricSpring.stop();
-              _autoScrollDebounce?.cancel();
+              _autoScrollRevision++;
               _scrollController.position.correctBy(
                 target - _scrollController.offset,
               );
@@ -1110,7 +1102,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   List<LyricLine>? _measuredLines;
   bool _initialLyricPositioned = false;
   int _lastAutoScrollIndex = -1;
-  Timer? _autoScrollDebounce;
+  int _autoScrollRevision = 0;
   Timer? _measurementCorrection;
   Timer? _paddingRefresh;
 
@@ -1129,7 +1121,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _measurementCorrection = Timer(const Duration(milliseconds: 16), () {
       if (mounted && !_manualMode && _clock.lyricsVisible) {
         _lyricTopPadding = _viewportMetrics.topPaddingFor(_lyricViewportHeight);
-        _scrollToLine(_lastAutoScrollIndex, animate: false);
+        _scrollToLine(_lastAutoScrollIndex, animate: _initialLyricPositioned);
       }
     });
   }
@@ -1138,11 +1130,19 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     if (!_clock.lyricsVisible) return;
     if (index == _lastAutoScrollIndex) return;
     _lastAutoScrollIndex = index;
-    _autoScrollDebounce?.cancel();
-    _autoScrollDebounce = Timer(const Duration(milliseconds: 16), () {
-      if (mounted && !_manualMode) {
-        _scrollToLine(index, animate: _initialLyricPositioned);
-        if (_scrollController.hasClients) _initialLyricPositioned = true;
+    final revision = ++_autoScrollRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          revision != _autoScrollRevision ||
+          _manualMode ||
+          !_clock.lyricsVisible) {
+        return;
+      }
+      _scrollToLine(index, animate: _initialLyricPositioned);
+      if (_scrollController.hasClients) {
+        _initialLyricPositioned = true;
+      } else {
+        _lastAutoScrollIndex = -1;
       }
     });
   }
@@ -1151,7 +1151,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     if (index < 0 || index >= _lines.length) return;
     _lyricSpring.stop();
     _manualExitTimer?.cancel();
-    _autoScrollDebounce?.cancel();
+    _autoScrollRevision++;
     _measurementCorrection?.cancel();
     setState(() {
       _manualMode = false;
