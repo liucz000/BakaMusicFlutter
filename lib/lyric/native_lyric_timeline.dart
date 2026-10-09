@@ -10,6 +10,11 @@ import '../rust/native_library.dart';
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
 class NativeLyricMath {
+  static final groupBlur = _lib
+      .lookupFunction<
+        Double Function(Int32, Int32, Int32, Bool, Bool, Bool),
+        double Function(int, int, int, bool, bool, bool)
+      >('baka_lyric_group_blur', isLeaf: true);
   static final offsetPosition = _lib
       .lookupFunction<
         Int64 Function(Int64, Int64, Bool),

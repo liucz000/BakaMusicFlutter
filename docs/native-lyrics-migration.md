@@ -1,5 +1,40 @@
 # Native lyric migration
 
+## Group blur parity (2026-10-09)
+
+Reference: BakaMusic checkout 72864ab, src/amll-core/lyric-player/base/layout.ts
+computeGroupPresentation/computeLineBlur, dom/lyric-group.ts renderStyles and
+styles/lyric-player.module.css; MusicDetail/widgets/Lyric enables blur.
+Source inspection is not a PC runtime capture.
+
+Rust baka_lyric_group_blur calculates distance using group indexes, never the
+original background-row indexes. Buffered groups and the range between the
+anchor and latest buffered group stay sharp. Before the anchor distance is
+measured from the anchor; after it, from max(anchor, latest). Compact windows
+(width <= 1024 logical pixels) have a one-group sharp radius and multiply blur
+by 0.8; wide windows use two groups. Beyond that radius the PC formula is
+0.65 + distance * 0.85, capped at sigma 5 by the DOM rendering rule.
+Manual browsing clears blur; auto-follow restores it. Flutter applies one
+ImageFiltered around the whole group (main/translation/romanization/background),
+not a backdrop filter or a geometry-changing effect. The zero-sigma filter is
+disabled. CSS ease is mirrored by Cubic(0.25, 0.1, 0.25, 1) over 400ms;
+interruption starts at the current rendered sigma. Hidden restoration and reduced
+motion snap and stop the ticker even when the target did not change, preserving
+child state and direct-click seeking. No additional opacity is multiplied into
+the existing palette/release pipeline in this change.
+
+Validation: 83 Flutter tests across 20 lyric/service files; Rust lyric_render
+12 tests; scoped Dart analyze clean; Python iOS build tests 34, production FFI
+inventory 31. Apple headers and Swift link smoke inventory include the new
+symbol. Android build/export validation and device limitations are recorded in
+IOS_STATUS.md. No APK installation or device/Apple rendering proof this turn.
+
+Still pending: whole-group/viewport opacity and plain-vs-dynamic brightness
+composition, interlude dots, exact anchor spacing and word/subline compositing.
+These require a coordinated color pipeline rather than stacking another alpha
+on already dimmed Flutter ink. Group blur is implemented, not GPU/frame-time
+verified on a physical device.
+
 ## Line scale and continuous background geometry (2026-10-09)
 
 Reference remains BakaMusic checkout 72864ab: base/group.ts, base/index.ts
@@ -44,7 +79,8 @@ host widgets, not physical-device performance evidence. Targeted analysis,
 Apple ABI generation and Android build outcomes are recorded in IOS_STATUS.md.
 The Apple inventory adds this one symbol, bringing the production total to 30.
 
-Remaining PC parity: group blur/viewport opacity, interlude dots, exact anchor
+At the scale/geometry commit, remaining parity (blur now implemented above):
+viewport opacity, interlude dots, exact anchor
 spacing, scale-driven bright/dark mask compositing and subline alpha. Multiple
 background rows remain an intentional extension of PC's single background slot.
 No APK install, physical Android, Apple build or frame-time profiling is claimed.

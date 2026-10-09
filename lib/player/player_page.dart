@@ -21,6 +21,7 @@ import '../lyric/karaoke_text.dart';
 import '../lyric/native_lyric_timeline.dart';
 import '../lyric/lyric_scroll_motion.dart';
 import '../lyric/lyric_group_view.dart';
+import '../lyric/lyric_group_effect.dart';
 
 import 'immersive_controls_controller.dart';
 import '../lyric/lyric_clock.dart';
@@ -943,6 +944,16 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     topPadding: _lyricTopPadding,
                   )
                 : null;
+            var latestBufferedGroup = _activeLine.value;
+            for (
+              var groupIndex = 0;
+              groupIndex < _groups.length;
+              groupIndex++
+            ) {
+              if (_hotLines.contains(_groups[groupIndex].main)) {
+                latestBufferedGroup = groupIndex;
+              }
+            }
             final resized =
                 (_lyricViewportHeight - constraints.maxHeight).abs() > .5;
             _lyricViewportHeight = constraints.maxHeight;
@@ -1158,32 +1169,43 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                             enabled:
                                 !_manualMode &&
                                 !MediaQuery.disableAnimationsOf(context),
-                            child: LyricGroupView(
-                              group: group,
-                              heights: _lineHeights,
-                              alignment:
-                                  _lyricDisplay.alignment ??
-                                  (_lines[group.main].isDuet
-                                      ? TextAlign.right
-                                      : TextAlign.left),
-                              onHeightChanged: (height) => _onGroupMeasured(
+                            child: LyricGroupEffect(
+                              blur: NativeLyricMath.groupBlur(
                                 groupIndex,
-                                sourceLines,
-                                height,
+                                _activeLine.value,
+                                latestBufferedGroup,
                                 groupActive,
+                                _manualMode,
+                                MediaQuery.sizeOf(context).width <= 1024,
                               ),
-                              onUnmount: () => _forgetGroupMeasurement(
-                                groupIndex,
-                                sourceLines,
-                              ),
-                              lineBuilder: row,
-                              active: groupActive,
-                              playing: _player.isPlaying,
-                              motionEnabled:
-                                  !_manualMode &&
-                                  !MediaQuery.disableAnimationsOf(context),
-                              parameters: _lyricSpringParameters,
                               resumeRevision: _lyricResumeRevision,
+                              child: LyricGroupView(
+                                group: group,
+                                heights: _lineHeights,
+                                alignment:
+                                    _lyricDisplay.alignment ??
+                                    (_lines[group.main].isDuet
+                                        ? TextAlign.right
+                                        : TextAlign.left),
+                                onHeightChanged: (height) => _onGroupMeasured(
+                                  groupIndex,
+                                  sourceLines,
+                                  height,
+                                  groupActive,
+                                ),
+                                onUnmount: () => _forgetGroupMeasurement(
+                                  groupIndex,
+                                  sourceLines,
+                                ),
+                                lineBuilder: row,
+                                active: groupActive,
+                                playing: _player.isPlaying,
+                                motionEnabled:
+                                    !_manualMode &&
+                                    !MediaQuery.disableAnimationsOf(context),
+                                parameters: _lyricSpringParameters,
+                                resumeRevision: _lyricResumeRevision,
+                              ),
                             ),
                           );
                         },

@@ -2,12 +2,19 @@
 
 最后更新：2026-10-09（Asia/Singapore）。
 
-## 共享歌词缩放与背景高度（2026-10-09）
+## 共享歌词组级模糊（2026-10-09）
 
-- 已实现（this commit，Windows host）：Rust 按 PC 参数提供主句 97%/背景内行 75% 的独立缩放弹簧，活动/暂停恢复 100%；Flutter 保留歌词元素、对唱缩放原点与速度连续性。一个背景滑动弹簧同步前置句连续占高，后置句仍只在活动时占高。歌词列表保留可变高度惰性定位，布局前更新几何、合并构建期通知；捕获活动状态避免同帧时钟/动效交接误算高度，测量修正取消额外 16ms 防抖。
+- 已实现（this commit，Windows host）：Rust 按 PC 分组距离/缓冲区域提供模糊值，窄屏/宽屏采用不同清晰半径和强度、上限 sigma 5；Flutter 整组滤镜按 400ms CSS ease 过渡，拖动浏览恢复清晰，快速反向从当前值续接。减少动态效果与隐藏恢复立即归位并停止 ticker，保留组内状态和直接点击定位。
+- 已验证（host）：20 个歌词/蓝牙/悬浮歌词文件 83 项 Flutter 回归，含浅/深主题、中途减少动态效果、同目标隐藏恢复、滤镜禁用和点击测试；Rust lyric_render 12 项通过，Windows DLL 重建。5 个定向 Dart 文件 analyze 无问题，iOS 构建脚本 34 项通过，生产 FFI 清单/头文件/Swift smoke 同步为 31 个符号。
+- 已验证（Android 构建）：`scripts/build-plugin-android.ps1` 重建 ARM64/x86_64 release 库并复制到 JNI 目录，NDK 29.0.14206865 的 `llvm-nm` 确认双架构均导出 `baka_lyric_group_blur`。未重建/安装 APK；Apple 编译、模拟器、真机滤镜和 GPU/帧耗时均未验证。
+- 待对齐：组级/视口透明度、普通/逐字歌词亮度合成、间奏点、精确锚点与逐字/副行合成；本轮不直接叠加 alpha，避免已有 dim/release 管线重复变暗。既有 iOS parity 和免费账户签名/续签限制不变。
+
+## 共享歌词缩放与背景高度（2026-10-09，`45b9932`）
+
+- 已实现（`45b9932`，Windows host）：Rust 按 PC 参数提供主句 97%/背景内行 75% 的独立缩放弹簧，活动/暂停恢复 100%；Flutter 保留歌词元素、对唱缩放原点与速度连续性。一个背景滑动弹簧同步前置句连续占高，后置句仍只在活动时占高。歌词列表保留可变高度惰性定位，布局前更新几何、合并构建期通知；捕获活动状态避免同帧时钟/动效交接误算高度，测量修正取消额外 16ms 防抖。
 - 已验证（host）：`cargo test -p baka-ffi lyric_render --lib` 11 项、`lyric_motion_tests` 3 项通过；Windows DLL 重建成功。19 个歌词/蓝牙/悬浮歌词测试文件共 80 项 Flutter 回归通过，含 8/16ms 模拟帧更新、200 组歌词跳转第 150 组且构建少于 20 行、暂停/宽度与高度重排、快速反向及隐藏恢复；最新定向复跑 15 项通过。10 个相关 Dart 文件 analyze 无问题，`python scripts/test_ios_build.py` 34 项通过，`ios_ffi.py check` 校验 30 个生产符号。
 - 已验证（Android 构建）：`scripts/build-plugin-android.ps1` 重建 ARM64/x86_64 release 原生库并复制到 JNI 目录，`llvm-nm` 确认双架构新增 `baka_lyric_line_scale` 导出。未重建/安装 APK；模拟帧测试不等于真机高刷、GPU 或帧耗时证明。
-- 待对齐：组模糊/视口透明度、间奏点、精确锚点间距和与缩放耦合的逐字/副行透明度合成。多背景句是保留信息的有意扩展，PC 仅单背景槽位；详见 `docs/native-lyrics-migration.md`。
+- 当时待对齐（组模糊本轮已实现）：视口透明度、间奏点、精确锚点间距和与缩放耦合的逐字/副行透明度合成。多背景句是保留信息的有意扩展，PC 仅单背景槽位；详见 `docs/native-lyrics-migration.md`。
 - Apple 编译/模拟器/真机尚未验证；本轮不闭合其余 PC parity 或免费账户签名/续签限制。
 
 ## 共享歌词分组与节奏弹簧（2026-10-09，`3d02b35`）

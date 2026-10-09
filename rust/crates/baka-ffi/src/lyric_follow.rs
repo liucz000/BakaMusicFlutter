@@ -293,9 +293,56 @@ pub extern "C" fn baka_lyric_background_motion(slide: f64, kind: i32) -> f64 {
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_group_blur(
+    index: i32,
+    anchor: i32,
+    latest: i32,
+    buffered: bool,
+    scrolling: bool,
+    compact: bool,
+) -> f64 {
+    if index < 0 || scrolling || buffered || (index >= anchor && index < latest) {
+        return 0.;
+    }
+    let index = i64::from(index);
+    let anchor = i64::from(anchor.max(0));
+    let latest = i64::from(latest).max(anchor);
+    let distance = if index < anchor {
+        anchor - index
+    } else {
+        (index - latest).abs()
+    };
+    let distance = (distance - if compact { 1 } else { 2 }).max(0);
+    if distance == 0 {
+        return 0.;
+    }
+    ((0.65 + distance as f64 * 0.85) * if compact { 0.8 } else { 1. }).min(5.)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn group_blur_matches_pc_compact_wide_and_buffered_region() {
+        for compact in [false, true] {
+            assert_eq!(baka_lyric_group_blur(8, 8, 10, false, false, compact), 0.);
+            assert_eq!(baka_lyric_group_blur(1, 8, 10, true, false, compact), 0.);
+            assert_eq!(baka_lyric_group_blur(1, 8, 10, false, true, compact), 0.);
+            assert_eq!(baka_lyric_group_blur(10, 8, 10, false, false, compact), 0.);
+            assert_eq!(baka_lyric_group_blur(-1, 8, 10, false, false, compact), 0.);
+        }
+        assert_eq!(baka_lyric_group_blur(6, 8, 10, false, false, false), 0.);
+        assert_eq!(baka_lyric_group_blur(5, 8, 10, false, false, false), 1.5);
+        assert_eq!(baka_lyric_group_blur(12, 8, 10, false, false, false), 0.);
+        assert_eq!(baka_lyric_group_blur(13, 8, 10, false, false, false), 1.5);
+        assert!((baka_lyric_group_blur(6, 8, 10, false, false, true) - 1.2).abs() < 1e-10);
+        assert!((baka_lyric_group_blur(12, 8, 10, false, false, true) - 1.2).abs() < 1e-10);
+        assert_eq!(
+            baka_lyric_group_blur(i32::MAX, i32::MIN, i32::MIN, false, false, true),
+            5.
+        );
+    }
     fn timeline(rows: &[[f64; 4]]) -> Follow {
         Follow::new(rows, &mut vec![0; rows.len() * 2])
     }
