@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'native_lyric_timeline.dart';
 
@@ -21,6 +23,20 @@ class LyricLineScale extends StatefulWidget {
   State<LyricLineScale> createState() => _LyricLineScaleState();
 }
 
+class LyricLineInk {
+  const LyricLineInk(this.scale, this.bright, this.dark);
+  final double scale, bright, dark;
+}
+
+class LyricLineInkScope extends InheritedWidget {
+  const LyricLineInkScope({super.key, required this.ink, required super.child});
+  final ValueListenable<LyricLineInk> ink;
+  static ValueListenable<LyricLineInk>? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LyricLineInkScope>()?.ink;
+  @override
+  bool updateShouldNotify(LyricLineInkScope oldWidget) => ink != oldWidget.ink;
+}
+
 class _LyricLineScaleState extends State<LyricLineScale>
     with SingleTickerProviderStateMixin {
   double get _target => NativeLyricMath.lineScale(
@@ -32,17 +48,68 @@ class _LyricLineScaleState extends State<LyricLineScale>
     widget.background,
     2,
   );
-  late final AnimationController _scale = AnimationController.unbounded(
-    vsync: this,
-    value: _target,
-  );
+  late final ValueNotifier<LyricLineInk> _ink = ValueNotifier(_settled());
+  late final Ticker _ticker = createTicker(_tick);
+  NativeLyricScaleSpring? _spring;
+  double _springTime = 0;
+  double _velocity = 0;
+  Duration? _lastTick;
   bool _reduced = false;
+
+  LyricLineInk _settled() => LyricLineInk(
+    _target,
+    NativeLyricMath.maskAlpha(_target, 0, -1, !widget.active, true),
+    NativeLyricMath.maskAlpha(_target, 0, -1, !widget.active, false),
+  );
+
+  void _snap() {
+    _ticker.stop();
+    _spring = null;
+    _velocity = 0;
+    _lastTick = null;
+    _ink.value = _settled();
+  }
+
+  void _tick(Duration elapsed) {
+    final delta = (elapsed - (_lastTick ?? Duration.zero)).inMicroseconds / 1e6;
+    _lastTick = elapsed;
+    _springTime += delta;
+    final old = _ink.value;
+    final spring = _spring;
+    final scale = spring?.x(_springTime) ?? old.scale;
+    _velocity = spring?.dx(_springTime) ?? 0;
+    if (spring?.isDone(_springTime) ?? false) {
+      _spring = null;
+      _velocity = 0;
+    }
+    final position = _spring == null ? _target : scale;
+    final bright = NativeLyricMath.maskAlpha(
+      position,
+      old.bright,
+      delta,
+      !widget.active,
+      true,
+    );
+    final dark = NativeLyricMath.maskAlpha(
+      position,
+      old.dark,
+      delta,
+      !widget.active,
+      false,
+    );
+    _ink.value = LyricLineInk(position, bright, dark);
+    final target = _settled();
+    if (_spring == null && bright == target.bright && dark == target.dark) {
+      _ticker.stop();
+      _lastTick = null;
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduced = MediaQuery.disableAnimationsOf(context);
-    if (_reduced) _scale.value = _target;
+    if (_reduced || !widget.enabled) _snap();
   }
 
   @override
@@ -51,41 +118,48 @@ class _LyricLineScaleState extends State<LyricLineScale>
     if (!widget.enabled ||
         _reduced ||
         oldWidget.resumeRevision != widget.resumeRevision) {
-      _scale.value = _target;
+      _snap();
     } else if (oldWidget.active != widget.active ||
         oldWidget.playing != widget.playing ||
         oldWidget.background != widget.background ||
         oldWidget.enabled != widget.enabled) {
-      _scale.animateWith(
-        NativeLyricScaleSpring(
-          _scale.value,
-          _scale.isAnimating ? _scale.velocity : 0,
-          active: widget.active,
-          playing: widget.playing,
-          background: widget.background,
-        ),
+      _spring = NativeLyricScaleSpring(
+        _ink.value.scale,
+        _velocity,
+        active: widget.active,
+        playing: widget.playing,
+        background: widget.background,
       );
+      _springTime = 0;
+      if (!_ticker.isActive) {
+        _lastTick = null;
+        _ticker.start();
+      }
     }
   }
 
   @override
   void dispose() {
-    _scale.dispose();
+    _ticker.dispose();
+    _ink.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _scale,
-    child: widget.child,
-    builder: (context, child) => Transform.scale(
-      scale: !widget.enabled || _reduced ? _target : _scale.value,
-      alignment: switch (widget.alignment) {
-        TextAlign.right => Alignment.centerRight,
-        TextAlign.center => Alignment.center,
-        _ => Alignment.centerLeft,
-      },
-      child: child,
+  Widget build(BuildContext context) => LyricLineInkScope(
+    ink: _ink,
+    child: ValueListenableBuilder<LyricLineInk>(
+      valueListenable: _ink,
+      child: widget.child,
+      builder: (context, ink, child) => Transform.scale(
+        scale: ink.scale,
+        alignment: switch (widget.alignment) {
+          TextAlign.right => Alignment.centerRight,
+          TextAlign.center => Alignment.center,
+          _ => Alignment.centerLeft,
+        },
+        child: child,
+      ),
     ),
   );
 }

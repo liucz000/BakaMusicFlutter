@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## 实时缩放与主行亮度联动（2026-10-09）
+
+- 已实现（this commit）：对照 PC 72864ab，主行 bright/dark mask 使用当前绘制的行缩放值；Rust 计算 .97..1 映射、默认 .2 非活动亮度、梯度/纯色目标及 exp(-50*dt) 提亮、exp(-7*dt) 淡出。Flutter 行缩放和 mask 共用一个 ticker，快速换句保留缩放速度与当前亮度，结算后停止；不再将旧的颜色淡出叠乘到 mask。逐词运动尾部冻结保持，纯文档歌词与副行透明度不改。
+- 已验证（Windows host）：39 个 Dart 歌词/服务与生产 ABI 文件共 168 项 Flutter 通过，新增主行/BG 实时缩放与实际 KaraokeText 亮度一致性、快速反向 retarget、暂停、resume revision、减少/关闭动效与结算 ticker 回收测试。19 项 Rust lyric_render 测试、80 项 iOS 脚本测试及 39 个生产符号检查通过；5 个 Dart 文件 analyze、Dart/Rust 格式检查、flutter build bundle --no-pub 通过。Windows DLL 已重建。
+- 已验证（Android 构建）：scripts/build-plugin-android.ps1 完成 ARM64/x86_64 release 原生库构建/复制；NDK 29.0.14206865 llvm-nm 确认 baka_lyric_mask_alpha 在两个库中导出。未安装 APK。iOS 头文件和 Swift 符号清单同步，不代表 Apple 编译/链接已经完成。
+- 已有回归待处理：额外运行 player_landscape_test.dart 得到 9 通过、2 失败：本地首页“浏览曲库”文本断言与隐藏恢复期间手动浏览绝对偏移断言。暂时还原本轮两个 UI 文件到 HEAD 后，两项仍以完全相同的错误失败（6220/6860 偏移）；已恢复本轮代码，不在此亮度修复中修改无关页面或先前浏览策略。
+- 待验证：手机/PC 同曲逐帧视觉、Android GPU 帧耗时及 Apple 构建/模拟器/真机未验证。精确锚点、逐字符强调与 inline roman-word 排版仍待对齐；手机边界连续渐变模糊、手动浏览自然跟随、免费账户签名/续签限制不变。
+
 最后更新：2026-10-09（Asia/Singapore）。
 
 ## 浏览歌词仍自然跟随（2026-10-09）

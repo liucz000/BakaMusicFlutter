@@ -1,5 +1,35 @@
 # Native lyric migration
 
+## Live-scale bright/dark masks (2026-10-09)
+
+Compared with PC BakaMusic 72864ab, dom/lyric-line.ts updateMaskAlphaTargets
+and applyAlphaToDom. Rust now calculates the clamped (scale - .97) / .03
+factor, the default .2 inactive brightness, gradient bright .2..1 and dark
+.2...4, and solid bright=dark. Brightening uses exp(-50*dt), release uses
+exp(-7*dt), with PC's .001 snap threshold. Background rows retain their own
+.75..1 scale and existing outer .4 opacity.
+
+LyricLineScale drives the native scale spring and both mask alphas on one
+retained ticker, publishing exactly the painted scale and ink through a
+ValueListenable scope. It keeps spring velocity and alpha during rapid retargets,
+then stops after both settle. Resume revisions, reduced motion and disabled
+motion settle immediately; paused inactive rows use the PC scale=1 solid target.
+PlayerPage uses these masks directly for original lyric ink rather than
+multiplying the old independent release color envelope. That existing envelope
+still controls word motion and the frozen trailing karaoke position, not the
+live-scale brightness. Standalone tile callers without a scale scope keep their
+legacy fallback. Whole-document plain lyrics and independent secondary ink
+remain unchanged; no extra dimming is added to plain lines.
+
+Production ABI adds baka_lyric_mask_alpha(scale, current, delta, solid, bright).
+Negative delta settles; nonfinite scale/current are handled safely. iOS header
+and Swift production symbol inventory now contain 39 symbols. Phone boundary
+blur, direct click seek and continuous natural follow during browsing are
+unchanged. Validation results are recorded in docs/IOS_STATUS.md; host tests and
+source comparison are not paired PC/mobile device visual proof. Remaining parity
+includes exact anchors/spacing, per-character emphasis and inline roman-word layout.
+
+
 ## Natural follow continues during lyric browsing (2026-10-09)
 
 The latest user request overrides the prior manual-browse freeze. PlayerPage

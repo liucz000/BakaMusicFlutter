@@ -38,6 +38,7 @@ bool baka_lyric_interlude_frame(uint8_t * handle, bool restart, double * output)
 double baka_lyric_interlude_motion(double elapsed, double duration, int32_t kind);
 double baka_lyric_line_alpha(bool non_dynamic, bool active, bool background, int32_t kind);
 double baka_lyric_line_scale(double time, double start, double velocity, bool active, bool playing, bool background, int32_t kind);
+double baka_lyric_mask_alpha(double scale, double current, double delta, bool solid, bool bright);
 void baka_lyric_masks(const double * input, size_t count, double time, double * output);
 double baka_lyric_motion(double elapsed, double duration, int32_t kind);
 bool baka_lyric_non_dynamic(const int32_t * counts, size_t count);

@@ -22,6 +22,7 @@ import '../lyric/native_lyric_timeline.dart';
 import '../lyric/lyric_scroll_motion.dart';
 import '../lyric/lyric_browse_scroll_controller.dart';
 import '../lyric/lyric_group_view.dart';
+import '../lyric/lyric_line_scale.dart';
 import '../lyric/lyric_group_effect.dart';
 import '../lyric/lyric_viewport_edge_blur.dart';
 import '../lyric/lyric_subline_opacity.dart';
@@ -1522,8 +1523,9 @@ class _LyricLineTileState extends State<LyricLineTile>
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    final liveInk = LyricLineInkScope.maybeOf(context);
     return AnimatedBuilder(
-      animation: _fade,
+      animation: Listenable.merge([_fade, liveInk]),
       builder: (context, _) {
         final line = widget.line;
         final clock = widget.clock;
@@ -1540,9 +1542,19 @@ class _LyricLineTileState extends State<LyricLineTile>
         final activity = MediaQuery.disableAnimationsOf(context)
             ? (widget.isActive ? 1.0 : 0.0)
             : NativeLyricMath.motion(_fade.value * 1000, 1000, 2);
+        final ink = liveInk?.value;
         final bright = widget.nonDynamic
             ? palette.current
+            : ink != null
+            ? palette.current.withValues(alpha: palette.current.a * ink.bright)
             : Color.lerp(palette.normal, palette.current, activity)!;
+        final dark = ink != null
+            ? palette.current.withValues(alpha: palette.current.a * ink.dark)
+            : Color.lerp(
+                palette.normal,
+                palette.current.withValues(alpha: .38),
+                activity,
+              )!;
         Widget subline(Widget child) => LyricSublineOpacity(
           opacity: NativeLyricMath.lineAlpha(
             widget.nonDynamic,
@@ -1597,11 +1609,7 @@ class _LyricLineTileState extends State<LyricLineTile>
                   activity: activity,
                   style: LyricFont.lineStyle(originalSize, palette.current),
                   textAlign: alignment,
-                  dimColor: Color.lerp(
-                    palette.normal,
-                    palette.current.withValues(alpha: .38),
-                    activity,
-                  )!,
+                  dimColor: dark,
                   brightColor: bright,
                 )
               else

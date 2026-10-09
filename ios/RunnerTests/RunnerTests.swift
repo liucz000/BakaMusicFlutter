@@ -49,6 +49,7 @@ class RunnerTests: XCTestCase {
     "baka_lyric_interlude_motion",
     "baka_lyric_line_alpha",
     "baka_lyric_line_scale",
+    "baka_lyric_mask_alpha",
     "baka_lyric_masks",
     "baka_lyric_motion",
     "baka_lyric_non_dynamic",

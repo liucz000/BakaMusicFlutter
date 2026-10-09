@@ -66,6 +66,34 @@ pub unsafe extern "C" fn baka_lyric_glyph_plan(input: *const c_char) -> *mut c_c
         .flatten()
         .map_or(std::ptr::null_mut(), CString::into_raw)
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_mask_alpha(
+    scale: f64,
+    current: f64,
+    delta: f64,
+    solid: bool,
+    bright: bool,
+) -> f64 {
+    let factor = if scale.is_finite() {
+        ((scale - 0.97) / 0.03).clamp(0., 1.)
+    } else {
+        0.
+    };
+    let target = if bright && !solid {
+        factor * 0.8 + 0.2
+    } else {
+        factor * 0.2 + 0.2
+    };
+    if delta < 0. || !current.is_finite() || (target - current).abs() < 0.001 {
+        return target;
+    }
+    if !delta.is_finite() || delta == 0. {
+        return current;
+    }
+    let speed = if target > current { 50. } else { 7. };
+    current + (target - current) * (1. - (-speed * delta).exp())
+}
+
 pub fn progress(elapsed: f64, duration: f64) -> f64 {
     if !elapsed.is_finite() || !duration.is_finite() {
         return 0.;
@@ -167,6 +195,32 @@ pub unsafe extern "C" fn baka_lyric_word_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_mask_alpha_matches_pc_targets_and_attack_release() {
+        for (scale, solid, bright, expected) in [
+            (0.97, false, true, 0.2),
+            (1., false, true, 1.),
+            (1., false, false, 0.4),
+            (1., true, true, 0.4),
+            (0.985, false, true, 0.6),
+            (0.75, true, false, 0.2),
+            (1.1, false, true, 1.),
+        ] {
+            assert!(
+                (baka_lyric_mask_alpha(scale, 0., -1., solid, bright) - expected).abs() < 1e-10
+            );
+        }
+        let attack = baka_lyric_mask_alpha(1., 0.2, 0.016, false, true);
+        assert!((attack - (0.2 + 0.8 * (1. - (-0.8_f64).exp()))).abs() < 1e-10);
+        let release = baka_lyric_mask_alpha(0.97, 1., 0.09, true, true);
+        assert!((release - (0.2 + 0.8 * (-0.63_f64).exp())).abs() < 1e-10);
+        let half = baka_lyric_mask_alpha(0.97, 1., 0.045, true, true);
+        assert!((baka_lyric_mask_alpha(0.97, half, 0.045, true, true) - release).abs() < 1e-10);
+        assert_eq!(baka_lyric_mask_alpha(1., 0.3, 0., false, true), 0.3);
+        assert_eq!(baka_lyric_mask_alpha(1., 0.9995, 0.016, false, true), 1.);
+        assert_eq!(baka_lyric_mask_alpha(f64::NAN, 0., -1., false, true), 0.2);
+        assert_eq!(baka_lyric_mask_alpha(1., f64::NAN, 0.016, false, true), 1.);
+    }
     #[test]
     fn glyph_plan_keeps_combining_and_emoji_clusters() {
         let plan = glyph_plan(&serde_json::json!({"text":"a\u{301}👩‍💻字","words":[
