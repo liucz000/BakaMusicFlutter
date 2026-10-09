@@ -20,6 +20,34 @@ LyricLine line(int start, int end, {bool background = false, int? wordStart}) =>
     );
 
 void main() {
+  test('native non-dynamic mode is document-wide and resets with grouping', () {
+    final timeline = NativeLyricFollowTimeline();
+    addTearDown(timeline.dispose);
+    LyricLine row(int count, {bool background = false}) => LyricLine(
+      startTime: Duration.zero,
+      text: 'plain',
+      isBG: background,
+      words: List.generate(
+        count,
+        (index) => LyricWord(
+          text: 'word',
+          startTime: Duration.zero,
+          duration: const Duration(seconds: 1),
+        ),
+      ),
+    );
+    timeline.setLines([row(0), row(1)]);
+    expect(timeline.isNonDynamic, isTrue);
+    expect(NativeLyricMath.groupOpacity(true, false), .2);
+    expect(NativeLyricMath.groupOpacity(true, true), .85);
+    timeline.setLines([row(1), row(2, background: true)]);
+    expect(timeline.isNonDynamic, isFalse);
+    expect(NativeLyricMath.groupOpacity(false, false), 1);
+    expect(NativeLyricMath.groupOpacity(false, true), .85);
+    timeline.setLines([]);
+    expect(timeline.isNonDynamic, isTrue);
+    expect(timeline.groups, isEmpty);
+  });
   test('PC buffers retain ended overlaps until another group is added', () {
     final timeline = NativeLyricFollowTimeline();
     addTearDown(timeline.dispose);

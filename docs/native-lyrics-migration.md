@@ -1,5 +1,47 @@
 # Native lyric migration
 
+## Group opacity and plain lyric ink (2026-10-09)
+
+Reference: BakaMusic checkout 72864ab, src/amll-core/lyric-player/base/index.ts
+setLyricLines document-wide isNonDynamic classification, base/layout.ts
+computeGroupPresentation, dom/lyric-line.ts rebuildElement/setTransform and
+styles/lyric-player.module.css. This is source parity, not a PC runtime capture.
+
+Rust baka_lyric_non_dynamic classifies the entire parsed document: any original
+line with more than one word makes it dynamic, including background lines.
+Zero/one-word rows in a mixed document must not switch the whole player to plain
+mode. Flutter sends counts once while loading the grouped timeline, reusing the
+mapping scratch allocation before grouping overwrites it; disposal/empty input
+reset the mode. The scan is bounded to 20,000 rows and runs allocation-free.
+
+Rust baka_lyric_group_opacity returns 0.85 for buffered groups, otherwise 0.2
+for a plain document and 1.0 for a dynamic document. These are the PC defaults
+with hidePassedLines disabled. Flutter animates the group opacity for 400ms with
+CSS ease independently from blur. Updating either property does not restart the
+other; rapid reversals retain the rendered value. Hidden restoration and reduced
+motion settle both controllers, including unchanged targets, without replacing
+row state or disabling direct-click seeking.
+
+Plain documents render full-strength main ink and half-strength translation/
+romanization ink, then multiply by the group opacity exactly once. Thus inactive
+plain main ink is 0.2 (not 0.2 times the old palette normal alpha), while buffered
+main ink is 0.85. One-word timing and romanization timing do not accidentally
+activate karaoke in a plain document. The old one-second per-word release ticker
+is stopped for plain rows, because the group transition owns their fade. Dynamic
+rows retain their existing karaoke and release pipeline; their group opacity is
+now aligned, but their internal mask alpha is not declared fully aligned.
+
+Validation: 87 Flutter tests across 20 lyric/service files, Rust lyric_render
+13 tests, seven scoped Dart files analyze clean, 34 Python iOS build tests and
+33 production FFI symbols. Apple header/Swift smoke inventories include both new
+exports. Android build/export status is recorded in IOS_STATUS.md; no APK install,
+Apple build, physical-device rendering or GPU/frame-time proof is claimed.
+
+Remaining: dynamic bright/dark masks coupled to live row scale, dynamic subline
+0.618/0.3 targets with the PC 250ms delay/200ms transition, background-line alpha,
+interlude dots and exact anchor spacing. Plain document composition and group
+opacity are implemented, not a claim of complete PC lyric-page parity.
+
 ## Group blur parity (2026-10-09)
 
 Reference: BakaMusic checkout 72864ab, src/amll-core/lyric-player/base/layout.ts
@@ -29,8 +71,9 @@ inventory 31. Apple headers and Swift link smoke inventory include the new
 symbol. Android build/export validation and device limitations are recorded in
 IOS_STATUS.md. No APK installation or device/Apple rendering proof this turn.
 
-Still pending: whole-group/viewport opacity and plain-vs-dynamic brightness
-composition, interlude dots, exact anchor spacing and word/subline compositing.
+At the blur commit, pending work included group opacity/plain ink (now
+implemented above), dynamic brightness composition, interlude dots, exact
+anchor spacing and word/subline compositing.
 These require a coordinated color pipeline rather than stacking another alpha
 on already dimmed Flutter ink. Group blur is implemented, not GPU/frame-time
 verified on a physical device.

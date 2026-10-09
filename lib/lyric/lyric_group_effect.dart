@@ -8,8 +8,9 @@ class LyricGroupEffect extends StatefulWidget {
     required this.blur,
     required this.child,
     required this.resumeRevision,
+    this.opacity = 1,
   });
-  final double blur;
+  final double blur, opacity;
   final Widget child;
   final int resumeRevision;
 
@@ -18,16 +19,32 @@ class LyricGroupEffect extends StatefulWidget {
 }
 
 class _LyricGroupEffectState extends State<LyricGroupEffect>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late double _start = widget.blur;
   late double _end = widget.blur;
+  late double _opacityStart = widget.opacity;
+  late double _opacityEnd = widget.opacity;
   bool _reduced = false;
   late final AnimationController _animation = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 400),
     value: 1,
   );
+  late final AnimationController _opacityAnimation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+    value: 1,
+  );
+  late final Listenable _effects = Listenable.merge([
+    _animation,
+    _opacityAnimation,
+  ]);
   static const _ease = Cubic(.25, .1, .25, 1);
+  double get _opacity => ui.lerpDouble(
+    _opacityStart,
+    _opacityEnd,
+    _ease.transform(_opacityAnimation.value),
+  )!;
   double get _blur =>
       ui.lerpDouble(_start, _end, _ease.transform(_animation.value))!;
 
@@ -35,6 +52,9 @@ class _LyricGroupEffectState extends State<LyricGroupEffect>
     _animation.stop();
     _start = _end = widget.blur;
     _animation.value = 1;
+    _opacityAnimation.stop();
+    _opacityStart = _opacityEnd = widget.opacity;
+    _opacityAnimation.value = 1;
   }
 
   @override
@@ -49,29 +69,40 @@ class _LyricGroupEffectState extends State<LyricGroupEffect>
     super.didUpdateWidget(oldWidget);
     if (_reduced || oldWidget.resumeRevision != widget.resumeRevision) {
       _snap();
-    } else if (oldWidget.blur != widget.blur) {
-      _start = _blur;
-      _end = widget.blur;
-      _animation.forward(from: 0);
+    } else {
+      if (oldWidget.blur != widget.blur) {
+        _start = _blur;
+        _end = widget.blur;
+        _animation.forward(from: 0);
+      }
+      if (oldWidget.opacity != widget.opacity) {
+        _opacityStart = _opacity;
+        _opacityEnd = widget.opacity;
+        _opacityAnimation.forward(from: 0);
+      }
     }
   }
 
   @override
   void dispose() {
     _animation.dispose();
+    _opacityAnimation.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _animation,
+    animation: _effects,
     child: widget.child,
     builder: (context, child) {
       final blur = _reduced ? widget.blur : _blur;
-      return ImageFiltered(
-        enabled: blur > 0,
-        imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: child,
+      return Opacity(
+        opacity: _reduced ? widget.opacity : _opacity,
+        child: ImageFiltered(
+          enabled: blur > 0,
+          imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: child,
+        ),
       );
     },
   );

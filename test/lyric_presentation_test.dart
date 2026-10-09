@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/karaoke_text.dart';
+import 'package:baka_music/lyric/lyric_group_effect.dart';
 import 'package:baka_music/lyric/lyric_clock.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/lyric/native_lyric_timeline.dart';
@@ -9,6 +10,101 @@ import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_palette.dart';
 
 void main() {
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets(
+      'plain main and sublines dim once at group level: $brightness',
+      (tester) async {
+        final clock = LyricClock();
+        addTearDown(clock.dispose);
+        final line = LyricLine(
+          startTime: Duration.zero,
+          text: 'original',
+          translation: 'translation',
+          romanization: 'romanization',
+          words: [
+            LyricWord(
+              text: 'original',
+              startTime: Duration.zero,
+              duration: const Duration(seconds: 1),
+            ),
+          ],
+          romanizationWords: [
+            LyricWord(
+              text: 'romanization',
+              startTime: Duration.zero,
+              duration: const Duration(seconds: 1),
+            ),
+          ],
+        );
+        const palette = LyricPalette(
+          current: Colors.white,
+          normal: Colors.white38,
+          translation: Colors.white54,
+        );
+        Future<void> show(bool active) => tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: LyricGroupEffect(
+              blur: 0,
+              resumeRevision: 0,
+              opacity: NativeLyricMath.groupOpacity(true, active),
+              child: LyricLineTile(
+                line: line,
+                clock: clock,
+                palette: palette,
+                isActive: active,
+                nonDynamic: true,
+              ),
+            ),
+          ),
+        );
+        NativePlainLyric plain(String text) => tester.widget<NativePlainLyric>(
+          find.byWidgetPredicate(
+            (widget) => widget is NativePlainLyric && widget.text == text,
+          ),
+        );
+        await show(true);
+        final mainElement = tester.element(
+          find.byWidgetPredicate(
+            (widget) => widget is NativePlainLyric && widget.text == 'original',
+          ),
+        );
+        expect(find.byType(KaraokeText), findsNothing);
+        expect(plain('original').style.color, palette.current);
+        expect(
+          plain('translation').style.color,
+          Colors.white.withValues(alpha: .5),
+        );
+        expect(
+          plain('romanization').style.color,
+          Colors.white.withValues(alpha: .5),
+        );
+        await show(false);
+        await tester.pump(const Duration(milliseconds: 401));
+        expect(plain('original').style.color, palette.current);
+        expect(
+          plain('translation').style.color,
+          Colors.white.withValues(alpha: .5),
+        );
+        expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, .2);
+        expect(
+          tester.element(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is NativePlainLyric && widget.text == 'original',
+            ),
+          ),
+          same(mainElement),
+        );
+        expect(tester.binding.transientCallbackCount, 0);
+        await show(true);
+        await tester.pump(const Duration(milliseconds: 401));
+        expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, .85);
+        expect(tester.binding.transientCallbackCount, 0);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
   testWidgets('fast line changes release old ink at the desktop rate', (
     tester,
   ) async {

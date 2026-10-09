@@ -10,6 +10,8 @@ void main() {
     expect(source, contains('NativeLyricFollowTimeline()'));
     expect(source, contains('itemCount: _groups.length'));
     expect(source, contains('child: LyricGroupEffect('));
+    expect(source, contains('opacity: NativeLyricMath.groupOpacity('));
+    expect(source, contains('nonDynamic: _nativeTimeline.isNonDynamic'));
     expect(source, contains('blur: NativeLyricMath.groupBlur('));
     expect(source, contains('latestBufferedGroup'));
     expect(source, contains('MediaQuery.sizeOf(context).width <= 1024'));

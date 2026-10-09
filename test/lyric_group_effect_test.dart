@@ -6,6 +6,57 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'opacity and blur retarget independently and settle without replacing ink',
+    (tester) async {
+      Future<void> show(
+        double opacity,
+        double blur, {
+        int revision = 0,
+        bool reduced = false,
+      }) => tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: LyricGroupEffect(
+              opacity: opacity,
+              blur: blur,
+              resumeRevision: revision,
+              child: const Text('保留歌词'),
+            ),
+          ),
+        ),
+      );
+      Opacity opacityWidget() =>
+          tester.widget<Opacity>(find.byType(Opacity).first);
+      await show(.85, 0);
+      final ink = tester.element(find.text('保留歌词'));
+      expect(opacityWidget().opacity, .85);
+      await show(.2, 0);
+      await tester.pump(const Duration(milliseconds: 200));
+      final midpoint = opacityWidget().opacity;
+      expect(midpoint, inExclusiveRange(.2, .85));
+      await show(.2, 5);
+      expect(opacityWidget().opacity, midpoint);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(opacityWidget().opacity, .2);
+      expect(tester.element(find.text('保留歌词')), same(ink));
+      await show(.85, 5);
+      await tester.pump(const Duration(milliseconds: 100));
+      final interrupted = opacityWidget().opacity;
+      await show(.2, 5);
+      expect(opacityWidget().opacity, interrupted);
+      await show(.2, 5, revision: 1);
+      expect(opacityWidget().opacity, .2);
+      expect(tester.binding.transientCallbackCount, 0);
+      await show(.85, 0, revision: 1);
+      await tester.pump(const Duration(milliseconds: 100));
+      await show(.85, 0, revision: 1, reduced: true);
+      expect(opacityWidget().opacity, .85);
+      expect(tester.binding.transientCallbackCount, 0);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   test(
     'native blur uses group indexes, compact distance and buffered interval',
     () {

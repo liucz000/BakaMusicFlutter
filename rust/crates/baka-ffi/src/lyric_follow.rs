@@ -320,9 +320,45 @@ pub extern "C" fn baka_lyric_group_blur(
     ((0.65 + distance as f64 * 0.85) * if compact { 0.8 } else { 1. }).min(5.)
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_non_dynamic(counts: *const i32, count: usize) -> bool {
+    if counts.is_null() || count == 0 || count > 20_000 {
+        return true;
+    }
+    unsafe { std::slice::from_raw_parts(counts, count) }
+        .iter()
+        .all(|words| *words <= 1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_group_opacity(non_dynamic: bool, buffered: bool) -> f64 {
+    if buffered {
+        0.85
+    } else if non_dynamic {
+        0.2
+    } else {
+        1.
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn document_mode_and_group_opacity_match_pc() {
+        unsafe {
+            assert!(baka_lyric_non_dynamic([0, 1, 1].as_ptr(), 3));
+            assert!(!baka_lyric_non_dynamic([0, 1, 2].as_ptr(), 3));
+            assert!(baka_lyric_non_dynamic(std::ptr::null(), 1));
+            assert!(baka_lyric_non_dynamic([2].as_ptr(), 0));
+            assert!(baka_lyric_non_dynamic([2].as_ptr(), 20_001));
+        }
+        for non_dynamic in [false, true] {
+            assert_eq!(baka_lyric_group_opacity(non_dynamic, true), 0.85);
+        }
+        assert_eq!(baka_lyric_group_opacity(true, false), 0.2);
+        assert_eq!(baka_lyric_group_opacity(false, false), 1.);
+    }
     #[test]
     fn group_blur_matches_pc_compact_wide_and_buffered_region() {
         for compact in [false, true] {

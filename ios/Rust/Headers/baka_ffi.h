@@ -32,9 +32,11 @@ uint8_t * baka_lyric_follow_new(const double * input, size_t count, int32_t * ma
 double baka_lyric_follow_spring(double time, double start, double target, double velocity, double stiffness, double damping, int32_t kind);
 char * baka_lyric_glyph_plan(const char * input);
 double baka_lyric_group_blur(int32_t index, int32_t anchor, int32_t latest, bool buffered, bool scrolling, bool compact);
+double baka_lyric_group_opacity(bool non_dynamic, bool buffered);
 double baka_lyric_line_scale(double time, double start, double velocity, bool active, bool playing, bool background, int32_t kind);
 void baka_lyric_masks(const double * input, size_t count, double time, double * output);
 double baka_lyric_motion(double elapsed, double duration, int32_t kind);
+bool baka_lyric_non_dynamic(const int32_t * counts, size_t count);
 int64_t baka_lyric_offset_position(int64_t position_us, int64_t offset_ms, bool seek);
 double baka_lyric_spring(double time, double start, double target, double velocity, int32_t kind);
 int32_t baka_lyric_timeline(const double * input, size_t count, double seconds, uint8_t * active);

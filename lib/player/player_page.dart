@@ -1154,6 +1154,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               clock: _clock,
                               palette: palette,
                               isActive: _hotLines.contains(index),
+                              nonDynamic: _nativeTimeline.isNonDynamic,
                               alignmentOverride: _lines[group.main].isDuet
                                   ? TextAlign.right
                                   : TextAlign.left,
@@ -1170,6 +1171,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 !_manualMode &&
                                 !MediaQuery.disableAnimationsOf(context),
                             child: LyricGroupEffect(
+                              opacity: NativeLyricMath.groupOpacity(
+                                _nativeTimeline.isNonDynamic,
+                                groupActive,
+                              ),
                               blur: NativeLyricMath.groupBlur(
                                 groupIndex,
                                 _activeLine.value,
@@ -1362,11 +1367,12 @@ class LyricLineTile extends StatefulWidget {
     this.display = const LyricDisplayOptions(),
     this.resumeRevision = 0,
     this.alignmentOverride,
+    this.nonDynamic = false,
   });
   final LyricLine line;
   final LyricClock clock;
   final LyricPalette palette;
-  final bool isActive;
+  final bool isActive, nonDynamic;
   final LyricDisplayOptions display;
   final int resumeRevision;
   final TextAlign? alignmentOverride;
@@ -1385,10 +1391,13 @@ class _LyricLineTileState extends State<LyricLineTile>
   @override
   void didUpdateWidget(covariant LyricLineTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.line != widget.line ||
+    if (widget.nonDynamic ||
+        oldWidget.nonDynamic != widget.nonDynamic ||
+        oldWidget.line != widget.line ||
         widget.isActive ||
         oldWidget.resumeRevision != widget.resumeRevision) {
       _releasePosition = null;
+      _fade.stop();
       _fade.value = widget.isActive ? 0 : 1;
     } else if (oldWidget.isActive) {
       _releasePosition = widget.clock.lyricPosition.value;
@@ -1423,14 +1432,19 @@ class _LyricLineTileState extends State<LyricLineTile>
         final activity = MediaQuery.disableAnimationsOf(context)
             ? (widget.isActive ? 1.0 : 0.0)
             : NativeLyricMath.motion(_fade.value * 1000, 1000, 2);
-        final bright = Color.lerp(palette.normal, palette.current, activity)!;
+        final bright = widget.nonDynamic
+            ? palette.current
+            : Color.lerp(palette.normal, palette.current, activity)!;
+        final plainSubline = palette.current.withValues(
+          alpha: palette.current.a * .5,
+        );
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (display.romaji && line.romanization?.isNotEmpty == true)
-                if (line.romanizationWords.isNotEmpty)
+                if (!widget.nonDynamic && line.romanizationWords.isNotEmpty)
                   KaraokeText(
                     line: LyricLine(
                       startTime: line.startTime,
@@ -1459,10 +1473,10 @@ class _LyricLineTileState extends State<LyricLineTile>
                     textAlign: alignment,
                     style: LyricFont.romanizationStyle(
                       originalSize,
-                      palette.translation,
+                      widget.nonDynamic ? plainSubline : palette.translation,
                     ),
                   ),
-              if (line.hasWordByWord)
+              if (!widget.nonDynamic && line.hasWordByWord)
                 KaraokeText(
                   line: line,
                   position: clock.lyricPosition,
@@ -1491,13 +1505,15 @@ class _LyricLineTileState extends State<LyricLineTile>
                     textAlign: alignment,
                     style: LyricFont.translationStyle(
                       originalSize,
-                      Color.lerp(
-                        palette.translation,
-                        palette.current.withValues(
-                          alpha: palette.current.a * .618,
-                        ),
-                        activity,
-                      )!,
+                      widget.nonDynamic
+                          ? plainSubline
+                          : Color.lerp(
+                              palette.translation,
+                              palette.current.withValues(
+                                alpha: palette.current.a * .618,
+                              ),
+                              activity,
+                            )!,
                     ),
                   ),
                 ),

@@ -10,6 +10,16 @@ import '../rust/native_library.dart';
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
 class NativeLyricMath {
+  static final nonDynamic = _lib
+      .lookupFunction<
+        Bool Function(Pointer<Int32>, UintPtr),
+        bool Function(Pointer<Int32>, int)
+      >('baka_lyric_non_dynamic', isLeaf: true);
+  static final groupOpacity = _lib
+      .lookupFunction<Double Function(Bool, Bool), double Function(bool, bool)>(
+        'baka_lyric_group_opacity',
+        isLeaf: true,
+      );
   static final groupBlur = _lib
       .lookupFunction<
         Double Function(Int32, Int32, Int32, Bool, Bool, Bool),
@@ -353,6 +363,7 @@ class NativeLyricFollowTimeline {
   Pointer<Double> _output = nullptr;
   int _count = 0;
   List<NativeLyricGroup> groups = const [];
+  bool isNonDynamic = true;
 
   void setLines(List<LyricLine> lines) {
     dispose();
@@ -363,6 +374,7 @@ class NativeLyricFollowTimeline {
     try {
       for (var index = 0; index < _count; index++) {
         final line = lines[index];
+        mapping[index] = line.words?.length ?? 0;
         final start = line.startTime.inMicroseconds / 1000000;
         input[index * 4] = start;
         input[index * 4 + 1] = line.lineDuration == null
@@ -373,6 +385,7 @@ class NativeLyricFollowTimeline {
             ? line.words!.first.startTime.inMicroseconds / 1000000
             : start;
       }
+      isNonDynamic = NativeLyricMath.nonDynamic(mapping, _count);
       _handle = NativeLyricMath.followNew(input, _count, mapping);
       if (_handle == nullptr) throw StateError('Native lyric grouping failed');
       _flags = calloc<Uint8>(_count);
@@ -450,5 +463,6 @@ class NativeLyricFollowTimeline {
     _output = nullptr;
     _count = 0;
     groups = const [];
+    isNonDynamic = true;
   }
 }
