@@ -1556,17 +1556,13 @@ class _LyricLineTileState extends State<LyricLineTile>
                 palette.current.withValues(alpha: .38),
                 activity,
               )!;
-        Widget subline(Widget child) => LyricSublineOpacity(
-          opacity: NativeLyricMath.lineAlpha(
-            widget.nonDynamic,
-            widget.presentationActive ?? widget.isActive,
-            line.isBG,
-            0,
-          ),
-          resumeRevision: widget.resumeRevision,
-          browsing: widget.browsing,
-          child: child,
-        );
+        Widget subline(Widget child, {required bool romanization}) =>
+            LyricSecondaryOpacity(
+              primaryAlpha: bright.a,
+              baseAlpha: palette.current.a,
+              romanization: romanization,
+              child: child,
+            );
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
           child: Column(
@@ -1601,6 +1597,7 @@ class _LyricLineTileState extends State<LyricLineTile>
                             palette.current,
                           ),
                         ),
+                  romanization: true,
                 ),
               if (!widget.nonDynamic && line.hasWordByWord)
                 KaraokeText(
@@ -1632,6 +1629,7 @@ class _LyricLineTileState extends State<LyricLineTile>
                       ),
                     ),
                   ),
+                  romanization: false,
                 ),
             ],
           ),

@@ -1,5 +1,37 @@
 # Native lyric migration
 
+## App typography hierarchy with a shared release (2026-10-09)
+
+The accepted mobile presentation overrides PC's equal .618/.3 secondary alpha
+and its independently delayed secondary transition. Keep the existing original,
+translation and romanization size ratios 1/.8/.7, weights 600/400/400, line
+heights, ordering, padding and user font-size range unchanged.
+
+Translation opacity now follows 70% of the original bright-mask ink; romanization
+follows 60%. This refers to the original's bright layer, not every unsung glyph:
+the existing karaoke dark mask must still distinguish unsung words. Both roles
+share the actual original release/attack progress on every frame, including
+rapid reversal, pause and resume revisions; there is no new subtitle ticker or
+250ms delayed subtitle tail. At a settled dynamic original alpha .2, secondary
+alpha is .14/.12 before shared group/background opacity, so the former .2 main
+versus .3 secondary inversion is gone. Whole-document plain text keeps its
+single group fade and uses the same .7/.6 role ratios inside that group.
+
+Rust baka_lyric_secondary_alpha(primary_alpha, base_alpha, romanization) returns
+the bounded relative opacity. Dividing by the base ink alpha first ensures that
+semi-transparent palettes are attenuated exactly once. Zero/nonfinite base or
+primary values are safe. Flutter LyricSecondaryOpacity applies that factor over
+unchanged subtitle ink/styles, preserving text layout caches. The old
+LyricSublineOpacity and native delayed-CSS helper remain compatibility/reference
+components, but PlayerPage no longer renders through them.
+
+Production C ABI gains this scalar helper (40 symbols); iOS header and Swift
+inventory are synchronized. Ordinary Gaussian edge blur, direct lyric seek,
+natural follow while browsing, original mask dynamics and layout remain unchanged.
+Host tests do not prove wallpaper contrast, Apple compilation or device visuals;
+commands/results and pending device gates are recorded in docs/IOS_STATUS.md.
+
+
 ## Ordinary Gaussian edge blur in viewport coordinates (2026-10-09)
 
 The latest user request supersedes the earlier pixel-sampling edge shader.

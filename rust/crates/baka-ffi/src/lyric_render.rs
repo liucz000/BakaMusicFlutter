@@ -94,6 +94,18 @@ pub extern "C" fn baka_lyric_mask_alpha(
     current + (target - current) * (1. - (-speed * delta).exp())
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_secondary_alpha(
+    primary_alpha: f64,
+    base_alpha: f64,
+    romanization: bool,
+) -> f64 {
+    if !primary_alpha.is_finite() || !base_alpha.is_finite() || base_alpha <= 0. {
+        return 0.;
+    }
+    (primary_alpha / base_alpha).clamp(0., 1.) * if romanization { 0.6 } else { 0.7 }
+}
+
 pub fn progress(elapsed: f64, duration: f64) -> f64 {
     if !elapsed.is_finite() || !duration.is_finite() {
         return 0.;
@@ -195,6 +207,26 @@ pub unsafe extern "C" fn baka_lyric_word_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn secondary_ink_preserves_roles_and_normalizes_base_alpha_once() {
+        for primary in [0., 0.2, 0.4, 0.7, 1.] {
+            let translation = baka_lyric_secondary_alpha(primary, 1., false);
+            let romanization = baka_lyric_secondary_alpha(primary, 1., true);
+            assert!((translation - primary * 0.7).abs() < 1e-10);
+            assert!((romanization - primary * 0.6).abs() < 1e-10);
+            assert!(romanization <= translation && translation <= primary);
+            assert!(
+                (baka_lyric_secondary_alpha(primary * 0.5, 0.5, false) * 0.5 - primary * 0.5 * 0.7)
+                    .abs()
+                    < 1e-10
+            );
+        }
+        assert_eq!(baka_lyric_secondary_alpha(0., 0., false), 0.);
+        assert_eq!(baka_lyric_secondary_alpha(f64::NAN, 1., false), 0.);
+        assert_eq!(baka_lyric_secondary_alpha(1., f64::NAN, false), 0.);
+        assert_eq!(baka_lyric_secondary_alpha(-1., 1., true), 0.);
+        assert_eq!(baka_lyric_secondary_alpha(2., 1., false), 0.7);
+    }
     #[test]
     fn live_mask_alpha_matches_pc_targets_and_attack_release() {
         for (scale, solid, bright, expected) in [

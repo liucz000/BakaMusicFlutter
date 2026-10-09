@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## 原文、翻译与罗马音亮度层级（2026-10-09）
+
+- 已实现（本提交）：保持原有字号 1/.8/.7、字重、顺序与位置；翻译/罗马音分别按原文亮层当前透明度的 .7/.6 展示，共享原文实时缩放 mask 的进入与退场，不再使用独立的 .618/.3 延迟副行动画。Rust 归一化底色透明度，Flutter 保留固定字形颜色与无独立 ticker 的副行绘制；普通高斯边缘模糊、点击定位与手动浏览时自然跟随均未改动。
+- 主机验证：Rust lyric_render 单测 20 项；副行/实时 mask/呈现/兼容副行动画/生产 ABI 定向 Flutter 测试 16 项，完整歌词与 Karaoke 回归加 ABI 测试 172 项；真实 PlayerPage 的主控、安全区/大字号/旋转与浏览旋转选定用例 5 项，均通过。7 个 Dart 文件 analyze 无问题，Flutter bundle 构建通过；iOS 构建脚本单测 80 项、生产 FFI 清单检查通过（40 个符号），头文件与 Swift 冒烟清单同步。
+- 原生构建：Windows 调试 DLL 和 Android arm64-v8a/x86_64 release 库构建通过，两种 Android ABI 均确认导出 baka_lyric_secondary_alpha；原有未使用视频辅助函数警告仍存在。相关 Dart/Rust 格式与提交范围 diff 检查通过。
+- 待设备验证：没有安装 APK、执行 Apple 构建/模拟器或真机视觉验证；快速换句的实际观感、壁纸对比度与 GPU 性能仍待确认。既有 PlayerPage 全文件两项基线失败不在本提交修复，详见下文；逐字/内联罗马音等剩余对齐项及免费账号签名续期限制继续保留。
+
 ## 普通高斯边缘模糊与视窗坐标修正（2026-10-09）
 
 - 已实现（this commit）：移除歌词自定义像素采样 shader 及资源注册，改用 Flutter 普通 ImageFilter.blur，模糊类型与 PC 72864ab CSS blur 一致。每行依据 getTransformTo(真实视窗) 得到的绘制中心计算 Rust edgeBlur，包含滚动、spring、背景排布与行缩放；不再使用过滤纹理尺寸或 DPR 换算作为边界。中部 sigma=0，当前 buffered 行保持清晰，上下小边界带按实际位置连续改变强度，不固定三行。

@@ -10,6 +10,11 @@ import '../rust/native_library.dart';
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
 class NativeLyricMath {
+  static final secondaryAlpha = _lib
+      .lookupFunction<
+        Double Function(Double, Double, Bool),
+        double Function(double, double, bool)
+      >('baka_lyric_secondary_alpha', isLeaf: true);
   static final maskAlpha = _lib
       .lookupFunction<
         Double Function(Double, Double, Double, Bool, Bool),

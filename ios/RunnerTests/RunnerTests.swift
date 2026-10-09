@@ -54,6 +54,7 @@ class RunnerTests: XCTestCase {
     "baka_lyric_motion",
     "baka_lyric_non_dynamic",
     "baka_lyric_offset_position",
+    "baka_lyric_secondary_alpha",
     "baka_lyric_spring",
     "baka_lyric_subline_motion",
     "baka_lyric_timeline",

@@ -2,6 +2,29 @@ import 'package:flutter/material.dart';
 
 import 'native_lyric_timeline.dart';
 
+class LyricSecondaryOpacity extends StatelessWidget {
+  const LyricSecondaryOpacity({
+    super.key,
+    required this.primaryAlpha,
+    required this.baseAlpha,
+    required this.romanization,
+    required this.child,
+  });
+  final double primaryAlpha, baseAlpha;
+  final bool romanization;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: NativeLyricMath.secondaryAlpha(
+      primaryAlpha,
+      baseAlpha,
+      romanization,
+    ),
+    child: child,
+  );
+}
+
 class LyricSublineOpacity extends StatefulWidget {
   const LyricSublineOpacity({
     super.key,

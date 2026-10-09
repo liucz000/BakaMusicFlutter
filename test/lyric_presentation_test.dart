@@ -71,10 +71,20 @@ void main() {
           ),
         );
         expect(find.byType(KaraokeText), findsNothing);
-        for (final subline in tester.widgetList<LyricSublineOpacity>(
-          find.byType(LyricSublineOpacity),
-        )) {
-          expect(subline.opacity, .5);
+        final sublines = tester.widgetList<LyricSecondaryOpacity>(
+          find.byType(LyricSecondaryOpacity),
+        );
+        expect(sublines, hasLength(2));
+        for (final subline in sublines) {
+          final opacity = tester.widget<Opacity>(
+            find
+                .descendant(
+                  of: find.byWidget(subline),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          );
+          expect(opacity.opacity, subline.romanization ? .6 : .7);
         }
         expect(plain('original').style.color, palette.current);
         expect(plain('translation').style.color, palette.current);

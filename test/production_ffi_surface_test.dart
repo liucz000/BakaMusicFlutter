@@ -16,6 +16,7 @@ void main() {
       'baka_lyric_glyph_plan',
       'baka_lyric_timeline',
       'baka_lyric_mask_alpha',
+      'baka_lyric_secondary_alpha',
       'baka_wallpaper',
     ]) {
       expect(library.providesSymbol(symbol), isTrue, reason: symbol);

@@ -1,6 +1,7 @@
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/lyric_clock.dart';
 import 'package:baka_music/lyric/lyric_line_scale.dart';
+import 'package:baka_music/lyric/lyric_subline_opacity.dart';
 import 'package:baka_music/lyric/karaoke_text.dart';
 import 'package:baka_music/lyric/native_lyric_timeline.dart';
 import 'package:baka_music/player/lyric_palette.dart';
@@ -18,6 +19,8 @@ void main() {
         final line = LyricLine(
           startTime: Duration.zero,
           text: 'sing',
+          translation: 'translation',
+          romanization: 'romanization',
           words: [
             LyricWord(
               text: 'sing',
@@ -77,6 +80,28 @@ void main() {
           expect(transform.transform.storage[0], frame.scale);
           expect(text().brightColor.a, closeTo(frame.bright, 1e-6));
           expect(text().dimColor.a, closeTo(frame.dark, 1e-6));
+          final secondary = tester.widgetList<LyricSecondaryOpacity>(
+            find.byType(LyricSecondaryOpacity),
+          );
+          expect(secondary, hasLength(2));
+          for (final row in secondary) {
+            final alpha = tester
+                .widget<Opacity>(
+                  find
+                      .descendant(
+                        of: find.byWidget(row),
+                        matching: find.byType(Opacity),
+                      )
+                      .first,
+                )
+                .opacity;
+            expect(
+              alpha,
+              closeTo(frame.bright * (row.romanization ? .6 : .7), 1e-6),
+            );
+            expect(alpha, lessThanOrEqualTo(text().brightColor.a));
+          }
+          expect(find.byType(LyricSublineOpacity), findsNothing);
         }
 
         await tester.pumpWidget(view(false));
