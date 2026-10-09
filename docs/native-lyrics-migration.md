@@ -1,5 +1,66 @@
 # Native lyric migration
 
+## Grouped follow timeline and tempo springs (2026-10-09)
+
+Reference: local BakaMusic checkout 72864ab, src/amll-core/lyric-player/
+base/timeline.ts, base/layout.ts, base/group.ts, dom/index.ts and
+dom/lyric-group.ts. This is a source comparison, not a PC runtime capture.
+
+PlayerPage uses the new NativeLyricFollowTimeline. Bluetooth metadata and the
+desktop overlay retain NativeLyricTimeline and its previous gap/intro semantics.
+Rust now owns persistent main/background groups, hot/buffered membership,
+seek/gap anchors and tempo-dependent Y spring parameters. Ended overlaps stay
+buffered until another hot group arrives or the whole buffer ends; only main
+rows create scroll anchors. First-word timing places a background before/after
+its main, and plain main-line durations ignore background entries. Missing ends
+use the next distinct main timestamp, with bounded sorted lookup for duplicate
+start times. Unlike PC's single background slot, multiple background members
+are deliberately retained rather than discarded.
+
+Normal transitions use stiffness 170..220 from a clamped 100..800 ms interval,
+and damping sqrt(stiffness)*2.2; seeking/interludes use 90/15, mass 0.9.
+Parameters change on seeks, anchor/interlude changes, not every ticker frame.
+Interlude checks inspect the neighboring groups with PC's 20 ms lead and 250 ms
+end trim. Position/velocity use PC's underdamped and soft-critical solvers.
+Global and per-group Flutter springs preserve velocity when retargeted.
+
+Flutter renders a retained group stack, reserves background height only while
+buffered, inherits main duet alignment and disables inactive background taps.
+Background wrappers slide +/-80 percent, scale 0.8..1 and fade over 300 ms ease;
+pause, reduced motion and hidden-page restoration settle the appropriate state.
+Original row indices still drive direct lyric seeking, with no floating play
+button. Seek completion explicitly clears old buffered membership.
+
+FFI ownership: follow_new consumes count*4 finite doubles (start/end seconds,
+background flag, first-word start) and writes count*2 signed mapping entries
+(main original row index, before/main/after = -1/0/1). Counts are 1..20,000.
+The opaque handle is single-owner and not concurrently callable. follow_frame
+requires count bytes for flags (buffered bit 0, hot bit 1) and three doubles
+(group anchor, stiffness, damping); it returns the original main row index.
+follow_free releases once; Dart frees its separate buffers and tolerates repeated
+dispose. Creation/release are non-leaf calls; frames allocate no native buffers.
+Apple production ABI inventory and link smoke symbols are regenerated together.
+
+Host validation: 73 Flutter tests pass across grouped timeline/layout, native
+math, fast releases, scrolling, rendering, paging, idle clock, offset, settings,
+Bluetooth publication and desktop lyric motion/service; targeted flutter analyze
+has no issues. scripts/test_ios_build.py
+passes 34 tests and ios_ffi.py check validates 29 production symbols (the
+regenerated inventory also removes an obsolete, unreferenced WebDAV symbol).
+cargo test -p baka-ffi lyric_render --lib passes 10 tests, including the
+20,000-row grouping boundary; lyric_motion_tests passes 3 tests. The Windows
+host DLL rebuild succeeds. scripts/build-plugin-android.ps1 rebuilds both
+ARM64 and x86_64 release libraries; llvm-nm confirms all five new exports in
+each copied JNI library. No APK rebuild/install or device run is claimed.
+
+Not full PC visual parity: inactive main/background inner 97%/75% scaling,
+PC blur/viewport opacity, interlude dots, before-background continuously animated
+margin/height, precise anchor spacing and word/subline compositing remain open.
+Group footprints currently switch on membership; wrapper paint motion is
+animated. No physical Android or Apple visual/frame-time proof is claimed;
+Apple builds and free-account signing/renewal limitations remain open.
+
+
 ## Previous-line release correction (2026-10-09)
 
 The earlier scrolling fix did not align previous-line dimming. BakaMusic

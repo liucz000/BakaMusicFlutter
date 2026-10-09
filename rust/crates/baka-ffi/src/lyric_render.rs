@@ -3,6 +3,9 @@
 use std::ffi::{CStr, CString, c_char};
 use unicode_segmentation::UnicodeSegmentation;
 
+#[path = "lyric_follow.rs"]
+mod lyric_follow;
+
 fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
     let text = input["text"].as_str().unwrap_or("");
     let mut cursor = 0;

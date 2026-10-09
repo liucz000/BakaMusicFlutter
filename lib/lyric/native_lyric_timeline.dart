@@ -89,6 +89,45 @@ class NativeLyricMath {
         Double Function(Double, Double, Double, Double, Int32),
         double Function(double, double, double, double, int)
       >('baka_lyric_spring', isLeaf: true);
+  static final followSpring = _lib
+      .lookupFunction<
+        Double Function(Double, Double, Double, Double, Double, Double, Int32),
+        double Function(double, double, double, double, double, double, int)
+      >('baka_lyric_follow_spring', isLeaf: true);
+  static final backgroundMotion = _lib
+      .lookupFunction<
+        Double Function(Double, Int32),
+        double Function(double, int)
+      >('baka_lyric_background_motion', isLeaf: true);
+  static final followNew = _lib
+      .lookupFunction<
+        Pointer<Uint8> Function(Pointer<Double>, UintPtr, Pointer<Int32>),
+        Pointer<Uint8> Function(Pointer<Double>, int, Pointer<Int32>)
+      >('baka_lyric_follow_new');
+  static final followFrame = _lib
+      .lookupFunction<
+        Int32 Function(
+          Pointer<Uint8>,
+          Double,
+          Bool,
+          Pointer<Uint8>,
+          UintPtr,
+          Pointer<Double>,
+        ),
+        int Function(
+          Pointer<Uint8>,
+          double,
+          bool,
+          Pointer<Uint8>,
+          int,
+          Pointer<Double>,
+        )
+      >('baka_lyric_follow_frame', isLeaf: true);
+  static final followFree = _lib
+      .lookupFunction<
+        Void Function(Pointer<Uint8>),
+        void Function(Pointer<Uint8>)
+      >('baka_lyric_follow_free');
   static final _lib = bakaNativeLibrary;
   static final timeline = _lib
       .lookupFunction<
@@ -140,20 +179,67 @@ class NativeLyricFrame {
   }
 }
 
+class NativeLyricSpringParameters {
+  const NativeLyricSpringParameters({this.stiffness = 90, this.damping = 15});
+  final double stiffness, damping;
+  @override
+  bool operator ==(Object other) =>
+      other is NativeLyricSpringParameters &&
+      stiffness == other.stiffness &&
+      damping == other.damping;
+  @override
+  int get hashCode => Object.hash(stiffness, damping);
+}
+
 class NativeLyricSpring extends Simulation {
-  NativeLyricSpring(this.start, this.target, this.velocity, {this.delay = 0});
+  NativeLyricSpring(
+    this.start,
+    this.target,
+    this.velocity, {
+    this.delay = 0,
+    this.parameters = const NativeLyricSpringParameters(),
+  });
   final double start, target, velocity, delay;
+  final NativeLyricSpringParameters parameters;
   @override
   double x(double time) => time < delay
       ? start
-      : NativeLyricMath.spring(time - delay, start, target, velocity, 0);
+      : NativeLyricMath.followSpring(
+          time - delay,
+          start,
+          target,
+          velocity,
+          parameters.stiffness,
+          parameters.damping,
+          0,
+        );
   @override
   double dx(double time) => time < delay
       ? 0
-      : NativeLyricMath.spring(time - delay, start, target, velocity, 1);
+      : NativeLyricMath.followSpring(
+          time - delay,
+          start,
+          target,
+          velocity,
+          parameters.stiffness,
+          parameters.damping,
+          1,
+        );
   @override
   bool isDone(double time) =>
       time >= delay && (x(time) - target).abs() < .25 && dx(time).abs() < .25;
+}
+
+class NativeLyricBackground {
+  const NativeLyricBackground(this.line, this.before);
+  final int line;
+  final bool before;
+}
+
+class NativeLyricGroup {
+  const NativeLyricGroup(this.main, this.backgrounds);
+  final int main;
+  final List<NativeLyricBackground> backgrounds;
 }
 
 class NativeLyricTimeline {
@@ -204,5 +290,111 @@ class NativeLyricTimeline {
     _input = nullptr;
     _flags = nullptr;
     _count = 0;
+  }
+}
+
+class NativeLyricFollowTimeline {
+  Pointer<Uint8> _handle = nullptr;
+  Pointer<Uint8> _flags = nullptr;
+  Pointer<Double> _output = nullptr;
+  int _count = 0;
+  List<NativeLyricGroup> groups = const [];
+
+  void setLines(List<LyricLine> lines) {
+    dispose();
+    _count = lines.length;
+    if (_count == 0) return;
+    final input = calloc<Double>(_count * 4);
+    final mapping = calloc<Int32>(_count * 2);
+    try {
+      for (var index = 0; index < _count; index++) {
+        final line = lines[index];
+        final start = line.startTime.inMicroseconds / 1000000;
+        input[index * 4] = start;
+        input[index * 4 + 1] = line.lineDuration == null
+            ? start - 1
+            : start + line.lineDuration!.inMicroseconds / 1000000;
+        input[index * 4 + 2] = line.isBG ? 1 : 0;
+        input[index * 4 + 3] = line.words?.isNotEmpty == true
+            ? line.words!.first.startTime.inMicroseconds / 1000000
+            : start;
+      }
+      _handle = NativeLyricMath.followNew(input, _count, mapping);
+      if (_handle == nullptr) throw StateError('Native lyric grouping failed');
+      _flags = calloc<Uint8>(_count);
+      _output = calloc<Double>(3);
+      final backgrounds = <int, List<NativeLyricBackground>>{};
+      for (var index = 0; index < _count; index++) {
+        final main = mapping[index * 2];
+        final members = backgrounds.putIfAbsent(main, () => []);
+        if (index != main) {
+          members.add(NativeLyricBackground(index, mapping[index * 2 + 1] < 0));
+        }
+      }
+      groups = List.unmodifiable([
+        for (final entry in backgrounds.entries)
+          NativeLyricGroup(entry.key, List.unmodifiable(entry.value)),
+      ]);
+    } catch (_) {
+      dispose();
+      rethrow;
+    } finally {
+      calloc.free(input);
+      calloc.free(mapping);
+    }
+  }
+
+  ({
+    int anchor,
+    int groupAnchor,
+    Set<int> active,
+    Set<int> hot,
+    NativeLyricSpringParameters spring,
+  })
+  at(Duration position, {bool seeking = false}) {
+    if (_handle == nullptr) {
+      return (
+        anchor: -1,
+        groupAnchor: -1,
+        active: <int>{},
+        hot: <int>{},
+        spring: const NativeLyricSpringParameters(),
+      );
+    }
+    final anchor = NativeLyricMath.followFrame(
+      _handle,
+      position.inMicroseconds / 1000000,
+      seeking,
+      _flags,
+      _count,
+      _output,
+    );
+    return (
+      anchor: anchor,
+      groupAnchor: anchor < 0 ? -1 : _output[0].toInt(),
+      active: {
+        for (var index = 0; index < _count; index++)
+          if (_flags[index] & 1 != 0) index,
+      },
+      hot: {
+        for (var index = 0; index < _count; index++)
+          if (_flags[index] & 2 != 0) index,
+      },
+      spring: NativeLyricSpringParameters(
+        stiffness: _output[1],
+        damping: _output[2],
+      ),
+    );
+  }
+
+  void dispose() {
+    if (_handle != nullptr) NativeLyricMath.followFree(_handle);
+    if (_flags != nullptr) calloc.free(_flags);
+    if (_output != nullptr) calloc.free(_output);
+    _handle = nullptr;
+    _flags = nullptr;
+    _output = nullptr;
+    _count = 0;
+    groups = const [];
   }
 }

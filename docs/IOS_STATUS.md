@@ -1,6 +1,13 @@
 # iOS 开发状态（持续更新）
 
-最后更新：2026-10-08（Asia/Singapore）。
+最后更新：2026-10-09（Asia/Singapore）。
+
+## 共享歌词分组与节奏弹簧（2026-10-09）
+
+- 已实现（this commit，Windows host）：Rust 主句/背景句分组、热组/缓冲组时间线、跳转重置和节奏弹簧；Flutter 保留组内背景句布局、滑入/淡出、主句对唱对齐与直接点击定位。恢复隐藏歌词时不重播旧动画。Apple 头文件和链接 smoke 清单同步新增 5 个共享 FFI，并移除库存中已无生产引用的 WebDAV 符号（共 29 项）。
+- 已验证（host）：`cargo test -p baka-ffi lyric_render --lib` 10 项、`lyric_motion_tests` 3 项通过，Windows DLL 重建成功；17 个歌词/蓝牙/悬浮歌词测试文件共 73 项 Flutter 回归通过，相关 Dart 文件 analyze 无问题；`python scripts/test_ios_build.py` 34 项及 `python scripts/ios_ffi.py check` 29 项生产符号检查通过。蓝牙和悬浮歌词继续使用旧时间线接口，避免本轮分组改变其间奏/前奏语义。
+- 已验证（Android 构建）：`scripts/build-plugin-android.ps1` 成功重建 ARM64/x86_64 release 原生库并复制到 JNI 目录，`llvm-nm` 确认双架构均导出新增 5 个符号。未重建/安装 APK，未验真机。背景句连续 margin/高度插值、整句缩放/模糊、间奏点和逐字/副行合成仍未完全与 PC 对齐，详见 `docs/native-lyrics-migration.md`。
+- 尚未验证：Apple 编译、模拟器和真机歌词/后台播放表现；既有 parity 待办及免费账户签名/续签限制不变。
 
 ## 共享 package_info_plus 升级（2026-10-08）
 

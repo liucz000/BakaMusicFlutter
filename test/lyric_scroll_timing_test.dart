@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
+import 'package:baka_music/lyric/native_lyric_timeline.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -92,6 +93,19 @@ void main() {
     final previous = target.value;
     follow(200);
     expect(target.value, same(previous));
+    expect(spring.velocity, closeTo(velocity, .001));
+    const adaptive = NativeLyricSpringParameters(stiffness: 220, damping: 32.6);
+    retargetLyricScroll(
+      scroll: scroll,
+      spring: spring,
+      target: target,
+      offset: 200,
+      anchor: 1,
+      animate: true,
+      parameters: adaptive,
+    );
+    expect(target.value, isNot(same(previous)));
+    expect(target.value!.parameters, adaptive);
     expect(spring.velocity, closeTo(velocity, .001));
     follow(225);
     expect(scroll.offset, closeTo(before, .001));

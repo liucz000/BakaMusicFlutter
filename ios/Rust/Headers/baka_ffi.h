@@ -25,6 +25,11 @@ BakaEngine * baka_engine_new(const char * sources_json);
 char * baka_ios_background_download_policy(const char * input);
 char * baka_ios_download_paths(const char * input);
 char * baka_last_error(void);
+double baka_lyric_background_motion(double slide, int32_t kind);
+int32_t baka_lyric_follow_frame(uint8_t * handle, double time, bool seeking, uint8_t * flags, size_t count, double * output);
+void baka_lyric_follow_free(uint8_t * handle);
+uint8_t * baka_lyric_follow_new(const double * input, size_t count, int32_t * mapping);
+double baka_lyric_follow_spring(double time, double start, double target, double velocity, double stiffness, double damping, int32_t kind);
 char * baka_lyric_glyph_plan(const char * input);
 void baka_lyric_masks(const double * input, size_t count, double time, double * output);
 double baka_lyric_motion(double elapsed, double duration, int32_t kind);
@@ -38,7 +43,6 @@ char * baka_reorder_plugins(BakaEngine * engine, const char * ids_json);
 char * baka_restore_plugins(BakaEngine * engine, const char * plugins_json);
 void baka_string_free(char * s);
 char * baka_wallpaper(const char * input);
-char * baka_webdav(const char * input);
 char * baka_write_download_tags(const char * json);
 
 #ifdef __cplusplus

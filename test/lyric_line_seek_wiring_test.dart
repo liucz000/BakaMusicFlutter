@@ -7,6 +7,19 @@ void main() {
 
   test('lyric taps seek immediately without a floating confirmation', () {
     expect(source, contains('onTap: () => _seekToLyricLine(index)'));
+    expect(source, contains('NativeLyricFollowTimeline()'));
+    expect(source, contains('itemCount: _groups.length'));
+    expect(source, contains('index: groupIndex'));
+    expect(source, contains('parameters: _lyricSpringParameters'));
+    expect(source, contains('alignmentOverride: _lines[group.main].isDuet'));
+    for (final path in [
+      'lib/services/bluetooth_lyric_service.dart',
+      'lib/desktop_lyrics/desktop_lyric_overlay.dart',
+    ]) {
+      final consumer = File(path).readAsStringSync();
+      expect(consumer, contains('NativeLyricTimeline()'));
+      expect(consumer, isNot(contains('NativeLyricFollowTimeline()')));
+    }
     expect(source, isNot(contains('_manualTargetLine')));
     expect(source, isNot(contains('_manualTargetTime')));
     expect(source, isNot(contains('_enterManualModeAt')));
@@ -17,7 +30,10 @@ void main() {
       seek,
       contains('_clock.audioPositionForLyric(_lines[index].startTime)'),
     );
-    expect(seek, contains('_player.handler.seek('));
+    expect(seek, contains('_player.handler'));
+    expect(seek, contains('.seek(_clock.audioPositionForLyric'));
+    expect(seek, contains('_needsLyricTimelineSeek = true'));
+    expect(seek, contains('.then((_)'));
     expect(seek, contains('_manualExitTimer?.cancel()'));
     expect(seek, contains('_autoScrollRevision++'));
     expect(seek, contains('_measurementCorrection?.cancel()'));

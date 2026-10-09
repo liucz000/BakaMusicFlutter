@@ -9,6 +9,7 @@ void retargetLyricScroll({
   required double offset,
   required int anchor,
   required bool animate,
+  NativeLyricSpringParameters parameters = const NativeLyricSpringParameters(),
 }) {
   if (!scroll.hasClients) return;
   final previous = target.value;
@@ -16,15 +17,28 @@ void retargetLyricScroll({
       spring.isAnimating &&
       previous != null &&
       previous.anchor == anchor &&
+      previous.parameters == parameters &&
       (previous.offset - offset).abs() < .5) {
     return;
   }
   final distance = (scroll.offset - offset).abs();
   if (animate && distance < .5 && !spring.isAnimating) return;
-  target.value = LyricScrollTarget(offset, anchor, animate);
+  target.value = LyricScrollTarget(
+    offset,
+    anchor,
+    animate,
+    parameters: parameters,
+  );
   if (animate) {
     final velocity = spring.isAnimating ? spring.velocity : 0.0;
-    spring.animateWith(NativeLyricSpring(scroll.offset, offset, velocity));
+    spring.animateWith(
+      NativeLyricSpring(
+        scroll.offset,
+        offset,
+        velocity,
+        parameters: parameters,
+      ),
+    );
   } else {
     spring.stop();
     if (distance >= .5) scroll.jumpTo(offset);
@@ -32,10 +46,16 @@ void retargetLyricScroll({
 }
 
 class LyricScrollTarget {
-  const LyricScrollTarget(this.offset, this.anchor, this.animate);
+  const LyricScrollTarget(
+    this.offset,
+    this.anchor,
+    this.animate, {
+    this.parameters = const NativeLyricSpringParameters(),
+  });
   final double offset;
   final int anchor;
   final bool animate;
+  final NativeLyricSpringParameters parameters;
 }
 
 /// Layout stays in the list; only the painted row follows its own spring.
@@ -100,6 +120,7 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
         start,
         target.offset,
         velocity,
+        parameters: target.parameters,
         delay: NativeLyricMath.motion(
           (widget.index - target.anchor).toDouble(),
           1,

@@ -36,6 +36,11 @@ class RunnerTests: XCTestCase {
     "baka_ios_background_download_policy",
     "baka_ios_download_paths",
     "baka_last_error",
+    "baka_lyric_background_motion",
+    "baka_lyric_follow_frame",
+    "baka_lyric_follow_free",
+    "baka_lyric_follow_new",
+    "baka_lyric_follow_spring",
     "baka_lyric_glyph_plan",
     "baka_lyric_masks",
     "baka_lyric_motion",
@@ -49,7 +54,6 @@ class RunnerTests: XCTestCase {
     "baka_restore_plugins",
     "baka_string_free",
     "baka_wallpaper",
-    "baka_webdav",
     "baka_write_download_tags",
   ]
   // END GENERATED BAKA FFI SYMBOLS

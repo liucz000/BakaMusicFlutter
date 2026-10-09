@@ -1,0 +1,424 @@
+struct Group {
+    main: usize,
+    members: Vec<usize>,
+    start: f64,
+    end: f64,
+}
+
+struct Follow {
+    groups: Vec<Group>,
+    count: usize,
+    hot: Vec<bool>,
+    buffered: Vec<bool>,
+    anchor: usize,
+    last_time: Option<f64>,
+    stiffness: f64,
+    damping: f64,
+    interlude: bool,
+}
+
+impl Follow {
+    fn new(rows: &[[f64; 4]], mapping: &mut [i32]) -> Self {
+        let mut groups: Vec<Group> = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            if row[2] == 0. || groups.is_empty() {
+                let end = row[1];
+                groups.push(Group {
+                    main: index,
+                    members: vec![index],
+                    start: row[0],
+                    end,
+                });
+                mapping[index * 2] = index as i32;
+                mapping[index * 2 + 1] = 0;
+            } else {
+                let group = groups.last_mut().unwrap();
+                group.members.push(index);
+                mapping[index * 2] = group.main as i32;
+                mapping[index * 2 + 1] = if row[3] < rows[group.main][3] { -1 } else { 1 };
+            }
+        }
+        let mut starts: Vec<f64> = groups.iter().map(|group| group.start).collect();
+        starts.sort_by(f64::total_cmp);
+        for group in &mut groups {
+            if group.end < group.start {
+                let next = starts.partition_point(|start| *start <= group.start);
+                group.end = starts.get(next).copied().unwrap_or(group.start + 3.);
+            }
+        }
+        let count = groups.len();
+        Self {
+            groups,
+            count: rows.len(),
+            hot: vec![false; count],
+            buffered: vec![false; count],
+            anchor: 0,
+            last_time: None,
+            stiffness: 90.,
+            damping: 15.,
+            interlude: false,
+        }
+    }
+
+    fn frame(&mut self, time: f64, seeking: bool, flags: &mut [u8], output: &mut [f64]) -> i32 {
+        let seek = seeking
+            || self.last_time.is_none()
+            || self
+                .last_time
+                .is_some_and(|last| time < last || (time - last).abs() > 1.2);
+        let previous_anchor = self.anchor;
+        let mut added = false;
+        let mut remaining_buffered = false;
+        for (index, group) in self.groups.iter().enumerate() {
+            let hot = group.start <= time && time < group.end;
+            added |= hot && !self.hot[index];
+            remaining_buffered |= hot && self.buffered[index];
+            self.hot[index] = hot;
+        }
+        if seek || added {
+            self.buffered.copy_from_slice(&self.hot);
+            if let Some(index) = self.buffered.iter().position(|active| *active) {
+                self.anchor = index;
+            } else if seek {
+                self.anchor = self
+                    .groups
+                    .iter()
+                    .position(|group| group.start >= time)
+                    .unwrap_or(self.groups.len() - 1);
+            }
+        } else if !remaining_buffered {
+            self.buffered.fill(false);
+        }
+        if self.buffered.iter().all(|active| !active) && time >= self.groups.last().unwrap().end {
+            self.anchor = self.groups.len() - 1;
+        }
+        let interlude_time = time + 0.02;
+        let interlude = self.groups.iter().enumerate().any(|(index, group)| {
+            if index < self.anchor || index > self.anchor + 2 {
+                return false;
+            }
+            let start = if index == 0 {
+                0.
+            } else {
+                self.groups[index - 1].end
+            };
+            let end = (group.start - 0.25).max(start);
+            end - start >= 4. && start < interlude_time && interlude_time < end
+        });
+        if seek || previous_anchor != self.anchor || interlude != self.interlude {
+            if seek || interlude {
+                self.stiffness = 90.;
+                self.damping = 15.;
+            } else if self.anchor > 0 {
+                let interval =
+                    ((self.groups[self.anchor].start - self.groups[self.anchor - 1].start) * 1000.)
+                        .clamp(100., 800.);
+                let ratio = (1. - (interval - 100.) / 700.).powf(0.2);
+                self.stiffness = 170. + ratio * 50.;
+                self.damping = self.stiffness.sqrt() * 2.2;
+            }
+        }
+        self.interlude = interlude;
+        flags.fill(0);
+        for (index, group) in self.groups.iter().enumerate() {
+            let flag = u8::from(self.buffered[index]) | (u8::from(self.hot[index]) << 1);
+            for member in &group.members {
+                flags[*member] = flag;
+            }
+        }
+        output[0] = self.anchor as f64;
+        output[1] = self.stiffness;
+        output[2] = self.damping;
+        self.last_time = Some(time);
+        self.groups[self.anchor].main as i32
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_follow_new(
+    input: *const f64,
+    count: usize,
+    mapping: *mut i32,
+) -> *mut u8 {
+    if count == 0 || count > 20_000 || input.is_null() || mapping.is_null() {
+        return std::ptr::null_mut();
+    }
+    let rows = unsafe { std::slice::from_raw_parts(input.cast::<[f64; 4]>(), count) };
+    if rows.iter().flatten().any(|value| !value.is_finite()) {
+        return std::ptr::null_mut();
+    }
+    let mapping = unsafe { std::slice::from_raw_parts_mut(mapping, count * 2) };
+    Box::into_raw(Box::new(Follow::new(rows, mapping))).cast::<u8>()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_follow_frame(
+    handle: *mut u8,
+    time: f64,
+    seeking: bool,
+    flags: *mut u8,
+    count: usize,
+    output: *mut f64,
+) -> i32 {
+    if handle.is_null() || flags.is_null() || output.is_null() || !time.is_finite() {
+        return -1;
+    }
+    let state = unsafe { &mut *handle.cast::<Follow>() };
+    if count != state.count {
+        return -1;
+    }
+    state.frame(
+        time,
+        seeking,
+        unsafe { std::slice::from_raw_parts_mut(flags, count) },
+        unsafe { std::slice::from_raw_parts_mut(output, 3) },
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_follow_free(handle: *mut u8) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle.cast::<Follow>()) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_follow_spring(
+    time: f64,
+    start: f64,
+    target: f64,
+    velocity: f64,
+    stiffness: f64,
+    damping: f64,
+    kind: i32,
+) -> f64 {
+    if ![time, start, target, velocity, stiffness, damping]
+        .iter()
+        .all(|value| value.is_finite())
+        || stiffness <= 0.
+        || damping < 0.
+    {
+        return 0.;
+    }
+    let time = time.max(0.);
+    let mass = 0.9;
+    let delta = target - start;
+    if damping >= 2. * (stiffness * mass).sqrt() {
+        let angular = -(stiffness / mass).sqrt();
+        let leftover = -angular * delta - velocity;
+        let wave = delta + time * leftover;
+        let decay = (time * angular).exp();
+        if kind == 1 {
+            -decay * (leftover + angular * wave)
+        } else {
+            target - wave * decay
+        }
+    } else {
+        let decay_rate = damping / (2. * mass);
+        let frequency = (stiffness / mass - decay_rate * decay_rate).sqrt();
+        let offset = start - target;
+        let coefficient = (velocity + decay_rate * offset) / frequency;
+        let decay = (-decay_rate * time).exp();
+        let wave = offset * (frequency * time).cos() + coefficient * (frequency * time).sin();
+        if kind == 1 {
+            decay
+                * (-decay_rate * wave
+                    + frequency
+                        * (-offset * (frequency * time).sin()
+                            + coefficient * (frequency * time).cos()))
+        } else {
+            target + decay * wave
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_background_motion(slide: f64, kind: i32) -> f64 {
+    if !slide.is_finite() {
+        return 0.;
+    }
+    let progress = (1. - slide.abs() / 80.).clamp(0., 1.);
+    if kind == 0 {
+        0.8 + progress * 0.2
+    } else {
+        progress
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn timeline(rows: &[[f64; 4]]) -> Follow {
+        Follow::new(rows, &mut vec![0; rows.len() * 2])
+    }
+    fn frame(state: &mut Follow, time: f64, seek: bool) -> (i32, Vec<u8>, [f64; 3]) {
+        let mut flags = vec![0; state.count];
+        let mut output = [0.; 3];
+        let anchor = state.frame(time, seek, &mut flags, &mut output);
+        (anchor, flags, output)
+    }
+    #[test]
+    fn buffered_overlap_holds_until_a_new_group_arrives() {
+        let mut state = timeline(&[[0., 0.5, 0., 0.], [0.2, 1., 0., 0.2], [0.8, 1.2, 0., 0.8]]);
+        assert_eq!(frame(&mut state, 0., false).1, [3, 0, 0]);
+        assert_eq!(frame(&mut state, 0.2, false).0, 0);
+        let ended = frame(&mut state, 0.5, false);
+        assert_eq!(ended.0, 0);
+        assert_eq!(ended.1, [1, 3, 0]);
+        let incoming = frame(&mut state, 0.8, false);
+        assert_eq!(incoming.0, 1);
+        assert_eq!(incoming.1, [0, 3, 3]);
+        assert_eq!(frame(&mut state, 1.2, false).0, 2);
+    }
+    #[test]
+    fn seeks_clear_buffers_and_pick_upcoming_groups_in_gaps() {
+        let mut state = timeline(&[[1., 2., 0., 1.], [3., 4., 0., 3.]]);
+        assert_eq!(frame(&mut state, 0., false).0, 0);
+        assert_eq!(frame(&mut state, 1., false).1, [3, 0]);
+        assert_eq!(frame(&mut state, 2., false).0, 0);
+        assert_eq!(frame(&mut state, 2.5, true).0, 1);
+        assert_eq!(frame(&mut state, 2.5, true).1, [0, 0]);
+        assert_eq!(frame(&mut state, 3., false).0, 1);
+        assert_eq!(frame(&mut state, 1., false).0, 0);
+        assert_eq!(frame(&mut state, 20., false).0, 1);
+    }
+    #[test]
+    fn background_members_do_not_create_scroll_anchors_or_shorten_plain_main_lines() {
+        let rows = [
+            [0., -1., 0., 0.2],
+            [0., 0.4, 1., 0.1],
+            [0.4, 0.8, 1., 0.4],
+            [1., 2., 0., 1.],
+        ];
+        let mut mapping = [0; 8];
+        let mut state = Follow::new(&rows, &mut mapping);
+        assert_eq!(mapping, [0, 0, 0, -1, 0, 1, 3, 0]);
+        assert_eq!(state.groups.len(), 2);
+        assert_eq!(frame(&mut state, 0.8, false).1, [3, 3, 3, 0]);
+        assert_eq!(frame(&mut state, 1., false).0, 3);
+        assert_eq!(frame(&mut state, 1., false).2[0], 1.);
+    }
+    #[test]
+    fn rhythm_selects_desktop_stiffness_and_seek_restores_soft_spring() {
+        for (interval, expected) in [(0.1, 220.), (0.8, 170.), (2., 170.)] {
+            let mut state = timeline(&[
+                [0., interval, 0., 0.],
+                [interval, interval + 1., 0., interval],
+            ]);
+            frame(&mut state, 0., false);
+            if interval > 1.2 {
+                frame(&mut state, interval / 2., false);
+            }
+            let result = frame(&mut state, interval, false);
+            assert!((result.2[1] - expected).abs() < 1e-10);
+            assert!((result.2[2] - expected.sqrt() * 2.2).abs() < 1e-10);
+            assert_eq!(frame(&mut state, interval, true).2[1..], [90., 15.]);
+            assert_eq!(frame(&mut state, interval + 0.05, false).2[1..], [90., 15.]);
+        }
+    }
+    #[test]
+    fn interlude_uses_soft_spring_without_adding_a_fake_group() {
+        let mut state = timeline(&[[0., 0.5, 0., 0.], [0.8, 1., 0., 0.8], [7., 8., 0., 7.]]);
+        frame(&mut state, 0., false);
+        assert!(frame(&mut state, 0.8, false).2[1] > 90.);
+        assert_eq!(frame(&mut state, 1.1, false).2[1..], [90., 15.]);
+        assert_eq!(state.groups.len(), 3);
+    }
+    #[test]
+    fn springs_match_pc_soft_and_underdamped_branches() {
+        for (stiffness, damping) in [
+            (90., 15.),
+            (170., 170.0_f64.sqrt() * 2.2),
+            (220., 220.0_f64.sqrt() * 2.2),
+        ] {
+            assert_eq!(
+                baka_lyric_follow_spring(0., 10., 200., 30., stiffness, damping, 0),
+                10.
+            );
+            assert!(
+                (baka_lyric_follow_spring(0., 10., 200., 30., stiffness, damping, 1) - 30.).abs()
+                    < 1e-10
+            );
+            assert!(
+                (baka_lyric_follow_spring(3., 10., 200., 30., stiffness, damping, 0) - 200.).abs()
+                    < 1e-6
+            );
+            let time = 0.1;
+            let step = 1e-6;
+            let derivative =
+                (baka_lyric_follow_spring(time + step, 10., 200., 30., stiffness, damping, 0)
+                    - baka_lyric_follow_spring(time - step, 10., 200., 30., stiffness, damping, 0))
+                    / (2. * step);
+            assert!(
+                (derivative
+                    - baka_lyric_follow_spring(time, 10., 200., 30., stiffness, damping, 1))
+                .abs()
+                    < 1e-5
+            );
+        }
+        assert_eq!(baka_lyric_background_motion(-80., 0), 0.8);
+        assert_eq!(baka_lyric_background_motion(0., 0), 1.);
+    }
+    #[test]
+    fn large_duplicate_plain_timelines_have_bounded_grouping_and_safe_limits() {
+        let rows = vec![[0., -1., 0., 0.]; 20_000];
+        let mut mapping = vec![0; rows.len() * 2];
+        let state = Follow::new(&rows, &mut mapping);
+        assert_eq!(state.groups.len(), rows.len());
+        assert!(state.groups.iter().all(|group| group.end == 3.));
+        unsafe {
+            assert!(
+                baka_lyric_follow_new(rows.as_ptr().cast(), 20_001, mapping.as_mut_ptr()).is_null()
+            );
+            let invalid = [f64::NAN, 1., 0., 0.];
+            assert!(baka_lyric_follow_new(invalid.as_ptr(), 1, mapping.as_mut_ptr()).is_null());
+        }
+    }
+    #[test]
+    fn ffi_rejects_invalid_counts_and_releases_owned_state() {
+        unsafe {
+            assert!(baka_lyric_follow_new(std::ptr::null(), 1, std::ptr::null_mut()).is_null());
+            let rows = [0., 1., 0., 0.];
+            let mut mapping = [0; 2];
+            let handle = baka_lyric_follow_new(rows.as_ptr(), 1, mapping.as_mut_ptr());
+            assert!(!handle.is_null());
+            let mut flags = [0];
+            let mut output = [0.; 3];
+            assert_eq!(
+                baka_lyric_follow_frame(
+                    handle,
+                    0.,
+                    false,
+                    flags.as_mut_ptr(),
+                    2,
+                    output.as_mut_ptr()
+                ),
+                -1
+            );
+            assert_eq!(
+                baka_lyric_follow_frame(
+                    handle,
+                    f64::NAN,
+                    false,
+                    flags.as_mut_ptr(),
+                    1,
+                    output.as_mut_ptr()
+                ),
+                -1
+            );
+            assert_eq!(
+                baka_lyric_follow_frame(
+                    handle,
+                    0.,
+                    false,
+                    flags.as_mut_ptr(),
+                    1,
+                    output.as_mut_ptr()
+                ),
+                0
+            );
+            baka_lyric_follow_free(handle);
+            baka_lyric_follow_free(std::ptr::null_mut());
+        }
+    }
+}
