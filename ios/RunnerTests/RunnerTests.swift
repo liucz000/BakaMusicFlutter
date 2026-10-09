@@ -44,6 +44,8 @@ class RunnerTests: XCTestCase {
     "baka_lyric_glyph_plan",
     "baka_lyric_group_blur",
     "baka_lyric_group_opacity",
+    "baka_lyric_interlude_frame",
+    "baka_lyric_interlude_motion",
     "baka_lyric_line_alpha",
     "baka_lyric_line_scale",
     "baka_lyric_masks",

@@ -23,6 +23,7 @@ import '../lyric/lyric_scroll_motion.dart';
 import '../lyric/lyric_group_view.dart';
 import '../lyric/lyric_group_effect.dart';
 import '../lyric/lyric_subline_opacity.dart';
+import '../lyric/lyric_interlude_dots.dart';
 
 import 'immersive_controls_controller.dart';
 import '../lyric/lyric_clock.dart';
@@ -162,6 +163,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   NativeLyricSpringParameters _lyricSpringParameters =
       const NativeLyricSpringParameters();
   bool _needsLyricTimelineSeek = true;
+  bool _interludeRestartRequested = false;
+  NativeLyricInterlude? _interlude;
   int _lyricResumeRevision = 0;
   bool _needsLyricResumePosition = false;
 
@@ -185,18 +188,23 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   void _onLyricTick() {
     final state = _nativeTimeline.at(
       _clock.lyricPosition.value,
-      seeking: _needsLyricTimelineSeek || !_player.isPlaying,
+      seeking: _needsLyricTimelineSeek,
+      restartInterlude: _interludeRestartRequested,
     );
     _needsLyricTimelineSeek = false;
+    _interludeRestartRequested = false;
     final buffered = state.active;
     final changedSpring = _lyricSpringParameters != state.spring;
+    final changedInterlude = _interlude != state.interlude;
     if (changedSpring ||
+        changedInterlude ||
         _hotLines.length != buffered.length ||
         !_hotLines.containsAll(buffered)) {
       setState(() {
         _hotLines = buffered;
+        _interlude = state.interlude;
         _lyricSpringParameters = state.spring;
-        if (changedSpring) _lastAutoScrollIndex = -1;
+        if (changedSpring || changedInterlude) _lastAutoScrollIndex = -1;
       });
     }
     if (_activeLine.value != state.groupAnchor) {
@@ -280,7 +288,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _controlsPlaying = _player.playingStream.listen((playing) {
       _controls.setPlaying(playing);
       if (!mounted) return;
-      _needsLyricTimelineSeek = true;
       if (_clock.lyricsVisible) _onLyricTick();
       setState(() {});
     });
@@ -337,6 +344,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _lyricError = null;
       _lines = const [];
       _groups = const [];
+      _interlude = null;
+      _interludeRestartRequested = false;
       _lineHeights.clear();
       _groupBeforeHeights.clear();
       _needsLyricTimelineSeek = true;
@@ -710,8 +719,21 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                         ? null
                         : (value) {
                             setState(() => _previewPositionMs = null);
-                            _player.handler.seek(
-                              Duration(milliseconds: (value * total).round()),
+                            _needsLyricTimelineSeek = true;
+                            _interludeRestartRequested = true;
+                            unawaited(
+                              _player.handler
+                                  .seek(
+                                    Duration(
+                                      milliseconds: (value * total).round(),
+                                    ),
+                                  )
+                                  .then((_) {
+                                    if (!mounted) return;
+                                    _needsLyricTimelineSeek = true;
+                                    _interludeRestartRequested = true;
+                                    if (_clock.lyricsVisible) _onLyricTick();
+                                  }),
                             );
                           },
                   );
@@ -958,6 +980,21 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             final resized =
                 (_lyricViewportHeight - constraints.maxHeight).abs() > .5;
             _lyricViewportHeight = constraints.maxHeight;
+            final interlude = _interlude;
+            final dotsGeometry = LyricInterludeGeometry(
+              fontSize: MediaQuery.textScalerOf(context)
+                  .scale(_lyricDisplay.fontSize),
+              windowHeight: MediaQuery.sizeOf(context).height,
+              contentWidth: constraints.maxWidth,
+            );
+            if (_viewportMetrics.setInterludeSpace(
+              interlude?.nextGroup ?? -1,
+              interlude == null ? 0 : dotsGeometry.height,
+              shiftPrevious: interlude != null && interlude.nextGroup > 0,
+            )) {
+              _lyricGeometry.invalidate();
+              _lastAutoScrollIndex = -1;
+            }
             final scale = MediaQuery.textScalerOf(context).scale(1);
             final layoutChanged = _viewportMetrics.updateLayoutSignature(
               '${constraints.maxWidth.toStringAsFixed(1)}@'
@@ -1165,7 +1202,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                               display: _lyricDisplay,
                             ),
                           );
-                          return LyricScrollMotion(
+                          final lyricGroup = LyricScrollMotion(
                             key: ObjectKey(_lines[group.main]),
                             scroll: _scrollController,
                             target: _lyricScrollTarget,
@@ -1215,6 +1252,30 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 resumeRevision: _lyricResumeRevision,
                               ),
                             ),
+                          );
+                          final waitingHere =
+                              interlude?.nextGroup == groupIndex;
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                height: waitingHere ? dotsGeometry.height : 0,
+                                child: waitingHere
+                                    ? LyricInterludeDots(
+                                        interval: interlude!,
+                                        position: _clock.lyricPosition,
+                                        geometry: dotsGeometry,
+                                        color: palette.current,
+                                        alignment:
+                                            _lyricDisplay.alignment ??
+                                            (_lines[interlude.nextLine].isDuet
+                                                ? TextAlign.right
+                                                : TextAlign.left),
+                                      )
+                                    : null,
+                              ),
+                              lyricGroup,
+                            ],
                           );
                         },
                       );
@@ -1323,6 +1384,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   void _seekToLyricLine(int index) {
     if (index < 0 || index >= _lines.length) return;
     _needsLyricTimelineSeek = true;
+    _interludeRestartRequested = true;
     _lyricSpring.stop();
     _manualExitTimer?.cancel();
     _autoScrollRevision++;
@@ -1337,6 +1399,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           .then((_) {
             if (!mounted) return;
             _needsLyricTimelineSeek = true;
+            _interludeRestartRequested = true;
             if (_clock.lyricsVisible) _onLyricTick();
           }),
     );

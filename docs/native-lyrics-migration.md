@@ -1,5 +1,33 @@
 # Native lyric migration
 
+## Three-dot intro/interlude waiting row (2026-10-09)
+
+Compared PC 72864ab src/amll-core/lyric-player/dom/interlude-dots.ts,
+base/layout.ts, base/index.ts and styles/lyric-player.module.css. Rust now
+owns the interval (20ms anticipation, gap at least 4 seconds, next lyric minus
+250ms, no trailing wait), breathing/progressive dot alpha, 2s entrance,
+750ms scale exit and final 375ms fade. A bounded next-group lookup retains
+phase during pause/hidden catch-up; explicit lyric/slider seeks restart it.
+The additive interlude-frame ABI leaves the existing follow output intact.
+
+Flutter paints the dots outside group blur/opacity using the shared audio
+clock, not another ticker. The next lazy item owns leading space without
+adding fake groups: intro leaves the next verse below the dots; interlude
+shifts prior rows upward. Raw group measurements remain separate from waiting
+space. Default duet direction and alignment settings are respected; a
+scale-down fit protects narrow screens/large fonts. Reduced motion disables
+breathing while audio-driven countdown alpha remains available.
+
+Validation: 96 Flutter regressions across 22 files, 17 Rust lyric_render tests,
+5 Dart files analyze clean, 34 iOS build-script tests and 37 production ABI
+symbols. Android ARM64/x86_64 release libraries rebuilt; llvm-nm confirms
+interlude_frame/interlude_motion and the previous subline alpha/motion exports
+on both architectures. No APK install, Apple build or physical-device visual,
+GPU/frame-time proof. Reading PC source is not reference-app runtime evidence.
+Remaining: live-scale bright/dark masks, exact anchor spacing and inline
+roman-word layout; this does not declare full PC lyric parity.
+
+
 ## Delayed subline and background alpha (2026-10-09)
 
 PC 72864ab dom/lyric-line.ts setTransform and styles/lyric-player.module.css
@@ -18,8 +46,8 @@ Host validation: 90 Flutter tests, 14 Rust lyric_render tests, eight Dart files
 analyze clean, 34 iOS script tests and 35 production ABI symbols. Android export
 verification follows in the separately requested interlude-dot change. No Apple
 build, APK installation or physical-device visual/frame-time proof is claimed.
-Remaining: three-dot interlude waiting row, live-scale bright/dark masks and
-exact anchor spacing. Source comparison is not PC runtime evidence.
+The formerly pending three-dot row is implemented above; live-scale bright/dark
+masks and exact anchor spacing remain. Source comparison is not PC runtime evidence.
 
 
 ## Group opacity and plain lyric ink (2026-10-09)

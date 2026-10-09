@@ -5,6 +5,13 @@ struct Group {
     end: f64,
 }
 
+#[derive(Clone, Copy)]
+struct Interlude {
+    next: usize,
+    start: f64,
+    end: f64,
+}
+
 struct Follow {
     groups: Vec<Group>,
     count: usize,
@@ -15,6 +22,7 @@ struct Follow {
     stiffness: f64,
     damping: f64,
     interlude: bool,
+    interval: Option<Interlude>,
 }
 
 impl Follow {
@@ -57,6 +65,7 @@ impl Follow {
             stiffness: 90.,
             damping: 15.,
             interlude: false,
+            interval: None,
         }
     }
 
@@ -93,18 +102,31 @@ impl Follow {
             self.anchor = self.groups.len() - 1;
         }
         let interlude_time = time + 0.02;
-        let interlude = self.groups.iter().enumerate().any(|(index, group)| {
-            if index < self.anchor || index > self.anchor + 2 {
-                return false;
-            }
-            let start = if index == 0 {
-                0.
-            } else {
-                self.groups[index - 1].end
-            };
-            let end = (group.start - 0.25).max(start);
-            end - start >= 4. && start < interlude_time && interlude_time < end
-        });
+        let interval =
+            (self.anchor..=(self.anchor + 2).min(self.groups.len() - 1)).find_map(|next| {
+                let start = if next == 0 {
+                    0.
+                } else {
+                    self.groups[next - 1].end
+                };
+                let end = (self.groups[next].start - 0.25).max(start);
+                if end - start >= 4. && start < interlude_time && interlude_time < end {
+                    let previous = self.interval.filter(|previous| {
+                        previous.next == next
+                            && previous.end == end
+                            && self.last_time.is_none_or(|last| time >= last)
+                    });
+                    Some(previous.unwrap_or(Interlude {
+                        next,
+                        start: start.max(interlude_time),
+                        end,
+                    }))
+                } else {
+                    None
+                }
+            });
+        let interlude = interval.is_some();
+        self.interval = interval;
         if seek || previous_anchor != self.anchor || interlude != self.interlude {
             if seek || interlude {
                 self.stiffness = 90.;
@@ -173,6 +195,74 @@ pub unsafe extern "C" fn baka_lyric_follow_frame(
         unsafe { std::slice::from_raw_parts_mut(flags, count) },
         unsafe { std::slice::from_raw_parts_mut(output, 3) },
     )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_interlude_frame(
+    handle: *mut u8,
+    restart: bool,
+    output: *mut f64,
+) -> bool {
+    if handle.is_null() || output.is_null() {
+        return false;
+    }
+    let state = unsafe { &mut *handle.cast::<Follow>() };
+    let Some(mut interval) = state.interval else {
+        return false;
+    };
+    if restart {
+        interval.start = state.last_time.unwrap_or(interval.start) + 0.02;
+        state.interval = Some(interval);
+    }
+    let output = unsafe { std::slice::from_raw_parts_mut(output, 4) };
+    output[0] = interval.next as f64;
+    output[1] = interval.start;
+    output[2] = interval.end;
+    output[3] = state.groups[interval.next].main as f64;
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn baka_lyric_interlude_motion(elapsed: f64, duration: f64, kind: i32) -> f64 {
+    if !elapsed.is_finite()
+        || !duration.is_finite()
+        || duration <= 0.
+        || elapsed < 0.
+        || elapsed > duration
+    {
+        return 0.;
+    }
+    let breathe_duration = duration / (duration / 1.5).ceil();
+    let mut scale = (1.5 * std::f64::consts::PI - elapsed / breathe_duration * 2.).sin() / 20. + 1.;
+    let mut opacity = if elapsed < 0.5 {
+        0.
+    } else if elapsed < 1. {
+        (elapsed - 0.5) / 0.5
+    } else {
+        1.
+    };
+    if elapsed < 2. {
+        scale *= 1. - 2_f64.powf(-10. * elapsed / 2.);
+    }
+    let remaining = duration - elapsed;
+    if remaining < 0.75 {
+        let progress = (0.75 - remaining) / 0.75 / 2.;
+        let back = 1.70158 * 1.525;
+        let doubled = progress * 2.;
+        scale *= 1. - (doubled * doubled * ((back + 1.) * doubled - back)) / 2.;
+    }
+    if remaining < 0.375 {
+        opacity *= (remaining / 0.375).clamp(0., 1.);
+    }
+    if kind == 0 {
+        return scale.max(0.) * 0.7;
+    }
+    if !(1..=3).contains(&kind) {
+        return 0.;
+    }
+    let dots_duration = (duration - 0.75).max(f64::EPSILON);
+    let phase = elapsed - dots_duration / 3. * f64::from(kind - 1);
+    (opacity * (phase * 3. / dots_duration * 0.75).clamp(0.25, 1.)).clamp(0., 1.)
 }
 
 #[unsafe(no_mangle)]
@@ -481,6 +571,65 @@ mod tests {
         let mut output = [0.; 3];
         let anchor = state.frame(time, seek, &mut flags, &mut output);
         (anchor, flags, output)
+    }
+    #[test]
+    fn interlude_intro_gap_and_seek_keep_native_phase() {
+        let mut state = timeline(&[[5., 6., 0., 5.], [15., 16., 0., 15.]]);
+        frame(&mut state, 0., false);
+        let intro = state.interval.unwrap();
+        assert_eq!((intro.next, intro.start, intro.end), (0, 0.02, 4.75));
+        frame(&mut state, 2., true);
+        assert_eq!(state.interval.unwrap().start, intro.start);
+        frame(&mut state, 4.74, false);
+        assert!(state.interval.is_none());
+        frame(&mut state, 6.1, false);
+        let gap = state.interval.unwrap();
+        assert_eq!((gap.next, gap.end), (1, 14.75));
+        frame(&mut state, 8., true);
+        assert_eq!(state.interval.unwrap().start, gap.start);
+        let mut output = [0.; 4];
+        unsafe {
+            assert!(baka_lyric_interlude_frame(
+                (&mut state as *mut Follow).cast(),
+                true,
+                output.as_mut_ptr()
+            ));
+            assert!(!baka_lyric_interlude_frame(
+                std::ptr::null_mut(),
+                false,
+                output.as_mut_ptr()
+            ));
+        }
+        assert_eq!(output, [1., 8.02, 14.75, 1.]);
+        frame(&mut state, 7., true);
+        assert_eq!(state.interval.unwrap().start, 7.02);
+        frame(&mut state, 17., true);
+        assert!(state.interval.is_none());
+    }
+    #[test]
+    fn interlude_requires_four_seconds_and_excludes_overlap() {
+        for (next, expected) in [(5.25, true), (5.24, false), (0.5, false)] {
+            let mut state = timeline(&[[0., 1., 0., 0.], [next, next + 1., 0., next]]);
+            frame(&mut state, 1.1, true);
+            assert_eq!(state.interval.is_some(), expected);
+        }
+    }
+    #[test]
+    fn interlude_motion_matches_pc_entrance_progress_and_exit() {
+        assert_eq!(baka_lyric_interlude_motion(0., 8., 0), 0.);
+        for kind in 1..=3 {
+            assert_eq!(baka_lyric_interlude_motion(0.49, 8., kind), 0.);
+            assert!((baka_lyric_interlude_motion(0.75, 8., kind) - 0.125).abs() < 1e-10);
+            assert_eq!(baka_lyric_interlude_motion(8.01, 8., kind), 0.);
+            assert!(
+                baka_lyric_interlude_motion(7.9, 8., kind)
+                    < baka_lyric_interlude_motion(7.7, 8., kind)
+            );
+        }
+        assert!((baka_lyric_interlude_motion(2., 8., 1) - 2. * 3. / 7.25 * 0.75).abs() < 1e-10);
+        assert_eq!(baka_lyric_interlude_motion(2., 8., 2), 0.25);
+        assert_eq!(baka_lyric_interlude_motion(f64::NAN, 8., 0), 0.);
+        assert_eq!(baka_lyric_interlude_motion(1., 0., 0), 0.);
     }
     #[test]
     fn buffered_overlap_holds_until_a_new_group_arrives() {

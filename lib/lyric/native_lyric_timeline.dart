@@ -10,6 +10,16 @@ import '../rust/native_library.dart';
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
 class NativeLyricMath {
+  static final interludeFrame = _lib
+      .lookupFunction<
+        Bool Function(Pointer<Uint8>, Bool, Pointer<Double>),
+        bool Function(Pointer<Uint8>, bool, Pointer<Double>)
+      >('baka_lyric_interlude_frame', isLeaf: true);
+  static final interludeMotion = _lib
+      .lookupFunction<
+        Double Function(Double, Double, Int32),
+        double Function(double, double, int)
+      >('baka_lyric_interlude_motion', isLeaf: true);
   static final lineAlpha = _lib
       .lookupFunction<
         Double Function(Bool, Bool, Bool, Int32),
@@ -381,6 +391,26 @@ class NativeLyricTimeline {
   }
 }
 
+class NativeLyricInterlude {
+  const NativeLyricInterlude(
+    this.nextGroup,
+    this.start,
+    this.end,
+    this.nextLine,
+  );
+  final int nextGroup, nextLine;
+  final double start, end;
+  @override
+  bool operator ==(Object other) =>
+      other is NativeLyricInterlude &&
+      nextGroup == other.nextGroup &&
+      nextLine == other.nextLine &&
+      start == other.start &&
+      end == other.end;
+  @override
+  int get hashCode => Object.hash(nextGroup, start, end, nextLine);
+}
+
 class NativeLyricFollowTimeline {
   Pointer<Uint8> _handle = nullptr;
   Pointer<Uint8> _flags = nullptr;
@@ -388,6 +418,7 @@ class NativeLyricFollowTimeline {
   int _count = 0;
   List<NativeLyricGroup> groups = const [];
   bool isNonDynamic = true;
+  Pointer<Double> _interludeOutput = nullptr;
 
   void setLines(List<LyricLine> lines) {
     dispose();
@@ -414,6 +445,7 @@ class NativeLyricFollowTimeline {
       if (_handle == nullptr) throw StateError('Native lyric grouping failed');
       _flags = calloc<Uint8>(_count);
       _output = calloc<Double>(3);
+      _interludeOutput = calloc<Double>(4);
       final backgrounds = <int, List<NativeLyricBackground>>{};
       for (var index = 0; index < _count; index++) {
         final main = mapping[index * 2];
@@ -441,8 +473,9 @@ class NativeLyricFollowTimeline {
     Set<int> active,
     Set<int> hot,
     NativeLyricSpringParameters spring,
+    NativeLyricInterlude? interlude,
   })
-  at(Duration position, {bool seeking = false}) {
+  at(Duration position, {bool seeking = false, bool? restartInterlude}) {
     if (_handle == nullptr) {
       return (
         anchor: -1,
@@ -450,6 +483,7 @@ class NativeLyricFollowTimeline {
         active: <int>{},
         hot: <int>{},
         spring: const NativeLyricSpringParameters(),
+        interlude: null,
       );
     }
     final anchor = NativeLyricMath.followFrame(
@@ -463,6 +497,19 @@ class NativeLyricFollowTimeline {
     return (
       anchor: anchor,
       groupAnchor: anchor < 0 ? -1 : _output[0].toInt(),
+      interlude:
+          NativeLyricMath.interludeFrame(
+            _handle,
+            restartInterlude ?? seeking,
+            _interludeOutput,
+          )
+          ? NativeLyricInterlude(
+              _interludeOutput[0].toInt(),
+              _interludeOutput[1],
+              _interludeOutput[2],
+              _interludeOutput[3].toInt(),
+            )
+          : null,
       active: {
         for (var index = 0; index < _count; index++)
           if (_flags[index] & 1 != 0) index,
@@ -482,9 +529,11 @@ class NativeLyricFollowTimeline {
     if (_handle != nullptr) NativeLyricMath.followFree(_handle);
     if (_flags != nullptr) calloc.free(_flags);
     if (_output != nullptr) calloc.free(_output);
+    if (_interludeOutput != nullptr) calloc.free(_interludeOutput);
     _handle = nullptr;
     _flags = nullptr;
     _output = nullptr;
+    _interludeOutput = nullptr;
     _count = 0;
     groups = const [];
     isNonDynamic = true;

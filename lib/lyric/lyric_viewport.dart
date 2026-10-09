@@ -49,11 +49,42 @@ class LyricViewportMetrics {
   final double estimatedLineHeight;
   List<double?> _heights = const [];
   Object? _layoutSignature;
+  int _leadingIndex = -1;
+  double _leadingHeight = 0;
+  bool _shiftForInterlude = false;
+
+  bool setInterludeSpace(
+    int index,
+    double height, {
+    required bool shiftPrevious,
+  }) {
+    if (index < 0 || index >= lineCount || !height.isFinite || height <= 0) {
+      index = -1;
+      height = 0;
+      shiftPrevious = false;
+    }
+    if (_leadingIndex == index &&
+        (_leadingHeight - height).abs() < .01 &&
+        _shiftForInterlude == shiftPrevious) {
+      return false;
+    }
+    _leadingIndex = index;
+    _leadingHeight = height;
+    _shiftForInterlude = shiftPrevious;
+    return true;
+  }
+
+  double _baseHeightAt(int index) => index < 0 || index >= _heights.length
+      ? estimatedLineHeight
+      : (_heights[index] ?? estimatedLineHeight);
 
   int get lineCount => _heights.length;
 
   void reset(int lineCount) {
     _heights = List<double?>.filled(lineCount, null);
+    _leadingIndex = -1;
+    _leadingHeight = 0;
+    _shiftForInterlude = false;
   }
 
   /// Invalidates wrapping-dependent measurements when width or text scale
@@ -81,7 +112,7 @@ class LyricViewportMetrics {
 
   double heightAt(int index) {
     if (index < 0 || index >= _heights.length) return estimatedLineHeight;
-    return _heights[index] ?? estimatedLineHeight;
+    return _baseHeightAt(index) + (index == _leadingIndex ? _leadingHeight : 0);
   }
 
   double centerBeforePadding(int index) {
@@ -95,7 +126,7 @@ class LyricViewportMetrics {
   }
 
   double topPaddingFor(double viewportHeight) {
-    return (viewportHeight * anchorFraction - heightAt(0) / 2).clamp(
+    return (viewportHeight * anchorFraction - _baseHeightAt(0) / 2).clamp(
       0.0,
       double.infinity,
     );
@@ -104,7 +135,7 @@ class LyricViewportMetrics {
   double bottomPaddingFor(double viewportHeight) {
     if (_heights.isEmpty) return viewportHeight / 2;
     return (viewportHeight * (1 - anchorFraction) -
-            heightAt(_heights.length - 1) / 2)
+            _baseHeightAt(_heights.length - 1) / 2)
         .clamp(0.0, double.infinity);
   }
 
@@ -116,6 +147,10 @@ class LyricViewportMetrics {
     if (_heights.isEmpty || viewportHeight <= 0) return 0;
     return (topPadding +
             centerBeforePadding(index) -
+            (_leadingIndex < 0 || _leadingIndex > index
+                ? 0
+                : _leadingHeight * (_leadingIndex == index ? .5 : 1)) +
+            (_shiftForInterlude ? _leadingHeight : 0) -
             viewportHeight * anchorFraction)
         .clamp(0.0, double.infinity);
   }

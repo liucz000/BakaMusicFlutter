@@ -2,12 +2,20 @@
 
 最后更新：2026-10-09（Asia/Singapore）。
 
-## 共享歌词副行与背景透明度（2026-10-09）
+## 三点等待行（2026-10-09）
+
+- 已实现（this commit）：对照 PC 72864ab 的 interlude-dots.ts、base/layout.ts 和 CSS，Rust 判定前奏/间奏：20ms 提前量、至少 4 秒空档、下一句前 250ms 截止，不在末句后添加等待行。原生计算三点渐亮、呼吸、2 秒缩放入场、750ms 缩放退出及末 375ms 淡出。
+- 已实现：Flutter 三点单独绘制，不受下一句的非活动透明度/模糊影响；占位归现有懒加载行，不增加歌词锚点或改变点击索引。前奏保留下句向下排布、间奏上移已有行，对唱默认右侧，支持设置对齐和窄屏缩小。暂停不重置区间且无独立 ticker；隐藏恢复按播放时间追帧，歌词点击/进度条 seek 重置入口相位。
+- 已验证（Windows host）：22 个歌词/服务测试文件共 96 项 Flutter、17 项 Rust lyric_render 测试通过；5 个 Dart 文件 analyze 无问题；34 项 iOS 脚本测试、37 个生产 FFI 清单检查通过。Windows DLL 已重建。
+- 已验证（Android 构建）：scripts/build-plugin-android.ps1 重建 ARM64/x86_64 release 库并复制 JNI；NDK 29.0.14206865 llvm-nm 确认两个等待行新符号及 cb8ec06 的两个副行符号均存在。尚未重建/安装 APK；Apple 构建、模拟器、真机视觉/GPU 帧耗时未验证。源码复刻与 host 测试不代表运行过 PC 参考应用。
+- 待对齐：动态主行 live-scale mask、精确锚点与 inline roman-word 排版等；不宣称整个歌词页完全对齐。免费账户签名/续签限制仍适用。
+
+## 共享歌词副行与背景透明度（2026-10-09，`cb8ec06`）
 
 - 已实现（this commit，Windows host）：Rust 提供普通副行 0.5、动态副行活动 0.618/非活动 0.3、250ms 延迟 + 200ms CSS ease 插值/速度及背景整行 0.4；Flutter 副行使用满强度 ink，仅在副行/背景/组各自层级乘 alpha，避免重复调暗。逐字罗马音保留计时/动效，但独立罗马音副行统一 ink，不额外叠加旧 palette 调暗。
 - 已实现：副行依组活动态而非旧词释放值更新；反向从当前值继续，手动浏览冻结，恢复/减少动态效果停止 ticker，保留直接点击和内容状态。
-- 已验证（host）：21 个歌词/服务文件 90 项 Flutter、Rust lyric_render 14 项通过；Windows DLL 重建，8 个 Dart 文件 analyze 无问题，iOS 脚本 34 项及 35 个生产 FFI 清单检查通过。Android 新符号将在三点等待行实现后一并构建验证；尚无 Apple/真机/GPU 证明。
-- 待实现：用户明确要求的三点等待行（接下来执行）、动态主行 mask/缩放与精确锚点。免费账户签名/续签限制不变。
+- 已验证（host）：21 个歌词/服务文件 90 项 Flutter、Rust lyric_render 14 项通过；Windows DLL 重建，8 个 Dart 文件 analyze 无问题，iOS 脚本 34 项及 35 个生产 FFI 清单检查通过。Android 新符号已在本轮三点等待行提交中完成双架构构建/导出检查；尚无 Apple/真机/GPU 证明。
+- 当时待实现的三点等待行已在本轮补齐；动态主行 mask/缩放与精确锚点仍待对齐。免费账户签名/续签限制不变。
 
 ## 共享歌词组级透明度与普通歌词（2026-10-09，`c497b78`）
 
