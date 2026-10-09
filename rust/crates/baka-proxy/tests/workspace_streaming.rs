@@ -634,40 +634,84 @@ async fn releasing_current_stream_cancels_an_already_open_audio_body() {
     assert!(tail.is_err() || tail.unwrap().is_none());
 }
 
-
 fn download_root(gate: &WorkspaceTransport) -> WorkspaceRequestGuard {
-    let permit = serde_json::from_value(command(gate, json!({"op":"permit","capability":"download"}))).unwrap();
-    gate.admit_download_task(&permit, "decoder-download".into(), 0).unwrap().guard()
+    let permit = serde_json::from_value(command(
+        gate,
+        json!({"op":"permit","capability":"download"}),
+    ))
+    .unwrap();
+    gate.admit_download_task(&permit, "decoder-download".into(), 0)
+        .unwrap()
+        .guard()
 }
 #[tokio::test]
 async fn download_decoder_discovery_and_reads_retain_the_selected_task() {
-    let gate=online();let root=download_root(&gate);let proxy=MediaProxy::start().await.unwrap();
-    let vectors:Value=serde_json::from_str(include_str!("../../baka-crypto/tests/vectors.json")).unwrap();
-    let row=vectors["qmc2"].as_array().unwrap().iter().find(|row|row["key"]=="mapl-medium"&&row["off"]==0&&row["len"]==128).unwrap();
-    let origin=server(hex::decode(row["cipher"].as_str().unwrap()).unwrap()).await;
-    let expected=hex::decode(row["out"].as_str().unwrap()).unwrap();
-    let revision=command(&gate,json!({"op":"snapshot"}))["revision"].clone();
-    command(&gate,json!({"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[root.current_download().unwrap()]}}));
+    let gate = online();
+    let root = download_root(&gate);
+    let proxy = MediaProxy::start().await.unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../baka-crypto/tests/vectors.json")).unwrap();
+    let row = vectors["qmc2"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "mapl-medium" && row["off"] == 0 && row["len"] == 128)
+        .unwrap();
+    let origin = server(hex::decode(row["cipher"].as_str().unwrap()).unwrap()).await;
+    let expected = hex::decode(row["out"].as_str().unwrap()).unwrap();
+    let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
+    command(
+        &gate,
+        json!({"op":"commit","revision":revision,"transition":{"type":"continueTasks","stream":null,"downloads":[root.current_download().unwrap()]}}),
+    );
     assert!(!gate.allowed());
-    let mut input=source(&origin,"audio.wav");input["ekey"]=row["ekey"].clone();
-    let prepared=proxy.resolve_download(input,&root).await.unwrap();
-    let client=Client::builder().no_proxy().build().unwrap();let url=prepared["url"].as_str().unwrap();
-    let response=client.get(url).header("range","bytes=5-17").send().await.unwrap();
-    assert_eq!(response.status(),StatusCode::PARTIAL_CONTENT);assert_eq!(response.bytes().await.unwrap().as_ref(),&expected[5..18]);
-    root.retire_download_task().unwrap();let count=origin.state.calls.load(Ordering::SeqCst);
-    assert_eq!(client.get(url).send().await.unwrap().status(),StatusCode::FORBIDDEN);
-    assert_eq!(origin.state.calls.load(Ordering::SeqCst),count);
+    let mut input = source(&origin, "audio.wav");
+    input["ekey"] = row["ekey"].clone();
+    let prepared = proxy.resolve_download(input, &root).await.unwrap();
+    let client = Client::builder().no_proxy().build().unwrap();
+    let url = prepared["url"].as_str().unwrap();
+    let response = client
+        .get(url)
+        .header("range", "bytes=5-17")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(response.bytes().await.unwrap().as_ref(), &expected[5..18]);
+    root.retire_download_task().unwrap();
+    let count = origin.state.calls.load(Ordering::SeqCst);
+    assert_eq!(
+        client.get(url).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(origin.state.calls.load(Ordering::SeqCst), count);
 }
 #[tokio::test]
 async fn release_cancels_download_decoder_discovery_before_redirect_dispatch() {
-    let gate=online();let root=download_root(&gate);let proxy=MediaProxy::start().await.unwrap();
-    let origin=server(vec![0;1024]).await;
-    let vectors:Value=serde_json::from_str(include_str!("../../baka-crypto/tests/vectors.json")).unwrap();
-    let row=vectors["qmc2"].as_array().unwrap().iter().find(|row|row["key"]=="mapl-medium").unwrap();
-    let mut input=source(&origin,"redirect");input["ekey"]=row["ekey"].clone();
-    let pending=proxy.resolve_download(input,&root);tokio::pin!(pending);
+    let gate = online();
+    let root = download_root(&gate);
+    let proxy = MediaProxy::start().await.unwrap();
+    let origin = server(vec![0; 1024]).await;
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../baka-crypto/tests/vectors.json")).unwrap();
+    let row = vectors["qmc2"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "mapl-medium")
+        .unwrap();
+    let mut input = source(&origin, "redirect");
+    input["ekey"] = row["ekey"].clone();
+    let pending = proxy.resolve_download(input, &root);
+    tokio::pin!(pending);
     tokio::select! { _=origin.state.stalled.notified()=>{},result=&mut pending=>panic!("discovery unexpectedly settled: {result:?}") }
-    root.retire_download_task().unwrap();origin.state.release.notify_one();
-    assert!(tokio::time::timeout(Duration::from_secs(2),pending).await.unwrap().is_err());
-    assert_eq!(origin.state.calls.load(Ordering::SeqCst),1);
+    root.retire_download_task().unwrap();
+    origin.state.release.notify_one();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), pending)
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(origin.state.calls.load(Ordering::SeqCst), 1);
 }

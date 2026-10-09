@@ -95,7 +95,10 @@ pub fn command_with_task(
             let destination = PathBuf::from(destination);
             let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
             let admission = match task {
-                Some(task) => { task.current_download()?; task.admit_followup()? },
+                Some(task) => {
+                    task.current_download()?;
+                    task.admit_followup()?
+                }
                 None => workspace.admit(NetworkCapability::Download)?,
             };
             let job = Arc::new(Job {
@@ -505,26 +508,37 @@ mod tests {
         let seen = calls.clone();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let worker = std::thread::spawn(move || {
-            tokio::runtime::Runtime::new().unwrap().block_on(async move {
-                let handler = move |uri: axum::http::Uri, headers: axum::http::HeaderMap| {
-                    let seen = seen.clone();
-                    async move {
-                        assert_eq!(headers["referer"], "https://mv.test/");
-                        seen.lock().unwrap().push(uri.path().to_owned());
-                        match uri.path() {
-                            "/bad" => axum::response::Response::builder().status(403)
-                                .body(axum::body::Body::empty()).unwrap(),
-                            "/good" => axum::response::Response::builder().header("content-type", "video/mp4")
-                                .body(axum::body::Body::from(mp4())).unwrap(),
-                            _ => panic!("unexpected MV fallback fixture path"),
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(async move {
+                    let handler = move |uri: axum::http::Uri, headers: axum::http::HeaderMap| {
+                        let seen = seen.clone();
+                        async move {
+                            assert_eq!(headers["referer"], "https://mv.test/");
+                            seen.lock().unwrap().push(uri.path().to_owned());
+                            match uri.path() {
+                                "/bad" => axum::response::Response::builder()
+                                    .status(403)
+                                    .body(axum::body::Body::empty())
+                                    .unwrap(),
+                                "/good" => axum::response::Response::builder()
+                                    .header("content-type", "video/mp4")
+                                    .body(axum::body::Body::from(mp4()))
+                                    .unwrap(),
+                                _ => panic!("unexpected MV fallback fixture path"),
+                            }
                         }
-                    }
-                };
-                let app = axum::Router::new().route("/bad", axum::routing::get(handler.clone()))
-                    .route("/good", axum::routing::get(handler));
-                axum::serve(tokio::net::TcpListener::from_std(server).unwrap(), app)
-                    .with_graceful_shutdown(async { let _ = stop_rx.await; }).await.unwrap();
-            });
+                    };
+                    let app = axum::Router::new()
+                        .route("/bad", axum::routing::get(handler.clone()))
+                        .route("/good", axum::routing::get(handler));
+                    axum::serve(tokio::net::TcpListener::from_std(server).unwrap(), app)
+                        .with_graceful_shutdown(async {
+                            let _ = stop_rx.await;
+                        })
+                        .await
+                        .unwrap();
+                });
         });
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("test.mp4");
@@ -547,14 +561,16 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let job = Job::default();
         job.cancelled.store(true, Ordering::Relaxed);
-        assert!(tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(transfer(
-                &json!({"url":"https://video.test/a"}),
-                &directory.path().join("a.mp4"),
-                &job
-            ))
-            .is_err());
+        assert!(
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(transfer(
+                    &json!({"url":"https://video.test/a"}),
+                    &directory.path().join("a.mp4"),
+                    &job
+                ))
+                .is_err()
+        );
         assert_eq!(directory.path().read_dir().unwrap().count(), 0);
     }
 

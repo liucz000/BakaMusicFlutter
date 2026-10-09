@@ -60,7 +60,12 @@ impl RegisteredPlugin {
         source.requested_kind = self.metadata["kind"].as_str().unwrap_or("auto").to_owned();
         source
     }
-    pub fn ready(host: Arc<PluginHost>, metadata: Value, source: PendingPlugin, lease: super::plugin_lifecycle::Lease) -> Arc<Self> {
+    pub fn ready(
+        host: Arc<PluginHost>,
+        metadata: Value,
+        source: PendingPlugin,
+        lease: super::plugin_lifecycle::Lease,
+    ) -> Arc<Self> {
         Arc::new(Self {
             metadata,
             source,
@@ -68,7 +73,11 @@ impl RegisteredPlugin {
             host: OnceLock::from(Ok(host)),
         })
     }
-    pub fn deferred(source: PendingPlugin, metadata: Value, lease: super::plugin_lifecycle::Lease) -> Arc<Self> {
+    pub fn deferred(
+        source: PendingPlugin,
+        metadata: Value,
+        lease: super::plugin_lifecycle::Lease,
+    ) -> Arc<Self> {
         Arc::new(Self {
             metadata,
             source,
@@ -83,7 +92,9 @@ impl RegisteredPlugin {
         Self::deferred(source, self.metadata.clone(), lease)
     }
     pub fn state(&self) -> Value {
-        if !self.lease.is_active() { return json!({"state":"stopped"}); }
+        if !self.lease.is_active() {
+            return json!({"state":"stopped"});
+        }
         match self.host.get() {
             None => json!({"state":"pending"}),
             Some(Ok(_)) => json!({"state":"ready"}),
@@ -94,7 +105,9 @@ impl RegisteredPlugin {
         self.lease.publish(action)
     }
     pub fn ready_host(&self) -> Option<Arc<PluginHost>> {
-        if !self.lease.is_active() { return None; }
+        if !self.lease.is_active() {
+            return None;
+        }
         self.host
             .get()
             .and_then(|result| result.as_ref().ok())

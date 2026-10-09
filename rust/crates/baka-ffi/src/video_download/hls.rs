@@ -1,7 +1,7 @@
 //! Finite HLS downloads: TS or fMP4, master variants, byte ranges and AES-128.
 //! Segment buffers are bounded; no manifest is ever saved as an MP4.
 use super::*;
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use m3u8_rs::{ByteRange, Key, KeyMethod, Playlist};
 
 fn request(client: &Client, url: Url, source: &Value) -> reqwest::RequestBuilder {
@@ -379,23 +379,27 @@ mod tests {
             .unwrap(),
             Some((15, 20))
         );
-        assert!(range(
-            Some(&ByteRange {
-                length: 20,
-                offset: None
-            }),
-            &b,
-            &mut previous
-        )
-        .is_err());
-        assert!(range(
-            Some(&ByteRange {
-                length: 20,
-                offset: Some(u64::MAX)
-            }),
-            &b,
-            &mut previous
-        )
-        .is_err());
+        assert!(
+            range(
+                Some(&ByteRange {
+                    length: 20,
+                    offset: None
+                }),
+                &b,
+                &mut previous
+            )
+            .is_err()
+        );
+        assert!(
+            range(
+                Some(&ByteRange {
+                    length: 20,
+                    offset: Some(u64::MAX)
+                }),
+                &b,
+                &mut previous
+            )
+            .is_err()
+        );
     }
 }

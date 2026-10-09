@@ -14,11 +14,14 @@ pub struct FolderSummary {
 impl Library {
     /// Actual parent recorded by a successful scan; never inferred from locator.
     pub fn asset_directory(&self, source: &str, asset: &str) -> Result<Option<String>> {
-        Ok(self.db.query_row(
-            "SELECT directory_id FROM asset_directories WHERE source_id=?1 AND asset_id=?2",
-            params![source, asset],
-            |row| row.get(0),
-        ).optional()?)
+        Ok(self
+            .db
+            .query_row(
+                "SELECT directory_id FROM asset_directories WHERE source_id=?1 AND asset_id=?2",
+                params![source, asset],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Snapshot direct members in asset-ID order, matching folder_tracks.

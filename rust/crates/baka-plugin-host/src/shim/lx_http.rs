@@ -85,7 +85,8 @@ struct LxHttp {
 
 impl LxHttp {
     async fn request(&self, config: String) -> Result<Value, String> {
-        self.network.admit(baka_core::workspace::NetworkCapability::Plugin)?
+        self.network
+            .admit(baka_core::workspace::NetworkCapability::Plugin)?
             .run(self.perform(config))
             .await
     }

@@ -644,10 +644,12 @@ mod tests {
         scan.acknowledge(&batch).unwrap();
         assert_eq!(scan.committed(), 0);
         assert_eq!(scan.state(), ScanState::Running);
-        assert_eq!(scan.prepare(1, 1, vec![], false), Err(ImportError::InvalidInput));
+        assert_eq!(
+            scan.prepare(1, 1, vec![], false),
+            Err(ImportError::InvalidInput)
+        );
         let final_batch = scan.prepare_directory(1, 1, vec![], true).unwrap();
         scan.cancel();
         assert_eq!(scan.validate(&final_batch), Err(ImportError::NotRunning));
     }
-
 }

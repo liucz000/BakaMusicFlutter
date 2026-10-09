@@ -118,10 +118,15 @@ impl HttpShim {
             Ok(c) => c,
             Err(e) => return error_envelope(format!("bad axios config: {e}")),
         };
-        let request = match self.network.admit(baka_core::workspace::NetworkCapability::Plugin) {
-            Ok(request) => request, Err(error) => return error_envelope(error),
+        let request = match self
+            .network
+            .admit(baka_core::workspace::NetworkCapability::Plugin)
+        {
+            Ok(request) => request,
+            Err(error) => return error_envelope(error),
         };
-        request.run(async {
+        request
+            .run(async {
                 let client = self.client()?;
                 Ok(self.perform(client, config).await)
             })
@@ -303,7 +308,9 @@ mod tests {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             loop {
                 let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" { break; }
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
             }
             stream
                 .write_all(
@@ -311,7 +318,9 @@ mod tests {
                 )
                 .unwrap();
             stream.shutdown(std::net::Shutdown::Write).unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
             let _ = reader.read_to_end(&mut Vec::new());
         });
 

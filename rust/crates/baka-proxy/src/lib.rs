@@ -3,8 +3,8 @@
 
 mod flac;
 pub mod local_alac;
-mod vorbis;
 mod relay;
+mod vorbis;
 
 use axum::{
     Router,
@@ -14,10 +14,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::any,
 };
-use baka_plugin_host::workspace_transport::{WorkspaceRequest, WorkspaceRequestGuard};
 use baka_crypto::{CencDecoder, Qmc2Decoder, decrypt_ekey};
-use reqwest::{Client, Url};
+use baka_plugin_host::workspace_transport::{WorkspaceRequest, WorkspaceRequestGuard};
 use futures_util::StreamExt;
+use reqwest::{Client, Url};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -61,14 +61,22 @@ struct SessionPolicy {
 
 impl Session {
     fn admission(&self) -> Result<Option<WorkspaceRequest>> {
-        let guard = self.policy.lock().unwrap_or_else(|e| e.into_inner())
-            .as_ref().map(|policy| policy.guard.clone());
+        let guard = self
+            .policy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|policy| policy.guard.clone());
         guard.map(|guard| guard.admit_followup()).transpose()
     }
 
     fn client(&self, fallback: &Client) -> Client {
-        self.policy.lock().unwrap_or_else(|e| e.into_inner())
-            .as_ref().map(|policy| policy.client.clone()).unwrap_or_else(|| fallback.clone())
+        self.policy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|policy| policy.client.clone())
+            .unwrap_or_else(|| fallback.clone())
     }
 }
 
@@ -175,21 +183,49 @@ impl MediaProxy {
     }
 
     /// Decoder discovery and subsequent reads retain the download owner too.
-    pub async fn resolve_download(&self, source: Value, guard: &WorkspaceRequestGuard) -> Result<Value> {
+    pub async fn resolve_download(
+        &self,
+        source: Value,
+        guard: &WorkspaceRequestGuard,
+    ) -> Result<Value> {
         guard.current_download()?;
         let redirect = guard.clone();
-        let client = Client::builder().no_proxy().no_gzip().no_brotli().no_deflate().no_zstd()
-            .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30))
+        let client = Client::builder()
+            .no_proxy()
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if !redirect.is_current() { attempt.error("workspace_request_expired") }
-                else if attempt.previous().len() >= 5 { attempt.error("media_redirect_limit") }
-                else if !matches!(attempt.url().scheme(), "http" | "https") || !attempt.url().username().is_empty() || attempt.url().password().is_some() { attempt.error("media_invalid_redirect") }
-                else { attempt.follow() }
-            })).build().map_err(|_| "Cannot create download media client")?;
-        guard.admit_followup()?.run(self.resolve_inner(source, &client, Some(guard))).await
+                if !redirect.is_current() {
+                    attempt.error("workspace_request_expired")
+                } else if attempt.previous().len() >= 5 {
+                    attempt.error("media_redirect_limit")
+                } else if !matches!(attempt.url().scheme(), "http" | "https")
+                    || !attempt.url().username().is_empty()
+                    || attempt.url().password().is_some()
+                {
+                    attempt.error("media_invalid_redirect")
+                } else {
+                    attempt.follow()
+                }
+            }))
+            .build()
+            .map_err(|_| "Cannot create download media client")?;
+        guard
+            .admit_followup()?
+            .run(self.resolve_inner(source, &client, Some(guard)))
+            .await
     }
 
-    async fn resolve_inner(&self, source: Value, client: &Client, guard: Option<&WorkspaceRequestGuard>) -> Result<Value> {
+    async fn resolve_inner(
+        &self,
+        source: Value,
+        client: &Client,
+        guard: Option<&WorkspaceRequestGuard>,
+    ) -> Result<Value> {
         if !Self::needs_proxy(&source) {
             return Ok(source);
         }
@@ -271,7 +307,10 @@ impl MediaProxy {
             decoder,
             total,
             mime,
-            policy: Mutex::new(guard.map(|guard| SessionPolicy { guard: guard.clone(), client: client.clone() })),
+            policy: Mutex::new(guard.map(|guard| SessionPolicy {
+                guard: guard.clone(),
+                client: client.clone(),
+            })),
         });
         match guard {
             Some(guard) => guard.publish(|| self.register(source, session, extension)),
@@ -281,10 +320,18 @@ impl MediaProxy {
 
     /// Bind every decoder layer and compatibility variant before publishing its
     /// URL. Credentials remain native, and old URLs can never be reauthorized.
-    pub fn bind_playback_policy(&self, source: &Value, guard: &WorkspaceRequestGuard) -> Result<()> {
+    pub fn bind_playback_policy(
+        &self,
+        source: &Value,
+        guard: &WorkspaceRequestGuard,
+    ) -> Result<()> {
         let redirect_guard = guard.clone();
         let client = Client::builder()
-            .no_proxy().no_gzip().no_brotli().no_deflate().no_zstd()
+            .no_proxy()
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
@@ -295,14 +342,22 @@ impl MediaProxy {
                     return attempt.error("media_redirect_limit");
                 }
                 let url = attempt.url();
-                if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+                if !matches!(url.scheme(), "http" | "https")
+                    || !url.username().is_empty()
+                    || url.password().is_some()
+                {
                     return attempt.error("media_invalid_redirect");
                 }
                 attempt.follow()
             }))
-            .build().map_err(|_| "Cannot create managed media client")?;
+            .build()
+            .map_err(|_| "Cannot create managed media client")?;
         guard.publish(|| {
-            let sessions = self.shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            let sessions = self
+                .shared
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let mut urls = vec![source["url"].as_str().unwrap_or_default().to_owned()];
             if let Some(url) = source["compatibilitySource"]["url"].as_str() {
                 urls.push(url.to_owned());
@@ -310,10 +365,16 @@ impl MediaProxy {
             let mut visited = std::collections::HashSet::new();
             while let Some(raw) = urls.pop() {
                 let Ok(url) = Url::parse(&raw) else { continue };
-                if url.host_str() != Some("127.0.0.1") || url.port() != Some(self.port) { continue; }
-                let Some(path) = url.path().strip_prefix("/stream/") else { continue };
+                if url.host_str() != Some("127.0.0.1") || url.port() != Some(self.port) {
+                    continue;
+                }
+                let Some(path) = url.path().strip_prefix("/stream/") else {
+                    continue;
+                };
                 let token = path.split('.').next().unwrap_or_default();
-                if !visited.insert(token.to_owned()) { continue; }
+                if !visited.insert(token.to_owned()) {
+                    continue;
+                }
                 let session = &sessions.get(token).ok_or("media_session_expired")?.session;
                 let mut policy = session.policy.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(existing) = policy.as_ref() {
@@ -321,7 +382,10 @@ impl MediaProxy {
                         return Err("media_session_reauthorization_denied".into());
                     }
                 } else {
-                    *policy = Some(SessionPolicy { guard: guard.clone(), client: client.clone() });
+                    *policy = Some(SessionPolicy {
+                        guard: guard.clone(),
+                        client: client.clone(),
+                    });
                 }
                 urls.push(session.src.to_string());
             }
@@ -336,12 +400,25 @@ impl MediaProxy {
         if url.host_str() != Some("127.0.0.1") || url.port() != Some(self.port) {
             return Err("media_source_not_owned".into());
         }
-        let path = url.path().strip_prefix("/stream/").ok_or("media_source_not_owned")?;
+        let path = url
+            .path()
+            .strip_prefix("/stream/")
+            .ok_or("media_source_not_owned")?;
         let token = path.split('.').next().unwrap_or_default();
-        let sessions = self.shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let sessions = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let entry = sessions.get(token).ok_or("media_session_expired")?;
-        let guard = entry.session.policy.lock().unwrap_or_else(|e| e.into_inner())
-            .as_ref().map(|policy| policy.guard.clone()).ok_or("media_source_unmanaged")?;
+        let guard = entry
+            .session
+            .policy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|policy| policy.guard.clone())
+            .ok_or("media_source_unmanaged")?;
         Ok(guard)
     }
 
@@ -350,15 +427,17 @@ impl MediaProxy {
     }
 }
 
-fn register(shared: &Shared, mut source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
+fn register(
+    shared: &Shared,
+    mut source: Value,
+    session: Arc<Session>,
+    extension: &str,
+) -> Result<Value> {
     let mut random = [0u8; 16];
     getrandom::getrandom(&mut random).map_err(|_| "Cannot create stream token")?;
     let token = hex::encode(random);
     {
-        let mut sessions = shared
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut sessions = shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
         sessions.retain(|_, e| e.touched.elapsed() < TTL || Arc::strong_count(&e.session) > 1);
         if sessions.len() >= MAX_SESSIONS {
             let oldest = sessions
@@ -753,20 +832,25 @@ fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
     let output_guard = request.guard();
     let producer_guard = output_guard.clone();
     tokio::spawn(async move {
-        let result = request.run(async {
-            let stream = body.into_data_stream();
-            tokio::pin!(stream);
-            loop {
-                let next = tokio::select! {
-                    biased;
-                    _ = sender.closed() => return Ok(()),
-                    next = stream.next() => next,
-                };
-                let Some(chunk) = next else { return Ok(()) };
-                let chunk = producer_guard.publish(|| chunk.map_err(|error| error.to_string()))?;
-                if sender.send(Ok::<_, std::io::Error>(chunk)).await.is_err() { return Ok(()); }
-            }
-        }).await;
+        let result = request
+            .run(async {
+                let stream = body.into_data_stream();
+                tokio::pin!(stream);
+                loop {
+                    let next = tokio::select! {
+                        biased;
+                        _ = sender.closed() => return Ok(()),
+                        next = stream.next() => next,
+                    };
+                    let Some(chunk) = next else { return Ok(()) };
+                    let chunk =
+                        producer_guard.publish(|| chunk.map_err(|error| error.to_string()))?;
+                    if sender.send(Ok::<_, std::io::Error>(chunk)).await.is_err() {
+                        return Ok(());
+                    }
+                }
+            })
+            .await;
         if let Err(error) = result {
             let _ = sender.send(Err(std::io::Error::other(error))).await;
         }
@@ -783,7 +867,9 @@ fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
         Decoder::Relay => return Err("Relay audio uses its original HTTP response".into()),
-        Decoder::Flac(_) | Decoder::Vorbis(_) => return Err("Decoded audio uses the PCM worker".into()),
+        Decoder::Flac(_) | Decoder::Vorbis(_) => {
+            return Err("Decoded audio uses the PCM worker".into());
+        }
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
         Decoder::Cenc {
             decoder,

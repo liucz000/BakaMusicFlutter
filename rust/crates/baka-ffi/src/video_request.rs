@@ -497,7 +497,11 @@ mod tests {
 
     #[tokio::test]
     async fn workspace_online_probe_follows_redirect_and_range_fallback() {
-        use axum::{Router, body::Body, http::{Request, Response, StatusCode}};
+        use axum::{
+            Router,
+            body::Body,
+            http::{Request, Response, StatusCode},
+        };
         use std::sync::{Arc, Mutex};
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = requests.clone();
@@ -508,11 +512,24 @@ mod tests {
                 let path = request.uri().path();
                 seen.lock().unwrap().push(format!("{method} {path}"));
                 match (method, path) {
-                    ("HEAD", "/video") => Response::builder().status(StatusCode::FOUND).header("location", "/target").body(Body::empty()).unwrap(),
-                    ("HEAD", "/target") => Response::builder().status(StatusCode::METHOD_NOT_ALLOWED).body(Body::empty()).unwrap(),
+                    ("HEAD", "/video") => Response::builder()
+                        .status(StatusCode::FOUND)
+                        .header("location", "/target")
+                        .body(Body::empty())
+                        .unwrap(),
+                    ("HEAD", "/target") => Response::builder()
+                        .status(StatusCode::METHOD_NOT_ALLOWED)
+                        .body(Body::empty())
+                        .unwrap(),
                     ("GET", "/video") => {
                         assert_eq!(request.headers()["range"], "bytes=0-0");
-                        Response::builder().status(StatusCode::PARTIAL_CONTENT).header("content-type", "video/mp4").header("content-range", "bytes 0-0/2048").header("content-length", "1").body(Body::from("x")).unwrap()
+                        Response::builder()
+                            .status(StatusCode::PARTIAL_CONTENT)
+                            .header("content-type", "video/mp4")
+                            .header("content-range", "bytes 0-0/2048")
+                            .header("content-length", "1")
+                            .body(Body::from("x"))
+                            .unwrap()
                     }
                     _ => panic!("unexpected request: {method} {path}"),
                 }
@@ -522,14 +539,32 @@ mod tests {
         let url = format!("http://{}/video", listener.local_addr().unwrap());
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(async move {
-            axum::serve(listener, app).with_graceful_shutdown(async { let _ = stopped.await; }).await.unwrap();
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = stopped.await;
+                })
+                .await
+                .unwrap();
         });
         let gate = online();
-        let result = tokio::time::timeout(Duration::from_secs(3), probe_size(&[json!({"url":url})], &gate)).await;
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            probe_size(&[json!({"url":url})], &gate),
+        )
+        .await;
         stop.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(3), server).await.unwrap().unwrap();
-        assert_eq!(result.unwrap().unwrap(), json!({"sizeText":"2.0 KB","state":"known"}));
-        assert_eq!(*requests.lock().unwrap(), ["HEAD /video", "HEAD /target", "GET /video"]);
+        tokio::time::timeout(Duration::from_secs(3), server)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            result.unwrap().unwrap(),
+            json!({"sizeText":"2.0 KB","state":"known"})
+        );
+        assert_eq!(
+            *requests.lock().unwrap(),
+            ["HEAD /video", "HEAD /target", "GET /video"]
+        );
     }
 
     #[test]

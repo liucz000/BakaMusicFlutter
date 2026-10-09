@@ -444,13 +444,15 @@ async fn supplied_multichannel_sample() {
     std::fs::write(std::env::var("BAKA_PCM_OUTPUT").unwrap(), &full).unwrap();
 }
 
-
 #[tokio::test]
 async fn workspace_revocation_cancels_pcm_and_rejects_its_old_range_url() {
     use baka_core::workspace::NetworkCapability;
     use baka_plugin_host::workspace_transport::WorkspaceTransport;
     let gate = WorkspaceTransport::default();
-    let command = |command| gate.command(json!({"version":1,"command":command})).unwrap();
+    let command = |command| {
+        gate.command(json!({"version":1,"command":command}))
+            .unwrap()
+    };
     command(json!({"op":"restore","preferences":null}));
     let transition = |transition| {
         let revision = command(json!({"op":"snapshot"}))["revision"].clone();
@@ -463,7 +465,9 @@ async fn workspace_revocation_cancels_pcm_and_rejects_its_old_range_url() {
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
     let admission = gate.admit(NetworkCapability::Stream).unwrap();
-    proxy.bind_playback_policy(&prepared, &admission.guard()).unwrap();
+    proxy
+        .bind_playback_policy(&prepared, &admission.guard())
+        .unwrap();
     let client = Client::builder().no_proxy().build().unwrap();
     let url = prepared["url"].as_str().unwrap();
     let mut response = client.get(url).send().await.unwrap();
@@ -473,13 +477,23 @@ async fn workspace_revocation_cancels_pcm_and_rejects_its_old_range_url() {
     // buffers. No new native PCM output or origin window may be produced.
     let ended = tokio::time::timeout(std::time::Duration::from_secs(3), async {
         while let Ok(Some(_)) = response.chunk().await {}
-    }).await;
+    })
+    .await;
     assert!(ended.is_ok());
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     let before = origin.origin.sent.load(Ordering::SeqCst);
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(origin.origin.sent.load(Ordering::SeqCst), before);
     transition(json!({"type":"switch","mode":"online"}));
-    assert_eq!(client.get(url).header("range", "bytes=100-199").send().await.unwrap().status(), 403);
+    assert_eq!(
+        client
+            .get(url)
+            .header("range", "bytes=100-199")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
     assert_eq!(origin.origin.sent.load(Ordering::SeqCst), before);
 }

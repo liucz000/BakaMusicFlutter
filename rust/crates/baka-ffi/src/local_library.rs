@@ -8,9 +8,9 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-mod documents;
 mod document_lyrics;
 mod document_tree;
+mod documents;
 mod lyrics;
 mod metadata;
 
@@ -81,19 +81,56 @@ enum Command {
         #[serde(rename = "assetId")]
         asset_id: String,
     },
-    ImportDocument { handle: String, uri: String, name: String, fd: i32 },
-    BindDocument { handle: String, #[serde(rename = "assetId")] asset_id: String, fd: i32, name: Option<String> },
-    DocumentTreeStart { handle: String, uri: String, label: String },
-    DocumentTreeBatch {
-        handle: String, source: String, generation: String, sequence: String,
-        entries: Vec<document_tree::Input>, complete: bool,
+    ImportDocument {
+        handle: String,
+        uri: String,
+        name: String,
+        fd: i32,
     },
-    DocumentLyricsContext { handle: String, #[serde(rename = "assetId")] asset_id: String },
-    SelectDocumentLyrics { handle: String, #[serde(rename = "assetId")] asset_id: String,
-        #[serde(rename = "parentUri")] parent_uri: String, entries: Vec<document_lyrics::Name> },
-    ResolveDocumentLyrics { handle: String, #[serde(rename = "assetId")] asset_id: String,
-        entries: Vec<document_lyrics::Input> },
-    ReleaseDocument { handle: String, #[serde(rename = "assetId")] asset_id: String },
+    BindDocument {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+        fd: i32,
+        name: Option<String>,
+    },
+    DocumentTreeStart {
+        handle: String,
+        uri: String,
+        label: String,
+    },
+    DocumentTreeBatch {
+        handle: String,
+        source: String,
+        generation: String,
+        sequence: String,
+        entries: Vec<document_tree::Input>,
+        complete: bool,
+    },
+    DocumentLyricsContext {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+    },
+    SelectDocumentLyrics {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+        #[serde(rename = "parentUri")]
+        parent_uri: String,
+        entries: Vec<document_lyrics::Name>,
+    },
+    ResolveDocumentLyrics {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+        entries: Vec<document_lyrics::Input>,
+    },
+    ReleaseDocument {
+        handle: String,
+        #[serde(rename = "assetId")]
+        asset_id: String,
+    },
     DirectoryBind {
         handle: String,
         source: String,
@@ -126,10 +163,18 @@ enum Command {
     deny_unknown_fields
 )]
 enum Action {
-    BrowseIndex { scope: Value },
-    MetadataByIds { asset_ids: Vec<String> },
-    Asset { asset_id: String },
-    TrackDetails { asset_id: String },
+    BrowseIndex {
+        scope: Value,
+    },
+    MetadataByIds {
+        asset_ids: Vec<String>,
+    },
+    Asset {
+        asset_id: String,
+    },
+    TrackDetails {
+        asset_id: String,
+    },
     CreateSource {},
     RegisterSource {
         label: String,
@@ -370,38 +415,80 @@ impl Owner {
                 self.artwork_cache = None;
                 Ok(Value::Null)
             }
-            Command::ImportDocument { handle, uri, name, fd } => {
+            Command::ImportDocument {
+                handle,
+                uri,
+                name,
+                fd,
+            } => {
                 self.library(&handle)?;
                 self.import_document(&handle, &uri, &name, documents::open_fd(fd)?)
             }
-            Command::BindDocument { handle, asset_id, fd, name } => {
+            Command::BindDocument {
+                handle,
+                asset_id,
+                fd,
+                name,
+            } => {
                 self.library(&handle)?;
                 match name {
-                    Some(name) => self.bind_document_named(&handle, &asset_id, documents::open_fd(fd)?, Some(&name)),
+                    Some(name) => self.bind_document_named(
+                        &handle,
+                        &asset_id,
+                        documents::open_fd(fd)?,
+                        Some(&name),
+                    ),
                     None => self.bind_document(&handle, &asset_id, documents::open_fd(fd)?),
                 }
             }
             Command::DocumentTreeStart { handle, uri, label } => {
                 self.start_document_tree(&handle, &uri, &label)
             }
-            Command::DocumentTreeBatch { handle, source, generation, sequence, entries, complete } => {
+            Command::DocumentTreeBatch {
+                handle,
+                source,
+                generation,
+                sequence,
+                entries,
+                complete,
+            } => {
                 self.check_document_tree_batch(&handle, &source, &generation, &sequence, &entries)?;
-                let owned = entries.into_iter().map(|entry| {
-                    let file = documents::open_fd(entry.fd)?;
-                    Ok(document_tree::Entry { uri: entry.uri, name: entry.name,
-                        parent_uri: entry.parent_uri, relative_directory: entry.relative_directory, file })
-                }).collect::<Result<Vec<_>, String>>()?;
-                self.import_document_tree_batch(&handle, &source, &generation, &sequence, owned, complete)
+                let owned = entries
+                    .into_iter()
+                    .map(|entry| {
+                        let file = documents::open_fd(entry.fd)?;
+                        Ok(document_tree::Entry {
+                            uri: entry.uri,
+                            name: entry.name,
+                            parent_uri: entry.parent_uri,
+                            relative_directory: entry.relative_directory,
+                            file,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                self.import_document_tree_batch(
+                    &handle,
+                    &source,
+                    &generation,
+                    &sequence,
+                    owned,
+                    complete,
+                )
             }
             Command::DocumentLyricsContext { handle, asset_id } => {
                 self.document_lyrics_context(&handle, &asset_id)
             }
-            Command::SelectDocumentLyrics { handle, asset_id, parent_uri, entries } => {
-                self.select_document_lyrics(&handle, &asset_id, &parent_uri, entries)
-            }
-            Command::ResolveDocumentLyrics { handle, asset_id, entries } => {
-                self.resolve_document_lyrics(&handle, &asset_id, entries)
-            }
+            Command::SelectDocumentLyrics {
+                handle,
+                asset_id,
+                parent_uri,
+                entries,
+            } => self.select_document_lyrics(&handle, &asset_id, &parent_uri, entries),
+            Command::ResolveDocumentLyrics {
+                handle,
+                asset_id,
+                entries,
+            } => self.resolve_document_lyrics(&handle, &asset_id, entries),
             Command::ReleaseDocument { handle, asset_id } => {
                 self.library(&handle)?;
                 self.documents.remove(&asset_id);
@@ -422,9 +509,19 @@ impl Owner {
                 if !asset.available {
                     return Err("local_library_asset_unavailable".into());
                 }
-                if source.kind == "documentTree" && source.grant_ref.as_deref()
-                    .is_some_and(|grant| grant.starts_with(documents::GRANT_PREFIX) || grant.starts_with(document_tree::GRANT_PREFIX)) {
-                    return self.resolve_document(&handle, &asset_id, metadata_only, artwork_only, lyrics_only);
+                if source.kind == "documentTree"
+                    && source.grant_ref.as_deref().is_some_and(|grant| {
+                        grant.starts_with(documents::GRANT_PREFIX)
+                            || grant.starts_with(document_tree::GRANT_PREFIX)
+                    })
+                {
+                    return self.resolve_document(
+                        &handle,
+                        &asset_id,
+                        metadata_only,
+                        artwork_only,
+                        lyrics_only,
+                    );
                 }
                 let root = self
                     .roots
@@ -465,9 +562,13 @@ impl Owner {
                         "lyrics":lyrics::read(&canonical, &root.directory)}));
                 }
                 if artwork_only {
-                    let artwork = self.artwork_cache.as_deref()
+                    let artwork = self
+                        .artwork_cache
+                        .as_deref()
                         .and_then(|cache| metadata::artwork(&canonical, cache));
-                    return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"artwork":artwork}));
+                    return Ok(
+                        json!({"assetId":asset.id,"trackId":asset.track_id,"artwork":artwork}),
+                    );
                 }
                 let before = file_stamp(&canonical);
                 let metadata = metadata::read(&canonical);
@@ -663,13 +764,20 @@ impl Owner {
                     if descriptor.availability != "available" {
                         return Err("local_library_source_unavailable".into());
                     }
-                    let root = self.roots.get(&source).ok_or("local_library_directory_unbound")?;
+                    let root = self
+                        .roots
+                        .get(&source)
+                        .ok_or("local_library_directory_unbound")?;
                     if descriptor.generation != root.generation.to_string()
-                        || descriptor.grant_ref.as_deref() != Some(root.grant_ref.as_str()) {
+                        || descriptor.grant_ref.as_deref() != Some(root.grant_ref.as_str())
+                    {
                         return Err("local_library_directory_binding_mismatch".into());
                     }
-                    let entry = library.metadata_page(&source, cursor.as_deref(), 1)
-                        .map_err(|e| e.to_string())?.into_iter().next();
+                    let entry = library
+                        .metadata_page(&source, cursor.as_deref(), 1)
+                        .map_err(|e| e.to_string())?
+                        .into_iter()
+                        .next();
                     let complete = entry.is_none();
                     if let Some(entry) = entry {
                         if entry.asset.available && (entry.metadata.is_none() || entry.stale) {
@@ -678,10 +786,14 @@ impl Owner {
                             // An unreadable/disappearing file must not prevent tags for
                             // the rest of the folder. Never erase prior metadata here.
                             if let Err(error) = result {
-                                if !matches!(error.as_str(), "local_library_asset_io"
-                                    | "local_library_asset_file_missing" | "local_library_asset_not_file"
-                                    | "local_library_asset_link"
-                                    | "local_library_asset_permission_denied") {
+                                if !matches!(
+                                    error.as_str(),
+                                    "local_library_asset_io"
+                                        | "local_library_asset_file_missing"
+                                        | "local_library_asset_not_file"
+                                        | "local_library_asset_link"
+                                        | "local_library_asset_permission_denied"
+                                ) {
                                     return Err(error);
                                 }
                             }
@@ -691,7 +803,10 @@ impl Owner {
                     json!({"examined":0,"skipped":0,"imported":0,"complete":complete,
                         "enriching":!complete,"nextSequence":next.to_string()})
                 } else {
-                    let step = active.scan.step(library, budget).map_err(|e| e.to_string())?;
+                    let step = active
+                        .scan
+                        .step(library, budget)
+                        .map_err(|e| e.to_string())?;
                     active.enriching = step.complete;
                     json!({"examined":step.examined,"skipped":step.skipped,
                         "imported":step.imported,"complete":false,"enriching":step.complete,
@@ -716,14 +831,18 @@ impl Owner {
             }
             Command::Execute { handle, action } => {
                 let revoked_source = match &action {
-                    Action::SetSourceAvailability { source, availability, .. }
-                        if availability != "available" => Some(source.clone()),
+                    Action::SetSourceAvailability {
+                        source,
+                        availability,
+                        ..
+                    } if availability != "available" => Some(source.clone()),
                     _ => None,
                 };
                 let library = self.library(&handle)?;
                 let result = execute(library, action).map_err(|e| e.to_string())?;
                 if let Some(source) = revoked_source {
-                    self.documents.retain(|_, binding| binding.source_id != source);
+                    self.documents
+                        .retain(|_, binding| binding.source_id != source);
                 }
                 Ok(result)
             }
@@ -765,7 +884,9 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             json!(library.set_source_availability(&source, counter(&generation)?, &availability)?)
         }
         Action::BrowseIndex { scope } => library.browse_index(&scope)?,
-        Action::MetadataByIds { asset_ids } => serde_json::to_value(library.metadata_by_ids(&asset_ids)?)?,
+        Action::MetadataByIds { asset_ids } => {
+            serde_json::to_value(library.metadata_by_ids(&asset_ids)?)?
+        }
         Action::Asset { asset_id } => json!(library.asset(&asset_id)?),
         Action::TrackDetails { asset_id } => library.track_details(&asset_id)?,
         Action::CreateSource {} => json!({"sourceId":library.create_source()?}),
@@ -795,20 +916,44 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.fail(&source, counter(&generation)?)?;
             Value::Null
         }
-        Action::FoldersPage { source, after_id, limit } =>
-            json!(library.folders_page(&source, after_id.as_deref(), limit)?),
-        Action::FolderTracks { source, directory_id, after_id, limit } =>
-            json!(library.folder_tracks(&source, &directory_id, after_id.as_deref(), limit)?),
-        Action::AlbumGroupsPage { source, after_key, limit } =>
-            json!(library.album_groups_page(&source, after_key.as_deref(), limit)?),
-        Action::AlbumGroupTracks { source, key, after_id, limit } =>
-            json!(library.album_group_tracks(&source, &key, after_id.as_deref(), limit)?),
-        Action::AlbumCandidatesPage { source, after_id, limit } =>
-            json!(library.album_candidates_page(&source, after_id.as_deref(), limit)?),
-        Action::ArtistsPage { source, after_name, limit } =>
-            json!(library.artists_page(&source, after_name.as_deref(), limit)?),
-        Action::ArtistTracks { source, artist, after_id, limit } =>
-            json!(library.artist_tracks(&source, &artist, after_id.as_deref(), limit)?),
+        Action::FoldersPage {
+            source,
+            after_id,
+            limit,
+        } => json!(library.folders_page(&source, after_id.as_deref(), limit)?),
+        Action::FolderTracks {
+            source,
+            directory_id,
+            after_id,
+            limit,
+        } => json!(library.folder_tracks(&source, &directory_id, after_id.as_deref(), limit)?),
+        Action::AlbumGroupsPage {
+            source,
+            after_key,
+            limit,
+        } => json!(library.album_groups_page(&source, after_key.as_deref(), limit)?),
+        Action::AlbumGroupTracks {
+            source,
+            key,
+            after_id,
+            limit,
+        } => json!(library.album_group_tracks(&source, &key, after_id.as_deref(), limit)?),
+        Action::AlbumCandidatesPage {
+            source,
+            after_id,
+            limit,
+        } => json!(library.album_candidates_page(&source, after_id.as_deref(), limit)?),
+        Action::ArtistsPage {
+            source,
+            after_name,
+            limit,
+        } => json!(library.artists_page(&source, after_name.as_deref(), limit)?),
+        Action::ArtistTracks {
+            source,
+            artist,
+            after_id,
+            limit,
+        } => json!(library.artist_tracks(&source, &artist, after_id.as_deref(), limit)?),
         Action::MetadataPage {
             source,
             after_id,
@@ -817,7 +962,11 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
         Action::FavoriteCount {} => json!(library.favorite_count()?),
         Action::IsFavorite { track_id } => json!(library.is_favorite(&track_id)?),
         Action::CreatePlaylist { title } => json!(library.create_playlist(&title)?),
-        Action::CreatePlaylistWithTrack { title, track_id, asset_id } => json!(library.create_playlist_with_track(&title, &track_id, &asset_id)?),
+        Action::CreatePlaylistWithTrack {
+            title,
+            track_id,
+            asset_id,
+        } => json!(library.create_playlist_with_track(&title, &track_id, &asset_id)?),
         Action::Playlist { id } => json!(library.playlist(&id)?),
         Action::Playlists { after_id, limit } => {
             json!(library.playlists(after_id.as_deref(), limit)?)
@@ -866,12 +1015,18 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             library.set_favorite(&track_id, &asset_id, favorite)?;
             Value::Null
         }
-        Action::FolderPlayback { source, directory_id } => library.folder_playback(&source, &directory_id)?,
+        Action::FolderPlayback {
+            source,
+            directory_id,
+        } => library.folder_playback(&source, &directory_id)?,
         Action::AlbumPlayback { source, key } => library.album_playback(&source, &key)?,
         Action::ArtistPlayback { source, artist } => library.artist_playback(&source, &artist)?,
         Action::FavoritesPlayback { query } => library.favorites_playback(query.as_deref())?,
-        Action::AllMetadataPage { query, after_id, limit } =>
-            json!(library.all_metadata_page(query.as_deref(), after_id.as_deref(), limit)?),
+        Action::AllMetadataPage {
+            query,
+            after_id,
+            limit,
+        } => json!(library.all_metadata_page(query.as_deref(), after_id.as_deref(), limit)?),
         Action::AllFavoritesPage {
             query,
             after_id,

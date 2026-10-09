@@ -5,14 +5,14 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
+mod albums;
+pub mod alphabetic;
+mod artists;
 pub mod directory;
 pub mod directory_import;
-mod albums;
-mod artists;
 mod favorites;
 mod folders;
 mod metadata;
-pub mod alphabetic;
 mod playlists;
 mod sources;
 pub use albums::{AlbumCandidateEntry, AlbumGroup};
@@ -241,20 +241,39 @@ impl Library {
     /// Parent membership supplied by a path scanner or an OS document adapter.
     /// This never infers a parent from an asset URI.
     pub fn commit_directory_batch(
-        &mut self, source: &str, generation: u64, sequence: u64,
-        observations: Vec<Observation>, complete: bool,
+        &mut self,
+        source: &str,
+        generation: u64,
+        sequence: u64,
+        observations: Vec<Observation>,
+        complete: bool,
         locations: &[directory::DirectoryLocation],
     ) -> Result<Commit> {
-        if observations.len() != locations.len() || observations.iter().zip(locations).any(|(o,l)|
-            o.locator != l.locator || l.directory_id.is_empty()) {
+        if observations.len() != locations.len()
+            || observations
+                .iter()
+                .zip(locations)
+                .any(|(o, l)| o.locator != l.locator || l.directory_id.is_empty())
+        {
             return Err(Error::InvalidInput);
         }
-        self.commit_batch_inner(source, generation, sequence, observations, complete, Some(locations))
+        self.commit_batch_inner(
+            source,
+            generation,
+            sequence,
+            observations,
+            complete,
+            Some(locations),
+        )
     }
 
     fn commit_batch_inner(
-        &mut self, source: &str, generation: u64, sequence: u64,
-        observations: Vec<Observation>, complete: bool,
+        &mut self,
+        source: &str,
+        generation: u64,
+        sequence: u64,
+        observations: Vec<Observation>,
+        complete: bool,
         locations: Option<&[directory::DirectoryLocation]>,
     ) -> Result<Commit> {
         // Bound before serialization or opening a transaction.
@@ -361,7 +380,8 @@ impl Library {
                     params![source, location.locator, location.directory_id, location.relative_directory])?;
                 let asset: String = tx.query_row(
                     "SELECT id FROM assets WHERE source_id=?1 AND locator=?2",
-                    params![source, location.locator], |r| r.get(0),
+                    params![source, location.locator],
+                    |r| r.get(0),
                 )?;
                 albums::index_current_asset(&tx, source, &asset)?;
             }

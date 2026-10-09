@@ -20,21 +20,48 @@ pub struct LxNetwork {
 
 impl LxNetwork {
     pub fn with_workspace(workspace: crate::workspace_transport::WorkspaceTransport) -> Self {
-        Self { workspace, ..Default::default() }
+        Self {
+            workspace,
+            ..Default::default()
+        }
     }
     /// A disposable resolver context inherits one native download chain.
     /// Its cached client must never share an ordinary host's redirect policy.
-    pub fn for_download(&self, task: &crate::workspace_transport::WorkspaceRequestGuard) -> Result<Self, String> {
+    pub fn for_download(
+        &self,
+        task: &crate::workspace_transport::WorkspaceRequestGuard,
+    ) -> Result<Self, String> {
         task.current_download()?;
         let state = self.state.lock().map_err(|_| "LX network state poisoned")?;
-        Ok(Self { state: Arc::new(Mutex::new(State { proxy: state.proxy.clone(), probe: state.probe, client: None })), workspace: self.workspace.clone(), task: Some(task.clone()) })
+        Ok(Self {
+            state: Arc::new(Mutex::new(State {
+                proxy: state.proxy.clone(),
+                probe: state.probe,
+                client: None,
+            })),
+            workspace: self.workspace.clone(),
+            task: Some(task.clone()),
+        })
     }
     pub fn allowed(&self) -> bool {
-        self.task.as_ref().map_or_else(|| self.workspace.allowed(), |task| task.is_current())
+        self.task
+            .as_ref()
+            .map_or_else(|| self.workspace.allowed(), |task| task.is_current())
     }
-    pub fn admit(&self, capability: baka_core::workspace::NetworkCapability) -> Result<crate::workspace_transport::WorkspaceRequest, String> {
+    pub fn admit(
+        &self,
+        capability: baka_core::workspace::NetworkCapability,
+    ) -> Result<crate::workspace_transport::WorkspaceRequest, String> {
         match &self.task {
-            Some(task) if matches!(capability, baka_core::workspace::NetworkCapability::Plugin | baka_core::workspace::NetworkCapability::Stream) => task.admit_followup(),
+            Some(task)
+                if matches!(
+                    capability,
+                    baka_core::workspace::NetworkCapability::Plugin
+                        | baka_core::workspace::NetworkCapability::Stream
+                ) =>
+            {
+                task.admit_followup()
+            }
             Some(_) => Err("workspace_download_invalid_child_capability".into()),
             None => self.workspace.admit(capability),
         }
@@ -68,7 +95,10 @@ impl LxNetwork {
         }
         let mut builder =
             Client::builder().redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if !task.as_ref().map_or_else(|| policy.allowed(), |task| task.is_current()) {
+                if !task
+                    .as_ref()
+                    .map_or_else(|| policy.allowed(), |task| task.is_current())
+                {
                     attempt.error("workspace_network_disabled")
                 } else if !matches!(attempt.url().scheme(), "http" | "https") {
                     attempt.error("LX redirect protocol is not accepted")
@@ -95,9 +125,7 @@ impl LxNetwork {
     pub async fn probe(&self, url: &str) -> Result<(), (String, bool)> {
         self.admit(baka_core::workspace::NetworkCapability::Stream)
             .map_err(|e| (e, false))?
-            .run(async {
-                Ok(self.probe_transport(url).await)
-            })
+            .run(async { Ok(self.probe_transport(url).await) })
             .await
             .map_err(|e| (e, false))?
     }

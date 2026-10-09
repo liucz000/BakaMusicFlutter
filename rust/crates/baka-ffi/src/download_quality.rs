@@ -1,10 +1,12 @@
-use std::ffi::c_char;
 use serde_json::Value;
+use std::ffi::c_char;
 
 // Desktop getQualityOrder: nearest quality first, then the other direction.
 fn order(preferred: &str, policy: &str) -> Vec<String> {
     let mut result = vec![preferred.to_owned()];
-    if policy == "skip" { return result; }
+    if policy == "skip" {
+        return result;
+    }
     let ladder = super::quality_request::ORDER;
     let Some(index) = ladder.iter().position(|q| *q == preferred) else {
         return result; // Custom qualities have no known relative rank.
@@ -26,9 +28,13 @@ pub unsafe extern "C" fn baka_download_quality_order(input: *const c_char) -> *m
     let result = std::panic::catch_unwind(|| {
         let raw = unsafe { super::read_str(input, "input")? };
         let value: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        let preferred = value["preferred"].as_str().ok_or("missing preferred quality")?;
+        let preferred = value["preferred"]
+            .as_str()
+            .ok_or("missing preferred quality")?;
         let policy = value["policy"].as_str().unwrap_or("skip");
-        if !["lower", "higher", "skip"].contains(&policy) { return Err("invalid policy".into()); }
+        if !["lower", "higher", "skip"].contains(&policy) {
+            return Err("invalid policy".into());
+        }
         super::to_c_string(serde_json::json!(order(preferred, policy)).to_string())
     });
     match result {
@@ -48,8 +54,14 @@ mod tests {
     use super::*;
     #[test]
     fn desktop_direction_order() {
-        assert_eq!(&order("320k", "lower")[..5], ["320k", "192k", "128k", "96k", "flac"]);
-        assert_eq!(&order("320k", "higher")[..4], ["320k", "flac", "flac24bit", "hires"]);
+        assert_eq!(
+            &order("320k", "lower")[..5],
+            ["320k", "192k", "128k", "96k", "flac"]
+        );
+        assert_eq!(
+            &order("320k", "higher")[..4],
+            ["320k", "flac", "flac24bit", "hires"]
+        );
         assert_eq!(order("flac", "skip"), ["flac"]);
         assert_eq!(order("custom", "higher"), ["custom"]);
         for quality in super::super::quality_request::ORDER {
@@ -57,7 +69,13 @@ mod tests {
                 let ordered = order(quality, policy);
                 assert_eq!(ordered[0], quality);
                 assert_eq!(ordered.len(), 12);
-                assert_eq!(ordered.iter().collect::<std::collections::HashSet<_>>().len(), 12);
+                assert_eq!(
+                    ordered
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len(),
+                    12
+                );
             }
         }
     }

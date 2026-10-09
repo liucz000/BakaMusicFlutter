@@ -117,9 +117,7 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        return Ok(
-            json!({"choices": choices_with_policy(&track, allowed, true), "track": track}),
-        );
+        return Ok(json!({"choices": choices_with_policy(&track, allowed, true), "track": track}));
     }
     if let Ok(Ok(Value::Object(info))) = tokio::time::timeout(
         std::time::Duration::from_secs(10),

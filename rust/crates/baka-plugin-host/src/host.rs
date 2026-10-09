@@ -17,8 +17,8 @@ use rquickjs::{
     function::Rest,
 };
 
-use crate::shim::{self, js::CJS_GLOBALS_JS};
 use crate::lifecycle::Lifecycle;
+use crate::shim::{self, js::CJS_GLOBALS_JS};
 
 /// Plugins can allocate a lot while parsing a big search response, but a
 /// runaway script must not take the app down with it.
@@ -151,8 +151,9 @@ impl PluginHost {
         let interrupt_deadline = deadline.clone();
         runtime
             .set_interrupt_handler(Some(Box::new(move || {
-                interrupt_lifecycle.is_stopped() || std::time::Instant::now()
-                    > *interrupt_deadline.lock().unwrap_or_else(|p| p.into_inner())
+                interrupt_lifecycle.is_stopped()
+                    || std::time::Instant::now()
+                        > *interrupt_deadline.lock().unwrap_or_else(|p| p.into_inner())
             })))
             .await;
 
@@ -216,13 +217,21 @@ impl PluginHost {
 
     /// Disposable foreground resolvers do not retain an LX background executor.
     pub fn stop_background_driver(&self) {
-        if let Some(abort) = self.background_abort.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        if let Some(abort) = self
+            .background_abort
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
             abort.abort();
         }
     }
 
     async fn run<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
-        self.lifecycle.run(work).await.map_err(|_| BakaError::js(self.id.as_str(), "plugin_host_stopped"))?
+        self.lifecycle
+            .run(work)
+            .await
+            .map_err(|_| BakaError::js(self.id.as_str(), "plugin_host_stopped"))?
     }
 
     fn reset_deadline(&self) {
@@ -236,10 +245,17 @@ impl PluginHost {
     pub fn background_driver(&self) -> impl Future<Output = ()> + Send + 'static {
         let (abort, cancellation) = futures_util::future::AbortHandle::new_pair();
         {
-            let mut background = self.background_abort.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(previous) = background.replace(abort) { previous.abort(); }
+            let mut background = self
+                .background_abort
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if let Some(previous) = background.replace(abort) {
+                previous.abort();
+            }
             if self.lifecycle.is_stopped() {
-                if let Some(abort) = background.as_ref() { abort.abort(); }
+                if let Some(abort) = background.as_ref() {
+                    abort.abort();
+                }
             }
         }
         let driver = self.runtime.drive();
@@ -291,7 +307,10 @@ impl PluginHost {
         self.run(self.resolve_lx_media_inner(args)).await
     }
 
-    async fn resolve_lx_media_inner(&self, args: &[serde_json::Value]) -> Result<serde_json::Value> {
+    async fn resolve_lx_media_inner(
+        &self,
+        args: &[serde_json::Value],
+    ) -> Result<serde_json::Value> {
         for attempt in 0..2 {
             let source = self.call_entry("getMediaSource", args).await?;
             if !self.lx_network.probes_enabled() {
@@ -436,10 +455,16 @@ impl PluginHost {
         name: &str,
         timeout: std::time::Duration,
     ) -> Result<()> {
-        self.run(self.load_lx_script_inner(source, name, timeout)).await
+        self.run(self.load_lx_script_inner(source, name, timeout))
+            .await
     }
 
-    async fn load_lx_script_inner(&self, source: &str, name: &str, timeout: std::time::Duration) -> Result<()> {
+    async fn load_lx_script_inner(
+        &self,
+        source: &str,
+        name: &str,
+        timeout: std::time::Duration,
+    ) -> Result<()> {
         if source.len() > 5 * 1024 * 1024 {
             return Err(BakaError::js(
                 self.id.as_str(),
@@ -496,7 +521,11 @@ impl PluginHost {
         self.run(self.call_entry_inner(name, args)).await
     }
 
-    async fn call_entry_inner(&self, name: &str, args: &[serde_json::Value]) -> Result<serde_json::Value> {
+    async fn call_entry_inner(
+        &self,
+        name: &str,
+        args: &[serde_json::Value],
+    ) -> Result<serde_json::Value> {
         self.reset_deadline();
         let id = self.id.clone();
         let name_for_err = name.to_string();

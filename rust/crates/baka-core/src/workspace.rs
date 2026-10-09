@@ -93,16 +93,23 @@ pub struct CurrentStream {
 
 impl CurrentStream {
     pub fn new(permit: Permit, chain: u64, playback_session: String, track: Value) -> Self {
-        Self { permit, chain: chain.to_string(), playback_session, track }
+        Self {
+            permit,
+            chain: chain.to_string(),
+            playback_session,
+            track,
+        }
     }
     pub fn matches(&self, permit: &Permit, chain: u64) -> bool {
-        self.chain == chain.to_string()
-            && &self.permit == permit
+        self.chain == chain.to_string() && &self.permit == permit
     }
     fn valid(&self) -> bool {
         self.chain.parse::<u64>().is_ok_and(|v| v > 0)
-            && !self.playback_session.is_empty() && self.playback_session.len() <= 128
-            && self.track["platform"].as_str().is_some_and(|v| !v.is_empty() && v != "__local_library__")
+            && !self.playback_session.is_empty()
+            && self.playback_session.len() <= 128
+            && self.track["platform"]
+                .as_str()
+                .is_some_and(|v| !v.is_empty() && v != "__local_library__")
             && self.track.as_object().is_some_and(|value| value.len() == 2)
             && (self.track["id"].is_string() || self.track["id"].is_number())
     }
@@ -114,12 +121,23 @@ impl CurrentStream {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Transition {
-    Unlock { confirmed: bool },
-    Switch { mode: Mode },
-    Startup { mode: StartupMode },
+    Unlock {
+        confirmed: bool,
+    },
+    Switch {
+        mode: Mode,
+    },
+    Startup {
+        mode: StartupMode,
+    },
     Relock {},
-    ContinueStream { stream: CurrentStream },
-    ContinueTasks { stream: Option<CurrentStream>, downloads: Vec<CurrentDownload> },
+    ContinueStream {
+        stream: CurrentStream,
+    },
+    ContinueTasks {
+        stream: Option<CurrentStream>,
+        downloads: Vec<CurrentDownload>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -316,8 +334,9 @@ impl Workspace {
                 next.current_downloads.clear();
             }
             Transition::ContinueTasks { stream, downloads } => {
-                if stream.as_ref().is_some_and(|stream| !stream.valid()
-                    || !self.permits(&stream.permit, NetworkCapability::Stream)) {
+                if stream.as_ref().is_some_and(|stream| {
+                    !stream.valid() || !self.permits(&stream.permit, NetworkCapability::Stream)
+                }) {
                     return Err("workspace_current_stream_invalid".into());
                 }
                 self.validate_downloads(&downloads, stream.is_some())?;
@@ -327,8 +346,11 @@ impl Workspace {
                 next.current_downloads = downloads;
             }
         }
-        if next.preferences != self.preferences || next.active != self.active || next.current_stream != self.current_stream
-            || next.current_downloads != self.current_downloads {
+        if next.preferences != self.preferences
+            || next.active != self.active
+            || next.current_stream != self.current_stream
+            || next.current_downloads != self.current_downloads
+        {
             next.revision = self
                 .revision
                 .checked_add(1)
@@ -370,17 +392,38 @@ impl Workspace {
 
     /// Only existing native requests/followups may consult this exception.
     /// General permit acquisition and checks remain disabled in local mode.
-    pub fn permits_chain(&self, permit: &Permit, capability: NetworkCapability, chain: u64) -> bool {
-        self.permits(permit, capability) || (!self.faulted && self.ready && !self.activation_pending
-            && self.preferences.online_unlocked && self.active == Mode::Local
-            && ((capability == NetworkCapability::Stream && permit.capability == NetworkCapability::Stream
-                && self.current_stream.as_ref().is_some_and(|stream| stream.matches(permit, chain)))
-                || (capability == NetworkCapability::Download && permit.capability == NetworkCapability::Download
-                    && self.current_downloads.iter().any(|download| download.matches(permit, chain)))))
+    pub fn permits_chain(
+        &self,
+        permit: &Permit,
+        capability: NetworkCapability,
+        chain: u64,
+    ) -> bool {
+        self.permits(permit, capability)
+            || (!self.faulted
+                && self.ready
+                && !self.activation_pending
+                && self.preferences.online_unlocked
+                && self.active == Mode::Local
+                && ((capability == NetworkCapability::Stream
+                    && permit.capability == NetworkCapability::Stream
+                    && self
+                        .current_stream
+                        .as_ref()
+                        .is_some_and(|stream| stream.matches(permit, chain)))
+                    || (capability == NetworkCapability::Download
+                        && permit.capability == NetworkCapability::Download
+                        && self
+                            .current_downloads
+                            .iter()
+                            .any(|download| download.matches(permit, chain)))))
     }
 
     pub fn release_stream(&mut self, playback_session: &str) -> Result<Value, String> {
-        if self.current_stream.as_ref().is_some_and(|stream| stream.playback_session == playback_session) {
+        if self
+            .current_stream
+            .as_ref()
+            .is_some_and(|stream| stream.playback_session == playback_session)
+        {
             // Exhaustion must not leave an exception active.
             self.current_stream = None;
             self.revision = self.revision.checked_add(1).ok_or_else(|| {
@@ -403,8 +446,15 @@ impl Workspace {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
     Snapshot {},
-    ReleaseStream { #[serde(rename = "playbackSession")] playback_session: String },
-    ReleaseDownload { #[serde(rename = "taskId")] task_id: String, generation: String },
+    ReleaseStream {
+        #[serde(rename = "playbackSession")]
+        playback_session: String,
+    },
+    ReleaseDownload {
+        #[serde(rename = "taskId")]
+        task_id: String,
+        generation: String,
+    },
     Fault {},
     Restore {
         preferences: Value,
@@ -451,11 +501,16 @@ impl Workspace {
         match envelope.command {
             Command::Snapshot {} => Ok(self.snapshot()),
             Command::ReleaseStream { playback_session } => self.release_stream(&playback_session),
-            Command::ReleaseDownload { task_id, generation } => self.release_download(&task_id, &generation),
+            Command::ReleaseDownload {
+                task_id,
+                generation,
+            } => self.release_download(&task_id, &generation),
             Command::Fault {} => Ok(self.fault()),
             Command::Restore { preferences } => self.restore(preferences),
             Command::RestoreDeferred { preferences } => self.restore_deferred(preferences),
-            Command::RestoreLocalDeferred { preferences } => self.restore_local_deferred(preferences),
+            Command::RestoreLocalDeferred { preferences } => {
+                self.restore_local_deferred(preferences)
+            }
             Command::ActivateRestored { revision } => self.activate_restored(&revision),
             Command::Prepare { transition } => self.prepare(transition),
             Command::Commit {
@@ -543,7 +598,12 @@ mod tests {
     #[test]
     fn explicitly_local_startup_still_overrides_last_online_mode() {
         let mut state = online();
-        apply(&mut state, Transition::Startup { mode: StartupMode::Local });
+        apply(
+            &mut state,
+            Transition::Startup {
+                mode: StartupMode::Local,
+            },
+        );
         let mut cold = Workspace::default();
         cold.restore(json!(state.preferences)).unwrap();
         assert!(cold.preferences.online_unlocked);
@@ -561,12 +621,18 @@ mod tests {
         apply(&mut state, Transition::Switch { mode: Mode::Online });
         apply(&mut state, Transition::Switch { mode: Mode::Local });
         let mut cold = Workspace::default();
-        cold.restore_local_deferred(json!(state.preferences)).unwrap();
+        cold.restore_local_deferred(json!(state.preferences))
+            .unwrap();
         assert_eq!(cold.startup_target(), Mode::Online);
         assert_eq!(cold.active, Mode::Local);
         assert!(!cold.network_allowed());
         // Repeated confirmation must not overwrite an explicit preference.
-        apply(&mut state, Transition::Startup { mode: StartupMode::RememberLast });
+        apply(
+            &mut state,
+            Transition::Startup {
+                mode: StartupMode::RememberLast,
+            },
+        );
         apply(&mut state, Transition::Unlock { confirmed: true });
         assert_eq!(state.preferences.startup_mode, StartupMode::RememberLast);
     }
@@ -787,7 +853,12 @@ mod tests {
     fn current_stream_is_volatile_exactly_scoped_and_never_a_new_permit() {
         let mut state = online();
         let permit = state.permit(NetworkCapability::Stream).unwrap();
-        let stream = CurrentStream::new(permit.clone(), 7, "player-1".into(), json!({"platform":"test","id":3}));
+        let stream = CurrentStream::new(
+            permit.clone(),
+            7,
+            "player-1".into(),
+            json!({"platform":"test","id":3}),
+        );
         let event = Transition::ContinueStream { stream };
         let prepared = state.prepare(event.clone()).unwrap();
         assert_eq!(state.snapshot()["currentStream"], Value::Null);
@@ -812,10 +883,24 @@ mod tests {
 
     #[test]
     fn every_exit_or_same_local_pause_clears_current_stream() {
-        for exit in [Transition::Switch { mode: Mode::Local }, Transition::Switch { mode: Mode::Online }, Transition::Relock {}] {
+        for exit in [
+            Transition::Switch { mode: Mode::Local },
+            Transition::Switch { mode: Mode::Online },
+            Transition::Relock {},
+        ] {
             let mut state = online();
             let permit = state.permit(NetworkCapability::Stream).unwrap();
-            apply(&mut state, Transition::ContinueStream { stream: CurrentStream::new(permit.clone(), 1, "p".into(), json!({"platform":"test","id":"track"})) });
+            apply(
+                &mut state,
+                Transition::ContinueStream {
+                    stream: CurrentStream::new(
+                        permit.clone(),
+                        1,
+                        "p".into(),
+                        json!({"platform":"test","id":"track"}),
+                    ),
+                },
+            );
             let revision = state.snapshot()["revision"].clone();
             apply(&mut state, exit);
             assert_eq!(state.snapshot()["currentStream"], Value::Null);
@@ -824,7 +909,17 @@ mod tests {
         }
         let mut state = online();
         let permit = state.permit(NetworkCapability::Stream).unwrap();
-        apply(&mut state, Transition::ContinueStream { stream: CurrentStream::new(permit.clone(), 1, "p".into(), json!({"platform":"test","id":1})) });
+        apply(
+            &mut state,
+            Transition::ContinueStream {
+                stream: CurrentStream::new(
+                    permit.clone(),
+                    1,
+                    "p".into(),
+                    json!({"platform":"test","id":1}),
+                ),
+            },
+        );
         state.fault();
         assert_eq!(state.snapshot()["currentStream"], Value::Null);
         assert!(!state.permits_chain(&permit, NetworkCapability::Stream, 1));
@@ -834,13 +929,22 @@ mod tests {
     fn stream_release_counter_exhaustion_still_closes_the_exception() {
         let mut state = online();
         let permit = state.permit(NetworkCapability::Stream).unwrap();
-        apply(&mut state, Transition::ContinueStream { stream: CurrentStream::new(permit.clone(), 1, "p".into(), json!({"platform":"test","id":1})) });
+        apply(
+            &mut state,
+            Transition::ContinueStream {
+                stream: CurrentStream::new(
+                    permit.clone(),
+                    1,
+                    "p".into(),
+                    json!({"platform":"test","id":1}),
+                ),
+            },
+        );
         state.revision = u64::MAX;
         assert!(state.release_stream("p").is_err());
         assert!(state.snapshot()["faulted"].as_bool().unwrap());
         assert!(!state.permits_chain(&permit, NetworkCapability::Stream, 1));
     }
-
 }
 
 #[cfg(test)]

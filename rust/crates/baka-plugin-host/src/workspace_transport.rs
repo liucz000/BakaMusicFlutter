@@ -5,7 +5,10 @@ use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 use serde_json::Value;
 use std::{
     future::Future,
-    sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Default)]
@@ -27,9 +30,16 @@ struct Request {
 
 impl State {
     fn current(&self, request: &Request) -> bool {
-        if request.retired.load(Ordering::Acquire) { return false; }
+        if request.retired.load(Ordering::Acquire) {
+            return false;
+        }
         match &request.permit {
-            Some(permit) => self.managed && self.policy.permits_chain(permit, request.capability, request.chain),
+            Some(permit) => {
+                self.managed
+                    && self
+                        .policy
+                        .permits_chain(permit, request.capability, request.chain)
+            }
             None => !self.managed,
         }
     }
@@ -55,58 +65,106 @@ impl WorkspaceRequestGuard {
     /// A stream range/decoder read retains this request's original capability
     /// and epoch. It must never acquire a permit from the new active mode.
     pub fn admit_followup(&self) -> Result<WorkspaceRequest, String> {
-        let mut state = self.transport.0.lock().map_err(|_| "workspace_policy_poisoned")?;
-        if !state.current(&self.request) { return Err("workspace_request_expired".into()); }
-        Ok(self.transport.register(&mut state, self.request.capability,
-            self.request.permit.clone(), self.request.chain, self.request.download.clone(), Some(self.request.retired.clone())))
+        let mut state = self
+            .transport
+            .0
+            .lock()
+            .map_err(|_| "workspace_policy_poisoned")?;
+        if !state.current(&self.request) {
+            return Err("workspace_request_expired".into());
+        }
+        Ok(self.transport.register(
+            &mut state,
+            self.request.capability,
+            self.request.permit.clone(),
+            self.request.chain,
+            self.request.download.clone(),
+            Some(self.request.retired.clone()),
+        ))
     }
 
     /// The playback owner supplies the installed session/track identity. A
     /// caller cannot acquire a fresh stream through this descriptor.
-    pub fn current_stream(&self, playback_session: String, track: Value) -> Result<CurrentStream, String> {
+    pub fn current_stream(
+        &self,
+        playback_session: String,
+        track: Value,
+    ) -> Result<CurrentStream, String> {
         self.publish(|| {
             if self.request.capability != NetworkCapability::Stream {
                 return Err("workspace_current_stream_invalid".into());
             }
-            let permit = self.request.permit.clone().ok_or("workspace_current_stream_unmanaged")?;
-            Ok(CurrentStream::new(permit, self.request.chain, playback_session, track))
+            let permit = self
+                .request
+                .permit
+                .clone()
+                .ok_or("workspace_current_stream_unmanaged")?;
+            Ok(CurrentStream::new(
+                permit,
+                self.request.chain,
+                playback_session,
+                track,
+            ))
         })
     }
 
     /// Identity comes from native admission, never from the selection payload.
     pub fn current_download(&self) -> Result<CurrentDownload, String> {
-        self.publish(|| self.request.download.clone().ok_or_else(|| "workspace_current_download_unowned".into()))
+        self.publish(|| {
+            self.request
+                .download
+                .clone()
+                .ok_or_else(|| "workspace_current_download_unowned".into())
+        })
     }
 
     /// Retire the task chain even while general online capabilities remain open.
     /// Children share the terminal flag; release cannot leave an orphaned body.
     pub fn retire_download_task(&self) -> Result<Value, String> {
-        let download = self.request.download.as_ref().ok_or("workspace_current_download_unowned")?;
-        let mut state = self.transport.0.lock().map_err(|_| "workspace_policy_poisoned")?;
+        let download = self
+            .request
+            .download
+            .as_ref()
+            .ok_or("workspace_current_download_unowned")?;
+        let mut state = self
+            .transport
+            .0
+            .lock()
+            .map_err(|_| "workspace_policy_poisoned")?;
         self.request.retired.store(true, Ordering::Release);
         for request in state.active.iter().filter_map(Weak::upgrade) {
-            if request.chain == self.request.chain { request.abort.abort(); }
+            if request.chain == self.request.chain {
+                request.abort.abort();
+            }
         }
         let (task_id, generation) = download.identity();
         let result = state.policy.release_download(task_id, generation);
         // A failed release can fault policy (for example revision exhaustion).
         // Invalidate all affected owners, not only this task's children.
         for request in state.active.iter().filter_map(Weak::upgrade) {
-            if !state.current(&request) { request.abort.abort(); }
+            if !state.current(&request) {
+                request.abort.abort();
+            }
         }
         result
     }
 
     pub fn release_current_download(&self) -> Result<Value, String> {
-        let download = self.request.download.as_ref().ok_or("workspace_current_download_unowned")?;
+        let download = self
+            .request
+            .download
+            .as_ref()
+            .ok_or("workspace_current_download_unowned")?;
         let (task_id, generation) = download.identity();
-        self.transport.command(serde_json::json!({"version":1,"command":{
+        self.transport
+            .command(serde_json::json!({"version":1,"command":{
             "op":"releaseDownload","taskId":task_id,"generation":generation}}))
     }
 
     /// Playback completion/new selection releases only this session's exception.
     pub fn release_current_stream(&self, playback_session: &str) -> Result<Value, String> {
-        self.transport.command(serde_json::json!({"version":1,"command":{
+        self.transport
+            .command(serde_json::json!({"version":1,"command":{
             "op":"releaseStream","playbackSession":playback_session}}))
     }
 
@@ -158,50 +216,94 @@ impl WorkspaceTransport {
     /// Command processing and invalidation share the same lock as admission.
     /// A malformed command does not opt a legacy engine into managed mode.
     pub fn command(&self, value: Value) -> Result<Value, String> {
-        self.command_impl(value, None::<fn(Option<WorkspaceRequestGuard>) -> Result<(), String>>)
+        self.command_impl(
+            value,
+            None::<fn(Option<WorkspaceRequestGuard>) -> Result<(), String>>,
+        )
     }
 
     /// Registry effects share the admission lock with the committed policy.
     /// Observers must not re-enter transport APIs or wait for JavaScript.
-    pub fn command_observe(&self, value: Value, observe: impl FnOnce(Option<WorkspaceRequestGuard>) -> Result<(), String>) -> Result<Value, String> {
+    pub fn command_observe(
+        &self,
+        value: Value,
+        observe: impl FnOnce(Option<WorkspaceRequestGuard>) -> Result<(), String>,
+    ) -> Result<Value, String> {
         self.command_impl(value, Some(observe))
     }
 
-    fn command_impl(&self, value: Value, observe: Option<impl FnOnce(Option<WorkspaceRequestGuard>) -> Result<(), String>>) -> Result<Value, String> {
+    fn command_impl(
+        &self,
+        value: Value,
+        observe: Option<impl FnOnce(Option<WorkspaceRequestGuard>) -> Result<(), String>>,
+    ) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
         // Continue only a chain still owned by an admitted native request.
         // The descriptor alone cannot create or revive a request chain.
         if value["command"]["transition"]["type"] == "continueStream" {
-            let stream: CurrentStream = serde_json::from_value(value["command"]["transition"]["stream"].clone())
-                .map_err(|_| "workspace_current_stream_invalid")?;
-            if !state.active.iter().filter_map(Weak::upgrade).any(|request|
-                state.current(&request) && request.capability == NetworkCapability::Stream
-                    && request.permit.as_ref().is_some_and(|permit| stream.matches(permit, request.chain))) {
+            let stream: CurrentStream =
+                serde_json::from_value(value["command"]["transition"]["stream"].clone())
+                    .map_err(|_| "workspace_current_stream_invalid")?;
+            if !state
+                .active
+                .iter()
+                .filter_map(Weak::upgrade)
+                .any(|request| {
+                    state.current(&request)
+                        && request.capability == NetworkCapability::Stream
+                        && request
+                            .permit
+                            .as_ref()
+                            .is_some_and(|permit| stream.matches(permit, request.chain))
+                })
+            {
                 return Err("workspace_current_stream_expired".into());
             }
         }
         if value["command"]["transition"]["type"] == "continueTasks" {
-            let downloads: Vec<CurrentDownload> = serde_json::from_value(value["command"]["transition"]["downloads"].clone())
-                .map_err(|_| "workspace_current_download_invalid")?;
-            if downloads.len() > 128 { return Err("workspace_current_download_invalid".into()); }
+            let downloads: Vec<CurrentDownload> =
+                serde_json::from_value(value["command"]["transition"]["downloads"].clone())
+                    .map_err(|_| "workspace_current_download_invalid")?;
+            if downloads.len() > 128 {
+                return Err("workspace_current_download_invalid".into());
+            }
             for download in &downloads {
-                if !state.active.iter().filter_map(Weak::upgrade).any(|request|
-                    state.current(&request) && request.download.as_ref() == Some(download)) {
+                if !state
+                    .active
+                    .iter()
+                    .filter_map(Weak::upgrade)
+                    .any(|request| {
+                        state.current(&request) && request.download.as_ref() == Some(download)
+                    })
+                {
                     return Err("workspace_current_download_expired".into());
                 }
             }
             if !value["command"]["transition"]["stream"].is_null() {
-                let stream: CurrentStream = serde_json::from_value(value["command"]["transition"]["stream"].clone())
-                    .map_err(|_| "workspace_current_stream_invalid")?;
-                if !state.active.iter().filter_map(Weak::upgrade).any(|request|
-                    state.current(&request) && request.capability == NetworkCapability::Stream
-                        && request.permit.as_ref().is_some_and(|permit| stream.matches(permit, request.chain))) {
+                let stream: CurrentStream =
+                    serde_json::from_value(value["command"]["transition"]["stream"].clone())
+                        .map_err(|_| "workspace_current_stream_invalid")?;
+                if !state
+                    .active
+                    .iter()
+                    .filter_map(Weak::upgrade)
+                    .any(|request| {
+                        state.current(&request)
+                            && request.capability == NetworkCapability::Stream
+                            && request
+                                .permit
+                                .as_ref()
+                                .is_some_and(|permit| stream.matches(permit, request.chain))
+                    })
+                {
                     return Err("workspace_current_stream_expired".into());
                 }
             }
         }
         let result = state.policy.command(value);
-        if result.is_ok() { state.managed = true; }
+        if result.is_ok() {
+            state.managed = true;
+        }
 
         state.active.retain(|request| request.strong_count() > 0);
         for request in state.active.iter().filter_map(Weak::upgrade) {
@@ -212,10 +314,25 @@ impl WorkspaceTransport {
         if let Some(observe) = observe.filter(|_| state.managed) {
             let guard = if state.policy.network_allowed() {
                 let permit = state.policy.permit(NetworkCapability::Plugin)?;
-                state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
+                state.next_chain = state
+                    .next_chain
+                    .checked_add(1)
+                    .ok_or("workspace_chain_exhausted")?;
                 let chain = state.next_chain;
-                Some(self.register(&mut state, NetworkCapability::Plugin, Some(permit), chain, None, None).guard())
-            } else { None };
+                Some(
+                    self.register(
+                        &mut state,
+                        NetworkCapability::Plugin,
+                        Some(permit),
+                        chain,
+                        None,
+                        None,
+                    )
+                    .guard(),
+                )
+            } else {
+                None
+            };
             observe(guard)?;
         }
         result
@@ -231,7 +348,10 @@ impl WorkspaceTransport {
 
     /// Synchronous local effects share the policy lock without issuing a network
     /// permit. The closure must not re-enter transport APIs.
-    pub fn local_effect<T>(&self, effect: impl FnOnce(bool) -> Result<T, String>) -> Result<T, String> {
+    pub fn local_effect<T>(
+        &self,
+        effect: impl FnOnce(bool) -> Result<T, String>,
+    ) -> Result<T, String> {
         let state = self.0.lock().map_err(|_| "workspace_policy_poisoned")?;
         effect(!state.managed || state.policy.network_allowed())
     }
@@ -263,11 +383,21 @@ impl WorkspaceTransport {
 
     /// A download owner reserves one original request chain for one task generation.
     /// The descriptor cannot be minted by a generic Download permit or in local mode.
-    pub fn admit_download_task(&self, permit: &Permit, task_id: String, generation: u64) -> Result<WorkspaceRequest, String> {
+    pub fn admit_download_task(
+        &self,
+        permit: &Permit,
+        task_id: String,
+        generation: u64,
+    ) -> Result<WorkspaceRequest, String> {
         if !CurrentDownload::valid_task_id(&task_id) {
             return Err("workspace_current_download_invalid".into());
         }
-        self.admit_expected(NetworkCapability::Download, Some(permit), true, Some((task_id, generation)))
+        self.admit_expected(
+            NetworkCapability::Download,
+            Some(permit),
+            true,
+            Some((task_id, generation)),
+        )
     }
 
     fn admit_expected(
@@ -291,31 +421,62 @@ impl WorkspaceTransport {
         } else {
             None
         };
-        state.next_chain = state.next_chain.checked_add(1).ok_or("workspace_chain_exhausted")?;
+        state.next_chain = state
+            .next_chain
+            .checked_add(1)
+            .ok_or("workspace_chain_exhausted")?;
         let chain = state.next_chain;
         let download = if let Some((task_id, generation)) = download_task {
-            Some(CurrentDownload::new(permit.clone().ok_or("workspace_permit_required")?, chain, task_id, generation))
-        } else { None };
+            Some(CurrentDownload::new(
+                permit.clone().ok_or("workspace_permit_required")?,
+                chain,
+                task_id,
+                generation,
+            ))
+        } else {
+            None
+        };
         Ok(self.register(&mut state, capability, permit, chain, download, None))
     }
 
-    fn register(&self, state: &mut State, capability: NetworkCapability, permit: Option<Permit>, chain: u64, download: Option<CurrentDownload>, retired: Option<Arc<AtomicBool>>) -> WorkspaceRequest {
+    fn register(
+        &self,
+        state: &mut State,
+        capability: NetworkCapability,
+        permit: Option<Permit>,
+        chain: u64,
+        download: Option<CurrentDownload>,
+        retired: Option<Arc<AtomicBool>>,
+    ) -> WorkspaceRequest {
         let (abort, registration) = AbortHandle::new_pair();
-        let request = Arc::new(Request { permit, chain, capability, abort, download, retired: retired.unwrap_or_default() });
+        let request = Arc::new(Request {
+            permit,
+            chain,
+            capability,
+            abort,
+            download,
+            retired: retired.unwrap_or_default(),
+        });
         state.active.retain(|request| request.strong_count() > 0);
         state.active.push(Arc::downgrade(&request));
         WorkspaceRequest {
-            guard: WorkspaceRequestGuard { transport: self.clone(), request },
+            guard: WorkspaceRequestGuard {
+                transport: self.clone(),
+                request,
+            },
             registration,
         }
     }
 
     /// The future is never polled when admission fails. Dropping an aborted
     /// request drops its response/body too. Re-entry cannot revive old results.
-    pub async fn run<T>(&self, capability: NetworkCapability, future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    pub async fn run<T>(
+        &self,
+        capability: NetworkCapability,
+        future: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
         self.admit(capability)?.run(future).await
     }
-
 }
 
 #[cfg(test)]
@@ -581,23 +742,61 @@ mod tests {
         let prefetch_guard = prefetch.guard();
         assert_eq!(guard.cache_scope(), prefetch_guard.cache_scope());
         let current_task = tokio::spawn(current.run(std::future::pending::<Result<(), String>>()));
-        let prefetch_task = tokio::spawn(prefetch.run(std::future::pending::<Result<(), String>>()));
-        let stream = guard.current_stream("player-1".into(), json!({"platform":"test","id":1})).unwrap();
+        let prefetch_task =
+            tokio::spawn(prefetch.run(std::future::pending::<Result<(), String>>()));
+        let stream = guard
+            .current_stream("player-1".into(), json!({"platform":"test","id":1}))
+            .unwrap();
         transition(&gate, json!({"type":"continueStream","stream":stream}));
         assert!(!gate.allowed());
         assert!(!current_task.is_finished());
-        assert!(prefetch_task.await.unwrap().unwrap_err().contains("cancelled"));
+        assert!(
+            prefetch_task
+                .await
+                .unwrap()
+                .unwrap_err()
+                .contains("cancelled")
+        );
         assert!(!prefetch_guard.is_current());
-        for capability in [NetworkCapability::Stream, NetworkCapability::Plugin, NetworkCapability::Artwork, NetworkCapability::Lyrics, NetworkCapability::Download, NetworkCapability::Update] {
+        for capability in [
+            NetworkCapability::Stream,
+            NetworkCapability::Plugin,
+            NetworkCapability::Artwork,
+            NetworkCapability::Lyrics,
+            NetworkCapability::Download,
+            NetworkCapability::Update,
+        ] {
             assert!(gate.admit(capability).is_err());
         }
         let permit: Permit = serde_json::from_value(guard.cache_scope()).unwrap();
-        assert!(gate.admit_platform(NetworkCapability::Stream, Some(&permit)).is_err());
-        assert!(guard.admit_followup().unwrap().run(async { Ok(7) }).await.is_ok());
-        command(&gate, json!({"op":"releaseStream","playbackSession":"old-session"}));
+        assert!(
+            gate.admit_platform(NetworkCapability::Stream, Some(&permit))
+                .is_err()
+        );
+        assert!(
+            guard
+                .admit_followup()
+                .unwrap()
+                .run(async { Ok(7) })
+                .await
+                .is_ok()
+        );
+        command(
+            &gate,
+            json!({"op":"releaseStream","playbackSession":"old-session"}),
+        );
         assert!(guard.is_current());
-        command(&gate, json!({"op":"releaseStream","playbackSession":"player-1"}));
-        assert!(current_task.await.unwrap().unwrap_err().contains("cancelled"));
+        command(
+            &gate,
+            json!({"op":"releaseStream","playbackSession":"player-1"}),
+        );
+        assert!(
+            current_task
+                .await
+                .unwrap()
+                .unwrap_err()
+                .contains("cancelled")
+        );
         assert!(guard.admit_followup().is_err());
         transition(&gate, json!({"type":"switch","mode":"online"}));
         assert!(!guard.is_current());
@@ -609,17 +808,22 @@ mod tests {
         online(&gate);
         let other = WorkspaceTransport::default();
         online(&other);
-        let foreign = other.admit(NetworkCapability::Stream).unwrap().guard()
-            .current_stream("player".into(), json!({"platform":"test","id":1})).unwrap();
+        let foreign = other
+            .admit(NetworkCapability::Stream)
+            .unwrap()
+            .guard()
+            .current_stream("player".into(), json!({"platform":"test","id":1}))
+            .unwrap();
         let revision = command(&gate, json!({"op":"snapshot"}))["revision"].clone();
         assert!(gate.command(json!({"version":1,"command":{"op":"prepare","transition":{"type":"continueStream","stream":foreign}}})).is_err());
         let guard = gate.admit(NetworkCapability::Stream).unwrap().guard();
-        let stream = guard.current_stream("player".into(), json!({"platform":"test","id":1})).unwrap();
+        let stream = guard
+            .current_stream("player".into(), json!({"platform":"test","id":1}))
+            .unwrap();
         drop(guard);
         assert!(gate.command(json!({"version":1,"command":{"op":"commit","revision":revision,"transition":{"type":"continueStream","stream":stream}}})).is_err());
         assert!(gate.allowed());
     }
-
 }
 
 #[cfg(test)]

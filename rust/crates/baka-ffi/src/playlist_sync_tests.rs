@@ -1,6 +1,6 @@
 use super::*;
-use crate::{baka_engine_free, baka_engine_new, baka_plugin_catalog, baka_string_free, BakaEngine};
-use rusqlite::{params, Connection, TransactionBehavior};
+use crate::{BakaEngine, baka_engine_free, baka_engine_new, baka_plugin_catalog, baka_string_free};
+use rusqlite::{Connection, TransactionBehavior, params};
 use std::{
     ffi::CString,
     time::{Duration, Instant},
@@ -140,13 +140,15 @@ fn playlist_sync_begin_rejects_wrong_missing_and_old_permits_without_initializin
     let session = engine.begin();
     engine.switch("local");
     engine.switch("online");
-    assert!(engine
-        .native()
-        .playlist_sync
-        .lock()
-        .unwrap()
-        .entries
-        .is_empty());
+    assert!(
+        engine
+            .native()
+            .playlist_sync
+            .lock()
+            .unwrap()
+            .entries
+            .is_empty()
+    );
     assert!(invoke(engine.0,"__playlistSyncCommit",json!([{"version":1,"session":session,"database":"unused","playlist":"playlist","sources":[],"snapshots":[]}])).unwrap_err().contains("session_expired"));
 }
 
@@ -270,9 +272,11 @@ fn playlist_sync_replaced_registry_and_changed_sources_cannot_write() {
     let id = engine.begin();
     let mut input = db.input(&id);
     input["sources"][0]["input"] = json!("changed");
-    assert!(invoke(engine.0, "__playlistSyncCommit", json!([input]))
-        .unwrap_err()
-        .contains("Import sources changed"));
+    assert!(
+        invoke(engine.0, "__playlistSyncCommit", json!([input]))
+            .unwrap_err()
+            .contains("Import sources changed")
+    );
     assert_eq!(db.rows(), before);
     let id = engine.begin();
     let mut input = db.input(&id);

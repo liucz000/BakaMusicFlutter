@@ -929,8 +929,14 @@ fn metadata_rejects_old_generation_even_when_file_observation_is_unchanged() {
 fn artist_categories_use_exact_membership_and_bounded_keysets() {
     let (_dir, mut lib, source) = setup();
     let generation = lib.start_scan(&source).unwrap();
-    lib.commit_batch(&source, generation, 0,
-        vec![obs("one.flac"), obs("two.flac"), obs("three.flac")], true).unwrap();
+    lib.commit_batch(
+        &source,
+        generation,
+        0,
+        vec![obs("one.flac"), obs("two.flac"), obs("three.flac")],
+        true,
+    )
+    .unwrap();
     let assets = lib.page(&source, None, 10).unwrap();
     for (i, asset) in assets.iter().enumerate() {
         let mut payload = parsed_metadata("Title");
@@ -942,19 +948,49 @@ fn artist_categories_use_exact_membership_and_bounded_keysets() {
         lib.store_metadata(asset, generation, &payload).unwrap();
     }
     let first = lib.artists_page(&source, None, 1).unwrap();
-    assert_eq!(first, vec![ArtistSummary { name: "Ann".into(), track_count: 2 }]);
+    assert_eq!(
+        first,
+        vec![ArtistSummary {
+            name: "Ann".into(),
+            track_count: 2
+        }]
+    );
     let rest = lib.artists_page(&source, Some(&first[0].name), 10).unwrap();
-    assert_eq!(rest.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Anna", "Bob"]);
+    assert_eq!(
+        rest.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+        ["Anna", "Bob"]
+    );
     assert!(rest.iter().all(|a| a.track_count == 1));
     let tracks = lib.artist_tracks(&source, "Ann", None, 1).unwrap();
-    let next = lib.artist_tracks(&source, "Ann", Some(&tracks[0].asset.id), 1).unwrap();
+    let next = lib
+        .artist_tracks(&source, "Ann", Some(&tracks[0].asset.id), 1)
+        .unwrap();
     assert_eq!(next.len(), 1);
     assert_ne!(tracks[0].asset.id, next[0].asset.id);
-    assert_eq!(lib.artist_tracks(&source, "Anna", None, 10).unwrap().len(), 1);
-    assert!(lib.artist_tracks(&source, "ann", None, 10).unwrap().is_empty());
-    assert!(lib.artist_tracks(&source, "%", None, 10).unwrap().is_empty());
-    assert!(lib.artists_page("other-source", None, 10).unwrap().is_empty());
-    assert!(lib.artist_tracks("other-source", "Ann", None, 10).unwrap().is_empty());
+    assert_eq!(
+        lib.artist_tracks(&source, "Anna", None, 10).unwrap().len(),
+        1
+    );
+    assert!(
+        lib.artist_tracks(&source, "ann", None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        lib.artist_tracks(&source, "%", None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        lib.artists_page("other-source", None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        lib.artist_tracks("other-source", "Ann", None, 10)
+            .unwrap()
+            .is_empty()
+    );
     assert!(lib.artists_page(&source, None, 0).is_err());
     assert!(lib.artists_page(&source, None, 257).is_err());
     assert!(lib.artist_tracks(&source, "", None, 10).is_err());
@@ -964,12 +1000,20 @@ fn artist_categories_use_exact_membership_and_bounded_keysets() {
     let current = lib.page(&source, None, 10).unwrap();
     let mut payload = parsed_metadata("Edited");
     payload["artists"] = serde_json::json!(["王菲"]);
-    lib.store_metadata(&current[0], generation, &payload).unwrap();
-    assert_eq!(lib.artist_tracks(&source, "Ann", None, 10).unwrap().len(), 1);
-    assert_eq!(lib.artist_tracks(&source, "王菲", None, 10).unwrap().len(), 1);
+    lib.store_metadata(&current[0], generation, &payload)
+        .unwrap();
+    assert_eq!(
+        lib.artist_tracks(&source, "Ann", None, 10).unwrap().len(),
+        1
+    );
+    assert_eq!(
+        lib.artist_tracks(&source, "王菲", None, 10).unwrap().len(),
+        1
+    );
     // Missing files remain browsable; classification must not destroy references.
     let generation = lib.start_scan(&source).unwrap();
-    lib.commit_batch(&source, generation, 0, vec![], true).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![], true)
+        .unwrap();
     let offline = lib.artist_tracks(&source, "王菲", None, 10).unwrap();
     assert!(!offline[0].asset.available);
     assert_eq!(lib.artists_page(&source, None, 10).unwrap().len(), 3);
@@ -980,7 +1024,8 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
     for conflict in [false, true] {
         let (dir, mut lib, source) = setup();
         let generation = lib.start_scan(&source).unwrap();
-        lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true).unwrap();
+        lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true)
+            .unwrap();
         let asset = lib.page(&source, None, 1).unwrap().remove(0);
         let mut payload = parsed_metadata("Saved");
         payload["artists"] = serde_json::json!(["Same", "Same", "Other"]);
@@ -988,16 +1033,23 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
         lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
         lib.db.execute_batch("DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; PRAGMA user_version=6;").unwrap();
         if conflict {
-            lib.db.execute_batch("CREATE INDEX artist_memberships_asset ON assets(id);").unwrap();
+            lib.db
+                .execute_batch("CREATE INDEX artist_memberships_asset ON assets(id);")
+                .unwrap();
         }
         drop(lib);
         let path = dir.path().join("local_library.db");
         if conflict {
             assert!(Library::open(&path).is_err());
             let db = Connection::open(&path).unwrap();
-            assert_eq!(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 6);
+            assert_eq!(
+                db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                    .unwrap(),
+                6
+            );
             assert_eq!(db.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='artist_memberships'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
-            db.execute_batch("DROP INDEX artist_memberships_asset;").unwrap();
+            db.execute_batch("DROP INDEX artist_memberships_asset;")
+                .unwrap();
         }
         let lib = Library::open(&path).unwrap();
         let artists = lib.artists_page(&source, None, 10).unwrap();
@@ -1006,9 +1058,20 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
         let tracks = lib.artist_tracks(&source, "Same", None, 10).unwrap();
         assert_eq!(tracks[0].asset.id, asset.id);
         assert!(tracks[0].favorite);
-        assert_eq!(lib.db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0)).unwrap(), 10);
+        assert_eq!(
+            lib.db
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            10
+        );
         drop(lib);
-        assert_eq!(Library::open(&path).unwrap().artists_page(&source, None, 10).unwrap(), artists);
+        assert_eq!(
+            Library::open(&path)
+                .unwrap()
+                .artists_page(&source, None, 10)
+                .unwrap(),
+            artists
+        );
     }
 }
 
@@ -1016,24 +1079,53 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
 fn artist_index_and_metadata_change_atomically() {
     let (_dir, mut lib, source) = setup();
     let generation = lib.start_scan(&source).unwrap();
-    lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("one.flac")], true)
+        .unwrap();
     let asset = lib.page(&source, None, 1).unwrap().remove(0);
-    lib.store_metadata(&asset, generation, &parsed_metadata("Old")).unwrap();
+    lib.store_metadata(&asset, generation, &parsed_metadata("Old"))
+        .unwrap();
     let current = lib.page(&source, None, 1).unwrap().remove(0);
-    lib.db.execute_batch("CREATE TRIGGER reject_artist BEFORE INSERT ON artist_memberships
-        BEGIN SELECT RAISE(ABORT,'index failure'); END;").unwrap();
+    lib.db
+        .execute_batch(
+            "CREATE TRIGGER reject_artist BEFORE INSERT ON artist_memberships
+        BEGIN SELECT RAISE(ABORT,'index failure'); END;",
+        )
+        .unwrap();
     let mut changed = parsed_metadata("New");
     changed["artists"] = serde_json::json!(["New Artist"]);
     assert!(lib.store_metadata(&current, generation, &changed).is_err());
     assert_eq!(lib.page(&source, None, 1).unwrap()[0], current);
-    assert_eq!(lib.artist_tracks(&source, "Artist", None, 10).unwrap()[0].metadata.as_ref().unwrap()["title"], "Old");
-    assert!(lib.artist_tracks(&source, "New Artist", None, 10).unwrap().is_empty());
+    assert_eq!(
+        lib.artist_tracks(&source, "Artist", None, 10).unwrap()[0]
+            .metadata
+            .as_ref()
+            .unwrap()["title"],
+        "Old"
+    );
+    assert!(
+        lib.artist_tracks(&source, "New Artist", None, 10)
+            .unwrap()
+            .is_empty()
+    );
     lib.db.execute_batch("DROP TRIGGER reject_artist;").unwrap();
     lib.store_metadata(&current, generation, &changed).unwrap();
-    assert!(lib.artist_tracks(&source, "Artist", None, 10).unwrap().is_empty());
-    assert_eq!(lib.artist_tracks(&source, "New Artist", None, 10).unwrap().len(), 1);
-    lib.db.execute("DELETE FROM tracks WHERE asset_id=?1", [&asset.id]).unwrap();
-    lib.db.execute("DELETE FROM assets WHERE id=?1", [&asset.id]).unwrap();
+    assert!(
+        lib.artist_tracks(&source, "Artist", None, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        lib.artist_tracks(&source, "New Artist", None, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    lib.db
+        .execute("DELETE FROM tracks WHERE asset_id=?1", [&asset.id])
+        .unwrap();
+    lib.db
+        .execute("DELETE FROM assets WHERE id=?1", [&asset.id])
+        .unwrap();
     assert!(lib.artists_page(&source, None, 10).unwrap().is_empty());
 }
 
@@ -1041,10 +1133,14 @@ fn artist_index_and_metadata_change_atomically() {
 fn album_context_is_optional_validated_and_durable() {
     let (dir, mut lib, source) = setup();
     let generation = lib.start_scan(&source).unwrap();
-    lib.commit_batch(&source, generation, 0, vec![obs("album")], true).unwrap();
+    lib.commit_batch(&source, generation, 0, vec![obs("album")], true)
+        .unwrap();
     let initial = lib.metadata_page(&source, None, 1).unwrap().remove(0);
     let mut payload = parsed_metadata("Song");
-    assert!(lib.store_metadata(&initial.asset, generation, &payload).unwrap());
+    assert!(
+        lib.store_metadata(&initial.asset, generation, &payload)
+            .unwrap()
+    );
     let before = lib.metadata_page(&source, None, 1).unwrap().remove(0);
     payload["albumArtists"] = serde_json::json!(["Various Artists"]);
     payload["releaseDate"] = serde_json::json!("2026-09-28");
@@ -1052,11 +1148,20 @@ fn album_context_is_optional_validated_and_durable() {
     payload["originalReleaseDate"] = serde_json::json!("2000-01");
     payload["discNumber"] = serde_json::json!(2);
     payload["trackNumber"] = serde_json::json!(7);
-    assert!(lib.store_metadata(&before.asset, generation, &payload).unwrap());
+    assert!(
+        lib.store_metadata(&before.asset, generation, &payload)
+            .unwrap()
+    );
     let stored = lib.metadata_page(&source, None, 1).unwrap().remove(0);
     assert_eq!(stored.asset.track_id, before.asset.track_id);
-    assert_eq!(stored.asset.metadata_revision, before.asset.metadata_revision + 1);
-    assert!(lib.store_metadata(&stored.asset, generation, &payload).unwrap());
+    assert_eq!(
+        stored.asset.metadata_revision,
+        before.asset.metadata_revision + 1
+    );
+    assert!(
+        lib.store_metadata(&stored.asset, generation, &payload)
+            .unwrap()
+    );
     for (key, value) in [
         ("albumArtists", serde_json::json!([" "])),
         ("albumArtists", serde_json::json!(["x".repeat(4097)])),
@@ -1070,16 +1175,21 @@ fn album_context_is_optional_validated_and_durable() {
     ] {
         let mut invalid = payload.clone();
         invalid[key] = value;
-        assert!(lib.store_metadata(&stored.asset, generation, &invalid).is_err());
+        assert!(
+            lib.store_metadata(&stored.asset, generation, &invalid)
+                .is_err()
+        );
     }
     drop(lib);
     let reopened = Library::open(dir.path().join("local_library.db")).unwrap();
     let after = reopened.metadata_page(&source, None, 1).unwrap().remove(0);
     assert_eq!(after.metadata, Some(payload));
     assert_eq!(after.asset, stored.asset);
-    assert_eq!(reopened.artists_page(&source, None, 10).unwrap()[0].name, "Artist");
+    assert_eq!(
+        reopened.artists_page(&source, None, 10).unwrap()[0].name,
+        "Artist"
+    );
 }
-
 
 #[test]
 fn all_metadata_search_is_bounded_cross_source_and_retains_offline_identity() {
@@ -1185,27 +1295,58 @@ fn track_details_retain_offline_asset_and_exact_album_membership() {
     assert!(lib.store_metadata(&asset, generation, &metadata).is_err());
 }
 
-
 #[test]
 fn compact_alphabetic_index_covers_later_pages_and_exact_scopes() {
     let (_dir, mut lib, source) = setup();
     let generation = lib.start_scan(&source).unwrap();
     let files: Vec<_> = (0..125).map(|i| obs(&format!("{i}.flac"))).collect();
-    lib.commit_batch(&source, generation, 0, files, true).unwrap();
+    lib.commit_batch(&source, generation, 0, files, true)
+        .unwrap();
     let assets = lib.page(&source, None, 256).unwrap();
     for (i, asset) in assets.iter().enumerate() {
-        let title = if i == 0 { "张三".into() } else { format!("Alpha {i:03}") };
-        lib.store_metadata(asset, generation, &parsed_metadata(&title)).unwrap();
+        let title = if i == 0 {
+            "张三".into()
+        } else {
+            format!("Alpha {i:03}")
+        };
+        lib.store_metadata(asset, generation, &parsed_metadata(&title))
+            .unwrap();
     }
-    let index = lib.browse_index(&serde_json::json!({"source":source})).unwrap();
-    assert_eq!(index["entries"].as_array().unwrap().len(),125);
-    assert_eq!(index["sections"]["Z"],124);
-    let last = index["entries"][124]["assetId"].as_str().unwrap().to_owned();
+    let index = lib
+        .browse_index(&serde_json::json!({"source":source}))
+        .unwrap();
+    assert_eq!(index["entries"].as_array().unwrap().len(), 125);
+    assert_eq!(index["sections"]["Z"], 124);
+    let last = index["entries"][124]["assetId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let rows = lib.metadata_by_ids(&[last.clone()]).unwrap();
-    assert_eq!(rows[0].metadata.as_ref().unwrap()["title"],"张三");
-    assert!(lib.metadata_by_ids(&vec![last;65]).is_err());
-    assert_eq!(lib.browse_index(&serde_json::json!({"source":source,"query":"张三"})).unwrap()["entries"].as_array().unwrap().len(),1);
-    assert!(lib.browse_index(&serde_json::json!({"source":source,"artist":"missing"})).unwrap()["entries"].as_array().unwrap().is_empty());
-    lib.set_source_availability(&source, generation, "offline").unwrap();
-    assert_eq!(lib.browse_index(&serde_json::json!({"source":source})).unwrap()["entries"].as_array().unwrap().len(),125);
+    assert_eq!(rows[0].metadata.as_ref().unwrap()["title"], "张三");
+    assert!(lib.metadata_by_ids(&vec![last; 65]).is_err());
+    assert_eq!(
+        lib.browse_index(&serde_json::json!({"source":source,"query":"张三"}))
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        lib.browse_index(&serde_json::json!({"source":source,"artist":"missing"}))
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    lib.set_source_availability(&source, generation, "offline")
+        .unwrap();
+    assert_eq!(
+        lib.browse_index(&serde_json::json!({"source":source}))
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        125
+    );
 }

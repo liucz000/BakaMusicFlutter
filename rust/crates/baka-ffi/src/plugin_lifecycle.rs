@@ -30,12 +30,22 @@ pub(super) struct Lease {
 
 impl Owner {
     pub fn for_task(guard: WorkspaceRequestGuard) -> Arc<Self> {
-        Arc::new(Self(Mutex::new(State { generation: 0, active: true, guard: Some(guard), hosts: Vec::new() })))
+        Arc::new(Self(Mutex::new(State {
+            generation: 0,
+            active: true,
+            guard: Some(guard),
+            hosts: Vec::new(),
+        })))
     }
     pub fn stop(&self) {
         let mut state = self.0.lock().unwrap_or_else(|p| p.into_inner());
         state.active = false;
-        for host in std::mem::take(&mut state.hosts).into_iter().filter_map(|host| host.upgrade()) { host.shutdown(); }
+        for host in std::mem::take(&mut state.hosts)
+            .into_iter()
+            .filter_map(|host| host.upgrade())
+        {
+            host.shutdown();
+        }
     }
     #[cfg(test)]
     pub fn observed_hosts(&self) -> Vec<Arc<PluginHost>> {

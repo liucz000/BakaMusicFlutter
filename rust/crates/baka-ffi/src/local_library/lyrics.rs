@@ -278,8 +278,13 @@ pub(super) fn read(path: &Path, root: &Path) -> Value {
     select(options, source, translations, romanizations, artist)
 }
 
-fn select(mut options: Vec<Candidate>, source: &str, translations: Vec<Candidate>,
-    romanizations: Vec<Candidate>, artist: Option<&str>) -> Value {
+fn select(
+    mut options: Vec<Candidate>,
+    source: &str,
+    translations: Vec<Candidate>,
+    romanizations: Vec<Candidate>,
+    artist: Option<&str>,
+) -> Value {
     let Some(index) = best(&options) else {
         return json!({"rawLrc":"","parsedLines":[],"source":"none"});
     };
@@ -321,7 +326,10 @@ fn select(mut options: Vec<Candidate>, source: &str, translations: Vec<Candidate
 pub(super) fn read_document(file: std::io::Result<File>) -> Value {
     let (raw, artist) = super::metadata::embedded_lyrics_file(file);
     let artist = artist.as_deref();
-    let options: Vec<_> = raw.iter().filter_map(|raw| Candidate::parse(raw, artist)).collect();
+    let options: Vec<_> = raw
+        .iter()
+        .filter_map(|raw| Candidate::parse(raw, artist))
+        .collect();
     select(options, "embedded", vec![], vec![], artist)
 }
 

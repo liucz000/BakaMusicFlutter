@@ -720,8 +720,12 @@ impl Scene {
             let bottom = (bounds[3].min(v[10]).ceil().max(0.) as usize).min(self.height);
             // Production rows only translate. Integer offsets need neither an
             // inverse affine transform nor four bilinear samples per pixel.
-            if a == 1. && b == 0. && c == 0. && d == 1.
-                && tx.fract() == 0. && ty.fract() == 0.
+            if a == 1.
+                && b == 0.
+                && c == 0.
+                && d == 1.
+                && tx.fract() == 0.
+                && ty.fract() == 0.
                 && v[7..11].iter().all(|v| v.fract() == 0.)
             {
                 for y in top..bottom {
@@ -730,11 +734,13 @@ impl Scene {
                         let sx = (x as f64 - tx) as usize;
                         let from = (sy * source.width + sx) * 4;
                         let alpha = source.pixels[from + 3] as u32;
-                        if alpha == 0 { continue; }
+                        if alpha == 0 {
+                            continue;
+                        }
                         let to = (y * self.width + x) * 4;
                         for k in 0..4 {
-                            self.pixels[to+k] = (source.pixels[from+k] as u32
-                                + (self.pixels[to+k] as u32 * (255-alpha) + 127)/255)
+                            self.pixels[to + k] = (source.pixels[from + k] as u32
+                                + (self.pixels[to + k] as u32 * (255 - alpha) + 127) / 255)
                                 .min(255) as u8;
                         }
                     }
@@ -793,9 +799,12 @@ impl Scene {
             let edge = self.fade_pixels.min(self.height as f64 / 2.);
             for y in 0..self.height {
                 let alpha = ((y as f64 + 0.5) / edge)
-                    .min((self.height as f64 - y as f64 - 0.5) / edge).clamp(0.,1.);
-                if alpha >= 1. { continue; }
-                for byte in &mut self.pixels[y*self.width*4..(y+1)*self.width*4] {
+                    .min((self.height as f64 - y as f64 - 0.5) / edge)
+                    .clamp(0., 1.);
+                if alpha >= 1. {
+                    continue;
+                }
+                for byte in &mut self.pixels[y * self.width * 4..(y + 1) * self.width * 4] {
                     *byte = (*byte as f64 * alpha).round() as u8;
                 }
             }
@@ -1177,13 +1186,22 @@ mod tests {
         let records = viewport_test_layer(row);
         let held_root = scene(root).unwrap();
         let guard = held_root.lock().unwrap();
-        assert_eq!(unsafe { baka_lyric_viewport_update(root,2,2,records.as_ptr(),1) },2);
+        assert_eq!(
+            unsafe { baka_lyric_viewport_update(root, 2, 2, records.as_ptr(), 1) },
+            2
+        );
         drop(guard);
         let held_row = scene(row).unwrap();
         let guard = held_row.lock().unwrap();
-        assert_eq!(unsafe { baka_lyric_viewport_update(root,2,2,records.as_ptr(),1) },2);
+        assert_eq!(
+            unsafe { baka_lyric_viewport_update(root, 2, 2, records.as_ptr(), 1) },
+            2
+        );
         drop(guard);
-        assert_eq!(unsafe { baka_lyric_viewport_update(root,2,2,records.as_ptr(),1) },0);
+        assert_eq!(
+            unsafe { baka_lyric_viewport_update(root, 2, 2, records.as_ptr(), 1) },
+            0
+        );
         baka_lyric_scene_free(row);
         baka_lyric_scene_free(root);
     }

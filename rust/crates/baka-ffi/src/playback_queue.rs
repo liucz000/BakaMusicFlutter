@@ -13,11 +13,18 @@ pub struct Queue {
     lyric_sources: Vec<Value>,
 }
 impl Queue {
-    pub fn is_empty(&self) -> bool { self.tracks.is_empty() }
-    pub fn current_track(&self) -> Option<&Value> { self.index.and_then(|i| self.tracks.get(i)) }
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty()
+    }
+    pub fn current_track(&self) -> Option<&Value> {
+        self.index.and_then(|i| self.tracks.get(i))
+    }
     fn lyric_offset(&self, platform: &Value, id: &Value) -> i64 {
-        self.lyric_offsets.iter().find(|v| &v["platform"] == platform && &v["id"] == id)
-            .and_then(|v| v["offsetMs"].as_i64()).unwrap_or(0)
+        self.lyric_offsets
+            .iter()
+            .find(|v| &v["platform"] == platform && &v["id"] == id)
+            .and_then(|v| v["offsetMs"].as_i64())
+            .unwrap_or(0)
     }
     pub fn next_track(&self) -> Option<&Value> {
         let next = self.next_index(true)?;
@@ -61,17 +68,29 @@ impl Queue {
             "nextIndex":self.next_index(true),"action":action});
         // Local music is restored silently, even with a legacy autoplay setting.
         // Mixed legacy queues also cannot trigger startup network/audio work.
-        result["startupAutoplayAllowed"] = json!(!self.tracks.iter().any(|t| t["platform"] == "__local_library__"));
-        result["resumeFromStart"] = json!(self.index.and_then(|i| self.tracks.get(i))
-            .is_some_and(|t| t["platform"] == "__local_library__"));
+        result["startupAutoplayAllowed"] = json!(
+            !self
+                .tracks
+                .iter()
+                .any(|t| t["platform"] == "__local_library__")
+        );
+        result["resumeFromStart"] = json!(
+            self.index
+                .and_then(|i| self.tracks.get(i))
+                .is_some_and(|t| t["platform"] == "__local_library__")
+        );
         if include_tracks {
             result["lyricOffsets"] = json!(self.lyric_offsets);
             result["lyricSources"] = json!(self.lyric_sources);
             result["tracks"] = json!(self.tracks);
             result["artworkOverrides"] = json!(self.artwork_overrides);
         }
-        result["lyricOffsetMs"] = json!(self.index.and_then(|i| self.tracks.get(i))
-            .map(|t| self.lyric_offset(&t["platform"], &t["raw"]["id"])).unwrap_or(0));
+        result["lyricOffsetMs"] = json!(
+            self.index
+                .and_then(|i| self.tracks.get(i))
+                .map(|t| self.lyric_offset(&t["platform"], &t["raw"]["id"]))
+                .unwrap_or(0)
+        );
         result
     }
     pub fn command(&mut self, input: &Value) -> Result<Value, String> {
@@ -82,36 +101,57 @@ impl Queue {
             .ok_or("missing queue command name")?
         {
             "snapshot" => {}
-            "lyricSourceGet" => return Ok(json!({"source": self.lyric_sources.iter().find(|v| v["platform"] == input["platform"] && v["id"] == input["id"]).map(|v| &v["source"])})),
+            "lyricSourceGet" => {
+                return Ok(
+                    json!({"source": self.lyric_sources.iter().find(|v| v["platform"] == input["platform"] && v["id"] == input["id"]).map(|v| &v["source"])}),
+                );
+            }
             "lyricSource" => {
                 if !input["platform"].is_string() || input["id"].is_null() {
                     return Err("missing track identity".into());
                 }
-                if !input["source"].is_null() && (!input["source"]["platform"].is_string() || !input["source"]["raw"].is_object() || input["source"]["raw"]["id"].is_null()) {
+                if !input["source"].is_null()
+                    && (!input["source"]["platform"].is_string()
+                        || !input["source"]["raw"].is_object()
+                        || input["source"]["raw"]["id"].is_null())
+                {
                     return Err("invalid lyric source".into());
                 }
-                self.lyric_sources.retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
+                self.lyric_sources
+                    .retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
                 if input["source"].is_object() {
                     self.lyric_sources.push(json!({"platform":input["platform"],"id":input["id"],"source":input["source"]}));
                 }
             }
             "artworkReset" => {
-                self.artwork_overrides.retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
+                self.artwork_overrides
+                    .retain(|v| v["platform"] != input["platform"] || v["id"] != input["id"]);
                 for track in &mut self.tracks {
                     if track["platform"] == input["platform"] && track["raw"]["id"] == input["id"] {
-                        let original = track["raw"].as_object_mut().unwrap().remove("_bakaOriginalArtwork").unwrap_or(input["artwork"].clone());
+                        let original = track["raw"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("_bakaOriginalArtwork")
+                            .unwrap_or(input["artwork"].clone());
                         track["raw"]["artwork"] = original;
                     }
                 }
             }
-            "lyricOffsetGet" => return Ok(json!({"offsetMs":self.lyric_offset(&input["platform"], &input["id"])})),
+            "lyricOffsetGet" => {
+                return Ok(json!({"offsetMs":self.lyric_offset(&input["platform"], &input["id"])}));
+            }
             "lyricOffset" => {
                 let platform = input["platform"].as_str().ok_or("missing platform")?;
-                let id = input.get("id").filter(|v| !v.is_null()).ok_or("missing track id")?;
+                let id = input
+                    .get("id")
+                    .filter(|v| !v.is_null())
+                    .ok_or("missing track id")?;
                 let offset = input["offsetMs"].as_i64().ok_or("invalid lyric offset")?;
-                self.lyric_offsets.retain(|v| v["platform"] != platform || v["id"] != *id);
+                self.lyric_offsets
+                    .retain(|v| v["platform"] != platform || v["id"] != *id);
                 if offset != 0 {
-                    self.lyric_offsets.push(json!({"platform":platform,"id":id,"offsetMs":offset}));
+                    self.lyric_offsets
+                        .push(json!({"platform":platform,"id":id,"offsetMs":offset}));
                 }
             }
             "artwork" => {
@@ -157,8 +197,14 @@ impl Queue {
                     Some(index.min(tracks.len() - 1))
                 };
                 if input["command"] == "restore" || input["command"] == "restoreLocal" {
-                    self.lyric_sources = input["lyricSources"].as_array().cloned().unwrap_or_default();
-                    self.lyric_offsets = input["lyricOffsets"].as_array().cloned().unwrap_or_default();
+                    self.lyric_sources = input["lyricSources"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    self.lyric_offsets = input["lyricOffsets"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
                     self.artwork_overrides = input["artworkOverrides"]
                         .as_array()
                         .cloned()
@@ -204,7 +250,10 @@ impl Queue {
                             *entry += 1;
                         }
                     }
-                    let pos = self.order.iter().position(|i| Some(*i) == self.index)
+                    let pos = self
+                        .order
+                        .iter()
+                        .position(|i| Some(*i) == self.index)
                         .expect("current track must be in playback order");
                     self.order.insert(pos + 1, at);
                 }
@@ -283,8 +332,7 @@ impl Queue {
             "previous" => {
                 if self.index.is_some() {
                     // Manual previous follows queue order regardless of playback position.
-                    if let Some(pos) = self.order.iter().position(|n| Some(*n) == self.index)
-                    {
+                    if let Some(pos) = self.order.iter().position(|n| Some(*n) == self.index) {
                         if pos > 0 {
                             self.index = Some(self.order[pos - 1]);
                             action = "play";
@@ -337,7 +385,9 @@ mod tests {
             (vec![online.clone(), local.clone()], 1, false, true),
             (vec![online], 0, true, false),
         ] {
-            let state = q.command(&json!({"command":"restore", "tracks":tracks, "index":index})).unwrap();
+            let state = q
+                .command(&json!({"command":"restore", "tracks":tracks, "index":index}))
+                .unwrap();
             assert_eq!(state["startupAutoplayAllowed"], allowed);
             assert_eq!(state["resumeFromStart"], from_start);
             assert_eq!(state["action"], "none");
@@ -350,20 +400,30 @@ mod tests {
         for shuffle in [false, true] {
             for current in [0, 1, 3] {
                 let mut q = queue();
-                q.command(&json!({"command":"play","index":current})).unwrap();
+                q.command(&json!({"command":"play","index":current}))
+                    .unwrap();
                 if shuffle {
                     q.command(&json!({"command":"shuffle"})).unwrap();
                 }
                 let original_order = q.order.clone();
                 let at = current + 1;
-                let inserted = q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":99}}})).unwrap();
+                let inserted = q
+                    .command(
+                        &json!({"command":"insert","track":{"platform":"test","raw":{"id":99}}}),
+                    )
+                    .unwrap();
                 assert_eq!(inserted["action"], "none");
                 assert_eq!(inserted["index"], current);
                 assert_eq!(inserted["nextIndex"], at);
                 assert_eq!(inserted["tracks"][current]["raw"]["id"], current);
                 assert_eq!(q.next_track().unwrap()["raw"]["id"], 99);
-                let remaining: Vec<_> = q.order.iter().copied().filter(|i| *i != at)
-                    .map(|i| if i > at { i - 1 } else { i }).collect();
+                let remaining: Vec<_> = q
+                    .order
+                    .iter()
+                    .copied()
+                    .filter(|i| *i != at)
+                    .map(|i| if i > at { i - 1 } else { i })
+                    .collect();
                 assert_eq!(remaining, original_order);
                 let ended = q.command(&json!({"command":"ended"})).unwrap();
                 assert_eq!(ended["action"], "play");
@@ -376,7 +436,11 @@ mod tests {
     fn repeated_insert_plays_latest_request_next() {
         let mut q = queue();
         for id in [98, 99] {
-            assert_eq!(q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":id}}})).unwrap()["action"], "none");
+            assert_eq!(
+                q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":id}}}))
+                    .unwrap()["action"],
+                "none"
+            );
         }
         for id in [99, 98, 2] {
             q.command(&json!({"command":"ended"})).unwrap();
@@ -387,10 +451,14 @@ mod tests {
     #[test]
     fn empty_insert_and_append_play_still_start_playback() {
         let mut q = Queue::default();
-        let first = q.command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":98}}})).unwrap();
+        let first = q
+            .command(&json!({"command":"insert","track":{"platform":"test","raw":{"id":98}}}))
+            .unwrap();
         assert_eq!(first["action"], "play");
         assert_eq!(first["index"], 0);
-        let appended = q.command(&json!({"command":"appendPlay","track":{"platform":"test","raw":{"id":99}}})).unwrap();
+        let appended = q
+            .command(&json!({"command":"appendPlay","track":{"platform":"test","raw":{"id":99}}}))
+            .unwrap();
         assert_eq!(appended["action"], "play");
         assert_eq!(appended["index"], 1);
         assert_eq!(appended["tracks"][1]["raw"]["id"], 99);
@@ -400,27 +468,56 @@ mod tests {
     fn lyric_source_survives_restore_and_resets_without_playback_changes() {
         let mut q = queue();
         let source = json!({"platform":"lyrics","raw":{"id":"selected"}});
-        let changed = q.command(&json!({"command":"lyricSource","platform":"test","id":1,"source":source})).unwrap();
+        let changed = q
+            .command(&json!({"command":"lyricSource","platform":"test","id":1,"source":source}))
+            .unwrap();
         assert_eq!(changed["action"], "none");
         assert_eq!(changed["index"], 1);
         let mut restored = Queue::default();
         restored.command(&json!({"command":"restore","tracks":changed["tracks"],"lyricSources":changed["lyricSources"]})).unwrap();
-        assert_eq!(restored.command(&json!({"command":"lyricSourceGet","platform":"test","id":1})).unwrap()["source"], source);
-        assert!(restored.command(&json!({"command":"lyricSourceGet","platform":"other","id":1})).unwrap()["source"].is_null());
-        assert!(restored.command(&json!({"command":"lyricSourceGet","platform":"test","id":"1"})).unwrap()["source"].is_null());
-        restored.command(&json!({"command":"lyricSource","platform":"test","id":1,"source":null})).unwrap();
-        assert!(restored.command(&json!({"command":"lyricSourceGet","platform":"test","id":1})).unwrap()["source"].is_null());
+        assert_eq!(
+            restored
+                .command(&json!({"command":"lyricSourceGet","platform":"test","id":1}))
+                .unwrap()["source"],
+            source
+        );
+        assert!(
+            restored
+                .command(&json!({"command":"lyricSourceGet","platform":"other","id":1}))
+                .unwrap()["source"]
+                .is_null()
+        );
+        assert!(
+            restored
+                .command(&json!({"command":"lyricSourceGet","platform":"test","id":"1"}))
+                .unwrap()["source"]
+                .is_null()
+        );
+        restored
+            .command(&json!({"command":"lyricSource","platform":"test","id":1,"source":null}))
+            .unwrap();
+        assert!(
+            restored
+                .command(&json!({"command":"lyricSourceGet","platform":"test","id":1}))
+                .unwrap()["source"]
+                .is_null()
+        );
     }
 
     #[test]
     fn artwork_reset_restores_original_after_repeated_edits_and_restart() {
         let mut q = Queue::default();
         q.command(&json!({"command":"replace","tracks":[{"platform":"test","raw":{"id":1,"artwork":"original"}}]})).unwrap();
-        q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"first"})).unwrap();
-        let changed = q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"second"})).unwrap();
+        q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"first"}))
+            .unwrap();
+        let changed = q
+            .command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"second"}))
+            .unwrap();
         let mut restored = Queue::default();
         restored.command(&json!({"command":"restore","tracks":changed["tracks"],"artworkOverrides":changed["artworkOverrides"]})).unwrap();
-        let reset = restored.command(&json!({"command":"artworkReset","platform":"test","id":1})).unwrap();
+        let reset = restored
+            .command(&json!({"command":"artworkReset","platform":"test","id":1}))
+            .unwrap();
         assert_eq!(reset["tracks"][0]["raw"]["artwork"], "original");
         assert_eq!(reset["artworkOverrides"], json!([]));
         assert_eq!(reset["action"], "none");
@@ -428,18 +525,44 @@ mod tests {
     #[test]
     fn lyric_offsets_follow_song_identity_restore_and_reset() {
         let mut q = queue();
-        let changed = q.command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600})).unwrap();
+        let changed = q
+            .command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600}))
+            .unwrap();
         assert_eq!(changed["lyricOffsetMs"], -600);
         assert_eq!(changed["action"], "none");
-        assert_eq!(q.command(&json!({"command":"next"})).unwrap()["lyricOffsetMs"], 0);
-        assert_eq!(q.command(&json!({"command":"play","index":1})).unwrap()["lyricOffsetMs"], -600);
+        assert_eq!(
+            q.command(&json!({"command":"next"})).unwrap()["lyricOffsetMs"],
+            0
+        );
+        assert_eq!(
+            q.command(&json!({"command":"play","index":1})).unwrap()["lyricOffsetMs"],
+            -600
+        );
         let mut restored = Queue::default();
-        restored.command(&json!({"command":"restore","tracks":[],"lyricOffsets":changed["lyricOffsets"]})).unwrap();
-        let replaced = restored.command(&json!({"command":"replace","tracks":changed["tracks"],"index":1})).unwrap();
+        restored
+            .command(
+                &json!({"command":"restore","tracks":[],"lyricOffsets":changed["lyricOffsets"]}),
+            )
+            .unwrap();
+        let replaced = restored
+            .command(&json!({"command":"replace","tracks":changed["tracks"],"index":1}))
+            .unwrap();
         assert_eq!(replaced["lyricOffsetMs"], -600);
-        assert_eq!(restored.command(&json!({"command":"lyricOffsetGet","platform":"other","id":1})).unwrap()["offsetMs"], 0);
-        assert_eq!(restored.command(&json!({"command":"lyricOffsetGet","platform":"test","id":"1"})).unwrap()["offsetMs"], 0);
-        let reset = restored.command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":0})).unwrap();
+        assert_eq!(
+            restored
+                .command(&json!({"command":"lyricOffsetGet","platform":"other","id":1}))
+                .unwrap()["offsetMs"],
+            0
+        );
+        assert_eq!(
+            restored
+                .command(&json!({"command":"lyricOffsetGet","platform":"test","id":"1"}))
+                .unwrap()["offsetMs"],
+            0
+        );
+        let reset = restored
+            .command(&json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":0}))
+            .unwrap();
         assert_eq!(reset["lyricOffsetMs"], 0);
         assert_eq!(reset["lyricOffsets"], json!([]));
     }
@@ -450,12 +573,20 @@ mod tests {
         let updated = q.command(&json!({"command":"artwork","platform":"test","id":1,"artwork":"https://example.test/cover.jpg"})).unwrap();
         assert_eq!(updated["action"], "none");
         assert_eq!(updated["index"], before["index"]);
-        assert_eq!(updated["tracks"][1]["raw"]["artwork"], "https://example.test/cover.jpg");
+        assert_eq!(
+            updated["tracks"][1]["raw"]["artwork"],
+            "https://example.test/cover.jpg"
+        );
         assert!(updated["tracks"][0]["raw"]["artwork"].is_null());
         let mut restored = Queue::default();
         restored.command(&json!({"command":"restore","tracks":[],"artworkOverrides":updated["artworkOverrides"]})).unwrap();
-        let replaced = restored.command(&json!({"command":"replace","tracks":before["tracks"]})).unwrap();
-        assert_eq!(replaced["tracks"][1]["raw"]["artwork"], "https://example.test/cover.jpg");
+        let replaced = restored
+            .command(&json!({"command":"replace","tracks":before["tracks"]}))
+            .unwrap();
+        assert_eq!(
+            replaced["tracks"][1]["raw"]["artwork"],
+            "https://example.test/cover.jpg"
+        );
         let other = restored.command(&json!({"command":"replace","tracks":[{"platform":"other","raw":{"id":1}},{"platform":"test","raw":{"id":"1"}}]})).unwrap();
         assert!(other["tracks"][0]["raw"]["artwork"].is_null());
         assert!(other["tracks"][1]["raw"]["artwork"].is_null());
@@ -521,12 +652,16 @@ mod tests {
                     q.rebuild().unwrap();
                     q.index = Some(q.order[2]);
                     let expected = q.order[1];
-                    let result = q.command(&json!({"command":"previous","positionMs":position})).unwrap();
+                    let result = q
+                        .command(&json!({"command":"previous","positionMs":position}))
+                        .unwrap();
                     assert_eq!(result["action"], "play");
                     assert_eq!(result["index"], expected);
 
                     q.index = Some(q.order[0]);
-                    let result = q.command(&json!({"command":"previous","positionMs":position})).unwrap();
+                    let result = q
+                        .command(&json!({"command":"previous","positionMs":position}))
+                        .unwrap();
                     if repeat == 2 {
                         assert_eq!(result["action"], "play");
                         assert_eq!(result["index"], *q.order.last().unwrap());
@@ -537,7 +672,9 @@ mod tests {
                 }
             }
         }
-        let result = Queue::default().command(&json!({"command":"previous","positionMs":4000})).unwrap();
+        let result = Queue::default()
+            .command(&json!({"command":"previous","positionMs":4000}))
+            .unwrap();
         assert_eq!(result["action"], "none");
         assert_eq!(result["index"], -1);
     }
@@ -550,7 +687,8 @@ mod tests {
                         .map(|id| json!({"platform":platform,"raw":{"id":id}}))
                         .collect();
                     let mut q = Queue::default();
-                    q.command(&json!({"command":"replace","tracks":tracks})).unwrap();
+                    q.command(&json!({"command":"replace","tracks":tracks}))
+                        .unwrap();
                     if shuffled {
                         q.command(&json!({"command":"shuffle"})).unwrap();
                     }
@@ -562,14 +700,22 @@ mod tests {
                     assert_eq!(ended["index"], last);
                     assert_eq!(ended["loopMode"], "off");
                     assert!(ended["nextIndex"].is_null());
-                    assert_eq!(q.command(&json!({"command":"snapshot"})).unwrap()["tracks"], json!(tracks));
+                    assert_eq!(
+                        q.command(&json!({"command":"snapshot"})).unwrap()["tracks"],
+                        json!(tracks)
+                    );
                     let next = q.command(&json!({"command":"next"})).unwrap();
                     assert_eq!(next["action"], "play");
                     assert_eq!(next["index"], q.order[0]);
                 }
             }
         }
-        assert_eq!(Queue::default().command(&json!({"command":"ended"})).unwrap()["action"], "none");
+        assert_eq!(
+            Queue::default()
+                .command(&json!({"command":"ended"}))
+                .unwrap()["action"],
+            "none"
+        );
     }
 
     #[test]

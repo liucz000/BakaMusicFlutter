@@ -1,9 +1,9 @@
 //! Volatile original-policy and registry session for imported playlist refresh.
-use super::{playlist_sync_store, BakaEngine, RegisteredPlugin};
+use super::{BakaEngine, RegisteredPlugin, playlist_sync_store};
 use baka_core::workspace::{NetworkCapability, Permit};
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Default)]
@@ -149,13 +149,15 @@ pub(super) fn commit(engine: &BakaEngine, value: Value) -> Result<Value, String>
 }
 
 pub(super) fn cancel(engine: &BakaEngine, id: &str) -> Value {
-    json!(engine
-        .playlist_sync
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .entries
-        .remove(id)
-        .is_some())
+    json!(
+        engine
+            .playlist_sync
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entries
+            .remove(id)
+            .is_some()
+    )
 }
 impl Sessions {
     /// Called only for an actual policy epoch/admission change, under policy.

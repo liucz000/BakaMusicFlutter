@@ -1,10 +1,10 @@
 //! Rust transaction for the existing application playlist database. It never
 //! creates, migrates, retargets or copies an audio source.
 use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
 #[derive(Deserialize)]

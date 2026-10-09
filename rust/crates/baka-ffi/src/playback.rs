@@ -79,7 +79,9 @@ impl Playback {
 }
 
 pub fn progress(engine: &BakaEngine, input: &Value) -> Value {
-    if !engine.lx_network.workspace.allowed() { return Value::Null; }
+    if !engine.lx_network.workspace.allowed() {
+        return Value::Null;
+    }
     let remaining =
         input["durationMs"].as_i64().unwrap_or(0) - input["positionMs"].as_i64().unwrap_or(0);
     if input["playing"] != true || !(1..=20000).contains(&remaining) {
@@ -375,26 +377,27 @@ impl Request<'_> {
                         continue;
                     }
                     let started = Instant::now();
-                    let prepared =
-                        if self.software_flac || baka_proxy::MediaProxy::needs_proxy(&source)
-                            || !self.guard.cache_scope().is_null() {
-                            match self
-                                .engine
-                                .media_proxy
-                                .get_or_try_init(baka_proxy::MediaProxy::start)
-                                .await
-                            {
-                                Ok(proxy) => match proxy.resolve(source).await {
-                                    Ok(source) if self.software_flac => {
-                                        proxy.prepare_playback(source).await
-                                    }
-                                    other => other,
-                                },
-                                Err(e) => Err(e),
-                            }
-                        } else {
-                            Ok(source)
-                        };
+                    let prepared = if self.software_flac
+                        || baka_proxy::MediaProxy::needs_proxy(&source)
+                        || !self.guard.cache_scope().is_null()
+                    {
+                        match self
+                            .engine
+                            .media_proxy
+                            .get_or_try_init(baka_proxy::MediaProxy::start)
+                            .await
+                        {
+                            Ok(proxy) => match proxy.resolve(source).await {
+                                Ok(source) if self.software_flac => {
+                                    proxy.prepare_playback(source).await
+                                }
+                                other => other,
+                            },
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        Ok(source)
+                    };
                     self.timings.push(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
                     match prepared {
                         Ok(mut source) => {
@@ -493,8 +496,12 @@ pub async fn resolve(engine: &BakaEngine, args: &[Value]) -> Result<Value, Strin
         .workspace
         .admit_platform(NetworkCapability::Stream, permit.as_ref())?;
     let guard = admission.guard();
-    let result = admission.run(resolve_admitted(engine, args, &guard)).await?;
-    engine.playback.prepare_installation(engine, input, &result, &guard)?;
+    let result = admission
+        .run(resolve_admitted(engine, args, &guard))
+        .await?;
+    engine
+        .playback
+        .prepare_installation(engine, input, &result, &guard)?;
     Ok(result)
 }
 

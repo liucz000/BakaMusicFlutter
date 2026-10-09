@@ -157,7 +157,11 @@ impl Owner {
     }
 
     pub(super) fn bind_document_named(
-        &mut self, handle: &str, asset_id: &str, file: File, name: Option<&str>,
+        &mut self,
+        handle: &str,
+        asset_id: &str,
+        file: File,
+        name: Option<&str>,
     ) -> Result<Value, String> {
         let library = self.library(handle)?;
         let asset = library.asset(asset_id).map_err(|e| e.to_string())?;
@@ -166,16 +170,25 @@ impl Owner {
             .map_err(|e| e.to_string())?;
         let single = source.grant_ref.as_deref()
             == Some(format!("{GRANT_PREFIX}{}", asset.observed.locator).as_str());
-        let tree = source.grant_ref.as_deref()
+        let tree = source
+            .grant_ref
+            .as_deref()
             .and_then(|grant| grant.strip_prefix(super::document_tree::GRANT_PREFIX))
-            .is_some_and(|root| super::document_tree::contains_document(root, &asset.observed.locator));
-        if source.kind != "documentTree" || (!single && !tree) || !valid_uri(&asset.observed.locator) {
+            .is_some_and(|root| {
+                super::document_tree::contains_document(root, &asset.observed.locator)
+            });
+        if source.kind != "documentTree"
+            || (!single && !tree)
+            || !valid_uri(&asset.observed.locator)
+        {
             return Err("local_library_document_identity_mismatch".into());
         }
         let display_name = if tree {
             name.filter(|n| super::document_tree::valid_name(n))
                 .ok_or("local_library_document_name_required")?
-        } else { &source.label };
+        } else {
+            &source.label
+        };
         if source.availability != "available" || !asset.available {
             return Err("local_library_source_unavailable".into());
         }
