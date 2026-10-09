@@ -1,4 +1,12 @@
 {
+  "播放页外观": "Player appearance",
+  "播放页设置": "Player settings",
+  "播放页背景": "Player background",
+  "封面柔光": "Soft cover glow",
+  "动态流光": "Animated flow",
+  "跟随封面配色，切换不会影响播放": "Colors follow the artwork. Switching keeps playback uninterrupted.",
+  "播放页外观读取失败，请重试": "Could not load player appearance. Try again.",
+  "播放页外观保存失败，请重试": "Could not save player appearance. Try again.",
   "开启失败，请重试。": "Could not enable the online workspace. Try again.",
   "版本": "Version",
   "关于 BakaMusic": "About BakaMusic",

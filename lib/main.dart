@@ -11,6 +11,8 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 
+import 'player/player_appearance_settings.dart';
+
 import 'rust/bridge.dart';
 import 'download/download_service.dart';
 import 'services/library_service.dart';
@@ -131,6 +133,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   final appearance = failures.guard('appearanceRestore', () async {
     await Future.wait([
       AppearanceSettings.instance.restore(),
+      PlayerAppearanceSettings.instance.initialize(),
       WallpaperSettings.instance.restore(),
       AppIconSettings.desktopInstance.restore(),
     ]);

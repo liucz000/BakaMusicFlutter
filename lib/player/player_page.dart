@@ -47,6 +47,8 @@ import 'player_seek_slider.dart';
 import 'player_time_labels.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
+import 'player_appearance_settings.dart';
+import '../features/settings/player_background_preferences.dart';
 import 'lyric_palette.dart';
 import 'lyric_display_settings.dart';
 import 'now_playing_layout.dart';
@@ -68,9 +70,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   final LyricClock _clock = LyricClock();
   final ValueNotifier<int> _activeLine = ValueNotifier(-1);
   final _controls = ImmersiveControlsController();
-  final _lyricSettingsAnchor = GlobalKey();
+  final _playerSettingsAnchor = GlobalKey();
   LyricDisplayOptions _lyricDisplay = const LyricDisplayOptions();
-  bool _lyricPanelOpen = false;
+  bool _playerPanelOpen = false;
   int _displayRevision = 0;
   Future<void> _displaySave = Future.value();
 
@@ -98,12 +100,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     });
   }
 
-  Future<void> _openLyricDisplay() async {
-    if (_lyricPanelOpen) return;
+  Future<void> _openPlayerSettings() async {
+    if (_playerPanelOpen) return;
     final box =
-        _lyricSettingsAnchor.currentContext!.findRenderObject()! as RenderBox;
+        _playerSettingsAnchor.currentContext!.findRenderObject()! as RenderBox;
     final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
-    _lyricPanelOpen = true;
+    _playerPanelOpen = true;
     _controls.setEnabled(false);
     try {
       await showDialog<void>(
@@ -125,18 +127,46 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                   child: SizedBox(
                     width: 320,
                     child: SingleChildScrollView(
-                      child: LyricDisplayPanel(
-                        options: _lyricDisplay,
-                        hasTranslation: _lines.any(
-                          (line) => line.translation?.isNotEmpty == true,
-                        ),
-                        hasRomaji: _lines.any(
-                          (line) => line.romanization?.isNotEmpty == true,
-                        ),
-                        onChanged: (options) {
-                          _changeLyricDisplay(options);
-                          refresh(() {});
-                        },
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  tr('播放页设置'),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: MaterialLocalizations.of(context)
+                                    .closeButtonTooltip,
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () =>
+                                    Navigator.of(dialogContext).maybePop(),
+                              ),
+                            ],
+                          ),
+                          const PlayerBackgroundPreferences(),
+                          const SizedBox(height: 12),
+                          LyricDisplayPanel(
+                            options: _lyricDisplay,
+                            hasTranslation: _lines.any(
+                              (line) => line.translation?.isNotEmpty == true,
+                            ),
+                            hasRomaji: _lines.any(
+                              (line) => line.romanization?.isNotEmpty == true,
+                            ),
+                            onChanged: (options) {
+                              _changeLyricDisplay(options);
+                              refresh(() {});
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -147,7 +177,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         ),
       );
     } finally {
-      _lyricPanelOpen = false;
+      _playerPanelOpen = false;
       if (mounted) {
         _controls.setEnabled(!MediaQuery.accessibleNavigationOf(context));
       }
@@ -245,7 +275,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _onLyricsVisibilityChanged(true);
     }
     _controls.setEnabled(
-      !_lyricPanelOpen && !MediaQuery.accessibleNavigationOf(context),
+      !_playerPanelOpen && !MediaQuery.accessibleNavigationOf(context),
     );
   }
 
@@ -519,10 +549,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                   child: StreamBuilder<bool>(
                     stream: _player.playingStream,
                     initialData: _player.isPlaying,
-                    builder: (context, snapshot) => FlowingBackground(
-                      artworkUrl: track?.artwork,
-                      isPlaying: snapshot.data ?? false,
-                    ),
+                    builder: (context, snapshot) =>
+                        ValueListenableBuilder<PlayerBackgroundStyle>(
+                          valueListenable: PlayerAppearanceSettings.instance,
+                          builder: (context, style, _) => FlowingBackground(
+                            artworkUrl: track?.artwork,
+                            isPlaying: snapshot.data ?? false,
+                            style: style,
+                          ),
+                        ),
                   ),
                 ),
                 const ColoredBox(color: Color(0x66000000)),
@@ -593,14 +628,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
           Expanded(
             child: InkWell(
-              key: _lyricSettingsAnchor,
+              key: _playerSettingsAnchor,
               borderRadius: BorderRadius.circular(12),
-              onTap: _openLyricDisplay,
+              onTap: _openPlayerSettings,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Semantics(
                   button: true,
-                  label: tr("歌词显示设置"),
+                  label: tr("播放页设置"),
                   child: title,
                 ),
               ),

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:baka_music/player/flowing_artwork_surface.dart';
 import 'package:baka_music/player/flowing_background.dart';
+import 'package:baka_music/player/player_appearance_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -46,6 +47,7 @@ void main() {
         String name, {
         bool visible = true,
         bool reduced = false,
+        PlayerBackgroundStyle style = PlayerBackgroundStyle.flowing,
       }) => tester.pumpWidget(
         MaterialApp(
           home: MediaQuery(
@@ -55,6 +57,7 @@ void main() {
               child: FlowingBackground(
                 artworkUrl: directory.uri.resolve('$name.png').toString(),
                 isPlaying: false,
+                style: style,
               ),
             ),
           ),
@@ -86,6 +89,24 @@ void main() {
         await show('first', reduced: true);
         await tester.pump();
         expect(find.byType(FlowingArtworkSurface), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await show(
+          'first',
+          reduced: true,
+          style: PlayerBackgroundStyle.coverSoft,
+        );
+        await tester.pump();
+        expect(find.byType(RawImage), findsOneWidget);
+        expect(
+          tester
+              .widget<FlowingArtworkSurface>(find.byType(FlowingArtworkSurface))
+              .flowing,
+          false,
+        );
+        await show('first', reduced: true);
+        await tester.runAsync(() async {});
+        await tester.pump();
+        expect(find.byType(RawImage), findsNothing);
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());

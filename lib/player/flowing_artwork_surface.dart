@@ -7,10 +7,12 @@ class FlowingArtworkSurface extends StatefulWidget {
     super.key,
     required this.image,
     required this.seconds,
+    this.flowing = true,
   });
 
   final ui.Image image;
   final Animation<double> seconds;
+  final bool flowing;
   static Future<ui.FragmentProgram>? _program;
 
   static Future<ui.FragmentProgram> loadProgram() async {
@@ -36,12 +38,13 @@ class _FlowingArtworkSurfaceState extends State<FlowingArtworkSurface> {
   void initState() {
     super.initState();
     _image = widget.image.clone();
-    _load();
+    if (widget.flowing) _load();
   }
 
   @override
   void didUpdateWidget(FlowingArtworkSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.flowing && !oldWidget.flowing && _shader == null) _load();
     if (oldWidget.image != widget.image) {
       final old = _image;
       _image = widget.image.clone();
@@ -68,7 +71,7 @@ class _FlowingArtworkSurfaceState extends State<FlowingArtworkSurface> {
   @override
   Widget build(BuildContext context) {
     final shader = _shader;
-    if (shader == null) {
+    if (!widget.flowing || shader == null) {
       return SizedBox.expand(
         child: FittedBox(
           fit: BoxFit.cover,

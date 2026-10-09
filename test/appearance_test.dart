@@ -159,7 +159,7 @@ void main() {
     );
     expect(find.text('2021'), findsOneWidget);
     expect(find.textContaining('2025'), findsNothing);
-    for (final title in ['主题模式', '主题种子色', '调色板风格', '配色规范', '图标与壁纸']) {
+    for (final title in ['主题模式', '主题种子色', '调色板风格', '配色规范', '图标与壁纸', '播放页外观']) {
       expect(
         find.ancestor(of: find.text(title), matching: find.byType(MiuixCard)),
         findsOneWidget,

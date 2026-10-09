@@ -28,6 +28,7 @@ import 'package:image/image.dart' as img;
 import 'artwork_network.dart';
 import 'artwork_palette.dart';
 import 'flowing_artwork_surface.dart';
+import 'player_appearance_settings.dart';
 
 /// Apple Music 参数的 6×6 网格（72 floats），照抄上游。
 const List<double> _kMeshFloats = [
@@ -360,6 +361,7 @@ class FlowingBackground extends StatefulWidget {
     required this.artworkUrl,
     this.onAccentChanged,
     this.isPlaying = true,
+    this.style = PlayerBackgroundStyle.flowing,
   });
 
   /// Prepare artwork as soon as playback changes, independently of the page.
@@ -375,6 +377,7 @@ class FlowingBackground extends StatefulWidget {
   final String? artworkUrl;
   final ValueChanged<Color>? onAccentChanged;
   final bool isPlaying;
+  final PlayerBackgroundStyle style;
 
   @override
   State<FlowingBackground> createState() => _FlowingBackgroundState();
@@ -569,9 +572,12 @@ class _FlowingBackgroundState extends State<FlowingBackground>
               child: SizedBox.expand(),
             )
           : FlowingArtworkSurface(
-              key: ValueKey('bg-image-${identityHashCode(image)}'),
+              key: ValueKey(
+                'bg-image-${identityHashCode(image)}-${widget.style.name}',
+              ),
               image: image,
               seconds: _motion,
+              flowing: widget.style == PlayerBackgroundStyle.flowing,
             ),
     );
     return ClipRect(

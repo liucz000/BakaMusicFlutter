@@ -7,6 +7,9 @@ import '../../ui/appearance.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import 'language_preference.dart';
 import 'appearance_customization_page.dart';
+import 'player_appearance_page.dart';
+import 'player_background_preferences.dart';
+import '../../player/player_appearance_settings.dart';
 
 /// All appearance controls live in the same settings card.
 class AppearancePreferences extends StatefulWidget {
@@ -242,6 +245,19 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                 onClick: () => Navigator.of(context).push(
                   AdaptivePageRoute<void>(
                     builder: (_) => const AppearanceCustomizationPage(),
+                  ),
+                ),
+              ),
+              ValueListenableBuilder<PlayerBackgroundStyle>(
+                valueListenable: PlayerAppearanceSettings.instance,
+                builder: (context, style, _) => MiuixArrowPreference(
+                  key: const ValueKey('player-appearance-entry'),
+                  title: tr('播放页外观'),
+                  summary: playerBackgroundLabel(style),
+                  onClick: () => Navigator.of(context).push(
+                    AdaptivePageRoute<void>(
+                      builder: (_) => const PlayerAppearancePage(),
+                    ),
                   ),
                 ),
               ),

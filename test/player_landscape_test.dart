@@ -11,6 +11,8 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/player_appearance_settings.dart';
+import 'package:baka_music/player/flowing_background.dart';
 import 'package:baka_music/player/player_seek_slider.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
@@ -226,6 +228,75 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     });
   }
 
+  for (final localWorkspace in [true, false]) {
+    testWidgets(
+      'player shortcut switches shared background without playback changes: $localWorkspace',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await tester.runAsync(() async {
+          await PlayerAppearanceSettings.instance.initialize();
+          await PlayerAppearanceSettings.instance.setBackground(
+            PlayerBackgroundStyle.flowing,
+          );
+        });
+        await mount(
+          tester,
+          const Size(390, 844),
+          localWorkspace: localWorkspace,
+        );
+        final player = PlayerService.instance;
+        final track = player.currentTrack.value;
+        final queue = List.generate(player.queueLength, player.trackAt);
+        final position = player.position;
+        final audio = player.handler.player as ControlledAudioPlayer;
+        final actions = [audio.plays, audio.pauses, audio.seeks, audio.stops];
+        final shortcut = find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.label == '播放页设置',
+        );
+        await tester.tap(shortcut);
+        await tester.pump(const Duration(milliseconds: 300));
+        final choice = find.byKey(
+          const ValueKey('player-background-coverSoft'),
+        );
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.runAsync(() async {});
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          PlayerAppearanceSettings.instance.value,
+          PlayerBackgroundStyle.coverSoft,
+        );
+        expect(
+          tester
+              .widget<FlowingBackground>(find.byType(FlowingBackground))
+              .style,
+          PlayerBackgroundStyle.coverSoft,
+        );
+        expect(player.currentTrack.value, track);
+        expect(List.generate(player.queueLength, player.trackAt), queue);
+        expect(player.position, position);
+        expect([audio.plays, audio.pauses, audio.seeks, audio.stops], actions);
+        await screenshot(tester, 'player-background-$localWorkspace');
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('播放页设置'), findsNothing);
+        expect(find.byType(PlayerPage), findsOneWidget);
+        await tester.tap(shortcut);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('歌词显示'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => PlayerAppearanceSettings.instance.setBackground(
+            PlayerBackgroundStyle.flowing,
+          ),
+        );
+      },
+    );
+  }
+
   testWidgets(
     'local workspace exposes playback and lyrics without online actions',
     (tester) async {
@@ -238,8 +309,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       expect(find.byType(PlayerSeekSlider), findsWidgets);
       expect(
         find.byWidgetPredicate(
-          (widget) =>
-              widget is Semantics && widget.properties.label == '歌词显示设置',
+          (widget) => widget is Semantics && widget.properties.label == '播放页设置',
         ),
         findsOneWidget,
       );
