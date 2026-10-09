@@ -8,6 +8,7 @@ import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_listen_page.dart';
 import 'package:baka_music/l10n/strings.dart';
+import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/player_seek_slider.dart';
@@ -536,22 +537,41 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     scroll.jumpTo(scroll.offset);
     await tester.pump();
     final manualOffset = scroll.offset;
+    final followTarget = tester
+        .widget<LyricScrollMotion>(
+          find.byType(LyricScrollMotion, skipOffstage: false).first,
+        )
+        .target;
+    final manualFollowOffset = followTarget.value!.offset;
+    final browseDisplacement = manualOffset - manualFollowOffset;
+    expect(browseDisplacement.abs(), greaterThan(1));
     tester
         .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
         .onPageChanged!(false);
     await tester.pump();
     await tester.pump();
     positions.add(const Duration(seconds: 55));
+    await tester.pump();
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 50200));
+    expect(scroll.offset, manualOffset);
+    expect(followTarget.value!.offset, manualFollowOffset);
     tester
         .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
         .onPageChanged!(true);
     await tester.pump();
     await tester.pump();
     expect(
-      scroll.offset,
-      manualOffset,
-      reason: 'manual browsing retains its anchor across a hidden interval',
+      followTarget.value!.offset,
+      greaterThan(manualFollowOffset),
+      reason: 'visible lyrics catch up to the current natural follow baseline',
     );
+    expect(
+      scroll.offset - followTarget.value!.offset,
+      closeTo(browseDisplacement, .01),
+      reason: 'hidden resume preserves browsing displacement instead of freezing playback follow',
+    );
+    expect(clock.lyricPosition.value, const Duration(milliseconds: 55200));
+    expect(followTarget.value!.anchor, 55);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

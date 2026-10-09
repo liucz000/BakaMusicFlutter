@@ -875,3 +875,29 @@ browsing expects offset 6220 but receives 6860). Both failures reproduce with
 the production files temporarily restored to the unchanged 5b41e43 baseline;
 neither is repaired by this scoped change. No PC runtime, APK install or
 physical-device visual/frame-time verification is claimed.
+
+## Resolve stale landscape regression contracts (2026-10-09)
+
+The two failures recorded above are now resolved without reverting product
+behavior. The empty local-home assertion predated the shared HomeIntroSection
+single-primary-action design; commit 1107c78 splits empty import/search and
+populated browse-without-autoplay coverage.
+
+The hidden manual-browse assertion predated 2513278's explicitly requested
+continuous natural follow. It incorrectly required the absolute scroll offset
+to stay fixed after playback advanced. This commit instead checks the real
+PlayerPage clock and published LyricScrollMotion target: while fully hidden,
+lyric time, scroll and follow target remain unchanged; on restoration the
+baseline catches up to line 55, while scroll minus follow-target offset retains
+the same nonzero user browsing displacement. It does not force the active row
+into a manually browsed lazy viewport. No production behavior or rendering code
+is changed to accommodate the old assertion.
+
+Validation: the expanded Flutter run across player_landscape_test.dart,
+lyric_browse_scroll_test.dart and the 16 lyric/viewport/pager/immersion files
+passes all 93 tests. Targeted flutter analyze of player_landscape_test.dart,
+Dart formatting and git diff --check pass. Existing real-player resize,
+portrait/split restoration and browsing-reflow checks pass alongside the new
+hidden-resume displacement assertions. This extends host regression evidence;
+APK installation, PC runtime and physical-device visual/performance proof are
+still separate and pending.
