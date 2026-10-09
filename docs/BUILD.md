@@ -26,7 +26,7 @@
 - Flutter stable，当前项目使用 Flutter `3.47.2`、Dart `3.13.2`
 - Rust `1.93.1`，由 `rust/rust-toolchain.toml` 固定
 - Git
-- Android 构建还需要 Android SDK、Platform Tools、Build Tools、JDK 17 和 NDK
+- Android 构建还需要 Android SDK Platform 37（permission_handler_android 14 要求）、Platform Tools、Build Tools、JDK 17 和 NDK；compileSdk/targetSdk 均为 37，minSdk 继续跟随当前 Flutter SDK
 - Windows 构建还需要 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载和 Windows SDK
 
 先检查环境：
@@ -44,7 +44,7 @@ UI 依赖固定到已回归的 Git 提交（无需仓库外的本机目录）：
 flutter_miuix:
   git:
     url: https://github.com/ChuxinNeko/flutter_miuix
-    ref: 964c180e3b4687820986a53ff2d8b7bc9cf7a395
+    ref: 3c6f64d7f49753ce58d16ea6f9149459962fe916
 ```
 
 提交中的 `pubspec.lock` 同时锁定解析结果；首次获取需要 Git 和 GitHub 网络访问。CI/发布使用 `flutter pub get --enforce-lockfile`，避免悄然更新版本。`audio_service` 保持仓库内 `third_party/audio_service` 路径，随项目获取。
@@ -58,6 +58,8 @@ dependency_overrides:
 ```
 
 升级 UI 依赖时显式更新完整 SHA 和锁文件，并执行静态分析、Flutter 测试及 Android 构建回归；不要将本机覆盖文件提交。
+
+2026-10-09：同步 flutter_miuix 1.3.0（上述固定提交），保留现有组件和主题；新增 OS4 玻璃组件为可选能力，本次不切换页面外观。同步升级音频会话、网络图片缓存、权限及可解析的传递依赖；Flutter SDK 与本地播放器插件来源不变，Android compileSdk/targetSdk 升至 37。剩余版本限制由固定 UI 库、文件选择器和 Flutter SDK 约束决定，不使用 dependency_overrides 强行升级。
 
 获取依赖并做基础检查：
 

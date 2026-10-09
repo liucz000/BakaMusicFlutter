@@ -37,7 +37,7 @@ val hasReleaseSigning =
 
 android {
     namespace = "cc.baka.music"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -48,7 +48,7 @@ android {
     defaultConfig {
         applicationId = "cc.baka.music"
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = "cc.baka.music.OriginalSourceRecoveryInstrumentation"

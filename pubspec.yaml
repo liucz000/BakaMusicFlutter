@@ -26,14 +26,14 @@ dependencies:
   flutter_miuix:
     git:
       url: https://github.com/ChuxinNeko/flutter_miuix
-      ref: 964c180e3b4687820986a53ff2d8b7bc9cf7a395
+      ref: 3c6f64d7f49753ce58d16ea6f9149459962fe916
 
   cupertino_icons: ^1.0.8
   dynamic_color: ^1.9.0
   scroll_to_index: ^3.0.1
 
   # ---- images / covers ----
-  cached_network_image: ^3.4.1
+  cached_network_image: ^4.0.4
   # Desktop image selection; mobile uses the system photo library.
   file_selector: ^1.1.0
   image_picker: ^1.2.3
@@ -58,12 +58,12 @@ dependencies:
   audio_service:
     path: third_party/audio_service
   # becomingNoisy（拔耳机暂停）等音频会话事件
-  audio_session: ^0.1.0
+  audio_session: ^0.2.4
 
   # ---- misc ----
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.2
-  permission_handler: ^11.3.1
+  permission_handler: ^13.0.2
   flutter_localizations:
     sdk: flutter
 dev_dependencies:

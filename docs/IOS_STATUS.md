@@ -1,5 +1,15 @@
 # iOS 开发状态（持续更新）
 
+## Flutter 依赖升级（2026-10-09）
+
+- 已实现（本提交）：在现有 Flutter 3.47.2 / Dart 3.13.2 上升级 pub 依赖，检查跨大版本 API 与本地播放器插件约束；保留本地 just_audio/audio_service 修改，不升级 Flutter SDK 或混入其他 Rust/音频任务。主机/Android 构建检查完成，Apple 与 Android 17 设备体验待验证。
+- UI 上游核对：D:/Github/Android/flutter_miuix 的已跟踪文件无修改，本地 HEAD 与远程 HEAD 均为 3c6f64d7f49753ce58d16ea6f9149459962fe916（1.3.0）；应用更新完整 Git SHA，不改成本机路径，不自动启用新增 OS4 玻璃组件。
+- 兼容性检查：audio_session 0.2 默认关闭 iOS 麦克风能力，应用只需播放；permission_handler 新版 Android 永久拒绝状态改为从 request 结果判断，现有调用未依赖 status 的永久拒绝判断。Apple 编译、模拟器与真机验证仍待执行，免费账户签名/续签限制不变。
+- Android 构建适配：permission_handler_android 14.1.0 要求 compileSdk 37；按用户要求同步提高 targetSdk 至 37，minSdk 仍跟随 Flutter。Android 17 的目标 SDK 行为变化待设备验证，未声明运行时权限/后台播放体验已验证。
+- 主机验证：新 UI SHA/锁文件下 23 个 Flutter 专项文件共 164 项通过，覆盖音频混音/中断、iOS 路由事件、图片/相册、权限相关路径、主题、菜单、键盘与横屏布局，以及 app_page_transitions_test.dart、secondary_navigation_test.dart、adaptive_detail_workspace_transition_test.dart。flutter analyze --no-pub --no-fatal-infos 退出 0，无错误或警告；保留本地 just_audio 的 7 条既有 use_super_parameters 提示，未做无关清理。flutter pub get --enforce-lockfile 成功。
+- Android 构建验证：flutter build apk --release --no-pub --target-platform android-arm64,android-x64 成功（Gradle 309.6 秒，APK 36.1 MB）。aapt dump badging/xmltree 确认产物 compileSdk/targetSdk 均为 37、minSdk 为 24，包含 ARM64/x86_64。构建使用当前工作区既有未提交音频/Rust改动，不将这些改动纳入本提交；未安装 APK，不作为设备运行证据。
+- 待办边界：仍有 5 项无法在当前约束下升级：cupertino_icons/dynamic_color 受固定 Miuix 约束，cross_file 受文件选择器约束，material_color_utilities/test_api 受 Flutter SDK 固定版本约束；未用强制覆盖。下一步在 Android 17 验证权限、本地原文件播放/来源恢复、通知与后台音频，并在 Apple 环境验证音频会话、图片选择、主题及路由；免费账户签名/续签与既有 iOS parity 待办保持可见。
+
 ## 原文、翻译与罗马音亮度层级（2026-10-09）
 
 - 已实现（本提交）：保持原有字号 1/.8/.7、字重、顺序与位置；翻译/罗马音分别按原文亮层当前透明度的 .7/.6 展示，共享原文实时缩放 mask 的进入与退场，不再使用独立的 .618/.3 延迟副行动画。Rust 归一化底色透明度，Flutter 保留固定字形颜色与无独立 ticker 的副行绘制；普通高斯边缘模糊、点击定位与手动浏览时自然跟随均未改动。
