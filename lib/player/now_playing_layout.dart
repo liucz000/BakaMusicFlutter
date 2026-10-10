@@ -131,66 +131,50 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     ],
   );
 
-  Widget _immersivePortrait(BoxConstraints bounds, Widget pager, bool compact) {
+  Widget _immersivePortrait(BoxConstraints bounds, bool compact) {
     final inset = bounds.maxWidth < 360 ? 16.0 : 28.0;
-    Widget padded(Widget child) => Padding(
-      padding: EdgeInsets.symmetric(horizontal: inset),
-      child: child,
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        compact ? widget.compactSongInfo ?? widget.songInfo : widget.songInfo,
+        if (widget.coverPreview != null) widget.coverPreview!,
+        compact
+            ? widget.compactTransport ?? widget.transport
+            : widget.transport,
+        _actions(),
+        const SizedBox(height: 12),
+      ],
     );
     return Stack(
       children: [
-        Column(
-          children: [
-            Expanded(
-              child: compact
-                  ? SingleChildScrollView(
-                      primary: false,
-                      child: Column(
-                        children: [
-                          SizedBox(
-                            height: math.max(180, bounds.maxHeight * .55),
-                            child: pager,
-                          ),
-                          padded(
-                            _controls(
-                              widget.compactSongInfo ?? widget.songInfo,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : pager,
-            ),
-            padded(
-              _controls(
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!compact) ...[
-                      widget.songInfo,
-                      if (!widget.showLyrics &&
-                          widget.coverPreview != null) ...[
-                        const SizedBox(height: 16),
-                        widget.coverPreview!,
-                      ],
-                    ],
-                    compact
-                        ? widget.compactTransport ?? widget.transport
-                        : widget.transport,
-                    _actions(),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        Positioned.fill(
+          child: KeyedSubtree(key: _coverKey, child: widget.immersiveCover!),
         ),
+        if (compact)
+          SingleChildScrollView(
+            primary: false,
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            child: Column(
+              children: [
+                SizedBox(height: math.max(160, bounds.maxHeight * .4)),
+                content,
+              ],
+            ),
+          )
+        else
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              child: content,
+            ),
+          ),
         if (widget.headerBuilder != null)
           Positioned(
             top: MediaQuery.paddingOf(context).top,
             left: 0,
             right: 0,
-            child: _controls(widget.headerBuilder!(false, compact)),
+            child: widget.headerBuilder!(false, compact),
           ),
       ],
     );
@@ -360,7 +344,9 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           onPageChanged: widget.onPageChanged,
           onLyricsVisibilityChanged: widget.onLyricsVisibilityChanged,
           cover:
-              widget.immersiveCover ??
+              (widget.immersiveCover == null
+                  ? null
+                  : _immersivePortrait(bounds, needsScroll)) ??
               LayoutBuilder(
                 builder: (_, area) => Center(
                   child: widget.coverBuilder(
@@ -383,7 +369,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                 ),
         );
         if (widget.immersiveCover != null) {
-          return _immersivePortrait(bounds, pager, needsScroll);
+          return pager;
         }
         return Column(
           children: [

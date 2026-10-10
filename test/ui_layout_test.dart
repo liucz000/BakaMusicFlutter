@@ -128,7 +128,17 @@ void main() {
                   ? findsNothing
                   : findsOneWidget,
             );
-            if (size.height < 460) {
+            if (immersive &&
+                lyrics &&
+                !(size.width > size.height && size.width >= 560)) {
+              expect(find.text('Play').hitTestable(), findsNothing);
+              await tester.drag(
+                find.byType(PageView),
+                Offset(size.width * .8, 0),
+              );
+              await tester.pumpAndSettle();
+            }
+            if (size.height < 460 && !immersive) {
               expect(find.text('Play').hitTestable(), findsOneWidget);
             }
             await tester.ensureVisible(find.text('Play'));

@@ -14,22 +14,24 @@ class ImmersivePlayerCover extends StatelessWidget {
         fit: StackFit.expand,
         clipBehavior: Clip.hardEdge,
         children: [
-          ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (rect) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.white, Colors.white, Colors.transparent],
-              stops: [0, .55, 1],
-            ).createShader(rect),
-            child: OverflowBox(
-              alignment: Alignment.topCenter,
-              minHeight: bounds.maxWidth,
-              maxHeight: bounds.maxWidth,
-              child: TrackArtwork(
-                url: artworkUrl,
-                size: bounds.maxWidth,
-                radius: 0,
+          Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: bounds.maxWidth.clamp(0.0, bounds.maxHeight),
+              width: bounds.maxWidth,
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0, .45, 1],
+                ).createShader(rect),
+                child: TrackArtwork(
+                  url: artworkUrl,
+                  size: bounds.maxWidth,
+                  radius: 0,
+                ),
               ),
             ),
           ),

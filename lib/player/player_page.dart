@@ -207,6 +207,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   bool _needsLyricResumePosition = false;
 
   void _onLyricsVisibilityChanged(bool visible) {
+    visible = visible || _immersiveCover;
     if (!mounted || _clock.lyricsVisible == visible) return;
     if (visible) _lyricResumeRevision++;
     if (visible) _needsLyricTimelineSeek = true;
@@ -599,7 +600,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     onPageChanged: (value) =>
                         setState(() => _showLyrics = value),
                     onLyricsVisibilityChanged: _onLyricsVisibilityChanged,
-                    controlsVisible: _controls.visible,
+                    controlsVisible: _immersiveCover || _controls.visible,
                   ),
                 ),
               ],
@@ -834,39 +835,21 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     builder: (context, active, _) {
       if (_groups.isEmpty) return const SizedBox.shrink();
       final index = active.clamp(0, _groups.length - 1);
-      final current = _lines[_groups[index].main].text;
-      final next = index + 1 < _groups.length
-          ? _lines[_groups[index + 1].main].text
-          : '';
       return InkWell(
         key: const ValueKey('player-cover-lyric-preview'),
         onTap: () => setState(() => _showLyrics = true),
-        child: SizedBox(
-          height: 72,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                current,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: _lyricDisplay.alignment,
-                style: TextStyle(
-                  fontSize: _lyricDisplay.fontSize * .85,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                next,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: _lyricDisplay.alignment,
-                style: const TextStyle(fontSize: 16, color: Colors.white60),
-              ),
-            ],
+        child: LyricLineTile(
+          key: ValueKey(_groups[index].main),
+          line: _lines[_groups[index].main],
+          clock: _clock,
+          palette: const LyricPalette(
+            current: Colors.white,
+            normal: Color(0x88FFFFFF),
+            translation: Color(0x99FFFFFF),
+          ),
+          isActive: active >= 0,
+          display: _lyricDisplay.copyWith(
+            fontSize: _lyricDisplay.fontSize * .85,
           ),
         ),
       );

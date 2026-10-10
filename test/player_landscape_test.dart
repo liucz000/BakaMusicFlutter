@@ -723,6 +723,58 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     },
   );
 
+  testWidgets(
+    'immersive preview follows the clock and controls slide with cover',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
+      addTearDown(
+        () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+      );
+      await mount(tester, const Size(390, 844));
+      final preview = find.byKey(const ValueKey('player-cover-lyric-preview'));
+      final tile = find.descendant(
+        of: preview,
+        matching: find.byType(LyricLineTile),
+      );
+      expect(tile, findsOneWidget);
+      final clock = tester.widget<LyricLineTile>(tile).clock;
+      final positions = StreamController<Duration>(sync: true);
+      final playing = StreamController<bool>(sync: true);
+      clock.bind(
+        positionStream: positions.stream,
+        playingStream: playing.stream,
+      );
+      positions.add(const Duration(seconds: 35));
+      await tester.pump();
+      expect(tester.widget<LyricLineTile>(tile).line.text, contains('Line 35'));
+      positions.add(const Duration(seconds: 36));
+      await tester.pump();
+      expect(tester.widget<LyricLineTile>(tile).line.text, contains('Line 36'));
+      await tester.pump(const Duration(seconds: 6));
+      final slider = find.byType(PlayerSeekSlider);
+      expect(slider.hitTestable(), findsOneWidget);
+      final origin = tester.getTopLeft(slider);
+      final gesture = await tester.startGesture(const Offset(350, 400));
+      await gesture.moveBy(const Offset(-100, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getTopLeft(slider).dx, lessThan(origin.dx));
+      await gesture.moveBy(const Offset(-240, 0));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(slider.hitTestable(), findsNothing);
+      await tester.tapAt(const Offset(200, 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(slider.hitTestable(), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      addTearDown(() async {
+        await positions.close();
+        await playing.close();
+      });
+    },
+  );
+
   testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (
     tester,
   ) async {
