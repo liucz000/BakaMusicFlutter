@@ -129,7 +129,7 @@ impl Library {
              JOIN favorites f ON f.track_id=t.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE (?1 IS NULL OR a.source_id=?1) AND a.id>?2 AND (?3 IS NULL OR
-                lower(a.locator) LIKE ?3 ESCAPE '\' OR COALESCE(m.search_text,'') LIKE ?3 ESCAPE '\')
+                baka_search_fold(a.locator) LIKE ?3 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?3 ESCAPE '\')
              ORDER BY a.id LIMIT ?4"#)?;
         let rows = statement.query_map(
             params![source, after_id.unwrap_or(""), pattern, limit],

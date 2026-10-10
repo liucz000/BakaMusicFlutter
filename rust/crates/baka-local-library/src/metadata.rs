@@ -240,7 +240,7 @@ impl Library {
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.id>?1 AND (?2 IS NULL OR
-                lower(a.locator) LIKE ?2 ESCAPE '\' OR COALESCE(m.search_text,'') LIKE ?2 ESCAPE '\')
+                baka_search_fold(a.locator) LIKE ?2 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?2 ESCAPE '\')
              ORDER BY a.id LIMIT ?3"#,
         )?;
         let rows = statement.query_map(params![after_id.unwrap_or(""), pattern, limit], |row| {
@@ -283,8 +283,8 @@ impl Library {
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.source_id=?1 AND a.id>?2 AND (
-                lower(a.locator) LIKE ?3 ESCAPE '\'
-                OR COALESCE(m.search_text,'') LIKE ?3 ESCAPE '\'
+                baka_search_fold(a.locator) LIKE ?3 ESCAPE '\'
+                OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?3 ESCAPE '\'
              )
              ORDER BY a.id LIMIT ?4"#,
         )?;
@@ -318,7 +318,9 @@ fn searchable_text(metadata: &Metadata) -> String {
         .iter()
         .chain(metadata.artists.iter())
         .chain(metadata.album.iter())
-        .map(|value| value.to_lowercase())
+        .chain(metadata.album_artists.iter())
+        .chain(metadata.file_name.iter())
+        .map(|value| baka_core::search_text::fold(value))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -329,7 +331,7 @@ pub(super) fn search_pattern(query: &str) -> Result<String> {
         return Err(Error::InvalidInput);
     }
     let mut pattern = String::from("%");
-    for ch in query.to_lowercase().chars() {
+    for ch in baka_core::search_text::fold(query).chars() {
         if matches!(ch, '\\' | '%' | '_') {
             pattern.push('\\');
         }

@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 简繁搜索共享 ABI（2026-10-10）
+
+- 已实现（本提交）：Rust 统一简繁搜索键，本地索引、集合筛选及在线插件输入接入；补充 baka_search_text 到 Apple 头文件和符号门禁。保留显示原文，不改语言设置或数据标识。
+- 主机验证：Rust 简繁/库/插件/ABI 共 70 项、Flutter 搜索与集合回归 108 项通过；Windows DLL 构建成功；python scripts/ios_ffi.py check 的 41 个生产符号通过。修改 Dart 分析、格式及差异检查通过。
+- Apple XCFramework 重建、链接及设备运行尚未执行；Windows 主机验证不能替代 Apple 证据。现有 parity 与免费账户签名/续签限制不变。
+
 ## Flutter 依赖升级（2026-10-09）
 
 - 已实现（本提交）：在现有 Flutter 3.47.2 / Dart 3.13.2 上升级 pub 依赖，检查跨大版本 API 与本地播放器插件约束；保留本地 just_audio/audio_service 修改，不升级 Flutter SDK 或混入其他 Rust/音频任务。主机/Android 构建检查完成，Apple 与 Android 17 设备体验待验证。

@@ -83,6 +83,14 @@ pub struct Library {
 impl Library {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut db = Connection::open(path)?;
+        db.create_scalar_function(
+            "baka_search_fold",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
+                | rusqlite::functions::FunctionFlags::SQLITE_INNOCUOUS,
+            |context| Ok(baka_core::search_text::fold(&context.get::<String>(0)?)),
+        )?;
         db.create_collation("baka_natural_v1", baka_core::natural_order::compare)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "foreign_keys", true)?;

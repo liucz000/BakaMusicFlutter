@@ -29,3 +29,4 @@ pub mod local_library;
 pub mod local_album;
 
 pub mod natural_order;
+pub mod search_text;

@@ -1,4 +1,108 @@
 use super::*;
+#[test]
+fn simplified_traditional_search_covers_all_paths_and_existing_indexes() {
+    let (dir, mut lib, source) = setup();
+    let generation = lib.start_scan(&source).unwrap();
+    lib.commit_batch(
+        &source,
+        generation,
+        0,
+        vec![obs("音樂/愛%_歌.flac"), obs("音乐/爱%_歌.flac")],
+        true,
+    )
+    .unwrap();
+    let assets = lib.page(&source, None, 10).unwrap();
+    for (index, asset) in assets.iter().enumerate() {
+        let mut metadata = parsed_metadata(if index == 0 {
+            "後來頭髮 LIVE"
+        } else {
+            "后来头发 LIVE"
+        });
+        metadata["artists"] = serde_json::json!(["周杰倫"]);
+        metadata["album"] = serde_json::json!("葉惠美");
+        metadata["albumArtists"] = serde_json::json!(["樂團"]);
+        metadata["fileName"] = serde_json::json!("愛%_歌.flac");
+        lib.store_metadata(asset, generation, &metadata).unwrap();
+        lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
+    }
+    assert_eq!(lib.search(&source, "乐团", None, 10).unwrap().len(), 2);
+    lib.db
+        .execute("UPDATE track_metadata SET search_text = lower(json_extract(payload, '$.title') || char(10) || json_extract(payload, '$.artists[0]') || char(10) || json_extract(payload, '$.album'))", [])
+        .unwrap();
+    drop(lib);
+    let lib = Library::open(dir.path().join("local_library.db")).unwrap();
+    for query in [
+        "後來",
+        "后来",
+        "後来",
+        "髮",
+        "发",
+        "周杰伦",
+        "周杰倫",
+        "叶惠美",
+        "葉惠美",
+        "音乐",
+        "音樂",
+        "爱%_歌",
+        "愛%_歌",
+        "live",
+    ] {
+        assert_eq!(
+            lib.search(&source, query, None, 10).unwrap().len(),
+            2,
+            "source: {query}"
+        );
+        assert_eq!(
+            lib.all_metadata_page(Some(query), None, 10).unwrap().len(),
+            2,
+            "all: {query}"
+        );
+        assert_eq!(
+            lib.favorite_page(&source, Some(query), None, 10)
+                .unwrap()
+                .len(),
+            2,
+            "favorites: {query}"
+        );
+        assert_eq!(
+            lib.all_favorites_page(Some(query), None, 10).unwrap().len(),
+            2,
+            "all favorites: {query}"
+        );
+        for scope in [
+            serde_json::json!({"query":query}),
+            serde_json::json!({"query":query,"source":source,"favorites":true}),
+            serde_json::json!({"query":query,"artist":"周杰倫"}),
+        ] {
+            assert_eq!(
+                lib.browse_index(&scope).unwrap()["entries"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                2,
+                "index: {query}"
+            );
+        }
+    }
+    let first = lib.search(&source, "後來", None, 1).unwrap();
+    let second = lib
+        .search(&source, "后来", Some(&first[0].asset.id), 1)
+        .unwrap();
+    assert_eq!(second.len(), 1);
+    assert_ne!(first[0].asset.id, second[0].asset.id);
+    assert_eq!(
+        lib.search(&source, "爱%_歌", None, 10).unwrap()[0]
+            .asset
+            .observed
+            .locator,
+        assets[0].observed.locator
+    );
+    assert!(
+        lib.search(&source, "爱%_不存在", None, 10)
+            .unwrap()
+            .is_empty()
+    );
+}
 fn obs(locator: &str) -> Observation {
     Observation {
         locator: locator.into(),

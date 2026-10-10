@@ -518,6 +518,13 @@ impl PluginHost {
         name: &str,
         args: &[serde_json::Value],
     ) -> Result<serde_json::Value> {
+        if name == "search" {
+            if let Some(query) = args.first().and_then(serde_json::Value::as_str) {
+                let mut normalized = args.to_vec();
+                normalized[0] = baka_core::search_text::simplified(query).into();
+                return self.run(self.call_entry_inner(name, &normalized)).await;
+            }
+        }
         self.run(self.call_entry_inner(name, args)).await
     }
 
@@ -874,6 +881,28 @@ mod tests {
         assert!(text.contains("no playable url"), "{text}");
     }
 
+    #[tokio::test]
+    async fn search_accepts_both_scripts_and_preserves_other_plugin_arguments() {
+        let host = PluginHost::new("test").await.unwrap();
+        host.load_script("module.exports = { search: (...args) => args, echo: value => value };")
+            .await
+            .unwrap();
+        for query in ["爱乐之城", "愛樂之城", "愛乐之城"] {
+            let args = serde_json::json!([format!("{query} LIVE"), 2, "album"]);
+            let result = host
+                .call_entry("search", args.as_array().unwrap())
+                .await
+                .unwrap();
+            assert_eq!(result, serde_json::json!(["爱乐之城 LIVE", 2, "album"]));
+            assert_eq!(args[0], format!("{query} LIVE"));
+        }
+        assert_eq!(
+            host.call_entry("echo", &[serde_json::json!("愛樂")])
+                .await
+                .unwrap(),
+            "愛樂"
+        );
+    }
     /// A plugin that has not been loaded has no entry points. `require` and
     /// friends come from the shim and exist from the start; `module` (and
     /// with it the plugin's exports) only exists once load_script ran.

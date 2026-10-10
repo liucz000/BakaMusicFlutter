@@ -27,6 +27,7 @@ import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../rust/bridge.dart';
 import '../../rust/collection_order.dart';
+import '../../rust/search_text.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
@@ -39,9 +40,9 @@ typedef LocalCollectionLoader = Future<List<Track>> Function();
 
 bool collectionTrackMatches(Track track, String query) =>
     query.isEmpty ||
-    '${track.title} ${track.artists.join(' ')} ${track.album ?? ''}'
-        .toLowerCase()
-        .contains(query);
+    NativeSearchText.fold(
+      '${track.title} ${track.artists.join(' ')} ${track.album ?? ''}',
+    ).contains(NativeSearchText.fold(query));
 
 class CollectionPage extends StatefulWidget {
   const CollectionPage({
