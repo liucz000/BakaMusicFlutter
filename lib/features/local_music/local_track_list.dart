@@ -198,6 +198,18 @@ class _LocalTrackListState extends State<LocalTrackList> {
   }
 
   final _scroll = AutoScrollController(suggestedRowHeight: 80);
+  bool _resettingSearchScroll = false;
+
+  void _resetResultsScroll({required bool searchUpdate}) {
+    if (!_scroll.hasClients) return;
+    _resettingSearchScroll = widget.pinnedSearch && searchUpdate;
+    try {
+      _scroll.jumpTo(0);
+    } finally {
+      _resettingSearchScroll = false;
+    }
+  }
+
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   List<LocalMetadataEntry> _rows = const [];
@@ -361,7 +373,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
             mounted &&
             request == _request &&
             _scroll.hasClients) {
-          _scroll.jumpTo(0);
+          _resetResultsScroll(searchUpdate: true);
         }
         return;
       }
@@ -459,7 +471,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
           }());
         }
       }
-      if (!preserveScroll && _scroll.hasClients) _scroll.jumpTo(0);
+      if (!preserveScroll) {
+        _resetResultsScroll(searchUpdate: retainResults);
+      }
     } catch (_) {
       if (mounted && request == _request) {
         setState(() {
@@ -804,7 +818,12 @@ class _LocalTrackListState extends State<LocalTrackList> {
               ? LinearProgressIndicator(semanticsLabel: tr('正在读取曲目…'))
               : null,
         ),
-        Expanded(child: browser),
+        Expanded(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (_) => _resettingSearchScroll,
+            child: browser,
+          ),
+        ),
       ],
     );
   }

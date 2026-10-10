@@ -465,6 +465,24 @@ void main() {
             } else {
               expect(tester.getRect(search), geometry);
             }
+            final scrolledGeometry = tester.getRect(search);
+            for (final count in [16, 1, 0]) {
+              final query = 'scrolled-$count';
+              await tester.enterText(search, query);
+              await tester.pump(const Duration(milliseconds: 251));
+              expect(tester.getRect(search), scrolledGeometry);
+              library.searches[query]!.complete(
+                List.generate(count, (index) => entry('$query-$index')),
+              );
+              await tester.pump();
+              expect(tester.getRect(search), scrolledGeometry);
+              await tester.pumpAndSettle();
+              expect(tester.getRect(search), scrolledGeometry);
+            }
+            await tester.tap(find.byTooltip('清除'));
+            await tester.pump(const Duration(milliseconds: 251));
+            await tester.pumpAndSettle();
+            expect(tester.getRect(search), scrolledGeometry);
             await tester.drag(find.byType(ListView), const Offset(0, 700));
             await tester.pumpAndSettle();
             tester.view.viewInsets = const FakeViewPadding();
