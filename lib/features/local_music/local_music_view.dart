@@ -11,6 +11,7 @@ import '../../services/local_music_session.dart';
 import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
+import '../../ui/shell/workspace_content_body.dart';
 import 'local_artists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
@@ -338,7 +339,12 @@ class _LocalMusicViewState extends State<LocalMusicView> {
       );
       if (selected == null && !_allSources) {
         return ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            12 + WorkspaceDockInsets.bottomOf(context),
+          ),
           children: [
             header,
             const SizedBox(height: 32),

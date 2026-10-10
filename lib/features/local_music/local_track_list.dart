@@ -3,6 +3,7 @@ import '../../widgets/track_actions.dart';
 import '../collections/collection_page.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
+import '../../ui/shell/workspace_content_body.dart';
 
 import 'package:scroll_to_index/scroll_to_index.dart';
 
@@ -632,7 +633,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       child: AlphabeticRail(
         sections: _sections,
         top: 16,
-        bottom: 24,
+        bottom: 24 + WorkspaceDockInsets.bottomOf(context),
         onSelect: (i) {
           _ensurePage(i);
           _scroll.scrollToIndex(
@@ -644,7 +645,12 @@ class _LocalTrackListState extends State<LocalTrackList> {
           onRefresh: () => _load(reset: true),
           child: ListView.builder(
             controller: _scroll,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              12 + WorkspaceDockInsets.bottomOf(context),
+            ),
             itemCount: _itemCount + 2,
             itemBuilder: (context, i) {
               if (i == 0) {

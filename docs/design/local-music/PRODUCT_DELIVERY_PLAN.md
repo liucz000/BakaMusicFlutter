@@ -1,5 +1,13 @@
 # 本地音乐 P0 产品交付复盘与收尾计划
 
+## 2026-10-10：恢复真正悬浮底栏，保留 IME 修复
+
+- 修复上一个搜索键盘改动引入的视口回归：不能把 dock 高度应用为整页底部 Padding。在线与本地页面重新绘制到 dock 下方，沿用原有玻璃模糊、圆角、阴影和导航交互动效；末项通过滚动尾部留白滚到无遮挡区域。
+- `WorkspaceContentBody` 只缩短键盘遮挡的内容视口，`WorkspaceDockInsets` 传递剩余 dock 留白。在线首页/音乐库/设置继续使用页面自身滚动 padding；在线搜索改为尾部 sliver，并抬高当前歌曲定位按钮；本地首页/音乐库/设置使用共享 AdaptivePageBody 的滚动 insets，本地音乐直接在歌曲及空态列表内消费留白。
+- 保留底栏在键盘动画首帧与各段高度中原位、不重建搜索草稿、不重复消费 IME、关闭后恢复，以及全窗口弹窗与透明导航 underlay 修复。补测明暗主题、横竖屏：视口与播放器/导航栏重叠，末项可滚到 dock 上方，并可滚入玻璃背景区域。生产嵌套工作区的编辑器测试改为定位实际歌单滚动区并居中可点击目标，避免误滚导航轨道或点到视口外的缓存元素。
+- 主机验证：`flutter test --no-pub --concurrency=1` 分两组运行 search_landscape_test、local_workspace_shell_test、local_playlists_page_test（59 项），以及 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test、workspace_page_scaffold_test、settings_keyboard_layout_test、local_music_view_test、adaptive_layout_test、workspace_shell_test、shell_top_bar_test（92 项）；12 个文件合计 151 项通过。变更 Dart 文件静态分析与 `git diff --check` 通过。
+- 以上为主机实现与回归证据，不代表 Android 真机视觉验收；尚需设备复核壁纸/内容透过玻璃底栏、连续滚动、输入与收起键盘。完整 P0 发布矩阵仍未关闭。证据对应本提交。
+
 ## 2026-10-10：搜索键盘布局 P0 修复
 
 - 对应现有四页浏览搜索门槛：在线搜索页、本地音乐页输入搜索词时，底栏与 minibar 保持原位置和组件状态，不随 IME 隐藏、抬升或重新出现；系统键盘正常覆盖其所在区域。

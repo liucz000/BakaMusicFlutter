@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'adaptive_layout.dart';
+import '../shell/workspace_content_body.dart';
 
 /// Body-only inset ownership for standalone small Miuix scaffolds. The popup
 /// host remains full-window; scroll/focus geometry excludes the bar and IME.
@@ -40,7 +41,10 @@ class AdaptivePageBody extends StatelessWidget {
               context,
               boundedContentPadding(
                 bounds.maxWidth,
-                padding.copyWith(top: 0, bottom: 0),
+                padding.copyWith(
+                  top: 0,
+                  bottom: WorkspaceDockInsets.bottomOf(context),
+                ),
                 maxWidth: maxWidth,
               ),
             ),

@@ -285,12 +285,18 @@ class _AppShellState extends State<AppShell> {
                                 index: _tab,
                                 children: [
                                   for (var i = 0; i < 4; i++)
-                                    _page(
-                                      context,
-                                      i,
-                                      EdgeInsets.zero,
-                                      layout,
-                                      wallpaper,
+                                    Builder(
+                                      builder: (context) => _page(
+                                        context,
+                                        i,
+                                        EdgeInsets.only(
+                                          bottom: WorkspaceDockInsets.bottomOf(
+                                            context,
+                                          ),
+                                        ),
+                                        layout,
+                                        wallpaper,
+                                      ),
                                     ),
                                 ],
                               ),

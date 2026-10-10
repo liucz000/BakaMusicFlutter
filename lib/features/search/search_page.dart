@@ -802,7 +802,7 @@ class _SearchPageState extends State<SearchPage> {
         builder: (context, bounds) => Padding(
           padding: boundedContentPadding(
             bounds.maxWidth,
-            widget.padding,
+            widget.padding.copyWith(bottom: 0),
             maxWidth: 1060,
             gutter: 0,
           ),
@@ -892,6 +892,7 @@ class _SearchPageState extends State<SearchPage> {
               ),
               Expanded(
                 child: CurrentTrackLocator(
+                  bottom: widget.padding.bottom + 16,
                   currentTrack:
                       !_searched || widget.selectCover || widget.selectLyric
                       ? null
@@ -988,6 +989,9 @@ class _SearchPageState extends State<SearchPage> {
                                   ),
                           ),
                         ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: widget.padding.bottom),
+                      ),
                     ],
                   ),
                 ),

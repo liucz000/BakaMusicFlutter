@@ -119,6 +119,13 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
     final state = tester.state(find.byType(SearchPage));
     final dockRect = tester.getRect(find.byType(GlassNavigationBar));
     final playerRect = tester.getRect(find.byType(MiniPlayerBar));
+    final scroll = find.byKey(const PageStorageKey('search-main-scroll'));
+    expect(
+      tester.getRect(scroll).bottom,
+      closeTo(size.height - safe.bottom, .01),
+    );
+    expect(tester.getRect(scroll).overlaps(dockRect), isTrue);
+    expect(tester.getRect(scroll).overlaps(playerRect), isTrue);
     for (final keyboard in [90.0, 300.0, 360.0, 0.0]) {
       await mount(
         tester,
@@ -133,14 +140,20 @@ search:async(q,p)=>({isEnd:p>=2,data:Array.from({length:30},(_,i)=>({id:p*100+i,
       expect(tester.getRect(find.byType(GlassNavigationBar)), dockRect);
       expect(tester.getRect(find.byType(MiniPlayerBar)), playerRect);
       expect(tester.state(find.byType(SearchPage)), same(state));
-      if (keyboard >= 300) {
-        expect(
-          tester
-              .getRect(find.byKey(const ValueKey('app-retained-pages')))
-              .bottom,
-          closeTo(size.height - keyboard, .01),
-        );
-      }
+      expect(
+        tester.getRect(find.byKey(const ValueKey('app-retained-pages'))).bottom,
+        closeTo(
+          size.height - (keyboard > safe.bottom ? keyboard : safe.bottom),
+          .01,
+        ),
+      );
+      expect(
+        tester.getRect(scroll).bottom,
+        closeTo(
+          size.height - (keyboard > safe.bottom ? keyboard : safe.bottom),
+          .01,
+        ),
+      );
       expect(find.text('fixed draft'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }

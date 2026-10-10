@@ -272,8 +272,18 @@ Future<void> showPlaylistEditor(WidgetTester tester) async {
     await tester.scrollUntilVisible(
       find.byTooltip('创建歌单'),
       300,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find
+          .descendant(
+            of: find.byType(LocalPlaylistsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
+    await Scrollable.ensureVisible(
+      tester.element(find.byTooltip('创建歌单')),
+      alignment: .5,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('创建歌单'));
     await tester.pumpAndSettle();
     return;

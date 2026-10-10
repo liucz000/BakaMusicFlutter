@@ -13,6 +13,80 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   for (final brightness in Brightness.values) {
+    for (final size in [const Size(390, 844), const Size(844, 390)]) {
+      testWidgets(
+        'local scroll paints beneath floating dock: $brightness $size',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+          addTearDown(tester.view.reset);
+          final controller = ScrollController();
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            MiuixTheme(
+              data: brightness == Brightness.dark
+                  ? MiuixThemeData.dark()
+                  : MiuixThemeData.light(),
+              child: MaterialApp(
+                theme: ThemeData(brightness: brightness),
+                home: LocalWorkspaceShell(
+                  miniPlayer: const GlassDockSurface(
+                    child: SizedBox(height: 56, child: Text('floating-player')),
+                  ),
+                  pageBuilder: (_, index, _) => WorkspacePageScaffold(
+                    title: 'Music',
+                    subtitle: 'Browse',
+                    content: (padding) => AdaptivePageBody(
+                      padding: padding,
+                      builder: (_, insets) => ListView.builder(
+                        controller: controller,
+                        padding: insets,
+                        itemCount: 40,
+                        itemBuilder: (_, row) => SizedBox(
+                          key: ValueKey('floating-row-$row'),
+                          height: 64,
+                          child: Text('Song $row'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final viewport = tester.getRect(find.byType(ListView));
+          final player = tester.getRect(find.text('floating-player'));
+          expect(viewport.bottom, closeTo(size.height - 24, .01));
+          expect(viewport.overlaps(player), isTrue);
+          final dockTop = size.width < size.height
+              ? player.top - 8
+              : player.top - 4;
+          controller.jumpTo(controller.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .getRect(find.byKey(const ValueKey('floating-row-39')))
+                .bottom,
+            closeTo(dockTop, .01),
+          );
+          controller.jumpTo(controller.offset - 100);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .getRect(find.byKey(const ValueKey('floating-row-39')))
+                .overlaps(player),
+            isTrue,
+          );
+          expect(find.byType(BackdropFilter), findsWidgets);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+  for (final brightness in Brightness.values) {
     testWidgets('local search consumes IME once with fixed dock: $brightness', (
       tester,
     ) async {
@@ -22,7 +96,10 @@ void main() {
       addTearDown(tester.view.reset);
       final created = <int>[];
       await tester.pumpWidget(
-        MiuixSystemTheme(
+        MiuixTheme(
+          data: brightness == Brightness.dark
+              ? MiuixThemeData.dark()
+              : MiuixThemeData.light(),
           child: MaterialApp(
             theme: ThemeData(brightness: brightness),
             home: LocalWorkspaceShell(
@@ -54,6 +131,10 @@ void main() {
       );
       final dockRect = tester.getRect(find.byType(GlassNavigationBar));
       final playerRect = tester.getRect(find.text('mini-player'));
+      final viewport = find.byKey(const ValueKey('local-keyboard-viewport-1'));
+      expect(tester.getRect(viewport).bottom, closeTo(820, .01));
+      expect(tester.getRect(viewport).overlaps(dockRect), isTrue);
+      expect(tester.getRect(viewport).overlaps(playerRect), isTrue);
       for (final keyboard in [90.0, 300.0, 360.0, 0.0]) {
         tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
         await tester.pump();
@@ -62,16 +143,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.getRect(find.byType(GlassNavigationBar)), dockRect);
         expect(tester.getRect(find.text('mini-player')), playerRect);
-        if (keyboard >= 300) {
-          expect(
-            tester
-                .getRect(
-                  find.byKey(const ValueKey('local-keyboard-viewport-1')),
-                )
-                .bottom,
-            closeTo(844 - keyboard, .01),
-          );
-        }
+        expect(
+          tester.getRect(viewport).bottom,
+          closeTo(844 - (keyboard > 24 ? keyboard : 24), .01),
+        );
         expect(find.text('local draft'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }

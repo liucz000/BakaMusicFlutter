@@ -91,7 +91,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
         padding: padding,
         maxWidth: 960,
         builder: (context, insets) => Padding(
-          padding: insets,
+          padding: insets.copyWith(bottom: 0),
           child: FutureBuilder<LocalMusicSession>(
             future: _session,
             builder: (context, snapshot) {
