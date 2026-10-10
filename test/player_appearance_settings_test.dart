@@ -8,6 +8,78 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test(
+    'cover defaults to classic without changing saved background or lyrics',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        PlayerAppearanceSettings.preferenceKey: 'coverSoft',
+        LyricDisplayOptions.key: '{"size":30}',
+      });
+      final settings = PlayerCoverSettings();
+      await settings.initialize();
+      expect(settings.value, PlayerCoverStyle.classic);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.containsKey(PlayerCoverSettings.preferenceKey), false);
+      expect(
+        preferences.getString(PlayerAppearanceSettings.preferenceKey),
+        'coverSoft',
+      );
+      expect(preferences.getString(LyricDisplayOptions.key), '{"size":30}');
+      settings.dispose();
+    },
+  );
+
+  test('cover selections persist independently and concurrent writes keep their order', () async {
+    SharedPreferences.setMockInitialValues({
+      PlayerAppearanceSettings.preferenceKey: 'flowing',
+      LyricDisplayOptions.key: '{"size":30}',
+      PlayerCoverSettings.preferenceKey: 'immersive',
+    });
+    final settings = PlayerCoverSettings();
+    await Future.wait([
+      settings.initialize(),
+      settings.setCover(PlayerCoverStyle.classic),
+      settings.setCover(PlayerCoverStyle.immersive),
+    ]);
+    final restored = PlayerCoverSettings();
+    await restored.initialize();
+    expect(restored.value, PlayerCoverStyle.immersive);
+    await settings.setCover(PlayerCoverStyle.classic);
+    final classic = PlayerCoverSettings();
+    await classic.initialize();
+    expect(classic.value, PlayerCoverStyle.classic);
+    final preferences = await SharedPreferences.getInstance();
+    expect(
+      preferences.getString(PlayerAppearanceSettings.preferenceKey),
+      'flowing',
+    );
+    expect(preferences.getString(LyricDisplayOptions.key), '{"size":30}');
+    restored.dispose();
+    classic.dispose();
+    settings.dispose();
+  });
+
+  test(
+    'unknown cover preferences fall back without destroying stored values',
+    () async {
+      for (final stored in ['future-style', 42]) {
+        SharedPreferences.setMockInitialValues({
+          PlayerCoverSettings.preferenceKey: stored,
+        });
+        final settings = PlayerCoverSettings();
+        await settings.initialize();
+        expect(settings.value, PlayerCoverStyle.classic);
+        expect(
+          (await SharedPreferences.getInstance()).get(
+            PlayerCoverSettings.preferenceKey,
+          ),
+          stored,
+        );
+        settings.dispose();
+      }
+    },
+  );
+
   test('default retains the shipped flowing background without writing preferences', () async {
     final settings = PlayerAppearanceSettings();
     await settings.initialize();

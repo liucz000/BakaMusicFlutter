@@ -23,6 +23,8 @@ class NowPlayingLayout extends StatefulWidget {
     this.controlsVisible = true,
     this.onPageChanged,
     this.onLyricsVisibilityChanged,
+    this.immersiveCover,
+    this.coverPreview,
   });
   final Widget Function(double size) coverBuilder;
   final Widget Function(bool split, bool compact)? headerBuilder;
@@ -31,6 +33,8 @@ class NowPlayingLayout extends StatefulWidget {
   final Widget? compactSongInfo;
   final Widget? compactTransport;
   final Widget actions;
+  final Widget? immersiveCover;
+  final Widget? coverPreview;
   final Widget lyrics;
   final bool showLyrics;
   final bool controlsVisible;
@@ -81,6 +85,116 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
       ),
     ),
   );
+
+  Widget _immersiveSplit(bool compact) => Column(
+    children: [
+      Expanded(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            KeyedSubtree(key: _coverKey, child: widget.immersiveCover!),
+            Column(
+              children: [
+                if (widget.headerBuilder != null)
+                  _controls(widget.headerBuilder!(true, compact)),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SingleChildScrollView(
+                      primary: false,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: _controls(
+                        compact
+                            ? widget.compactSongInfo ?? widget.songInfo
+                            : widget.songInfo,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      Flexible(
+        flex: 0,
+        child: SingleChildScrollView(
+          primary: false,
+          child: _controls(
+            compact
+                ? widget.compactTransport ?? widget.transport
+                : widget.transport,
+          ),
+        ),
+      ),
+      _controls(_actions()),
+    ],
+  );
+
+  Widget _immersivePortrait(BoxConstraints bounds, Widget pager, bool compact) {
+    final inset = bounds.maxWidth < 360 ? 16.0 : 28.0;
+    Widget padded(Widget child) => Padding(
+      padding: EdgeInsets.symmetric(horizontal: inset),
+      child: child,
+    );
+    return Stack(
+      children: [
+        Column(
+          children: [
+            Expanded(
+              child: compact
+                  ? SingleChildScrollView(
+                      primary: false,
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            height: math.max(180, bounds.maxHeight * .55),
+                            child: pager,
+                          ),
+                          padded(
+                            _controls(
+                              widget.compactSongInfo ?? widget.songInfo,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : pager,
+            ),
+            padded(
+              _controls(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!compact) ...[
+                      widget.songInfo,
+                      if (!widget.showLyrics &&
+                          widget.coverPreview != null) ...[
+                        const SizedBox(height: 16),
+                        widget.coverPreview!,
+                      ],
+                    ],
+                    compact
+                        ? widget.compactTransport ?? widget.transport
+                        : widget.transport,
+                    _actions(),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (widget.headerBuilder != null)
+          Positioned(
+            top: MediaQuery.paddingOf(context).top,
+            left: 0,
+            right: 0,
+            child: _controls(widget.headerBuilder!(false, compact)),
+          ),
+      ],
+    );
+  }
 
   /// Metadata yields space first; transport and tools stay bottom-aligned.
   Widget _splitAlbum(bool compact) => Column(
@@ -194,7 +308,8 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
         );
         _wide = wide;
         final needsScroll =
-            bounds.maxHeight < 460 ||
+            bounds.maxHeight <
+                (widget.immersiveCover != null && !wide ? 680 : 460) ||
             MediaQuery.textScalerOf(context).scale(1) > 1.4;
         final controls = _controls(
           Column(
@@ -225,7 +340,9 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 520),
-                      child: _splitAlbum(needsScroll),
+                      child: widget.immersiveCover == null
+                          ? _splitAlbum(needsScroll)
+                          : _immersiveSplit(needsScroll),
                     ),
                   ),
                 ),
@@ -242,15 +359,32 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           showLyrics: widget.showLyrics,
           onPageChanged: widget.onPageChanged,
           onLyricsVisibilityChanged: widget.onLyricsVisibilityChanged,
-          cover: LayoutBuilder(
-            builder: (_, area) => Center(
-              child: widget.coverBuilder(
-                math.min(area.maxWidth, area.maxHeight - 24).clamp(48.0, 440.0),
+          cover:
+              widget.immersiveCover ??
+              LayoutBuilder(
+                builder: (_, area) => Center(
+                  child: widget.coverBuilder(
+                    math
+                        .min(area.maxWidth, area.maxHeight - 24)
+                        .clamp(48.0, 440.0),
+                  ),
+                ),
               ),
-            ),
-          ),
-          lyrics: lyrics,
+          lyrics: widget.immersiveCover == null
+              ? lyrics
+              : Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    28,
+                    MediaQuery.paddingOf(context).top + 60,
+                    28,
+                    0,
+                  ),
+                  child: lyrics,
+                ),
         );
+        if (widget.immersiveCover != null) {
+          return _immersivePortrait(bounds, pager, needsScroll);
+        }
         return Column(
           children: [
             if (widget.headerBuilder != null)

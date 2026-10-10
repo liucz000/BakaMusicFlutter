@@ -5,6 +5,7 @@ import '../../l10n/app_locale.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import 'player_background_preferences.dart';
+import 'player_cover_preferences.dart';
 
 class PlayerAppearancePage extends StatelessWidget {
   const PlayerAppearancePage({super.key});
@@ -41,7 +42,13 @@ class PlayerAppearancePage extends StatelessWidget {
                 padding:
                     insets +
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: const PlayerBackgroundPreferences(),
+                child: const Column(
+                  children: [
+                    PlayerCoverPreferences(),
+                    SizedBox(height: 12),
+                    PlayerBackgroundPreferences(),
+                  ],
+                ),
               ),
             ),
           );

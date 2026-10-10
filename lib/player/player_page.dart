@@ -48,6 +48,9 @@ import 'player_time_labels.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
 import 'player_appearance_settings.dart';
+import 'immersive_player_cover.dart';
+import 'artwork_network.dart';
+import '../features/settings/player_cover_preferences.dart';
 import '../features/settings/player_background_preferences.dart';
 import 'lyric_palette.dart';
 import 'lyric_display_settings.dart';
@@ -73,6 +76,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   final _playerSettingsAnchor = GlobalKey();
   LyricDisplayOptions _lyricDisplay = const LyricDisplayOptions();
   bool _playerPanelOpen = false;
+  bool get _immersiveCover =>
+      PlayerCoverSettings.instance.value == PlayerCoverStyle.immersive;
   int _displayRevision = 0;
   Future<void> _displaySave = Future.value();
 
@@ -105,6 +110,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     final box =
         _playerSettingsAnchor.currentContext!.findRenderObject()! as RenderBox;
     final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    final centered = _immersiveCover;
     _playerPanelOpen = true;
     _controls.setEnabled(false);
     try {
@@ -115,12 +121,14 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           builder: (context, refresh) {
             return SafeArea(
               child: Align(
-                alignment: Alignment.topCenter,
+                alignment: centered ? Alignment.center : Alignment.topCenter,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     16,
-                    (bottom - MediaQuery.paddingOf(dialogContext).top + 8)
-                        .clamp(0, 100),
+                    centered
+                        ? 16
+                        : (bottom - MediaQuery.paddingOf(dialogContext).top + 8)
+                              .clamp(0, 100),
                     16,
                     16,
                   ),
@@ -134,8 +142,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                           LyricDisplayPanel(
                             onClose: () =>
                                 Navigator.of(dialogContext).maybePop(),
-                            footer: const PlayerBackgroundPreferences(
-                              embedded: true,
+                            footer: const Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                PlayerCoverPreferences(embedded: true),
+                                Divider(height: 32),
+                                PlayerBackgroundPreferences(embedded: true),
+                              ],
                             ),
                             options: _lyricDisplay,
                             hasTranslation: _lines.any(
@@ -171,6 +184,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   void _onControlsChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onCoverChanged() {
+    if (!mounted) return;
+    _controls.activity();
+    setState(() {});
   }
 
   final _nativeTimeline = NativeLyricFollowTimeline();
@@ -298,6 +317,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     unawaited(_restoreLyricDisplay());
+    PlayerCoverSettings.instance.addListener(_onCoverChanged);
+    unawaited(
+      PlayerCoverSettings.instance.initialize().catchError((Object _) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(tr('播放页外观读取失败，请重试'))));
+        }
+      }),
+    );
     _lyricSpring = AnimationController.unbounded(vsync: this)
       ..addListener(() {
         if (_scrollController.hasClients) {
@@ -331,6 +359,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    PlayerCoverSettings.instance.removeListener(_onCoverChanged);
     _player.currentTrack.removeListener(_onTrackChanged);
     _player.lyricSourceRevision.removeListener(_onLyricSourceChanged);
     LibraryService.instance.favoritesRevision.removeListener(
@@ -545,7 +574,18 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                 ),
                 const ColoredBox(color: Color(0x66000000)),
                 SafeArea(
+                  top:
+                      !_immersiveCover ||
+                      NowPlayingLayout.usesSplit(MediaQuery.of(context)),
                   child: NowPlayingLayout(
+                    immersiveCover: _immersiveCover
+                        ? ImmersivePlayerCover(
+                            artworkUrl: track == null
+                                ? null
+                                : artworkUrlForTrack(track),
+                          )
+                        : null,
+                    coverPreview: _immersiveCover ? _coverLyricPreview() : null,
                     headerBuilder: (split, compact) =>
                         _playerHeader(track, split: split, compact: compact),
                     coverBuilder: (size) => _largeCover(track, size),
@@ -610,21 +650,24 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             onPressed: () => Navigator.of(context).pop(),
           ),
           Expanded(
-            child: InkWell(
-              key: _playerSettingsAnchor,
-              borderRadius: BorderRadius.circular(12),
-              onTap: _openPlayerSettings,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Semantics(
-                  button: true,
-                  label: tr("播放页设置"),
-                  child: title,
-                ),
-              ),
-            ),
+            child: _immersiveCover
+                ? const SizedBox.shrink()
+                : InkWell(
+                    key: _playerSettingsAnchor,
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _openPlayerSettings,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Semantics(
+                        button: true,
+                        label: tr("播放页设置"),
+                        child: title,
+                      ),
+                    ),
+                  ),
           ),
-          if (!widget.localWorkspace || track?.isLocal == true)
+          if (!_immersiveCover &&
+              (!widget.localWorkspace || track?.isLocal == true))
             IconButton(
               tooltip: tr("歌曲选项"),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -699,19 +742,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     children: [
       Row(
         children: [
-          Expanded(
-            child: Text(
-              track?.title ?? tr("未在播放"),
-              maxLines: compact ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: compact ? 18 : 24,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-                height: 1.2,
-              ),
-            ),
-          ),
+          Expanded(child: _songTitle(track, compact: compact)),
           SizedBox(width: compact ? 4 : 12),
           IconButton(
             tooltip: _favorite ? tr("取消收藏") : tr("收藏歌曲"),
@@ -726,6 +757,16 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               color: Colors.white70,
             ),
           ),
+          if (_immersiveCover &&
+              (!widget.localWorkspace || track?.isLocal == true))
+            IconButton(
+              tooltip: tr('歌曲选项'),
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: const Icon(Icons.more_horiz_rounded),
+              onPressed: track == null
+                  ? null
+                  : () => showTrackActions(context, track, fromPlayer: true),
+            ),
         ],
       ),
       const SizedBox(height: 2),
@@ -746,7 +787,90 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
         ],
       ),
+      if (_immersiveCover && !compact && track?.album?.isNotEmpty == true) ...[
+        const SizedBox(height: 4),
+        Text(
+          track!.album!,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 13, color: Colors.white54),
+        ),
+      ],
     ],
+  );
+
+  Widget _songTitle(Track? track, {required bool compact}) {
+    final title = Text(
+      track?.title ?? tr('未在播放'),
+      maxLines: compact ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: compact ? 18 : (_immersiveCover ? 28 : 24),
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+        height: 1.2,
+      ),
+    );
+    if (!_immersiveCover) return title;
+    return Tooltip(
+      message: tr('播放页设置'),
+      child: InkWell(
+        key: _playerSettingsAnchor,
+        borderRadius: BorderRadius.circular(8),
+        onTap: _openPlayerSettings,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Semantics(button: true, label: tr('播放页设置'), child: title),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _coverLyricPreview() => ValueListenableBuilder<int>(
+    valueListenable: _activeLine,
+    builder: (context, active, _) {
+      if (_groups.isEmpty) return const SizedBox.shrink();
+      final index = active.clamp(0, _groups.length - 1);
+      final current = _lines[_groups[index].main].text;
+      final next = index + 1 < _groups.length
+          ? _lines[_groups[index + 1].main].text
+          : '';
+      return InkWell(
+        key: const ValueKey('player-cover-lyric-preview'),
+        onTap: () => setState(() => _showLyrics = true),
+        child: SizedBox(
+          height: 72,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                current,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: _lyricDisplay.alignment,
+                style: TextStyle(
+                  fontSize: _lyricDisplay.fontSize * .85,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                next,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: _lyricDisplay.alignment,
+                style: const TextStyle(fontSize: 16, color: Colors.white60),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 
   Widget _transport({bool compact = false}) => Column(

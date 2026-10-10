@@ -78,60 +78,66 @@ void main() {
     const Size(2000, 1200),
     const Size(1200, 1200),
   ]) {
-    for (final lyrics in [false, true]) {
-      testWidgets(
-        'player layout $size lyrics=$lyrics keeps controls reachable',
-        (tester) async {
-          tester.view.reset();
-          tester.view.physicalSize = size;
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          var played = false;
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: NowPlayingLayout(
-                  coverBuilder: (size) => SizedBox.square(
-                    dimension: size,
-                    child: const ColoredBox(color: Colors.blue),
-                  ),
-                  songInfo: const SizedBox(
-                    height: 64,
-                    child: Text('A long track title / 歌曲标题', maxLines: 2),
-                  ),
-                  transport: SizedBox(
-                    height: 170,
-                    child: Center(
-                      child: TextButton(
-                        onPressed: () => played = true,
-                        child: const Text('Play'),
+    for (final immersive in [false, true]) {
+      for (final lyrics in [false, true]) {
+        testWidgets(
+          'player layout $size lyrics=$lyrics immersive=$immersive keeps controls reachable',
+          (tester) async {
+            tester.view.reset();
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            var played = false;
+            await tester.pumpWidget(
+              MaterialApp(
+                home: Scaffold(
+                  body: NowPlayingLayout(
+                    immersiveCover: immersive
+                        ? const ColoredBox(color: Colors.blue)
+                        : null,
+                    coverPreview: const SizedBox(height: 72),
+                    coverBuilder: (size) => SizedBox.square(
+                      dimension: size,
+                      child: const ColoredBox(color: Colors.blue),
+                    ),
+                    songInfo: const SizedBox(
+                      height: 64,
+                      child: Text('A long track title / 歌曲标题', maxLines: 2),
+                    ),
+                    transport: SizedBox(
+                      height: 170,
+                      child: Center(
+                        child: TextButton(
+                          onPressed: () => played = true,
+                          child: const Text('Play'),
+                        ),
                       ),
                     ),
+                    actions: const SizedBox(height: 48),
+                    lyrics: ListView(children: const [Text('Lyrics')]),
+                    showLyrics: lyrics,
                   ),
-                  actions: const SizedBox(height: 48),
-                  lyrics: ListView(children: const [Text('Lyrics')]),
-                  showLyrics: lyrics,
                 ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(
-            find.byType(PageView),
-            size.width > size.height && size.width >= 560
-                ? findsNothing
-                : findsOneWidget,
-          );
-          if (size.height < 460) {
-            expect(find.text('Play').hitTestable(), findsOneWidget);
-          }
-          await tester.ensureVisible(find.text('Play'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Play'));
-          expect(played, isTrue);
-        },
-      );
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(
+              find.byType(PageView),
+              size.width > size.height && size.width >= 560
+                  ? findsNothing
+                  : findsOneWidget,
+            );
+            if (size.height < 460) {
+              expect(find.text('Play').hitTestable(), findsOneWidget);
+            }
+            await tester.ensureVisible(find.text('Play'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Play'));
+            expect(played, isTrue);
+          },
+        );
+      }
     }
   }
 

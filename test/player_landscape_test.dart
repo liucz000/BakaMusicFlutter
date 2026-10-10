@@ -12,6 +12,7 @@ import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
+import 'package:baka_music/player/immersive_player_cover.dart';
 import 'package:baka_music/features/settings/player_background_preferences.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/player/player_appearance_settings.dart';
@@ -106,6 +107,7 @@ void main() {
     title: 'Long track title / 横屏测试歌曲标题',
     artists: ['Long artist / 演唱者'],
     album: 'A long album title / 横屏测试专辑',
+    artwork: const String.fromEnvironment('player.qaArtwork'),
   );
 
   setUpAll(() async {
@@ -125,6 +127,8 @@ void main() {
     }
     activeLanguage = 'zh-Hans';
     SharedPreferences.setMockInitialValues({});
+    await PlayerAppearanceSettings.instance.initialize();
+    await PlayerCoverSettings.instance.initialize();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('com.ryanheise.audio_session'),
@@ -233,6 +237,100 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
 
   for (final localWorkspace in [true, false]) {
     testWidgets(
+      'cover switches keep classic header and immersive song settings: $localWorkspace',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await tester.runAsync(
+          () => PlayerCoverSettings.instance.setCover(PlayerCoverStyle.classic),
+        );
+        addTearDown(
+          () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+        );
+        await mount(
+          tester,
+          const Size(390, 844),
+          localWorkspace: localWorkspace,
+          safe: const EdgeInsets.only(top: 24, bottom: 24),
+        );
+        final player = PlayerService.instance;
+        final current = player.currentTrack.value;
+        final queue = List.generate(player.queueLength, player.trackAt);
+        final background = PlayerAppearanceSettings.instance.value;
+        final audio = player.handler.player as ControlledAudioPlayer;
+        final operations = [
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ];
+        final original = find.widgetWithText(InkWell, '正在播放');
+        expect(original.hitTestable(), findsOneWidget);
+        expect(find.byTooltip('播放页设置'), findsNothing);
+        await tester.tap(original);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('player-cover-immersive')),
+        );
+        await tester.tap(find.byKey(const ValueKey('player-cover-immersive')));
+        await tester.runAsync(() async {});
+        await tester.pump();
+        expect(PlayerCoverSettings.instance.value, PlayerCoverStyle.immersive);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('正在播放'), findsNothing);
+        final cover = find.byType(ImmersivePlayerCover);
+        expect(cover, findsOneWidget);
+        expect(tester.getRect(cover).left, 0);
+        expect(tester.getRect(cover).top, 0);
+        expect(tester.getRect(cover).width, 390);
+        final title = find.byTooltip('播放页设置');
+        expect(title.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: title, matching: find.text(current!.title)),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(find.byTooltip('收起播放器')).top,
+          greaterThanOrEqualTo(24),
+        );
+        expect(
+          find.byKey(const ValueKey('player-cover-lyric-preview')),
+          findsOneWidget,
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await screenshot(tester, 'immersive-cover-$localWorkspace');
+        await tester.tap(title);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('歌词显示'), findsOneWidget);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('player-cover-classic')),
+        );
+        await tester.tap(find.byKey(const ValueKey('player-cover-classic')));
+        await tester.runAsync(() async {});
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(original.hitTestable(), findsOneWidget);
+        expect(find.byTooltip('播放页设置'), findsNothing);
+        expect(find.byType(ImmersivePlayerCover), findsNothing);
+        expect(player.currentTrack.value, current);
+        expect(List.generate(player.queueLength, player.trackAt), queue);
+        expect(PlayerAppearanceSettings.instance.value, background);
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+    testWidgets(
       'player shortcut switches shared background without playback changes: $localWorkspace',
       (tester) async {
         addTearDown(tester.view.reset);
@@ -325,6 +423,47 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     );
   }
 
+  for (final configuration in [
+    (size: const Size(600, 1000), scale: 1.0),
+    (size: const Size(320, 480), scale: 1.0),
+    (size: const Size(390, 844), scale: 2.0),
+    (size: const Size(568, 320), scale: 1.0),
+    (size: const Size(844, 390), scale: 1.0),
+  ]) {
+    testWidgets(
+      'immersive cover keeps controls and song settings reachable $configuration',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await tester.runAsync(() => PlayerCoverSettings.instance.initialize());
+        PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
+        addTearDown(
+          () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+        );
+        await mount(tester, configuration.size, scale: configuration.scale);
+        for (final label in [
+          '上一首',
+          '下一首',
+          PlayerService.instance.isPlaying ? '暂停' : '播放',
+        ]) {
+          expect(find.byTooltip(label).hitTestable(), findsOneWidget);
+        }
+        final title = find.byTooltip('播放页设置');
+        await tester.ensureVisible(title);
+        await tester.tap(title);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('歌词显示'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+        await screenshot(
+          tester,
+          'immersive-cover-compact-${configuration.size.width.toInt()}-${configuration.scale}',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets(
     'local workspace exposes playback and lyrics without online actions',
     (tester) async {
@@ -343,6 +482,68 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'cover style changes retain the selected lyric page and controller',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      PlayerCoverSettings.instance.value = PlayerCoverStyle.classic;
+      addTearDown(
+        () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+      );
+      await mount(tester, const Size(390, 844));
+      await tester.drag(find.byType(PageView), const Offset(-330, 0));
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final pager = tester.widget<PageView>(find.byType(PageView)).controller;
+      expect(pager!.page, 1);
+      final lyricController = tester
+          .widget<ListView>(find.byType(ListView))
+          .controller;
+      await tester.drag(find.byType(ListView), const Offset(0, -120));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.widgetWithText(InkWell, '正在播放'));
+      await tester.pump(const Duration(milliseconds: 300));
+      final choice = find.byKey(const ValueKey('player-cover-immersive'));
+      await tester.ensureVisible(choice);
+      await tester.tap(choice);
+      await tester.runAsync(() async {});
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller,
+        same(pager),
+      );
+      expect(pager.page, 1);
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).controller,
+        same(lyricController),
+      );
+      expect(
+        find.byKey(const ValueKey('player-cover-lyric-preview')),
+        findsNothing,
+      );
+      await mount(tester, const Size(844, 390));
+      expect(find.byType(PageView), findsNothing);
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).controller,
+        same(lyricController),
+      );
+      await mount(tester, const Size(390, 844));
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).controller!.page,
+        1,
+      );
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).controller,
+        same(lyricController),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
