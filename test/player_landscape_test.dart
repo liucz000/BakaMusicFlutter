@@ -11,6 +11,9 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/lyric_display_settings.dart';
+import 'package:baka_music/features/settings/player_background_preferences.dart';
+import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/player/player_appearance_settings.dart';
 import 'package:baka_music/player/flowing_background.dart';
 import 'package:baka_music/player/player_seek_slider.dart';
@@ -255,6 +258,31 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         );
         await tester.tap(shortcut);
         await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('播放页设置'), findsNothing);
+        final background = find.byType(PlayerBackgroundPreferences);
+        expect(
+          find.ancestor(
+            of: background,
+            matching: find.byType(LyricDisplayPanel),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.ancestor(of: background, matching: find.byType(Card)),
+          findsOneWidget,
+        );
+        expect(
+          find.ancestor(of: background, matching: find.byType(BakaCard)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: background, matching: find.byType(Icon)),
+          findsNothing,
+        );
+        expect(
+          tester.getTopLeft(find.text('播放页背景')).dy,
+          greaterThan(tester.getTopLeft(find.text('罗马音')).dy),
+        );
         final choice = find.byKey(
           const ValueKey('player-background-coverSoft'),
         );

@@ -114,39 +114,47 @@ void main() {
     },
   );
 
-  for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
-    testWidgets('background choices fit narrow large-text $language', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(320, 480);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      activeLanguage = language;
-      final settings = PlayerAppearanceSettings();
-      await tester.pumpWidget(
-        MiuixSystemTheme(
-          child: MaterialApp(
-            home: MediaQuery(
-              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-              child: Scaffold(
-                body: SingleChildScrollView(
-                  child: PlayerBackgroundPreferences(settings: settings),
+  for (final embedded in [false, true]) {
+    for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
+      testWidgets(
+        'background choices fit narrow large-text $language embedded=$embedded',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 480);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          activeLanguage = language;
+          final settings = PlayerAppearanceSettings();
+          await tester.pumpWidget(
+            MiuixSystemTheme(
+              child: MaterialApp(
+                home: MediaQuery(
+                  data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+                  child: Scaffold(
+                    body: SingleChildScrollView(
+                      child: PlayerBackgroundPreferences(
+                        settings: settings,
+                        embedded: embedded,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+          await tester.pumpAndSettle();
+          final choice = find.byKey(
+            const ValueKey('player-background-coverSoft'),
+          );
+          await tester.ensureVisible(choice);
+          await tester.tap(choice);
+          await tester.pumpAndSettle();
+          expect(settings.value, PlayerBackgroundStyle.coverSoft);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          settings.dispose();
+        },
       );
-      await tester.pumpAndSettle();
-      final choice = find.byKey(const ValueKey('player-background-coverSoft'));
-      await tester.ensureVisible(choice);
-      await tester.tap(choice);
-      await tester.pumpAndSettle();
-      expect(settings.value, PlayerBackgroundStyle.coverSoft);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      settings.dispose();
-    });
+    }
   }
 
   testWidgets('failed saves retain selection and allow retry inside the card', (

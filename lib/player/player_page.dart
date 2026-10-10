@@ -131,29 +131,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  tr('播放页设置'),
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: MaterialLocalizations.of(context)
-                                    .closeButtonTooltip,
-                                icon: const Icon(Icons.close_rounded),
-                                onPressed: () =>
-                                    Navigator.of(dialogContext).maybePop(),
-                              ),
-                            ],
-                          ),
-                          const PlayerBackgroundPreferences(),
-                          const SizedBox(height: 12),
                           LyricDisplayPanel(
+                            onClose: () =>
+                                Navigator.of(dialogContext).maybePop(),
+                            footer: const PlayerBackgroundPreferences(
+                              embedded: true,
+                            ),
                             options: _lyricDisplay,
                             hasTranslation: _lines.any(
                               (line) => line.translation?.isNotEmpty == true,

@@ -13,8 +13,13 @@ String playerBackgroundLabel(PlayerBackgroundStyle style) => tr(switch (style) {
 });
 
 class PlayerBackgroundPreferences extends StatefulWidget {
-  const PlayerBackgroundPreferences({super.key, this.settings});
+  const PlayerBackgroundPreferences({
+    super.key,
+    this.settings,
+    this.embedded = false,
+  });
   final PlayerAppearanceSettings? settings;
+  final bool embedded;
 
   @override
   State<PlayerBackgroundPreferences> createState() =>
@@ -60,6 +65,45 @@ class _PlayerBackgroundPreferencesState
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    if (widget.embedded) {
+      return ValueListenableBuilder<PlayerBackgroundStyle>(
+        valueListenable: _settings,
+        builder: (context, selected, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('播放页背景'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<PlayerBackgroundStyle>(
+              showSelectedIcon: false,
+              segments: [
+                for (final style in PlayerBackgroundStyle.values)
+                  ButtonSegment(
+                    value: style,
+                    label: Text(
+                      playerBackgroundLabel(style),
+                      key: ValueKey('player-background-${style.name}'),
+                    ),
+                  ),
+              ],
+              selected: {selected},
+              onSelectionChanged: _busy
+                  ? null
+                  : (values) => _select(values.first),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                tr(_error!),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
     final theme = MiuixTheme.of(context);
     return BakaCard(
       insideMargin: const EdgeInsets.all(16),

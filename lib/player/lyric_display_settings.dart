@@ -86,11 +86,15 @@ class LyricDisplayPanel extends StatelessWidget {
     required this.onChanged,
     required this.hasTranslation,
     required this.hasRomaji,
+    this.onClose,
+    this.footer,
   });
   final LyricDisplayOptions options;
   final ValueChanged<LyricDisplayOptions> onChanged;
   final bool hasTranslation;
   final bool hasRomaji;
+  final VoidCallback? onClose;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -104,9 +108,22 @@ class LyricDisplayPanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              tr("歌词显示"),
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr("歌词显示"),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (onClose != null)
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(context)
+                        .closeButtonTooltip,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: onClose,
+                  ),
+              ],
             ),
             const SizedBox(height: 16),
             Row(
@@ -174,6 +191,11 @@ class LyricDisplayPanel extends StatelessWidget {
               value: options.romaji,
               onChanged: (value) => onChanged(options.copyWith(romaji: value)),
             ),
+            if (footer != null) ...[
+              const Divider(),
+              const SizedBox(height: 8),
+              footer!,
+            ],
           ],
         ),
       ),
