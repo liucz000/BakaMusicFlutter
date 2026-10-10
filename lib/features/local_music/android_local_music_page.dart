@@ -75,6 +75,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
     return WorkspacePageScaffold(
       title: tr('音乐'),
       subtitle: tr('找到此刻想听的音乐'),
+      compactHeader: widget.root ? true : null,
       secondary: !widget.root,
       topBar: widget.root
           ? null

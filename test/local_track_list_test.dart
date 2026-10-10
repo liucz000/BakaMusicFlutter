@@ -10,6 +10,10 @@ import 'dart:async';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
+import 'package:baka_music/features/local_music/local_workspace_shell.dart';
+import 'package:baka_music/ui/adaptive/adaptive_page_body.dart';
+import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
+import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -166,6 +170,97 @@ class Library extends Fake implements LocalLibraryService {
   }
 }
 
+class PendingSearchLibrary extends Library {
+  PendingSearchLibrary({required this.indexed});
+
+  final bool indexed;
+  final searches = <String, Completer<List<LocalMetadataEntry>>>{};
+
+  List<LocalMetadataEntry> get initialRows =>
+      List.generate(16, (index) => entry('initial-$index'));
+
+  Future<List<LocalMetadataEntry>> result(String query) => searches
+      .putIfAbsent(query, Completer<List<LocalMetadataEntry>>.new)
+      .future;
+
+  @override
+  Future<List<LocalMetadataEntry>> metadataPage(
+    String source, {
+    String? afterId,
+    int limit = 100,
+  }) async => initialRows;
+
+  @override
+  Future<List<LocalMetadataEntry>> searchMetadata(
+    String source,
+    String query, {
+    String? afterId,
+    int limit = 100,
+  }) => result(query);
+
+  @override
+  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async {
+    if (!indexed) throw UnimplementedError();
+    final query = scope['query'] as String?;
+    final rows = query == null ? initialRows : await result(query);
+    return {
+      'entries': [
+        for (final row in rows)
+          {
+            'assetId': row.asset.id,
+            'sourceId': row.asset.sourceId,
+            'title': row.asset.id,
+          },
+      ],
+      'sections': <String, int>{},
+    };
+  }
+
+  @override
+  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async =>
+      ids.map(entry).toList();
+}
+
+Widget searchWorkspace(
+  PendingSearchLibrary library, {
+  Brightness brightness = Brightness.light,
+  double scale = 1,
+}) => MiuixTheme(
+  data: brightness == Brightness.dark
+      ? MiuixThemeData.dark()
+      : MiuixThemeData.light(),
+  child: MaterialApp(
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
+    home: LocalWorkspaceShell(
+      miniPlayer: const GlassDockSurface(
+        child: SizedBox(height: 56, child: Text('player')),
+      ),
+      pageBuilder: (_, index, _) => WorkspacePageScaffold(
+        title: 'Music',
+        subtitle: 'Browse songs',
+        compactHeader: true,
+        content: (padding) => AdaptivePageBody(
+          padding: padding,
+          builder: (_, insets) => Padding(
+            padding: insets.copyWith(bottom: 0),
+            child: LocalTrackList(
+              library: library,
+              source: 's',
+              pinnedSearch: true,
+              header: const Text('Source and categories'),
+              onPlay: (_) async {},
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
 class MixedFavorites extends Library {
   Completer<LocalSource>? sourcePending;
   bool revoked = false;
@@ -251,6 +346,196 @@ Widget host(
 );
 
 void main() {
+  for (final indexed in [true, false]) {
+    for (final brightness in Brightness.values) {
+      for (final size in [const Size(390, 844), const Size(844, 390)]) {
+        testWidgets(
+          'pinned local search never moves across edits: $indexed $brightness $size',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+            addTearDown(tester.view.reset);
+            final library = PendingSearchLibrary(indexed: indexed);
+            await tester.pumpWidget(
+              searchWorkspace(library, brightness: brightness),
+            );
+            await tester.pumpAndSettle();
+            final search = find.byKey(const ValueKey('local-library-search'));
+            final field = tester.widget<TextField>(search);
+            final restingGeometry = tester.getRect(search);
+            final restingPlayer = tester.getRect(find.text('player'));
+            final header = find.byType(MiuixSmallTopAppBar);
+            expect(find.byType(MiuixTopAppBar), findsNothing);
+            expect(
+              header,
+              size.width < size.height ? findsOneWidget : findsNothing,
+            );
+            final headerRect = size.width < size.height
+                ? tester.getRect(header)
+                : null;
+            await tester.tap(search);
+            tester.view.viewInsets = FakeViewPadding(
+              bottom: size.width < size.height ? 300 : 120,
+            );
+            await tester.pump();
+            expect(tester.getRect(search).top, restingGeometry.top);
+            expect(tester.getRect(search).height, restingGeometry.height);
+            await tester.pumpAndSettle();
+            final geometry = tester.getRect(search);
+            final player = tester.getRect(find.text('player'));
+            expect(geometry.top, restingGeometry.top);
+            expect(geometry.height, restingGeometry.height);
+            expect(player.top, restingPlayer.top);
+            expect(player.bottom, restingPlayer.bottom);
+            var retained = 'initial-0';
+            for (final query in ['a', 'ab', 'abc']) {
+              await tester.enterText(search, query);
+              await tester.pump();
+              expect(tester.getRect(search), geometry);
+              expect(
+                find.byKey(ValueKey('local-track-track-$retained')),
+                findsOneWidget,
+              );
+              expect(
+                tester
+                    .widget<MusicTrackTile>(
+                      find.byKey(ValueKey('local-track-track-$retained')),
+                    )
+                    .onTap,
+                isNull,
+              );
+              await tester.pump(const Duration(milliseconds: 251));
+              await tester.pump(const Duration(milliseconds: 80));
+              expect(library.searches.containsKey(query), isTrue);
+              expect(
+                find.byKey(ValueKey('local-track-track-$retained')),
+                findsOneWidget,
+              );
+              expect(tester.getRect(search), geometry);
+              expect(tester.getRect(find.text('player')), player);
+              if (headerRect != null) {
+                expect(tester.getRect(header), headerRect);
+              }
+              library.searches[query]!.complete([entry(query)]);
+              await tester.pump();
+              expect(tester.getRect(search), geometry);
+              await tester.pumpAndSettle();
+              expect(tester.getRect(search), geometry);
+              expect(
+                tester.widget<TextField>(search).controller,
+                same(field.controller),
+              );
+              expect(
+                tester.widget<TextField>(search).focusNode,
+                same(field.focusNode),
+              );
+              expect(field.focusNode!.hasFocus, isTrue);
+              expect(
+                find.byKey(ValueKey('local-track-track-$query')),
+                findsOneWidget,
+              );
+              retained = query;
+            }
+            await tester.tap(find.byTooltip('清除'));
+            await tester.pump(const Duration(milliseconds: 251));
+            await tester.pumpAndSettle();
+            expect(field.controller!.text, isEmpty);
+            expect(tester.getRect(search), geometry);
+            expect(
+              find.byKey(const ValueKey('local-track-track-initial-0')),
+              findsOneWidget,
+            );
+            await tester.enterText(search, 'missing');
+            await tester.pump(const Duration(milliseconds: 251));
+            await tester.pump();
+            library.searches['missing']!.complete([]);
+            await tester.pumpAndSettle();
+            expect(find.text('没有找到匹配的歌曲'), findsOneWidget);
+            expect(tester.getRect(search), geometry);
+            expect(field.focusNode!.hasFocus, isTrue);
+            await tester.tap(find.byTooltip('清除'));
+            await tester.pump(const Duration(milliseconds: 251));
+            await tester.pumpAndSettle();
+            await tester.drag(find.byType(ListView), const Offset(0, -260));
+            await tester.pumpAndSettle();
+            expect(tester.getRect(search), geometry);
+            tester.view.viewInsets = const FakeViewPadding();
+            await tester.pumpAndSettle();
+            expect(tester.getRect(search), restingGeometry);
+            expect(tester.getRect(find.text('player')), restingPlayer);
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox());
+          },
+        );
+      }
+    }
+  }
+
+  for (final indexed in [true, false]) {
+    testWidgets(
+      'pinned search rejects late replies and supports submit at large type: $indexed',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final library = PendingSearchLibrary(indexed: indexed);
+        await tester.pumpWidget(searchWorkspace(library, scale: 2));
+        await tester.pumpAndSettle();
+        final search = find.byKey(const ValueKey('local-library-search'));
+        final geometry = tester.getRect(search);
+        await tester.enterText(search, 'old');
+        await tester.pump(const Duration(milliseconds: 251));
+        await tester.pump();
+        await tester.enterText(search, 'new');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+        library.searches['new']!.complete([entry('new')]);
+        await tester.pumpAndSettle();
+        library.searches['old']!.complete([entry('old')]);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('local-track-track-new')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('local-track-track-old')),
+          findsNothing,
+        );
+        expect(tester.getRect(search), geometry);
+        expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+        expect(library.searches.keys, ['old', 'new']);
+        await tester.enterText(search, 'failure');
+        await tester.pump(const Duration(milliseconds: 251));
+        await tester.pump();
+        library.searches['failure']!.completeError(StateError('private/path'));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(search), geometry);
+        expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+        expect(find.text('曲目读取失败，请重试。'), findsOneWidget);
+        expect(find.textContaining('private/path'), findsNothing);
+        expect(
+          tester
+              .widget<MusicTrackTile>(
+                find.byKey(const ValueKey('local-track-track-new')),
+              )
+              .onTap,
+          isNull,
+        );
+        await tester.tap(find.byTooltip('清除'));
+        await tester.pump(const Duration(milliseconds: 251));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('local-track-track-initial-0')),
+          findsOneWidget,
+        );
+        expect(tester.getRect(search), geometry);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final brightness in Brightness.values) {
     testWidgets(
       'local song geometry matches online at large type $brightness',

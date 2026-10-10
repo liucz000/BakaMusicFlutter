@@ -1,5 +1,13 @@
 # 本地音乐 P0 产品交付复盘与收尾计划
 
+## 2026-10-10：本地音乐页固定搜索与输入稳定性
+
+- 对应已有 P0 音乐页浏览／搜索验收：修复输入聚焦时切换大／小标题以及每次防抖查询清空列表造成的折叠、展开和闪动。本地音乐根页采用共享稳定小标题，搜索框固定在独立区域；来源、分类和歌曲在下方滚动。具体布局契约见 UI_REDESIGN.md 同日记录。
+- 搜索保持 250 ms 防抖、原生 Rust 索引和兼容分页契约；新回复前保留原有结果和滚动位置，固定高度进度条提供反馈，不把输入框随列表重建。等待与失败期间旧结果的播放和菜单不可操作；最新结果到达后从首项展示，过时回复按请求代际丢弃。键盘搜索立即提交并收起键盘，清空／空结果／失败恢复不改变搜索框位置及控制器身份。
+- 本次不修改共享集合详情、在线搜索或其他工作区页面的标题策略；保留玻璃悬浮底栏、末项留白、原位 dock、一次性 IME 避让、全窗口弹窗及透明导航 underlay。横屏打开键盘时仍允许既有导航轨道适配成菜单，但输入过程中不再反复改换标题或搜索布局。
+- 主机验证：新增 10 项固定搜索回归，覆盖原生索引／兼容分页、慢查询逐字输入、清空／空结果、迟到回复／失败恢复、明暗横竖屏及 200% 字号；实际 LocalMusicView 验证固定搜索接线。`flutter test --no-pub --concurrency=1` 的 13 个文件共 177 个不重复用例通过（local_track_list_test、local_music_view_test、local_workspace_shell_test、search_landscape_test、shell_top_bar_test、local_playlists_page_test、app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test、workspace_page_scaffold_test、settings_keyboard_layout_test、adaptive_layout_test、workspace_shell_test）。修改的 5 个 Dart 文件静态分析及 `git diff --check` 通过。
+- 当前证据是主机布局与交互回归，不作为 Android 真机输入法、连续输入帧率或玻璃像素效果的证明；仍需真机复核中文组词、快速删改、长曲库滚动和输入／收起键盘。完整 P0 发布矩阵未关闭，不开启 P1。以上证据对应本提交。
+
 ## 2026-10-10：恢复真正悬浮底栏，保留 IME 修复
 
 - 修复上一个搜索键盘改动引入的视口回归：不能把 dock 高度应用为整页底部 Padding。在线与本地页面重新绘制到 dock 下方，沿用原有玻璃模糊、圆角、阴影和导航交互动效；末项通过滚动尾部留白滚到无遮挡区域。

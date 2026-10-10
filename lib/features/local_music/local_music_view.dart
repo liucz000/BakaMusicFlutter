@@ -354,6 +354,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
       }
       return LocalTrackList(
         key: ObjectKey(session),
+        pinnedSearch: true,
         library: session.library,
         source: _allSources ? null : selected!.id,
         allSources: _allSources,

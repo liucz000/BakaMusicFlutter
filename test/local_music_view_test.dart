@@ -320,6 +320,14 @@ void main() {
       final search = find.byKey(const ValueKey('local-library-search'));
       await tester.pumpWidget(home(0));
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<LocalTrackList>(find.byType(LocalTrackList)).pinnedSearch,
+        isTrue,
+      );
+      expect(
+        find.ancestor(of: search, matching: find.byType(Scrollable)),
+        findsNothing,
+      );
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isFalse);
       await tester.pumpWidget(home(1));
       await tester.pumpAndSettle();

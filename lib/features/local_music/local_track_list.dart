@@ -35,6 +35,7 @@ class LocalTrackList extends StatefulWidget {
     this.searchRequest = 0,
     this.allSources = false,
     this.header,
+    this.pinnedSearch = false,
     this.artist,
     this.album,
     this.folder,
@@ -64,6 +65,7 @@ class LocalTrackList extends StatefulWidget {
 
   /// Shares the list scroll viewport with source/import controls.
   final Widget? header;
+  final bool pinnedSearch;
   @override
   State<LocalTrackList> createState() => _LocalTrackListState();
 }
@@ -79,6 +81,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   int get _itemCount => _index?.length ?? _rows.length;
 
   Future<void> _ensurePage(int index) async {
+    if (widget.pinnedSearch && _loading) return;
     final items = _index;
     if (items == null) return;
     final page = index ~/ _pageSize;
@@ -278,7 +281,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
       }
       _searchFocus.requestFocus();
       final target = _searchFocus.context;
-      if (target != null) Scrollable.ensureVisible(target, alignment: .15);
+      if (target != null && !widget.pinnedSearch) {
+        Scrollable.ensureVisible(target, alignment: .15);
+      }
     });
   }
 
@@ -300,7 +305,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     _cursor = null;
     _previous.clear();
     setState(() {
-      _rows = const [];
+      if (!widget.pinnedSearch) _rows = const [];
       _loading = true;
       _failed = false;
       _playFailed = false;
@@ -308,7 +313,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
     });
     final query = _query;
     _searchTimer = Timer(const Duration(milliseconds: 250), () {
-      if (mounted) _load(reset: true, query: query);
+      if (mounted) {
+        _load(reset: true, query: query, retainResults: widget.pinnedSearch);
+      }
     });
   }
 
@@ -321,6 +328,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     bool reset = false,
     String? query,
     bool preserveScroll = false,
+    bool retainResults = false,
   }) async {
     final request = ++_request;
     _fetching = true;
@@ -329,11 +337,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _cursor = null;
       _legacyEnd = false;
       _previous.clear();
-      _rows = const [];
-      _index = null;
-      _sections = {};
-      _cache.clear();
-      _source = null;
+      if (!retainResults) {
+        _rows = const [];
+        _index = null;
+        _sections = {};
+        _cache.clear();
+        _source = null;
+      }
     }
     setState(() {
       if (!preserveScroll) _loading = true;
@@ -346,7 +356,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final sourceId = widget.source;
       final source = sourceId == null ? null : await library.source(sourceId);
       if (!mounted || request != _request) return;
-      if (_cursor == null && await _loadIndex(request, source)) return;
+      if (_cursor == null && await _loadIndex(request, source)) {
+        if (retainResults &&
+            mounted &&
+            request == _request &&
+            _scroll.hasClients) {
+          _scroll.jumpTo(0);
+        }
+        return;
+      }
       final rows = sourceId == null
           ? widget.allSources
                 ? await library.allMetadataPage(
@@ -407,6 +425,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
           : <LocalSource>[source!];
       if (!mounted || request != _request) return;
       setState(() {
+        if (retainResults) {
+          _index = null;
+          _sections = {};
+          _cache.clear();
+        }
         _sources = {for (final item in sources) item.id: item};
         _source = source;
         _legacyEnd = rows.length < _pageSize;
@@ -578,7 +601,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   }
 
   Future<void> _play(LocalMetadataEntry entry) async {
-    if (_playing) return;
+    if (_playing || (widget.pinnedSearch && (_loading || _failed))) return;
     final request = _request;
     final isCurrentIntent = LocalPlaybackIntent.capture(context);
     setState(() {
@@ -628,7 +651,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Widget build(BuildContext context) {
     if (widget.collectionDetail) return _collectionDetail(context);
     final theme = MiuixTheme.of(context);
-    return Material(
+    final browser = Material(
       type: MaterialType.transparency,
       child: AlphabeticRail(
         sections: _sections,
@@ -693,7 +716,8 @@ class _LocalTrackListState extends State<LocalTrackList> {
                           if (_source?.availability ==
                               LocalSourceAvailability.permissionRequired)
                             Text(tr('请重新授予文件访问权限')),
-                          if (_loading) Text(tr('正在读取曲目…')),
+                          if (_loading && !widget.pinnedSearch)
+                            Text(tr('正在读取曲目…')),
                           if (_failed) Text(tr('曲目读取失败，请重试。')),
                           if (_failed)
                             TextButton(
@@ -736,48 +760,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
                             ),
                           if (widget.artist == null &&
                               widget.album == null &&
-                              widget.folder == null)
-                            TextField(
-                              key: const ValueKey('local-library-search'),
-                              controller: _search,
-                              focusNode: _searchFocus,
-                              onChanged: _onSearchChanged,
-                              textInputAction: TextInputAction.search,
-                              decoration: musicSearchDecoration(
-                                context,
-                                tr(
-                                  widget.allSources
-                                      ? '搜索全部来源'
-                                      : widget.source == null
-                                      ? '搜索全部本地收藏'
-                                      : '搜索当前来源',
-                                ),
-                                suffix: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (_query.isNotEmpty)
-                                      IconButton(
-                                        tooltip: tr('清除'),
-                                        icon: const Icon(Icons.clear),
-                                        onPressed: () {
-                                          _search.clear();
-                                          _onSearchChanged('');
-                                        },
-                                      ),
-                                    IconButton(
-                                      tooltip: tr('刷新'),
-                                      icon: const Icon(
-                                        Icons.refresh_rounded,
-                                        size: 21,
-                                      ),
-                                      onPressed: _loading
-                                          ? null
-                                          : () => _load(reset: !_failed),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                              widget.folder == null &&
+                              !widget.pinnedSearch)
+                            _searchField(context),
                         ],
                       ),
                     ),
@@ -806,7 +791,71 @@ class _LocalTrackListState extends State<LocalTrackList> {
         ),
       ),
     );
+    if (!widget.pinnedSearch) return browser;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+          child: _searchField(context),
+        ),
+        SizedBox(
+          height: 2,
+          child: _loading
+              ? LinearProgressIndicator(semanticsLabel: tr('正在读取曲目…'))
+              : null,
+        ),
+        Expanded(child: browser),
+      ],
+    );
   }
+
+  Widget _searchField(BuildContext context) => TextField(
+    key: const ValueKey('local-library-search'),
+    controller: _search,
+    focusNode: _searchFocus,
+    onChanged: _onSearchChanged,
+    onSubmitted: widget.pinnedSearch
+        ? (_) {
+            _searchTimer?.cancel();
+            _load(
+              reset: true,
+              query: _search.text,
+              retainResults: widget.pinnedSearch,
+            );
+            _searchFocus.unfocus();
+          }
+        : null,
+    textInputAction: TextInputAction.search,
+    decoration: musicSearchDecoration(
+      context,
+      tr(
+        widget.allSources
+            ? '搜索全部来源'
+            : widget.source == null
+            ? '搜索全部本地收藏'
+            : '搜索当前来源',
+      ),
+      suffix: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_query.isNotEmpty)
+            IconButton(
+              tooltip: tr('清除'),
+              icon: const Icon(Icons.clear),
+              onPressed: () {
+                _search.clear();
+                _onSearchChanged('');
+              },
+            ),
+          IconButton(
+            tooltip: tr('刷新'),
+            icon: const Icon(Icons.refresh_rounded, size: 21),
+            onPressed: _loading ? null : () => _load(reset: !_failed),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Track _collectionTrack(LocalMetadataEntry entry) => Track(
     platform: Track.localPlatform,
@@ -993,6 +1042,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         : _source;
     final playable =
         !_playing &&
+        !(widget.pinnedSearch && (_loading || _failed)) &&
         entry.asset.available &&
         source?.availability == LocalSourceAvailability.available;
     final details = <String>[
@@ -1037,7 +1087,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
       trailing: IconButton(
         key: ValueKey('local-favorite-${entry.asset.trackId}'),
         tooltip: tr('歌曲选项'),
-        onPressed: _actionBusy.contains(entry.asset.trackId)
+        onPressed:
+            _actionBusy.contains(entry.asset.trackId) ||
+                (widget.pinnedSearch && (_loading || _failed))
             ? null
             : () => _openActions(entry),
         icon: const Icon(Icons.more_vert_rounded, size: 21),
