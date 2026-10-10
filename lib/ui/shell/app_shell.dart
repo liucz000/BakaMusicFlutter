@@ -80,8 +80,7 @@ class _AppShellState extends State<AppShell> {
   ) {
     // Keep the portrait search header independent of keyboard visibility.
     final compactHeader = index == 1
-        ? layout.safeSize.height < 600 ||
-              layout.navigation != AppNavigationLayout.bottom
+        ? layout.searchCompactHeader
         : layout.compactHeader;
     return WorkspacePageScaffold(
       title: tr(_titles[index]),

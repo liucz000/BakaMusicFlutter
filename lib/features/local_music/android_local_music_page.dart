@@ -8,6 +8,7 @@ import '../../services/android_local_music_runtime.dart';
 import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/adaptive/adaptive_layout.dart';
 import 'local_music_view.dart';
 import 'local_playlists_page.dart';
 import '../../data/model/models.dart';
@@ -75,7 +76,9 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
     return WorkspacePageScaffold(
       title: tr('音乐'),
       subtitle: tr('找到此刻想听的音乐'),
-      compactHeader: widget.root ? true : null,
+      compactHeader: widget.root
+          ? AdaptiveLayout.of(context).searchCompactHeader
+          : null,
       secondary: !widget.root,
       topBar: widget.root
           ? null

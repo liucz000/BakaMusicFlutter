@@ -78,6 +78,8 @@ class AdaptiveLayout {
       keyboardVisible ||
       safeSize.height < 600 ||
       navigation != AppNavigationLayout.bottom;
+  bool get searchCompactHeader =>
+      safeSize.height < 600 || navigation != AppNavigationLayout.bottom;
   bool get showRail =>
       !inputFocused &&
       (navigation == AppNavigationLayout.rail ||

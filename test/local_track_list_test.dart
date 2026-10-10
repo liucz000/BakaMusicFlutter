@@ -12,6 +12,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_body.dart';
+import 'package:baka_music/ui/adaptive/adaptive_layout.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
 import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -239,10 +240,10 @@ Widget searchWorkspace(
       miniPlayer: const GlassDockSurface(
         child: SizedBox(height: 56, child: Text('player')),
       ),
-      pageBuilder: (_, index, _) => WorkspacePageScaffold(
+      pageBuilder: (context, index, _) => WorkspacePageScaffold(
         title: 'Music',
         subtitle: 'Browse songs',
-        compactHeader: true,
+        compactHeader: AdaptiveLayout.of(context).searchCompactHeader,
         content: (padding) => AdaptivePageBody(
           padding: padding,
           builder: (_, insets) => Padding(
@@ -365,8 +366,8 @@ void main() {
             final field = tester.widget<TextField>(search);
             final restingGeometry = tester.getRect(search);
             final restingPlayer = tester.getRect(find.text('player'));
-            final header = find.byType(MiuixSmallTopAppBar);
-            expect(find.byType(MiuixTopAppBar), findsNothing);
+            final header = find.byType(MiuixTopAppBar);
+            expect(find.byType(MiuixSmallTopAppBar), findsNothing);
             expect(
               header,
               size.width < size.height ? findsOneWidget : findsNothing,
@@ -459,7 +460,13 @@ void main() {
             await tester.pumpAndSettle();
             await tester.drag(find.byType(ListView), const Offset(0, -260));
             await tester.pumpAndSettle();
-            expect(tester.getRect(search), geometry);
+            if (size.width < size.height) {
+              expect(tester.getRect(search).top, lessThan(geometry.top));
+            } else {
+              expect(tester.getRect(search), geometry);
+            }
+            await tester.drag(find.byType(ListView), const Offset(0, 700));
+            await tester.pumpAndSettle();
             tester.view.viewInsets = const FakeViewPadding();
             await tester.pumpAndSettle();
             expect(tester.getRect(search), restingGeometry);
