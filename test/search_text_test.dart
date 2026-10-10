@@ -40,6 +40,7 @@ void main() {
     expect(NativeSearchText.fold('愛%_歌 LIVE🎵'), '爱%_歌 live🎵');
     expect(NativeSearchText.simplified('愛%_歌 LIVE🎵'), '爱%_歌 LIVE🎵');
     expect(NativeSearchText.fold('頭髮'), NativeSearchText.fold('头发'));
+    expect(NativeSearchText.fold('薴苧苎'), '苎苎苎');
     expect(NativeSearchText.fold(''), '');
     expect(NativeSearchText.fold('愛\u0000樂'), '爱\u0000乐');
     expect(NativeSearchText.fold('Café カタカナ'), 'café カタカナ');

@@ -17,13 +17,36 @@ pub fn simplified(text: &str) -> String {
             .collect()
     });
     text.chars()
-        .map(|character| characters.get(&character).copied().unwrap_or(character))
+        .map(|character| {
+            let mut normalized = character;
+            for _ in 0..characters.len() {
+                let Some(&target) = characters.get(&normalized) else {
+                    break;
+                };
+                if target == normalized {
+                    break;
+                }
+                normalized = target;
+            }
+            normalized
+        })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_dictionary_character_has_an_idempotent_key() {
+        for line in include_str!("../data/TSCharacters.txt").lines() {
+            let (traditional, targets) = line.split_once('\t').unwrap();
+            let target = targets.split_whitespace().next().unwrap();
+            assert_eq!(fold(traditional), fold(target), "{line}");
+            assert_eq!(fold(&fold(traditional)), fold(traditional), "{line}");
+        }
+        assert_eq!(fold("薴苧苎"), "苎苎苎");
+    }
 
     #[test]
     fn scripts_and_mixed_input_share_search_keys() {
