@@ -3,6 +3,8 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../player/player_navigation.dart';
+import '../player/artwork_network.dart';
+import '../data/model/models.dart';
 import '../services/player_service.dart';
 import 'playback_progress.dart';
 import 'track_artwork.dart';
@@ -34,7 +36,11 @@ class FloatingPlayer extends StatelessWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              TrackArtwork(url: track.artwork, size: 52, radius: 26),
+              ValueListenableBuilder<bool>(
+                valueListenable: PlayerService.instance.localArtworkPending,
+                builder: (context, pending, _) =>
+                    _FloatingPlayerArtwork(track: track, pending: pending),
+              ),
               const Positioned.fill(
                 child: Padding(
                   padding: EdgeInsets.all(2),
@@ -47,6 +53,40 @@ class FloatingPlayer extends StatelessWidget {
       );
     },
   );
+}
+
+class _FloatingPlayerArtwork extends StatefulWidget {
+  const _FloatingPlayerArtwork({required this.track, required this.pending});
+  final Track track;
+  final bool pending;
+  @override
+  State<_FloatingPlayerArtwork> createState() => _FloatingPlayerArtworkState();
+}
+
+class _FloatingPlayerArtworkState extends State<_FloatingPlayerArtwork> {
+  String? _artwork;
+  @override
+  void initState() {
+    super.initState();
+    _artwork = artworkUrlForTrack(widget.track);
+  }
+
+  @override
+  void didUpdateWidget(_FloatingPlayerArtwork oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final artwork = artworkUrlForTrack(widget.track);
+    if (artwork == null &&
+        widget.pending &&
+        widget.track.isLocal &&
+        oldWidget.track.isLocal) {
+      return;
+    }
+    _artwork = artwork;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      TrackArtwork(url: _artwork, size: 52, radius: 26);
 }
 
 /// Position is persisted in available-space units across routes and restarts.

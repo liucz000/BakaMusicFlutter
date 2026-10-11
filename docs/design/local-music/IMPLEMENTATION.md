@@ -2830,3 +2830,15 @@ Flutter 第一组 `flutter test --no-pub test/workspace_queue_startup_test.dart 
 主机验证：7 个本地测试文件共 104 项通过，包括新增 local_collection_stability_test 的 11 项，验证播放等待中的歌曲 Widget／封面 Element 身份、透明度及播放全部回调不变，重复歌曲／队列请求被拦截，预热期间重复点击／来源切换，真实 PNG 冷加载的详情首帧、push/pop 中间帧、刷新及明暗／横竖屏背景色保持一致。另 8 文件 63 项通过，包含必跑 app_page_transitions_test、secondary_navigation_test、adaptive_detail_workspace_transition_test，以及共享集合头部／横竖屏、本地音乐页和两类封面缓存回归；合计 167 项，不重复累加重跑。8 个变更 Dart 文件 flutter analyze --no-pub 无问题，Dart 格式及 git diff --check 通过。
 
 本提交只修改 Flutter UI 状态与已有缓存接线，未修改 Rust 曲库／队列语义。本次未构建或安装新的 Android APK，也没有新增真机／模拟器视觉证据；以上为实现和主机集成回归，不等同于设备验收。完整 P0 发布矩阵及设备连续点播、分类进入返回和刷新体验仍待复核，P1 未启动。
+
+## 2026-10-11：本地切曲时悬浮播放器同封面闪烁修复
+
+补齐现有 P0 集合详情→连续点播旅程。上一修复稳定了列表和详情标题封面，但悬浮播放器直接绑定 currentTrack.artwork：本地选曲先发布不带封面的队列身份，再异步发布原文件解析出的封面，导致 Image 被占位图移除后重新创建。旧实现的真实 PlayerService＋Rust 队列／延迟解析夹具在等待中的中间帧复现了 RawImage 消失；并非悬浮位置重置或共享封面磁盘缓存丢失。
+
+- PlayerService 增加仅用于呈现的本地封面解析等待信号，在本地开始解析、发布解析结果、失败／取消及在线按 ID 选曲时明确更新；过期播放 token 的返回不清除新一轮等待状态。不改变 currentTrack 的即时歌曲选择、原文件复核、队列／断点持久化、Rust 解码或原生封面缓存规则。
+- 悬浮封面组件只在连续本地选曲且当前封面仍未解析时保留上张本地封面 URI。同 URI 的解析结果保持原 Image Element 和已解码图像，悬浮球拖动锚点也不重建；真正不同的封面正常替换，确认无封面或播放失败后显示占位图，不无限保留旧歌封面。在线选曲不使用本地保留规则，进度环继续独立订阅实际播放进度。
+- 复用 artworkUrlForTrack 的本地文件 URI 限制；没有增加封面网络请求、音乐副本或无限图片缓存。
+
+主机验证：floating_player_artwork_test 新增 6 项，使用实际 PlayerService／Rust 队列、延迟源解析及假平台音频输出，验证同封面等待首帧和 100ms 中间帧的 Image Element／RawImage 解码对象身份、不同封面、无封面、失败、快速选曲的过期返回和在线呈现规则；与原 floating_player_test 的位置／拖动 2 项共 8 项通过。另 local_playback_test、workspace_player_lifecycle_test、workspace_queue_drafts_test、local_collection_stability_test、local_collection_detail_test、media_artwork_publisher_test、track_artwork_file_test、workspace_artwork_transport_test 共 48 项通过。合计 56 项，不重复计算重跑；3 个变更 Dart 文件静态分析无问题，格式及 diff 检查通过。
+
+未构建／安装新 APK，未追加 Android 真机或模拟器视觉证据。以上只证明主机实现和集成回归，实际设备连续切歌、进度环及拖动体验仍待复核；完整 P0 发布矩阵未闭合，P1 未启动。

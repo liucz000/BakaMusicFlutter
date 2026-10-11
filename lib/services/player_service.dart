@@ -678,6 +678,7 @@ class PlayerService {
   void _invalidatePlayback() {
     ++_playToken;
     _pendingPlaybackToken = null;
+    localArtworkPending.value = false;
     _needsSelectedSource = true;
     _setDesiredPlaying(false);
     _beginNativeSelection();
@@ -841,6 +842,7 @@ class PlayerService {
 
   // ---- UI 绑定点 ----
   final ValueNotifier<Track?> currentTrack = ValueNotifier(null);
+  final ValueNotifier<bool> localArtworkPending = ValueNotifier(false);
 
   /// Increments when the lyric source for any queued track changes.
   /// Lyric views listen separately because the track identity stays the same.
@@ -994,6 +996,7 @@ class PlayerService {
     final bridge = RustBridge.instance;
     var token = ++_playToken;
     _pendingPlaybackToken = token;
+    localArtworkPending.value = false;
     _needsSelectedSource = true;
     _setDesiredPlaying(true);
     _beginNativeSelection();
@@ -1303,6 +1306,7 @@ class PlayerService {
     _pendingPlaybackToken = token;
     final nativeToken = _beginNativeSelection();
     final track = _queue[_queueIndex];
+    localArtworkPending.value = track.isLocal;
     // Pause events can persist immediately: never save the old source position
     // against the queue selection that has already changed.
     _resumePositionMs = seekTo ?? Duration.zero;
@@ -1362,6 +1366,7 @@ class PlayerService {
       if (track.isLocal) {
         displayTrack = resolved.resolvedTrack;
         currentTrack.value = displayTrack;
+        localArtworkPending.value = false;
       }
       playbackError.value = null;
       _finishListeningSession();
@@ -1445,6 +1450,7 @@ class PlayerService {
       playbackError.value = error.toString();
       // Keep the selected track visible on failure or timeout.
     } finally {
+      if (token == _playToken) localArtworkPending.value = false;
       if (_pendingPlaybackToken == token) {
         _pendingPlaybackToken = null;
         _publishPlaybackIntent();
