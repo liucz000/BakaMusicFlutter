@@ -886,11 +886,11 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                           ),
                         ],
                         playlists: [
-                          for (final playlist in _playlists)
+                          for (final (index, playlist) in _playlists.indexed)
                             AutoScrollTag(
                               key: ValueKey(playlist.id),
                               controller: _scroll,
-                              index: _playlists.indexOf(playlist),
+                              index: index,
                               child: Padding(
                                 padding: const EdgeInsets.only(bottom: 10),
                                 child: LibraryPlaylistCard(
@@ -1146,11 +1146,11 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                       ],
                     ),
                   ),
-                for (final playlist in _playlists)
+                for (final (index, playlist) in _playlists.indexed)
                   AutoScrollTag(
                     key: ValueKey(playlist.id),
                     controller: _scroll,
-                    index: _playlists.indexOf(playlist),
+                    index: index,
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: LibraryPlaylistCard(

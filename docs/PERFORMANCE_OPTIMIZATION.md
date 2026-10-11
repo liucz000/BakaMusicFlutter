@@ -18,6 +18,14 @@
 
 复现：`cargo test --manifest-path rust/Cargo.toml -p baka-ffi persistence_large_queue_measurement --lib -- --nocapture`。
 
+## 滚动中的当前歌曲定位与本地歌单
+
+- 共享 CurrentTrackLocator 原来在每次滚动通知、按钮构建和定位时对整个列表 indexWhere。现按歌曲平台／原始标量 ID 缓存结果；每次父组件更新均失效，因此同一个可变列表的刷新、筛选和重排不会沿用旧位置。切换歌曲会重新解析，队列实际下标仍优先，缺失歌曲也缓存为未命中。不新增整库身份表或常驻曲目副本。
+- 回归测量：50000 首、10 次拖动，整列表查找从修改前 21 次降到 1 次，并断言后续滚动不继续查找；刷新同一 List 后重新查找。既有变高行、远距离定位、过滤顺序、重复队列下标、自动隐藏和固定工具栏测试不变。
+- 本地歌单概览及添加目标页面使用 indexed 的当前位置构建 AutoScrollTag，不再对每个歌单调用 indexOf，去掉整组卡片构建的二次查找。卡片、顺序、字母分段、点击／菜单、编辑器和导航效果不变。
+
+`flutter test --no-pub test/current_track_locator_test.dart test/local_playlists_page_test.dart` 45 项通过；全量测试中的歌词性能、转场、预测返回及横竖屏／明暗回归没有新增失败。没有把无真机帧率数据的操作次数改善描述为保证零掉帧。
+
 ## 本轮验证与已知基线
 
 - `cargo test --manifest-path rust/Cargo.toml --workspace --lib -- --test-threads=1`：设置 `NO_PROXY=127.0.0.1,localhost,::1` 后，六个 crate 合计 488 项通过、1 项既有 live 测试忽略。第一次未设置该变量的全 workspace 运行在 playlist_sync 前后停滞，终止测试进程后重跑完成。初次新增存储等价测试揭示 preserve_order 的字段顺序差异，已修正并通过逐字节对照。

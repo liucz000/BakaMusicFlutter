@@ -1,9 +1,32 @@
+import 'dart:collection';
+
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
 import 'package:baka_music/widgets/current_track_locator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
+
+class _CountingTracks extends ListBase<Track> {
+  _CountingTracks(this.items);
+
+  final List<Track> items;
+  int searches = 0;
+
+  @override
+  int get length => items.length;
+  @override
+  set length(int value) => items.length = value;
+  @override
+  Track operator [](int index) => items[index];
+  @override
+  void operator []=(int index, Track value) => items[index] = value;
+  @override
+  int indexWhere(bool Function(Track) test, [int start = 0]) {
+    searches++;
+    return super.indexWhere(test, start);
+  }
+}
 
 void main() {
   final current = ValueNotifier<Track?>(null);
@@ -50,6 +73,41 @@ void main() {
     await tester.pumpAndSettle();
     return controller;
   }
+
+  testWidgets('scroll lookup work for a large library', (tester) async {
+    final items = _CountingTracks(
+      List.generate(
+        50000,
+        (index) => Track(platform: 'test', id: index, title: 'Song $index'),
+      ),
+    );
+    current.value = items.last;
+    await mount(tester, items);
+    for (var gesture = 0; gesture < 10; gesture++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -100));
+      await tester.pumpAndSettle();
+    }
+    debugPrint('locator: 50000 tracks, 10 drags, searches=${items.searches}');
+    expect(items.searches, 1);
+    expect(button, findsOneWidget);
+  });
+
+  testWidgets('lookup invalidates when the same list is refreshed', (
+    tester,
+  ) async {
+    final items = _CountingTracks(tracks.take(40).toList());
+    current.value = tracks[20];
+    await mount(tester, items);
+    await tester.drag(find.byType(ListView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(button, findsOneWidget);
+    items.items.removeAt(20);
+    await mount(tester, items);
+    await tester.drag(find.byType(ListView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    expect(items.searches, 2);
+  });
 
   testWidgets('locates a distant variable-height row and hides on completion', (
     tester,

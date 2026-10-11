@@ -36,6 +36,8 @@ class CurrentTrackLocator extends StatefulWidget {
 class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   Timer? _hideTimer;
   bool _visible = false, _locating = false, _hovered = false, _focused = false;
+  (String, Object?)? _lookupIdentity;
+  int _lookupIndex = -1;
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
   @override
   void didUpdateWidget(covariant CurrentTrackLocator oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _lookupIdentity = null;
     if (oldWidget.currentTrack != widget.currentTrack) {
       oldWidget.currentTrack?.removeListener(_currentChanged);
       widget.currentTrack?.addListener(_currentChanged);
@@ -77,7 +80,10 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
     if (index != null) {
       return index >= 0 && index < widget.tracks.length ? index : -1;
     }
-    return widget.tracks.indexWhere(
+    final identity = (current.platform, current.id);
+    if (_lookupIdentity == identity) return _lookupIndex;
+    _lookupIdentity = identity;
+    return _lookupIndex = widget.tracks.indexWhere(
       (track) => track.platform == current.platform && track.id == current.id,
     );
   }
