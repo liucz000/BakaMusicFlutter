@@ -536,7 +536,8 @@ class PlayerService {
           for (final write in envelope['writes'] as List) {
             final key = write['key'] as String;
             if (key != PlaybackStatePersistence.localPrefsKey &&
-                key != PlaybackStatePersistence.prefsKey) {
+                key != PlaybackStatePersistence.prefsKey &&
+                key != PlaybackStatePersistence.queueOwnerPrefsKey) {
               throw StateError('invalid_workspace_queue_storage');
             }
             if (!await prefs.setString(key, write['encoded'] as String)) {
@@ -1668,9 +1669,12 @@ class PlayerService {
           'version': 1,
           'local': prefs.get(PlaybackStatePersistence.localPrefsKey),
           'online': prefs.get(PlaybackStatePersistence.prefsKey),
+          'owner': prefs.get(PlaybackStatePersistence.queueOwnerPrefsKey),
+          'startupWorkspace': workspace?.snapshot?.startupTarget.name,
+          'onlineUnlocked': workspace?.snapshot?.onlineUnlocked == true,
         });
         _needsSelectedSource = true;
-        _resumePositionMs = Duration.zero;
+        _resumePositionMs = _queueResumePosition ?? Duration.zero;
         currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
         _publishQueue();
         return; // Both drafts restore without network, source loading or autoplay.

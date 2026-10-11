@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 pub const LOCAL_KEY: &str = "player.local.state.v1";
 pub const ONLINE_KEY: &str = "player.state.v1";
+pub const OWNER_KEY: &str = "player.queue.owner.v1";
 #[derive(Clone, Copy, PartialEq)]
 enum Lane {
     Local,
@@ -141,12 +142,26 @@ impl Queues {
                 restore(&input["local"], true),
                 restore(&input["online"], false),
             ];
-            self.active = drafts[0].queue.clone();
-            self.managed = Some(Managed {
-                owner: Lane::Local,
-                drafts,
+            let saved_owner = input["owner"].as_str().and_then(|encoded| {
+                let value: Value = serde_json::from_str(encoded).ok()?;
+                (value["version"] == 1)
+                    .then(|| Lane::parse(&value["workspace"]).ok())
+                    .flatten()
             });
-            return self.snapshot();
+            let requested = saved_owner
+                .or_else(|| Lane::parse(&input["startupWorkspace"]).ok())
+                .unwrap_or(Lane::Local);
+            let owner = if requested == Lane::Online && input["onlineUnlocked"] != true {
+                Lane::Local
+            } else {
+                requested
+            };
+            let resume = drafts[owner.index()].position;
+            self.active = drafts[owner.index()].queue.clone();
+            self.managed = Some(Managed { owner, drafts });
+            let mut state = self.snapshot()?;
+            state["resumePositionMs"] = json!(resume);
+            return Ok(state);
         }
         if name == "workspacePersist" {
             self.checkpoint(input);
@@ -165,6 +180,9 @@ impl Queues {
                     writes.push(json!({"key":if index == 0 { LOCAL_KEY } else { ONLINE_KEY },"encoded":stored(draft)?}));
                 }
             }
+            writes.push(json!({"key":OWNER_KEY,"encoded":serde_json::to_string(
+                &json!({"version":1,"workspace":managed.owner.name()})
+            ).map_err(|e| e.to_string())?}));
             return Ok(json!({"writes":writes}));
         }
         if name == "workspaceDraft" {

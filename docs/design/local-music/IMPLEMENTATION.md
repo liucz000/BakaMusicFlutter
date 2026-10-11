@@ -2098,6 +2098,8 @@ P0 专辑/文件夹分类、艺术家独立索引、在线解锁生命周期及�
 
 ## 切片 130：Rust 双侧队列草稿与按来源保存
 
+历史边界：本节当时的「启动只采用本地草稿／从曲首等待播放」已由下方 2026-10-11 的启动队列与进度修复替代。双侧独立存储、静默恢复及工作区页面切换不采用另一侧队列的规则仍保留。
+
 - 修正托管入口只向本地键保存播放器状态的问题。Rust 的 workspace_queues 管理本地/在线两份草稿及单一实际队列所有者；原在线 player.state.v1 与本地 player.local.state.v1 各自保留。启动只采用本地草稿，读取旧在线草稿不调用插件、加载音源或自动播放。普通歌曲冷启动仍从曲首等待用户播放。损坏结构或不合法本地身份不触发复制、同名重定向或覆盖旧档，直到用户明确编辑该侧。
 - 页面切换不调用队列采用动作。明确点歌/替换列表才选择目标来源草稿；Rust selectTrack 按 platform 与原始 JSON id 精确查找，数值 1 与字符串 "1" 不合并。播放另一侧前保存原侧队列和进度；恢复空草稿不清空当前队列。编辑另一侧草稿不安装音源或替换实际会话，清空当前侧也不清空另一侧。旧在线队列内已有本地曲目仍可读取和播放，不静默迁移其命名空间。
 - FFI 的队列操作通过 WorkspaceTransport.local_effect 与策略变更共用锁；原生检查实际选中曲目的来源，在本地模式拒绝远程 play/repeat/seekStart，并在变更队列前返回错误。此同步检查不取得网络许可；后续解析/安装仍经过原有播放许可和会话代际。原非托管队列协议保留兼容。
@@ -2761,3 +2763,19 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 - 在线音乐库懒加载歌单时，共享头部不再把未传入的卡片误判为没有歌单；显式传入真实歌单数量，只有数量为零才显示创建提示。本地页面仍按已有卡片判断。
 - 保留歌单标题下方 10px 与卡片间 10px 留白；新增真实 SQLite 歌单回归，检查已有歌单时提示消失、标题到首张卡片的间距。
 - 验证：library_playlist_actions_test 10 项通过，覆盖真实已有歌单与浅/深主题空歌单提示、标题间距和操作回归；3 个变更 Dart 文件分析无问题，diff 检查通过。普通 x64 调试包4037 构建成功并保留数据安装到模拟器；本修复的页面判断/间距证据来自主机测试，未追加设备截图验收。
+
+## 2026-10-11：启动恢复实际播放队列与歌曲断点
+
+本次修正 P0 工作包 4 的重启数据保持问题：原 Rust workspaceRestore 无条件以本地草稿为实际队列，Flutter 随后把恢复位置设为零，导致在线收听上下文丢失，并可能在暂停／后台保存时把已有本地进度覆盖为零。
+
+- Rust 继续拥有选择与恢复规则。新增独立 `player.queue.owner.v1` 元数据，只记实际播放队列所属侧，不跟随页面切换；本地／在线队列仍分别保存到原键，没有合并、复制或静默迁移。串行保存先写队列后写所属侧，失败保持后续重试；不宣称多个 SharedPreferences 键具备跨键事务。
+- 重启优先恢复已保存的实际队列所属侧、当前下标、随机／循环和歌曲断点；旧安装没有所属侧元数据，或元数据损坏／版本不支持时，按已恢复的启动目标选择草稿。在线未解锁仍采用本地，旧在线草稿保留。已解锁时在线草稿可以在本地停驻启动阶段静默恢复，但不加载音源、不请求提供者、不自动播放；实际播放仍受现有网络准入约束。
+- Flutter 只接收 Rust 的 resumePositionMs 并接入现有进度读数、继续播放及保存链路，不再人为清零。两侧显式点选另一首歌曲和完整播放结束后的归零规则不变；工作区页面切换不会改换实际播放队列。不改变未来在线／记住上次的页面启动偏好。
+
+验证（主机）：Rust `cargo test --manifest-path rust/Cargo.toml -p baka-ffi workspace_queues --lib` 14 项、`cargo test --manifest-path rust/Cargo.toml -p baka-ffi playback_queue --lib` 13 项通过；包含所属侧＋断点保存／重启往返、已解锁但网络停驻、旧档／损坏元数据和锁定入口。`cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功，并更新忽略的 Windows 测试 DLL，默认 features 未开启原生歌词渲染。原生测试仅有 video_download 中既有两项未使用测试辅助函数警告。
+
+Flutter 第一组 `flutter test --no-pub test/workspace_queue_startup_test.dart test/workspace_queue_drafts_test.dart test/playback_state_persistence_test.dart test/local_listen_recovery_test.dart test/workspace_queue_panel_test.dart` 14 项通过：新增真实 FFI＋PlayerService 启动用例验证在线第二首 42 秒、随机／循环、暂停前无解析／加载／自动播放、启动后保存不清零、在线激活仍不播放、明确继续加载 42 秒并保存到 57 秒，且本地原档不变。第二组启动协调／失败回退／播放绑定／偏好／播放器生命周期／本地播放／模式控件 7 文件 27 项通过。扩展测试命令最初误包含不存在的 local_playback_intent_test，移除错误路径后整组重新通过；队列面板夹具的远程封面有预期 HTTP 400 日志，不影响断言。5 个变更 Dart 文件分析无问题；Dart 格式、cargo fmt 检查与 git diff --check 通过。
+
+收尾追加兼容回归：`flutter test --no-pub test/playback_restore_test.dart test/android_local_music_legacy_startup_test.dart` 2 项通过，保留原非托管恢复与历史入口策略。本次合计 Rust 27 项、Flutter 43 项通过，不重复累加重跑次数。
+
+本提交未构建／安装新的 Android APK，也未新增真机或模拟器冷启动证据；已被旧版本写成零的历史断点无法凭空恢复。完整新装／升级／播放／重启、后台／中断、外置卷与请求观测仍按 P0 冻结矩阵待验，P0 未闭合。

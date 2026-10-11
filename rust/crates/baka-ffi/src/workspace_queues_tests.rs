@@ -17,6 +17,110 @@ fn restored() -> Queues {
     queues
 }
 #[test]
+fn startup_restores_last_playback_owner_and_progress_without_online_permission() {
+    for lane in [Lane::Local, Lane::Online] {
+        let mut previous = restored();
+        previous
+            .command(
+                &json!({"command":"workspaceActivate","workspace":lane.name(),"positionMs":42}),
+            )
+            .unwrap();
+        let persisted = previous
+            .command(&json!({"command":"workspacePersist","positionMs":12345}))
+            .unwrap();
+        let mut input = json!({"command":"workspaceRestore","version":1,
+            "local":saved(vec![local("a")],42),"online":saved(vec![remote(json!(1))],8000),
+            "startupWorkspace":if lane == Lane::Local {"online"} else {"local"},
+            "onlineUnlocked":true});
+        for write in persisted["writes"].as_array().unwrap() {
+            let field = match write["key"].as_str().unwrap() {
+                LOCAL_KEY => "local",
+                ONLINE_KEY => "online",
+                OWNER_KEY => "owner",
+                _ => panic!("unexpected queue storage key"),
+            };
+            input[field] = write["encoded"].clone();
+        }
+        let mut restarted = Queues::default();
+        let state = restarted.command_checked(&input, false).unwrap();
+        assert_eq!(state["workspace"], lane.name());
+        assert_eq!(state["resumePositionMs"], 12345);
+        assert_eq!(state["action"], "none");
+        assert_eq!(
+            state["tracks"][0],
+            if lane == Lane::Local {
+                local("a")
+            } else {
+                remote(json!(1))
+            }
+        );
+        let saved_again = restarted
+            .command(&json!({"command":"workspacePersist","positionMs":state["resumePositionMs"]}))
+            .unwrap();
+        let active = saved_again["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|write| {
+                write["key"]
+                    == if lane == Lane::Local {
+                        LOCAL_KEY
+                    } else {
+                        ONLINE_KEY
+                    }
+            })
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(active["encoded"].as_str().unwrap()).unwrap()["positionMs"],
+            12345
+        );
+    }
+}
+
+#[test]
+fn legacy_or_corrupt_owner_uses_startup_target_and_locked_entry_stays_local() {
+    for owner in [
+        Value::Null,
+        json!(false),
+        json!("broken"),
+        json!(json!({"version":2,"workspace":"online"}).to_string()),
+    ] {
+        for unlocked in [false, true] {
+            let mut queues = Queues::default();
+            let state = queues
+                .command_checked(
+                    &json!({"command":"workspaceRestore","version":1,
+                "local":saved(vec![local("a")],42),"online":saved(vec![remote(json!(1))],8000),
+                "startupWorkspace":"online","onlineUnlocked":unlocked,"owner":owner}),
+                    false,
+                )
+                .unwrap();
+            assert_eq!(
+                state["workspace"],
+                if unlocked { "online" } else { "local" }
+            );
+            assert_eq!(state["resumePositionMs"], if unlocked { 8000 } else { 42 });
+            assert_eq!(state["action"], "none");
+        }
+    }
+    let mut queues = Queues::default();
+    let state = queues
+        .command(&json!({"command":"workspaceRestore","version":1,
+        "local":saved(vec![local("a")],42),"online":saved(vec![remote(json!(1))],8000),
+        "startupWorkspace":"local","onlineUnlocked":false,
+        "owner":json!({"version":1,"workspace":"online"}).to_string()}))
+        .unwrap();
+    assert_eq!(state["workspace"], "local");
+    assert_eq!(state["resumePositionMs"], 42);
+    assert_eq!(
+        queues
+            .command(&json!({"command":"workspaceDraft","workspace":"online"}))
+            .unwrap()["tracks"],
+        json!([remote(json!(1))])
+    );
+}
+
+#[test]
 fn draft_adoption_is_explicit_and_saves_to_original_source_namespace() {
     let mut q = restored();
     let local_state = q.command(&json!({"command":"snapshot"})).unwrap();
@@ -93,7 +197,7 @@ fn corrupt_local_storage_is_preserved_and_cannot_adopt_online_as_local() {
     assert_eq!(
         q.command(&json!({"command":"workspacePersist","positionMs":0}))
             .unwrap()["writes"],
-        json!([])
+        json!([{"key":OWNER_KEY,"encoded":json!({"version":1,"workspace":"local"}).to_string()}])
     );
     assert!(
         q.command(&json!({"command":"workspaceActivate","workspace":"online"}))
@@ -104,7 +208,7 @@ fn corrupt_local_storage_is_preserved_and_cannot_adopt_online_as_local() {
     let writes = q
         .command(&json!({"command":"workspacePersist","positionMs":100}))
         .unwrap();
-    assert_eq!(writes["writes"].as_array().unwrap().len(), 1);
+    assert_eq!(writes["writes"].as_array().unwrap().len(), 2);
     assert_eq!(writes["writes"][0]["key"], LOCAL_KEY);
 }
 #[test]
@@ -183,7 +287,7 @@ fn local_item_in_legacy_online_draft_can_play_without_retargeting_the_draft() {
     let writes = q
         .command(&json!({"command":"workspacePersist","positionMs":20}))
         .unwrap();
-    assert_eq!(writes["writes"].as_array().unwrap().len(), 1);
+    assert_eq!(writes["writes"].as_array().unwrap().len(), 2);
     assert_eq!(writes["writes"][0]["key"], ONLINE_KEY);
 }
 
@@ -198,7 +302,7 @@ fn cleared_active_draft_saves_only_its_namespace_and_remains_retryable() {
     let saved = q
         .command(&json!({"command":"workspacePersist","positionMs":0}))
         .unwrap();
-    assert_eq!(saved["writes"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["writes"].as_array().unwrap().len(), 2);
     assert_eq!(saved["writes"][0]["key"], LOCAL_KEY);
     let state: Value =
         serde_json::from_str(saved["writes"][0]["encoded"].as_str().unwrap()).unwrap();

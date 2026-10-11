@@ -261,7 +261,7 @@ void main() {
       addTearDown(tester.view.reset);
       expect(audio.installed, isEmpty);
       expect(audio.audible, false);
-      expect(PlayerService.instance.position, Duration.zero);
+      expect(PlayerService.instance.position, const Duration(seconds: 12));
       await tester.pumpWidget(page());
       expect(find.text('继续听'), findsOneWidget);
       await tester.pump();

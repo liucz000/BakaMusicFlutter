@@ -149,7 +149,7 @@ void main() {
     expect(resolver.tracks, isEmpty);
     expect(audio.sources, isEmpty);
     expect(audio.audible, false);
-    expect(player.position, Duration.zero);
+    expect(player.position, const Duration(seconds: 8));
     expect(player.queueNotifier.value.current!.id, 'local-track');
     expect(player.workspaceDraft(WorkspaceMode.online).current!.id, 1);
     final before = player.queueNotifier.value.current;
@@ -160,6 +160,12 @@ void main() {
     expect(player.queueNotifier.value.current!.id, before!.id);
     expect(resolver.tracks, isEmpty);
     final prefs = await SharedPreferences.getInstance();
+    await handler.pause();
+    expect(jsonDecode(prefs.getString(localKey)!)['positionMs'], 8000);
+    expect(
+      jsonDecode(prefs.getString('player.queue.owner.v1')!)['workspace'],
+      'local',
+    );
     expect(prefs.getString(onlineKey), legacy);
     await policy.unlock(confirmed: true);
     await policy.switchMode(WorkspaceMode.online);
@@ -168,6 +174,10 @@ void main() {
     await player.playWorkspaceDraft(WorkspaceMode.online);
     await handler.pause();
     expect(audio.initial, const Duration(seconds: 8));
+    expect(
+      jsonDecode(prefs.getString('player.queue.owner.v1')!)['workspace'],
+      'online',
+    );
     expect(jsonDecode(prefs.getString(onlineKey)!)['queue'][0]['raw']['id'], 1);
     expect(
       jsonDecode(prefs.getString(localKey)!)['queue'][0]['raw']['assetId'],
