@@ -48,6 +48,14 @@ impl DirectoryImport {
         self.generation
     }
     pub fn step(&mut self, library: &mut Library, budget: usize) -> Result<ImportStep> {
+        self.step_validated(library, budget, |_| true)
+    }
+    pub fn step_validated(
+        &mut self,
+        library: &mut Library,
+        budget: usize,
+        mut accept: impl FnMut(&baka_core::local_library::Observation) -> bool,
+    ) -> Result<ImportStep> {
         if budget == 0 || budget > MAX_BATCH_SIZE {
             return Err(Error::InvalidInput);
         }
@@ -82,7 +90,19 @@ impl DirectoryImport {
                 }
             }
         }
-        let batch = self.pending.as_ref().unwrap();
+        let batch = self.pending.as_mut().unwrap();
+        let mut retained = Vec::new();
+        let mut locations = Vec::new();
+        for (observation, location) in batch.observations.iter().zip(&batch.locations) {
+            if accept(observation) {
+                retained.push(observation.clone());
+                locations.push(location.clone());
+            } else {
+                batch.skipped += 1;
+            }
+        }
+        batch.observations = retained;
+        batch.locations = locations;
         let result = ImportStep {
             examined: batch.examined,
             skipped: batch.skipped,
@@ -150,6 +170,42 @@ mod tests {
             .set_source_availability(&source.id, 0, "available")
             .unwrap();
         (media, storage, library, source.id)
+    }
+    #[test]
+    fn admission_retry_rechecks_disappeared_candidates_without_creating_missing_assets() {
+        let (media, _storage, mut library, source) = setup();
+        let path = media.path().join("one.flac");
+        std::fs::write(&path, [0]).unwrap();
+        let mut session = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+        library.db.execute_batch("CREATE TRIGGER deny_directory BEFORE INSERT ON asset_directories BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+        assert!(
+            session
+                .step_validated(&mut library, 1, |item| std::path::Path::new(&item.locator)
+                    .is_file())
+                .is_err()
+        );
+        std::fs::remove_file(path).unwrap();
+        library
+            .db
+            .execute_batch("DROP TRIGGER deny_directory;")
+            .unwrap();
+        let retry = session
+            .step_validated(&mut library, 1, |item| {
+                std::path::Path::new(&item.locator).is_file()
+            })
+            .unwrap();
+        assert_eq!(retry.imported, 0);
+        assert_eq!(retry.skipped, 1);
+        if !retry.complete {
+            assert!(
+                session
+                    .step_validated(&mut library, 1, |_| false)
+                    .unwrap()
+                    .complete
+            );
+        }
+        assert!(library.page(&source, None, 10).unwrap().is_empty());
+        assert_eq!(library.progress(&source).unwrap().state, "complete");
     }
     #[test]
     fn directory_failure_retries_exact_batch_and_preserves_evidence_after_reopen() {

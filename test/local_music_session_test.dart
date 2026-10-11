@@ -79,8 +79,11 @@ void main() {
       final temp = await Directory.systemTemp.createTemp('baka-local-session-');
       final first = await Directory('${temp.path}/first').create();
       final second = await Directory('${temp.path}/second').create();
-      await File('${first.path}/one.flac').writeAsBytes([0]);
-      await File('${second.path}/two.wav').writeAsBytes([1]);
+      final audio = await File(
+        'rust/crates/baka-ffi/tests/tag_fixtures/tone.flac',
+      ).readAsBytes();
+      await File('${first.path}/one.flac').writeAsBytes(audio);
+      await File('${second.path}/two.wav').writeAsBytes(audio);
       final bridge = await RustBridge.ensureCore();
       bridge.playbackQueue({
         'command': 'replace',

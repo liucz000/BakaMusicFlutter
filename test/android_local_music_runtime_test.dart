@@ -176,7 +176,10 @@ void main() {
       expect(await session.library.sourcePage(), isEmpty);
       final copies = await Directory('${support.path}/local_music_imports')
           .create();
-      await File('${copies.path}/first.wav').writeAsBytes([1]);
+      await File('${copies.path}/first.wav').writeAsBytes(
+        await File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+            .readAsBytes(),
+      );
       await session.importDirectory(
         label: 'Copy',
         grantRef: 'android-managed-audio-v1',
@@ -208,7 +211,10 @@ void main() {
         throwsA(isA<RustBridgeException>()),
       );
       // A newly published copy must not be indexed as a side effect of restoration.
-      await File('${copies.path}/later.wav').writeAsBytes([2]);
+      await File('${copies.path}/later.wav').writeAsBytes(
+        await File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+            .readAsBytes(),
+      );
       await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
       expect(session.selected!.id, id);
       expect(session.importer.hasSession, isFalse);

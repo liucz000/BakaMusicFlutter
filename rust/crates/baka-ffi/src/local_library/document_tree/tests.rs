@@ -415,18 +415,28 @@ fn recognized_audio_only_and_bounded_batches_do_not_turn_non_audio_into_tracks()
     let (source, generation) = start(&mut owner, &handle);
     let text = media.path().join("lyrics.lrc");
     std::fs::write(&text, b"[00:00]hello").unwrap();
+    let header = media.path().join("header.flac");
+    let mut bytes = include_bytes!("../../../tests/tag_fixtures/tone.flac")[..42].to_vec();
+    bytes[4] |= 0x80;
+    std::fs::write(&header, bytes).unwrap();
     let result = owner
         .import_document_tree_batch(
             &handle,
             &source,
             &generation,
             "0",
-            vec![entry(&text, TWO, "fake.wav"), entry(&path, ONE, "One.wav")],
+            vec![
+                entry(&text, TWO, "fake.wav"),
+                entry(&header, &format!("{TWO}-header"), "header.flac"),
+                entry(&path, &format!("{TWO}-cover"), "cover.jpg"),
+                entry(&path, &format!("{TWO}-video"), "video.mp4"),
+                entry(&path, ONE, "One.wav"),
+            ],
             true,
         )
         .unwrap();
     assert_eq!(result["imported"], 1);
-    assert_eq!(result["skipped"], 1);
+    assert_eq!(result["skipped"], 4);
     let (_, generation) = start(&mut owner, &handle);
     assert_eq!(
         owner

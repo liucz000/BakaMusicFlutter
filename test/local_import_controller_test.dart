@@ -85,7 +85,10 @@ void main() {
     );
     final media = await Directory('${temp.path}/media').create();
     for (var i = 0; i < 6; i++) {
-      await File('${media.path}/$i.flac').writeAsBytes([0]);
+      await File('${media.path}/$i.flac').writeAsBytes(
+        await File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+            .readAsBytes(),
+      );
     }
     await File('${media.path}/cover.png').writeAsBytes([0]);
     final library = await LocalLibraryService.open(
@@ -253,8 +256,8 @@ void main() {
     await pause;
     controller.removeListener(pauseAtTags);
     expect(controller.enriching, isTrue);
-    expect(controller.imported, 2);
-    expect((await library.page(source.id)).length, 2);
+    expect(controller.imported, 1);
+    expect((await library.page(source.id)).length, 1);
     expect(
       (await library.metadataPage(source.id)).every((e) => e.metadata == null),
       isTrue,

@@ -90,14 +90,14 @@ impl Owner {
         {
             return Err("local_library_document_invalid_input".into());
         }
-        if lyrics::is_sidecar_name(name) {
+        if !metadata::song_name(name) {
             return Err("local_library_document_unsupported_audio".into());
         }
         let before = observation(&file, uri)?;
-        let parsed = metadata::read_file(file.try_clone(), Path::new(name));
-        if parsed["status"] != "parsed" && !metadata::recognizes_audio(file.try_clone()) {
+        if !metadata::recognizes_audio(file.try_clone()) {
             return Err("local_library_document_unsupported_audio".into());
         }
+        let parsed = metadata::read_file(file.try_clone(), Path::new(name));
         if before != observation(&file, uri)? {
             return Err("local_library_document_changed".into());
         }

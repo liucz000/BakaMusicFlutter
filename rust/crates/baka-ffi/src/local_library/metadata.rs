@@ -117,8 +117,7 @@ fn text(value: &str) -> Option<String> {
     }
 }
 
-/// A bounded container probe is separate from complete metadata extraction.
-/// Recognizing a header is not proof of successful playback.
+/// Admission requires readable audio properties, not a suffix or a bare header.
 pub(super) fn recognizes_audio(file: io::Result<File>) -> bool {
     let Ok(mut file) = file else {
         return false;
@@ -128,14 +127,78 @@ pub(super) fn recognizes_audio(file: io::Result<File>) -> bool {
     }
     let mut reader = Budget {
         inner: file,
-        bytes: 4096,
-        ops: 256,
+        bytes: BYTE_BUDGET,
+        ops: OP_BUDGET,
         exhausted: false,
     };
     let recognized = Probe::new(&mut reader)
         .guess_file_type()
-        .is_ok_and(|p| p.file_type().is_some());
+        .ok()
+        .and_then(|probe| {
+            probe
+                .options(ParseOptions::new().read_tags(false).read_cover_art(false))
+                .read()
+                .ok()
+        })
+        .is_some_and(|audio| {
+            let properties = audio.properties();
+            !properties.duration().is_zero()
+                && properties.sample_rate().is_some_and(|rate| rate > 0)
+                && properties.channels().is_some_and(|channels| channels > 0)
+                && if audio.file_type() == FileType::Flac {
+                    flac_payload(&mut reader).unwrap_or(false)
+                } else {
+                    properties
+                        .audio_bitrate()
+                        .is_some_and(|bitrate| bitrate > 0)
+                }
+        });
     recognized && !reader.exhausted
+}
+
+fn flac_payload(reader: &mut Budget<File>) -> io::Result<bool> {
+    reader.seek(SeekFrom::Start(4))?;
+    for _ in 0..1024 {
+        let mut block = [0; 4];
+        reader.read_exact(&mut block)?;
+        let size = u32::from_be_bytes([0, block[1], block[2], block[3]]);
+        reader.seek(SeekFrom::Current(i64::from(size)))?;
+        if block[0] & 0x80 != 0 {
+            let mut frame = [0; 6];
+            reader.read_exact(&mut frame)?;
+            return Ok(frame[0] == 0xff && frame[1] & 0xfe == 0xf8);
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn scan_audio(observation: &baka_core::local_library::Observation) -> bool {
+    let path = Path::new(&observation.locator);
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let matches_metadata = |metadata: std::fs::Metadata| {
+        metadata.is_file()
+            && metadata.len() == observation.size
+            && metadata
+                .modified()
+                .ok()
+                .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|modified| i64::try_from(modified.as_millis()).ok())
+                == observation.modified_ms
+    };
+    let matches = || {
+        std::fs::symlink_metadata(path).is_ok_and(matches_metadata)
+            && file.metadata().is_ok_and(matches_metadata)
+    };
+    matches() && recognizes_audio(file.try_clone()) && matches()
+}
+
+pub(super) fn song_name(name: &str) -> bool {
+    let path = Path::new(name);
+    !name.starts_with('.')
+        && !super::lyrics::is_sidecar_name(name)
+        && (path.extension().is_none() || baka_local_library::directory::audio_candidate(path))
 }
 
 pub(super) fn read(path: &Path) -> Value {
@@ -662,6 +725,54 @@ mod tests {
         bytes
     }
     #[test]
+    fn audio_admission_rejects_empty_disguised_and_header_only_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("candidate.mp3");
+        let flac = include_bytes!("../../tests/tag_fixtures/tone.flac");
+        let mut stream_info = flac[..42].to_vec();
+        stream_info[4] |= 0x80;
+        let mut fake_frame = stream_info.clone();
+        fake_frame.extend_from_slice(b"not a FLAC frame");
+        for bytes in [
+            b"".as_slice(),
+            b"not audio",
+            b"ID3",
+            b"RIFF\x00\x00\x00\x00WAVE",
+            b"fLaC",
+            stream_info.as_slice(),
+            fake_frame.as_slice(),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            assert!(!recognizes_audio(File::open(&path)), "accepted {bytes:?}");
+        }
+        for bytes in [
+            flac.as_slice(),
+            include_bytes!("../../tests/tag_fixtures/tone.mp3").as_slice(),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            assert!(recognizes_audio(File::open(&path)));
+            let metadata = std::fs::metadata(&path).unwrap();
+            let observation = baka_core::local_library::Observation {
+                locator: path.to_str().unwrap().to_owned(),
+                size: metadata.len(),
+                modified_ms: metadata
+                    .modified()
+                    .ok()
+                    .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|value| value.as_millis() as i64),
+            };
+            assert!(scan_audio(&observation));
+            std::fs::remove_file(&path).unwrap();
+            assert!(!scan_audio(&observation));
+        }
+        for name in ["cover.jpg", "video.mp4", "lyrics.lrc", ".hidden.mp3"] {
+            assert!(!song_name(name));
+        }
+        for name in ["music.MP3", "短曲.FLAC", "untitled"] {
+            assert!(song_name(name));
+        }
+    }
+    #[test]
     fn valid_pcm_wave_reads_tags_properties_and_filename_fallback_without_writing() {
         let temp = tempfile::tempdir().unwrap();
         // One second of mono, 8 kHz, signed 16-bit PCM.
@@ -680,6 +791,10 @@ mod tests {
         body.extend(chunk(b"data", &vec![0; 16000]));
         let wrap = |body: &[u8]| chunk(b"RIFF", body);
         let path = temp.path().join("无标签.wav");
+        std::fs::write(&path, wrap(&body)).unwrap();
+        assert!(recognizes_audio(File::open(&path)));
+        std::fs::write(&path, &wrap(&body)[..44]).unwrap();
+        assert!(!recognizes_audio(File::open(&path)));
         std::fs::write(&path, wrap(&body)).unwrap();
         let plain = read(&path);
         assert_eq!(plain["status"], "parsed");

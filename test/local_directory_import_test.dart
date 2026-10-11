@@ -23,7 +23,15 @@ void main() {
         await media.delete(recursive: true);
         await storage.delete(recursive: true);
       });
-      await File('${media.path}/短曲.FLAC').writeAsBytes([0, 1, 2]);
+      final audio = await File(
+        'rust/crates/baka-ffi/tests/tag_fixtures/tone.flac',
+      ).readAsBytes();
+      await File('${media.path}/短曲.FLAC').writeAsBytes(audio);
+      await File('${media.path}/fake.mp3').writeAsString('not music');
+      await File('${media.path}/empty.wav').writeAsBytes([]);
+      await File('${media.path}/header.flac')
+          .writeAsBytes([0x66, 0x4c, 0x61, 0x43]);
+      await File('${media.path}/.hidden.flac').writeAsBytes(audio);
       await File('${media.path}/cover.png').writeAsBytes([0]);
       final source = await library.registerSource(
         label: 'Selected directory',
@@ -64,6 +72,8 @@ void main() {
       expect(await library.page(source.id), isEmpty);
       await library.resumeDirectoryImport(session);
       var examined = 0;
+      var accepted = 0;
+      var skipped = 0;
       var sequence = "0";
       for (var i = 0; i < 10; i++) {
         final step = await library.stepDirectoryImport(
@@ -81,29 +91,32 @@ void main() {
         expect(replay.complete, step.complete);
         sequence = step.nextSequence;
         examined += step.examined;
+        accepted += step.imported;
+        skipped += step.skipped;
         if (step.complete) break;
       }
-      expect(examined, 2);
+      expect(examined, 6);
+      expect(accepted, 1);
+      expect(skipped, 5);
       expect(
         (await library.progress(source.id)).state,
         LocalScanState.complete,
       );
       final imported = (await library.page(source.id)).single;
-      expect(imported.observation.size, 3);
+      expect(imported.observation.size, audio.length);
       expect(imported.observation.locator, endsWith('短曲.FLAC'));
       final resolved = await library.resolveAsset(imported.id);
       expect(resolved.assetId, imported.id);
       expect(resolved.trackId, imported.trackId);
       expect(resolved.sourceId, source.id);
       expect(resolved.uri.scheme, 'file');
-      expect(resolved.metadata.status, 'unavailable');
-      expect(resolved.metadataPersistence, 'skipped');
+      expect(resolved.metadata.status, 'parsed');
+      expect(resolved.metadataPersistence, 'stored');
       final unparsed = (await library.metadataPage(source.id)).single;
-      expect(unparsed.metadata, isNull);
-      expect(unparsed.stale, isTrue);
-      expect(resolved.metadata.title, '短曲');
-      expect(resolved.metadata.durationMs, isNull);
-      expect(await File.fromUri(resolved.uri).readAsBytes(), [0, 1, 2]);
+      expect(unparsed.metadata, isNotNull);
+      expect(unparsed.stale, isFalse);
+      expect(resolved.metadata.durationMs, greaterThan(0));
+      expect(await File.fromUri(resolved.uri).readAsBytes(), audio);
       await expectLater(
         library.resolveAsset('unknown'),
         throwsA(isA<RustBridgeException>()),

@@ -240,6 +240,22 @@ fn opaque_uris_do_not_merge_and_invalid_media_does_not_register_sources() {
             .unwrap_err(),
         "local_library_document_unsupported_audio"
     );
+    let header = path.with_file_name("header.flac");
+    let mut bytes = include_bytes!("../../../tests/tag_fixtures/tone.flac")[..42].to_vec();
+    bytes[4] |= 0x80;
+    std::fs::write(&header, bytes).unwrap();
+    for (file, name) in [
+        (&header, "header.flac"),
+        (&path, "video.mp4"),
+        (&path, "cover.jpg"),
+    ] {
+        assert_eq!(
+            owner
+                .import_document(&handle, URI, name, File::open(file).unwrap())
+                .unwrap_err(),
+            "local_library_document_unsupported_audio"
+        );
+    }
     assert!(
         owner
             .library(&handle)

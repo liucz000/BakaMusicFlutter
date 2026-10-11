@@ -197,7 +197,13 @@ fn has_nomedia(path: &Path) -> io::Result<bool> {
 }
 
 /// Candidate selection only, not a decoder capability or valid-audio verdict.
-fn audio_candidate(path: &Path) -> bool {
+pub fn audio_candidate(path: &Path) -> bool {
+    if path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    {
+        return false;
+    }
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
         matches!(
             s.to_ascii_lowercase().as_str(),

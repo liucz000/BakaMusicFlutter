@@ -751,8 +751,8 @@ impl Owner {
                     .next
                     .checked_add(1)
                     .ok_or("local_library_step_exhausted")?;
-                // Enumeration commits first, so songs can be browsed/played while
-                // the second stage reads one bounded tag payload per worker call.
+                // Audio admission precedes commits; tag enrichment remains a
+                // separate bounded stage so optional tags never decide admission.
                 // The caller's sequence remains replayable across both stages.
                 if !(1..=256).contains(&budget) {
                     return Err("local_library_invalid_protocol".into());
@@ -805,7 +805,7 @@ impl Owner {
                 } else {
                     let step = active
                         .scan
-                        .step(library, budget)
+                        .step_validated(library, budget.min(8), metadata::scan_audio)
                         .map_err(|e| e.to_string())?;
                     active.enriching = step.complete;
                     json!({"examined":step.examined,"skipped":step.skipped,

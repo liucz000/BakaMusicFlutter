@@ -1,5 +1,18 @@
 # 本地音乐正式开发进度
 
+## 2026-10-11：扫描入库前验证音频内容
+
+本次修正 P0 原文件扫描／找歌门槛：目录此前仅凭扩展名入库；文档来源此前会接受仅有音频容器头的文件，导致非音乐或坏文件成为歌曲候选。
+
+- 普通目录、Android 文档树和单文档导入统一由 Rust 验证可读音频属性（正时长、采样率、声道与音频数据证据），不再用扩展名或 metadata 的 parsed 状态直接确认歌曲。FLAC 另检查元数据块之后的帧同步头，排除只有 STREAMINFO 或伪造尾部的文件，也不以四舍五入到零的低音频码率误拒有效 FLAC。跳过空文件、伪装音频扩展名的文本、仅有容器头、隐藏文件及封面／歌词／视频名称；无标签的有效音频仍可入库，大标签导致标签读取超预算也不否定已验证的音频。
+- 普通目录每次最多验证八个候选，单文件读取沿用 8 MiB／16,384 次操作上限，标签丰富阶段保持独立。扫描结果 imported 只累计通过验证的音频，拒绝项归入 skipped；实际混合目录回归中六个文件仅收录一首。
+- 目录提交前核对当前路径与已打开原文件的类型、大小及修改时间，拒绝扫描途中消失／变化的候选；数据库写入失败后的重试重新验证，不把已消失文件创建为新的“文件缺失”歌曲。保留中断／取消／失权不标记未见歌曲缺失的规则；不复制或修改音乐原文件。
+- 本次不删除旧库资产或进行历史清库迁移。既有真正离线／缺失歌曲、收藏、歌单和历史兼容导入继续保留，旧版本误收录项不会因本修复自动删除。验证是有界音频结构准入，不等于完整解码全曲或所有格式均可播放；无法取得有效音频证据的格式不会仅凭后缀入库。
+
+主机验证：`cargo test --manifest-path rust/Cargo.toml -p baka-ffi local_library --lib -- --test-threads=1` 53 项及 `cargo test --manifest-path rust/Cargo.toml -p baka-local-library` 67 项通过，覆盖坏文件、无标签 WAV、FLAC 空帧／伪帧、MP3、文档树过滤、单文档拒绝、失效路径、SQL 重试、收藏／歌单和离线身份保持。`cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功并更新忽略的 Windows 测试 DLL；Rust 测试仅有 video_download 的两项既有未使用辅助函数警告。
+
+Flutter `flutter test --no-pub` 运行 local_directory_import、local_import_controller、local_music_session、android_local_music_runtime、android_document_tree、android_original_music、document_tree_library、local_playback、local_listen_recovery、local_audio_metadata 共十文件 33 项通过；扫描／生命周期夹具改用真实音频，明确断言仅收录有效文件及真实音频属性。四个变更 Dart 文件分析无问题，Dart 格式、cargo fmt 和差异检查通过。本提交未构建／安装新的 APK，也未增加 Android 实际提供者、外置卷或设备扫描证据；P0 完整设备矩阵仍待验。
+
 当前四页采用 **首页 / 音乐 / 音乐库 / 设置**：内容、共享 UI、参考源码依据、验证边界见 [四页产品设计与交付记录](UI_REDESIGN.md)。本次移除歌曲页来源/收藏 MD3 筛选框，音乐库共用在线收藏/历史/统计/歌单布局，分类卡片读取首曲封面；P0 发布门槛仍未全部关闭。下方旧页面名称与切片为历史记录，以当前设计为准。
 
 更新：2026-09-29。产品定义见 [DESIGN.md](DESIGN.md)。本文件区分已落地模块与用户可用功能，不以设计原型替代实现。

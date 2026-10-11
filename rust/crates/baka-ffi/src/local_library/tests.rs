@@ -268,7 +268,11 @@ fn actual_c_abi_works_on_empty_engine_and_rejects_platform_envelope() {
 fn directory_protocol_imports_real_files_and_isolates_released_handles() {
     let db = tempfile::tempdir().unwrap();
     let media = tempfile::tempdir().unwrap();
-    std::fs::write(media.path().join("song.flac"), [0, 1]).unwrap();
+    std::fs::write(
+        media.path().join("song.flac"),
+        include_bytes!("../../tests/tag_fixtures/tone.flac"),
+    )
+    .unwrap();
     let mut owner = Owner::default();
     let handle = open(&mut owner, db.path());
     let source = owner
@@ -340,7 +344,10 @@ fn directory_protocol_imports_real_files_and_isolates_released_handles() {
             json!({"op":"page","source":source,"limit":10}),
         ))
         .unwrap();
-    assert_eq!(rows[0]["observed"]["size"], 2);
+    assert_eq!(
+        rows[0]["observed"]["size"],
+        include_bytes!("../../tests/tag_fixtures/tone.flac").len()
+    );
     owner
         .command(request(
             json!({"op":"directoryRelease","handle":handle,"session":session}),
@@ -360,7 +367,11 @@ fn step_replay_is_invalidated_by_cancel_or_new_source_generation() {
     for change_generation in [false, true] {
         let db = tempfile::tempdir().unwrap();
         let media = tempfile::tempdir().unwrap();
-        std::fs::write(media.path().join("a.mp3"), [0]).unwrap();
+        std::fs::write(
+            media.path().join("a.mp3"),
+            include_bytes!("../../tests/tag_fixtures/tone.mp3"),
+        )
+        .unwrap();
         let mut owner = Owner::default();
         let handle = open(&mut owner, db.path());
         let source = owner
