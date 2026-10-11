@@ -9,9 +9,8 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
-import '../../ui/adaptive/adaptive_page_route.dart';
+import 'local_collection_navigation.dart';
 import '../../widgets/baka_card.dart';
-import 'local_track_list.dart';
 
 class LocalFoldersPage extends StatefulWidget {
   const LocalFoldersPage({
@@ -33,6 +32,27 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
   List<LocalFolder> _folders = const [];
   bool _loading = true, _failed = false;
   int _request = 0;
+  bool _opening = false;
+
+  Future<void> _open(LocalFolder item) async {
+    if (_opening) return;
+    _opening = true;
+    final request = _request;
+    try {
+      await openLocalTrackCollection(
+        context,
+        library: widget.library,
+        source: widget.source,
+        folder: item,
+        onPlay: widget.onPlay,
+        onPlayQueue: widget.onPlayQueue,
+        detailCount: item.trackCount,
+        isCurrent: () => mounted && request == _request,
+      );
+    } finally {
+      _opening = false;
+    }
+  }
 
   @override
   void initState() {
@@ -144,19 +164,7 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
                             ? tr('根目录')
                             : item.relativeDirectory,
                         summary: tr('{0} 首', [item.trackCount]),
-                        onClick: () => Navigator.of(context).push(
-                          AdaptivePageRoute<void>(
-                            builder: (_) => LocalTrackList(
-                              library: widget.library,
-                              source: widget.source,
-                              folder: item,
-                              onPlay: widget.onPlay,
-                              onPlayQueue: widget.onPlayQueue,
-                              collectionDetail: true,
-                              detailCount: item.trackCount,
-                            ),
-                          ),
-                        ),
+                        onClick: () => _open(item),
                       ),
                     ),
                   ],

@@ -21,6 +21,8 @@ import '../../services/local_library_service.dart';
 import 'local_track_artwork.dart';
 import '../../widgets/music_search_decoration.dart';
 import 'local_playback_intent.dart';
+import '../../services/local_artwork_cache.dart';
+import '../../player/collection_cover.dart';
 
 /// Bounded source browser with native favorites. Parent owns grants and playback.
 /// Requires a bounded viewport. Loading or changing pages never changes a queue.
@@ -41,6 +43,7 @@ class LocalTrackList extends StatefulWidget {
     this.folder,
     this.collectionDetail = false,
     this.detailCount,
+    this.initialArtwork,
   });
   final LocalLibraryService library;
 
@@ -54,6 +57,7 @@ class LocalTrackList extends StatefulWidget {
   final LocalFolder? folder;
   final bool collectionDetail;
   final int? detailCount;
+  final String? initialArtwork;
   final Future<void> Function(Track track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
 
@@ -209,17 +213,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _sources = {for (final s in sources) s.id: s};
         _loading = false;
       });
-      final entry = first.where((e) => e.asset.available).firstOrNull;
-      if (widget.collectionDetail && entry != null) {
-        try {
-          final artwork = await widget.library.resolveArtwork(entry.asset.id);
-          if (mounted && request == _request) {
-            setState(() => _detailArtwork = artwork);
-          }
-        } catch (_) {
-          /* Artwork is optional. */
-        }
-      }
+      await _updateDetailArtwork(first, request);
       return true;
     } catch (_) {
       return false;
@@ -257,9 +251,44 @@ class _LocalTrackListState extends State<LocalTrackList> {
   String _detailQuery = '';
   String? _detailArtwork;
 
+  Future<void> _updateDetailArtwork(
+    List<LocalMetadataEntry> rows,
+    int request,
+  ) async {
+    if (!widget.collectionDetail || _cursor != null) return;
+    final library = widget.library;
+    final source = widget.source;
+    try {
+      final members = source == null
+          ? rows
+          : widget.album != null
+          ? await library.albumGroupTracks(source, widget.album!.key, limit: 1)
+          : widget.artist != null
+          ? await library.artistTracks(source, widget.artist!, limit: 1)
+          : widget.folder != null
+          ? await library.folderTracks(
+              source,
+              widget.folder!.directoryId,
+              limit: 1,
+            )
+          : rows;
+      if (!mounted || request != _request) return;
+      final entry = members.firstOrNull;
+      final artwork = entry?.asset.available == true
+          ? await LocalArtworkCache.resolve(library, entry!.asset)
+          : null;
+      if (!mounted || request != _request) return;
+      if (artwork != null) await warmCollectionCover(context, artwork);
+      if (mounted && request == _request && _detailArtwork != artwork) {
+        setState(() => _detailArtwork = artwork);
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
+    _detailArtwork = widget.initialArtwork;
     _scroll.addListener(() {
       if (_index == null &&
           !_legacyEnd &&
@@ -487,29 +516,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _rows = preserveScroll && _cursor != null ? [..._rows, ...rows] : rows;
         _loading = false;
       });
-      if (widget.collectionDetail) {
-        _detailArtwork = null;
-        final coverEntry = rows
-            .where(
-              (e) =>
-                  e.asset.available &&
-                  _sources[e.asset.sourceId]?.availability ==
-                      LocalSourceAvailability.available,
-            )
-            .firstOrNull;
-        if (coverEntry != null) {
-          unawaited(() async {
-            try {
-              final artwork = await library.resolveArtwork(coverEntry.asset.id);
-              if (mounted && request == _request) {
-                setState(() => _detailArtwork = artwork);
-              }
-            } catch (_) {
-              /* A missing cover does not prevent browsing. */
-            }
-          }());
-        }
-      }
+      await _updateDetailArtwork(rows, request);
       if (!preserveScroll) {
         _resetResultsScroll(searchUpdate: retainResults);
       }
@@ -528,6 +535,16 @@ class _LocalTrackListState extends State<LocalTrackList> {
   Future<void> _refresh() =>
       _load(reset: true, retainResults: true, preserveScroll: true);
 
+  void _beginPlayback() {
+    _playing = true;
+    if (_playFailed || _snapshotTooLarge) {
+      setState(() {
+        _playFailed = false;
+        _snapshotTooLarge = false;
+      });
+    }
+  }
+
   Future<void> _playSnapshot() async {
     if (_playing || _loading) return;
     final request = _request;
@@ -538,11 +555,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
     final album = widget.album;
     final folder = widget.folder;
     final sourceId = widget.source;
-    setState(() {
-      _playing = true;
-      _playFailed = false;
-      _snapshotTooLarge = false;
-    });
+    _beginPlayback();
     try {
       final snapshot = sourceId != null && folder != null
           ? await library.folderPlayback(sourceId, folder.directoryId)
@@ -652,7 +665,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         });
       }
     } finally {
-      if (mounted) setState(() => _playing = false);
+      _playing = false;
     }
   }
 
@@ -660,21 +673,20 @@ class _LocalTrackListState extends State<LocalTrackList> {
     if (_playing || (widget.pinnedSearch && (_loading || _failed))) return;
     final request = _request;
     final isCurrentIntent = LocalPlaybackIntent.capture(context);
-    setState(() {
-      _playing = true;
-      _playFailed = false;
-      _snapshotTooLarge = false;
-    });
+    _beginPlayback();
     final metadata = entry.metadata;
     final library = widget.library;
     final onPlay = widget.onPlay;
     try {
       final source = await library.source(entry.asset.sourceId);
       if (!mounted || !isCurrentIntent() || request != _request) return;
-      setState(() {
-        _sources[source.id] = source;
-        if (widget.source != null) _source = source;
-      });
+      final previous = widget.source == null ? _sources[source.id] : _source;
+      _sources[source.id] = source;
+      if (widget.source != null) _source = source;
+      if (previous?.availability != source.availability ||
+          previous?.label != source.label) {
+        setState(() {});
+      }
       if (!entry.asset.available ||
           source.availability != LocalSourceAvailability.available) {
         setState(() => _playFailed = true);
@@ -699,7 +711,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         setState(() => _playFailed = true);
       }
     } finally {
-      if (mounted) setState(() => _playing = false);
+      _playing = false;
     }
   }
 
@@ -810,9 +822,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                                     : (_query.isEmpty ? '播放全部收藏' : '播放收藏结果'),
                               ),
                               minHeight: 48,
-                              onPressed: _loading || _playing
-                                  ? null
-                                  : _playSnapshot,
+                              onPressed: _loading ? null : _playSnapshot,
                             ),
                           if (widget.artist == null &&
                               widget.album == null &&
@@ -994,7 +1004,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         onBack: () => Navigator.of(context).pop(),
         onRefresh: _refresh,
         onSearch: () => setState(() => _detailSearch = !_detailSearch),
-        onPlay: _loading || _playing || count == 0 || widget.onPlayQueue == null
+        onPlay: _loading || count == 0 || widget.onPlayQueue == null
             ? null
             : _playSnapshot,
         filter: !_detailSearch
@@ -1102,7 +1112,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
         ? _sources[entry.asset.sourceId]
         : _source;
     final playable =
-        !_playing &&
         !(widget.pinnedSearch && (_loading || _failed)) &&
         entry.asset.available &&
         source?.availability == LocalSourceAvailability.available;

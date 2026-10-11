@@ -2,6 +2,9 @@ import '../../widgets/alphabetic_rail.dart';
 import '../../rust/collection_order.dart';
 import '../../widgets/track_actions.dart';
 import 'local_collection_artwork.dart';
+import 'local_collection_navigation.dart';
+import '../../services/local_artwork_cache.dart';
+import '../../player/collection_cover.dart';
 import '../../services/plugin_discovery.dart';
 import '../library/library_overview_sections.dart';
 import '../../services/library_service.dart';
@@ -48,9 +51,11 @@ class LocalPlaylistsPage extends StatefulWidget {
     this.root = false,
     this.initialPlaylist,
     this.initialAction,
+    this.initialArtwork,
   }) : assert(addEntry == null || addTarget == null);
   final bool root;
   final LocalPlaylist? initialPlaylist;
+  final String? initialArtwork;
   final String? initialAction;
   final LocalLibraryService library;
   final Future<void> Function(Track) onPlay;
@@ -82,6 +87,8 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   bool _showNameEditor = false, _detailSearch = false;
   final _detailFilter = TextEditingController();
   String? _detailArtwork;
+  bool _playbackBusy = false;
+  bool _opening = false;
   List<Track> _history = const [];
   ListeningStatsSummary _stats = ListeningStatsSummary.empty;
   bool _listeningFailed = false;
@@ -154,6 +161,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     super.initState();
     LocalLibraryService.playlistsRevision.addListener(_playlistsChanged);
     _selected = widget.initialPlaylist;
+    _detailArtwork = widget.initialArtwork;
     _name.text = _selected?.title ?? '';
     if (widget.root) {
       LibraryService.listeningRevision.addListener(_listeningChanged);
@@ -210,7 +218,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
   }
 
   void _playlistsChanged() {
-    if (_busy) {
+    if (_busy || _playbackBusy) {
       _refreshPending = true;
       return;
     }
@@ -304,27 +312,25 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           _selected = summary;
           _entries = items;
         });
-        _detailArtwork = null;
-        final coverEntry = items
-            .where(
-              (e) =>
-                  e.track.asset.available &&
-                  e.sourceAvailability == LocalSourceAvailability.available,
-            )
-            .firstOrNull;
-        if (coverEntry != null) {
+        final coverEntry = items.firstOrNull;
+        if (coverEntry != null && coverEntry.track.asset.available) {
           unawaited(() async {
             try {
-              final artwork = await widget.library.resolveArtwork(
-                coverEntry.track.asset.id,
+              final artwork = await LocalArtworkCache.resolve(
+                widget.library,
+                coverEntry.track.asset,
               );
-              if (mounted && request == _request) {
+              if (!mounted || request != _request) return;
+              if (artwork != null) await warmCollectionCover(context, artwork);
+              if (mounted && request == _request && _detailArtwork != artwork) {
                 setState(() => _detailArtwork = artwork);
               }
             } catch (_) {
               /* A missing cover does not prevent browsing. */
             }
           }());
+        } else {
+          _detailArtwork = null;
         }
       }
       await _orderAlphabetically();
@@ -336,13 +342,26 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     }
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (_busy || _loading) return;
-    setState(() {
-      _busy = true;
-      _failed = false;
-      _tooLarge = false;
-    });
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool playback = false,
+  }) async {
+    if (_busy || _loading || _playbackBusy) return;
+    if (playback) {
+      _playbackBusy = true;
+      if (_failed || _tooLarge) {
+        setState(() {
+          _failed = false;
+          _tooLarge = false;
+        });
+      }
+    } else {
+      setState(() {
+        _busy = true;
+        _failed = false;
+        _tooLarge = false;
+      });
+    }
     try {
       await action();
     } catch (error) {
@@ -356,7 +375,11 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        if (playback) {
+          _playbackBusy = false;
+        } else {
+          setState(() => _busy = false);
+        }
         if (_refreshPending) {
           _refreshPending = false;
           await _load(preserveScroll: true);
@@ -415,18 +438,44 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         }
       });
     } else {
-      await Navigator.of(context).push<void>(
-        AdaptivePageRoute<void>(
-          builder: (_) => LocalPlaylistsPage(
-            library: widget.library,
-            onPlay: widget.onPlay,
-            onPlayQueue: widget.onPlayQueue,
-            initialPlaylist: playlist,
-            initialAction: action,
+      if (_opening) return;
+      _opening = true;
+      final library = widget.library;
+      final onPlay = widget.onPlay;
+      final onPlayQueue = widget.onPlayQueue;
+      final request = _request;
+      final route = ModalRoute.of(context);
+      try {
+        final artwork = await prepareLocalCollectionArtwork(
+          context,
+          library,
+          () async {
+            final members = await library.playlistPage(playlist.id, limit: 1);
+            return members.map((item) => item.track).toList(growable: false);
+          },
+        );
+        if (!mounted ||
+            request != _request ||
+            route?.isCurrent == false ||
+            !TickerMode.valuesOf(context).enabled) {
+          return;
+        }
+        await Navigator.of(context).push<void>(
+          AdaptivePageRoute<void>(
+            builder: (_) => LocalPlaylistsPage(
+              library: library,
+              onPlay: onPlay,
+              onPlayQueue: onPlayQueue,
+              initialPlaylist: playlist,
+              initialAction: action,
+              initialArtwork: artwork,
+            ),
           ),
-        ),
-      );
-      if (mounted) await _load(preserveScroll: true);
+        );
+        if (mounted) await _load(preserveScroll: true);
+      } finally {
+        _opening = false;
+      }
     }
   }
 
@@ -504,7 +553,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
           )
           .toList(growable: false),
     );
-  });
+  }, playback: true);
 
   Future<void> _delete() async {
     final playlist = _selected!;
@@ -554,7 +603,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
         raw: {'assetId': entry.asset.id},
       ),
     );
-  });
+  }, playback: true);
 
   Widget _card(Widget child, {VoidCallback? onPressed, Key? key}) => Padding(
     key: key,

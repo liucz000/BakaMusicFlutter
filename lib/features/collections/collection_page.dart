@@ -904,7 +904,7 @@ class _CollectionViewState extends State<CollectionView> {
     super.initState();
     _bytes = peekArtworkBytes(widget.artwork);
     _accent = peekCollectionAccent(widget.artwork);
-    unawaited(_cover());
+    if (_bytes == null || _accent == null) unawaited(_cover());
   }
 
   @override
@@ -929,9 +929,11 @@ class _CollectionViewState extends State<CollectionView> {
       if (!mounted || gen != _generation || scope != artworkCacheKey(url)) {
         return;
       }
-      setState(() => _bytes = bytes);
       final accent = await collectionAccent(url, bytes);
-      if (mounted && gen == _generation && scope == artworkCacheKey(url)) {
+      if (mounted &&
+          gen == _generation &&
+          scope == artworkCacheKey(url) &&
+          (!identical(_bytes, bytes) || _accent != accent)) {
         setState(() {
           _bytes = bytes;
           _accent = accent;
