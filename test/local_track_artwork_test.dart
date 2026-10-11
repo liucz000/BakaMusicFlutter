@@ -17,32 +17,99 @@ class Library extends Fake implements LocalLibraryService {
   }
 }
 
-LocalMetadataEntry entry(String id, {bool available = true}) =>
-    LocalMetadataEntry.fromJson({
-      'asset': {
-        'id': id,
-        'trackId': id,
-        'sourceId': 's',
-        'available': available,
-        'metadataRevision': 0,
-        'observed': {'locator': '/music/$id', 'size': 1},
-      },
-      'metadata': null,
-      'stale': false,
-    });
+LocalMetadataEntry entry(
+  String id, {
+  bool available = true,
+  int revision = 0,
+}) => LocalMetadataEntry.fromJson({
+  'asset': {
+    'id': id,
+    'trackId': id,
+    'sourceId': 's',
+    'available': available,
+    'metadataRevision': revision,
+    'observed': {'locator': '/music/$id', 'size': 1},
+  },
+  'metadata': null,
+  'stale': false,
+});
 
-Widget host(Library library, String id, {bool enabled = true}) =>
-    MiuixSystemTheme(
-      child: MaterialApp(
-        home: LocalTrackArtwork(
-          library: library,
-          entry: entry(id),
-          enabled: enabled,
-        ),
-      ),
-    );
+Widget host(
+  Library library,
+  String id, {
+  bool enabled = true,
+  int revision = 0,
+}) => MiuixSystemTheme(
+  child: MaterialApp(
+    home: LocalTrackArtwork(
+      library: library,
+      entry: entry(id, revision: revision),
+      enabled: enabled,
+    ),
+  ),
+);
 
 void main() {
+  testWidgets('recreated rows reuse resolved covers in their first frame', (
+    tester,
+  ) async {
+    final library = Library();
+    await tester.pumpWidget(host(library, 'a'));
+    library.pending['a']!.complete('file:///cover-a.png');
+    await tester.pump();
+    expect(
+      tester.widget<TrackArtwork>(find.byType(TrackArtwork)).url,
+      'file:///cover-a.png',
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(host(library, 'a'));
+    expect(
+      tester.widget<TrackArtwork>(find.byType(TrackArtwork)).url,
+      'file:///cover-a.png',
+    );
+    expect(library.reads, ['a']);
+    library.pending.remove('a');
+    await tester.pumpWidget(host(library, 'a', revision: 1));
+    expect(
+      tester.widget<TrackArtwork>(find.byType(TrackArtwork)).url,
+      'file:///cover-a.png',
+    );
+    library.pending['a']!.complete('file:///cover-new.png');
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<TrackArtwork>(find.byType(TrackArtwork)).url,
+      'file:///cover-new.png',
+    );
+    expect(library.reads, ['a', 'a']);
+  });
+  testWidgets(
+    'concurrent rows share one native cover read and failures retry',
+    (tester) async {
+      final library = Library();
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: Column(
+              children: [
+                LocalTrackArtwork(library: library, entry: entry('a')),
+                LocalTrackArtwork(library: library, entry: entry('a')),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(library.reads, ['a']);
+      library.pending['a']!.completeError(StateError('temporary'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      library.pending.remove('a');
+      await tester.pumpWidget(host(library, 'a'));
+      expect(library.reads, ['a', 'a']);
+      library.pending['a']!.complete(null);
+      await tester.pump();
+    },
+  );
   testWidgets('recycled cover rejects old result and rebuild does not reread', (
     tester,
   ) async {

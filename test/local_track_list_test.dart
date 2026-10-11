@@ -3,6 +3,7 @@ import 'support/local_collection_setup.dart'
 
 import 'package:baka_music/widgets/music_track_tile.dart';
 import 'package:baka_music/widgets/music_track_row.dart';
+import 'package:baka_music/widgets/alphabetic_rail.dart';
 
 import 'support/local_favorite_action.dart';
 
@@ -168,6 +169,33 @@ class Library extends Fake implements LocalLibraryService {
     searchRequests.add((source, query, afterId, limit));
     if (afterId != null) return [entry('search-next', available: false)];
     return List.generate(50, (i) => entry('search-$i'));
+  }
+}
+
+class IndexedArtworkLibrary extends Library {
+  final coverReads = <String, int>{};
+  final metadataReads = <List<String>>[];
+  Completer<Map<String, dynamic>>? indexPending;
+  Map<String, dynamic> index() => {
+    'entries': List.generate(
+      120,
+      (index) => {'assetId': '$index', 'sourceId': 's', 'title': 'Song $index'},
+    ),
+    'sections': {'A': 0, 'B': 80},
+  };
+  @override
+  Future<Map<String, dynamic>> browseIndex(Map<String, Object?> scope) async =>
+      indexPending == null ? index() : await indexPending!.future;
+  @override
+  Future<List<LocalMetadataEntry>> metadataByIds(List<String> ids) async {
+    metadataReads.add(ids);
+    return ids.map(entry).toList();
+  }
+
+  @override
+  Future<String?> resolveArtwork(String id) async {
+    coverReads.update(id, (count) => count + 1, ifAbsent: () => 1);
+    return null;
   }
 }
 
@@ -347,6 +375,68 @@ Widget host(
 );
 
 void main() {
+  testWidgets(
+    'alphabetic revisits and refresh reuse covers beyond the first page',
+    (tester) async {
+      final library = IndexedArtworkLibrary();
+      await tester.pumpWidget(host(library));
+      await tester.pumpAndSettle();
+      void jump(int index) => tester
+          .widget<AlphabeticRail>(find.byType(AlphabeticRail))
+          .onSelect(index);
+      jump(80);
+      await tester.pumpAndSettle();
+      expect(library.metadataReads.any((ids) => ids.contains('80')), isTrue);
+      jump(0);
+      await tester.pumpAndSettle();
+      jump(80);
+      await tester.pumpAndSettle();
+      expect(library.coverReads.values.every((count) => count == 1), isTrue);
+      final scroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      final offset = scroll.position.pixels;
+      final before = tester.element(find.byType(MusicTrackTile).first);
+      library.indexPending = Completer<Map<String, dynamic>>();
+      final refreshing = tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pump();
+      expect(tester.element(find.byType(MusicTrackTile).first), same(before));
+      library.metadataReads.clear();
+      library.indexPending!.complete(library.index());
+      await tester.pumpAndSettle();
+      await refreshing;
+      expect(scroll.position.pixels, offset);
+      expect(library.metadataReads.any((ids) => ids.contains('80')), isTrue);
+      expect(tester.element(find.byType(MusicTrackTile).first), same(before));
+      expect(find.text('正在读取曲目…'), findsNothing);
+      expect(library.coverReads.values.every((count) => count == 1), isTrue);
+    },
+  );
+  testWidgets('refresh retains visible songs while native rows are pending', (
+    tester,
+  ) async {
+    final library = Library();
+    await tester.pumpWidget(host(library));
+    await tester.pumpAndSettle();
+    final rows = find.byType(MusicTrackTile);
+    expect(rows, findsWidgets);
+    final before = tester.element(rows.first);
+    library.pending = Completer<List<LocalMetadataEntry>>();
+    final indicator = tester.widget<RefreshIndicator>(
+      find.byType(RefreshIndicator),
+    );
+    final refreshing = indicator.onRefresh();
+    await tester.pump();
+    expect(rows, findsWidgets);
+    expect(tester.element(rows.first), same(before));
+    library.pending!.complete(List.generate(50, (index) => entry('$index')));
+    await tester.pumpAndSettle();
+    await refreshing;
+    expect(tester.element(rows.first), same(before));
+    expect(tester.takeException(), isNull);
+  });
   for (final indexed in [true, false]) {
     for (final brightness in Brightness.values) {
       for (final size in [const Size(390, 844), const Size(844, 390)]) {

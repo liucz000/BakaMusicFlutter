@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -22,6 +25,10 @@ class TrackArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MiuixTheme.of(context).colors;
+    final uri = Uri.tryParse(url ?? '');
+    final localFile = uri != null && isLocalArtworkUri(uri)
+        ? File.fromUri(uri)
+        : null;
     final placeholder = ColoredBox(
       color: colors.surfaceContainer,
       child: Center(
@@ -60,6 +67,18 @@ class TrackArtwork extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         child: url == null || url!.isEmpty
             ? placeholder
+            : localFile != null
+            ? Image(
+                image: ResizeImage.resizeIfNeeded(
+                  (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                  null,
+                  LocalArtworkFileImage(localFile),
+                ),
+                key: ValueKey(url),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => placeholder,
+              )
             : FutureBuilder(
                 initialData: peekArtworkBytes(url),
                 future: fetchArtworkBytesCached(url!),
@@ -77,5 +96,26 @@ class TrackArtwork extends StatelessWidget {
               ),
       ),
     );
+  }
+}
+
+class LocalArtworkFileImage extends FileImage {
+  const LocalArtworkFileImage(super.file);
+
+  @override
+  ImageStreamCompleter loadImage(FileImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(
+        codec: _decode(key, decode),
+        scale: key.scale,
+      );
+
+  Future<ui.Codec> _decode(FileImage key, ImageDecoderCallback decode) async {
+    try {
+      final bytes = await fetchArtworkBytes(key.file.uri.toString());
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (_) {
+      PaintingBinding.instance.imageCache.evict(key);
+      rethrow;
+    }
   }
 }

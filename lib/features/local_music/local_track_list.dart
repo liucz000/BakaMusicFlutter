@@ -140,7 +140,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
     );
   }
 
-  Future<bool> _loadIndex(int request, LocalSource? source) async {
+  Future<bool> _loadIndex(
+    int request,
+    LocalSource? source, {
+    bool retainMetadata = false,
+  }) async {
     try {
       final result = await widget.library.browseIndex({
         'source': widget.source,
@@ -162,9 +166,34 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   .map(widget.library.source),
             )
           : [source];
-      final first = await widget.library.metadataByIds(
-        items.take(_pageSize).map((v) => v['assetId'] as String).toList(),
-      );
+      final ids = items
+          .take(_pageSize)
+          .map((item) => item['assetId'] as String)
+          .toSet();
+      if (retainMetadata) {
+        ids.addAll(
+          items
+              .map((item) => item['assetId'] as String)
+              .where(_cache.containsKey),
+        );
+      }
+      final requested = ids.toList();
+      final fresh = <LocalMetadataEntry>[];
+      for (var start = 0; start < requested.length; start += _pageSize) {
+        fresh.addAll(
+          await widget.library.metadataByIds(
+            requested.skip(start).take(_pageSize).toList(),
+          ),
+        );
+        if (!mounted || request != _request) return true;
+      }
+      final firstIds = items
+          .take(_pageSize)
+          .map((item) => item['assetId'])
+          .toSet();
+      final first = fresh
+          .where((row) => firstIds.contains(row.asset.id))
+          .toList();
       if (!mounted || request != _request) return true;
       setState(() {
         _index = items;
@@ -172,7 +201,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         _cache.clear();
         _pendingPages.clear();
         _failedPages.clear();
-        for (final row in first) {
+        for (final row in fresh) {
           _cache[row.asset.id] = row;
         }
         _rows = first;
@@ -278,7 +307,11 @@ class _LocalTrackListState extends State<LocalTrackList> {
         oldWidget.artist != widget.artist ||
         oldWidget.album?.key != widget.album?.key ||
         oldWidget.folder?.directoryId != widget.folder?.directoryId) {
-      _load(reset: true);
+      if (sourceChanged) {
+        _load(reset: true);
+      } else {
+        _refresh();
+      }
     }
   }
 
@@ -368,8 +401,14 @@ class _LocalTrackListState extends State<LocalTrackList> {
       final sourceId = widget.source;
       final source = sourceId == null ? null : await library.source(sourceId);
       if (!mounted || request != _request) return;
-      if (_cursor == null && await _loadIndex(request, source)) {
+      if (_cursor == null &&
+          await _loadIndex(
+            request,
+            source,
+            retainMetadata: retainResults && preserveScroll,
+          )) {
         if (retainResults &&
+            !preserveScroll &&
             mounted &&
             request == _request &&
             _scroll.hasClients) {
@@ -485,6 +524,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (request == _request) _fetching = false;
     }
   }
+
+  Future<void> _refresh() =>
+      _load(reset: true, retainResults: true, preserveScroll: true);
 
   Future<void> _playSnapshot() async {
     if (_playing || _loading) return;
@@ -679,7 +721,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
           );
         },
         child: RefreshIndicator(
-          onRefresh: () => _load(reset: true),
+          onRefresh: _refresh,
           child: ListView.builder(
             controller: _scroll,
             padding: EdgeInsets.fromLTRB(
@@ -950,7 +992,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         bottomClearance: embedded ? 16 : 80,
         showDownload: false,
         onBack: () => Navigator.of(context).pop(),
-        onRefresh: () => _load(reset: true),
+        onRefresh: _refresh,
         onSearch: () => setState(() => _detailSearch = !_detailSearch),
         onPlay: _loading || _playing || count == 0 || widget.onPlayQueue == null
             ? null

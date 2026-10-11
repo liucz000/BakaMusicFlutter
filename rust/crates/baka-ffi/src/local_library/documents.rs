@@ -245,10 +245,9 @@ impl Owner {
             return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
                 "lyrics":lyrics::read_document(binding.file.try_clone())}));
         }
-        let artwork = self
-            .artwork_cache
-            .as_deref()
-            .and_then(|cache| metadata::artwork_file(binding.file.try_clone(), cache));
+        let artwork = self.artwork_cache.as_deref().and_then(|cache| {
+            metadata::artwork_file_cached(binding.file.try_clone(), cache, &binding.uri)
+        });
         if artwork_only {
             return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"artwork":artwork}));
         }

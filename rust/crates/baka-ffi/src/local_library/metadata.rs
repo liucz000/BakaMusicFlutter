@@ -312,7 +312,85 @@ pub(super) fn read_file(file: io::Result<File>, name: &Path) -> Value {
 /// Read embedded art only after the caller has validated the source/root.
 /// Artwork is best effort: malformed tags or cache failures never block playback.
 pub(super) fn artwork(path: &Path, cache: &Path) -> Option<String> {
-    artwork_file(File::open(path), cache)
+    artwork_file_cached(File::open(path), cache, &path.to_string_lossy())
+}
+
+pub(super) fn artwork_file_cached(
+    file: io::Result<File>,
+    cache: &Path,
+    identity: &str,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    let file = file.ok()?;
+    let stamp = |file: &File| {
+        let metadata = file.metadata().ok()?;
+        let modified = metadata
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some((metadata.len(), modified.as_nanos()))
+    };
+    let before = stamp(&file);
+    let reference = before.and_then(|value| {
+        let encoded = serde_json::to_vec(&(1, identity, value)).ok()?;
+        let key: String = Sha256::digest(encoded)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Some(cache.join("references").join(key))
+    });
+    if let Some(reference) = &reference {
+        let read = || {
+            let metadata = std::fs::symlink_metadata(reference).ok()?;
+            if !metadata.is_file() || metadata.len() > 69 {
+                return None;
+            }
+            let mut name = String::new();
+            File::open(reference)
+                .ok()?
+                .take(70)
+                .read_to_string(&mut name)
+                .ok()?;
+            let (hash, extension) = name.split_once('.')?;
+            if hash.len() != 64
+                || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || !["jpg", "png", "webp"].contains(&extension)
+            {
+                return None;
+            }
+            let path = cache.join(name);
+            if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+                return None;
+            }
+            reqwest::Url::from_file_path(path)
+                .ok()
+                .map(|uri| uri.to_string())
+        };
+        if let Some(uri) = read() {
+            return (stamp(&file) == before).then_some(uri);
+        }
+    }
+    let artwork = artwork_file(file.try_clone(), cache)?;
+    if stamp(&file) != before {
+        return None;
+    }
+    if let Some(reference) = reference {
+        let persist = || -> Option<()> {
+            let path = reqwest::Url::parse(&artwork).ok()?.to_file_path().ok()?;
+            let name = path.file_name()?.to_str()?;
+            let parent = reference.parent()?;
+            std::fs::create_dir_all(parent).ok()?;
+            let mut temporary = tempfile::NamedTempFile::new_in(parent).ok()?;
+            temporary.write_all(name.as_bytes()).ok()?;
+            temporary.as_file().sync_all().ok()?;
+            temporary.persist(reference).ok()?;
+            Some(())
+        };
+        persist();
+    }
+    Some(artwork)
 }
 
 pub(super) fn artwork_file(file: io::Result<File>, cache: &Path) -> Option<String> {
@@ -380,32 +458,6 @@ fn cache_artwork(bytes: &[u8], cache: &Path) -> Option<String> {
     let name = format!("{hash}.{extension}");
     let target = cache.join(name);
     if !target.exists() {
-        // Bounded cache: evict oldest regular artwork files, never source media.
-        let mut entries: Vec<_> = std::fs::read_dir(cache)
-            .ok()?
-            .filter_map(Result::ok)
-            .filter_map(|e| {
-                let m = e.metadata().ok()?;
-                if !m.is_file()
-                    || e.path()
-                        .extension()
-                        .and_then(|x| x.to_str())
-                        .is_none_or(|x| !["jpg", "png", "webp"].contains(&x))
-                {
-                    return None;
-                }
-                Some((m.modified().ok()?, m.len(), e.path()))
-            })
-            .collect();
-        entries.sort_by_key(|e| e.0);
-        let mut total: u64 = entries.iter().map(|e| e.1).sum();
-        for (_, size, path) in entries {
-            if total + bytes.len() as u64 <= 64 * 1024 * 1024 {
-                break;
-            }
-            std::fs::remove_file(path).ok()?;
-            total = total.saturating_sub(size);
-        }
         let mut temporary = tempfile::NamedTempFile::new_in(cache).ok()?;
         temporary.write_all(bytes).ok()?;
         temporary.as_file().sync_all().ok()?;
@@ -701,11 +753,46 @@ mod tests {
             let cache = temp.path().join("cache");
             let uri = artwork(&path, &cache).unwrap();
             let cached = reqwest::Url::parse(&uri).unwrap().to_file_path().unwrap();
-            assert_eq!(std::fs::read(cached).unwrap(), png);
+            assert_eq!(std::fs::read(&cached).unwrap(), png);
             assert_eq!(artwork(&path, &cache).unwrap(), uri);
-            assert_eq!(std::fs::read_dir(cache).unwrap().count(), 1);
-            assert_eq!(std::fs::read(path).unwrap(), original);
+            assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 2);
+            let references = cache.join("references");
+            assert_eq!(std::fs::read_dir(&references).unwrap().count(), 1);
+            let reference = std::fs::read_dir(&references)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            std::fs::write(&reference, "../../outside.png").unwrap();
+            assert_eq!(artwork(&path, &cache).unwrap(), uri);
+            std::fs::remove_file(&cached).unwrap();
+            assert_eq!(artwork(&path, &cache).unwrap(), uri);
+            assert!(cached.is_file());
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            Tag::new(kind)
+                .save_to_path(&path, WriteOptions::default())
+                .unwrap();
+            assert!(artwork(&path, &cache).is_none());
+            assert!(cached.is_file());
         }
+    }
+    #[test]
+    fn local_cover_files_are_retained_above_the_old_disk_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let existing = temp.path().join("old.jpg");
+        File::create(&existing)
+            .unwrap()
+            .set_len(64 * 1024 * 1024)
+            .unwrap();
+        assert!(
+            cache_artwork(
+                include_bytes!("../../tests/tag_fixtures/cover.png"),
+                temp.path()
+            )
+            .is_some()
+        );
+        assert!(existing.is_file());
     }
     #[test]
     fn artwork_rejects_invalid_and_oversized_images() {

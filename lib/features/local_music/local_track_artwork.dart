@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/local_library_service.dart';
+import '../../services/local_artwork_cache.dart';
 import '../../widgets/track_artwork.dart';
 
 /// A visible asset owns one read; recycled rows cannot display an old cover.
@@ -26,9 +27,7 @@ class _LocalTrackArtworkState extends State<LocalTrackArtwork> {
 
   void _load() {
     _read = widget.enabled && widget.entry.asset.available
-        ? Future<String?>.sync(
-            () => widget.library.resolveArtwork(widget.entry.asset.id),
-          ).catchError((Object _) => null)
+        ? LocalArtworkCache.resolve(widget.library, widget.entry.asset)
         : Future.value(null);
   }
 
@@ -57,7 +56,12 @@ class _LocalTrackArtworkState extends State<LocalTrackArtwork> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<String?>(
-    key: ObjectKey(_read),
+    key: ValueKey((
+      widget.library,
+      widget.entry.asset.id,
+      widget.entry.asset.available,
+      widget.enabled,
+    )),
     future: _read,
     builder: (context, snapshot) => TrackArtwork(
       url: snapshot.data,

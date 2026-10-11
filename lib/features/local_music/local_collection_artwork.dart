@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/local_library_service.dart';
+import '../../services/local_artwork_cache.dart';
 import '../../widgets/track_artwork.dart';
 
 class LocalCollectionArtwork extends StatefulWidget {
@@ -31,7 +32,7 @@ class _LocalCollectionArtworkState extends State<LocalCollectionArtwork> {
     _cover = Future<String?>.sync(() async {
       final rows = await loadFirst();
       if (rows.isEmpty || !rows.first.asset.available) return null;
-      return library.resolveArtwork(rows.first.asset.id);
+      return LocalArtworkCache.resolve(library, rows.first.asset);
     }).catchError((Object _) => null);
   }
 
