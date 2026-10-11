@@ -1,11 +1,11 @@
-//! Seekable virtual WAV over the original ALAC file. No network or music cache.
+//! Seekable virtual WAV over original ALAC/FLAC files. No network or music cache.
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom},
 };
 use symphonia::core::{
     audio::SampleBuffer,
-    codecs::{CODEC_TYPE_ALAC, Decoder, DecoderOptions},
+    codecs::{CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, Decoder, DecoderOptions},
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
     io::{MediaSource, MediaSourceStream},
     meta::{Limit, MetadataOptions},
@@ -80,8 +80,23 @@ impl AlacReader {
         }
         file.seek(SeekFrom::Start(base))?;
         let mut signature = [0; 12];
-        if file.read(&mut signature)? < 12 || &signature[4..8] != b"ftyp" {
+        if len < 12 || file.read(&mut signature)? < 12 {
             return Ok(None);
+        }
+        let flac = &signature[..4] == b"fLaC";
+        if !flac && &signature[4..8] != b"ftyp" {
+            return Ok(None);
+        }
+        if flac {
+            if len < 42 || signature[4] & 127 != 0 || signature[5..8] != [0, 0, 34] {
+                return Err(io::Error::other("Invalid FLAC STREAMINFO"));
+            }
+            let mut stream_info = [0u8; 30];
+            file.read_exact(&mut stream_info)?;
+            let max_frame = u32::from_be_bytes([0, stream_info[3], stream_info[4], stream_info[5]]);
+            if max_frame != 0 && max_frame <= 32768 {
+                return Ok(None);
+            }
         }
         file.seek(SeekFrom::Start(base))?;
         let input = MediaSourceStream::new(
@@ -94,9 +109,10 @@ impl AlacReader {
             Default::default(),
         );
         let mut hint = Hint::new();
-        hint.with_extension("m4a");
+        hint.with_extension(if flac { "flac" } else { "m4a" });
         let mut probe = Probe::default();
         probe.register_all::<symphonia::default::formats::IsoMp4Reader>();
+        probe.register_all::<symphonia::default::formats::FlacReader>();
         let format = probe
             .format(
                 &hint,
@@ -109,35 +125,57 @@ impl AlacReader {
             )
             .map_err(io::Error::other)?
             .format;
-        let Some(track) = format
-            .tracks()
-            .iter()
-            .find(|t| t.codec_params.codec == CODEC_TYPE_ALAC)
-        else {
+        let Some(track) = format.tracks().iter().find(|t| {
+            t.codec_params.codec
+                == if flac {
+                    CODEC_TYPE_FLAC
+                } else {
+                    CODEC_TYPE_ALAC
+                }
+        }) else {
             return Ok(None);
         };
         let params = &track.codec_params;
         // MP4's generic codec parameters omit ALAC channels/bit depth. Use the
         // codec cookie and decoder's validated signal layout, not the suffix.
-        let cookie = params
-            .extra_data
-            .as_deref()
-            .ok_or_else(|| io::Error::other("Missing ALAC configuration"))?;
-        if ![24, 48].contains(&cookie.len()) {
-            return Err(io::Error::other("Invalid ALAC configuration"));
-        }
-        let frame_length = u32::from_be_bytes(cookie[..4].try_into().unwrap());
-        let source_bits = u16::from(cookie[5]);
-        if frame_length == 0 || frame_length > 65536 || ![16, 20, 24, 32].contains(&source_bits) {
-            return Err(io::Error::other("Unsupported ALAC frame layout"));
-        }
+        let source_bits = if flac {
+            params
+                .bits_per_sample
+                .filter(|bits| (4..=32).contains(bits))
+                .ok_or_else(|| io::Error::other("Unsupported FLAC bit depth"))? as u16
+        } else {
+            let cookie = params
+                .extra_data
+                .as_deref()
+                .ok_or_else(|| io::Error::other("Missing ALAC configuration"))?;
+            if ![24, 48].contains(&cookie.len()) {
+                return Err(io::Error::other("Invalid ALAC configuration"));
+            }
+            let frame_length = u32::from_be_bytes(cookie[..4].try_into().unwrap());
+            let bits = u16::from(cookie[5]);
+            if frame_length == 0 || frame_length > 65536 || ![16, 20, 24, 32].contains(&bits) {
+                return Err(io::Error::other("Unsupported ALAC frame layout"));
+            }
+            bits
+        };
         let decoder = symphonia::default::get_codecs()
             .make(params, &DecoderOptions::default())
             .map_err(io::Error::other)?;
-        let signal = *decoder.last_decoded().spec();
+        let signal = if flac {
+            symphonia::core::audio::SignalSpec::new(
+                params
+                    .sample_rate
+                    .ok_or_else(|| io::Error::other("Missing FLAC sample rate"))?,
+                params
+                    .channels
+                    .ok_or_else(|| io::Error::other("Missing FLAC channels"))?,
+            )
+        } else {
+            *decoder.last_decoded().spec()
+        };
         let rate = signal.rate;
         let channels = signal.channels.count() as u16;
-        let bits = source_bits.div_ceil(8) * 8;
+        let bits = (source_bits.div_ceil(8) * 8).max(16);
         let frames = params
             .n_frames
             .ok_or_else(|| io::Error::other("Missing ALAC sample count"))?;

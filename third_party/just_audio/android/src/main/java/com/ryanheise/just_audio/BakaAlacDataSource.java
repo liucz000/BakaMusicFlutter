@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.List;
 
-/** Original local file -> bounded Rust ALAC decoding -> virtual WAV for Media3.
+/** Original local file -> bounded Rust ALAC/large-frame FLAC decoding -> virtual WAV for Media3.
  * Other codecs and remote sources retain the existing DataSource. No music copy.
  */
 final class BakaAlacDataSource implements DataSource {
@@ -53,7 +53,7 @@ final class BakaAlacDataSource implements DataSource {
         try {
             for (TransferListener listener : listeners) listener.onTransferInitializing(this, spec, false);
             long total = nativeLength(handle);
-            if (spec.position > total) throw new IOException("ALAC read position exceeds length");
+            if (spec.position > total) throw new IOException("PCM read position exceeds length");
             position = spec.position;
             remaining = total - position;
             if (spec.length != C.LENGTH_UNSET) remaining = Math.min(remaining, spec.length);
@@ -70,7 +70,7 @@ final class BakaAlacDataSource implements DataSource {
         if (length == 0) return 0;
         if (remaining == 0) return C.RESULT_END_OF_INPUT;
         int count = nativeRead(handle, position, buffer, offset, (int)Math.min(remaining, length));
-        if (count <= 0) throw new IOException("Unexpected end of ALAC audio");
+        if (count <= 0) throw new IOException("Unexpected end of local audio");
         position += count; remaining -= count;
         for (TransferListener listener : listeners) listener.onBytesTransferred(this, spec, false, count);
         return count;

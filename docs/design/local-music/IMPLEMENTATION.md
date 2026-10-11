@@ -1,5 +1,14 @@
 # 本地音乐正式开发进度
 
+## 2026-10-11：Android 本地大帧 FLAC 无法播放 P0 修复
+
+- 对应冻结 P0 的已授权原文件播放门槛。真机 Android 17/API 37、2512BPNDAC、原安装 0.2.0/build 2001，在《歌姫失格 (feat. 初音ミク)》上复现进度停在约 360 ms、AudioTrack 反复暂停/恢复。原文件为 192 kHz、24 bit、双声道 FLAC，平均约 5520 kbps；不是按码率拒绝歌曲。系统 `c2.android.flac.decoder` 将请求的 74214 字节输入缓冲缩为 32768，实际报 `Buffer too small (32768 < 32815)`；没有进入正常持续播放。
+- 实现与产品接线：沿现有 `BakaAlacDataSource`／JNI 原文件描述符通道扩展 Rust `AlacReader`，根据 FLAC STREAMINFO 识别大于 32768 字节或未知大小的帧，按需解码成可定位的虚拟 WAV。保留原采样率、双声道及 24-bit PCM，不复制原曲、不落地转码音乐、不经过在线解析／HTTP；已知小帧 FLAC、MP3、在线来源保留原路径。为保留既有 JNI/R8 接口，类名及模块名不另行重命名。
+- 主机证据：新增纯 Rust 合成的 192 kHz／24-bit／16384-sample 大帧音频，验证逐样本一致、任意字节定位、提供器偏移／长度、未知帧长和截断失败；原 ALAC 16/24-bit 回归与小帧 FLAC／MP3 保持原路径通过。对用户授权原曲全量解码，以独立 FFmpeg `pcm_s24le` SHA-256 对照通过，样本和设备诊断仅保存在临时目录，不纳入 Git。
+- 回归：最终 `cargo test --manifest-path rust/Cargo.toml -p baka-proxy --locked` 33 项通过、3 项外部样本跳过；外部原曲测试另行显式运行通过。Flutter `audio_compatibility`、`android_local_audio_source`、`android_original_music`、`local_playback` 四文件共 16 项通过，合计 50 项不重复计数的通过结果。Rust 格式与差异检查通过；严格 Clippy 被既有 `baka-crypto` 的 35 项 lint 阻断，本提交未改动该依赖，不将 Clippy 记为通过。
+- 设备证据：NDK 29.0.14206865 ARM64 release 原生库及 `flutter build apk --debug --no-pub --target-platform android-arm64 --build-number=2001` 成功，四个既有 JNI 导出存在；APK 保留用户数据覆盖安装成功。首次交叉构建因根目录未读取 Rust linker 配置而误用 Windows linker，显式指定 Android NDK linker 后通过。相同原曲播放后暂停测得 51499 ms、125717 ms，重启后明确继续播放后暂停测得 177642 ms，最终到达 200413 ms；新进程无 `Buffer too small`／音频解码错误，未复现反复暂停/恢复，歌词随进度推进。说明原文件加载、持续播放及保存的后段定位已在本设备验证，并非主机测试冒充运行证据。
+- 边界：adb 触摸注入被设备安全策略拒绝，未完成手势拖动进度条验收；未测量物理出声。AudioTrack 观察到 192 kHz 双声道、现有 Media3 PCM16 输出，Rust 解码保持 24-bit 不等于设备 bit-perfect 24-bit 输出。设备原曲、诊断及开发 VM 服务信息不入库；其他提供器、多声道、不同机型仍需专项设备验证，完整 P0 发布矩阵未关闭。以上证据对应本提交。
+
 ## 2026-10-11：保留效果的列表性能优化
 
 共享歌单概览的封面候选改为按 position／rowid_index 的有界游标分页，仍选择原顺序中首个有效封面，不改变 32 条预算、不依赖 JSON1，也不迁移数据库。新增负位置、并列位置、跨页有效封面和无封面回归，确认既有 SQLite 索引使用位置范围且无需临时排序；歌单导入／备份／排序／同步／isolate 5 文件 16 项通过。
