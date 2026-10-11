@@ -17,6 +17,8 @@ import 'package:baka_music/ui/adaptive/adaptive_display_region.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
 import 'package:baka_music/widgets/mini_player_bar.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
+import 'package:baka_music/widgets/alphabetic_rail.dart';
+import 'package:baka_music/widgets/current_track_locator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -404,27 +406,29 @@ void main() {
   );
 
   queueWidgetTest(
-    'alphabetic queue navigation keeps playback order and identity',
+    'queue has no alphabetic rail or reserved gutter and preserves playback order',
     (tester) async {
       addTearDown(tester.view.reset);
       await queue(tester, 125);
       final player = PlayerService.instance;
       final before = player.queueNotifier.value;
-      await mount(tester, const Size(390, 844));
-      await open(tester);
-      await tester.pumpAndSettle();
-      // Fixture titles are Queue N: navigation must preserve numeric queue order.
-      for (var i = 0; i < 40 && find.text('Q').evaluate().isEmpty; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-        await tester.pump();
+      for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+        await mount(tester, size);
+        await open(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlphabeticRail), findsNothing);
+        expect(find.byTooltip('按名称 A–Z 排序'), findsNothing);
+        expect(find.text('Q'), findsNothing);
+        expect(
+          tester.getRect(find.byKey(const PageStorageKey('queue-scroll'))),
+          tester.getRect(find.byType(CurrentTrackLocator)),
+        );
+        expect(player.queueNotifier.value, same(before));
+        expect(player.queueNotifier.value.tracks, orderedEquals(before.tracks));
+        expect(player.queueNotifier.value.currentIndex, before.currentIndex);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
       }
-      await tester.tap(find.text('Q'));
-      await tester.pumpAndSettle();
-      expect(player.queueNotifier.value, same(before));
-      expect(player.queueNotifier.value.tracks, orderedEquals(before.tracks));
-      expect(player.queueNotifier.value.currentIndex, before.currentIndex);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
     },
   );
 

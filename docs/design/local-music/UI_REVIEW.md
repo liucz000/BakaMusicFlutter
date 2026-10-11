@@ -203,3 +203,11 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 主机验证：`flutter test --no-pub test/local_workspace_shell_test.dart test/retained_tab_view_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`，48 项通过。新增 8 项本地切页回归，覆盖明暗、横竖屏、减少动画、首帧与中间帧、正反向移动、快速重选、懒构建及播放器位置。`flutter test --no-pub test/local_playlists_page_test.dart test/workspace_shell_test.dart test/local_track_list_test.dart`，75 项通过，包含真实 WorkspaceShell 祖先下弹窗关闭及下一次返回、草稿与歌曲搜索；歌单测试有非失败的拖动命中提示。变更的两个 Dart 文件 `flutter analyze --no-pub` 无问题，格式与 `git diff --check` 通过。
 
 以上为本提交的主机证据，尚未新增模拟器或真机动画录屏证明。完整播放／重启、后台／中断、外置卷与请求观测等既有 P0 发布阻塞保持待验，本次不宣称 P0 闭合。
+
+## 2026-10-11：播放队列移除全局 A–Z
+
+按用户要求，在线／本地共用的 PlayerQueuePage 移除右侧 AlphabeticRail 和对应 30px 预留区，同时删除队列标题字母索引的异步计算、请求代际与缓存。队列按实际播放顺序呈现，不再提供容易被误认为队列排序的字母导航。手机全屏与宽屏侧面板共同生效；保留当前歌曲定位、懒加载、阅读锚点、拖动／边缘滚动、滑动移除、随机／循环及双侧草稿操作。不修改 Rust 队列或启动恢复规则；曲库及名称排序下的共享集合详情继续保留原 A–Z 索引。
+
+本次属于 P0 工作包 2 的队列听歌流程与同一 App 体验修正，不扩展发布范围。主机验证：`flutter test --no-pub test/queue_panel_test.dart test/workspace_queue_panel_test.dart test/alphabetic_navigation_test.dart test/collection_alphabetic_scope_test.dart` 41 项通过；回归覆盖手机／侧面板无索引及无额外窄化、实际队列身份和顺序不变、两侧草稿切换、拖动／滑动／定位，以及曲库／共享集合原索引仍可使用。3 个变更 Dart 文件 `flutter analyze --no-pub` 无问题；Dart 格式与 `git diff --check` 通过。队列面板既有远程封面夹具有非失败的 HTTP 400 日志。
+
+本提交没有新 APK 或设备视觉证据。完整 P0 设备验收与既有发布阻塞仍保持待验；此前文档里队列页全局字母索引的记录仅代表历史实现，不再代表当前产品行为。

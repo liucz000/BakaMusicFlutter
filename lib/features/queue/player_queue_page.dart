@@ -1,6 +1,3 @@
-import '../../widgets/alphabetic_rail.dart';
-import '../../rust/collection_order.dart';
-
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 
@@ -48,34 +45,6 @@ class PlayerQueuePage extends StatefulWidget {
 
 class _PlayerQueuePageState extends State<PlayerQueuePage> {
   final _scroll = AutoScrollController(suggestedRowHeight: 80);
-  PlayerQueueSnapshot? _indexedQueue;
-  Map<String, int> _queueLetters = {};
-  int _letterRequest = 0;
-
-  void _indexQueue(PlayerQueueSnapshot snapshot) {
-    if (identical(snapshot, _indexedQueue)) return;
-    _indexedQueue = snapshot;
-    _queueLetters = {};
-    final request = ++_letterRequest;
-    // Navigation only: indices map back to the actual playback/reorder queue.
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final order = await NativeCollectionOrder.alphabetic(
-          snapshot.tracks.map((track) => track.title).toList(),
-        );
-        if (!mounted || request != _letterRequest) return;
-        setState(() {
-          _queueLetters = {
-            for (final section in order.sections.entries)
-              section.key: order.indices[section.value],
-          };
-        });
-      } catch (_) {
-        // Queue playback and editing remain available without an index.
-      }
-    });
-  }
-
   final _viewportKey = GlobalKey();
   final _snackbar = MiuixSnackbarHostState();
   (Size, double, EdgeInsets)? _lastViewport;
@@ -272,270 +241,248 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   ) {
     final player = PlayerService.instance;
     final theme = MiuixTheme.of(context);
-    _indexQueue(snapshot);
     return CurrentTrackLocator(
       key: _viewportKey,
       currentTrack: _isActive(snapshot) ? player.currentTrack : null,
       controller: _scroll,
       tracks: snapshot.tracks,
       currentIndex: _isActive(snapshot) ? snapshot.currentIndex : null,
-      child: AlphabeticRail(
-        sections: _queueLetters,
-        top: 72,
-        bottom: 32,
-        onSelect: (index) => _scroll.scrollToIndex(
-          index,
-          preferPosition: AutoScrollPosition.begin,
-        ),
-        child: CustomScrollView(
-          key: const PageStorageKey('queue-scroll'),
-          controller: _scroll,
-          slivers: [
-            _draftSliver(context, padding, snapshot),
-            SliverPadding(
-              padding: padding + const EdgeInsets.symmetric(vertical: 8),
-              sliver: SliverToBoxAdapter(
-                child: BakaCard(
-                  insideMargin: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      if (_isActive(snapshot))
-                        ValueListenableBuilder<bool>(
-                          valueListenable: player.shuffleNotifier,
-                          builder: (context, enabled, _) => IconButton(
-                            tooltip: tr('随机播放'),
-                            onPressed: !_isActive(snapshot) || _working
-                                ? null
-                                : () =>
-                                      unawaited(_operate(player.toggleShuffle)),
-                            icon: Icon(
-                              Icons.shuffle_rounded,
-                              color: enabled
-                                  ? theme.colors.primary
-                                  : theme.colors.onSurfaceVariantSummary,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          tr("{0} 首 · 长按右侧把手调整顺序", [snapshot.tracks.length]),
-                          style: theme.textStyles.body2.copyWith(
-                            color: theme.colors.onSurfaceVariantSummary,
+      child: CustomScrollView(
+        key: const PageStorageKey('queue-scroll'),
+        controller: _scroll,
+        slivers: [
+          _draftSliver(context, padding, snapshot),
+          SliverPadding(
+            padding: padding + const EdgeInsets.symmetric(vertical: 8),
+            sliver: SliverToBoxAdapter(
+              child: BakaCard(
+                insideMargin: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    if (_isActive(snapshot))
+                      ValueListenableBuilder<bool>(
+                        valueListenable: player.shuffleNotifier,
+                        builder: (context, enabled, _) => IconButton(
+                          tooltip: tr('随机播放'),
+                          onPressed: !_isActive(snapshot) || _working
+                              ? null
+                              : () => unawaited(_operate(player.toggleShuffle)),
+                          icon: Icon(
+                            Icons.shuffle_rounded,
+                            color: enabled
+                                ? theme.colors.primary
+                                : theme.colors.onSurfaceVariantSummary,
                           ),
                         ),
                       ),
-                      if (_isActive(snapshot))
-                        ValueListenableBuilder<BakaLoopMode>(
-                          valueListenable: player.loopModeNotifier,
-                          builder: (context, mode, _) => MiuixIconButton(
-                            onPressed: !_isActive(snapshot) || _working
-                                ? null
-                                : () =>
-                                      unawaited(_operate(player.cycleLoopMode)),
-                            child: Icon(
-                              mode == BakaLoopMode.one
-                                  ? Icons.repeat_one_rounded
-                                  : Icons.repeat_rounded,
-                              color: mode == BakaLoopMode.off
-                                  ? theme.colors.onSurfaceVariantSummary
-                                  : theme.colors.primary,
-                            ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        tr("{0} 首 · 长按右侧把手调整顺序", [snapshot.tracks.length]),
+                        style: theme.textStyles.body2.copyWith(
+                          color: theme.colors.onSurfaceVariantSummary,
+                        ),
+                      ),
+                    ),
+                    if (_isActive(snapshot))
+                      ValueListenableBuilder<BakaLoopMode>(
+                        valueListenable: player.loopModeNotifier,
+                        builder: (context, mode, _) => MiuixIconButton(
+                          onPressed: !_isActive(snapshot) || _working
+                              ? null
+                              : () => unawaited(_operate(player.cycleLoopMode)),
+                          child: Icon(
+                            mode == BakaLoopMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded,
+                            color: mode == BakaLoopMode.off
+                                ? theme.colors.onSurfaceVariantSummary
+                                : theme.colors.primary,
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 20),
-              sliver: SliverReorderableList(
-                proxyDecorator: queueDragProxy,
-                itemCount: snapshot.tracks.length,
-                onReorderItem: (oldIndex, newIndex) => unawaited(
-                  _operate(
-                    () => player.reorder(
-                      oldIndex,
-                      newIndex,
-                      workspace: snapshot.workspace,
-                      expectedTrack: snapshot.tracks[oldIndex],
-                    ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 20),
+            sliver: SliverReorderableList(
+              proxyDecorator: queueDragProxy,
+              itemCount: snapshot.tracks.length,
+              onReorderItem: (oldIndex, newIndex) => unawaited(
+                _operate(
+                  () => player.reorder(
+                    oldIndex,
+                    newIndex,
+                    workspace: snapshot.workspace,
+                    expectedTrack: snapshot.tracks[oldIndex],
                   ),
                 ),
-                itemBuilder: (context, index) {
-                  final track = snapshot.tracks[index];
-                  final isCurrent = index == snapshot.currentIndex;
-                  return AutoScrollTag(
-                    key: ValueKey(
-                      '${track.platform}:${track.id}:${identityHashCode(track)}',
-                    ),
-                    controller: _scroll,
-                    index: index,
-                    child: QueueSwipeTile(
-                      onRemove: () => unawaited(
-                        _operate(
-                          () => player.removeAt(
-                            index,
-                            workspace: snapshot.workspace,
-                            expectedTrack: track,
-                          ),
+              ),
+              itemBuilder: (context, index) {
+                final track = snapshot.tracks[index];
+                final isCurrent = index == snapshot.currentIndex;
+                return AutoScrollTag(
+                  key: ValueKey(
+                    '${track.platform}:${track.id}:${identityHashCode(track)}',
+                  ),
+                  controller: _scroll,
+                  index: index,
+                  child: QueueSwipeTile(
+                    onRemove: () => unawaited(
+                      _operate(
+                        () => player.removeAt(
+                          index,
+                          workspace: snapshot.workspace,
+                          expectedTrack: track,
                         ),
                       ),
-                      child: BakaCard(
-                        insideMargin: EdgeInsets.zero,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap:
-                              _working ||
-                                  !(_canPlay(track) ||
-                                      (_isActive(snapshot) &&
-                                          isCurrent &&
-                                          player.continuingCurrentInLocal))
-                              ? null
-                              : () => unawaited(
-                                  _operate(
-                                    () => _isActive(snapshot)
-                                        ? _selectTrack(
-                                            index,
-                                            snapshot.currentIndex,
-                                          )
-                                        : _adopt(snapshot, index: index),
-                                    playback: true,
-                                  ),
+                    ),
+                    child: BakaCard(
+                      insideMargin: EdgeInsets.zero,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap:
+                            _working ||
+                                !(_canPlay(track) ||
+                                    (_isActive(snapshot) &&
+                                        isCurrent &&
+                                        player.continuingCurrentInLocal))
+                            ? null
+                            : () => unawaited(
+                                _operate(
+                                  () => _isActive(snapshot)
+                                      ? _selectTrack(
+                                          index,
+                                          snapshot.currentIndex,
+                                        )
+                                      : _adopt(snapshot, index: index),
+                                  playback: true,
                                 ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-                            child: Row(
-                              children: [
-                                Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    TrackArtwork(
-                                      url: _artwork(track),
-                                      size: 48,
-                                    ),
-                                    if (isCurrent)
-                                      Container(
-                                        width: 48,
-                                        height: 48,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black45,
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          _isActive(snapshot)
-                                              ? Icons.graphic_eq_rounded
-                                              : Icons.bookmark_rounded,
-                                          color: Colors.white,
-                                        ),
+                              ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                          child: Row(
+                            children: [
+                              Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  TrackArtwork(url: _artwork(track), size: 48),
+                                  if (isCurrent)
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: BoxDecoration(
+                                        color: Colors.black45,
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
-                                  ],
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
+                                      child: Icon(
+                                        _isActive(snapshot)
+                                            ? Icons.graphic_eq_rounded
+                                            : Icons.bookmark_rounded,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      track.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textStyles.body1.copyWith(
+                                        color: isCurrent
+                                            ? theme.colors.primary
+                                            : theme.colors.onSurface,
+                                      ),
+                                    ),
+                                    if (_subtitle(track).isNotEmpty) ...[
+                                      const SizedBox(height: 3),
                                       Text(
-                                        track.title,
+                                        _subtitle(track),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: theme.textStyles.body1.copyWith(
-                                          color: isCurrent
-                                              ? theme.colors.primary
-                                              : theme.colors.onSurface,
+                                        style: theme.textStyles.body2.copyWith(
+                                          color: theme
+                                              .colors
+                                              .onSurfaceVariantSummary,
                                         ),
                                       ),
-                                      if (_subtitle(track).isNotEmpty) ...[
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          _subtitle(track),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textStyles.body2
-                                              .copyWith(
-                                                color: theme
-                                                    .colors
-                                                    .onSurfaceVariantSummary,
-                                              ),
-                                        ),
-                                      ],
                                     ],
-                                  ),
+                                  ],
                                 ),
-                                if (!track.isLocal &&
-                                    (widget.localWorkspace ||
-                                        !_isActive(snapshot) ||
-                                        player
-                                                .workspace
-                                                ?.snapshot
-                                                ?.networkAllowed ==
-                                            false))
-                                  IconButton(
-                                    tooltip: tr('从列表移除'),
-                                    onPressed: _working
-                                        ? null
-                                        : () => unawaited(
-                                            _operate(
-                                              () => player.removeAt(
-                                                index,
-                                                workspace: snapshot.workspace,
-                                                expectedTrack: track,
-                                              ),
+                              ),
+                              if (!track.isLocal &&
+                                  (widget.localWorkspace ||
+                                      !_isActive(snapshot) ||
+                                      player
+                                              .workspace
+                                              ?.snapshot
+                                              ?.networkAllowed ==
+                                          false))
+                                IconButton(
+                                  tooltip: tr('从列表移除'),
+                                  onPressed: _working
+                                      ? null
+                                      : () => unawaited(
+                                          _operate(
+                                            () => player.removeAt(
+                                              index,
+                                              workspace: snapshot.workspace,
+                                              expectedTrack: track,
                                             ),
                                           ),
-                                    icon: const Icon(
-                                      Icons.remove_circle_outline,
-                                    ),
-                                  )
-                                else ...[
-                                  if (!track.isLocal)
-                                    MusicVideoBadge(track: track),
-                                  IconButton(
-                                    tooltip: tr("歌曲选项"),
-                                    onPressed: () => showTrackActions(
-                                      this.context,
-                                      track,
-                                      onFeedback: _snackbar.showSnackbar,
-                                      onRemove: () => player.removeAt(
-                                        index,
-                                        workspace: snapshot.workspace,
-                                        expectedTrack: track,
-                                      ),
-                                    ),
-                                    icon: const Icon(Icons.more_vert_rounded),
-                                  ),
-                                ],
-                                ReorderableDragStartListener(
-                                  index: index,
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Icon(
-                                      Icons.drag_handle_rounded,
-                                      color:
-                                          theme.colors.onSurfaceVariantSummary,
+                                        ),
+                                  icon: const Icon(Icons.remove_circle_outline),
+                                )
+                              else ...[
+                                if (!track.isLocal)
+                                  MusicVideoBadge(track: track),
+                                IconButton(
+                                  tooltip: tr("歌曲选项"),
+                                  onPressed: () => showTrackActions(
+                                    this.context,
+                                    track,
+                                    onFeedback: _snackbar.showSnackbar,
+                                    onRemove: () => player.removeAt(
+                                      index,
+                                      workspace: snapshot.workspace,
+                                      expectedTrack: track,
                                     ),
                                   ),
+                                  icon: const Icon(Icons.more_vert_rounded),
                                 ),
                               ],
-                            ),
+                              ReorderableDragStartListener(
+                                index: index,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Icon(
+                                    Icons.drag_handle_rounded,
+                                    color: theme.colors.onSurfaceVariantSummary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

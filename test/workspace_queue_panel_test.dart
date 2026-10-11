@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:baka_music/features/queue/player_queue_page.dart';
+import 'package:baka_music/widgets/alphabetic_rail.dart';
 import 'package:baka_music/features/library/library_page.dart';
 import 'package:baka_music/features/queue/queue_swipe_tile.dart';
 import 'package:baka_music/features/queue/workspace_queue_selector.dart';
@@ -243,6 +244,7 @@ void main() {
   }
 
   Future<void> viewOnline(WidgetTester tester) async {
+    expect(find.byType(AlphabeticRail), findsNothing);
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('workspace-queue-tabs')),
@@ -250,6 +252,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(AlphabeticRail), findsNothing);
   }
 
   void widgetCase(String name, Future<void> Function(WidgetTester) body) =>
