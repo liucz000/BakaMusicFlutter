@@ -397,7 +397,7 @@ impl Owner {
                 let library =
                     Library::open(directory.join("local_library.db")).map_err(|e| e.to_string())?;
                 let handle = NEXT_HANDLE
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                         value.checked_add(1)
                     })
                     .map_err(|_| "local_library_handle_exhausted")?
@@ -692,7 +692,9 @@ impl Owner {
                     return Err("local_library_directory_root_mismatch".into());
                 }
                 let token = NEXT_HANDLE
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                        value.checked_add(1)
+                    })
                     .map_err(|_| "local_library_handle_exhausted")?
                     .to_string();
                 let scan = baka_local_library::directory_import::DirectoryImport::start(

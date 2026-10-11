@@ -36,11 +36,15 @@ if not exist "%NDK_TOOLCHAIN%\llvm-ar.exe" (
   exit /b 3
 )
 
-where flutter >nul 2>nul
+set "FLUTTER_RESOLUTION=%TEMP%\baka-flutter-%RANDOM%-%RANDOM%.txt"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0resolve-flutter.ps1" -ProjectRoot "%PROJECT_ROOT%" > "%FLUTTER_RESOLUTION%"
 if errorlevel 1 (
-  echo [ERROR] flutter was not found in PATH.
+  del /q "%FLUTTER_RESOLUTION%" >nul 2>nul
   exit /b 4
 )
+set /p "FLUTTER_COMMAND=" < "%FLUTTER_RESOLUTION%"
+del /q "%FLUTTER_RESOLUTION%" >nul 2>nul
+echo [SDK] %FLUTTER_COMMAND%
 
 where cargo >nul 2>nul
 if errorlevel 1 (
@@ -73,7 +77,7 @@ if errorlevel 1 (
 
 echo [3/3] Building Flutter %BUILD_MODE% APK for arm64-v8a...
 pushd "%PROJECT_ROOT%"
-call flutter build apk --%BUILD_MODE% --target-platform android-arm64 --split-per-abi
+call "%FLUTTER_COMMAND%" build apk --%BUILD_MODE% --target-platform android-arm64 --split-per-abi
 if errorlevel 1 (
   set "RESULT=!ERRORLEVEL!"
   popd

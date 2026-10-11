@@ -7,7 +7,7 @@
 - Media3 四个直接播放模块统一 1.11.1；实际 Android debugRuntimeClasspath 的 common/container/database/datasource/decoder/exoplayer/DASH/HLS/RTSP/SmoothStreaming/extractor 全部解析到 1.11.1，video_player 不再将部分播放链留在 1.9.2。保留观察 renderer、源确认、原 FD ALAC/大帧 FLAC 转换；不宣称此升级单独修复了设备 FLAC MediaCodec 输入缓冲问题。
 - Android 主工程和两个音频插件 AGP 统一 9.4.1，Kotlin 工具版本 2.4.21；主 Gradle wrapper 9.8.1，audio_service 独立 wrapper 同步 9.8.1；发行包校验值来自官方分发端点，主 wrapper bootstrap 也重新生成并核对 JAR SHA-256 与官方元数据一致。音频插件 compileSdk 37，AndroidX media 1.8.0、core 1.19.1。应用 targetSdk/minSdk 和版本号 0.2.0+1 不因依赖升级改变。
 - Flutter 验证 SDK 与 Apple CI 固定版本升级至 3.47.7（官方稳定发布 tag），Dart 最低版本 3.13.5；使用独立 SDK，不替换全局默认 Flutter 安装。image 4.12.0、archive 4.5.1，其他 pub 依赖重解并保持锁文件。Miuix 上游 HEAD 仍为已锁定完整 SHA，just_audio 0.10.6/audio_service 0.18.19 上游仍是当前版本，保留应用补丁而非覆盖整个目录。
-- Rust 工具链固定至 1.99.0；工作区声明的最低 Rust 1.93 不变。更新可兼容的传递依赖；getrandom 0.4.3、base64 0.23.1、sha1 0.11.0、ogg 0.9.2、HLS AES 0.9.3/CBC 0.2.1、xml-rs 1.0.0、lofty 0.25.4、uuid 1.28.0。随机字节 API 改为 fill，HLS 迁移到新 BlockModeEncrypt/Decrypt API，SHA-1 与现有摘要统一同代 trait；未更改加密格式或原文件播放政策。
+- Rust 工具链与工作区最低版本统一为 1.99.0。三处原子 fetch_update 更新为 try_update，保留 Relaxed ordering、溢出检查与错误处理。更新可兼容的传递依赖；getrandom 0.4.3、base64 0.23.1、sha1 0.11.0、ogg 0.9.2、HLS AES 0.9.3/CBC 0.2.1、xml-rs 1.0.0、lofty 0.25.4、uuid 1.28.0。随机字节 API 改为 fill，HLS 迁移到新 BlockModeEncrypt/Decrypt API，SHA-1 与现有摘要统一同代 trait；未更改加密格式或原文件播放政策。
 
 ## 暂未升级的明确边界
 
@@ -26,12 +26,21 @@
 - Flutter 3.47.7 / Dart 3.13.5：pub get --enforce-lockfile 成功；flutter analyze --no-pub --no-fatal-infos 无错误/警告，保留 just_audio 7 条既有 use_super_parameters 提示。全项目串行测试 1551 通过、7 失败：library_workspace_test 5 项旧 PageStorageKey 查找、localization_test 1 项文案、lx_plugin_routing_test 1 项能力断言，与此前已记录失败相同。新增两项 Android 依赖一致性测试通过，三项导航回归文件包含在全量运行内。
 - Rust 1.99.0：cargo test --workspace --locked --tests --no-fail-fast -- --test-threads=1 实际 574 通过、10 失败、7 ignored。失败涉及 plugin-host 的本地 HTTP、代理/源探测与网络验收；未宣称全量 Rust 通过。独立 detached 基线 db1d91d / Rust 1.93.1 / 原锁文件全量对照为 578 通过、6 失败、7 ignored，同样包含 HTTP/源探测失败，但这不能抵消升级分支的失败。定向重试中 axios_compat、kw_lyric_probe 成功，lib HTTP 失败名称随运行变化；诊断观察到本机 HTTP 超时。Tokio 1.53.1/1.53.2 对照未建立稳定因果，因此恢复最新兼容 1.53.2，未凭单次成功做版本归因。仍需在稳定网络/主机环境复验，不能据此宣称在线所有源零回归。
 - 实际原 FLAC 独立验证：在 1.99.0 上重新显式运行 original_flac_matches_independent_pcm_decode，1 项通过；全曲 Rust PCM_s24le SHA-256 与 FFmpeg 独立解码一致。主机测试不作为扬声器或硬件 24-bit 输出证据。
-- Rust Windows FFI 库、Android ARM64/x86_64 release 原生库构建成功；cargo fmt --check、Dart 格式、git diff --check 与 python scripts/ios_ffi.py check（41 个生产符号）通过。Rust 1.99 新增 fetch_update 弃用提示，保留兼容 MSRV 1.93 的调用；既有 video_download 测试辅助函数警告未作无关清理。
+- Rust Windows FFI 库、Android ARM64/x86_64 release 原生库构建成功；cargo fmt --check、Dart 格式、git diff --check 与 python scripts/ios_ffi.py check（41 个生产符号）通过。后续构建修复已替换三处 fetch_update 弃用调用；既有 video_download 测试辅助函数警告未作无关清理。
+
 - Android debug Gradle 构建通过，最终 Flutter 3.47.7 双 ABI release APK 构建通过（240.3 秒，36.4 MB）。aapt 确认应用 0.2.0、构建号 2001、compileSdk/targetSdk 37、minSdk 24 和 ARM64/x86_64。2001 仅为覆盖已安装测试版本的构建命令参数，pubspec 的 0.2.0+1 未改动。初次下载曾遇 JVM TLS 握手失败，使用当前命令的代理参数重试成功；没有把代理/机器配置写入项目。
 - 已在 2512BPNDAC、Android 17/API 37 上保留数据覆盖安装 release；实际运行日志确认 AndroidXMedia3/1.11.1。原报告 FLAC 播放后暂停测得 30749 ms，继续播放后暂停为 48203 ms；192000 Hz / 双声道 AudioTrack 正常工作，当前进程未发现原 Buffer too small / Playback error。保留 Rust 原 FD 大帧 FLAC 兼容路径，未证明系统 FLAC 解码器已被此升级修复。AudioTrack 仍为 PCM16，不宣称硬件 24-bit bit-perfect；未执行物理音频采集、拖动 seek 或完整 P0 设备矩阵。
 - AndroidX media 1.8.0 会提示现有 MediaSessionCompat 等 API deprecated，AGP 提示旧 DSL/variant API 将来移除；编译成功不等于这些架构已迁移到新的 Media3 service API。Apple 构建/模拟器/设备未执行，Windows ABI 检查与 Android 证据不能替代 Apple 验证。
 
+## 构建入口 SDK 修复（2026-10-11）
+
+- 根因：新版 SDK 只用于上一轮显式构建，原 ARM64 批处理仍调用 PATH 中的 Flutter 3.47.2 / Dart 3.13.2，与 pubspec 的 3.47.7 / 3.13.5 最低约束冲突。
+- 修复：两份 Windows Android 构建脚本共用 resolve-flutter.ps1，按显式参数（正式版脚本）、BAKA_FLUTTER_SDK、local.properties、PATH 的顺序选择 SDK，并在 Rust 编译前读取实际机器版本、校验最低版本和 Dart 主版本。不接受 prerelease、不静默回退不存在的指定 SDK；所有 analyze/test/clean/build 命令使用同一绝对路径。NDK 自动检测也依据选中的 Flutter，不再混用旧 SDK。锁文件 SDK 范围同步 pubspec，不降级依赖，不覆盖全局 Flutter 安装。
+- 主机回归：SDK 选择 6 项与 Android 音频依赖一致性 2 项共 8 项通过，覆盖带空格路径、配置优先级、旧 SDK 在 Rust 编译前退出、Dart 不匹配和 prerelease 拒绝。Rust core 63、local-library 67、FFI 290 项共 420 项通过；新增弃用提示消失，既有测试辅助函数 dead_code 警告保留。Dart 定向静态分析、Rust 格式、差异检查、41 个 iOS FFI 符号检查通过。
+- 原入口实测：scripts/build-arm64-v8a.bat release 自动选中已配置 Flutter 3.47.7，ARM64 Rust release 构建 1m52s，无本次三处弃用警告；assembleRelease 147.5s 成功，输出 app-arm64-v8a-release.apk（20.1 MB）。未安装该包、不覆盖当前设备测试数据；不新增设备播放或 Apple 证明。上一轮全量失败边界不因定向回归而关闭。
+
 ## pub 直接依赖快照
+
 
 SDK/path/git 依赖另见上文与 pubspec.yaml；完整传递依赖以 pubspec.lock 为准，未列出的传递项亦执行 pub outdated --show-all 检查。
 

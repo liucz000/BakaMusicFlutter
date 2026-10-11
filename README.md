@@ -13,6 +13,8 @@
 
 开发使用 Flutter 3.47.7 / Dart 3.13.5 和固定 Rust 1.99.0；Android 播放链使用 Media3 1.11.1。完整依赖复核、已升级项与尚需大版本迁移的组件见 [依赖升级记录](docs/DEPENDENCY_UPGRADE.md)。
 
+Windows Android 构建入口在编译 Rust 前检查实际 Flutter/Dart 版本；依次选择显式 `build-release.ps1 -FlutterSdk` 参数、`BAKA_FLUTTER_SDK`、`android/local.properties` 的 `flutter.sdk`、PATH。多个 SDK 并存时可设置 `$env:BAKA_FLUTTER_SDK='你的 Flutter SDK 根目录'`；批处理 `scripts/build-arm64-v8a.bat` 同样使用该环境变量，不再绕过项目 SDK 配置调用旧 PATH 版本。旧 SDK 会提前报错，不会降低项目 SDK 约束或改动其他项目的 Flutter 安装。
+
 ## 点歌与播放队列
 
 音质偏好行显示 `Master` 等短名称，展开 Miuix 选择面板后显示完整音质名称；说明简化为「不可用时自动降级」。

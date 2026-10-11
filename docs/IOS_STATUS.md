@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 共享构建工具链修复（2026-10-11）
+
+- 已实现（this commit）：三处 Rust 原子 API 改为 try_update，将最低 Rust 声明对齐固定 1.99 工具链；不更改 FFI ABI。Android 构建入口统一选择已配置的 Flutter SDK，并提前校验 Dart/Flutter 版本。
+- 已验证（Windows host）：Rust core/local-library/FFI 420 项、Flutter SDK/音频依赖 8 项通过；定向静态分析、Rust 格式和 41 个生产 FFI 符号检查通过。原 ARM64 批处理 release 打包成功，相关原子 API 弃用警告消失；已有全量 HTTP/Flutter 失败仍见 DEPENDENCY_UPGRADE.md。
+- 待 Apple 验证：未执行 Apple 构建、XCFramework 重建或设备测试；不将主机/Android 打包当作 Apple 证明。既有 parity 与免费账户签名/续签限制不变。
+
 ## 全项目依赖复核（2026-10-11）
 
 - 已实现（本提交）：Flutter/Dart 最低开发环境 3.47.7/3.13.5，Apple unsigned CI 固定 Flutter 3.47.7，Rust 工具链固定 1.99.0；更新兼容 pub/Cargo 依赖并适配随机数、摘要和 HLS AES/CBC API。保留 Apple QuickJS bindgen 修复、音频插件补丁和原有 FFI ABI；未删除 patch 或强制覆盖尚不兼容的大版本。

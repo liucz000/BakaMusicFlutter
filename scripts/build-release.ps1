@@ -3,6 +3,7 @@ param(
     [ValidateSet('All', 'AppBundle', 'Apk')]
     [string]$Format = 'All',
     [string]$Ndk,
+    [string]$FlutterSdk,
     [switch]$Clean,
     [switch]$SkipChecks,
     [switch]$DisableDartObfuscation,
@@ -18,6 +19,8 @@ $AndroidRoot = Join-Path $ProjectRoot 'android'
 $RustRoot = Join-Path $ProjectRoot 'rust'
 $LocalPropertiesPath = Join-Path $AndroidRoot 'local.properties'
 $KeyPropertiesPath = Join-Path $AndroidRoot 'key.properties'
+$FlutterCommand = & (Join-Path $PSScriptRoot 'resolve-flutter.ps1') -ProjectRoot $ProjectRoot -FlutterSdk $FlutterSdk
+if (-not $FlutterCommand) { throw 'Flutter SDK validation failed.' }
 
 function Invoke-Checked {
     param(
@@ -61,9 +64,9 @@ function Resolve-NdkPath {
     $sdk = if ($local.ContainsKey('sdk.dir')) { $local['sdk.dir'] } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $null }
     if (-not $sdk) { throw 'Set ANDROID_HOME or pass -Ndk.' }
 
-    $flutterSdk = if ($local.ContainsKey('flutter.sdk')) { $local['flutter.sdk'] } else { $null }
-    if ($flutterSdk) {
-        $extension = Join-Path $flutterSdk 'packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt'
+    $selectedFlutterSdk = Split-Path -Parent (Split-Path -Parent $FlutterCommand)
+    if ($selectedFlutterSdk) {
+        $extension = Join-Path $selectedFlutterSdk 'packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt'
         if (Test-Path -LiteralPath $extension) {
             $match = Select-String -LiteralPath $extension -Pattern 'val ndkVersion(?:\s*:\s*\w+)?\s*=\s*"([^"]+)"' | Select-Object -First 1
             if ($match) {
@@ -119,13 +122,13 @@ $dartSymbols = Join-Path $releaseRoot 'dart-symbols'
 New-Item -ItemType Directory -Path $dartSymbols -Force | Out-Null
 
 if ($Clean) {
-    Invoke-Checked 'flutter' @('clean') $ProjectRoot
+    Invoke-Checked $FlutterCommand @('clean') $ProjectRoot
     Invoke-Checked 'cargo' @('clean') $RustRoot
 }
 
 if (-not $SkipChecks) {
-    Invoke-Checked 'flutter' @('analyze') $ProjectRoot
-    Invoke-Checked 'flutter' @('test') $ProjectRoot
+    Invoke-Checked $FlutterCommand @('analyze') $ProjectRoot
+    Invoke-Checked $FlutterCommand @('test') $ProjectRoot
     Invoke-Checked 'cargo' @('test', '--workspace', '--locked') $RustRoot
 }
 
@@ -163,10 +166,10 @@ if (-not $DisableDartObfuscation) {
 }
 
 if ($Format -in @('All', 'AppBundle')) {
-    Invoke-Checked 'flutter' (@('build', 'appbundle') + $commonFlutterArguments) $ProjectRoot
+    Invoke-Checked $FlutterCommand (@('build', 'appbundle') + $commonFlutterArguments) $ProjectRoot
 }
 if ($Format -in @('All', 'Apk')) {
-    Invoke-Checked 'flutter' (@('build', 'apk', '--split-per-abi') + $commonFlutterArguments) $ProjectRoot
+    Invoke-Checked $FlutterCommand (@('build', 'apk', '--split-per-abi') + $commonFlutterArguments) $ProjectRoot
 }
 
 $packageDirectory = Join-Path $releaseRoot 'packages'

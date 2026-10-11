@@ -159,7 +159,7 @@ impl Default for Workspace {
     fn default() -> Self {
         Self {
             session: NEXT_SESSION
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                     value.checked_add(1)
                 })
                 .expect("workspace session space exhausted"),
