@@ -5,6 +5,7 @@ import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/ui/adaptive/adaptive_page_body.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
+import 'package:baka_music/ui/shell/retained_tab_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,99 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  for (final brightness in Brightness.values) {
+    for (final size in [const Size(390, 844), const Size(844, 390)]) {
+      for (final reduced in [false, true]) {
+        testWidgets(
+          'local tabs share sliding motion: $brightness $size reduced=$reduced',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final built = <int>{};
+            await tester.pumpWidget(
+              MiuixTheme(
+                data: brightness == Brightness.dark
+                    ? MiuixThemeData.dark()
+                    : MiuixThemeData.light(),
+                child: MaterialApp(
+                  theme: ThemeData(brightness: brightness),
+                  builder: (context, child) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(disableAnimations: reduced),
+                    child: child!,
+                  ),
+                  home: LocalWorkspaceShell(
+                    miniPlayer: const SizedBox(
+                      height: 56,
+                      child: Text('motion-player'),
+                    ),
+                    pageBuilder: (_, index, _) {
+                      built.add(index);
+                      return SizedBox.expand(
+                        key: ValueKey('motion-page-$index'),
+                        child: ColoredBox(
+                          color: index.isEven ? Colors.blue : Colors.green,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(built, {0});
+            final viewport = tester.getRect(find.byType(RetainedTabView));
+            final player = tester.getRect(find.text('motion-player'));
+            final navigationPrefix = size.width < size.height
+                ? 'local-tab-'
+                : 'local-navigation-rail-';
+            Finder page(int index) =>
+                find.byKey(ValueKey('motion-page-$index'));
+            await tester.tap(find.byKey(ValueKey('${navigationPrefix}1')));
+            await tester.pump();
+            expect(built, {0, 1});
+            if (reduced) {
+              expect(page(0), findsNothing);
+              expect(tester.getRect(page(1)), viewport);
+            } else {
+              expect(tester.getRect(page(0)), viewport);
+              expect(tester.getRect(page(1)).left, viewport.right);
+              await tester.pump(const Duration(milliseconds: 160));
+              final outgoing = tester.getRect(page(0));
+              final incoming = tester.getRect(page(1));
+              expect(outgoing.left, lessThan(viewport.left));
+              expect(incoming.left, greaterThan(viewport.left));
+              expect(incoming.left, lessThan(viewport.right));
+              expect(outgoing.right, closeTo(incoming.left, .01));
+              await tester.tap(find.byKey(ValueKey('${navigationPrefix}2')));
+              await tester.pump();
+              expect(tester.getRect(page(1)).left, closeTo(incoming.left, .01));
+            }
+            await tester.pumpAndSettle();
+            final selected = reduced ? 1 : 2;
+            expect(tester.getRect(page(selected)), viewport);
+            await tester.tap(find.byKey(ValueKey('${navigationPrefix}0')));
+            await tester.pump();
+            if (!reduced) {
+              expect(tester.getRect(page(selected)), viewport);
+              expect(tester.getRect(page(0)).right, viewport.left);
+              await tester.pump(const Duration(milliseconds: 160));
+              final outgoing = tester.getRect(page(selected));
+              final incoming = tester.getRect(page(0));
+              expect(outgoing.left, greaterThan(viewport.left));
+              expect(incoming.left, lessThan(viewport.left));
+              expect(incoming.right, closeTo(outgoing.left, .01));
+            }
+            await tester.pumpAndSettle();
+            expect(tester.getRect(page(0)), viewport);
+            expect(tester.getRect(find.text('motion-player')), player);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  }
   for (final brightness in Brightness.values) {
     for (final size in [const Size(390, 844), const Size(844, 390)]) {
       testWidgets(

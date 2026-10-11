@@ -195,3 +195,11 @@ UI 设备验收 debug APK build 4018（android-x64、BAKA_LOCAL_STARTUP/BAKA_STA
 ## 2026-10-07：移除音乐库重复队列入口
 
 按用户要求删除在线音乐库顶部的「播放队列」卡片。歌曲播放、队列面板与 minibar 原有队列入口保留；移除页面入口不清除已保存队列、不触发自动播放。旧文档中该卡片的设备记录属于历史实现，不能再作为当前入口说明。
+
+## 2026-10-11：本地四页切换复用在线转场
+
+本次修正工作包 2 的同一 App 体验差异：首页／音乐／音乐库／设置此前由 IndexedStack 硬切，现在直接复用在线 AppShell 的 RetainedTabView，采用相同的 460ms 水平滑动与 easeInOutCubicEmphasized 曲线。底部导航和横屏侧栏走同一转场；迷你播放器及导航保持固定。页面按首次访问构建并保留编辑与滚动状态，快速连续选页从当前位移接续，系统禁用动画时立即切换。播放意图撤销、标签返回历史及弹窗返回优先级保持原有逻辑；不改变音乐源、队列或模式启动策略。
+
+主机验证：`flutter test --no-pub test/local_workspace_shell_test.dart test/retained_tab_view_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`，48 项通过。新增 8 项本地切页回归，覆盖明暗、横竖屏、减少动画、首帧与中间帧、正反向移动、快速重选、懒构建及播放器位置。`flutter test --no-pub test/local_playlists_page_test.dart test/workspace_shell_test.dart test/local_track_list_test.dart`，75 项通过，包含真实 WorkspaceShell 祖先下弹窗关闭及下一次返回、草稿与歌曲搜索；歌单测试有非失败的拖动命中提示。变更的两个 Dart 文件 `flutter analyze --no-pub` 无问题，格式与 `git diff --check` 通过。
+
+以上为本提交的主机证据，尚未新增模拟器或真机动画录屏证明。完整播放／重启、后台／中断、外置卷与请求观测等既有 P0 发布阻塞保持待验，本次不宣称 P0 闭合。

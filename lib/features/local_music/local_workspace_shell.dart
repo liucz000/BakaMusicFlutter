@@ -7,6 +7,7 @@ import '../../widgets/baka_menu.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/shell/workspace_navigation_rail.dart';
 import '../../ui/shell/workspace_content_body.dart';
+import '../../ui/shell/retained_tab_view.dart';
 
 import '../../l10n/app_locale.dart';
 import 'local_playback_intent.dart';
@@ -30,7 +31,6 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
   ModalRoute<dynamic>? _route;
   int _selected = 0;
   int _playIntentRevision = 0;
-  final _visited = <int>{0};
   final _railState = MiuixNavigationRailState(
     initialValue: MiuixNavigationRailValue.expanded,
   );
@@ -103,7 +103,6 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
     setState(() {
       _selected = index;
       _playIntentRevision++;
-      _visited.add(index);
     });
     _syncTabHistory();
   }
@@ -169,7 +168,7 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                         bottomOffset: MediaQuery.viewPaddingOf(context).bottom,
                         child: LocalPlaybackIntent(
                           revision: _playIntentRevision,
-                          child: IndexedStack(
+                          child: RetainedTabView(
                             index: _selected,
                             children: [
                               for (
@@ -177,15 +176,12 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                                 index < _labels.length;
                                 index++
                               )
-                                TickerMode(
-                                  enabled: index == _selected,
-                                  child: _visited.contains(index)
-                                      ? widget.pageBuilder(
-                                          context,
-                                          index,
-                                          _select,
-                                        )
-                                      : const SizedBox.shrink(),
+                                Builder(
+                                  builder: (context) => widget.pageBuilder(
+                                    context,
+                                    index,
+                                    _select,
+                                  ),
                                 ),
                             ],
                           ),
