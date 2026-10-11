@@ -434,7 +434,7 @@ fn register(
     extension: &str,
 ) -> Result<Value> {
     let mut random = [0u8; 16];
-    getrandom::getrandom(&mut random).map_err(|_| "Cannot create stream token")?;
+    getrandom::fill(&mut random).map_err(|_| "Cannot create stream token")?;
     let token = hex::encode(random);
     {
         let mut sessions = shared.sessions.lock().unwrap_or_else(|e| e.into_inner());

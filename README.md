@@ -11,6 +11,8 @@
 
 不降低视觉效果的性能排查、优化对照和验证边界见 [性能优化记录](docs/PERFORMANCE_OPTIMIZATION.md)。
 
+开发使用 Flutter 3.47.7 / Dart 3.13.5 和固定 Rust 1.99.0；Android 播放链使用 Media3 1.11.1。完整依赖复核、已升级项与尚需大版本迁移的组件见 [依赖升级记录](docs/DEPENDENCY_UPGRADE.md)。
+
 ## 点歌与播放队列
 
 音质偏好行显示 `Master` 等短名称，展开 Miuix 选择面板后显示完整音质名称；说明简化为「不可用时自动降级」。

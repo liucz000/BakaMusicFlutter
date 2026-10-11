@@ -112,7 +112,7 @@ fn store(
             .ok_or("cloud_backup_invalid_title")?
             .trim();
         let mut nonce = [0u8; 16];
-        getrandom::getrandom(&mut nonce).map_err(|_| "cloud_backup_identity_failed")?;
+        getrandom::fill(&mut nonce).map_err(|_| "cloud_backup_identity_failed")?;
         let id = format!(
             "pl-{}",
             nonce

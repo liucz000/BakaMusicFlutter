@@ -9,17 +9,18 @@ publish_to: 'none'
 version: 0.2.0+1
 
 environment:
-  # flutter_miuix requires ^3.12.2; we are on 3.13.2.
-  sdk: ^3.13.2
+  # Keep developer builds aligned with the tested stable SDK and CI.
+  sdk: ^3.13.5
+  flutter: '>=3.47.7'
 
 dependencies:
   flutter:
     sdk: flutter
 
   # dart:ffi helpers (Utf8 marshaling, allocators) for the Rust bridge.
-  ffi: ^2.1.0
+  ffi: ^2.2.0
   # grapheme clusters for karaoke weight-by-visible-char
-  characters: ^1.3.0
+  characters: ^1.4.1
 
   # ---- UI ----
   # Pin the tested revision for reproducible developer and CI builds.
@@ -28,7 +29,7 @@ dependencies:
       url: https://github.com/ChuxinNeko/flutter_miuix
       ref: 3c6f64d7f49753ce58d16ea6f9149459962fe916
 
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^1.0.9
   dynamic_color: ^1.9.0
   scroll_to_index: ^3.0.1
 
@@ -36,25 +37,25 @@ dependencies:
   cached_network_image: ^4.0.4
   # Desktop image selection; mobile uses the system photo library.
   file_selector: ^1.1.0
-  image_picker: ^1.2.3
-  image_picker_android: ^0.8.13+23
-  image_picker_platform_interface: ^2.11.1
+  image_picker: ^1.2.4
+  image_picker_android: ^0.8.13+25
+  image_picker_platform_interface: ^2.11.2
   # Pure-Dart decode so cover color extraction can run in a real isolate.
   # (dart:ui decode cannot cross an isolate boundary.)
-  image: ^4.3.0
+  image: ^4.12.0
 
   # ---- storage ----
   # SQLite, not Hive: backup schema v3 must preserve the original JSON scalar
   # type of plugin track ids (number vs string) or word-by-word lyrics break.
-  sqflite: ^2.4.1
-  shared_preferences: ^2.3.5
+  sqflite: ^2.4.4+1
+  shared_preferences: ^2.5.6
   path: ^1.9.1
-  path_provider: ^2.1.5
+  path_provider: ^2.1.6
 
   # ---- playback (D7: platform-side player) ----
   just_audio:
     path: third_party/just_audio
-  video_player: ^2.10.0
+  video_player: ^2.14.1
   audio_service:
     path: third_party/audio_service
   # becomingNoisy（拔耳机暂停）等音频会话事件
@@ -62,7 +63,7 @@ dependencies:
 
   # ---- misc ----
   package_info_plus: ^10.2.2
-  url_launcher: ^6.3.2
+  url_launcher: ^6.3.3
   permission_handler: ^13.0.2
   flutter_localizations:
     sdk: flutter
@@ -71,8 +72,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  sqflite_common_ffi: ^2.4.2+1
-  analyzer: ^14.4.0
+  sqflite_common_ffi: ^2.4.3
+  analyzer: ^14.5.0
 
 flutter:
   uses-material-design: true

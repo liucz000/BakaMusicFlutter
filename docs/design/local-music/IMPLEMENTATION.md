@@ -1,5 +1,13 @@
 # 本地音乐正式开发进度
 
+## 2026-10-11：依赖升级后的原文件播放 P0 回归
+
+本轮对应已有原文件播放与浏览/共享集合门槛，不扩展 P0：Media3 升至 1.11.1，Android 构建链、Flutter/Rust 工具链及可兼容组件同步更新。继续保留 Rust 原 FD ALAC/大帧 FLAC 路径、歌曲来源身份、队列和封面缓存，不复制音乐、不以升级为由移除兼容补丁。未迁移的大版本与依赖约束见 docs/DEPENDENCY_UPGRADE.md，不能宣称全部组件已经最新。
+
+主机：Flutter 3.47.7 全量 1551 通过、7 项此前已记录失败，含两项新增音频依赖一致性和三项转场回归文件；Rust 1.99 全量 574 通过、10 HTTP/网络相关失败，旧锁基线也有 6 失败，仍需稳定环境复验。原报告 FLAC 全曲 PCM_s24le 与 FFmpeg 独立哈希再次一致，Windows FFI 与 Android ARM64/x86_64 原生库、双 ABI release APK 构建通过。主机证据不替代设备/物理音频证据。
+
+设备：Android 17/API 37 保留用户数据覆盖安装 0.2.0 / 构建 2001，确认运行 Media3 1.11.1；原 FLAC 暂停位置从 30749 ms 推进至 48203 ms，192 kHz 双声道 AudioTrack 正常，当前进程没有原缓冲不足/播放错误。保留 Rust FLAC 兼容链，不宣称平台 FLAC 解码器已修复，也不宣称 PCM16 AudioTrack 是硬件 24-bit bit-perfect。全 P0 原文件提供者、曲库浏览/刷新、完整 seek/后台等矩阵仍未全部关闭；Apple 新依赖/工具链运行另待验证。上述证据对应本提交。
+
 ## 2026-10-11：Android 本地大帧 FLAC 无法播放 P0 修复
 
 - 对应冻结 P0 的已授权原文件播放门槛。真机 Android 17/API 37、2512BPNDAC、原安装 0.2.0/build 2001，在《歌姫失格 (feat. 初音ミク)》上复现进度停在约 360 ms、AudioTrack 反复暂停/恢复。原文件为 192 kHz、24 bit、双声道 FLAC，平均约 5520 kbps；不是按码率拒绝歌曲。系统 `c2.android.flac.decoder` 将请求的 74214 字节输入缓冲缩为 32768，实际报 `Buffer too small (32768 < 32815)`；没有进入正常持续播放。

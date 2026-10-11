@@ -13,10 +13,10 @@ crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
 rusqlite = { version = "0.40.2", default-features = false, features = ["bundled"] }
-lofty = "0.25.1"
+lofty = "0.25.4"
 tempfile = "3"
 sha2 = "0.11"
-base64 = "0.22"
+base64 = "0.23.1"
 # Wallpaper decoding/resizing is native; Flutter only composites the result.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 serde = { version = "1", features = ["derive"] }
@@ -27,11 +27,11 @@ baka-proxy = { workspace = true }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 m3u8-rs = "6.0"
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc"] }
+aes = "0.9.3"
+cbc = { version = "0.2.1", features = ["alloc"] }
 unicode-segmentation = "1.12"
 cosmic-text = { version = "0.14", optional = true }
-getrandom = "0.2"
+getrandom = "0.4.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
 
 # call_entry is async (plugins await HTTP); the FFI side blocks on it. This

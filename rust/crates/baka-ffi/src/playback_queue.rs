@@ -65,7 +65,7 @@ impl Queue {
         if self.shuffle {
             for i in (1..order.len()).rev() {
                 let mut bytes = [0; 8];
-                getrandom::getrandom(&mut bytes).map_err(|e| e.to_string())?;
+                getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
                 order.swap(i, (u64::from_ne_bytes(bytes) % (i as u64 + 1)) as usize);
             }
             if let Some(index) = self.index {

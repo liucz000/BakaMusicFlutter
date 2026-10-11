@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 全项目依赖复核（2026-10-11）
+
+- 已实现（本提交）：Flutter/Dart 最低开发环境 3.47.7/3.13.5，Apple unsigned CI 固定 Flutter 3.47.7，Rust 工具链固定 1.99.0；更新兼容 pub/Cargo 依赖并适配随机数、摘要和 HLS AES/CBC API。保留 Apple QuickJS bindgen 修复、音频插件补丁和原有 FFI ABI；未删除 patch 或强制覆盖尚不兼容的大版本。
+- 主机/Android 验证：Flutter 全量 1551 通过、7 项既有失败，静态分析无错误/警告；Rust 全量 574 通过、10 项 HTTP/网络相关失败，独立旧锁基线也有 6 失败，不能宣称 Rust 全绿或零回归，须继续稳定环境复验。Windows FFI 库、ARM64/x86_64 原生库与 Android release 构建通过；iOS FFI 41 个生产符号门禁通过。完整依赖快照、网络重试结果、Android 设备证据和兼容边界见 DEPENDENCY_UPGRADE.md。
+- 待 Apple 验证：共享依赖与新工具链下 XCFramework 重建、CI 实际链接、模拟器/设备音频会话、图片/备份、主题及导航仍未执行。Windows/Android 证据不能替代 Apple 验证；既有 parity 与免费账户签名/续签限制不变。下一步在 Apple 环境按 IOS_WORK_PLAN.md 门禁验证，而非标记 iOS 升级完成。
+
 ## 简繁搜索共享 ABI（2026-10-10）
 
 - 已实现（本提交）：Rust 统一简繁搜索键，本地索引、集合筛选及在线插件输入接入；补充 baka_search_text 到 Apple 头文件和符号门禁。保留显示原文，不改语言设置或数据标识。

@@ -1,7 +1,7 @@
 //! Finite HLS downloads: TS or fMP4, master variants, byte ranges and AES-128.
 //! Segment buffers are bounded; no manifest is ever saved as an MP4.
 use super::*;
-use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
 use m3u8_rs::{ByteRange, Key, KeyMethod, Playlist};
 
 fn request(client: &Client, url: Url, source: &Value) -> reqwest::RequestBuilder {
@@ -146,7 +146,7 @@ async fn decrypt(
     }
     cbc::Decryptor::<aes::Aes128>::new_from_slices(&keys[url.as_str()], &iv)
         .map_err(|_| "invalid HLS key")?
-        .decrypt_padded_vec_mut::<Pkcs7>(&bytes)
+        .decrypt_padded_vec::<Pkcs7>(&bytes)
         .map_err(|_| "HLS decryption failed".into())
 }
 
@@ -290,7 +290,7 @@ pub(super) async fn download(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes::cipher::BlockEncryptMut;
+    use aes::cipher::BlockModeEncrypt;
     use std::net::TcpListener;
     #[test]
     fn master_relative_ranges_aes_and_ts_output() {
@@ -304,7 +304,7 @@ mod tests {
         let mut iv = [0u8; 16];
         iv[15] = 5;
         let encrypted = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(&ts);
+            .encrypt_padded_vec::<Pkcs7>(&ts);
         server.set_nonblocking(true).unwrap();
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let seen = calls.clone();

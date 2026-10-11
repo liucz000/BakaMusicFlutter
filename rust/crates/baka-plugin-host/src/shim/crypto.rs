@@ -13,7 +13,7 @@ use aes::cipher::{
 use baka_core::{BakaError, Result};
 use hmac::{Hmac, KeyInit as HmacKeyInit, Mac};
 use md5::{Digest as _, Md5};
-use sha1::{Digest as _, Sha1};
+use sha1::Sha1;
 use sha2::Sha256;
 
 type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;

@@ -104,7 +104,7 @@ fn install_crypto(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 ));
             }
             let mut bytes = vec![0u8; size];
-            getrandom::getrandom(&mut bytes)
+            getrandom::fill(&mut bytes)
                 .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
             Ok(hex::encode(bytes))
         }),

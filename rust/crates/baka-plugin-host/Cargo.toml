@@ -12,8 +12,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1.13"
 unicode-normalization = "0.1"
-xml-rs = "0.8.28"
-base64 = "0.22"
+xml-rs = "1.0"
+base64 = "0.23.1"
 
 # One Runtime + one Context per plugin. The `futures` feature is not optional
 # here: every LX entry point is async (they all await HTTP), so the host has to
@@ -27,13 +27,13 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 url = "2"
 # crypto-js backend (md5/sha1/sha256/hmac + AES-ECB/CBC with Pkcs7)
 md-5 = "0.11"
-sha1 = "0.10"
+sha1 = "0.11"
 sha2 = "0.11"
 hmac = "0.13"
 aes = "0.9"
 cbc = "0.2"
 hex = "0.4"
-getrandom = "0.2"
+getrandom = "0.4.3"
 # pako backend (zlib inflate for KRC lyrics)
 flate2 = "1"
 # he backend
