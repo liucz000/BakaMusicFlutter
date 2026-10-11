@@ -26,6 +26,14 @@
 
 `flutter test --no-pub test/current_track_locator_test.dart test/local_playlists_page_test.dart` 45 项通过；全量测试中的歌词性能、转场、预测返回及横竖屏／明暗回归没有新增失败。没有把无真机帧率数据的操作次数改善描述为保证零掉帧。
 
+## 歌单概览的封面候选分页
+
+共享 LibraryService 查找第一个有效封面时，原来每 32 条使用 OFFSET，深页需要先遍历并跳过前面的位置。现使用最后一条的 position／rowid_index 继续查询，借用既有 idx_pl_tracks 的位置范围，不更改数据库版本、索引或持久化格式。仍按 position、rowid_index 原顺序选择第一个有效封面，保留负位置、同位置并列、损坏 JSON、非字符串／空封面、空歌单和无封面歌单的行为。
+
+新增 130 条负位置／并列候选的真实服务测试，覆盖多页末尾命中、页边界同位置命中和完全无封面；SQLite EXPLAIN QUERY PLAN 断言既有索引与 position 范围生效、没有临时排序。保持 32 条读取预算和不依赖 JSON1 的 Android 系统 SQLite 兼容边界。位置大量相同时仍需检查并列候选，不宣称所有异常分布均为恒定时间，也不把分页改动当成数据库事务快照。
+
+`flutter test --no-pub test/library_artwork_pagination_test.dart test/playlist_import_storage_test.dart test/playlist_order_test.dart test/playlist_sync_test.dart test/playlist_isolate_test.dart` 16 项通过；导入、备份、排序、同步与后台解析结果保持原行为。
+
 ## 本轮验证与已知基线
 
 - `cargo test --manifest-path rust/Cargo.toml --workspace --lib -- --test-threads=1`：设置 `NO_PROXY=127.0.0.1,localhost,::1` 后，六个 crate 合计 488 项通过、1 项既有 live 测试忽略。第一次未设置该变量的全 workspace 运行在 playlist_sync 前后停滞，终止测试进程后重跑完成。初次新增存储等价测试揭示 preserve_order 的字段顺序差异，已修正并通过逐字节对照。

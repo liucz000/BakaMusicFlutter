@@ -748,15 +748,21 @@ class LibraryService {
   // Read bounded pages so finding a cover does not load the entire playlist.
   Future<String?> _playlistArtwork(String playlistId) async {
     const pageSize = 32;
-    for (var offset = 0; ; offset += pageSize) {
+    int? lastPosition;
+    int? lastRow;
+    while (true) {
       final rows = await _database.query(
         'playlist_tracks',
-        columns: ['track_json'],
-        where: 'playlist_id = ?',
-        whereArgs: [playlistId],
+        columns: ['track_json', 'position', 'rowid_index'],
+        where: lastPosition == null
+            ? 'playlist_id = ?'
+            : 'playlist_id = ? AND position >= ? AND '
+                  '(position > ? OR rowid_index > ?)',
+        whereArgs: lastPosition == null
+            ? [playlistId]
+            : [playlistId, lastPosition, lastPosition, lastRow],
         orderBy: 'position, rowid_index',
         limit: pageSize,
-        offset: offset,
       );
       for (final row in rows) {
         try {
@@ -770,6 +776,8 @@ class LibraryService {
         }
       }
       if (rows.length < pageSize) return null;
+      lastPosition = rows.last['position'] as int;
+      lastRow = rows.last['rowid_index'] as int;
     }
   }
 
