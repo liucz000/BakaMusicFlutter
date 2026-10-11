@@ -1,4 +1,5 @@
 //! Authoritative queue, shuffle and repeat state. Flutter holds a UI snapshot.
+use serde::Serialize;
 use serde_json::{Value, json};
 
 #[derive(Clone, Default)]
@@ -13,6 +14,32 @@ pub struct Queue {
     lyric_sources: Vec<Value>,
 }
 impl Queue {
+    pub fn stored(&self, position_ms: i64) -> Result<String, String> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct StoredQueue<'a> {
+            queue: &'a [Value],
+            index: i64,
+            loop_mode: &'static str,
+            shuffle: bool,
+            position_ms: i64,
+            lyric_sources: &'a [Value],
+            lyric_offsets: &'a [Value],
+            artwork_overrides: &'a [Value],
+        }
+        serde_json::to_string(&StoredQueue {
+            artwork_overrides: &self.artwork_overrides,
+            index: self.index.map(|index| index as i64).unwrap_or(-1),
+            loop_mode: ["off", "one", "all"][self.repeat as usize],
+            lyric_offsets: &self.lyric_offsets,
+            lyric_sources: &self.lyric_sources,
+            position_ms,
+            queue: &self.tracks,
+            shuffle: self.shuffle,
+        })
+        .map_err(|error| error.to_string())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tracks.is_empty()
     }
@@ -374,6 +401,28 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn borrowed_storage_is_byte_equivalent_to_snapshot_projection() {
+        let mut queue = Queue::default();
+        for command in [
+            json!({"command":"replace","tracks":[{"platform":"test","raw":{"id":1,"title":"歌曲"}},{"platform":"test","raw":{"id":"1"}}]}),
+            json!({"command":"lyricOffset","platform":"test","id":1,"offsetMs":-600}),
+            json!({"command":"artwork","platform":"test","id":1,"artwork":"file:///cover.png"}),
+            json!({"command":"lyricSource","platform":"test","id":1,"source":{"platform":"lyrics","raw":{"id":"translation"}}}),
+            json!({"command":"shuffle"}),
+            json!({"command":"repeat"}),
+            json!({"command":"play","index":1}),
+            json!({"command":"clear"}),
+        ] {
+            queue.command(&command).unwrap();
+            let state = queue.command(&json!({"command":"snapshot"})).unwrap();
+            let previous = json!({"queue":state["tracks"],"index":state["index"],
+                "loopMode":state["loopMode"],"shuffle":state["shuffle"],"positionMs":12345,
+                "lyricSources":state["lyricSources"],"lyricOffsets":state["lyricOffsets"],"artworkOverrides":state["artworkOverrides"]});
+            assert_eq!(queue.stored(12345).unwrap(), previous.to_string());
+        }
+    }
+
     #[test]
     fn local_restore_is_silent_and_music_resumes_from_start() {
         let mut q = Queue::default();

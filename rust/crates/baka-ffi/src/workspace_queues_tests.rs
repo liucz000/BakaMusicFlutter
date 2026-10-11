@@ -456,3 +456,35 @@ fn completion_retains_both_drafts_and_stops_the_active_local_song() {
         before["tracks"]
     );
 }
+#[test]
+fn persistence_large_queue_measurement() {
+    let mut queues = Queues::default();
+    queues
+        .command(&json!({"command":"workspaceRestore","version":1}))
+        .unwrap();
+    let tracks: Vec<_> = (0..5000).map(|index| json!({"platform":"test","raw":{"id":index,"title":format!("Song {index}"),"artwork":"https://example.test/cover"}})).collect();
+    queues
+        .command(&json!({"command":"replace","tracks":tracks}))
+        .unwrap();
+    let started = std::time::Instant::now();
+    for position in 0..30 {
+        let result = queues
+            .command(&json!({"command":"workspacePersist","positionMs":position}))
+            .unwrap();
+        let encoded = result["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|write| write["key"] == ONLINE_KEY)
+            .unwrap()["encoded"]
+            .as_str()
+            .unwrap();
+        let stored: Value = serde_json::from_str(encoded).unwrap();
+        assert_eq!(stored["queue"], json!(tracks));
+        assert_eq!(stored["positionMs"], position);
+    }
+    eprintln!(
+        "workspace persistence: 5000 tracks, 30 saves, {:?}",
+        started.elapsed()
+    );
+}

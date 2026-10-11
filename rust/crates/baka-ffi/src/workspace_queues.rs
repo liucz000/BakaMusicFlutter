@@ -96,10 +96,7 @@ fn restore(raw: &Value, local: bool) -> Draft {
     })
 }
 fn stored(draft: &mut Draft) -> Result<String, String> {
-    let state = draft.queue.command(&json!({"command":"snapshot"}))?;
-    serde_json::to_string(&json!({"queue":state["tracks"],"index":state["index"],
-        "loopMode":state["loopMode"],"shuffle":state["shuffle"],"positionMs":draft.position,
-        "lyricSources":state["lyricSources"],"lyricOffsets":state["lyricOffsets"],"artworkOverrides":state["artworkOverrides"]})).map_err(|e| e.to_string())
+    draft.queue.stored(draft.position)
 }
 impl Queues {
     pub fn next_track(&self) -> Option<&Value> {
@@ -116,6 +113,12 @@ impl Queues {
         if let Some(managed) = &mut self.managed {
             let draft = &mut managed.drafts[managed.owner.index()];
             draft.queue = self.active.clone();
+        }
+        self.checkpoint_position(input);
+    }
+    fn checkpoint_position(&mut self, input: &Value) {
+        if let Some(managed) = &mut self.managed {
+            let draft = &mut managed.drafts[managed.owner.index()];
             draft.position = position(input, "positionMs");
             if !draft.invalid && !self.active.is_empty() {
                 draft.dirty = true;
@@ -164,16 +167,11 @@ impl Queues {
             return Ok(state);
         }
         if name == "workspacePersist" {
-            self.checkpoint(input);
+            self.checkpoint_position(input);
             let managed = self
                 .managed
                 .as_mut()
                 .ok_or("queue_workspace_not_restored")?;
-            let active = &mut managed.drafts[managed.owner.index()];
-            let snapshot = active.queue.command(&json!({"command":"snapshot"}))?;
-            if !active.invalid && !snapshot["tracks"].as_array().unwrap().is_empty() {
-                active.dirty = true;
-            }
             let mut writes = Vec::new();
             for (index, draft) in managed.drafts.iter_mut().enumerate() {
                 if draft.dirty && !draft.invalid {

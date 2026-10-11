@@ -1,0 +1,31 @@
+# 性能优化记录
+
+## 2026-10-11：约束与排查范围
+
+本轮以消除重复工作为目标，不降低封面分辨率、歌词排版／逐字效果、流动背景、模糊、转场或动画频率，不改变歌曲身份、队列所有权、进度保存频率和来源授权。主机算法／操作次数验证不等于真机帧率、功耗或启动时间证明。
+
+源码排查涉及 Flutter 启动／工作区恢复、共享播放器／进度保存、歌词时钟／视口、流动背景／封面、共享歌单／SQLite、搜索惰性列表、本地列表／歌单、下载状态与 Rust 队列／曲库。既有歌词纹理复用、隐藏页面 TickerMode、背景暂停、后台解析和列表惰性构建继续保留；本轮不为未经测量的模块改写算法或增加全局无限缓存。Android／iOS 原生平台代码未修改；没有新 APK、真机、模拟器或 iOS 验证。
+
+## 播放队列进度保存
+
+原 `workspacePersist` 在每次两秒进度保存时，先克隆当前队列，再创建完整 Value 快照，随后为持久化投影重复复制曲目 JSON。数据量随队列增长，而且这段 Rust 调用位于 Flutter 的同步取快照路径。
+
+- 新的 `Queue::stored` 直接借用曲目、歌词来源／偏移和封面覆盖记录进行序列化，不生成临时整队列 Value。
+- 定期保存只更新当前草稿的进度。草稿内容仍由既有队列变更提交链路同步；普通变更的 checkpoint、失败原子性、两侧草稿、dirty 重试语义与写入顺序不变。
+- 字段、标量 ID 和 JSON 字段顺序保持不变。新增逐字节投影对照，覆盖歌词来源／偏移、封面、随机／循环、当前下标与空队列；既有重启、草稿编辑、权限和播放完成测试继续通过。
+
+主机 debug 对照：同一测试的 5000 首／30 次保存，包含序列化、解码与队列一致性断言，修改前 1346.5 ms，修改后 628.6 ms，单次测量约减少 53%。这不是手机 release 性能、峰值内存或帧率结论，不设置不稳定的墙钟时间断言。
+
+复现：`cargo test --manifest-path rust/Cargo.toml -p baka-ffi persistence_large_queue_measurement --lib -- --nocapture`。
+
+## 本轮验证与已知基线
+
+- `cargo test --manifest-path rust/Cargo.toml --workspace --lib -- --test-threads=1`：设置 `NO_PROXY=127.0.0.1,localhost,::1` 后，六个 crate 合计 488 项通过、1 项既有 live 测试忽略。第一次未设置该变量的全 workspace 运行在 playlist_sync 前后停滞，终止测试进程后重跑完成。初次新增存储等价测试揭示 preserve_order 的字段顺序差异，已修正并通过逐字节对照。
+- `cargo build --manifest-path rust/Cargo.toml -p baka-ffi` 成功，忽略的 Windows 测试 DLL 已更新；未开启 native-lyric-renderer。保留 video_download 中两项既有 unused 测试辅助函数警告。
+- `flutter test --no-pub --concurrency=4 --reporter expanded`：1532 项通过、7 项失败。失败为 library_workspace_test 的 5 项、localization_test 的目录键缺失（“最近听过的歌曲”）和 lx_plugin_routing_test 的能力断言。把修改前 af8afe4 的 Dart／测试源码独立导出到临时目录，使用相同依赖与本轮 Windows 测试 DLL，对这三文件串行复测，15 项通过、相同 7 项失败。没有为清空失败列表修改不相关页面／翻译／插件行为。
+- 全项目 `flutter analyze --no-pub` 只有 third_party/just_audio 的 7 条既有 use_super_parameters info，退出码为 1；变更 Dart 文件定向分析无问题。不能把全项目分析描述为零告警。
+- verify-change／verify-quality 辅助脚本因用户目录 package.json 的 type=module 与 CommonJS require 不兼容而无法运行；改用原生测试、分析器、格式检查和手工 diff／授权边界审查，不声称辅助扫描通过。
+
+## 后续测量门槛
+
+下一轮需在 Android profile／release 实机记录冷启动、5000／50000 首滚动及 A–Z、歌词与流动背景同时运行、后台保存的 frame timing 和内存／功耗。未测量前，不提高全局图片缓存、降低效果或把本轮局部改善称作全项目性能已经优化完毕。现有 P0 真机发布验收仍未闭合。
