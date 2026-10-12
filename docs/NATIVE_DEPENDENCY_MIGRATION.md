@@ -10,6 +10,13 @@
 - 新增本机 TLS 握手回归：公共根拒绝自签证书；显式测试根可成功请求；即使根受信任仍拒绝错误主机名。测试根仅在测试中使用，不写入生产信任库。
 - 主机验证：TLS/HTTP 客户端定向 3 项、FFI 290 项（1 ignored）、代理全套 33 项（3 ignored）通过；41 个 Apple FFI 符号检查、Rust 格式与差异检查通过。Apple 与 Android 设备网络证据待验证；全量既有失败保留在 DEPENDENCY_UPGRADE.md。
 
+## QuickJS / rquickjs 0.14.0
+
+- 更新 sys 原生源码、内联函数、头文件与绑定，移植本版本 Android ARM64/x86_64 LP64 绑定；两架构 GNU/musl 上游绑定逐字节一致。保留 Apple cc 目标/SDK bindgen、禁用 iOS 主机 include discovery 和上游 host bundled-binding guard。源码包来源、SHA-256 与改动范围见 vendor/rquickjs-sys/BAKA_PATCHES.md。
+- 不移除 futures/parallel、运行时隔离、执行时间/内存限制、异步 job queue 或原插件 shims。移除旧版引擎文件和不参与原生构建的上游 examples/文档/缓存；未加入上游 WASM libc 预编译归档，当前 vendor 不支持 WASM。
+- 主机验证：62 项 host 单元测试及 15 文件共 53 项插件/生命周期/并发/LX/MusicFree/歌词回归通过，3 个外部样本 ignored。LX HTTP fixture 最初出现 Windows ConnectionReset；将完整响应 flush 后等待对端释放，并允许取消通过 EOF/reset/aborted 表示关闭，保留响应字节、状态、取消次数与两次重试上限断言，9 项重跑通过。这是测试 socket 生命周期修正，不修改生产重试或取消语义。
+- Android：plugin-host ARM64/x86_64 cargo check 成功，包括新版 QuickJS C 编译与 Rust 绑定；不是设备执行证明。Flutter 2 项绑定契约通过。Apple 构建脚本测试 33/34，通过绑定策略项；另一项既有库存断言仍期待 40 个符号，而实际是 41，未改动无关断言。Apple 构建/插件运行仍待设备门禁。
+
 ## 后续步骤
 
-QuickJS 0.14.0（含 Android bindings/Apple bindgen 补丁）、Symphonia 0.6.1（含 FLAC seek 修复）、JNI 0.22.4（Env 生命周期与异常契约）仍在迁移计划中，不作为已经升级的结果。
+Symphonia 0.6.1（含 FLAC seek 修复）、JNI 0.22.4（Env 生命周期与异常契约）仍在迁移计划中，不作为已经升级的结果。

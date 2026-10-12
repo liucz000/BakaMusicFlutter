@@ -1,3 +1,4 @@
+#![allow(clippy::uninlined_format_args)]
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -27,9 +28,11 @@ fn download_wasi_sdk() -> PathBuf {
     if !archive_path.try_exists().unwrap() {
         let file_suffix = match (env::consts::OS, env::consts::ARCH) {
             ("linux", "x86") | ("linux", "x86_64") => "x86_64-linux",
+            ("linux", "aarch64") => "arm64-linux",
             ("macos", "x86") | ("macos", "x86_64") => "x86_64-macos",
             ("macos", "aarch64") => "arm64-macos",
             ("windows", "x86") | ("windows", "x86_64") => "x86_64-windows",
+            ("windows", "aarch64") => "arm64-windows",
             other => panic!("Unsupported platform tuple {:?}", other),
         };
 
@@ -107,12 +110,13 @@ fn main() {
         "dump-module-resolve",
         "dump-promise",
         "dump-read-object",
+        "disable-assertions",
     ];
 
-    println!("cargo:rerun-if-changed=build.rs");
     for feature in &features {
         println!("cargo:rerun-if-env-changed={}", feature_to_cargo(feature));
     }
+    println!("cargo:rerun-if-env-changed=CARGO_CFG_SANITIZE");
 
     let src_dir = Path::new("quickjs");
 
@@ -120,7 +124,11 @@ fn main() {
     let out_dir = Path::new(&out_dir);
 
     let header_files = [
-        "libbf.h",
+        "builtin-array-fromasync.h",
+        "builtin-iterator-zip-keyed.h",
+        "builtin-iterator-zip.h",
+        "cutils.h",
+        "dtoa.h",
         "libregexp-opcode.h",
         "libregexp.h",
         "libunicode-table.h",
@@ -130,18 +138,14 @@ fn main() {
         "quickjs-opcode.h",
         "quickjs-c-atomics.h",
         "quickjs.h",
-        "cutils.h",
     ];
 
-    let source_files = [
-        "libregexp.c",
-        "libunicode.c",
-        "cutils.c",
-        "quickjs.c",
-        "libbf.c",
-    ];
+    let source_files = ["libregexp.c", "libunicode.c", "quickjs.c", "dtoa.c"];
 
     let mut defines: Vec<(String, Option<&str>)> = vec![("_GNU_SOURCE".into(), None)];
+
+    #[cfg(feature = "disable-assertions")]
+    defines.push(("NDEBUG".into(), None));
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap();
@@ -154,22 +158,65 @@ fn main() {
         //.flag("-Wno-format-truncation")
         ;
 
+    match env::var("CARGO_CFG_SANITIZE").as_deref() {
+        Ok("address") => {
+            builder
+                .flag("-fsanitize=address")
+                .flag("-fno-sanitize-recover=all")
+                .flag("-fno-omit-frame-pointer");
+        }
+        Ok("memory") => {
+            builder
+                .flag("-fsanitize=memory")
+                .flag("-fno-sanitize-recover=all")
+                .flag("-fno-omit-frame-pointer");
+        }
+        Ok("thread") => {
+            builder
+                .flag("-fsanitize=thread")
+                .flag("-fno-sanitize-recover=all")
+                .flag("-fno-omit-frame-pointer");
+        }
+        Ok(x) => println!("cargo:warning=Unsupported sanitize_option: '{x}'"),
+        _ => {}
+    }
+
     let mut bindgen_cflags = vec![];
 
     if target_os == "windows" {
         if target_env == "msvc" {
-            env::set_var("CFLAGS", "/std:c11 /experimental:c11atomics");
+            env::set_var(
+                "CFLAGS",
+                "/DWIN32_LEAN_AND_MEAN /std:c11 /experimental:c11atomics",
+            );
         } else {
-            env::set_var("CFLAGS", "-std=c11");
+            env::set_var("CFLAGS", "-DWIN32_LEAN_AND_MEAN -std=c11");
         }
     }
 
-    if target_os == "wasi" {
+    // wasm32-unknown-unknown takes the same emscripten-flavoured config as
+    // wasi, but ships no libc: headers and the prebuilt libc.a come from
+    // vendor/wasi-libc (see scripts/vendor-wasm-libc.sh), and the OS tail
+    // (clock, stdio, abort) is supplied by wasm-shim/shim.c.
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let is_wasm_unknown = target_arch == "wasm32" && target_os == "unknown";
+
+    if target_os == "wasi" || is_wasm_unknown {
         // pretend we're emscripten - there are already ifdefs that match
         // also, wasi doesn't ahve FE_DOWNWARD or FE_UPWARD
         defines.push(("EMSCRIPTEN".into(), Some("1")));
         defines.push(("FE_DOWNWARD".into(), Some("0")));
         defines.push(("FE_UPWARD".into(), Some("0")));
+    }
+
+    if is_wasm_unknown {
+        println!("cargo:rerun-if-changed=vendor/wasi-libc/include");
+        let vendor_include = Path::new("vendor/wasi-libc/include")
+            .canonicalize()
+            .expect("vendor/wasi-libc/include is missing; run scripts/vendor-wasm-libc.sh");
+        let flag = format!("-isystem{}", vendor_include.display());
+        builder.flag(&flag);
+        bindgen_cflags.push(flag);
     }
 
     for file in source_files.iter().chain(header_files.iter()) {
@@ -178,7 +225,7 @@ fn main() {
     }
     fs::copy("quickjs.bind.h", out_dir.join("quickjs.bind.h")).expect("Unable to copy source");
 
-    if target_os == "wasi" {
+    if target_os == "wasi" && !matches!(env::var("RQUICKJS_SYS_NO_WASI_SDK").as_deref(), Ok("1")) {
         let wasi_sdk_path = get_wasi_sdk_path();
         if !wasi_sdk_path.try_exists().unwrap() {
             panic!(
@@ -197,18 +244,10 @@ fn main() {
     }
 
     if target_os == "ios" {
-        assert!(
-            cfg!(feature = "bindgen"),
-            "iOS QuickJS requires the bindgen feature and the selected Apple SDK"
-        );
-        // cc resolves Rust's iOS/simulator triples to Clang triples, applies
-        // IPHONEOS_DEPLOYMENT_TARGET and selects the matching -isysroot. Give
-        // bindgen those exact arguments rather than host or Android headers.
+        assert!(cfg!(feature = "bindgen"), "iOS QuickJS requires bindgen and an Apple SDK");
         let compiler = builder.get_compiler();
-        bindgen_cflags.extend(compiler.args().iter().map(|arg| {
-            arg.to_str()
-                .expect("non-UTF-8 Apple compiler argument")
-                .to_owned()
+        bindgen_cflags.extend(compiler.args().iter().map(|argument| {
+            argument.to_str().expect("non-UTF-8 Apple compiler argument").to_owned()
         }));
     }
 
@@ -228,7 +267,27 @@ fn main() {
         builder.file(out_dir.join(src));
     }
 
+    if is_wasm_unknown {
+        // The shim goes into libquickjs.a rather than its own archive: lld
+        // resolves an archive to a fixpoint, so every definition here is
+        // picked up before libc.a is reached and the matching libc.a member
+        // (and whatever WASI import it would have needed) is never
+        // extracted.
+        println!("cargo:rerun-if-changed=wasm-shim/shim.c");
+        builder.file("wasm-shim/shim.c");
+    }
+
     builder.compile("libquickjs.a");
+
+    // Emitted after `compile` so `-lquickjs` precedes `-lc` on the link line.
+    if is_wasm_unknown {
+        println!("cargo:rerun-if-changed=vendor/wasi-libc/lib/libc.a");
+        let vendor_lib = Path::new("vendor/wasi-libc/lib")
+            .canonicalize()
+            .expect("vendor/wasi-libc/lib is missing; run scripts/vendor-wasm-libc.sh");
+        println!("cargo:rustc-link-search=native={}", vendor_lib.display());
+        println!("cargo:rustc-link-lib=static=c");
+    }
 }
 
 fn feature_to_cargo(name: impl AsRef<str>) -> String {
@@ -279,7 +338,7 @@ where
 }
 
 #[cfg(feature = "bindgen")]
-fn bindgen<'a, D, H, X, K, V>(out_dir: D, header_file: H, defines: X, mut add_cflags: Vec<String>)
+fn bindgen<'a, D, H, X, K, V>(out_dir: D, header_file: H, defines: X, add_cflags: Vec<String>)
 where
     D: AsRef<Path>,
     H: AsRef<Path>,
@@ -287,18 +346,34 @@ where
     K: AsRef<str> + 'a,
     V: AsRef<str> + 'a,
 {
-    let target = env::var("TARGET").unwrap();
     let out_dir = out_dir.as_ref();
     let header_file = header_file.as_ref();
 
+    let target = env::var("TARGET").unwrap();
+    let host = env::var("HOST").unwrap();
+
+    // When cross-compiling with the `macro` feature, sys also gets built for the host.
+    // If LIBCLANG_PATH points at the cross toolchain (e.g. Android NDK), that host build
+    // generates mismatched bindings, so reuse the bundled binding for the host instead.
+    // `update-bindings` still regenerates.
+    if target == host && env::var("CARGO_FEATURE_UPDATE_BINDINGS").is_err() {
+        let bundled = Path::new("src")
+            .join("bindings")
+            .join(format!("{}.rs", target));
+        if bundled.exists() {
+            println!(
+                "cargo:warning=using bundled bindings for host target `{}` instead of running bindgen (enable the `update-bindings` feature to regenerate)",
+                target
+            );
+            fs::copy(&bundled, out_dir.join("bindings.rs"))
+                .expect("Unable to copy bundled bindings");
+            return;
+        }
+    }
+
     let ios = env::var("CARGO_CFG_TARGET_OS").unwrap() == "ios";
-    let mut cflags = if ios {
-        // cc already provided the versioned Clang target, including simulator.
-        Vec::new()
-    } else {
-        vec![format!("--target={}", target)]
-    };
-    cflags.append(&mut add_cflags);
+    let mut cflags = if ios { Vec::new() } else { vec![format!("--target={target}")] };
+    cflags.extend(add_cflags);
 
     //format!("-I{}", out_dir.parent().display()),
 
@@ -311,8 +386,7 @@ where
     }
 
     let mut builder = bindgen_rs::Builder::default()
-        // iOS has an explicit SDK and matched libclang; host include discovery
-        // could otherwise inject macOS headers into an iPhone build.
+        .use_core()
         .detect_include_paths(!ios)
         .clang_arg("-xc")
         .clang_arg("-v")
@@ -345,7 +419,7 @@ where
         let dest_dir = Path::new("src").join("bindings");
         fs::create_dir_all(&dest_dir).unwrap();
 
-        let dest_file = format!("{}.rs", target);
+        let dest_file = format!("{}.rs", env::var("TARGET").unwrap());
         fs::copy(&bindings_file, dest_dir.join(dest_file)).unwrap();
     }
 }

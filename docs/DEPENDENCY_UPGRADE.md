@@ -13,7 +13,7 @@
 
 - cupertino_icons 2.0.0、dynamic_color 2.1.0：固定 Miuix 上游约束尚不接受；cross_file 0.4.0：文件选择/相册插件约束尚不接受。material_color_utilities 0.13.1、test_api 0.7.15：Flutter 3.47.7 仍固定旧版。不能通过强制覆盖转嫁 UI/平台接口风险。
 - pub 检查还发现传递 js 包已经 discontinued，由 audio_service 的既有 Web 实现引用；没有可直接升级的替代版本，需上游或独立 Web interop 迁移。未删除平台代码或宣称 Web 已迁移完成。
-- rquickjs 0.9.0 → 0.14.0：新 sys 包仍没有 Android/iOS 预生成 bindings。本项目 vendor 包含 Android bindings 和 Apple 目标/SDK bindgen 修复；升级需移植这些补丁并验证插件生命周期、异步 job queue、Android 和 Apple ABI，不以删除 patch 换取版本数字。
+- rquickjs 已迁移到 0.14.0：sys 原生源码与绑定同代更新，保留 Android bindings 和 Apple 目标/SDK bindgen 修复。115 项主机插件回归与 Android 双 ABI 编译检查通过；Apple 编译/设备执行仍待验证，详细边界见 NATIVE_DEPENDENCY_MIGRATION.md。
 - symphonia 0.5.5 → 0.6.1：FLAC vendor 和解码/格式接口同代绑定；需移植已有限定读取与解码行为、重新执行实际原 FLAC 独立 PCM 哈希及 seek/错误边界，再替换生产链。现有 Rust FLAC 兼容路径继续保留。
 - jni 0.21.1 → 0.22.4：原生入口需要显式迁移 EnvUnowned/Env 和局部引用生命周期；不可只改版本号后将非 FFI-safe Env 放进 Java native 参数。
 - reqwest 已迁移到 0.13.5：生产客户端显式使用 ring/WebPKI 公共根，保留证书/主机名验证和既有代理、重定向策略；不依赖尚未接线的平台验证器初始化。主机 TLS、FFI 与代理回归见 NATIVE_DEPENDENCY_MIGRATION.md，Android/Apple 设备网络仍待验证。
@@ -115,8 +115,8 @@ SDK/path/git 依赖另见上文与 pubspec.yaml；完整传递依赖以 pubspec.
 | ogg | 0.8.0, 0.9.2 | 0.9.2 |
 | pinyin | 0.11.0 | 0.11.0 |
 | regex | 1.13.1 | 1.13.1 |
-| reqwest | 0.12.28 | 0.13.5 |
-| rquickjs | 0.9.0 | 0.14.0 |
+| reqwest | 0.13.5 | 0.13.5 |
+| rquickjs | 0.14.0 | 0.14.0 |
 | rusqlite | 0.40.2 | 0.40.2 |
 | serde | 1.0.229 | 1.0.229 |
 | serde_json | 1.0.153 | 1.0.153 |

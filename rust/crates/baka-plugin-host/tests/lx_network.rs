@@ -27,6 +27,8 @@ fn server(
             }
             seen.push(String::from_utf8(request).unwrap());
             write!(socket,"HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+            socket.flush().unwrap();
+            let _ = socket.read(&mut [0]);
         }
         seen
     });

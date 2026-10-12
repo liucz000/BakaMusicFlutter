@@ -7,17 +7,6 @@
 
 This crate is a low level unsafe raw bindings for the [QuickJS](https://bellard.org/quickjs/) JavaScript engine.
 
-## BakaMusic local platform patches
-
-- Android keeps the previously checked, bundled bindings.
-- iOS enables `rquickjs/bindgen` only for that target. `build.rs` forwards the
-  QuickJS C compiler's target, deployment version and SDK arguments from `cc`
-  to bindgen and disables host include discovery. No Android/macOS binding
-  file is copied to an iOS target. `scripts/build-ios.sh` selects Xcode's
-  matching `clang`/`libclang` and builds device and simulator separately.
-- Host regression checks do not establish Apple ABI compatibility. Run the
-  Xcode smoke tests and Release symbol checks described in `docs/IOS_BUILD.md`.
-
 __NOTE:__ Usually you shouldn't use this crate directly, instead use [rquickjs](https://crates.io/crates/rquickjs) crate which provides high level safe bindings.
 
 ## Patches
@@ -33,3 +22,11 @@ Special patches:
 - Reading module exports (`exports` feature)
 - Reset stack function (`parallel` feature)
 - MSVC support
+
+## Environment Variables
+
+The following environment variables can be used to control which WASI SDK is using during the build:
+
+- `WASI_SDK`: Path to the WASI SDK to use during the build. If unset, this crate will download it automatically instead.
+- `RQUICKJS_SYS_NO_WASI_SDK`: If set to `1`, this crate will not attempt to use the WASI SDK
+  and instead the `CC`, `AR`, and `CFLAGS` environment variables must be appropriately set.

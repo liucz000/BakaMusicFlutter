@@ -62,6 +62,8 @@ async fn roundtrip(
         let (mut stream, _) = listener.accept().unwrap();
         let request = read_request(&mut stream);
         stream.write_all(&response).unwrap();
+        stream.flush().unwrap();
+        let _ = stream.read(&mut [0]);
         request
     });
     let host = host(&format!(r#"module.exports = {{run: () => new Promise((resolve,reject) => {{
@@ -176,11 +178,18 @@ async fn cancellation_drops_an_in_flight_socket_and_completes_callback_once() {
         read_request(&mut stream);
         started.send(()).unwrap();
         let mut byte = [0];
-        assert_eq!(
-            stream.read(&mut byte).unwrap(),
-            0,
-            "cancel must release the socket"
-        );
+        match stream.read(&mut byte) {
+            Ok(0) => (),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                ()
+            }
+            other => panic!("cancel retained the socket: {other:?}"),
+        }
     });
     let host = host(&format!(
         r#"module.exports = {{
