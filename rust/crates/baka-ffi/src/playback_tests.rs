@@ -376,7 +376,10 @@ fn managed_ffi_playback_publishes_only_a_revocable_loopback_audio_source() {
     assert_eq!(media["headers"], json!({}));
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     let native = unsafe { &*engine };
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let response = native
         .rt
         .block_on(async { client.get(url).send().await.unwrap() });
@@ -606,7 +609,10 @@ fn installed_playback_selects_its_cached_chain_and_releases_only_its_session() {
         false
     );
     let native = unsafe { &*engine };
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let fetch = |url: &str| {
         native
             .rt

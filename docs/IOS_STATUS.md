@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 底层依赖迁移（2026-10-12）
+
+- 进行中：reqwest 0.13.5 已接入显式 ring/WebPKI 公共根，保留证书与主机名校验；后续迁移 QuickJS、Symphonia 与 Android JNI，保留 Apple 目标 SDK bindgen 和原文件解码边界，不改变生产 FFI 接口。
+- Apple 构建/链接、XCFramework、模拟器和设备验证待执行；Windows/Android 回归不能替代 Apple 证明，既有 parity 与免费账户签名/续签限制不变。
+- reqwest 主机阶段（this commit）：TLS/HTTP 客户端 3 项、FFI 290 项、代理 33 项通过，4 个外部样本用例 ignored；41 个生产 FFI 符号检查通过。后续继续保留 Apple 与设备网络验证门槛。
+
 ## 共享构建工具链修复（2026-10-11）
 
 - 已实现（this commit）：三处 Rust 原子 API 改为 try_update，将最低 Rust 声明对齐固定 1.99 工具链；不更改 FFI ABI。Android 构建入口统一选择已配置的 Flutter SDK，并提前校验 Dart/Flutter 版本。

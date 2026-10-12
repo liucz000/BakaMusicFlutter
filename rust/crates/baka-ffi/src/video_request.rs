@@ -350,7 +350,7 @@ async fn probe_size_transport(
         header::HeaderValue::from_static("identity"),
     );
     let policy = workspace.clone();
-    let client = reqwest::Client::builder()
+    let client = baka_plugin_host::http_client_builder()
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if !policy.allowed() {
                 attempt.error("workspace_network_disabled")

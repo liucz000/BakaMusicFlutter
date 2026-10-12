@@ -48,11 +48,13 @@
 //! call exists.
 
 mod host;
+mod http_client;
 mod lifecycle;
 pub mod lx_network;
 pub mod shim;
 pub mod workspace_transport;
 
 pub use host::{PluginHost, ScriptId};
+pub use http_client::http_client_builder;
 
 pub mod lyric_native;

@@ -93,8 +93,8 @@ impl LxNetwork {
         if let Some(client) = &state.client {
             return Ok(client.clone());
         }
-        let mut builder =
-            Client::builder().redirect(reqwest::redirect::Policy::custom(move |attempt| {
+        let mut builder = crate::http_client_builder().redirect(reqwest::redirect::Policy::custom(
+            move |attempt| {
                 if !task
                     .as_ref()
                     .map_or_else(|| policy.allowed(), |task| task.is_current())
@@ -107,7 +107,8 @@ impl LxNetwork {
                 } else {
                     attempt.follow()
                 }
-            }));
+            },
+        ));
         if let Some(proxy) = &state.proxy {
             builder = builder.proxy(reqwest::Proxy::all(proxy).map_err(|e| e.to_string())?);
         }

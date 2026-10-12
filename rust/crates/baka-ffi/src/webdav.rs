@@ -1,4 +1,4 @@
-use reqwest::{Client, Method, StatusCode, Url};
+use reqwest::{Method, StatusCode, Url};
 use serde_json::{Value, json};
 use std::{ffi::c_char, time::Duration};
 
@@ -72,7 +72,7 @@ async fn transfer_scoped(
     guard: Option<&baka_plugin_host::workspace_transport::WorkspaceRequestGuard>,
 ) -> Result<Value, String> {
     let (base, username, password) = connection(input)?;
-    let client = Client::builder()
+    let client = baka_plugin_host::http_client_builder()
         .timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::none())
         .build()

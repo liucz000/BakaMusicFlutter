@@ -75,7 +75,7 @@ impl HttpShim {
         let workspace = self.network.clone();
         self.client
             .get_or_init(|| {
-                reqwest::Client::builder()
+                crate::http_client_builder()
                     .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                         if !workspace.allowed() {
                             attempt.error("workspace_network_disabled")

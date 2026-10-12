@@ -9,7 +9,6 @@ use axum::{
 use baka_core::workspace::NetworkCapability;
 use baka_plugin_host::workspace_transport::{WorkspaceRequestGuard, WorkspaceTransport};
 use baka_proxy::MediaProxy;
-use reqwest::Client;
 use serde_json::{Value, json};
 use std::{
     sync::{
@@ -213,7 +212,10 @@ async fn ordinary_audio_retains_range_headers_and_head_without_origin_credential
     assert_eq!(protected["headers"], json!({}));
     let url = protected["url"].as_str().unwrap();
     assert!(!url.starts_with(&origin.url));
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let response = client
         .get(url)
         .header("range", "bytes=10-19")
@@ -268,7 +270,10 @@ async fn revoked_body_and_redirect_do_not_emit_late_bytes_or_dispatch_target() {
     let gate = online();
     let proxy = MediaProxy::start().await.unwrap();
     let origin = server(vec![7; 100]).await;
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let protected = proxy
         .protect_playback(source(&origin, "stall.wav"), &guard(&gate))
         .unwrap();
@@ -309,7 +314,10 @@ async fn hls_variants_keys_maps_and_segments_inherit_the_original_epoch() {
     let protected = proxy
         .protect_playback(source(&origin, "master.m3u8"), &guard(&gate))
         .unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let master = client
         .get(protected["url"].as_str().unwrap())
         .send()
@@ -385,7 +393,10 @@ async fn encrypted_range_sessions_reject_revocation_and_cannot_be_reauthorized()
     proxy
         .bind_playback_policy(&prepared, &guard(&gate))
         .unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     assert_eq!(
         client
             .head(prepared["url"].as_str().unwrap())
@@ -418,7 +429,10 @@ async fn revocation_closes_origin_even_when_the_player_stops_reading() {
     let source = proxy
         .protect_playback(source(&origin, "backpressure.wav"), &guard(&gate))
         .unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let mut response = client
         .get(source["url"].as_str().unwrap())
         .send()
@@ -439,7 +453,10 @@ async fn mislabeled_fragmented_hls_is_rewritten_and_unsafe_manifests_are_rejecte
     let gate = online();
     let proxy = MediaProxy::start().await.unwrap();
     let origin = server(vec![1, 2]).await;
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let protected = proxy
         .protect_playback(source(&origin, "opaque"), &guard(&gate))
         .unwrap();
@@ -501,7 +518,10 @@ async fn current_stream_lease_keeps_hls_children_without_reopening_other_audio()
     let other = proxy
         .protect_playback(source(&origin, "audio.wav"), &other_guard)
         .unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let master = client
         .get(current["url"].as_str().unwrap())
         .send()
@@ -604,7 +624,10 @@ async fn releasing_current_stream_cancels_an_already_open_audio_body() {
     let current = proxy
         .protect_playback(source(&origin, "stall.wav"), &selected)
         .unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let mut response = client
         .get(current["url"].as_str().unwrap())
         .send()
@@ -668,7 +691,10 @@ async fn download_decoder_discovery_and_reads_retain_the_selected_task() {
     let mut input = source(&origin, "audio.wav");
     input["ekey"] = row["ekey"].clone();
     let prepared = proxy.resolve_download(input, &root).await.unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let url = prepared["url"].as_str().unwrap();
     let response = client
         .get(url)

@@ -111,7 +111,7 @@ async fn fetch_cover(input: Cover, root: &WorkspaceRequestGuard) -> Result<Value
     }
     // Do not accept compressed lengths as a bound on decoded bytes.
     headers.insert("accept-encoding", HeaderValue::from_static("identity"));
-    let client = reqwest::Client::builder()
+    let client = baka_plugin_host::http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(20))

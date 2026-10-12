@@ -196,7 +196,7 @@ async fn transfer(
         }
     }
     // Manual redirects retain the task guard and strip credentials on origin changes.
-    let client = reqwest::Client::builder()
+    let client = baka_plugin_host::http_client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
         .build()

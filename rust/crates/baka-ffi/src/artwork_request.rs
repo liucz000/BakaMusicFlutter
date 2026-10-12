@@ -2,7 +2,7 @@
 use baka_core::workspace::{NetworkCapability, Permit};
 use baka_plugin_host::workspace_transport::WorkspaceTransport;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use reqwest::{Client, Url, header};
+use reqwest::{Url, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -54,7 +54,7 @@ pub fn command(
             }
             attempt.follow()
         });
-        let client = Client::builder()
+        let client = baka_plugin_host::http_client_builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(20))
             .redirect(redirects)

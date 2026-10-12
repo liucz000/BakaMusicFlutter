@@ -9,7 +9,6 @@ use axum::{
     routing::get,
 };
 use baka_proxy::MediaProxy;
-use reqwest::Client;
 use serde_json::json;
 use std::sync::{
     Arc,
@@ -200,7 +199,7 @@ async fn pcm_is_exact_and_ranges_are_sample_accurate_with_and_without_seektable(
             "prepare never decodes whole file"
         );
         let url = prepared["url"].as_str().unwrap();
-        let client = Client::new();
+        let client = baka_plugin_host::http_client_builder().build().unwrap();
         let head = client.head(url).send().await.unwrap();
         assert_eq!(head.status(), 200);
         assert_eq!(
@@ -281,7 +280,9 @@ async fn far_seek_uses_ranges_instead_of_decoding_from_start() {
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
     let start = pcm.len() - 1027;
-    let data = Client::new()
+    let data = baka_plugin_host::http_client_builder()
+        .build()
+        .unwrap()
         .get(prepared["url"].as_str().unwrap())
         .header("range", format!("bytes={}-", 44 + start))
         .send()
@@ -304,7 +305,9 @@ async fn truncated_frames_fail_instead_of_emitting_short_successful_pcm() {
     let origin = server(bytes, false).await;
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
-    let response = Client::new()
+    let response = baka_plugin_host::http_client_builder()
+        .build()
+        .unwrap()
         .get(prepared["url"].as_str().unwrap())
         .send()
         .await
@@ -320,7 +323,9 @@ async fn integer_pcm_depths_and_unknown_frame_size_preserve_samples() {
         let origin = server(bytes, false).await;
         let proxy = MediaProxy::start().await.unwrap();
         let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
-        let data = Client::new()
+        let data = baka_plugin_host::http_client_builder()
+            .build()
+            .unwrap()
             .get(prepared["url"].as_str().unwrap())
             .send()
             .await
@@ -338,7 +343,7 @@ async fn dropped_stream_releases_workers_and_stops_origin_reads() {
     let origin = server(bytes, false).await;
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
-    let client = Client::new();
+    let client = baka_plugin_host::http_client_builder().build().unwrap();
     let url = prepared["url"].as_str().unwrap();
     for _ in 0..6 {
         let mut response = client.get(url).send().await.unwrap();
@@ -362,7 +367,9 @@ async fn ignored_ranges_fail_far_seek_without_downloading_origin_prefix() {
     let origin = server(bytes, true).await;
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
-    let result = Client::new()
+    let result = baka_plugin_host::http_client_builder()
+        .build()
+        .unwrap()
         .get(prepared["url"].as_str().unwrap())
         .header("range", format!("bytes={}-", pcm.len() - 100))
         .send()
@@ -386,7 +393,7 @@ async fn multichannel_pcm_preserves_channels_depth_and_byte_ranges() {
                 assert_eq!(proxy.resolve(raw.clone()).await.unwrap(), raw);
                 let prepared = proxy.prepare_playback(raw).await.unwrap();
                 assert_eq!(prepared["playbackDecoder"], "rust-flac-pcm");
-                let client = Client::new();
+                let client = baka_plugin_host::http_client_builder().build().unwrap();
                 let url = prepared["url"].as_str().unwrap();
                 let head = client.head(url).send().await.unwrap();
                 assert_eq!(
@@ -432,7 +439,9 @@ async fn supplied_multichannel_sample() {
     let origin = server(bytes, false).await;
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
-    let full = Client::new()
+    let full = baka_plugin_host::http_client_builder()
+        .build()
+        .unwrap()
         .get(prepared["url"].as_str().unwrap())
         .send()
         .await
@@ -468,7 +477,10 @@ async fn workspace_revocation_cancels_pcm_and_rejects_its_old_range_url() {
     proxy
         .bind_playback_policy(&prepared, &admission.guard())
         .unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let url = prepared["url"].as_str().unwrap();
     let mut response = client.get(url).send().await.unwrap();
     assert!(response.chunk().await.unwrap().is_some());

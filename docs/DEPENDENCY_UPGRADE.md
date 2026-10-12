@@ -16,7 +16,7 @@
 - rquickjs 0.9.0 → 0.14.0：新 sys 包仍没有 Android/iOS 预生成 bindings。本项目 vendor 包含 Android bindings 和 Apple 目标/SDK bindgen 修复；升级需移植这些补丁并验证插件生命周期、异步 job queue、Android 和 Apple ABI，不以删除 patch 换取版本数字。
 - symphonia 0.5.5 → 0.6.1：FLAC vendor 和解码/格式接口同代绑定；需移植已有限定读取与解码行为、重新执行实际原 FLAC 独立 PCM 哈希及 seek/错误边界，再替换生产链。现有 Rust FLAC 兼容路径继续保留。
 - jni 0.21.1 → 0.22.4：原生入口需要显式迁移 EnvUnowned/Env 和局部引用生命周期；不可只改版本号后将非 FFI-safe Env 放进 Java native 参数。
-- reqwest 0.12.28 → 0.13.5：rustls-tls 不再是原特性契约，默认 Rustls 验证转为 rustls-platform-verifier；需设计并验证 Android/Apple 信任与初始化接线，避免在线音源/WebDAV/TLS 回归，不关闭证书验证来升级。
+- reqwest 已迁移到 0.13.5：生产客户端显式使用 ring/WebPKI 公共根，保留证书/主机名验证和既有代理、重定向策略；不依赖尚未接线的平台验证器初始化。主机 TLS、FFI 与代理回归见 NATIVE_DEPENDENCY_MIGRATION.md，Android/Apple 设备网络仍待验证。
 - cosmic-text 0.14.2 → 0.19.0：只属于已归档、默认关闭的 native-lyric-renderer。生产仍用 Flutter 字体布局，不借升级恢复纯 Rust 歌词渲染或扩展 P0。
 
 这些是待迁移/受约束项目，不应表述为已经全部升级完成。SDK、JDK、NDK 与 Apple 系统工具不是可随意替换的应用库；本轮保留 JDK 21 和 Flutter/现有脚本选择的 NDK，不提交机器路径、缓存、签名配置或原生二进制。

@@ -385,7 +385,7 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
         .unwrap();
     let (first_url, first_started, finish, first_server) = serve().await;
     let (skipped_url, skipped_started, skipped_finish, skipped_server) = serve().await;
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let client = crate::http_client_builder().no_proxy().build().unwrap();
     let other_client = client.clone();
     let selected_body = tokio::spawn(first.run(async move {
         client

@@ -1,6 +1,5 @@
 use axum::{Router, body::Body, extract::State, http::HeaderMap, response::Response, routing::get};
 use baka_proxy::MediaProxy;
-use reqwest::Client;
 use serde_json::json;
 use std::sync::{
     Arc,
@@ -115,7 +114,7 @@ async fn exercise(bytes: Vec<u8>, declared: bool, compatibility: bool, output: O
         }
     );
     assert_eq!(prepared["audioInfo"]["outputVerified"], false);
-    let client = Client::new();
+    let client = baka_plugin_host::http_client_builder().build().unwrap();
     let url = prepared["url"].as_str().unwrap();
     let before = origin.origin.sent.load(Ordering::SeqCst);
     let head = client.head(url).send().await.unwrap();
@@ -184,7 +183,9 @@ async fn cancelled_pcm_releases_worker_slots() {
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
     for _ in 0..7 {
-        let mut response = Client::new()
+        let mut response = baka_plugin_host::http_client_builder()
+            .build()
+            .unwrap()
             .get(prepared["url"].as_str().unwrap())
             .send()
             .await

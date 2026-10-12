@@ -321,7 +321,7 @@ async fn transfer(source: &Value, destination: &Path, job: &Job) -> Result<(), S
     std::fs::create_dir_all(parent).map_err(|_| "MV directory failed")?;
     check(job)?;
     let guard = job.admission.clone();
-    let client = Client::builder()
+    let client = baka_plugin_host::http_client_builder()
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if guard.as_ref().is_some_and(|guard| !guard.is_current()) {
                 attempt.error("workspace_request_expired")

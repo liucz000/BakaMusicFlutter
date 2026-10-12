@@ -1,5 +1,9 @@
 # 本地音乐正式开发进度
 
+## 2026-10-12：底层依赖迁移 P0 门禁
+
+对应已有插件 HTTP 播放/下载与原文件解码发布门槛：reqwest 0.13.5 接入共享 TLS 客户端，保留公共根、证书与主机名校验，不修改本地播放来源或 UI；QuickJS/Symphonia/JNI 将分项移植原补丁并验收。进度与验证见 docs/NATIVE_DEPENDENCY_MIGRATION.md，不以编译通过代替设备/Apple 验证。
+
 ## 2026-10-11：P0 发布构建入口修复
 
 对应已有原文件播放发布门槛：修复 ARM64 批处理忽略已配置新版 Flutter、在原生编译后才因旧 Dart 失败的问题；统一 SDK 选择与前置校验，替换三处 Rust 弃用原子 API。不修改播放器、队列、原文件身份或 UI，不扩展 P0。Rust core/local-library/FFI 420 项、Flutter SDK/音频依赖 8 项回归通过，原 ARM64 release 批处理实际打包成功（20.1 MB），相关弃用警告消失。未安装该包，本轮不新增设备播放或 Apple 证据，不关闭上一轮全量测试的已知失败。

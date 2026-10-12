@@ -161,7 +161,10 @@ async fn verify(client: &Client, url: &str, expected: &[u8]) {
 
 #[tokio::test]
 async fn qmc_mapl_rc4_range_ignored_range_and_concurrent_seek() {
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let proxy = MediaProxy::start().await.unwrap();
     let fixture = vectors();
     for name in ["mapl-medium", "rc4-320"] {
@@ -230,7 +233,10 @@ fn cenc_file(row: &Value, tail_moov: bool) -> (Vec<u8>, Vec<u8>) {
 #[tokio::test]
 async fn luna_header_payload_crossing_subsamples_constant_iv_and_tail_moov() {
     let proxy = MediaProxy::start().await.unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     for row in vectors()["cenc"].as_array().unwrap() {
         for tail in [false, true] {
             let (file, expected) = cenc_file(row, tail);
@@ -280,7 +286,10 @@ async fn invalid_keys_and_upstream_metadata_fail_closed() {
             .unwrap_err()
             .contains("Content-Range")
     );
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let mut input = source(&server, "range");
     input["ekey"] = row["ekey"].clone();
     let output = proxy.resolve(input).await.unwrap();

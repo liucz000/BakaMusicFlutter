@@ -111,7 +111,7 @@ impl Drop for MediaProxy {
 
 impl MediaProxy {
     pub async fn start() -> Result<Self> {
-        let client = Client::builder()
+        let client = baka_plugin_host::http_client_builder()
             .no_proxy()
             .no_gzip()
             .no_brotli()
@@ -190,7 +190,7 @@ impl MediaProxy {
     ) -> Result<Value> {
         guard.current_download()?;
         let redirect = guard.clone();
-        let client = Client::builder()
+        let client = baka_plugin_host::http_client_builder()
             .no_proxy()
             .no_gzip()
             .no_brotli()
@@ -326,7 +326,7 @@ impl MediaProxy {
         guard: &WorkspaceRequestGuard,
     ) -> Result<()> {
         let redirect_guard = guard.clone();
-        let client = Client::builder()
+        let client = baka_plugin_host::http_client_builder()
             .no_proxy()
             .no_gzip()
             .no_brotli()
