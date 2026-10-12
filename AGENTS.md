@@ -1,5 +1,11 @@
 # Project instructions
 
+## Local Flutter SDK preference (2026-10-12)
+- Windows development, validation and builds use the shared SDK at `D:\flutter`.
+- Do not select a temporary project-specific Flutter SDK as the default. Keep
+  local SDK selection in ignored `android/local.properties`; shared build
+  scripts retain configurable SDK resolution rather than hardcoded host paths.
+
 ## Atomic commits (2026-09-10)
 - After completing each feature or fix, run relevant checks, review the diff,
   and create an atomic Git commit without waiting for another user request.

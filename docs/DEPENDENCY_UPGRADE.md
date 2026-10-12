@@ -39,6 +39,13 @@
 - 主机回归：SDK 选择 6 项与 Android 音频依赖一致性 2 项共 8 项通过，覆盖带空格路径、配置优先级、旧 SDK 在 Rust 编译前退出、Dart 不匹配和 prerelease 拒绝。Rust core 63、local-library 67、FFI 290 项共 420 项通过；新增弃用提示消失，既有测试辅助函数 dead_code 警告保留。Dart 定向静态分析、Rust 格式、差异检查、41 个 iOS FFI 符号检查通过。
 - 原入口实测：scripts/build-arm64-v8a.bat release 自动选中已配置 Flutter 3.47.7，ARM64 Rust release 构建 1m52s，无本次三处弃用警告；assembleRelease 147.5s 成功，输出 app-arm64-v8a-release.apk（20.1 MB）。未安装该包、不覆盖当前设备测试数据；不新增设备播放或 Apple 证明。上一轮全量失败边界不因定向回归而关闭。
 
+## 本机 SDK 统一（2026-10-12）
+
+- 按用户要求，Windows 开发、验证与构建统一使用本机共享 Flutter SDK，不再默认使用临时独立 SDK。本机默认安装从 Flutter 3.47.2 / Dart 3.13.2 升级到官方最新稳定版 Flutter 3.47.7 / Dart 3.13.5；版本依据官方 Windows 发布元数据的 current_release.stable，不使用 beta 或预发布版本。
+- 本地 `android/local.properties` 的 flutter.sdk 指向共享安装，保持该文件被 Git 忽略；共享构建脚本继续保留参数、环境变量、本地配置、PATH 的选择顺序，不将机器路径硬编码到脚本。项目最低版本、依赖锁文件和 Apple CI 版本不因此改变。
+- 验证：`flutter upgrade` 完成，默认命令与 `scripts/resolve-flutter.ps1` 选中同一共享安装；`flutter pub get --enforce-lockfile` 成功，生成的 package_config.flutterRoot 已切换到共享安装，依赖锁文件未改变；`flutter test --no-pub test/flutter_build_sdk_test.dart` 6 项通过。升级后的 doctor 仅提示部分 Android SDK 许可尚未接受，本次未代替用户接受许可，也未重新打包应用。
+- 用户追加要求删除临时目录；确认无程序从该目录运行后，递归删除命令仍被执行策略拒绝，目录尚在。SDK 统一已经完成，不将目录清理未完成表述为已删除。
+
 ## pub 直接依赖快照
 
 
