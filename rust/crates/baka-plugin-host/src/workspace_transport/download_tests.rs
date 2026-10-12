@@ -324,6 +324,7 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
         String,
         tokio::sync::oneshot::Receiver<()>,
         tokio::sync::oneshot::Sender<()>,
+        tokio::sync::oneshot::Sender<()>,
         tokio::task::JoinHandle<()>,
     ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -331,15 +332,15 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (finish_tx, finish_rx) = tokio::sync::oneshot::channel();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-        let slot = Arc::new(Mutex::new(Some((started_tx, finish_rx, stop_tx))));
+        let slot = Arc::new(Mutex::new(Some((started_tx, finish_rx))));
         let app = axum::Router::new().route(
             "/song",
             axum::routing::get(move || {
                 let slot = slot.clone();
                 async move {
-                    let (started, finish, stop) = slot.lock().unwrap().take().unwrap();
+                    let (started, finish) = slot.lock().unwrap().take().unwrap();
                     let stream = futures_util::stream::unfold(
-                        (0u8, Some(started), Some(finish), stop),
+                        (0u8, Some(started), Some(finish)),
                         |mut state| async move {
                             let bytes = match state.0 {
                                 0 => {
@@ -373,7 +374,7 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
                 .await
                 .unwrap();
         });
-        (url, started_rx, finish_tx, server)
+        (url, started_rx, finish_tx, stop_tx, server)
     }
     let (gate, permit) = online();
     let first = gate
@@ -383,8 +384,9 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
     let skipped = gate
         .admit_download_task(&permit, "skipped".into(), 2)
         .unwrap();
-    let (first_url, first_started, finish, first_server) = serve().await;
-    let (skipped_url, skipped_started, skipped_finish, skipped_server) = serve().await;
+    let (first_url, first_started, finish, first_stop, first_server) = serve().await;
+    let (skipped_url, skipped_started, skipped_finish, skipped_stop, skipped_server) =
+        serve().await;
     let client = crate::http_client_builder().no_proxy().build().unwrap();
     let other_client = client.clone();
     let selected_body = tokio::spawn(first.run(async move {
@@ -432,6 +434,8 @@ async fn selected_http_body_finishes_while_unselected_body_is_cancelled() {
     );
     guard.release_current_download().unwrap();
     drop(skipped_finish);
+    first_stop.send(()).unwrap();
+    skipped_stop.send(()).unwrap();
     first_server.await.unwrap();
     skipped_server.await.unwrap();
 }
