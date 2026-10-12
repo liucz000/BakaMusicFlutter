@@ -1070,7 +1070,7 @@ pub unsafe extern "C" fn baka_lyric_scene_pixels(
 mod android {
     use super::*;
     use jni::{
-        JNIEnv,
+        EnvUnowned,
         objects::{JClass, JObject},
         sys::{jdouble, jint, jlong},
     };
@@ -1105,7 +1105,7 @@ mod android {
     }
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_cc_baka_music_NativeLyricsPlugin_nativeDraw(
-        env: JNIEnv,
+        env: EnvUnowned,
         _class: JClass,
         id: jlong,
         surface: JObject,
@@ -1135,7 +1135,7 @@ mod android {
             activity.clamp(0., 1.),
         );
         unsafe {
-            let window = ANativeWindow_fromSurface(env.get_native_interface(), surface.as_raw());
+            let window = ANativeWindow_fromSurface(env.as_raw(), surface.as_raw());
             if window.is_null() {
                 return -2;
             }

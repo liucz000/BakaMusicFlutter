@@ -2,7 +2,7 @@
 
 ## 2026-10-12：底层依赖迁移 P0 门禁
 
-对应已有插件 HTTP 播放/下载与原文件解码发布门槛：reqwest 0.13.5 接入共享 TLS 客户端，保留公共根、证书与主机名校验；QuickJS 0.14.0 与 Symphonia 0.6.1 已移植原补丁，原报告 FLAC 全曲 PCM 与 FFmpeg 一致；JNI 继续迁移。不修改本地播放来源或 UI。进度与验证见 docs/NATIVE_DEPENDENCY_MIGRATION.md，不以编译通过代替设备/Apple 验证。
+对应已有插件 HTTP 播放/下载与原文件解码发布门槛：reqwest 0.13.5 接入共享 TLS 客户端，保留公共根、证书与主机名校验；QuickJS-NG 0.16.2 / rquickjs 0.14.0、Symphonia 0.6.1 与 JNI 0.22.4 已移植原补丁和接口，原报告 FLAC 全曲 PCM 与 FFmpeg 一致。Rust 工作区单元测试 490 项（1 ignored）、Flutter 定向 12 项、Windows/Android 双 ABI release 库和双 ABI APK 构建通过；完整 FFI Android 双 ABI 编译与 ELF/包内库校验通过。未安装 APK，不修改本地播放来源或 UI。进度与验证见 docs/NATIVE_DEPENDENCY_MIGRATION.md，不以主机/打包通过代替设备/Apple 验证，不关闭全部 P0 矩阵或前轮全量测试待办。
 
 ## 2026-10-11：P0 发布构建入口修复
 
