@@ -5,7 +5,8 @@
 - 进行中：reqwest 0.13.5 已接入显式 ring/WebPKI 公共根，保留证书与主机名校验；后续迁移 QuickJS、Symphonia 与 Android JNI，保留 Apple 目标 SDK bindgen 和原文件解码边界，不改变生产 FFI 接口。
 - Apple 构建/链接、XCFramework、模拟器和设备验证待执行；Windows/Android 回归不能替代 Apple 证明，既有 parity 与免费账户签名/续签限制不变。
 - reqwest 主机阶段（aa93099）：TLS/HTTP 客户端 3 项、FFI 290 项、代理 33 项通过，4 个外部样本用例 ignored；41 个生产 FFI 符号检查通过。后续继续保留 Apple 与设备网络验证门槛。
-- QuickJS 阶段（this commit）：0.14.0 C 源码与绑定升级，移植 Apple cc SDK flags/bindgen 修复与 host guard；115 项主机插件回归、Android 双 ABI 编译检查及 2 项绑定契约通过。Apple 脚本测试 33/34，既有库存断言 40/41 失败保留；这些不代表 Apple 实际编译、链接或运行。
+- QuickJS 阶段（b0a2e98）：0.14.0 C 源码与绑定升级，移植 Apple cc SDK flags/bindgen 修复与 host guard；115 项主机插件回归、Android 双 ABI 编译检查及 2 项绑定契约通过。Apple 脚本测试 33/34，既有库存断言 40/41 失败保留；这些不代表 Apple 实际编译、链接或运行。
+- Symphonia 阶段（this commit）：0.6.1 解码/格式 API 与 FLAC vendor 同步，保留大帧 seek 修复、原文件边界和整数 PCM；主机代理 33 项与原报告 FLAC 全曲独立 FFmpeg 哈希通过。Android 集成构建在 JNI 阶段继续验证，Apple 解码、XCFramework 链接与设备运行仍待验证。
 
 ## 共享构建工具链修复（2026-10-11）
 

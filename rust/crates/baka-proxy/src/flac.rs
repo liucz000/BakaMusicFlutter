@@ -4,12 +4,15 @@
 use super::*;
 use std::io::{self, Read, Seek, SeekFrom};
 use symphonia::core::{
-    audio::SampleBuffer,
-    codecs::DecoderOptions,
-    formats::{FormatOptions, SeekMode, SeekTo},
+    codecs::audio::AudioDecoderOptions,
+    common::Limit,
+    formats::{
+        FormatOptions, SeekMode, SeekTo, TrackType,
+        probe::{Hint, Probe},
+    },
     io::{MediaSource, MediaSourceStream},
-    meta::{Limit, MetadataOptions},
-    probe::{Hint, Probe},
+    meta::MetadataOptions,
+    units::Timestamp,
 };
 use tokio::sync::mpsc;
 
@@ -349,33 +352,36 @@ fn decode(
     let mut hint = Hint::new();
     hint.with_extension("flac");
     let mut probe = Probe::default();
-    probe.register_all::<symphonia::default::formats::FlacReader>();
+    probe.register_format::<symphonia::default::formats::FlacReader>();
     let mut format = probe
-        .format(
+        .probe(
             &hint,
             stream,
-            &FormatOptions::default(),
-            &MetadataOptions {
-                limit_metadata_bytes: Limit::Maximum(64 * 1024),
-                limit_visual_bytes: Limit::Maximum(0),
-            },
+            FormatOptions::default(),
+            MetadataOptions::default()
+                .limit_tag_bytes(Limit::Maximum(64 * 1024))
+                .limit_visual_bytes(Limit::Maximum(0)),
         )
-        .map_err(io::Error::other)?
-        .format;
+        .map_err(io::Error::other)?;
     let track = format
-        .default_track()
+        .default_track(TrackType::Audio)
         .ok_or_else(|| io::Error::other("No FLAC track"))?;
     let id = track.id;
-    let params = &track.codec_params;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| io::Error::other("Missing FLAC codec parameters"))?;
     if params.sample_rate != Some(layout.rate)
         || params.bits_per_sample != Some(u32::from(layout.bits))
-        || params.channels.map(|c| c.count()) != Some(layout.channels as usize)
-        || params.n_frames != Some(layout.samples)
+        || params.channels.as_ref().map(|channels| channels.count())
+            != Some(layout.channels as usize)
+        || track.num_frames != Some(layout.samples)
     {
         return Err(io::Error::other("FLAC layout changed since probe"));
     }
     let mut decoder = symphonia::default::get_codecs()
-        .make(params, &DecoderOptions::default())
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(io::Error::other)?;
     let mut cursor = start.max(header_len);
     let pcm_end = end.min(header_len + layout.data_len - 1);
@@ -384,8 +390,8 @@ fn decode(
         format
             .seek(
                 SeekMode::Accurate,
-                SeekTo::TimeStamp {
-                    ts: sample,
+                SeekTo::Timestamp {
+                    ts: Timestamp::new(i64::try_from(sample).map_err(io::Error::other)?),
                     track_id: id,
                 },
             )
@@ -396,15 +402,24 @@ fn decode(
         if sender.is_closed() {
             return Err(io::Error::other("PCM request cancelled"));
         }
-        let packet = format.next_packet().map_err(io::Error::other)?;
-        if packet.track_id() != id {
+        let packet = format
+            .next_packet()
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "FLAC ended before declared PCM length",
+                )
+            })?;
+        if packet.track_id != id {
             continue;
         }
         let decoded = decoder.decode(&packet).map_err(io::Error::other)?;
-        let mut buffer = SampleBuffer::<i32>::new(decoded.capacity() as u64, *decoded.spec());
-        buffer.copy_interleaved_ref(decoded);
-        let packet_start = header_len + packet.ts() * layout.align();
-        let packet_end = packet_start + buffer.samples().len() as u64 * u64::from(layout.bits / 8);
+        let mut buffer = Vec::<i32>::new();
+        decoded.copy_to_vec_interleaved(&mut buffer);
+        let timestamp = u64::try_from(packet.pts.get()).map_err(io::Error::other)?;
+        let packet_start = header_len + timestamp * layout.align();
+        let packet_end = packet_start + buffer.len() as u64 * u64::from(layout.bits / 8);
         if packet_end <= cursor {
             continue;
         }
@@ -412,7 +427,7 @@ fn decode(
             return Err(io::Error::other("FLAC seek left a PCM gap"));
         }
         let mut pcm = Vec::with_capacity((packet_end - packet_start) as usize);
-        for sample in buffer.samples() {
+        for sample in &buffer {
             // Symphonia's signed samples are left-aligned. WAV 8-bit is unsigned;
             // 16/24/32-bit WAV is signed little-endian, without a float roundtrip.
             let bytes = sample.to_le_bytes();

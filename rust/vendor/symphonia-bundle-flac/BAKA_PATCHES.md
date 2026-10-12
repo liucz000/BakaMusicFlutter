@@ -1,6 +1,6 @@
-# Symphonia FLAC 0.5.5 — local seek correction
+# Symphonia FLAC 0.6.1 — local seek correction
 
-Source: crates.io `symphonia-bundle-flac` 0.5.5, from
+Source: crates.io `symphonia-bundle-flac` 0.6.1, from
 https://github.com/pdeljanov/Symphonia (MPL-2.0). Source copyright headers retained.
 Only `src/demuxer.rs` is modified; the decoder is upstream code.
 

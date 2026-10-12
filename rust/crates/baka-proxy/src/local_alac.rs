@@ -4,12 +4,19 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
 };
 use symphonia::core::{
-    audio::SampleBuffer,
-    codecs::{CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, Decoder, DecoderOptions},
-    formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
+    audio::{AudioSpec, Channels},
+    codecs::audio::{
+        AudioDecoder, AudioDecoderOptions,
+        well_known::{CODEC_ID_ALAC, CODEC_ID_FLAC},
+    },
+    common::Limit,
+    formats::{
+        FormatOptions, FormatReader, SeekMode, SeekTo,
+        probe::{Hint, Probe},
+    },
     io::{MediaSource, MediaSourceStream},
-    meta::{Limit, MetadataOptions},
-    probe::{Hint, Probe},
+    meta::MetadataOptions,
+    units::Timestamp,
 };
 
 /// Bounds an Android asset descriptor, including nonzero provider offsets.
@@ -59,7 +66,7 @@ impl MediaSource for OriginalFile {
 
 pub struct AlacReader {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn Decoder>,
+    decoder: Box<dyn AudioDecoder>,
     track: u32,
     rate: u32,
     channels: u16,
@@ -111,31 +118,33 @@ impl AlacReader {
         let mut hint = Hint::new();
         hint.with_extension(if flac { "flac" } else { "m4a" });
         let mut probe = Probe::default();
-        probe.register_all::<symphonia::default::formats::IsoMp4Reader>();
-        probe.register_all::<symphonia::default::formats::FlacReader>();
+        probe.register_format::<symphonia::default::formats::IsoMp4Reader>();
+        probe.register_format::<symphonia::default::formats::FlacReader>();
         let format = probe
-            .format(
+            .probe(
                 &hint,
                 input,
-                &FormatOptions::default(),
-                &MetadataOptions {
-                    limit_metadata_bytes: Limit::Maximum(64 * 1024),
-                    limit_visual_bytes: Limit::Maximum(0),
-                },
+                FormatOptions::default(),
+                MetadataOptions::default()
+                    .limit_tag_bytes(Limit::Maximum(64 * 1024))
+                    .limit_visual_bytes(Limit::Maximum(0)),
             )
-            .map_err(io::Error::other)?
-            .format;
+            .map_err(io::Error::other)?;
         let Some(track) = format.tracks().iter().find(|t| {
-            t.codec_params.codec
-                == if flac {
-                    CODEC_TYPE_FLAC
-                } else {
-                    CODEC_TYPE_ALAC
-                }
+            t.codec_params
+                .as_ref()
+                .and_then(|params| params.audio())
+                .is_some_and(|params| {
+                    params.codec == if flac { CODEC_ID_FLAC } else { CODEC_ID_ALAC }
+                })
         }) else {
             return Ok(None);
         };
-        let params = &track.codec_params;
+        let params = track
+            .codec_params
+            .as_ref()
+            .and_then(|params| params.audio())
+            .ok_or_else(|| io::Error::other("Missing audio codec parameters"))?;
         // MP4's generic codec parameters omit ALAC channels/bit depth. Use the
         // codec cookie and decoder's validated signal layout, not the suffix.
         let source_bits = if flac {
@@ -159,33 +168,34 @@ impl AlacReader {
             bits
         };
         let decoder = symphonia::default::get_codecs()
-            .make(params, &DecoderOptions::default())
+            .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(io::Error::other)?;
         let signal = if flac {
-            symphonia::core::audio::SignalSpec::new(
+            AudioSpec::new(
                 params
                     .sample_rate
                     .ok_or_else(|| io::Error::other("Missing FLAC sample rate"))?,
                 params
                     .channels
+                    .clone()
                     .ok_or_else(|| io::Error::other("Missing FLAC channels"))?,
             )
         } else {
-            *decoder.last_decoded().spec()
+            decoder.last_decoded().spec().clone()
         };
-        let rate = signal.rate;
-        let channels = signal.channels.count() as u16;
+        let rate = signal.rate();
+        let channels = signal.channels().count() as u16;
         let bits = (source_bits.div_ceil(8) * 8).max(16);
-        let frames = params
-            .n_frames
+        let frames = track
+            .num_frames
             .ok_or_else(|| io::Error::other("Missing ALAC sample count"))?;
         if rate == 0
             || rate > 768000
             || !(1..=8).contains(&channels)
             || frames == 0
-            || params
+            || track
                 .time_base
-                .is_none_or(|tb| tb.numer != 1 || tb.denom != rate)
+                .is_none_or(|tb| tb.numer.get() != 1 || tb.denom.get() != rate)
         {
             return Err(io::Error::other("Unsupported ALAC PCM layout or time base"));
         }
@@ -194,7 +204,12 @@ impl AlacReader {
             .checked_mul(u64::from(align))
             .filter(|n| *n < u32::MAX as u64 - 68)
             .ok_or_else(|| io::Error::other("ALAC PCM exceeds WAV limit"))?;
-        let header = wave_header(rate, channels, bits, data, signal.channels.bits() as u32);
+        let mask = match signal.channels() {
+            Channels::Positioned(positions) => u32::try_from(positions.bits())
+                .map_err(|_| io::Error::other("Unsupported WAV channel positions"))?,
+            _ => 0,
+        };
+        let header = wave_header(rate, channels, bits, data, mask);
         Ok(Some(Self {
             track: track.id,
             rate,
@@ -227,8 +242,8 @@ impl AlacReader {
             self.format
                 .seek(
                     SeekMode::Accurate,
-                    SeekTo::TimeStamp {
-                        ts: sample,
+                    SeekTo::Timestamp {
+                        ts: Timestamp::new(i64::try_from(sample).map_err(io::Error::other)?),
                         track_id: self.track,
                     },
                 )
@@ -263,25 +278,34 @@ impl AlacReader {
                 written += count;
                 continue;
             }
-            let packet = self.format.next_packet().map_err(io::Error::other)?;
-            if packet.track_id() != self.track {
+            let packet = self
+                .format
+                .next_packet()
+                .map_err(io::Error::other)?
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "Audio ended before declared PCM length",
+                    )
+                })?;
+            if packet.track_id != self.track {
                 continue;
             }
             // ALAC timestamps are sample frames. Reject gaps instead of emitting wrong audio.
-            let packet_start = packet
-                .ts()
+            let packet_start = u64::try_from(packet.pts.get())
+                .map_err(io::Error::other)?
                 .checked_mul(self.align())
                 .ok_or_else(|| io::Error::other("ALAC timestamp overflow"))?;
             let decoded = self.decoder.decode(&packet).map_err(io::Error::other)?;
-            if decoded.spec().rate != self.rate
-                || decoded.spec().channels.count() != self.channels as usize
+            if decoded.spec().rate() != self.rate
+                || decoded.spec().channels().count() != self.channels as usize
             {
                 return Err(io::Error::other("ALAC layout changed"));
             }
-            let mut buffer = SampleBuffer::<i32>::new(decoded.capacity() as u64, *decoded.spec());
-            buffer.copy_interleaved_ref(decoded);
+            let mut buffer = Vec::<i32>::new();
+            decoded.copy_to_vec_interleaved(&mut buffer);
             self.pcm.clear();
-            for sample in buffer.samples() {
+            for sample in &buffer {
                 self.pcm
                     .extend_from_slice(&sample.to_le_bytes()[4 - (self.bits / 8) as usize..]);
             }
