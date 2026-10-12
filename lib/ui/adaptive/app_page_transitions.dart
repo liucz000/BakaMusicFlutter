@@ -25,14 +25,24 @@ class _RetainedPredictiveBackTransitions
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => super.buildTransitions(
-    route,
-    context,
-    animation,
-    // Fade-forwards otherwise fades BOTH pages through an opaque surface.
-    // Retain the outgoing content, including wallpaper, for the whole overlap.
-    // The SDK detector and incoming predictive-back animation remain intact.
-    kAlwaysDismissedAnimation,
-    child,
-  );
+  ) {
+    var ancestorsCurrent = true;
+    var navigator = route.navigator;
+    while (navigator != null) {
+      if (ModalRoute.isCurrentOf(navigator.context) == false) {
+        ancestorsCurrent = false;
+      }
+      navigator = navigator.context.findAncestorStateOfType<NavigatorState>();
+    }
+    final PageTransitionsBuilder transitions = ancestorsCurrent
+        ? const PredictiveBackPageTransitionsBuilder()
+        : const FadeForwardsPageTransitionsBuilder();
+    return transitions.buildTransitions(
+      route,
+      context,
+      animation,
+      kAlwaysDismissedAnimation,
+      child,
+    );
+  }
 }

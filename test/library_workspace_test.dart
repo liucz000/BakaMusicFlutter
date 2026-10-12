@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
+import 'workspace_shell_test.dart' show Harness;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -155,7 +156,7 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
       350,
       scrollable: find
           .descendant(
-            of: find.byKey(const PageStorageKey('library-overview')),
+            of: find.byType(LibraryPage),
             matching: find.byType(Scrollable),
           )
           .first,
@@ -277,6 +278,101 @@ module.exports={platform:'fixture',getMvSource:async()=>{throw Error('Navigation
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
+  }
+
+  for (final brightness in Brightness.values) {
+    for (final size in [const Size(390, 844), const Size(844, 390)]) {
+      testWidgets(
+        'floating player returns to its collection with one system back $brightness $size',
+        (tester) async {
+          addTearDown(tester.view.reset);
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          final owner = Harness();
+          await owner.mount(
+            tester,
+            brightness: brightness,
+            localBuilder: (_) => const AppShell(),
+            wrap: (app) => MiuixSystemTheme(child: app),
+          );
+          await settle(tester);
+          await library(tester);
+          await open(tester, editId);
+          final detail = tester.state(find.byType(CollectionPage));
+          PlayerService.instance.currentTrack.value = Track(
+            platform: 'fixture',
+            id: 3001,
+            title: 'Editable song',
+          );
+          await tester.pump();
+          await tester.tap(
+            find
+                .descendant(
+                  of: find.byType(DraggablePlayerAnchor),
+                  matching: find.byType(GestureDetector),
+                )
+                .first,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(find.byType(PlayerPage), findsOneWidget);
+          Future<void> backEvent(String method, [double progress = 0]) async {
+            await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+              'flutter/backgesture',
+              const StandardMethodCodec().encodeMethodCall(
+                MethodCall(method, {
+                  'touchOffset': [5.0 + progress * 300, 422.0],
+                  'progress': progress,
+                  'swipeEdge': 0,
+                }),
+              ),
+              (_) {},
+            );
+          }
+
+          final retainedDetail = find.byType(
+            CollectionPage,
+            skipOffstage: false,
+          );
+          await backEvent('startBackGesture');
+          await backEvent('updateBackGestureProgress', 0.25);
+          await tester.pump(const Duration(milliseconds: 150));
+          expect(tester.state(retainedDetail), same(detail));
+          await backEvent('cancelBackGesture');
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(find.byType(PlayerPage), findsOneWidget);
+          expect(tester.state(retainedDetail), same(detail));
+          await backEvent('startBackGesture');
+          await backEvent('updateBackGestureProgress', 0.8);
+          await backEvent('commitBackGesture');
+          await settle(tester);
+          expect(find.byType(PlayerPage), findsNothing);
+          expect(tester.state(find.byType(CollectionPage)), same(detail));
+          unawaited(
+            openPlayerPage(
+              tester.element(find.byType(CollectionPage)),
+              localWorkspace: true,
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          await backEvent('startBackGesture');
+          await backEvent('updateBackGestureProgress', 0.8);
+          await tester.pump(const Duration(milliseconds: 150));
+          expect(tester.state(retainedDetail), same(detail));
+          await backEvent('commitBackGesture');
+          await settle(tester);
+          expect(find.byType(PlayerPage), findsNothing);
+          expect(tester.state(find.byType(CollectionPage)), same(detail));
+          await tester.binding.handlePopRoute();
+          await settle(tester);
+          expect(find.byType(CollectionPage), findsNothing);
+          expect(find.byType(LibraryPage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await owner.finish(tester);
+        },
+      );
+    }
   }
 
   testWidgets(

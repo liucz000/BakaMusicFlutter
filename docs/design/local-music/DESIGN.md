@@ -595,3 +595,15 @@ M4A 必须识别实际 ALAC/FLAC/AAC/MP3 编码，WAV/AIFF 区分 PCM 与压缩�
 - 分类/歌单目录汇总原有 50 项批次；普通本地歌单详情目前汇总成员元数据后由共享懒视口展示，并非所有元数据都按可见区域加载。在线索引须使用现有提供者分页/工作区授权读取到结束（50,000 项上限），不把当前页的字母伪装成全量索引；提供者失败或达到上限不会强行生成全量字母导航。
 
 以上属于本轮用户指定的 P0 浏览体验修正，不扩展冻结的发布矩阵，不启动 P1。
+
+### 2026-10-12：悬浮播放器返回保留上级歌单
+
+已复现 Android 预测返回事件下的路由误退：共享歌单在详情 Navigator 内，悬浮球打开的播放器在根 Navigator。被根播放器覆盖的详情仍是自身 Navigator 的当前路由，其预测返回监听器抢先消费侧滑，关闭下方歌单却不关闭播放器；再次侧滑才退出播放器，露出的已是音乐库概览。不是悬浮球重复压入两个播放器。
+
+共享 Android 转场检查 Navigator 全部祖先的 ModalRoute 是否仍为当前路由。祖先被播放器或其他根路由覆盖时，嵌套路由保留原内容与转场，但不安装预测返回监听器；顶层播放器处理返回，或由框架正常返回回退。恢复歌单后重新允许详情预测返回。不改歌曲数据、Rust 逻辑、队列或播放器原有入场动画。
+
+主机回归使用真实 WorkspaceShell → AppShell → CollectionPage → 悬浮球 → PlayerPage 链路，覆盖明暗、横竖屏、预测返回取消/完成以及在线自定义播放器路由和本地 AdaptivePageRoute 播放器路由；一次完成返回保留原歌单 State，下一次普通返回才退出歌单。三个必跑导航转场守卫及工作区测试一并验证。测试 SDK 为 Flutter 3.47.7 / Dart 3.13.5，路径为 `D:/temp/baka-flutter-3.47.7`；PATH 中旧 SDK 不满足项目约束，未降低依赖要求。
+
+完整五文件测试发现旧 `real library and 3000-song detail retain state, filtering and master anchor` 用例仍直接查询已不存在的 `PageStorageKey('library-overview')`，失败于读取概览 ListView，不属于播放器返回回归；本提交只更新共用打开歌单助手使用实际 LibraryPage 的 Scrollable，不扩展修复旧用例。设备侧滑体验仍待单独验收，主机事件测试不作为真机证明。
+
+验证结果：完整五文件为 43 项通过、上述旧用例 1 项失败；使用 `flutter test --no-pub --concurrency=1 test/library_workspace_test.dart test/workspace_shell_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart --name '^(?!real library and 3000-song detail)'` 明确排除失效旧用例后，43 项全部通过。`flutter analyze --no-pub lib/ui/adaptive/app_page_transitions.dart test/library_workspace_test.dart` 无问题；`git diff --check` 通过。
