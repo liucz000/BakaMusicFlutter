@@ -1,5 +1,77 @@
 use serde::{Deserialize, Serialize};
 
+pub fn duration_ms_from_metadata(track: &serde_json::Value) -> Option<u64> {
+    for candidate in [
+        &track["duration"],
+        &track["interval"],
+        &track["DURATION"],
+        &track["_gitcodeData"]["duration"],
+    ] {
+        if let Some(milliseconds) =
+            parse_duration(candidate).and_then(|seconds| valid_milliseconds(seconds * 1000.))
+        {
+            return Some(milliseconds);
+        }
+    }
+    for candidate in [&track["dt"], &track["durationMs"], &track["duration_ms"]] {
+        if let Some(milliseconds) = parse_duration(candidate).and_then(valid_milliseconds) {
+            return Some(milliseconds);
+        }
+    }
+    None
+}
+
+fn valid_milliseconds(value: f64) -> Option<u64> {
+    (value.is_finite() && (0. ..=9_007_199_254_740_991.).contains(&value)).then_some(value as u64)
+}
+
+fn parse_duration(value: &serde_json::Value) -> Option<f64> {
+    if let Some(number) = value.as_f64() {
+        return (number.is_finite() && number >= 0.).then_some(number);
+    }
+    let text = value.as_str()?.trim();
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    let number = if digits(text)
+        || text
+            .split_once('.')
+            .is_some_and(|(whole, fraction)| digits(whole) && digits(fraction))
+    {
+        text.parse::<f64>().ok()?
+    } else {
+        let parts: Vec<_> = text.split(':').collect();
+        if !(2..=3).contains(&parts.len()) || !parts.iter().all(|part| digits(part)) {
+            return None;
+        }
+        let mut seconds = 0.;
+        for part in parts {
+            seconds = seconds * 60. + part.parse::<f64>().ok()?;
+        }
+        seconds
+    };
+    number.is_finite().then_some(number)
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::*;
+
+    #[test]
+    fn desktop_duration_contract() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../test/fixtures/track_duration.json"
+        ))
+        .unwrap();
+        for case in cases.as_array().unwrap() {
+            assert_eq!(
+                duration_ms_from_metadata(&case["metadata"]),
+                case["expectedMs"].as_u64(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+}
+
 /// 插件返回的原始 id，**保留 JSON 标量类型**。
 ///
 /// 这不是洁癖。备份格式 `bakamusic.music-sheet-backup` v3 要求还原后的 id 与

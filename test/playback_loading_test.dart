@@ -60,6 +60,19 @@ class ControlledAudioPlayer extends AudioPlayer {
   }
 }
 
+class DurationAudioPlayer extends ControlledAudioPlayer {
+  final durations = StreamController<Duration?>.broadcast(sync: true);
+
+  @override
+  Stream<Duration?> get durationStream => durations.stream;
+
+  @override
+  Future<void> dispose() async {
+    await durations.close();
+    await super.dispose();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
@@ -94,6 +107,35 @@ void main() {
       expect(player.plays, 1);
       expect(player.seeks, 0);
       await player.dispose();
+    },
+  );
+
+  test(
+    'search duration is correct before loading and accepts measured duration',
+    () async {
+      for (final metadata in [
+        {'duration': '04:29'},
+        {'interval': 269},
+        {'duration': '269'},
+      ]) {
+        final player = DurationAudioPlayer();
+        final handler = BakaAudioHandler(audioPlayer: player);
+        final searchTrack = Track.fromJson({
+          'id': 1,
+          'title': 'Song',
+          ...metadata,
+        }, platform: 'qq');
+        final loading = handler.playTrack(searchTrack, source);
+        await player.loadStarted.future;
+        expect(handler.mediaItem.value?.duration, const Duration(seconds: 269));
+        player.durations.add(const Duration(seconds: 269));
+        expect(handler.mediaItem.value?.duration, const Duration(seconds: 269));
+        player.loaded.complete(const Duration(seconds: 269));
+        await loading;
+        player.durations.add(const Duration(seconds: 270));
+        expect(handler.mediaItem.value?.duration, const Duration(seconds: 270));
+        await player.dispose();
+      }
     },
   );
 

@@ -19,7 +19,7 @@ mod track;
 pub use error::{BakaError, Result};
 pub use lyric::{LyricLine, LyricWord};
 pub use media_source::{MediaSource, Quality};
-pub use track::{Album, Artist, RawId, Track};
+pub use track::{Album, Artist, RawId, Track, duration_ms_from_metadata};
 
 pub mod playlist_sync;
 pub mod workspace;

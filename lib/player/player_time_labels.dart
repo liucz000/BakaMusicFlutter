@@ -60,9 +60,13 @@ class _PlayerTimeLabelsState extends State<PlayerTimeLabels> {
     super.dispose();
   }
 
-  static String _format(int seconds) =>
-      '${(seconds ~/ 60 % 60).toString().padLeft(2, '0')}:'
-      '${(seconds % 60).toString().padLeft(2, '0')}';
+  static String _format(int seconds) {
+    final minutesAndSeconds =
+        '${(seconds ~/ 60 % 60).toString().padLeft(2, '0')}:'
+        '${(seconds % 60).toString().padLeft(2, '0')}';
+    final hours = seconds ~/ 3600;
+    return hours == 0 ? minutesAndSeconds : '$hours:$minutesAndSeconds';
+  }
 
   @override
   Widget build(BuildContext context) => Row(

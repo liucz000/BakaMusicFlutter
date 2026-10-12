@@ -3,6 +3,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('hour labels do not wrap minutes or lose hours', (tester) async {
+    final position = ValueNotifier(
+      const Duration(hours: 1, minutes: 4, seconds: 29),
+    );
+    addTearDown(position.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerTimeLabels(
+          position: position,
+          duration: const Duration(hours: 3),
+        ),
+      ),
+    );
+    expect(find.text('1:04:29'), findsOneWidget);
+    expect(find.text('-1:55:31'), findsOneWidget);
+    position.value = const Duration(minutes: 59, seconds: 59);
+    await tester.pump();
+    expect(find.text('59:59'), findsOneWidget);
+    expect(find.text('-2:00:01'), findsOneWidget);
+  });
+
   testWidgets(
     'subsecond ticks retain text widgets until displayed time changes',
     (tester) async {

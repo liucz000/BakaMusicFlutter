@@ -78,18 +78,7 @@ class Track {
     }
     album ??= (json['albumName'] ?? json['album_name'])?.toString();
 
-    int? durationMs;
-    final rawDurationMs = json['durationMs'] ?? json['duration_ms'];
-    if (rawDurationMs is num) {
-      durationMs = rawDurationMs.toInt();
-    } else if (json['duration'] is num) {
-      final duration = (json['duration'] as num).toInt();
-      // LX/MusicFree plugins generally return seconds, while a few sources
-      // already return milliseconds. The magnitude disambiguates real tracks.
-      durationMs = duration > 0 && duration < 10000
-          ? duration * 1000
-          : duration;
-    }
+    final durationMs = _trackDurationMs(json);
 
     return Track(
       platform: platform,
@@ -113,6 +102,58 @@ class Track {
     if (artwork != null) 'artwork': artwork,
     ...raw,
   };
+}
+
+int? _trackDurationMs(Map<String, dynamic> json) {
+  final gitcode = json['_gitcodeData'];
+  for (final candidate in [
+    json['duration'],
+    json['interval'],
+    json['DURATION'],
+    if (gitcode is Map) gitcode['duration'],
+  ]) {
+    final seconds = _parseDuration(candidate);
+    final milliseconds = seconds == null
+        ? null
+        : _validMilliseconds(seconds * 1000);
+    if (milliseconds != null) return milliseconds;
+  }
+  for (final candidate in [
+    json['dt'],
+    json['durationMs'],
+    json['duration_ms'],
+  ]) {
+    final value = _parseDuration(candidate);
+    final milliseconds = value == null ? null : _validMilliseconds(value);
+    if (milliseconds != null) return milliseconds;
+  }
+  return null;
+}
+
+int? _validMilliseconds(num value) =>
+    value.isFinite && value >= 0 && value <= 9007199254740991
+    ? value.toInt()
+    : null;
+
+num? _parseDuration(Object? value) {
+  if (value is num) return value.isFinite && value >= 0 ? value : null;
+  if (value is! String) return null;
+  final text = value.trim();
+  if (RegExp(r'^\d+(?:\.\d+)?$').hasMatch(text)) {
+    final number = num.tryParse(text);
+    return number != null && number.isFinite ? number : null;
+  }
+  final parts = text.split(':');
+  if (parts.length < 2 ||
+      parts.length > 3 ||
+      !parts.every((part) => RegExp(r'^\d+$').hasMatch(part))) {
+    return null;
+  }
+  var seconds = 0.0;
+  for (final part in parts) {
+    seconds = seconds * 60 + double.parse(part);
+  }
+  return seconds.isFinite ? seconds : null;
 }
 
 /// 可播放地址。Rust 侧 MediaSource 的镜像。

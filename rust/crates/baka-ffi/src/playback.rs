@@ -205,14 +205,7 @@ fn qualities(track: &Value, provider: &Value, lx: Option<(&Value, &str)>) -> Vec
     strings(&provider["supportedQualities"])
 }
 fn duration(track: &Value) -> Option<f64> {
-    track["durationMs"]
-        .as_f64()
-        .or_else(|| track["duration_ms"].as_f64())
-        .or_else(|| {
-            track["duration"]
-                .as_f64()
-                .map(|n| if n > 0. && n < 10000. { n * 1000. } else { n })
-        })
+    baka_core::duration_ms_from_metadata(track).map(|milliseconds| milliseconds as f64)
 }
 fn same_song(a: &Value, b: &Value) -> bool {
     match (duration(a), duration(b)) {
@@ -615,6 +608,9 @@ mod tests {
             &json!({"duration_ms":250001})
         ));
         assert!(same_song(&json!({}), &json!({"duration":800})));
+        assert!(same_song(&json!({"duration":"04:00"}), &json!({"interval":240})));
+        assert!(!same_song(&json!({"duration":"04:00"}), &json!({"interval":300})));
+        assert!(same_song(&json!({"duration":10800}), &json!({"duration_ms":10800000})));
         assert_eq!(
             keyword(&json!({"name":"Song","artists":[{"name":"Singer"}]})),
             "Song Singer"
