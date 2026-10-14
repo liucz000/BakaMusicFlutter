@@ -38,7 +38,7 @@ class MiniPlayerBar extends StatelessWidget {
           ]),
           builder: (context, _) {
             final current = player.currentTrack.value;
-            return InkWell(
+            final content = InkWell(
               onTap: current == null
                   ? null
                   : () =>
@@ -137,9 +137,68 @@ class MiniPlayerBar extends StatelessWidget {
                 ],
               ),
             );
+            return PlayerTrackSwipeSurface(
+              enabled: current != null,
+              onPrevious: player.previous,
+              onNext: player.next,
+              child: content,
+            );
           },
         ),
       ),
     );
   }
+}
+
+class PlayerTrackSwipeSurface extends StatefulWidget {
+  const PlayerTrackSwipeSurface({
+    super.key,
+    required this.enabled,
+    required this.onPrevious,
+    required this.onNext,
+    required this.child,
+  });
+
+  final bool enabled;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final Widget child;
+
+  @override
+  State<PlayerTrackSwipeSurface> createState() =>
+      _PlayerTrackSwipeSurfaceState();
+}
+
+class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface> {
+  double _startPosition = 0;
+  double _displacement = 0;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onHorizontalDragStart: widget.enabled
+        ? (details) {
+            _startPosition = details.globalPosition.dx;
+            _displacement = 0;
+          }
+        : null,
+    onHorizontalDragUpdate: widget.enabled
+        ? (details) {
+            _displacement = details.globalPosition.dx - _startPosition;
+          }
+        : null,
+    onHorizontalDragEnd: widget.enabled
+        ? (_) {
+            final displacement = _displacement;
+            _displacement = 0;
+            if (displacement <= -48) {
+              widget.onPrevious();
+            } else if (displacement >= 48) {
+              widget.onNext();
+            }
+          }
+        : null,
+    onHorizontalDragCancel: widget.enabled ? () => _displacement = 0 : null,
+    child: widget.child,
+  );
 }
