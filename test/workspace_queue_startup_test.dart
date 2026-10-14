@@ -55,6 +55,8 @@ class _Audio extends AudioPlayer {
 class _Resolver extends QualityResolver {
   _Resolver(super.bridge);
   int requests = 0;
+  bool unavailable = false;
+  final tracks = <Track>[];
   final gate = Completer<void>();
 
   @override
@@ -67,11 +69,17 @@ class _Resolver extends QualityResolver {
     bool softwareFlac = false,
   }) async {
     requests++;
+    tracks.add(track);
     await gate.future;
+    if (unavailable) throw StateError('local_source_unavailable');
     return ResolvedMedia(
       requestedTrack: track,
       resolvedTrack: track,
-      source: MediaSource(url: 'https://example.test/audio'),
+      source: MediaSource(
+        url: track.isLocal
+            ? 'file:///original-local.wav'
+            : 'https://example.test/audio',
+      ),
       quality: '128k',
     );
   }
@@ -81,11 +89,16 @@ void main() {
   runWorkspaceQueueStartupTest();
 }
 
-void runWorkspaceQueueStartupTest({bool autoplay = true, bool online = true}) {
+void runWorkspaceQueueStartupTest({
+  bool autoplay = true,
+  bool online = true,
+  bool localOwner = false,
+  bool unavailable = false,
+}) {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'workspace startup autoplay=$autoplay online=$online preserves progress',
+    'workspace startup autoplay=$autoplay online=$online local=$localOwner unavailable=$unavailable',
     () async {
       final local = jsonEncode({
         'queue': [
@@ -121,7 +134,7 @@ void runWorkspaceQueueStartupTest({bool autoplay = true, bool online = true}) {
         }),
         PlaybackStatePersistence.queueOwnerPrefsKey: jsonEncode({
           'version': 1,
-          'workspace': 'online',
+          'workspace': localOwner ? 'local' : 'online',
         }),
         PlayerService.autoPlayOnStartupKey: autoplay,
       });
@@ -145,6 +158,7 @@ void runWorkspaceQueueStartupTest({bool autoplay = true, bool online = true}) {
       expect(policy.snapshot!.networkAllowed, false);
       final audio = _Audio();
       final resolver = _Resolver(bridge);
+      resolver.unavailable = unavailable;
       final handler = BakaAudioHandler(audioPlayer: audio);
       PlayerService.init(
         handler,
@@ -163,63 +177,88 @@ void runWorkspaceQueueStartupTest({bool autoplay = true, bool online = true}) {
         await directory.delete(recursive: true);
       });
       await player.restoreFromPrefs();
-      expect(player.queueNotifier.value.workspace, WorkspaceMode.online);
-      expect(player.queueNotifier.value.currentIndex, 1);
-      expect(player.currentTrack.value!.id, 2);
-      expect(player.position, const Duration(seconds: 42));
-      expect(player.shuffle, true);
-      expect(player.loopMode, BakaLoopMode.all);
+      final owner = localOwner ? WorkspaceMode.local : WorkspaceMode.online;
+      final savedPosition = Duration(seconds: localOwner ? 8 : 42);
+      final ownerKey = localOwner
+          ? PlaybackStatePersistence.localPrefsKey
+          : PlaybackStatePersistence.prefsKey;
+      final otherKey = localOwner
+          ? PlaybackStatePersistence.prefsKey
+          : PlaybackStatePersistence.localPrefsKey;
+      final prefs = await SharedPreferences.getInstance();
+      final otherDraft = prefs.getString(otherKey);
+      expect(player.queueNotifier.value.workspace, owner);
+      expect(player.queueNotifier.value.currentIndex, localOwner ? 0 : 1);
+      expect(player.currentTrack.value!.id, localOwner ? 'local-track' : 2);
+      expect(player.position, savedPosition);
+      expect(player.shuffle, !localOwner);
+      expect(player.loopMode, localOwner ? BakaLoopMode.off : BakaLoopMode.all);
       expect(resolver.requests, 0);
       expect(audio.loads, 0);
       expect(audio.plays, 0);
       await handler.pause();
-      final prefs = await SharedPreferences.getInstance();
       expect(
-        jsonDecode(
-          prefs.getString(PlaybackStatePersistence.prefsKey)!,
-        )['positionMs'],
-        42000,
+        jsonDecode(prefs.getString(ownerKey)!)['positionMs'],
+        savedPosition.inMilliseconds,
       );
-      expect(prefs.getString(PlaybackStatePersistence.localPrefsKey), local);
+      expect(prefs.getString(otherKey), otherDraft);
       if (online) await policy.switchMode(WorkspaceMode.online);
-      expect(player.currentTrack.value!.id, 2);
-      expect(player.position, const Duration(seconds: 42));
+      expect(player.currentTrack.value!.id, localOwner ? 'local-track' : 2);
+      expect(player.position, savedPosition);
       expect(resolver.requests, 0);
       player.autoplayAfterWorkspaceStartup();
       player.autoplayAfterWorkspaceStartup();
       expect(audio.plays, 0);
       expect(audio.loads, 0);
-      if (!autoplay || !online) {
+      if (!autoplay || (!online && !localOwner)) {
         expect(resolver.requests, 0);
         await policy.switchMode(WorkspaceMode.online);
         player.autoplayAfterWorkspaceStartup();
         expect(resolver.requests, 0);
         resolver.gate.complete();
         await handler.play();
+      } else if (unavailable) {
+        resolver.gate.complete();
+        for (
+          var attempt = 0;
+          attempt < 100 && player.playbackError.value == null;
+          attempt++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(
+          player.playbackError.value,
+          contains('local_source_unavailable'),
+        );
+        expect(resolver.requests, 1);
+        expect(resolver.tracks.single.isLocal, true);
+        expect(audio.loads, 0);
+        expect(audio.plays, 0);
+        expect(player.currentTrack.value!.id, 'local-track');
+        expect(player.queueNotifier.value.tracks, hasLength(1));
+        expect(player.position, savedPosition);
+        expect(prefs.getString(otherKey), otherDraft);
+        return;
       } else {
         resolver.gate.complete();
         await audio.played.future.timeout(const Duration(seconds: 3));
       }
       expect(resolver.requests, 1);
-      expect(audio.initial, const Duration(seconds: 42));
+      expect(resolver.tracks.single.isLocal, localOwner);
+      expect(audio.initial, savedPosition);
       expect(audio.plays, 1);
       audio.progress = const Duration(seconds: 57);
       await handler.pause();
       player.autoplayAfterWorkspaceStartup();
       expect(audio.plays, 1);
-      expect(
-        jsonDecode(
-          prefs.getString(PlaybackStatePersistence.prefsKey)!,
-        )['positionMs'],
-        57000,
-      );
+      expect(jsonDecode(prefs.getString(ownerKey)!)['positionMs'], 57000);
       expect(
         jsonDecode(
           prefs.getString(PlaybackStatePersistence.queueOwnerPrefsKey)!,
         )['workspace'],
-        'online',
+        owner.name,
       );
-      expect(prefs.getString(PlaybackStatePersistence.localPrefsKey), local);
+      expect(prefs.getString(otherKey), otherDraft);
     },
   );
 }

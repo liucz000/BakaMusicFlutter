@@ -868,7 +868,7 @@ class PlayerService {
     const PlayerQueueSnapshot(),
   );
 
-  /// Lazily opens the platform library for an explicit local playback request.
+  /// Lazily opens the platform library for a local playback request.
   /// The application owner deduplicates concurrent opens and permits retries.
   final Future<void> Function()? prepareLocalPlayback;
   final String persistenceKey;
@@ -1325,7 +1325,6 @@ class PlayerService {
       unawaited(_persist());
       resolvedTrack.value = null;
       currentTrack.value = track;
-      // Reopen/rebind only after explicit playback; never during cold restore.
       if (track.isLocal && _resolver.localResolver == null) {
         await prepareLocalPlayback?.call();
         if (token != _playToken) return;
@@ -1653,8 +1652,7 @@ class PlayerService {
     };
   }
 
-  /// Restore saved state silently for local music. Legacy online opt-in playback
-  /// resolves in the background so
+  /// Restore saved state. Opt-in playback resolves in the background so
   /// a slow/unavailable source never holds up application startup.
   Future<void> restoreFromPrefs() async {
     var restoredQueue = false;
@@ -1686,7 +1684,6 @@ class PlayerService {
         _publishQueue();
         _startupAutoplayPending =
             _queue.isNotEmpty &&
-            _queueWorkspace == WorkspaceMode.online &&
             RustBridge.instance.playbackQueue({
                   'command': 'snapshot',
                 })['startupAutoplayAllowed'] ==
@@ -1755,9 +1752,8 @@ class PlayerService {
     _startupAutoplayPending = false;
     if (!pending ||
         !autoPlayOnStartupNotifier.value ||
-        workspace?.snapshot?.activeMode != WorkspaceMode.online ||
-        !_remotePlaybackAllowed ||
-        _queueWorkspace != WorkspaceMode.online ||
+        workspace?.operational != true ||
+        (_selectedTrack?.isLocal != true && !_remotePlaybackAllowed) ||
         !_needsSelectedSource ||
         _pendingPlaybackToken != null ||
         _queue.isEmpty) {

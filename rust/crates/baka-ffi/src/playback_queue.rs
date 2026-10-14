@@ -93,14 +93,7 @@ impl Queue {
         let mut result = json!({"index":self.index.map(|i| i as i64).unwrap_or(-1),
             "shuffle":self.shuffle,"loopMode":(["off","one","all"][self.repeat as usize]),
             "nextIndex":self.next_index(true),"action":action});
-        // Local music is restored silently, even with a legacy autoplay setting.
-        // Mixed legacy queues also cannot trigger startup network/audio work.
-        result["startupAutoplayAllowed"] = json!(
-            !self
-                .tracks
-                .iter()
-                .any(|t| t["platform"] == "__local_library__")
-        );
+        result["startupAutoplayAllowed"] = json!(self.current_track().is_some());
         result["resumeFromStart"] = json!(
             self.index
                 .and_then(|i| self.tracks.get(i))
@@ -424,14 +417,15 @@ mod tests {
     }
 
     #[test]
-    fn local_restore_is_silent_and_music_resumes_from_start() {
+    fn restore_allows_opt_in_autoplay_for_local_online_and_mixed_queues() {
         let mut q = Queue::default();
         let local = json!({"platform":"__local_library__","raw":{"id":"track","assetId":"asset"}});
         let online = json!({"platform":"test","raw":{"id":1}});
         for (tracks, index, allowed, from_start) in [
-            (vec![local.clone()], 0, false, true),
-            (vec![online.clone(), local.clone()], 0, false, false),
-            (vec![online.clone(), local.clone()], 1, false, true),
+            (vec![], 0, false, false),
+            (vec![local.clone()], 0, true, true),
+            (vec![online.clone(), local.clone()], 0, true, false),
+            (vec![online.clone(), local.clone()], 1, true, true),
             (vec![online], 0, true, false),
         ] {
             let state = q
@@ -662,7 +656,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(restored["action"], "none");
-        assert_eq!(restored["startupAutoplayAllowed"], false);
+        assert_eq!(restored["startupAutoplayAllowed"], true);
         assert_eq!(restored["resumeFromStart"], true);
         assert_eq!(restored["loopMode"], "all");
         assert_eq!(restored["shuffle"], true);

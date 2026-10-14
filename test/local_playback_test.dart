@@ -505,7 +505,7 @@ void main() {
       saved['index'] = 1;
       saved['positionMs'] = 42000;
       await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
-      await prefs.setBool(PlayerService.autoPlayOnStartupKey, true);
+      await prefs.setBool(PlayerService.autoPlayOnStartupKey, false);
       final attemptsBefore = preparations;
       await player.restoreFromPrefs();
       expect(player.currentTrack.value?.id, assets.last.trackId);
@@ -556,6 +556,7 @@ void main() {
       expect(player.currentTrack.value, isNull);
       // A contaminated local save must never install or autoplay a remote URL.
       final installedBefore = audio.installed.length;
+      await prefs.setBool(PlayerService.autoPlayOnStartupKey, true);
       for (final queue in [
         [
           {
@@ -582,6 +583,34 @@ void main() {
         expect(audio.installed.length, installedBefore);
         expect(audio.plays, 3);
       }
+      await prefs.setString(PlaybackStatePersistence.prefsKey, jsonEncode(saved));
+      await player.restoreFromPrefs();
+      for (var attempt = 0; attempt < 100 && audio.plays < 4; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(audio.plays, 4);
+      final originalSource = await library.resolveAsset(assets.last.id);
+      expect(audio.installed.last, Uri.parse(originalSource.originalUri));
+      expect(player.currentTrack.value?.id, assets.last.trackId);
+      expect(player.playbackError.value, isNull);
+      await player.stop();
+      player.setLocalMediaResolver(null);
+      prepare = () async {
+        throw StateError('local_rebind_failed');
+      };
+      await player.restoreFromPrefs();
+      for (
+        var attempt = 0;
+        attempt < 100 && player.playbackError.value == null;
+        attempt++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(player.playbackError.value, contains('local_rebind_failed'));
+      expect(audio.plays, 4);
+      expect(audio.installed, hasLength(4));
+      expect(player.currentTrack.value?.id, assets.last.trackId);
+      expect(player.queueNotifier.value.tracks, hasLength(2));
     },
   );
 }
