@@ -7,32 +7,71 @@ void main() {
   var next = 0;
   var taps = 0;
   var controlTaps = 0;
+  late ValueNotifier<int> selection;
+  late ValueNotifier<bool> availability;
 
-  Future<void> mount(WidgetTester tester, {bool enabled = true}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool enabled = true,
+    bool reducedMotion = false,
+    bool changeTrack = false,
+  }) async {
     previous = 0;
     next = 0;
     taps = 0;
     controlTaps = 0;
+    selection = ValueNotifier(0);
+    addTearDown(selection.dispose);
+    availability = ValueNotifier(enabled);
+    addTearDown(availability.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: PlayerTrackSwipeSurface(
-              key: const Key('player'),
-              enabled: enabled,
-              onPrevious: () => previous++,
-              onNext: () => next++,
-              child: InkWell(
-                onTap: () => taps++,
-                child: SizedBox(
-                  width: 320,
-                  height: 72,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: IconButton(
-                      tooltip: 'Playback control',
-                      onPressed: () => controlTaps++,
-                      icon: const Icon(Icons.play_arrow),
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reducedMotion),
+          child: Scaffold(
+            body: Center(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([selection, availability]),
+                builder: (context, _) => PlayerTrackSwipeSurface(
+                  key: const Key('player'),
+                  enabled: availability.value,
+                  contentKey: selection.value,
+                  onPrevious: () {
+                    previous++;
+                    if (changeTrack) selection.value--;
+                  },
+                  onNext: () {
+                    next++;
+                    if (changeTrack) selection.value++;
+                  },
+                  builder: (context, offset) => InkWell(
+                    onTap: () => taps++,
+                    child: SizedBox(
+                      width: 320,
+                      height: 72,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: ClipRect(
+                              child: Transform.translate(
+                                offset: Offset(offset, 0),
+                                child: ColoredBox(
+                                  key: const Key('moving-content'),
+                                  color: Colors.blue,
+                                  child: Center(
+                                    child: Text('Track ${selection.value}'),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Playback control',
+                            onPressed: () => controlTaps++,
+                            icon: const Icon(Icons.play_arrow),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -122,4 +161,162 @@ void main() {
     expect(controlTaps, 0);
     expect(taps, 0);
   });
+
+  testWidgets(
+    'content follows finger while controls stay fixed then rebounds',
+    (tester) async {
+      await mount(tester);
+      final content = find.byKey(const Key('moving-content'));
+      final control = find.byTooltip('Playback control');
+      final origin = tester.getTopLeft(content);
+      final controlOrigin = tester.getTopLeft(control);
+      final gesture = await tester.startGesture(tester.getCenter(content));
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.moveBy(const Offset(30, 0));
+      await tester.pump();
+      final dragged = tester.getTopLeft(content).dx;
+      expect(dragged, greaterThan(origin.dx));
+      expect(tester.getTopLeft(control), controlOrigin);
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final intermediate = tester.getTopLeft(content).dx;
+      expect(intermediate, greaterThan(origin.dx));
+      expect(intermediate, lessThan(dragged));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(content), origin);
+      expect(previous + next, 0);
+    },
+  );
+
+  for (final direction in [-1.0, 1.0]) {
+    testWidgets('new track enters opposite the $direction swipe and settles', (
+      tester,
+    ) async {
+      await mount(tester, changeTrack: true);
+      final content = find.byKey(const Key('moving-content'));
+      final origin = tester.getTopLeft(content);
+      final controlOrigin = tester.getTopLeft(
+        find.byTooltip('Playback control'),
+      );
+      await tester.drag(
+        find.byKey(const Key('player')),
+        Offset(direction * 100, 0),
+      );
+      await tester.pump();
+      expect(find.text('Track ${direction.toInt()}'), findsOneWidget);
+      final initial = tester.getTopLeft(content).dx - origin.dx;
+      expect(initial * direction, lessThan(0));
+      await tester.pump(const Duration(milliseconds: 80));
+      final intermediate = tester.getTopLeft(content).dx - origin.dx;
+      expect(intermediate.abs(), greaterThan(0));
+      expect(intermediate.abs(), lessThan(initial.abs()));
+      expect(
+        tester.getTopLeft(find.byTooltip('Playback control')),
+        controlOrigin,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(content), origin);
+      expect(previous + next, 1);
+      expect(taps, 0);
+    });
+  }
+
+  testWidgets('reduced motion keeps content still but still changes tracks', (
+    tester,
+  ) async {
+    await mount(tester, reducedMotion: true, changeTrack: true);
+    final content = find.byKey(const Key('moving-content'));
+    final origin = tester.getTopLeft(content);
+    final gesture = await tester.startGesture(tester.getCenter(content));
+    await gesture.moveBy(const Offset(20, 0));
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    expect(tester.getTopLeft(content), origin);
+    await gesture.up();
+    await tester.pump();
+    expect(next, 1);
+    expect(find.text('Track 1'), findsOneWidget);
+    expect(tester.getTopLeft(content), origin);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('cancel returns to rest and disposal stops active animations', (
+    tester,
+  ) async {
+    await mount(tester);
+    final content = find.byKey(const Key('moving-content'));
+    final origin = tester.getTopLeft(content);
+    final gesture = await tester.startGesture(tester.getCenter(content));
+    await gesture.moveBy(const Offset(-20, 0));
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    expect(tester.getTopLeft(content).dx, lessThan(origin.dx));
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(content), origin);
+    expect(previous + next, 0);
+    await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rapid opposite swipes settle on the actual selected track', (
+    tester,
+  ) async {
+    await mount(tester, changeTrack: true);
+    final content = find.byKey(const Key('moving-content'));
+    final origin = tester.getTopLeft(content);
+    await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.drag(find.byKey(const Key('player')), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(previous, 1);
+    expect(next, 1);
+    expect(find.text('Track 0'), findsOneWidget);
+    expect(tester.getTopLeft(content), origin);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('delayed selection enters only when the actual track changes', (
+    tester,
+  ) async {
+    await mount(tester);
+    final content = find.byKey(const Key('moving-content'));
+    final origin = tester.getTopLeft(content);
+    await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Track 0'), findsOneWidget);
+    expect(tester.getTopLeft(content), origin);
+    selection.value = 1;
+    await tester.pump();
+    expect(find.text('Track 1'), findsOneWidget);
+    expect(tester.getTopLeft(content).dx, lessThan(origin.dx));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(content), origin);
+    expect(next, 1);
+  });
+
+  testWidgets(
+    'clearing playback during a drag resets motion and skips action',
+    (tester) async {
+      await mount(tester);
+      final content = find.byKey(const Key('moving-content'));
+      final origin = tester.getTopLeft(content);
+      final gesture = await tester.startGesture(tester.getCenter(content));
+      await gesture.moveBy(const Offset(20, 0));
+      await gesture.moveBy(const Offset(100, 0));
+      await tester.pump();
+      expect(tester.getTopLeft(content).dx, greaterThan(origin.dx));
+      availability.value = false;
+      await tester.pump();
+      expect(tester.getTopLeft(content), origin);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(previous + next, 0);
+      expect(tester.hasRunningAnimations, isFalse);
+    },
+  );
 }

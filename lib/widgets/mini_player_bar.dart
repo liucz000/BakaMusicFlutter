@@ -38,110 +38,136 @@ class MiniPlayerBar extends StatelessWidget {
           ]),
           builder: (context, _) {
             final current = player.currentTrack.value;
-            final content = InkWell(
-              onTap: current == null
-                  ? null
-                  : () =>
-                        openPlayerPage(context, localWorkspace: localWorkspace),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      10,
-                      compact ? 4 : 7,
-                      6,
-                      compact ? 4 : 7,
-                    ),
-                    child: Row(
-                      children: [
-                        TrackArtwork(
-                          url: current?.artwork,
-                          size: compact ? 40 : 48,
-                          radius: compact ? 14 : 24,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                current?.title ?? tr("播放队列"),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.onSurface,
-                                ),
-                              ),
-                              SizedBox(height: compact ? 1 : 3),
-                              Text(
-                                player.continuingCurrentInLocal
-                                    ? tr('在线音源 · 只听完当前曲')
-                                    : current?.artists.join(' / ') ??
-                                          tr(localWorkspace ? '本地队列' : '在线队列'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.onSurfaceVariantSummary,
-                                ),
-                              ),
-                              SizedBox(height: compact ? 2 : 5),
-                              const PlaybackProgress(),
-                            ],
-                          ),
-                        ),
-                        StreamBuilder<bool>(
-                          stream: player.playingStream,
-                          initialData: player.isPlaying,
-                          builder: (_, snapshot) => IconButton(
-                            tooltip: snapshot.data == true
-                                ? tr("暂停")
-                                : tr("播放"),
-                            onPressed: current == null
-                                ? null
-                                : player.togglePlayPause,
-                            icon: Icon(
-                              snapshot.data == true
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 30,
-                            ),
-                          ),
-                        ),
-                        if (compact)
-                          IconButton(
-                            tooltip: tr('下一首'),
-                            onPressed: current == null ? null : player.next,
-                            icon: const Icon(Icons.skip_next_rounded),
-                          ),
-                        IconButton(
-                          tooltip: tr("播放队列"),
-                          icon: const Icon(Icons.queue_music_rounded),
-                          onPressed: () => openPlayerQueue(
-                            context,
-                            localWorkspace: localWorkspace,
-                            initialWorkspace:
-                                player.workspaceQueues && current == null
-                                ? (localWorkspace
-                                      ? WorkspaceMode.local
-                                      : WorkspaceMode.online)
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
             return PlayerTrackSwipeSurface(
               enabled: current != null,
+              contentKey: current == null
+                  ? null
+                  : (current.platform, current.id),
               onPrevious: player.previous,
               onNext: player.next,
-              child: content,
+              builder: (context, offset) => InkWell(
+                onTap: current == null
+                    ? null
+                    : () => openPlayerPage(
+                        context,
+                        localWorkspace: localWorkspace,
+                      ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        10,
+                        compact ? 4 : 7,
+                        6,
+                        compact ? 4 : 7,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: ClipRect(
+                              child: Transform.translate(
+                                offset: Offset(offset, 0),
+                                child: Opacity(
+                                  opacity: 1 - offset.abs() / 160,
+                                  child: Row(
+                                    children: [
+                                      TrackArtwork(
+                                        url: current?.artwork,
+                                        size: compact ? 40 : 48,
+                                        radius: compact ? 14 : 24,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              current?.title ?? tr("播放队列"),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w600,
+                                                color: colors.onSurface,
+                                              ),
+                                            ),
+                                            SizedBox(height: compact ? 1 : 3),
+                                            Text(
+                                              player.continuingCurrentInLocal
+                                                  ? tr('在线音源 · 只听完当前曲')
+                                                  : current?.artists.join(
+                                                          ' / ',
+                                                        ) ??
+                                                        tr(
+                                                          localWorkspace
+                                                              ? '本地队列'
+                                                              : '在线队列',
+                                                        ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: colors
+                                                    .onSurfaceVariantSummary,
+                                              ),
+                                            ),
+                                            SizedBox(height: compact ? 2 : 5),
+                                            const PlaybackProgress(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          StreamBuilder<bool>(
+                            stream: player.playingStream,
+                            initialData: player.isPlaying,
+                            builder: (_, snapshot) => IconButton(
+                              tooltip: snapshot.data == true
+                                  ? tr("暂停")
+                                  : tr("播放"),
+                              onPressed: current == null
+                                  ? null
+                                  : player.togglePlayPause,
+                              icon: Icon(
+                                snapshot.data == true
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 30,
+                              ),
+                            ),
+                          ),
+                          if (compact)
+                            IconButton(
+                              tooltip: tr('下一首'),
+                              onPressed: current == null ? null : player.next,
+                              icon: const Icon(Icons.skip_next_rounded),
+                            ),
+                          IconButton(
+                            tooltip: tr("播放队列"),
+                            icon: const Icon(Icons.queue_music_rounded),
+                            onPressed: () => openPlayerQueue(
+                              context,
+                              localWorkspace: localWorkspace,
+                              initialWorkspace:
+                                  player.workspaceQueues && current == null
+                                  ? (localWorkspace
+                                        ? WorkspaceMode.local
+                                        : WorkspaceMode.online)
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             );
           },
         ),
@@ -156,49 +182,131 @@ class PlayerTrackSwipeSurface extends StatefulWidget {
     required this.enabled,
     required this.onPrevious,
     required this.onNext,
-    required this.child,
+    required this.builder,
+    this.contentKey,
   });
 
   final bool enabled;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
-  final Widget child;
+  final Widget Function(BuildContext context, double offset) builder;
+  final Object? contentKey;
 
   @override
   State<PlayerTrackSwipeSurface> createState() =>
       _PlayerTrackSwipeSurfaceState();
 }
 
-class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface> {
+class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion;
   double _startPosition = 0;
   double _displacement = 0;
+  double _dragOrigin = 0;
+  double _direction = 1;
+  bool _reducedMotion = false;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onHorizontalDragStart: widget.enabled
-        ? (details) {
-            _startPosition = details.globalPosition.dx;
-            _displacement = 0;
-          }
-        : null,
-    onHorizontalDragUpdate: widget.enabled
-        ? (details) {
-            _displacement = details.globalPosition.dx - _startPosition;
-          }
-        : null,
-    onHorizontalDragEnd: widget.enabled
-        ? (_) {
-            final displacement = _displacement;
-            _displacement = 0;
-            if (displacement <= -48) {
-              widget.onPrevious();
-            } else if (displacement >= 48) {
-              widget.onNext();
+  void initState() {
+    super.initState();
+    _motion = AnimationController.unbounded(vsync: this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion) {
+      _motion.stop();
+      _motion.value = 0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(PlayerTrackSwipeSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) {
+      _displacement = 0;
+      _motion.stop();
+      _motion.value = 0;
+    } else if (oldWidget.contentKey != widget.contentKey) {
+      _displacement = 0;
+      _motion.stop();
+      _motion.value = _reducedMotion ? 0 : -_direction * 64;
+      _settle();
+    }
+  }
+
+  void _settle() {
+    if (_motion.value == 0) {
+      _motion.stop();
+      return;
+    }
+    if (_reducedMotion) {
+      _motion.value = 0;
+      return;
+    }
+    _motion.animateTo(
+      0,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _cancelGesture() {
+    _displacement = 0;
+    _settle();
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerCancel: (_) => _cancelGesture(),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: widget.enabled
+          ? (details) {
+              _motion.stop();
+              _dragOrigin = _motion.value;
+              _startPosition = details.globalPosition.dx;
+              _displacement = 0;
             }
-          }
-        : null,
-    onHorizontalDragCancel: widget.enabled ? () => _displacement = 0 : null,
-    child: widget.child,
+          : null,
+      onHorizontalDragUpdate: widget.enabled
+          ? (details) {
+              _displacement = details.globalPosition.dx - _startPosition;
+              if (!_reducedMotion) {
+                _motion.value = (_dragOrigin + _displacement * .65).clamp(
+                  -64.0,
+                  64.0,
+                );
+              }
+            }
+          : null,
+      onHorizontalDragEnd: widget.enabled
+          ? (_) {
+              final displacement = _displacement;
+              _displacement = 0;
+              _settle();
+              if (displacement <= -48) {
+                _direction = -1;
+                widget.onPrevious();
+              } else if (displacement >= 48) {
+                _direction = 1;
+                widget.onNext();
+              }
+            }
+          : null,
+      onHorizontalDragCancel: widget.enabled ? _cancelGesture : null,
+      child: AnimatedBuilder(
+        animation: _motion,
+        builder: (context, _) => widget.builder(context, _motion.value),
+      ),
+    ),
   );
 }
