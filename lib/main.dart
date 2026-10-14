@@ -212,6 +212,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   });
   if (_localStartup) {
     await application!.activateStartup();
+    PlayerService.instance.autoplayAfterWorkspaceStartup();
   }
 }
 

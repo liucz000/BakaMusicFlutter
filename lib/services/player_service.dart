@@ -876,6 +876,7 @@ class PlayerService {
   /// Ask Rust to reject saved queues containing non-local or unstable identities.
   final bool localOnlyRestore;
   final bool workspaceQueues;
+  bool _startupAutoplayPending = false;
   Duration? _queueResumePosition;
   WorkspaceMode? _queueWorkspace;
   QueueInsertionResult _insertion = const QueueInsertionResult();
@@ -1683,6 +1684,13 @@ class PlayerService {
         _resumePositionMs = _queueResumePosition ?? Duration.zero;
         currentTrack.value = _queue.isEmpty ? null : _queue[_queueIndex];
         _publishQueue();
+        _startupAutoplayPending =
+            _queue.isNotEmpty &&
+            _queueWorkspace == WorkspaceMode.online &&
+            RustBridge.instance.playbackQueue({
+                  'command': 'snapshot',
+                })['startupAutoplayAllowed'] ==
+                true;
         return; // Both drafts restore without network, source loading or autoplay.
       }
       final raw = prefs.getString(persistenceKey);
@@ -1742,8 +1750,27 @@ class PlayerService {
     }
   }
 
-  // ---- UI 读数 ----
+  void autoplayAfterWorkspaceStartup() {
+    final pending = _startupAutoplayPending;
+    _startupAutoplayPending = false;
+    if (!pending ||
+        !autoPlayOnStartupNotifier.value ||
+        workspace?.snapshot?.activeMode != WorkspaceMode.online ||
+        !_remotePlaybackAllowed ||
+        _queueWorkspace != WorkspaceMode.online ||
+        !_needsSelectedSource ||
+        _pendingPlaybackToken != null ||
+        _queue.isEmpty) {
+      return;
+    }
+    unawaited(
+      _playCurrent(seekTo: _resumePositionMs).catchError((Object error) {
+        playbackError.value = error.toString();
+      }),
+    );
+  }
 
+  // ---- UI 读数 ----
   bool get isPlaying => _pendingPlaybackToken != null
       ? _desiredPlaying
       : !_needsSelectedSource && handler.player.playing;
