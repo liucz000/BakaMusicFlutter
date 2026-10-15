@@ -153,12 +153,20 @@ void main() {
       await tester.pumpAndSettle();
       final navigation = find.byType(ScrollNavigationDock);
       final expandedHeight = tester.getSize(navigation).height;
+      final surface = find.byKey(const ValueKey('navigation-collapse-surface'));
+      final expandedSurface = tester.getRect(surface);
       final playerTop = tester.getTopLeft(find.text('player')).dy;
       final gesture = await tester.startGesture(const Offset(180, 480));
       await gesture.moveBy(const Offset(0, -90));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       if (!reduced) {
+        final shrinkingSurface = tester.getRect(surface);
+        expect(shrinkingSurface.left, expandedSurface.left);
+        expect(shrinkingSurface.bottom, expandedSurface.bottom);
+        expect(shrinkingSurface.height, expandedSurface.height);
+        expect(shrinkingSurface.width, greaterThan(64));
+        expect(shrinkingSurface.width, lessThan(expandedSurface.width));
         expect(tester.getSize(navigation).height, greaterThan(0));
         expect(tester.getSize(navigation).height, lessThan(expandedHeight));
         final dock = tester.widget<ScrollNavigationDock>(navigation);
@@ -166,13 +174,21 @@ void main() {
         dock.controller.reveal();
         await tester.pump();
         expect(tester.getRect(navigation), intermediate);
+        expect(tester.getRect(surface), shrinkingSurface);
         await tester.pump(const Duration(milliseconds: 60));
+        expect(
+          tester.getRect(surface).width,
+          greaterThan(shrinkingSurface.width),
+        );
         dock.controller.value = false;
         await tester.pump();
       }
       await gesture.up();
       await tester.pumpAndSettle();
       expect(tester.getSize(navigation).height, 64);
+      expect(tester.getRect(surface).left, expandedSurface.left);
+      expect(tester.getRect(surface).bottom, expandedSurface.bottom);
+      expect(tester.getSize(surface), const Size(64, 64));
       final logo = find.byKey(const ValueKey('collapsed-navigation'));
       expect(logo.hitTestable(), findsOneWidget);
       expect(

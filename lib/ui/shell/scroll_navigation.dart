@@ -78,65 +78,91 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
         curve: Curves.easeOutCubic,
         builder: (context, progress, child) => DockCollapseScope(
           progress: progress,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
-            child: Stack(
-              alignment: Alignment.bottomLeft,
-              children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.only(left: 72 * progress),
-                      child: widget.player,
-                    ),
-                    ClipRect(
-                      child: Align(
-                        alignment: Alignment.bottomLeft,
-                        heightFactor: 1 - progress,
-                        child: IgnorePointer(
-                          ignoring: !visible,
-                          child: ExcludeSemantics(
-                            excluding: !visible,
-                            child: Opacity(
-                              opacity: 1 - progress,
-                              child: widget.navigation,
-                            ),
-                          ),
-                        ),
+          child: LayoutBuilder(
+            builder: (context, constraints) => ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: 64,
+                minWidth: constraints.maxWidth,
+              ),
+              child: Stack(
+                alignment: Alignment.bottomLeft,
+                children: [
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(left: 72 * progress),
+                        child: widget.player,
                       ),
-                    ),
-                  ],
-                ),
-                if (progress > 0)
+                      SizedBox(height: 64 * (1 - progress)),
+                    ],
+                  ),
                   Positioned(
                     left: 0,
                     bottom: 0,
-                    child: IgnorePointer(
-                      ignoring: visible,
-                      child: ExcludeSemantics(
-                        excluding: visible,
-                        child: Opacity(
-                          opacity: progress,
-                          child: GlassDockSurface(
-                            child: SizedBox.square(
-                              dimension: 64,
-                              child: IconButton(
-                                key: const ValueKey('collapsed-navigation'),
-                                tooltip: '${tr(widget.label)} · ${tr('导航')}',
-                                onPressed: widget.controller.reveal,
-                                icon: Icon(
-                                  widget.icon,
-                                  color: Theme.of(context).colorScheme.primary,
+                    width:
+                        constraints.maxWidth -
+                        (constraints.maxWidth - 64) * progress,
+                    height: 64,
+                    child: ClipRRect(
+                      key: const ValueKey('navigation-collapse-surface'),
+                      borderRadius: BorderRadius.circular(32),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          OverflowBox(
+                            alignment: Alignment.centerLeft,
+                            minWidth: constraints.maxWidth,
+                            maxWidth: constraints.maxWidth,
+                            child: IgnorePointer(
+                              ignoring: !visible,
+                              child: ExcludeSemantics(
+                                excluding: !visible,
+                                child: Opacity(
+                                  opacity: 1 - progress,
+                                  child: widget.navigation,
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          if (progress > 0)
+                            IgnorePointer(
+                              ignoring: visible,
+                              child: ExcludeSemantics(
+                                excluding: visible,
+                                child: Opacity(
+                                  opacity: progress,
+                                  child: GlassDockSurface(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: SizedBox.square(
+                                        dimension: 64,
+                                        child: IconButton(
+                                          key: const ValueKey(
+                                            'collapsed-navigation',
+                                          ),
+                                          tooltip:
+                                              '${tr(widget.label)} · ${tr('导航')}',
+                                          onPressed: widget.controller.reveal,
+                                          icon: Icon(
+                                            widget.icon,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
