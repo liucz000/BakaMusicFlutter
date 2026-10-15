@@ -1,4 +1,7 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_locale.dart';
+import '../../widgets/glass_dock.dart';
 
 class ScrollNavigationController extends ValueNotifier<bool> {
   ScrollNavigationController() : super(true);
@@ -33,37 +36,131 @@ class ScrollNavigationController extends ValueNotifier<bool> {
   }
 }
 
-class ScrollNavigationBar extends StatelessWidget {
-  const ScrollNavigationBar({
+class ScrollNavigationDock extends StatefulWidget {
+  const ScrollNavigationDock({
     super.key,
     required this.controller,
-    required this.child,
+    required this.navigation,
+    required this.player,
+    required this.icon,
+    required this.label,
+    required this.hasPlayer,
   });
 
   final ScrollNavigationController controller;
-  final Widget child;
+  final Widget navigation;
+  final Widget player;
+  final IconData icon;
+  final String label;
+  final bool hasPlayer;
+
+  @override
+  State<ScrollNavigationDock> createState() => _ScrollNavigationDockState();
+}
+
+class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
+  @override
+  void didUpdateWidget(ScrollNavigationDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hasPlayer != oldWidget.hasPlayer) widget.controller.reveal();
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-    valueListenable: controller,
-    child: child,
-    builder: (context, visible, child) => TweenAnimationBuilder<double>(
-      tween: Tween(end: visible ? 1 : 0),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : Duration(milliseconds: visible ? 300 : 220),
-      curve: Curves.easeOutCubic,
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: ExcludeSemantics(excluding: !visible, child: child!),
-      ),
-      builder: (context, progress, child) => ClipRect(
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          heightFactor: progress,
-          child: Opacity(opacity: progress, child: child),
+    valueListenable: widget.controller,
+    builder: (context, expanded, child) {
+      final visible = expanded || !widget.hasPlayer;
+      return TweenAnimationBuilder<double>(
+        tween: Tween(end: visible ? 0 : 1),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : Duration(milliseconds: visible ? 300 : 220),
+        curve: Curves.easeOutCubic,
+        builder: (context, progress, child) => DockCollapseScope(
+          progress: progress,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Stack(
+              alignment: Alignment.bottomLeft,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(left: 72 * progress),
+                      child: widget.player,
+                    ),
+                    ClipRect(
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        heightFactor: 1 - progress,
+                        child: IgnorePointer(
+                          ignoring: !visible,
+                          child: ExcludeSemantics(
+                            excluding: !visible,
+                            child: Opacity(
+                              opacity: 1 - progress,
+                              child: widget.navigation,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (progress > 0)
+                  Positioned(
+                    left: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      ignoring: visible,
+                      child: ExcludeSemantics(
+                        excluding: visible,
+                        child: Opacity(
+                          opacity: progress,
+                          child: GlassDockSurface(
+                            child: SizedBox.square(
+                              dimension: 64,
+                              child: IconButton(
+                                key: const ValueKey('collapsed-navigation'),
+                                tooltip: '${tr(widget.label)} · ${tr('导航')}',
+                                onPressed: widget.controller.reveal,
+                                icon: Icon(
+                                  widget.icon,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
+}
+
+class DockCollapseScope extends InheritedWidget {
+  const DockCollapseScope({
+    super.key,
+    required this.progress,
+    required super.child,
+  });
+
+  final double progress;
+
+  static double of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<DockCollapseScope>()
+          ?.progress ??
+      0;
+
+  @override
+  bool updateShouldNotify(DockCollapseScope oldWidget) =>
+      progress != oldWidget.progress;
 }

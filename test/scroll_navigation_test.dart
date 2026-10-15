@@ -7,6 +7,72 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
+    'empty playback keeps navigation expanded across playback changes',
+    (tester) async {
+      final controller = ScrollNavigationController();
+      final hasPlayer = ValueNotifier(false);
+      addTearDown(controller.dispose);
+      addTearDown(hasPlayer.dispose);
+      await tester.pumpWidget(
+        MiuixTheme(
+          data: MiuixThemeData.light(),
+          child: MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: 360,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: hasPlayer,
+                    builder: (context, present, _) => ScrollNavigationDock(
+                      controller: controller,
+                      hasPlayer: present,
+                      icon: Icons.music_note_rounded,
+                      label: '音乐',
+                      navigation: const SizedBox(
+                        height: 64,
+                        width: double.infinity,
+                        child: Text('tabs'),
+                      ),
+                      player: present
+                          ? const SizedBox(
+                              height: 64,
+                              width: double.infinity,
+                              child: Text('audio'),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      controller.value = false;
+      await tester.pumpAndSettle();
+      expect(find.text('tabs').hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('collapsed-navigation')), findsNothing);
+      hasPlayer.value = true;
+      await tester.pumpAndSettle();
+      expect(find.text('tabs').hitTestable(), findsOneWidget);
+      expect(tester.getSize(find.byType(ScrollNavigationDock)).height, 128);
+      controller.value = false;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(ScrollNavigationDock)).height, 64);
+      expect(
+        find.byKey(const ValueKey('collapsed-navigation')).hitTestable(),
+        findsOneWidget,
+      );
+      hasPlayer.value = false;
+      await tester.pumpAndSettle();
+      expect(find.text('tabs').hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('collapsed-navigation')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'ignores programmatic and horizontal scroll and filters small reversals',
     (tester) async {
       await tester.pumpWidget(const SizedBox());
@@ -54,62 +120,80 @@ void main() {
   );
 
   for (final reduced in [false, true]) {
-    testWidgets(
-      'scroll hides navigation and preserves player reduced=$reduced',
-      (tester) async {
-        tester.view.physicalSize = const Size(390, 844);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          MiuixTheme(
-            data: MiuixThemeData.light(),
-            child: MaterialApp(
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(disableAnimations: reduced),
-                child: child!,
-              ),
-              home: LocalWorkspaceShell(
-                miniPlayer: const SizedBox(height: 56, child: Text('player')),
-                pageBuilder: (context, index, select) => WorkspacePageScaffold(
-                  title: 'Page $index',
-                  subtitle: 'Music',
-                  content: (padding) => ListView.builder(
-                    padding: padding,
-                    itemCount: 100,
-                    itemBuilder: (_, index) =>
-                        SizedBox(height: 64, child: Text('Track $index')),
-                  ),
+    testWidgets('scroll compacts navigation beside player reduced=$reduced', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MiuixTheme(
+          data: MiuixThemeData.light(),
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: child!,
+            ),
+            home: LocalWorkspaceShell(
+              miniPlayer: const SizedBox(height: 56, child: Text('player')),
+              pageBuilder: (context, index, select) => WorkspacePageScaffold(
+                title: 'Page $index',
+                subtitle: 'Music',
+                content: (padding) => ListView.builder(
+                  padding: padding,
+                  itemCount: 100,
+                  itemBuilder: (_, index) =>
+                      SizedBox(height: 64, child: Text('Track $index')),
                 ),
               ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
-        final navigation = find.byType(ScrollNavigationBar);
-        final expandedHeight = tester.getSize(navigation).height;
-        final playerTop = tester.getTopLeft(find.text('player')).dy;
-        final gesture = await tester.startGesture(const Offset(180, 480));
-        await gesture.moveBy(const Offset(0, -90));
+        ),
+      );
+      await tester.pumpAndSettle();
+      final navigation = find.byType(ScrollNavigationDock);
+      final expandedHeight = tester.getSize(navigation).height;
+      final playerTop = tester.getTopLeft(find.text('player')).dy;
+      final gesture = await tester.startGesture(const Offset(180, 480));
+      await gesture.moveBy(const Offset(0, -90));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      if (!reduced) {
+        expect(tester.getSize(navigation).height, greaterThan(0));
+        expect(tester.getSize(navigation).height, lessThan(expandedHeight));
+        final dock = tester.widget<ScrollNavigationDock>(navigation);
+        final intermediate = tester.getRect(navigation);
+        dock.controller.reveal();
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        if (!reduced) {
-          expect(tester.getSize(navigation).height, greaterThan(0));
-          expect(tester.getSize(navigation).height, lessThan(expandedHeight));
-        }
-        await gesture.up();
-        await tester.pumpAndSettle();
-        expect(tester.getSize(navigation).height, 0);
-        expect(
-          tester.getTopLeft(find.text('player')).dy,
-          greaterThan(playerTop),
-        );
-        expect(find.text('player').hitTestable(), findsOneWidget);
-        await tester.drag(find.byType(ListView), const Offset(0, 60));
-        await tester.pumpAndSettle();
-        expect(tester.getSize(navigation).height, expandedHeight);
-        expect(tester.takeException(), isNull);
-      },
-    );
+        expect(tester.getRect(navigation), intermediate);
+        await tester.pump(const Duration(milliseconds: 60));
+        dock.controller.value = false;
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(navigation).height, 64);
+      final logo = find.byKey(const ValueKey('collapsed-navigation'));
+      expect(logo.hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(of: logo, matching: find.byIcon(Icons.home_rounded)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(logo).right,
+        lessThan(tester.getRect(find.text('player')).left),
+      );
+      expect(tester.getTopLeft(find.text('player')).dy, greaterThan(playerTop));
+      expect(find.text('player').hitTestable(), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, 60));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(navigation).height, expandedHeight);
+      await tester.drag(find.byType(ListView), const Offset(0, -90));
+      await tester.pumpAndSettle();
+      await tester.tap(logo);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(navigation).height, expandedHeight);
+      expect(tester.takeException(), isNull);
+    });
   }
 }

@@ -9,6 +9,7 @@ import '../services/workspace_service.dart';
 import 'track_artwork.dart';
 import 'glass_dock.dart';
 import 'playback_progress.dart';
+import '../ui/shell/scroll_navigation.dart';
 
 class MiniPlayerBar extends StatelessWidget {
   const MiniPlayerBar({
@@ -26,6 +27,7 @@ class MiniPlayerBar extends StatelessWidget {
 
     final player = PlayerService.instance;
     final colors = MiuixTheme.of(context).colors;
+    final collapse = DockCollapseScope.of(context);
     return GlassDockSurface(
       child: Material(
         color: Colors.transparent,
@@ -47,7 +49,15 @@ class MiniPlayerBar extends StatelessWidget {
               onNext: player.next,
               builder: (context, offset) => InkWell(
                 onTap: current == null
-                    ? null
+                    ? () => openPlayerQueue(
+                        context,
+                        localWorkspace: localWorkspace,
+                        initialWorkspace: player.workspaceQueues
+                            ? (localWorkspace
+                                  ? WorkspaceMode.local
+                                  : WorkspaceMode.online)
+                            : null,
+                      )
                     : () => openPlayerPage(
                         context,
                         localWorkspace: localWorkspace,
@@ -148,18 +158,30 @@ class MiniPlayerBar extends StatelessWidget {
                               onPressed: current == null ? null : player.next,
                               icon: const Icon(Icons.skip_next_rounded),
                             ),
-                          IconButton(
-                            tooltip: tr("播放队列"),
-                            icon: const Icon(Icons.queue_music_rounded),
-                            onPressed: () => openPlayerQueue(
-                              context,
-                              localWorkspace: localWorkspace,
-                              initialWorkspace:
-                                  player.workspaceQueues && current == null
-                                  ? (localWorkspace
-                                        ? WorkspaceMode.local
-                                        : WorkspaceMode.online)
-                                  : null,
+                          ClipRect(
+                            child: Align(
+                              widthFactor: 1 - collapse,
+                              child: IgnorePointer(
+                                ignoring: collapse > 0,
+                                child: ExcludeSemantics(
+                                  excluding: collapse > 0,
+                                  child: IconButton(
+                                    tooltip: tr("播放队列"),
+                                    icon: const Icon(Icons.queue_music_rounded),
+                                    onPressed: () => openPlayerQueue(
+                                      context,
+                                      localWorkspace: localWorkspace,
+                                      initialWorkspace:
+                                          player.workspaceQueues &&
+                                              current == null
+                                          ? (localWorkspace
+                                                ? WorkspaceMode.local
+                                                : WorkspaceMode.online)
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],

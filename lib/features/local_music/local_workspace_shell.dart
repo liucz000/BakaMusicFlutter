@@ -19,9 +19,11 @@ class LocalWorkspaceShell extends StatefulWidget {
     super.key,
     required this.pageBuilder,
     required this.miniPlayer,
+    this.hasPlayer = true,
   });
   final Widget Function(BuildContext, int, ValueChanged<int>) pageBuilder;
   final Widget miniPlayer;
+  final bool hasPlayer;
 
   @override
   State<LocalWorkspaceShell> createState() => _LocalWorkspaceShellState();
@@ -210,23 +212,22 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
                                     : 960,
                               ),
                               child: BackdropGroup(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    widget.miniPlayer,
-                                    if (layout.showBottomNavigation)
-                                      ScrollNavigationBar(
+                                child: layout.showBottomNavigation
+                                    ? ScrollNavigationDock(
+                                        hasPlayer: widget.hasPlayer,
                                         controller: _scrollNavigation,
-                                        child: GlassNavigationBar(
+                                        icon: _icons[_selected],
+                                        label: _labels[_selected],
+                                        player: widget.miniPlayer,
+                                        navigation: GlassNavigationBar(
                                           index: _selected,
                                           onSelected: _select,
                                           itemLabels: _labels,
                                           itemIcons: _icons,
                                           itemKeyPrefix: 'local-tab-',
                                         ),
-                                      ),
-                                  ],
-                                ),
+                                      )
+                                    : widget.miniPlayer,
                               ),
                             ),
                           ),

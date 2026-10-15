@@ -155,24 +155,29 @@ class _AppShellState extends State<AppShell> {
                 maxWidth: layout.showBottomNavigation ? 520 : 960,
               ),
               child: BackdropGroup(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showPlayer)
-                      MiniPlayerBar(compact: !layout.showBottomNavigation),
-                    if (layout.showBottomNavigation)
-                      ScrollNavigationBar(
+                child: layout.showBottomNavigation
+                    ? ScrollNavigationDock(
+                        hasPlayer: showPlayer,
                         controller: _scrollNavigation,
-                        child: Padding(
-                          padding: EdgeInsets.only(top: showPlayer ? 8 : 0),
-                          child: GlassNavigationBar(
-                            index: _tab,
-                            onSelected: _switchTab,
-                          ),
+                        icon: GlassNavigationBar.icons[_tab],
+                        label: _titles[_tab],
+                        player: showPlayer
+                            ? Builder(
+                                builder: (context) => Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom:
+                                        8 * (1 - DockCollapseScope.of(context)),
+                                  ),
+                                  child: const MiniPlayerBar(),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                        navigation: GlassNavigationBar(
+                          index: _tab,
+                          onSelected: _switchTab,
                         ),
-                      ),
-                  ],
-                ),
+                      )
+                    : const MiniPlayerBar(compact: true),
               ),
             ),
           ),
