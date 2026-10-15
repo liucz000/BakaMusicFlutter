@@ -1108,6 +1108,9 @@ const english = <String, String>{
   "多声道": "Multichannel",
   "隐藏字母索引": "Hide letter index",
   "显示字母索引": "Show letter index",
+  "向下滑动返回播放界面": "Swipe down to return to playback",
+  "出自专辑": "From the album",
+  "参与创作的艺术家": "Artists",
 };
 const traditionalChinese = <String, String>{
   "播放页外观": "播放頁外觀",
@@ -2175,4 +2178,7 @@ const traditionalChinese = <String, String>{
   "多声道": "多聲道",
   "隐藏字母索引": "隱藏字母索引",
   "显示字母索引": "顯示字母索引",
+  "向下滑动返回播放界面": "向下滑動返回播放介面",
+  "出自专辑": "出自專輯",
+  "参与创作的艺术家": "參與創作的藝術家",
 };

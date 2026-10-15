@@ -34,6 +34,7 @@ import '../lyric/lyric_clock.dart';
 import '../lyric/lyric_viewport.dart';
 import '../data/model/models.dart';
 import '../features/queue/player_queue_presenter.dart';
+import '../features/queue/player_queue_page.dart';
 import '../features/comments/music_comments_page.dart';
 import '../widgets/quality_abbreviation.dart';
 import '../rust/bridge.dart';
@@ -57,6 +58,7 @@ import 'lyric_display_settings.dart';
 import 'now_playing_layout.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart' show MiuixTheme, MiuixThemeData;
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, this.localWorkspace = false});
@@ -76,6 +78,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   final _playerSettingsAnchor = GlobalKey();
   LyricDisplayOptions _lyricDisplay = const LyricDisplayOptions();
   bool _playerPanelOpen = false;
+  bool _landscapeQueueOpen = false;
   bool get _immersiveCover =>
       PlayerCoverSettings.instance.value == PlayerCoverStyle.immersive;
   int _displayRevision = 0;
@@ -175,7 +178,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     } finally {
       _playerPanelOpen = false;
       if (mounted) {
-        _controls.setEnabled(!MediaQuery.accessibleNavigationOf(context));
+        _controls.setEnabled(
+          !MediaQuery.accessibleNavigationOf(context) &&
+              !NowPlayingLayout.usesSplit(MediaQuery.of(context)),
+        );
       }
     }
   }
@@ -207,7 +213,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   bool _needsLyricResumePosition = false;
 
   void _onLyricsVisibilityChanged(bool visible) {
-    visible = visible || _immersiveCover;
+    visible =
+        visible ||
+        _immersiveCover ||
+        NowPlayingLayout.usesSplit(MediaQuery.of(context));
     if (!mounted || _clock.lyricsVisible == visible) return;
     if (visible) _lyricResumeRevision++;
     if (visible) _needsLyricTimelineSeek = true;
@@ -278,7 +287,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _onLyricsVisibilityChanged(true);
     }
     _controls.setEnabled(
-      !_playerPanelOpen && !MediaQuery.accessibleNavigationOf(context),
+      !_playerPanelOpen &&
+          !MediaQuery.accessibleNavigationOf(context) &&
+          !NowPlayingLayout.usesSplit(MediaQuery.of(context)),
     );
   }
 
@@ -299,8 +310,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   String? _loadedForTrackKey;
   int _lyricRequest = 0;
   bool? _lyricsOverride;
-  bool get _showLyrics =>
-      _lyricsOverride ?? NowPlayingLayout.usesSplit(MediaQuery.of(context));
+  bool get _showLyrics => _lyricsOverride ?? false;
   set _showLyrics(bool value) => _lyricsOverride = value;
   bool _favorite = false;
   bool _favoriteBusy = false;
@@ -586,7 +596,30 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                                 : artworkUrlForTrack(track),
                           )
                         : null,
-                    coverPreview: _immersiveCover ? _coverLyricPreview() : null,
+                    coverPreview:
+                        NowPlayingLayout.usesSplit(MediaQuery.of(context))
+                        ? _landscapeLyricPreview()
+                        : _immersiveCover
+                        ? _coverLyricPreview()
+                        : null,
+                    landscapeDetails: _landscapeDetails(track),
+                    landscapeQueue: MiuixTheme(
+                      data: MiuixThemeData.dark(),
+                      child: PlayerQueuePage(
+                        sidePanel: true,
+                        embedded: true,
+                        interceptBack:
+                            _landscapeQueueOpen &&
+                            !_showLyrics &&
+                            NowPlayingLayout.usesSplit(MediaQuery.of(context)),
+                        localWorkspace: widget.localWorkspace,
+                        onClose: () =>
+                            setState(() => _landscapeQueueOpen = false),
+                      ),
+                    ),
+                    queueOpen: _landscapeQueueOpen,
+                    onQueueChanged: (value) =>
+                        setState(() => _landscapeQueueOpen = value),
                     headerBuilder: (split, compact) =>
                         _playerHeader(track, split: split, compact: compact),
                     coverBuilder: (size) => _largeCover(track, size),
@@ -682,9 +715,134 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     );
   }
 
-  void _openQueue() => unawaited(
-    openPlayerQueue(context, localWorkspace: widget.localWorkspace),
+  void _openQueue() {
+    if (NowPlayingLayout.usesSplit(MediaQuery.of(context))) {
+      setState(() {
+        _showLyrics = false;
+        _landscapeQueueOpen = true;
+      });
+      return;
+    }
+    unawaited(openPlayerQueue(context, localWorkspace: widget.localWorkspace));
+  }
+
+  Widget _landscapeLyricPreview() => ValueListenableBuilder<int>(
+    valueListenable: _activeLine,
+    builder: (context, active, _) {
+      if (_groups.isEmpty) return const SizedBox.shrink();
+      final group = _groups[active.clamp(0, _groups.length - 1)];
+      return InkWell(
+        onTap: () => setState(() => _showLyrics = true),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            _lines[group.main].text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 14),
+          ),
+        ),
+      );
+    },
   );
+
+  Widget _landscapeDetails(Track? track) {
+    Widget section(String title, Widget child) => Container(
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(color: Colors.white, fontSize: 18),
+          ),
+          const SizedBox(height: 12),
+          child,
+        ],
+      ),
+    );
+    return ListView(
+      key: const PageStorageKey('landscape-song-details'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: .08),
+              minimumSize: const Size.fromHeight(64),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            onPressed: _openPlayerSettings,
+            icon: const Icon(Icons.tune_rounded, color: Colors.white70),
+            label: Text(
+              tr('播放页设置'),
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ),
+        section(
+          tr('音频信息'),
+          ValueListenableBuilder<Map<String, dynamic>>(
+            valueListenable: _player.handler.audioInfo,
+            builder: (context, info, _) {
+              final description = [
+                if ('${info['codec'] ?? ''}'.isNotEmpty)
+                  '${info['codec']}'.toUpperCase(),
+                if (info['sampleRate'] != null) '${info['sampleRate']} Hz',
+                if (info['sourceChannels'] != null)
+                  tr('{0} 声道', [info['sourceChannels']]),
+              ].join(' · ');
+              return Text(
+                description.isEmpty ? tr('暂未获取') : description,
+                style: const TextStyle(color: Colors.white70, height: 1.6),
+              );
+            },
+          ),
+        ),
+        if (track?.album?.isNotEmpty == true)
+          section(
+            tr('出自专辑'),
+            Row(
+              children: [
+                TrackArtwork(url: artworkUrlForTrack(track!), size: 56),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    track.album!,
+                    style: const TextStyle(color: Colors.white, fontSize: 18),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (track != null && track.artists.isNotEmpty)
+          section(
+            tr('参与创作的艺术家'),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final artist in track.artists)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      artist,
+                      style: const TextStyle(color: Colors.white, fontSize: 18),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _lyrics(LyricPalette palette) => LayoutBuilder(
     builder: (context, constraints) => ShaderMask(

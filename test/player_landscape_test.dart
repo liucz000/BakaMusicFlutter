@@ -9,6 +9,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_listen_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
+import 'package:baka_music/lyric/lyric_browse_scroll_controller.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
@@ -528,7 +529,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         findsNothing,
       );
       await mount(tester, const Size(844, 390));
-      expect(find.byType(PageView), findsNothing);
+      expect(find.byType(PageView), findsNWidgets(2));
       expect(
         tester.widget<ListView>(find.byType(ListView)).controller,
         same(lyricController),
@@ -783,7 +784,12 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     final pageState = tester.state(find.byType(PlayerPage));
     final tiles = find.byType(LyricLineTile, skipOffstage: false);
     final clock = tester.widget<LyricLineTile>(tiles.first).clock;
-    final list = find.byType(ListView, skipOffstage: false);
+    final list = find.byWidgetPredicate(
+      (widget) =>
+          widget is ListView &&
+          widget.controller is LyricBrowseScrollController,
+      skipOffstage: false,
+    );
     final scroll = tester.widget<ListView>(list).controller!;
     final positions = StreamController<Duration>(sync: true);
     final playing = StreamController<bool>(sync: true);
@@ -968,7 +974,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       (tester) async {
         addTearDown(tester.view.reset);
         await mount(tester, size);
-        expect(find.byType(PageView), findsNothing);
+        expect(find.byType(PageView), findsNWidgets(3));
         expect(tester.takeException(), isNull);
         final toggleLabel = PlayerService.instance.isPlaying ? '暂停' : '播放';
         for (final label in [toggleLabel, '上一首', '下一首', '收起播放器']) {
@@ -984,15 +990,15 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
           expect(rect.top, greaterThanOrEqualTo(0));
           expect(rect.bottom, lessThanOrEqualTo(size.height));
         }
-        final lyrics = tester.getRect(find.byType(ListView));
+        final artwork = tester.getRect(
+          find.byKey(const PageStorageKey('landscape-artwork-pages')),
+        );
         final more = tester.getRect(find.byTooltip('歌曲选项'));
         final tools = tester.getRect(find.byTooltip('播放队列'));
         final transport = tester.getRect(find.byTooltip(toggleLabel));
-        expect(lyrics.top, 0);
-        expect(lyrics.bottom, size.height);
-        expect(more.right, lessThan(lyrics.left));
+        expect(more.left, greaterThan(artwork.right));
         expect(tools.top, greaterThanOrEqualTo(transport.bottom));
-        expect(tools.bottom, closeTo(size.height - 4, 1));
+        expect(tools.bottom, lessThanOrEqualTo(size.height - 8));
         for (final label in ['随机播放', '歌曲评论', '播放队列']) {
           expect(find.byTooltip(label).hitTestable(), findsOneWidget);
         }
@@ -1009,17 +1015,102 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await screenshot(tester, 'landscape-${size.width.toInt()}');
         await tester.pump(const Duration(seconds: 6));
         await tester.pump(const Duration(milliseconds: 400));
-        // Paused playback keeps controls visible for accessibility. A playing
-        // source fades them after the idle delay.
-        expect(
-          find.byTooltip('歌曲选项').hitTestable(),
-          PlayerService.instance.isPlaying ? findsNothing : findsOneWidget,
-        );
+        // The landscape control page stays available even after the idle delay.
+        expect(find.byTooltip('歌曲选项').hitTestable(), findsOneWidget);
         await screenshot(tester, 'immersed-${size.width.toInt()}');
         await tester.tapAt(Offset(size.width / 4, size.height / 2));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byTooltip('歌曲选项').hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final local in [false, true]) {
+    testWidgets(
+      'landscape panes swipe independently and queue returns: $local',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await mount(tester, const Size(844, 390), localWorkspace: local);
+        final state = tester.state(find.byType(PlayerPage));
+        final player = PlayerService.instance;
+        final track = player.currentTrack.value;
+        final operations = [
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ];
+        final left = find.byKey(
+          const PageStorageKey('landscape-artwork-pages'),
+        );
+        final right = find.byWidgetPredicate(
+          (w) =>
+              w is PageView &&
+              w.scrollDirection == Axis.horizontal &&
+              w.key == null,
+        );
+        final vertical = find.byWidgetPredicate(
+          (w) => w is PageView && w.scrollDirection == Axis.vertical,
+        );
+        Future<void> settlePages() async {
+          for (var i = 0; i < 8; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await tester.drag(left, const Offset(-330, 0));
+        await settlePages();
+        expect(find.text('音频信息').hitTestable(), findsOneWidget);
+        expect(find.byType(PlayerSeekSlider).hitTestable(), findsOneWidget);
+        await screenshot(tester, 'landscape-details-$local');
+        await tester.drag(right, const Offset(-330, 0));
+        await settlePages();
+        expect(find.byType(PlayerSeekSlider).hitTestable(), findsNothing);
+        expect(find.text('音频信息').hitTestable(), findsOneWidget);
+        final lyrics = find.byWidgetPredicate(
+          (w) => w is ListView && w.controller is LyricBrowseScrollController,
+        );
+        expect(lyrics.hitTestable(), findsOneWidget);
+        final controller = tester.widget<ListView>(lyrics).controller;
+        await screenshot(tester, 'landscape-lyrics-$local');
+        await tester.drag(right, const Offset(330, 0));
+        await settlePages();
+        // Drag the header, outside the seek slider and song-info scroller.
+        final area = tester.getRect(right);
+        await tester.dragFrom(
+          Offset(area.center.dx, area.top + 36),
+          const Offset(0, -220),
+        );
+        await settlePages();
+        expect(tester.widget<PageView>(vertical).controller!.page, 1);
+        expect(find.text('播放队列').hitTestable(), findsOneWidget);
+        await screenshot(tester, 'landscape-queue-$local');
+        await tester.dragFrom(
+          Offset(area.center.dx, area.top + 28),
+          const Offset(0, 240),
+        );
+        await settlePages();
+        expect(tester.widget<PageView>(vertical).controller!.page, 0);
+        await tester.tap(find.byTooltip('播放队列').hitTestable());
+        await settlePages();
+        expect(tester.widget<PageView>(vertical).controller!.page, 1);
+        await tester.binding.handlePopRoute();
+        await settlePages();
+        expect(tester.widget<PageView>(vertical).controller!.page, 0);
+        expect(tester.state(find.byType(PlayerPage)), same(state));
+        await tester.drag(right, const Offset(-330, 0));
+        await settlePages();
+        expect(tester.widget<ListView>(lyrics).controller, same(controller));
+        expect(player.currentTrack.value, same(track));
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+        expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
     );
@@ -1059,7 +1150,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       await mount(tester, const Size(844, 390), safe: safe, scale: 1.6);
       expect(tester.state(find.byType(PlayerPage)), same(state));
       expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
-      expect(find.byType(ListView).hitTestable(), findsOneWidget);
+      expect(find.byType(PlayerSeekSlider).hitTestable(), findsOneWidget);
       await tester.tap(find.text('正在播放'));
       await tester.pump();
       expect(find.text('32'), findsOneWidget);

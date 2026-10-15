@@ -695,7 +695,7 @@ void main() {
   });
 
   queueWidgetTest(
-    'both mini player and full player open the same wide queue route',
+    'mini player opens queue route and landscape player embeds the shared queue',
     (tester) async {
       addTearDown(tester.view.reset);
       await queue(tester, 20);
@@ -721,12 +721,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       final player = tester.state(find.byType(PlayerPage));
       await tester.tap(find.byTooltip('播放队列').hitTestable());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(tester.getSize(find.byType(PlayerQueuePage)).width, 420);
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        tester.widget<PlayerQueuePage>(find.byType(PlayerQueuePage)).embedded,
+        isTrue,
+      );
+      expect(tester.getSize(find.byType(PlayerQueuePage)).width, 600);
+      final snapshot = PlayerService.instance.queueNotifier.value;
+      await tester.tap(find.byTooltip('清空播放队列').hitTestable());
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('清空').hitTestable(), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('清空').hitTestable(), findsNothing);
+      expect(find.byType(PlayerQueuePage).hitTestable(), findsOneWidget);
+      expect(PlayerService.instance.queueNotifier.value, same(snapshot));
       await tester.tap(find.byTooltip('关闭'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(tester.state(find.byType(PlayerPage)), same(player));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

@@ -25,6 +25,10 @@ class NowPlayingLayout extends StatefulWidget {
     this.onLyricsVisibilityChanged,
     this.immersiveCover,
     this.coverPreview,
+    this.landscapeDetails,
+    this.landscapeQueue,
+    this.queueOpen = false,
+    this.onQueueChanged,
   });
   final Widget Function(double size) coverBuilder;
   final Widget Function(bool split, bool compact)? headerBuilder;
@@ -35,6 +39,10 @@ class NowPlayingLayout extends StatefulWidget {
   final Widget actions;
   final Widget? immersiveCover;
   final Widget? coverPreview;
+  final Widget? landscapeDetails;
+  final Widget? landscapeQueue;
+  final bool queueOpen;
+  final ValueChanged<bool>? onQueueChanged;
   final Widget lyrics;
   final bool showLyrics;
   final bool controlsVisible;
@@ -281,6 +289,85 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     ],
   );
 
+  Widget _landscape(bool compact, Widget lyrics) {
+    final playback = Column(
+      children: [
+        if (widget.headerBuilder != null) widget.headerBuilder!(true, compact),
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              primary: false,
+              child: compact
+                  ? widget.compactSongInfo ?? widget.songInfo
+                  : widget.songInfo,
+            ),
+          ),
+        ),
+        compact
+            ? widget.compactTransport ?? widget.transport
+            : widget.transport,
+        _actions(),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: PageView(
+              key: const PageStorageKey('landscape-artwork-pages'),
+              allowImplicitScrolling: true,
+              children: [
+                _RetainedPage(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, area) => Center(
+                            child: KeyedSubtree(
+                              key: _coverKey,
+                              child: widget.coverBuilder(
+                                math.min(area.maxWidth, area.maxHeight),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (widget.coverPreview != null)
+                        SizedBox(
+                          height: 32,
+                          child: ClipRect(child: widget.coverPreview!),
+                        ),
+                    ],
+                  ),
+                ),
+                _RetainedPage(child: widget.landscapeDetails!),
+              ],
+            ),
+          ),
+          const SizedBox(width: 40),
+          Expanded(
+            child: _CoverLyricPager(
+              key: _pagerKey,
+              showLyrics: widget.showLyrics,
+              onPageChanged: widget.onPageChanged,
+              onLyricsVisibilityChanged: widget.onLyricsVisibilityChanged,
+              cover: _CoverLyricPager(
+                key: const ValueKey('landscape-queue-pages'),
+                axis: Axis.vertical,
+                showLyrics: widget.queueOpen,
+                onPageChanged: widget.onQueueChanged,
+                cover: playback,
+                lyrics: widget.landscapeQueue!,
+              ),
+              lyrics: lyrics,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
@@ -308,6 +395,15 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           ),
         );
         final lyrics = KeyedSubtree(key: _lyricsKey, child: widget.lyrics);
+        if (wide &&
+            widget.landscapeDetails != null &&
+            widget.landscapeQueue != null) {
+          return _landscape(
+            bounds.maxHeight < 360 ||
+                MediaQuery.textScalerOf(context).scale(1) > 1.4,
+            lyrics,
+          );
+        }
         if (wide) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted && _wide) widget.onLyricsVisibilityChanged?.call(true);
@@ -475,7 +571,9 @@ class _CoverLyricPager extends StatefulWidget {
     required this.lyrics,
     this.onPageChanged,
     this.onLyricsVisibilityChanged,
+    this.axis = Axis.horizontal,
   });
+  final Axis axis;
   final bool showLyrics;
   final Widget cover;
   final Widget lyrics;
@@ -575,6 +673,7 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
     AppLocale.watch(context);
     _reportAfterLayout();
     return PageView(
+      scrollDirection: widget.axis,
       controller: controller,
       // Prebuild the adjacent page too, so a rotation into a hidden cover page
       // can reparent the existing lyric subtree in the same frame.

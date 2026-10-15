@@ -26,11 +26,17 @@ class PlayerQueuePage extends StatefulWidget {
   const PlayerQueuePage({
     super.key,
     this.sidePanel = false,
+    this.embedded = false,
+    this.interceptBack = false,
+    this.onClose,
     this.localWorkspace = false,
     this.initialWorkspace,
   });
 
   final bool sidePanel;
+  final bool embedded;
+  final bool interceptBack;
+  final VoidCallback? onClose;
 
   /// Initial view only. Unlock policy gates visibility; adoption stays explicit.
   final WorkspaceMode? initialWorkspace;
@@ -344,6 +350,14 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                       ),
                     ),
                     child: BakaCard(
+                      colors: widget.embedded
+                          ? MiuixCardColors(
+                              color: isCurrent
+                                  ? Colors.white.withValues(alpha: .12)
+                                  : Colors.transparent,
+                              contentColor: Colors.white,
+                            )
+                          : null,
                       insideMargin: EdgeInsets.zero,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(16),
@@ -590,7 +604,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   ) {
     final theme = MiuixTheme.of(context);
     return Material(
-      color: theme.colors.surface,
+      color: widget.embedded ? Colors.transparent : theme.colors.surface,
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -598,6 +612,47 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.embedded) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 12),
+                  child: Text(
+                    tr('向下滑动返回播放界面'),
+                    style: theme.textStyles.body2.copyWith(
+                      color: theme.colors.onSurfaceVariantSummary,
+                    ),
+                  ),
+                ),
+                if (snapshot.current != null)
+                  Row(
+                    children: [
+                      TrackArtwork(url: _artwork(snapshot.current!), size: 44),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              snapshot.current!.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textStyles.body1.copyWith(
+                                color: theme.colors.onSurface,
+                              ),
+                            ),
+                            Text(
+                              snapshot.current!.artists.join(' / '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textStyles.body2.copyWith(
+                                color: theme.colors.onSurfaceVariantSummary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 56),
                 child: Row(
@@ -607,9 +662,13 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                       child: MiuixIconButton(
                         minWidth: 48,
                         minHeight: 48,
-                        onPressed: () => Navigator.of(context).maybePop(),
+                        onPressed:
+                            widget.onClose ??
+                            () => Navigator.of(context).maybePop(),
                         child: Icon(
-                          widget.sidePanel
+                          widget.embedded
+                              ? Icons.keyboard_arrow_down_rounded
+                              : widget.sidePanel
                               ? Icons.close_rounded
                               : Icons.arrow_back_rounded,
                         ),
@@ -697,13 +756,16 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
         final compact =
             AdaptiveLayout.of(context).compactHeight || widget.sidePanel;
         return PopScope<void>(
-          canPop: !_showClearDialog,
+          canPop: !_showClearDialog && !widget.interceptBack,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && _showClearDialog) {
               setState(() => _showClearDialog = false);
+            } else if (!didPop && widget.interceptBack) {
+              widget.onClose?.call();
             }
           },
           child: MiuixScaffold(
+            containerColor: widget.embedded ? Colors.transparent : null,
             snackbarHost: MiuixSnackbarHost(state: _snackbar),
             topBar: _header(context, compact, snapshot),
             content: (padding) => AdaptivePageBody(
