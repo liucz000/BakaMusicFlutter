@@ -42,6 +42,8 @@ void main() {
     );
     final selected = find.byIcon(Icons.settings_rounded);
     final origin = tester.getCenter(selected);
+    final player = find.byKey(const ValueKey('morph-player'));
+    final playerOrigin = tester.getRect(player);
     controller.value = false;
     await tester.pump();
     expect(tester.getCenter(selected), origin);
@@ -50,18 +52,17 @@ void main() {
     expect(middle.dx, lessThan(origin.dx));
     expect(middle.dy, origin.dy);
     expect(find.byType(GlassDockSurface), findsOneWidget);
+    final playerMiddle = tester.getRect(player);
+    expect(playerMiddle.left, greaterThan(playerOrigin.left));
+    expect(playerMiddle.top, greaterThan(playerOrigin.top));
+    expect(playerMiddle.width, lessThan(playerOrigin.width));
     for (var frame = 0; frame < 20; frame++) {
       await tester.pump(const Duration(milliseconds: 16));
+      final playerFrame = tester.getRect(player);
       expect(
-        tester
-            .getRect(find.byKey(const ValueKey('morph-player')))
-            .overlaps(
-              tester.getRect(
-                find.byKey(const ValueKey('navigation-collapse-surface')),
-              ),
-            ),
-        isFalse,
-        reason: 'player and navigation stay separate at frame $frame',
+        (playerFrame.left - playerOrigin.left) / 72,
+        closeTo((playerFrame.top - playerOrigin.top) / 64, .001),
+        reason: 'player moves right and down together at frame $frame',
       );
     }
     await tester.pumpAndSettle();

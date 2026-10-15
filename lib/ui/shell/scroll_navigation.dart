@@ -100,13 +100,8 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
         curve: Curves.easeOutCubic,
         builder: (context, progress, child) {
           final contraction = (progress / .65).clamp(0.0, 1.0);
-          final docking = const Interval(
-            .65,
-            1,
-            curve: Curves.easeInOutCubic,
-          ).transform(progress);
           return DockCollapseScope(
-            progress: contraction,
+            progress: progress,
             child: LayoutBuilder(
               builder: (context, constraints) => ConstrainedBox(
                 constraints: BoxConstraints(
@@ -120,10 +115,10 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Padding(
-                          padding: EdgeInsets.only(left: 72 * contraction),
+                          padding: EdgeInsets.only(left: 72 * progress),
                           child: widget.player,
                         ),
-                        SizedBox(height: 64 * (1 - docking)),
+                        SizedBox(height: 64 * (1 - progress)),
                       ],
                     ),
                     Positioned(
