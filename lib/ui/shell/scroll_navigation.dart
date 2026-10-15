@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_locale.dart';
 import '../../widgets/glass_dock.dart';
+import '../appearance.dart';
 
 class ScrollNavigationController extends ValueNotifier<bool> {
   ScrollNavigationController() : super(true);
@@ -59,6 +60,27 @@ class ScrollNavigationDock extends StatefulWidget {
 }
 
 class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
+  bool _autoCollapse = AppearanceSettings.instance.value.autoCollapseNavigation;
+
+  @override
+  void initState() {
+    super.initState();
+    AppearanceSettings.instance.addListener(_appearanceChanged);
+  }
+
+  void _appearanceChanged() {
+    final enabled = AppearanceSettings.instance.value.autoCollapseNavigation;
+    if (enabled == _autoCollapse) return;
+    setState(() => _autoCollapse = enabled);
+    widget.controller.reveal();
+  }
+
+  @override
+  void dispose() {
+    AppearanceSettings.instance.removeListener(_appearanceChanged);
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(ScrollNavigationDock oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -69,7 +91,7 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: widget.controller,
     builder: (context, expanded, child) {
-      final visible = expanded || !widget.hasPlayer;
+      final visible = expanded || !widget.hasPlayer || !_autoCollapse;
       return TweenAnimationBuilder<double>(
         tween: Tween(end: visible ? 0 : 1),
         duration: MediaQuery.disableAnimationsOf(context)

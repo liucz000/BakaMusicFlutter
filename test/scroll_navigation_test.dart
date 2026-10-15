@@ -2,6 +2,7 @@ import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/ui/shell/scroll_navigation.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
 import 'package:baka_music/widgets/glass_dock.dart';
+import 'package:baka_music/ui/appearance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +72,38 @@ void main() {
     expect(middle.dx, greaterThan(surface.center.dx));
     expect(find.byType(GlassDockSurface), findsOneWidget);
     expect(tester.takeException(), isNull);
+    addTearDown(
+      () => AppearanceSettings.instance.value = const AppearanceOptions(),
+    );
+    AppearanceSettings.instance.value = const AppearanceOptions(
+      autoCollapseNavigation: false,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('navigation-collapse-surface')))
+          .width,
+      360,
+    );
+    controller.value = false;
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('navigation-collapse-surface')))
+          .width,
+      360,
+    );
+    AppearanceSettings.instance.value = const AppearanceOptions();
+    await tester.pumpAndSettle();
+    expect(controller.value, isTrue);
+    controller.value = false;
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('navigation-collapse-surface')))
+          .width,
+      64,
+    );
   });
 
   testWidgets(

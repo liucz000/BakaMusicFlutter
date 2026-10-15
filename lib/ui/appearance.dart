@@ -23,12 +23,14 @@ class AppearanceOptions {
     this.seed,
     this.palette = MiuixThemePaletteStyle.tonalSpot,
     this.spec = MiuixThemeColorSpec.spec2021,
+    this.autoCollapseNavigation = true,
   });
 
   final MiuixColorSchemeMode mode;
   final Color? seed;
   final MiuixThemePaletteStyle palette;
   final MiuixThemeColorSpec spec;
+  final bool autoCollapseNavigation;
   bool get monet => switch (mode) {
     MiuixColorSchemeMode.monetSystem ||
     MiuixColorSchemeMode.monetLight ||
@@ -42,11 +44,14 @@ class AppearanceOptions {
     bool systemSeed = false,
     MiuixThemePaletteStyle? palette,
     MiuixThemeColorSpec? spec,
+    bool? autoCollapseNavigation,
   }) => AppearanceOptions(
     mode: mode ?? this.mode,
     seed: systemSeed ? null : seed ?? this.seed,
     palette: palette ?? this.palette,
     spec: spec ?? this.spec,
+    autoCollapseNavigation:
+        autoCollapseNavigation ?? this.autoCollapseNavigation,
   );
 
   Map<String, Object?> toJson() => {
@@ -54,6 +59,7 @@ class AppearanceOptions {
     'seed': seed?.toARGB32(),
     'palette': palette.name,
     'spec': spec.name,
+    'autoCollapseNavigation': autoCollapseNavigation,
   };
 
   factory AppearanceOptions.fromJson(Map<String, dynamic> json) {
@@ -75,6 +81,9 @@ class AppearanceOptions {
         MiuixThemePaletteStyle.tonalSpot,
       ),
       spec: MiuixThemeColorSpec.spec2021,
+      autoCollapseNavigation: json['autoCollapseNavigation'] is bool
+          ? json['autoCollapseNavigation'] as bool
+          : true,
     );
   }
 }
