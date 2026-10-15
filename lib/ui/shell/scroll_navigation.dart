@@ -131,6 +131,12 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
                       child: ClipRRect(
                         key: const ValueKey('navigation-collapse-surface'),
                         borderRadius: BorderRadius.circular(32),
+                        // GlassNavigationBar clips its own backdrop. Its
+                        // spring-scaled indicator must paint beyond the dock;
+                        // only the fixed-width fallback needs this outer clip.
+                        clipBehavior: widget.navigation is GlassNavigationBar
+                            ? Clip.none
+                            : Clip.antiAlias,
                         child: Stack(
                           fit: StackFit.expand,
                           children: [

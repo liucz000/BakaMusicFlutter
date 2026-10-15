@@ -1,13 +1,143 @@
+import 'dart:ui' as ui;
+
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/ui/shell/scroll_navigation.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
 import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/ui/appearance.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets(
+      'dock paints pressed and dragged indicator overflow dark=$dark',
+      (tester) async {
+        final controller = ScrollNavigationController();
+        addTearDown(controller.dispose);
+        final boundaryKey = GlobalKey();
+        var selected = 0;
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: dark ? MiuixThemeData.dark() : MiuixThemeData.light(),
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: RepaintBoundary(
+                    key: boundaryKey,
+                    child: ColoredBox(
+                      color: dark ? Colors.black : Colors.white,
+                      child: SizedBox(
+                        width: 432,
+                        height: 224,
+                        child: Center(
+                          child: SizedBox(
+                            width: 360,
+                            child: StatefulBuilder(
+                              builder: (context, setState) =>
+                                  ScrollNavigationDock(
+                                    controller: controller,
+                                    hasPlayer: true,
+                                    icon: GlassNavigationBar.icons[selected],
+                                    label: GlassNavigationBar.labels[selected],
+                                    navigation: GlassNavigationBar(
+                                      index: selected,
+                                      onSelected: (index) =>
+                                          setState(() => selected = index),
+                                    ),
+                                    player: const SizedBox(height: 64),
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bar = tester.getRect(find.byType(GlassNavigationBar));
+        final first = tester.getCenter(find.byIcon(Icons.home_rounded));
+        final last = tester.getCenter(find.byIcon(Icons.settings_rounded));
+        // Sample actual paint beyond the top, bottom and outer edge of each end
+        // tab. Transform geometry alone would pass even with an ancestor clip.
+        final points = [
+          Offset(first.dx, bar.top - 4),
+          Offset(first.dx, bar.bottom + 3),
+          Offset(bar.left - 4, bar.center.dy),
+          Offset(last.dx, bar.top - 4),
+          Offset(last.dx, bar.bottom + 3),
+          Offset(bar.right + 3, bar.center.dy),
+        ];
+        Future<List<int>> pixels() async => (await tester.runAsync(() async {
+          final boundary =
+              boundaryKey.currentContext!.findRenderObject()
+                  as RenderRepaintBoundary;
+          final image = await boundary.toImage();
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            return points.map((point) {
+              final local = boundary.globalToLocal(point);
+              final offset =
+                  (local.dy.floor() * image.width + local.dx.floor()) * 4;
+              return bytes.getUint8(offset) +
+                  bytes.getUint8(offset + 1) +
+                  bytes.getUint8(offset + 2);
+            }).toList();
+          } finally {
+            image.dispose();
+          }
+        }))!;
+        final resting = await pixels();
+        Future<void> expectOverflow(int start) async {
+          final pressed = await pixels();
+          for (var i = start; i < start + 3; i++) {
+            expect(
+              (pressed[i] - resting[i]).abs(),
+              greaterThan(20),
+              reason:
+                  'pressed indicator must paint outside the bar at ${points[i]}',
+            );
+          }
+        }
+
+        final gesture = await tester.startGesture(first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        await expectOverflow(0);
+        await gesture.moveTo(last);
+        await tester.pump();
+        await expectOverflow(3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(selected, 3);
+        final released = await pixels();
+        for (var i = 0; i < points.length; i++) {
+          expect(released[i], closeTo(resting[i], 3));
+        }
+
+        controller.value = false;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('collapsed-navigation')));
+        await tester.pumpAndSettle();
+        final afterExpand = await tester.startGesture(last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        await expectOverflow(3);
+        await afterExpand.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('selected icon travels left on one continuous glass surface', (
     tester,
   ) async {
