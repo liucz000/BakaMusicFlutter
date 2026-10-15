@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo;
 import android.os.Build;
 import android.os.SystemClock;
 import androidx.media3.common.Format;
+import androidx.media3.common.C;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
@@ -23,12 +24,13 @@ final class BakaAudioDiagnostics implements AnalyticsListener {
 
     void reset() {
         epoch = SystemClock.elapsedRealtime();
-        decoder = null;
-        track = null;
         advancing = false;
     }
     @Override public void onAudioDecoderInitialized(EventTime time, String name, long initialized, long duration) {
         if (time.realtimeMs >= epoch) decoder = name;
+    }
+    @Override public void onAudioDecoderReleased(EventTime time, String name) {
+        if (name.equals(decoder)) decoder = null;
     }
     @Override public void onAudioTrackInitialized(EventTime time, AudioSink.AudioTrackConfig config) {
         if (time.realtimeMs >= epoch) { track = config; advancing = false; }
@@ -52,6 +54,14 @@ final class BakaAudioDiagnostics implements AnalyticsListener {
                 result.put("inputMime", format.sampleMimeType);
                 result.put("inputChannels", format.channelCount);
                 result.put("inputSampleRate", format.sampleRate);
+                int bits = switch (format.pcmEncoding) {
+                    case C.ENCODING_PCM_8BIT -> 8;
+                    case C.ENCODING_PCM_16BIT -> 16;
+                    case C.ENCODING_PCM_24BIT -> 24;
+                    case C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32;
+                    default -> 0;
+                };
+                if (bits > 0) result.put("inputBits", bits);
             }
             result.put("playing", player.isPlaying());
         }

@@ -47,8 +47,33 @@ observations; download quality sheets do not show playback observations.
 
 ## Platform observations, not hardware proof
 
+### Playback details repair — 2026-10-15
+
+Ordinary platform-decoded MP3/AAC and other sources do not necessarily carry
+Rust preparation metadata. The details sheet now fills missing source facts
+from the current Android renderer input format, rather than leaving a ready
+source labelled as still being read. Explicit source facts remain authoritative;
+Rust-converted PCM must not replace the original codec/channel count or imply a
+lossy source bit depth. Unsupported platforms and genuinely unavailable fields
+remain unknown; no output format is guessed from the requested quality.
+
+Android diagnostics retain live AudioTrack/decoder observations across source
+loads until their release callbacks, allowing Media3 resource reuse. Per-source
+progress still resets. Source changes invalidate pending sheet inspection and
+immediately retry after the stale response finishes; preparing/failed sources
+do not display old renderer observations.
+
+Host checks for this commit (all passed):
+- `D:\flutter\bin\flutter.bat test test/audio_playback_details_test.dart test/track_quality_picker_test.dart test/audio_compatibility_test.dart test/android_audio_dependencies_test.dart`: 27 tests.
+- `D:\flutter\bin\flutter.bat analyze lib/widgets/audio_playback_details.dart test/audio_playback_details_test.dart`: no issues.
+- From `android`: `gradlew.bat :just_audio:compileReleaseJavaWithJavac :just_audio:testDebugUnitTest`: release Java compilation and 2 native unit tests.
+- Native tests use Android stubs to check callback/state lifecycle, not hardware.
+  New physical-device verification remains pending; previous device evidence
+  below does not verify this repair.
+
 The local just_audio 0.10.6 integration exposes the selected renderer input,
-decoder and initialized AudioTrack mask/rate/encoding. It resets on source load.
+decoder and initialized AudioTrack mask/rate/encoding. Per-source progress resets
+on load; live resource observations are cleared on release.
 An AudioTrack configuration is the **sink input**, not the physical speaker
 layout. Available device types are not this track's actual routed device.
 Spatializer available/enabled are capability/settings, not proof that this track

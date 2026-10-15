@@ -57,9 +57,14 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
         setState(() => _native = value);
       }
     } catch (_) {
-      if (mounted) setState(() => _native = const {});
+      if (mounted && identical(source, widget.source.value)) {
+        setState(() => _native = const {});
+      }
     } finally {
       _busy = false;
+      if (mounted && !identical(source, widget.source.value)) {
+        unawaited(_refresh());
+      }
     }
   }
 
@@ -73,12 +78,35 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    final info = widget.source.value;
+    final source = widget.source.value;
+    final canInspect =
+        source['stage'] != 'preparing' && source['stage'] != 'failed';
+    final native = canInspect ? _native : const <String, dynamic>{};
+    final converted =
+        source['pcmChannels'] != null ||
+        source['decoder'] == 'rust-flac-pcm' ||
+        source['decoder'] == 'rust-vorbis-pcm';
+    final info = Map<String, dynamic>.of(source);
+    if (!converted) {
+      if ('${info['codec'] ?? ''}'.trim().isEmpty) {
+        info['codec'] = _codec(native['inputMime']);
+      }
+      for (final (key, value) in [
+        ('sourceChannels', native['inputChannels']),
+        ('sampleRate', native['inputSampleRate']),
+        ('sourceBits', native['inputBits']),
+      ]) {
+        if (_number(info[key]) <= 0) info[key] = value;
+      }
+    }
+    if (info['decoder'] == null && native['inputMime'] != null) {
+      info['decoder'] = 'platform';
+    }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final codec = '${info['codec'] ?? ''}'.toUpperCase();
     final compatible = info['processing'] == 'unknown-layout-equal-mix';
-    final ready = _native['trackInitialized'] == true;
+    final ready = native['trackInitialized'] == true;
     String channels(Object? value) =>
         _number(value) > 0 ? tr('{0} 声道', [value]) : tr('暂未获取');
     String rate(Object? value) => _number(value) > 0
@@ -104,7 +132,9 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  codec.isEmpty ? tr('正在读取音源') : codec,
+                  codec.isEmpty
+                      ? tr(source['stage'] == 'preparing' ? '正在读取音源' : '暂未获取')
+                      : codec,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: colors.onPrimaryContainer,
@@ -132,13 +162,13 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
             _row(tr('播放方式'), compatible ? tr('兼容播放') : tr('标准播放')),
             _row(
               tr('系统接收声道'),
-              ready ? channels(_native['sinkChannels']) : tr('暂未获取'),
+              ready ? channels(native['sinkChannels']) : tr('暂未获取'),
             ),
             _row(
               tr('采样率'),
-              ready ? rate(_native['sinkSampleRate']) : tr('暂未获取'),
+              ready ? rate(native['sinkSampleRate']) : tr('暂未获取'),
             ),
-            if (ready) _row(tr('音频精度'), _encoding(_native['sinkEncoding'])),
+            if (ready) _row(tr('音频精度'), _encoding(native['sinkEncoding'])),
           ]),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -168,10 +198,10 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                       ? tr('暂未获取')
                       : tr('应用解码'),
                 ),
-                if (_native['decoder'] != null)
-                  _row(tr('系统解码器'), '${_native['decoder']}'),
-                if (_native['inputMime'] != null)
-                  _row(tr('输入格式'), '${_native['inputMime']}'),
+                if (native['decoder'] != null)
+                  _row(tr('系统解码器'), '${native['decoder']}'),
+                if (native['inputMime'] != null)
+                  _row(tr('输入格式'), '${native['inputMime']}'),
                 if (_number(info['pcmChannels']) > 0)
                   _row(
                     tr('中间 PCM'),
@@ -186,15 +216,15 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                   }),
                 ),
                 _row(tr('空间音效'), tr('实际输出尚未确认')),
-                if (_native['spatializerAvailable'] != null)
+                if (native['spatializerAvailable'] != null)
                   _row(
                     tr('系统空间音效开关'),
                     tr(
-                      _native['spatializerEnabled'] == true ? '空间化开启' : '空间化关闭',
+                      native['spatializerEnabled'] == true ? '空间化开启' : '空间化关闭',
                     ),
                   ),
                 if (ready &&
-                    _native['sinkEncoding'] == 2 &&
+                    native['sinkEncoding'] == 2 &&
                     _number(info['pcmBits'] ?? info['sourceBits']) > 16)
                   _note(tr('当前系统接收 16 bit 音频，已转换精度。')),
                 _note(tr('系统接收参数不代表扬声器的实际输出；多声道音源也不等同于 7.1.4 空间播放。')),
@@ -264,6 +294,18 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
   );
 
   num _number(Object? value) => value is num ? value : 0;
+
+  String _codec(Object? mime) => switch (mime) {
+    'audio/mpeg' => 'MP3',
+    'audio/mp4a-latm' => 'AAC',
+    'audio/raw' => 'PCM',
+    'audio/flac' => 'FLAC',
+    'audio/vorbis' => 'VORBIS',
+    'audio/opus' => 'OPUS',
+    'audio/alac' => 'ALAC',
+    String value when value.startsWith('audio/') => value.substring(6),
+    _ => '',
+  };
 
   String _encoding(Object? value) => switch (value) {
     2 => 'PCM 16 bit',
