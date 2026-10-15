@@ -18,3 +18,5 @@ Windows 使用 `D:\flutter` 执行分析和 Flutter widget 测试。覆盖小屏
 测试渲染图检查封面/控制、信息/歌词和信息/队列布局。以上为主机验证，不是 Android 或 iOS 真机证据；真机多指手势、系统返回和实际歌曲视觉效果仍待检查。
 
 本次结果：上述十个测试文件合计 166 项通过，1 项既有失败。失败为 `localization_test.dart` 的全量目录检查：`collection_page.dart` 使用的“最近听过的歌曲”缺少英文条目，已对照修改前 HEAD 确认存在；本次新增的三条文案已同步英文、繁体及生成目录。五个修改的 Dart 实现/测试文件静态分析通过。带字体和图片的横屏测试另行通过，用于主机布局检查。
+
+后续修复（2026-10-15）：全量扫描补齐了 11 条缺失文案的英文和繁体翻译，并重新生成目录。使用 `D:\flutter\bin\flutter.bat test --no-pub test/localization_test.dart --reporter expanded` 复验，14 项全部通过，上述本地化失败已关闭。
