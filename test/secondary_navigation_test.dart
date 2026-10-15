@@ -117,6 +117,10 @@ void main() {
         ('音乐库', find.byTooltip('导入歌单')),
         ('音乐库', find.byTooltip('通过 ID 播放')),
       ]) {
+        if (find.byTooltip(tab).hitTestable().evaluate().isEmpty) {
+          await tester.drag(find.byType(ListView).first, const Offset(0, 80));
+          await settle(tester);
+        }
         await tester.tap(find.byTooltip(tab));
         await settle(tester);
         if (tab == '设置') {

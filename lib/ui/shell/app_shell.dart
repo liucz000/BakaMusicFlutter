@@ -15,6 +15,7 @@ import '../../widgets/mini_player_bar.dart';
 import '../adaptive/adaptive_layout.dart';
 import '../adaptive/adaptive_detail_workspace.dart';
 import 'retained_tab_view.dart';
+import 'scroll_navigation.dart';
 import 'workspace_page_scaffold.dart';
 import 'workspace_content_body.dart';
 import 'workspace_navigation_rail.dart';
@@ -29,6 +30,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
+  final _scrollNavigation = ScrollNavigationController();
   final _tabNotifier = ValueNotifier(0);
   final _snackbarHost = MiuixSnackbarHostState();
   final _railState = MiuixNavigationRailState(
@@ -42,6 +44,7 @@ class _AppShellState extends State<AppShell> {
   static const _subtitles = ['今天，也有好音乐', '找到此刻想听的音乐', '收藏热爱，随时重听', '让音乐更合心意'];
   @override
   void dispose() {
+    _scrollNavigation.dispose();
     _tabNotifier.dispose();
     _railState.dispose();
     for (final behavior in _behaviors) {
@@ -52,6 +55,7 @@ class _AppShellState extends State<AppShell> {
 
   void _switchTab(int index) {
     if (index == _tab) return;
+    _scrollNavigation.reveal();
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tab = index);
     _tabNotifier.value = index;
@@ -156,10 +160,17 @@ class _AppShellState extends State<AppShell> {
                   children: [
                     if (showPlayer)
                       MiniPlayerBar(compact: !layout.showBottomNavigation),
-                    if (showPlayer && layout.showBottomNavigation)
-                      const SizedBox(height: 8),
                     if (layout.showBottomNavigation)
-                      GlassNavigationBar(index: _tab, onSelected: _switchTab),
+                      ScrollNavigationBar(
+                        controller: _scrollNavigation,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: showPlayer ? 8 : 0),
+                          child: GlassNavigationBar(
+                            index: _tab,
+                            onSelected: _switchTab,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -221,88 +232,92 @@ class _AppShellState extends State<AppShell> {
         child: LayoutBuilder(
           builder: (context, bounds) {
             final layout = AdaptiveLayout.of(context);
-            return AdaptiveLayoutScope(
-              layout: layout,
-              // Root popup host stays full-window; only ordinary content is
-              // resized. Keep the Row/Expanded/RetainedTabView ancestry stable.
-              child: MiuixScaffold(
-                containerColor: wallpaper ? Colors.transparent : null,
-                content: (_) => Padding(
-                  padding: layout.bodyInsets.copyWith(
-                    bottom: MediaQuery.viewPaddingOf(context).bottom,
-                  ),
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeLeft: true,
-                    removeRight: true,
-                    removeBottom: true,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (layout.showRail)
-                          WorkspaceNavigationRail(
-                            layout: layout,
-                            state: _railState,
-                            index: _tab,
-                            labels: _titles,
-                            icons: GlassNavigationBar.icons,
-                            onSelected: _switchTab,
-                          )
-                        else if (layout.isLandscape &&
-                            layout.showNavigationMenu &&
-                            _tab != 1)
-                          // Keep navigation beside the page without reserving
-                          // a header row. Search embeds this in its input row.
-                          SafeArea(
-                            bottom: false,
-                            left: false,
-                            right: false,
-                            child: Align(
-                              alignment: AlignmentDirectional.topStart,
-                              widthFactor: 1,
-                              child: _navigationMenu(),
-                            ),
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        Expanded(
-                          child: MiuixScaffold(
-                            containerColor: wallpaper
-                                ? Colors.transparent
-                                : null,
-                            contentWindowInsets: EdgeInsets.zero,
-                            snackbarHost: MiuixSnackbarHost(
-                              state: _snackbarHost,
-                            ),
-                            bottomBar: _dock(layout),
-                            content: (padding) => WorkspaceContentBody(
-                              padding: padding,
-                              bottomOffset: MediaQuery.viewPaddingOf(context)
-                                  .bottom,
-                              child: RetainedTabView(
-                                key: const ValueKey('app-retained-pages'),
-                                index: _tab,
-                                children: [
-                                  for (var i = 0; i < 4; i++)
-                                    Builder(
-                                      builder: (context) => _page(
-                                        context,
-                                        i,
-                                        EdgeInsets.only(
-                                          bottom: WorkspaceDockInsets.bottomOf(
-                                            context,
+            return NotificationListener<ScrollNotification>(
+              onNotification: _scrollNavigation.onNotification,
+              child: AdaptiveLayoutScope(
+                layout: layout,
+                // Root popup host stays full-window; only ordinary content is
+                // resized. Keep the Row/Expanded/RetainedTabView ancestry stable.
+                child: MiuixScaffold(
+                  containerColor: wallpaper ? Colors.transparent : null,
+                  content: (_) => Padding(
+                    padding: layout.bodyInsets.copyWith(
+                      bottom: MediaQuery.viewPaddingOf(context).bottom,
+                    ),
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeLeft: true,
+                      removeRight: true,
+                      removeBottom: true,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (layout.showRail)
+                            WorkspaceNavigationRail(
+                              layout: layout,
+                              state: _railState,
+                              index: _tab,
+                              labels: _titles,
+                              icons: GlassNavigationBar.icons,
+                              onSelected: _switchTab,
+                            )
+                          else if (layout.isLandscape &&
+                              layout.showNavigationMenu &&
+                              _tab != 1)
+                            // Keep navigation beside the page without reserving
+                            // a header row. Search embeds this in its input row.
+                            SafeArea(
+                              bottom: false,
+                              left: false,
+                              right: false,
+                              child: Align(
+                                alignment: AlignmentDirectional.topStart,
+                                widthFactor: 1,
+                                child: _navigationMenu(),
+                              ),
+                            )
+                          else
+                            const SizedBox.shrink(),
+                          Expanded(
+                            child: MiuixScaffold(
+                              containerColor: wallpaper
+                                  ? Colors.transparent
+                                  : null,
+                              contentWindowInsets: EdgeInsets.zero,
+                              snackbarHost: MiuixSnackbarHost(
+                                state: _snackbarHost,
+                              ),
+                              bottomBar: _dock(layout),
+                              content: (padding) => WorkspaceContentBody(
+                                padding: padding,
+                                bottomOffset: MediaQuery.viewPaddingOf(context)
+                                    .bottom,
+                                child: RetainedTabView(
+                                  key: const ValueKey('app-retained-pages'),
+                                  index: _tab,
+                                  children: [
+                                    for (var i = 0; i < 4; i++)
+                                      Builder(
+                                        builder: (context) => _page(
+                                          context,
+                                          i,
+                                          EdgeInsets.only(
+                                            bottom:
+                                                WorkspaceDockInsets.bottomOf(
+                                                  context,
+                                                ),
                                           ),
+                                          layout,
+                                          wallpaper,
                                         ),
-                                        layout,
-                                        wallpaper,
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
