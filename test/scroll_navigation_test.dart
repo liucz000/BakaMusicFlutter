@@ -1,11 +1,78 @@
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/ui/shell/scroll_navigation.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
+import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('selected icon travels left on one continuous glass surface', (
+    tester,
+  ) async {
+    final controller = ScrollNavigationController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MiuixTheme(
+        data: MiuixThemeData.light(),
+        child: MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(
+                width: 360,
+                child: ScrollNavigationDock(
+                  controller: controller,
+                  hasPlayer: true,
+                  icon: Icons.settings_rounded,
+                  label: '设置',
+                  navigation: GlassNavigationBar(index: 3, onSelected: (_) {}),
+                  player: const SizedBox(
+                    key: ValueKey('morph-player'),
+                    height: 64,
+                    width: double.infinity,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final selected = find.byIcon(Icons.settings_rounded);
+    final origin = tester.getCenter(selected);
+    controller.value = false;
+    await tester.pump();
+    expect(tester.getCenter(selected), origin);
+    await tester.pump(const Duration(milliseconds: 60));
+    final middle = tester.getCenter(selected);
+    expect(middle.dx, lessThan(origin.dx));
+    expect(middle.dy, origin.dy);
+    expect(find.byType(GlassDockSurface), findsOneWidget);
+    for (var frame = 0; frame < 20; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('morph-player')))
+            .overlaps(
+              tester.getRect(
+                find.byKey(const ValueKey('navigation-collapse-surface')),
+              ),
+            ),
+        isFalse,
+        reason: 'player and navigation stay separate at frame $frame',
+      );
+    }
+    await tester.pumpAndSettle();
+    final surface = tester.getRect(
+      find.byKey(const ValueKey('navigation-collapse-surface')),
+    );
+    expect(tester.getCenter(selected), surface.center);
+    expect(middle.dx, greaterThan(surface.center.dx));
+    expect(find.byType(GlassDockSurface), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'empty playback keeps navigation expanded across playback changes',
     (tester) async {
@@ -159,7 +226,7 @@ void main() {
       final gesture = await tester.startGesture(const Offset(180, 480));
       await gesture.moveBy(const Offset(0, -90));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 60));
       if (!reduced) {
         final shrinkingSurface = tester.getRect(surface);
         expect(shrinkingSurface.left, expandedSurface.left);
@@ -168,7 +235,10 @@ void main() {
         expect(shrinkingSurface.width, greaterThan(64));
         expect(shrinkingSurface.width, lessThan(expandedSurface.width));
         expect(tester.getSize(navigation).height, greaterThan(0));
-        expect(tester.getSize(navigation).height, lessThan(expandedHeight));
+        expect(
+          tester.getSize(navigation).height,
+          lessThanOrEqualTo(expandedHeight),
+        );
         final dock = tester.widget<ScrollNavigationDock>(navigation);
         final intermediate = tester.getRect(navigation);
         dock.controller.reveal();
@@ -192,7 +262,10 @@ void main() {
       final logo = find.byKey(const ValueKey('collapsed-navigation'));
       expect(logo.hitTestable(), findsOneWidget);
       expect(
-        find.descendant(of: logo, matching: find.byIcon(Icons.home_rounded)),
+        find.descendant(
+          of: find.byType(GlassNavigationBar),
+          matching: find.byIcon(Icons.home_rounded),
+        ),
         findsOneWidget,
       );
       expect(

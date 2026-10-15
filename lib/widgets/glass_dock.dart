@@ -67,10 +67,14 @@ class GlassNavigationBar extends StatefulWidget {
     this.itemLabels = labels,
     this.itemIcons = icons,
     this.itemKeyPrefix,
+    this.collapseProgress = 0,
+    this.expandedWidth,
   });
   final List<String> itemLabels;
   final List<IconData> itemIcons;
   final String? itemKeyPrefix;
+  final double collapseProgress;
+  final double? expandedWidth;
   final int index;
   final ValueChanged<int> onSelected;
   static const labels = ['首页', '搜索', '音乐库', '设置'];
@@ -238,7 +242,9 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
       child: LayoutBuilder(
         builder: (context, constraints) {
           _width = constraints.maxWidth;
-          final tabWidth = (_width - 8) / 4;
+          final tabWidth = ((widget.expandedWidth ?? _width) - 8) / 4;
+          final collapse = widget.collapseProgress;
+          final otherOpacity = 1 - (collapse / .45).clamp(0.0, 1.0);
           return Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: _down,
@@ -259,9 +265,9 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                       ),
                     ),
                     Positioned(
-                      left: x,
+                      left: x * (1 - collapse) + 4 * collapse,
                       top: 4,
-                      width: tabWidth,
+                      width: tabWidth * (1 - collapse) + 56 * collapse,
                       height: 56,
                       child: IgnorePointer(
                         child: Transform(
@@ -296,55 +302,64 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Row(
+                    Positioned.fill(
+                      child: Stack(
                         children: List.generate(
                           4,
-                          (i) => Expanded(
-                            child: Focus(
-                              onKeyEvent: (_, event) {
-                                if (event is KeyDownEvent &&
-                                    (event.logicalKey ==
-                                            LogicalKeyboardKey.enter ||
-                                        event.logicalKey ==
-                                            LogicalKeyboardKey.space)) {
-                                  _activate(i);
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              child: Semantics(
-                                key: widget.itemKeyPrefix == null
-                                    ? null
-                                    : ValueKey('${widget.itemKeyPrefix}$i'),
-                                button: true,
-                                selected: widget.index == i,
-                                label: tr(widget.itemLabels[i]),
-                                onTap: () => _activate(i),
-                                child: Tooltip(
-                                  message: tr(widget.itemLabels[i]),
-                                  child: SizedBox(
-                                    height: 56,
-                                    child: Center(
-                                      child: ExcludeSemantics(
-                                        child: Transform.scale(
-                                          scale:
-                                              1 +
-                                              ((_scaleY.value - 1).clamp(
-                                                    0.0,
-                                                    .4,
-                                                  )) *
-                                                  .5 *
-                                                  (1 - (logical - i).abs())
-                                                      .clamp(0.0, 1.0),
-                                          child: Icon(
-                                            widget.itemIcons[i],
-                                            size: 26,
-                                            color: logical.round() == i
-                                                ? colors.primary
-                                                : colors
-                                                      .onSurfaceVariantSummary,
+                          (i) => Positioned(
+                            left:
+                                (4 + (_rtl ? 3 - i : i) * tabWidth) *
+                                    (1 - collapse) +
+                                4 * collapse,
+                            top: 4,
+                            width: tabWidth * (1 - collapse) + 56 * collapse,
+                            height: 56,
+                            child: Opacity(
+                              opacity: i == widget.index ? 1 : otherOpacity,
+                              child: Focus(
+                                onKeyEvent: (_, event) {
+                                  if (event is KeyDownEvent &&
+                                      (event.logicalKey ==
+                                              LogicalKeyboardKey.enter ||
+                                          event.logicalKey ==
+                                              LogicalKeyboardKey.space)) {
+                                    _activate(i);
+                                    return KeyEventResult.handled;
+                                  }
+                                  return KeyEventResult.ignored;
+                                },
+                                child: Semantics(
+                                  key: widget.itemKeyPrefix == null
+                                      ? null
+                                      : ValueKey('${widget.itemKeyPrefix}$i'),
+                                  button: true,
+                                  selected: widget.index == i,
+                                  label: tr(widget.itemLabels[i]),
+                                  onTap: () => _activate(i),
+                                  child: Tooltip(
+                                    message: tr(widget.itemLabels[i]),
+                                    child: SizedBox(
+                                      height: 56,
+                                      child: Center(
+                                        child: ExcludeSemantics(
+                                          child: Transform.scale(
+                                            scale:
+                                                1 +
+                                                ((_scaleY.value - 1).clamp(
+                                                      0.0,
+                                                      .4,
+                                                    )) *
+                                                    .5 *
+                                                    (1 - (logical - i).abs())
+                                                        .clamp(0.0, 1.0),
+                                            child: Icon(
+                                              widget.itemIcons[i],
+                                              size: 26,
+                                              color: logical.round() == i
+                                                  ? colors.primary
+                                                  : colors
+                                                        .onSurfaceVariantSummary,
+                                            ),
                                           ),
                                         ),
                                       ),

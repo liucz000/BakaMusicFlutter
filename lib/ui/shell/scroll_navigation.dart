@@ -74,101 +74,154 @@ class _ScrollNavigationDockState extends State<ScrollNavigationDock> {
         tween: Tween(end: visible ? 0 : 1),
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : Duration(milliseconds: visible ? 300 : 220),
+            : Duration(milliseconds: visible ? 380 : 340),
         curve: Curves.easeOutCubic,
-        builder: (context, progress, child) => DockCollapseScope(
-          progress: progress,
-          child: LayoutBuilder(
-            builder: (context, constraints) => ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: 64,
-                minWidth: constraints.maxWidth,
-              ),
-              child: Stack(
-                alignment: Alignment.bottomLeft,
-                children: [
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.only(left: 72 * progress),
-                        child: widget.player,
-                      ),
-                      SizedBox(height: 64 * (1 - progress)),
-                    ],
-                  ),
-                  Positioned(
-                    left: 0,
-                    bottom: 0,
-                    width:
-                        constraints.maxWidth -
-                        (constraints.maxWidth - 64) * progress,
-                    height: 64,
-                    child: ClipRRect(
-                      key: const ValueKey('navigation-collapse-surface'),
-                      borderRadius: BorderRadius.circular(32),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          OverflowBox(
-                            alignment: Alignment.centerLeft,
-                            minWidth: constraints.maxWidth,
-                            maxWidth: constraints.maxWidth,
-                            child: IgnorePointer(
-                              ignoring: !visible,
-                              child: ExcludeSemantics(
-                                excluding: !visible,
-                                child: Opacity(
-                                  opacity: 1 - progress,
-                                  child: widget.navigation,
+        builder: (context, progress, child) {
+          final contraction = (progress / .65).clamp(0.0, 1.0);
+          final docking = const Interval(
+            .65,
+            1,
+            curve: Curves.easeInOutCubic,
+          ).transform(progress);
+          return DockCollapseScope(
+            progress: contraction,
+            child: LayoutBuilder(
+              builder: (context, constraints) => ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: 64,
+                  minWidth: constraints.maxWidth,
+                ),
+                child: Stack(
+                  alignment: Alignment.bottomLeft,
+                  children: [
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(left: 72 * contraction),
+                          child: widget.player,
+                        ),
+                        SizedBox(height: 64 * (1 - docking)),
+                      ],
+                    ),
+                    Positioned(
+                      left: 0,
+                      bottom: 0,
+                      width:
+                          constraints.maxWidth -
+                          (constraints.maxWidth - 64) * contraction,
+                      height: 64,
+                      child: ClipRRect(
+                        key: const ValueKey('navigation-collapse-surface'),
+                        borderRadius: BorderRadius.circular(32),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (widget.navigation is GlassNavigationBar)
+                              IgnorePointer(
+                                ignoring: progress > 0,
+                                child: ExcludeSemantics(
+                                  excluding: progress > 0,
+                                  child: _morphingNavigation(
+                                    contraction,
+                                    constraints.maxWidth,
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                          if (progress > 0)
-                            IgnorePointer(
-                              ignoring: visible,
-                              child: ExcludeSemantics(
-                                excluding: visible,
-                                child: Opacity(
-                                  opacity: progress,
-                                  child: GlassDockSurface(
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: SizedBox.square(
-                                        dimension: 64,
-                                        child: IconButton(
-                                          key: const ValueKey(
-                                            'collapsed-navigation',
-                                          ),
-                                          tooltip:
-                                              '${tr(widget.label)} · ${tr('导航')}',
-                                          onPressed: widget.controller.reveal,
-                                          icon: Icon(
-                                            widget.icon,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
-                                          ),
-                                        ),
-                                      ),
+                              )
+                            else
+                              OverflowBox(
+                                alignment: Alignment.centerLeft,
+                                minWidth: constraints.maxWidth,
+                                maxWidth: constraints.maxWidth,
+                                child: IgnorePointer(
+                                  ignoring: !visible,
+                                  child: ExcludeSemantics(
+                                    excluding: !visible,
+                                    child: Opacity(
+                                      opacity: 1 - progress,
+                                      child: widget.navigation,
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                        ],
+                            if (progress > 0)
+                              IgnorePointer(
+                                ignoring: progress == 0,
+                                child: ExcludeSemantics(
+                                  excluding: progress == 0,
+                                  child: Opacity(
+                                    opacity: progress,
+                                    child:
+                                        widget.navigation is GlassNavigationBar
+                                        ? Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: SizedBox.square(
+                                              dimension: 64,
+                                              child: IconButton(
+                                                key: const ValueKey(
+                                                  'collapsed-navigation',
+                                                ),
+                                                tooltip:
+                                                    '${tr(widget.label)} · ${tr('导航')}',
+                                                onPressed:
+                                                    widget.controller.reveal,
+                                                icon: const SizedBox.shrink(),
+                                              ),
+                                            ),
+                                          )
+                                        : GlassDockSurface(
+                                            child: Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: SizedBox.square(
+                                                dimension: 64,
+                                                child: IconButton(
+                                                  key: const ValueKey(
+                                                    'collapsed-navigation',
+                                                  ),
+                                                  tooltip:
+                                                      '${tr(widget.label)} · ${tr('导航')}',
+                                                  onPressed:
+                                                      widget.controller.reveal,
+                                                  icon: Icon(
+                                                    widget.icon,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       );
     },
   );
+
+  Widget _morphingNavigation(double progress, double width) {
+    final navigation = widget.navigation as GlassNavigationBar;
+    return GlassNavigationBar(
+      key: navigation.key,
+      index: navigation.index,
+      onSelected: navigation.onSelected,
+      itemLabels: navigation.itemLabels,
+      itemIcons: navigation.itemIcons,
+      itemKeyPrefix: navigation.itemKeyPrefix,
+      collapseProgress: progress,
+      expandedWidth: width,
+    );
+  }
 }
 
 class DockCollapseScope extends InheritedWidget {
