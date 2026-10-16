@@ -1338,6 +1338,20 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         find.byKey(const PageStorageKey('landscape-artwork-pages')),
       );
       final metadata = tester.getRect(find.byTooltip('收藏歌曲'));
+      final preview = tester.getRect(find.byType(MiniLyricPreview));
+      final cover = tester.getRect(
+        find
+            .descendant(
+              of: find.byKey(const PageStorageKey('landscape-artwork-pages')),
+              matching: find.byType(TrackArtwork),
+            )
+            .first,
+      );
+      expect(preview.left, closeTo(cover.left, .01));
+      expect(preview.width, closeTo(cover.width, .01));
+      expect(preview.top - cover.bottom, closeTo(4, .01));
+      expect(preview.bottom, lessThanOrEqualTo(pane.bottom));
+      expect(preview.height, greaterThanOrEqualTo(48));
       final progress = tester.getRect(find.byType(PlayerSeekSlider));
       final controls = tester.getRect(
         find.byTooltip(PlayerService.instance.isPlaying ? '暂停' : '播放'),

@@ -79,6 +79,33 @@ void main() {
     ),
   );
 
+  testWidgets(
+    'compact lyrics default left and preserve alignment preferences',
+    (tester) async {
+      for (final alignment in [null, TextAlign.center, TextAlign.right]) {
+        await show(
+          tester,
+          0,
+          compact: true,
+          display: LyricDisplayOptions(alignment: alignment),
+        );
+        for (final value in [
+          lines[0].text,
+          lines[0].translation!,
+          lines[0].romanization!,
+        ]) {
+          expect(
+            tester.widget<Text>(find.text(value)).textAlign,
+            alignment ?? TextAlign.left,
+          );
+        }
+      }
+      lines = [LyricLine(startTime: Duration.zero, text: 'Duet', isDuet: true)];
+      await show(tester, 0, compact: true, reduced: true);
+      expect(tester.widget<Text>(find.text('Duet')).textAlign, TextAlign.right);
+    },
+  );
+
   double opacity(WidgetTester tester, String sentence) => tester
       .widget<Opacity>(
         find.ancestor(of: find.text(sentence), matching: find.byType(Opacity)),

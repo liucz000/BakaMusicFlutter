@@ -87,11 +87,7 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
         (translation ? secondaryHeight + 4 : 0);
     final alignment =
         widget.display.alignment ??
-        (line.isDuet
-            ? TextAlign.right
-            : widget.compact
-            ? TextAlign.center
-            : TextAlign.left);
+        (line.isDuet ? TextAlign.right : TextAlign.left);
     final content = _PreviewLines(
       key: ObjectKey(line),
       line: line,

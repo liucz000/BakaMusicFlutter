@@ -3,6 +3,7 @@ import 'package:baka_music/l10n/app_locale.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../ui/adaptive/adaptive_layout.dart';
@@ -390,30 +391,14 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
               allowImplicitScrolling: true,
               children: [
                 _RetainedPage(
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, area) {
-                            final size = math.min(
-                              area.maxWidth,
-                              area.maxHeight,
-                            );
-                            return Align(
-                              alignment: Alignment.bottomCenter,
-                              child: KeyedSubtree(
-                                key: _coverKey,
-                                child: widget.coverBuilder(size),
-                              ),
-                            );
-                          },
-                        ),
+                  child: _LandscapeArtwork(
+                    cover: LayoutBuilder(
+                      builder: (context, area) => KeyedSubtree(
+                        key: _coverKey,
+                        child: widget.coverBuilder(area.maxWidth),
                       ),
-                      if (widget.coverPreview != null) ...[
-                        const SizedBox(height: 8),
-                        widget.coverPreview!,
-                      ],
-                    ],
+                    ),
+                    preview: widget.coverPreview ?? const SizedBox.shrink(),
                   ),
                 ),
                 _RetainedPage(
@@ -772,6 +757,72 @@ class _CoverLyricPagerState extends State<_CoverLyricPager> {
       ],
     );
   }
+}
+
+class _LandscapeArtwork extends MultiChildRenderObjectWidget {
+  _LandscapeArtwork({required Widget cover, required Widget preview})
+    : super(children: [cover, preview]);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderLandscapeArtwork();
+}
+
+class _LandscapeArtworkParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderLandscapeArtwork extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _LandscapeArtworkParentData>,
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          _LandscapeArtworkParentData
+        > {
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _LandscapeArtworkParentData) {
+      child.parentData = _LandscapeArtworkParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final cover = firstChild!;
+    final preview = lastChild!;
+    preview.layout(
+      BoxConstraints.tightFor(width: size.width),
+      parentUsesSize: true,
+    );
+    final previewHeight = preview.size.height;
+    final gap = previewHeight > 0 ? 4.0 : 0.0;
+    final coverSize = math.max(
+      0.0,
+      math.min(size.width, size.height - previewHeight - gap),
+    );
+    cover.layout(BoxConstraints.tight(Size.square(coverSize)));
+    preview.layout(
+      BoxConstraints.tightFor(width: coverSize),
+      parentUsesSize: true,
+    );
+    final left = (size.width - coverSize) / 2;
+    final previewTop = math.max(0.0, size.height - preview.size.height);
+    (cover.parentData! as _LandscapeArtworkParentData).offset = Offset(
+      left,
+      math.max(0.0, previewTop - gap - coverSize),
+    );
+    (preview.parentData! as _LandscapeArtworkParentData).offset = Offset(
+      left,
+      previewTop,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 class _RetainedPage extends StatefulWidget {
