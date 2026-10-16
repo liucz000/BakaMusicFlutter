@@ -1,0 +1,43 @@
+# 封面页迷你歌词
+
+2026-10-16：竖屏沉浸封面与横屏封面下方共用 `MiniLyricPreview`。本地和在线使用同一实现。
+
+## 动效与排版
+
+- 当前句向上移出并淡出，下一句从下方接入；入场 360ms、退场 270ms，沿用 Rust 的指数衰减曲线。仅在切句期间调度动画，不增加歌词时钟或每字 notifier。
+- 以 Rust 主唱分组选择当前句，以歌词对象识别句子；重复歌词也会切换。连续切句或跳进度时从已经绘制的位置和透明度继续，直接呈现目标句。更换歌词文档不保留上一首的句子。
+- 歌词窗口按文档是否包含翻译、音译以及当前显示选项预留高度。缺少副行的句子保留空间，长短句交替不移动歌曲信息、进度条和控制按钮。
+- 竖屏正文最多两行，横屏正文最多一行，翻译和音译各最多一行；过长内容省略，点按整个预览区进入完整歌词。保留逐字高亮、逐字音译、对唱对齐与用户显示偏好。
+- 横屏去掉原先 32dp 的固定裁切，使用至少 48dp 的点按区域，并按窗口宽度调整两栏间距。竖屏将歌曲信息、歌词和播放控制分组；短屏或大字体时信息可以滚动，播放控制固定在下方。
+- 系统减少动画或关闭子树 ticker 时直接显示当前句，重新显示不补播历史切句。退出的句子只参与绘制，不重复进入无障碍语义树。
+
+## 实现边界
+
+- Flutter 负责文字排版、裁切、透明度与位移合成。`FlutterLyricText.maxLines` 仅约束预览排版；默认 `null`，完整歌词继续按原有规则换行。
+- 句子时序、原有解密解析、主唱/伴唱规则和指数运动曲线继续复用 Rust，不增加 JS 或启用归档的原生纹理渲染器。
+- 封面与歌词分页、播放会话和队列行为保持原有协议。本次没有把预览加到原本不含迷你歌词的经典竖屏封面。
+
+## 验证
+
+Windows 使用共享 `D:\flutter`（Flutter 3.47.7 / Dart 3.13.5），本次结果：
+
+- 13 个测试文件共 160 项通过：`mini_lyric_preview_test.dart`、`player_landscape_test.dart`、`ui_layout_test.dart`、`lyric_pager_regression_test.dart`、`immersive_lyrics_test.dart`、`flutter_lyric_rendering_test.dart`、`lyric_paint_animation_test.dart`、`lyric_display_settings_test.dart`、`lyric_secondary_ink_test.dart`、`lyric_live_mask_test.dart`，以及三个导航过渡测试 `app_page_transitions_test.dart`、`secondary_navigation_test.dart`、`adaptive_detail_workspace_transition_test.dart`。命令为 `flutter test --no-pub <上述文件，带 test/ 前缀> --reporter expanded`。
+- 检查第一帧和中间帧、连续切句、倒退跳句、重复文字、更换文档、减少动画、隐藏恢复、副行缺失、长歌词与大字体。真实 `PlayerPage` 覆盖在线/本地、竖屏/横屏的时钟驱动切句、进度条位置不变及点按进入完整歌词。
+- 修改的五个 Dart 实现文件及两个测试文件运行 `flutter analyze --no-pub`，无问题。`verify-change` / `verify-quality` 脚本不识别 Dart，不以其零扫描结果作为代码质量证据；实际依据为 Dart 分析、Flutter 测试及差异审查。
+- 使用微软雅黑、Material 图标和已有海岸照片额外运行 12 项渲染复验，全部通过。人工检查 390×844、844×390 的 0/48/96/144/240/360ms 切句帧，以及 320×480、568×320 和两倍字号的布局。输出位于忽略目录 `artifacts/mini-lyrics/rendered/`；歌词为测试数据。截图前等待真实图片解码和帧投递，避免将未加载的封面当成最终画面。
+
+渲染复验参数：
+
+```powershell
+D:\flutter\bin\flutter.bat test --no-pub test/player_landscape_test.dart `
+  --name 'mini lyric handoff|immersive cover keeps controls|real player primary controls' `
+  --dart-define=player.qaDirectory=artifacts/mini-lyrics/rendered `
+  --dart-define=player.qaFont=C:/Windows/Fonts/msyh.ttc `
+  --dart-define=player.qaIcons=D:/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf `
+  --dart-define=player.qaArtwork=file:///D:/Github/Music/BakaMusicFlutter/docs/design/immersive-player/cover.jpg `
+  --reporter expanded
+```
+
+上述字体、SDK 与图片位置是本次主机复验参数，其他机器应替换为自己的路径。
+
+当前未连接 Android 设备。本次主机测试与渲染图片不作为 Android/iOS 真机帧率、手势或系统行为的证据。

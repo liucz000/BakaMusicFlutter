@@ -11,6 +11,7 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/lyric/lyric_browse_scroll_controller.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
+import 'package:baka_music/player/mini_lyric_preview.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/immersive_player_cover.dart';
@@ -176,6 +177,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     EdgeInsets safe = EdgeInsets.zero,
     double scale = 1,
     bool localWorkspace = false,
+    bool animations = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -188,7 +190,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
               viewPadding: safe,
               padding: safe,
               textScaler: TextScaler.linear(scale),
-              disableAnimations: true,
+              disableAnimations: !animations,
             ),
             child: RepaintBoundary(
               key: const ValueKey('player-qa'),
@@ -217,6 +219,30 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pump();
+    }
+    const qaArtwork = String.fromEnvironment('player.qaArtwork');
+    if (qaArtwork.isNotEmpty) {
+      // File IO needs real async time, while image delivery also needs pumped
+      // scheduler frames. Awaiting precache alone would deadlock that delivery.
+      bool artworkReady() {
+        final images = tester.widgetList<RawImage>(
+          find.byType(RawImage, skipOffstage: false),
+        );
+        return images.isNotEmpty &&
+            images.every((image) => image.image != null);
+      }
+
+      for (var attempt = 0; attempt < 50 && !artworkReady(); attempt++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(
+        artworkReady(),
+        isTrue,
+        reason: 'Visual checks require decoded artwork, not an empty image.',
+      );
     }
   }
 
@@ -734,12 +760,12 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       );
       await mount(tester, const Size(390, 844));
       final preview = find.byKey(const ValueKey('player-cover-lyric-preview'));
-      final tile = find.descendant(
-        of: preview,
-        matching: find.byType(LyricLineTile),
-      );
-      expect(tile, findsOneWidget);
-      final clock = tester.widget<LyricLineTile>(tile).clock;
+      expect(find.byType(MiniLyricPreview), findsOneWidget);
+      final clock = tester
+          .widget<LyricLineTile>(
+            find.byType(LyricLineTile, skipOffstage: false).first,
+          )
+          .clock;
       final positions = StreamController<Duration>(sync: true);
       final playing = StreamController<bool>(sync: true);
       clock.bind(
@@ -748,10 +774,16 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       );
       positions.add(const Duration(seconds: 35));
       await tester.pump();
-      expect(tester.widget<LyricLineTile>(tile).line.text, contains('Line 35'));
+      expect(
+        find.descendant(of: preview, matching: find.textContaining('Line 35')),
+        findsOneWidget,
+      );
       positions.add(const Duration(seconds: 36));
       await tester.pump();
-      expect(tester.widget<LyricLineTile>(tile).line.text, contains('Line 36'));
+      expect(
+        find.descendant(of: preview, matching: find.textContaining('Line 36')),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 6));
       final slider = find.byType(PlayerSeekSlider);
       expect(slider.hitTestable(), findsOneWidget);
@@ -775,6 +807,121 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       });
     },
   );
+
+  for (final local in [false, true]) {
+    for (final portrait in [true, false]) {
+      testWidgets(
+        'mini lyric handoff keeps the real player stable: portrait=$portrait local=$local',
+        (tester) async {
+          addTearDown(tester.view.reset);
+          PlayerCoverSettings.instance.value = portrait
+              ? PlayerCoverStyle.immersive
+              : PlayerCoverStyle.classic;
+          addTearDown(
+            () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+          );
+          await mount(
+            tester,
+            portrait ? const Size(390, 844) : const Size(844, 390),
+            localWorkspace: local,
+            animations: true,
+            safe: portrait
+                ? const EdgeInsets.only(top: 24, bottom: 24)
+                : const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          );
+          final preview = find.byType(MiniLyricPreview);
+          final clock = tester
+              .widget<LyricLineTile>(
+                find.byType(LyricLineTile, skipOffstage: false).first,
+              )
+              .clock;
+          final positions = StreamController<Duration>(sync: true);
+          final playing = StreamController<bool>(sync: true);
+          addTearDown(() async {
+            await positions.close();
+            await playing.close();
+          });
+          clock.bind(
+            initialPosition: const Duration(seconds: 35),
+            positionStream: positions.stream,
+            playingStream: playing.stream,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          final area = tester.getRect(preview);
+          final slider = tester.getRect(find.byType(PlayerSeekSlider));
+          final playerState = tester.state(find.byType(PlayerPage));
+          final operations = [
+            audio.plays,
+            audio.pauses,
+            audio.seeks,
+            audio.stops,
+          ];
+          final prefix = 'mini-${portrait ? 'portrait' : 'landscape'}-$local';
+          await screenshot(tester, '$prefix-before');
+
+          Finder sentence(int index) => find.descendant(
+            of: preview,
+            matching: find.textContaining('Line $index '),
+          );
+          double alpha(int index) => tester
+              .widget<Opacity>(
+                find
+                    .ancestor(
+                      of: sentence(index),
+                      matching: find.byType(Opacity),
+                    )
+                    .first,
+              )
+              .opacity;
+
+          positions.add(const Duration(seconds: 36));
+          await tester.pump();
+          expect(sentence(35), findsOneWidget);
+          expect(sentence(36), findsOneWidget);
+          expect(alpha(35), 1);
+          expect(alpha(36), 0);
+          await screenshot(tester, '$prefix-000');
+          var elapsed = 0;
+          for (final milliseconds in [48, 96, 144, 240, 360]) {
+            await tester.pump(Duration(milliseconds: milliseconds - elapsed));
+            elapsed = milliseconds;
+            expect(tester.getRect(preview), area);
+            expect(tester.getRect(find.byType(PlayerSeekSlider)), slider);
+            if (milliseconds < 270) {
+              expect(alpha(35), inExclusiveRange(0, 1));
+              expect(alpha(36), inExclusiveRange(0, 1));
+            }
+            await screenshot(
+              tester,
+              '$prefix-${milliseconds.toString().padLeft(3, '0')}',
+            );
+          }
+          expect(sentence(35), findsNothing);
+          expect(alpha(36), 1);
+          expect(area.height, greaterThanOrEqualTo(48));
+          await tester.tap(preview);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(
+            tester
+                .widget<NowPlayingLayout>(find.byType(NowPlayingLayout))
+                .showLyrics,
+            isTrue,
+          );
+          expect(tester.state(find.byType(PlayerPage)), same(playerState));
+          expect([
+            audio.plays,
+            audio.pauses,
+            audio.seeks,
+            audio.stops,
+          ], operations);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
 
   testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (
     tester,

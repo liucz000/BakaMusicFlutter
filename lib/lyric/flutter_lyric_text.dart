@@ -164,6 +164,7 @@ class FlutterLyricText extends StatefulWidget {
     this.activity = 1,
     this.frozenPosition,
     this.paintInk,
+    this.maxLines,
   });
   final LyricLine line;
   final ValueNotifier<Duration> position;
@@ -176,6 +177,7 @@ class FlutterLyricText extends StatefulWidget {
   double get effectiveActivity => paintInk?.value.activity ?? activity;
   final ValueListenable<LyricTextInk>? paintInk;
   final Duration? frozenPosition;
+  final int? maxLines;
 
   @override
   State<FlutterLyricText> createState() => _FlutterLyricTextState();
@@ -228,6 +230,7 @@ class _FlutterLyricTextState extends State<FlutterLyricText> {
         direction,
         width,
         ratio,
+        widget.maxLines,
       );
       if (_signature != signature) {
         _layout?.dispose();
@@ -239,6 +242,7 @@ class _FlutterLyricTextState extends State<FlutterLyricText> {
           direction,
           width,
           ratio,
+          maxLines: widget.maxLines,
         );
         _signature = signature;
       }
@@ -326,8 +330,9 @@ class _LyricLayout {
     TextScaler scaler,
     TextDirection direction,
     double width,
-    double ratio,
-  ) {
+    double ratio, {
+    int? maxLines,
+  }) {
     final hasRuby = line.words?.any((w) => w.ruby.isNotEmpty) ?? false;
     rubyHeight = hasRuby ? scaler.scale(style.fontSize ?? 28) * .55 : 0;
     final inkStyle = style.copyWith(
@@ -340,6 +345,8 @@ class _LyricLayout {
       textAlign: align,
       textDirection: direction,
       textScaler: scaler,
+      maxLines: maxLines,
+      ellipsis: maxLines == null ? null : '\u2026',
     )..layout(minWidth: width == 8192 ? 0 : width, maxWidth: width);
     final boxes = <double>[];
     final words = line.words ?? <LyricWord>[];

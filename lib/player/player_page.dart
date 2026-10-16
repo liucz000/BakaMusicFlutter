@@ -56,6 +56,7 @@ import '../features/settings/player_background_preferences.dart';
 import 'lyric_palette.dart';
 import 'lyric_display_settings.dart';
 import 'now_playing_layout.dart';
+import 'mini_lyric_preview.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart' show MiuixTheme, MiuixThemeData;
@@ -597,10 +598,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                           )
                         : null,
                     coverPreview:
-                        NowPlayingLayout.usesSplit(MediaQuery.of(context))
-                        ? _landscapeLyricPreview()
-                        : _immersiveCover
-                        ? _coverLyricPreview()
+                        _immersiveCover ||
+                            NowPlayingLayout.usesSplit(MediaQuery.of(context))
+                        ? _coverLyricPreview(
+                            compact: NowPlayingLayout.usesSplit(
+                              MediaQuery.of(context),
+                            ),
+                          )
                         : null,
                     landscapeDetails: _landscapeDetails(track),
                     landscapeQueue: MiuixTheme(
@@ -725,26 +729,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     }
     unawaited(openPlayerQueue(context, localWorkspace: widget.localWorkspace));
   }
-
-  Widget _landscapeLyricPreview() => ValueListenableBuilder<int>(
-    valueListenable: _activeLine,
-    builder: (context, active, _) {
-      if (_groups.isEmpty) return const SizedBox.shrink();
-      final group = _groups[active.clamp(0, _groups.length - 1)];
-      return InkWell(
-        onTap: () => setState(() => _showLyrics = true),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            _lines[group.main].text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 14),
-          ),
-        ),
-      );
-    },
-  );
 
   Widget _landscapeDetails(Track? track) {
     Widget section(String title, Widget child) => Container(
@@ -988,31 +972,25 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _coverLyricPreview() => ValueListenableBuilder<int>(
-    valueListenable: _activeLine,
-    builder: (context, active, _) {
-      if (_groups.isEmpty) return const SizedBox.shrink();
-      final index = active.clamp(0, _groups.length - 1);
-      return InkWell(
-        key: const ValueKey('player-cover-lyric-preview'),
-        onTap: () => setState(() => _showLyrics = true),
-        child: LyricLineTile(
-          key: ValueKey(_groups[index].main),
-          line: _lines[_groups[index].main],
-          clock: _clock,
-          palette: const LyricPalette(
-            current: Colors.white,
-            normal: Color(0x88FFFFFF),
-            translation: Color(0x99FFFFFF),
-          ),
-          isActive: active >= 0,
-          display: _lyricDisplay.copyWith(
-            fontSize: _lyricDisplay.fontSize * .85,
-          ),
-        ),
+  Widget _coverLyricPreview({required bool compact}) =>
+      ValueListenableBuilder<int>(
+        valueListenable: _activeLine,
+        builder: (context, active, _) {
+          if (_groups.isEmpty) return const SizedBox.shrink();
+          final index = active.clamp(0, _groups.length - 1);
+          return MiniLyricPreview(
+            key: const ValueKey('player-cover-lyric-preview'),
+            onTap: () => setState(() => _showLyrics = true),
+            lines: _lines,
+            lineIndex: _groups[index].main,
+            position: _clock.lyricPosition,
+            active: active >= 0,
+            nonDynamic: _nativeTimeline.isNonDynamic,
+            display: _lyricDisplay,
+            compact: compact,
+          );
+        },
       );
-    },
-  );
 
   Widget _transport({bool compact = false}) => Column(
     mainAxisSize: MainAxisSize.min,

@@ -141,11 +141,21 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
 
   Widget _immersivePortrait(BoxConstraints bounds, bool compact) {
     final inset = bounds.maxWidth < 360 ? 16.0 : 28.0;
-    final content = Column(
+    final metadata = Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         compact ? widget.compactSongInfo ?? widget.songInfo : widget.songInfo,
-        if (widget.coverPreview != null) widget.coverPreview!,
+        if (widget.coverPreview != null) ...[
+          const SizedBox(height: 12),
+          widget.coverPreview!,
+        ],
+        const SizedBox(height: 8),
+      ],
+    );
+    final transport = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
         compact
             ? widget.compactTransport ?? widget.transport
             : widget.transport,
@@ -159,13 +169,28 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
           child: KeyedSubtree(key: _coverKey, child: widget.immersiveCover!),
         ),
         if (compact)
-          SingleChildScrollView(
-            primary: false,
-            padding: EdgeInsets.symmetric(horizontal: inset),
+          Positioned.fill(
+            top: MediaQuery.paddingOf(context).top + 64,
+            left: inset,
+            right: inset,
             child: Column(
               children: [
-                SizedBox(height: math.max(160, bounds.maxHeight * .4)),
-                content,
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, area) => SingleChildScrollView(
+                      primary: false,
+                      reverse: true,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: area.maxHeight),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [const SizedBox(height: 32), metadata],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                transport,
               ],
             ),
           )
@@ -174,7 +199,10 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: inset),
-              child: content,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [metadata, transport],
+              ),
             ),
           ),
         if (widget.headerBuilder != null)
@@ -290,6 +318,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
   );
 
   Widget _landscape(bool compact, Widget lyrics) {
+    final narrow = MediaQuery.sizeOf(context).width < 700;
     final playback = Column(
       children: [
         if (widget.headerBuilder != null) widget.headerBuilder!(true, compact),
@@ -310,7 +339,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
       ],
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: narrow ? 16 : 24, vertical: 8),
       child: Row(
         children: [
           Expanded(
@@ -333,11 +362,10 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                           ),
                         ),
                       ),
-                      if (widget.coverPreview != null)
-                        SizedBox(
-                          height: 32,
-                          child: ClipRect(child: widget.coverPreview!),
-                        ),
+                      if (widget.coverPreview != null) ...[
+                        const SizedBox(height: 8),
+                        widget.coverPreview!,
+                      ],
                     ],
                   ),
                 ),
@@ -345,7 +373,7 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
               ],
             ),
           ),
-          const SizedBox(width: 40),
+          SizedBox(width: narrow ? 24 : 40),
           Expanded(
             child: _CoverLyricPager(
               key: _pagerKey,
