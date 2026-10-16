@@ -92,6 +92,14 @@ void main() {
         await show(tester, 0, compact: compact);
         final original = tester.getRect(find.text(lines[0].text));
         final preview = tester.getRect(find.byType(MiniLyricPreview));
+        expect(
+          find.descendant(
+            of: find.byType(MiniLyricPreview),
+            matching: find.byType(Icon),
+          ),
+          findsNothing,
+        );
+        expect(tester.getSize(find.text(lines[0].text)).width, preview.width);
         final transport = tester.getRect(
           find.byKey(const ValueKey('transport')),
         );
@@ -105,6 +113,9 @@ void main() {
         expect(tester.getRect(find.byType(MiniLyricPreview)), preview);
         await tester.pump(const Duration(milliseconds: 72));
         final entering = tester.getRect(find.text(lines[1].text));
+        final outgoing = tester.getRect(find.text(lines[0].text));
+        expect(entering.top, greaterThanOrEqualTo(outgoing.bottom));
+        expect(entering.top - outgoing.top, closeTo(preview.height - 16, .001));
         expect(opacity(tester, lines[0].text), inExclusiveRange(0, 1));
         expect(opacity(tester, lines[1].text), inExclusiveRange(0, 1));
         expect(
@@ -116,7 +127,15 @@ void main() {
           transport,
         );
 
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 108));
+        expect(find.text(lines[0].text), findsOneWidget);
+        expect(find.text(lines[1].text), findsOneWidget);
+        expect(
+          tester.getRect(find.text(lines[1].text)).top -
+              tester.getRect(find.text(lines[0].text)).top,
+          closeTo(preview.height - 16, .001),
+        );
+        await tester.pump(const Duration(milliseconds: 192));
         expect(find.text(lines[0].text), findsNothing);
         expect(opacity(tester, lines[1].text), 1);
         expect(

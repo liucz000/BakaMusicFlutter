@@ -1099,12 +1099,12 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
           expect(alpha(36), 0);
           await screenshot(tester, '$prefix-000');
           var elapsed = 0;
-          for (final milliseconds in [48, 96, 144, 240, 360]) {
+          for (final milliseconds in [48, 96, 144, 240, 360, 384]) {
             await tester.pump(Duration(milliseconds: milliseconds - elapsed));
             elapsed = milliseconds;
             expect(tester.getRect(preview), area);
             expect(tester.getRect(find.byType(PlayerSeekSlider)), slider);
-            if (milliseconds < 270) {
+            if (milliseconds < 360) {
               expect(alpha(35), inExclusiveRange(0, 1));
               expect(alpha(36), inExclusiveRange(0, 1));
             }

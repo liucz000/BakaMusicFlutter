@@ -120,60 +120,42 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: RepaintBoundary(
-                    child: SizedBox(
-                      height: height,
-                      child: ClipRect(
-                        child: reduced
-                            ? content
-                            : AnimatedSwitcher(
-                                // Replacing a document must never retain a
-                                // sentence from the previous song.
-                                key: ObjectKey(widget.lines),
-                                duration: const Duration(milliseconds: 360),
-                                reverseDuration: const Duration(
-                                  milliseconds: 270,
-                                ),
-                                transitionBuilder: (child, animation) =>
-                                    _PreviewTransition(
-                                      animation: animation,
-                                      distance: widget.compact ? 12 : 20,
-                                      child: child,
-                                    ),
-                                layoutBuilder: (current, previous) => Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    for (final child in previous)
-                                      ExcludeSemantics(
-                                        key: child.key,
-                                        child: child,
-                                      ),
-                                    if (current != null)
-                                      ExcludeSemantics(
-                                        key: current.key,
-                                        excluding: false,
-                                        child: current,
-                                      ),
-                                  ],
-                                ),
-                                child: content,
+            child: RepaintBoundary(
+              child: SizedBox(
+                width: double.infinity,
+                height: height,
+                child: ClipRect(
+                  child: reduced
+                      ? content
+                      : AnimatedSwitcher(
+                          // Replacing a document must never retain a
+                          // sentence from the previous song.
+                          key: ObjectKey(widget.lines),
+                          duration: const Duration(milliseconds: 360),
+                          reverseDuration: const Duration(milliseconds: 360),
+                          transitionBuilder: (child, animation) =>
+                              _PreviewTransition(
+                                animation: animation,
+                                distance: height,
+                                child: child,
                               ),
-                      ),
-                    ),
-                  ),
+                          layoutBuilder: (current, previous) => Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              for (final child in previous)
+                                ExcludeSemantics(key: child.key, child: child),
+                              if (current != null)
+                                ExcludeSemantics(
+                                  key: current.key,
+                                  excluding: false,
+                                  child: current,
+                                ),
+                            ],
+                          ),
+                          child: content,
+                        ),
                 ),
-                const SizedBox(width: 8),
-                const ExcludeSemantics(
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: Colors.white38,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -320,10 +302,11 @@ class _PreviewTransitionState extends State<_PreviewTransition> {
   double _exitOffset = 0;
   double _exitAlpha = 1;
 
-  // The existing Rust exponential envelope supplies all easing. Flutter only
-  // converts its normalized output into the preview's paint-space distance.
-  double _remaining(double elapsed, double duration) =>
-      NativeLyricMath.motion(elapsed * 1000, duration * 1000, 2);
+  double _remaining(double elapsed, double duration) {
+    if (elapsed <= 0) return 1;
+    if (elapsed >= duration) return 0;
+    return 1 - NativeLyricMath.motion(elapsed * 1000, duration * 1000, 0);
+  }
 
   ({double offset, double alpha}) get _pose {
     final value = widget.animation.value;
