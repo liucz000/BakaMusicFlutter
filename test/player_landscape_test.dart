@@ -1327,10 +1327,43 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     });
   }
 
+  testWidgets('landscape spacing respects safe areas and large text', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    const safe = EdgeInsets.fromLTRB(24, 24, 12, 16);
+    for (final scale in [1.0, 1.6]) {
+      await mount(tester, const Size(844, 390), safe: safe, scale: scale);
+      final pane = tester.getRect(
+        find.byKey(const PageStorageKey('landscape-artwork-pages')),
+      );
+      final metadata = tester.getRect(find.byTooltip('收藏歌曲'));
+      final progress = tester.getRect(find.byType(PlayerSeekSlider));
+      final controls = tester.getRect(
+        find.byTooltip(PlayerService.instance.isPlaying ? '暂停' : '播放'),
+      );
+      final tools = tester.getRect(find.byTooltip('播放队列'));
+      if (scale == 1) {
+        expect(metadata.top - pane.top, greaterThan(pane.height * .15));
+        expect(metadata.top - pane.top, lessThan(pane.height * .3));
+      }
+      expect(metadata.bottom, lessThan(progress.top));
+      expect(progress.bottom, lessThan(controls.top));
+      expect(controls.bottom, lessThanOrEqualTo(tools.top));
+      expect(tools.bottom, lessThanOrEqualTo(pane.bottom));
+      expect(find.byTooltip('播放队列').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await screenshot(tester, 'landscape-safe-$scale');
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final size in [
     const Size(568, 320),
     const Size(667, 375),
     const Size(844, 390),
+    const Size(1280, 600),
+    const Size(1600, 800),
   ]) {
     testWidgets(
       'real player primary controls are directly reachable at $size',
@@ -1348,8 +1381,9 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
             matching: find.byType(IconButton),
           );
           final rect = tester.getRect(target);
-          expect(rect.width, greaterThanOrEqualTo(48), reason: label);
-          expect(rect.height, greaterThanOrEqualTo(48), reason: label);
+          final buttonSize = tester.getSize(target);
+          expect(buttonSize.width, greaterThanOrEqualTo(48), reason: label);
+          expect(buttonSize.height, greaterThanOrEqualTo(48), reason: label);
           expect(rect.top, greaterThanOrEqualTo(0));
           expect(rect.bottom, lessThanOrEqualTo(size.height));
         }
@@ -1359,6 +1393,17 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         final tools = tester.getRect(find.byTooltip('播放队列'));
         final transport = tester.getRect(find.byTooltip(toggleLabel));
         final favorite = tester.getRect(find.byTooltip('收藏歌曲'));
+        final progress = tester.getRect(find.byType(PlayerSeekSlider));
+        if (size.height >= 390) {
+          expect(favorite.top, greaterThanOrEqualTo(size.height * .15));
+          expect(favorite.top, lessThan(size.height * .3));
+          expect(progress.center.dy, greaterThan(size.height * .38));
+          expect(progress.center.dy, lessThan(size.height * .58));
+          expect(transport.center.dy, greaterThan(size.height * .55));
+          expect(transport.center.dy, lessThan(size.height * .77));
+          expect(tools.center.dy, greaterThan(size.height * .77));
+          expect(tools.center.dy, lessThan(size.height * .91));
+        }
         expect(favorite.left, greaterThan(artwork.right));
         expect(find.text('正在播放'), findsNothing);
         expect(find.byTooltip('收起播放器'), findsNothing);

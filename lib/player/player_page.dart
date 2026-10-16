@@ -632,6 +632,9 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     transport: _transport(),
                     compactSongInfo: _songInfo(track, compact: true),
                     compactTransport: _transport(compact: true),
+                    landscapeProgress: _progress(),
+                    landscapeControlsBuilder: (compact) =>
+                        _playbackControls(compact: compact),
                     actions: _bottomActions(),
                     lyrics: _lyrics(palette),
                     showLyrics: _showLyrics,
@@ -923,101 +926,100 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     mainAxisSize: MainAxisSize.min,
     children: [
       SizedBox(height: compact ? 0 : 12),
-      StreamBuilder<Duration?>(
-        stream: _player.durationStream,
-        initialData: _player.duration,
-        builder: (context, snapshot) {
-          final duration = snapshot.data ?? Duration.zero;
-          final total = duration.inMilliseconds;
-          return Column(
-            children: [
-              ValueListenableBuilder<Duration>(
-                valueListenable: _clock.position,
-                builder: (context, position, _) {
-                  final shown =
-                      (_previewPositionMs ?? position.inMilliseconds.toDouble())
-                          .clamp(0.0, total.toDouble());
-                  return PlayerSeekSlider(
-                    value: total == 0 ? 0 : shown / total,
-                    onChanged: total == 0
-                        ? null
-                        : (value) => setState(
-                            () => _previewPositionMs = value * total,
-                          ),
-                    onChangeEnd: total == 0
-                        ? null
-                        : (value) {
-                            setState(() => _previewPositionMs = null);
-                            _needsLyricTimelineSeek = true;
-                            _interludeRestartRequested = true;
-                            unawaited(
-                              _player.handler
-                                  .seek(
-                                    Duration(
-                                      milliseconds: (value * total).round(),
-                                    ),
-                                  )
-                                  .then((_) {
-                                    if (!mounted) return;
-                                    _needsLyricTimelineSeek = true;
-                                    _interludeRestartRequested = true;
-                                    if (_clock.lyricsVisible) _onLyricTick();
-                                  }),
-                            );
-                          },
-                  );
-                },
-              ),
-              PlayerTimeLabels(
-                position: _clock.position,
-                duration: duration,
-                previewPositionMs: _previewPositionMs,
-              ),
-            ],
-          );
-        },
-      ),
+      _progress(),
       SizedBox(height: compact ? 4 : 8),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      _playbackControls(compact: compact),
+    ],
+  );
+
+  Widget _progress() => StreamBuilder<Duration?>(
+    stream: _player.durationStream,
+    initialData: _player.duration,
+    builder: (context, snapshot) {
+      final duration = snapshot.data ?? Duration.zero;
+      final total = duration.inMilliseconds;
+      return Column(
         children: [
-          IconButton(
-            tooltip: tr("上一首"),
-            iconSize: compact ? 30 : (_landscape ? 36 : 42),
-            padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: const Icon(Icons.skip_previous_rounded),
-            onPressed: _player.currentTrack.value == null
-                ? null
-                : _player.previous,
+          ValueListenableBuilder<Duration>(
+            valueListenable: _clock.position,
+            builder: (context, position, _) {
+              final shown =
+                  (_previewPositionMs ?? position.inMilliseconds.toDouble())
+                      .clamp(0.0, total.toDouble());
+              return PlayerSeekSlider(
+                value: total == 0 ? 0 : shown / total,
+                onChanged: total == 0
+                    ? null
+                    : (value) =>
+                          setState(() => _previewPositionMs = value * total),
+                onChangeEnd: total == 0
+                    ? null
+                    : (value) {
+                        setState(() => _previewPositionMs = null);
+                        _needsLyricTimelineSeek = true;
+                        _interludeRestartRequested = true;
+                        unawaited(
+                          _player.handler
+                              .seek(
+                                Duration(milliseconds: (value * total).round()),
+                              )
+                              .then((_) {
+                                if (!mounted) return;
+                                _needsLyricTimelineSeek = true;
+                                _interludeRestartRequested = true;
+                                if (_clock.lyricsVisible) _onLyricTick();
+                              }),
+                        );
+                      },
+              );
+            },
           ),
-          StreamBuilder<bool>(
-            stream: _player.playingStream,
-            initialData: _player.isPlaying,
-            builder: (context, snapshot) => IconButton(
-              tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
-              iconSize: compact ? 40 : (_landscape ? 56 : 64),
-              padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              icon: Icon(
-                snapshot.data == true
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
-              ),
-              onPressed: _player.currentTrack.value == null
-                  ? null
-                  : _player.togglePlayPause,
-            ),
-          ),
-          IconButton(
-            tooltip: tr("下一首"),
-            iconSize: compact ? 30 : (_landscape ? 36 : 42),
-            padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: const Icon(Icons.skip_next_rounded),
-            onPressed: _player.currentTrack.value == null ? null : _player.next,
+          PlayerTimeLabels(
+            position: _clock.position,
+            duration: duration,
+            previewPositionMs: _previewPositionMs,
           ),
         ],
+      );
+    },
+  );
+
+  Widget _playbackControls({bool compact = false}) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    children: [
+      IconButton(
+        tooltip: tr("上一首"),
+        iconSize: compact ? 30 : (_landscape ? 36 : 42),
+        padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        icon: const Icon(Icons.skip_previous_rounded),
+        onPressed: _player.currentTrack.value == null ? null : _player.previous,
+      ),
+      StreamBuilder<bool>(
+        stream: _player.playingStream,
+        initialData: _player.isPlaying,
+        builder: (context, snapshot) => IconButton(
+          tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
+          iconSize: compact ? 40 : (_landscape ? 56 : 64),
+          padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          icon: Icon(
+            snapshot.data == true
+                ? Icons.pause_rounded
+                : Icons.play_arrow_rounded,
+          ),
+          onPressed: _player.currentTrack.value == null
+              ? null
+              : _player.togglePlayPause,
+        ),
+      ),
+      IconButton(
+        tooltip: tr("下一首"),
+        iconSize: compact ? 30 : (_landscape ? 36 : 42),
+        padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        icon: const Icon(Icons.skip_next_rounded),
+        onPressed: _player.currentTrack.value == null ? null : _player.next,
       ),
     ],
   );

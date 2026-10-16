@@ -20,6 +20,8 @@ class NowPlayingLayout extends StatefulWidget {
     this.headerBuilder,
     this.compactSongInfo,
     this.compactTransport,
+    this.landscapeProgress,
+    this.landscapeControlsBuilder,
     this.controlsVisible = true,
     this.onPageChanged,
     this.onLyricsVisibilityChanged,
@@ -36,6 +38,8 @@ class NowPlayingLayout extends StatefulWidget {
   final Widget transport;
   final Widget? compactSongInfo;
   final Widget? compactTransport;
+  final Widget? landscapeProgress;
+  final Widget Function(bool compact)? landscapeControlsBuilder;
   final Widget actions;
   final Widget? immersiveCover;
   final Widget? coverPreview;
@@ -341,27 +345,39 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     final narrow = bounds.maxWidth < 700;
     final gutter = narrow ? 16.0 : (bounds.maxWidth * .1).clamp(32.0, 96.0);
     final gap = narrow ? 24.0 : (bounds.maxWidth * .08).clamp(32.0, 80.0);
-    final playback = Column(
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: SingleChildScrollView(
-              primary: false,
-              padding: EdgeInsets.only(bottom: compact ? 8 : 16),
-              child: compact
-                  ? widget.compactSongInfo ?? widget.songInfo
-                  : widget.songInfo,
+    final playback = LayoutBuilder(
+      builder: (context, area) {
+        final spacious =
+            area.maxHeight >= 320 &&
+            MediaQuery.textScalerOf(context).scale(1) <= 1.4;
+        return SingleChildScrollView(
+          primary: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: area.maxHeight),
+            child: Padding(
+              padding: EdgeInsets.only(
+                top: area.maxHeight * (spacious ? .18 : .06),
+                bottom: area.maxHeight * (spacious ? .12 : .04),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  compact
+                      ? widget.compactSongInfo ?? widget.songInfo
+                      : widget.songInfo,
+                  if (widget.landscapeProgress != null)
+                    widget.landscapeProgress!,
+                  widget.landscapeControlsBuilder?.call(compact) ??
+                      (compact
+                          ? widget.compactTransport ?? widget.transport
+                          : widget.transport),
+                  _actions(),
+                ],
+              ),
             ),
           ),
-        ),
-        compact
-            ? widget.compactTransport ?? widget.transport
-            : widget.transport,
-        SizedBox(height: compact ? 8 : 24),
-        _actions(),
-        SizedBox(height: compact ? 8 : 24),
-      ],
+        );
+      },
     );
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 8),
