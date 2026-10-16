@@ -185,6 +185,15 @@ void main() {
     );
     expect(find.text('2021'), findsOneWidget);
     expect(find.textContaining('2025'), findsNothing);
+    final preferences = tester.widget<Column>(
+      find
+          .descendant(of: find.byType(MiuixCard), matching: find.byType(Column))
+          .first,
+    );
+    expect(
+      preferences.children.last.key,
+      const ValueKey('auto-collapse-navigation'),
+    );
     for (final title in [
       '自动收起底栏',
       '主题模式',

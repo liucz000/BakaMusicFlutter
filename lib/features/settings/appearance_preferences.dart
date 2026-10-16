@@ -65,15 +65,6 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
           child: Column(
             children: [
               const LanguagePreference(),
-              MiuixSwitchPreference(
-                key: const ValueKey('auto-collapse-navigation'),
-                title: tr('自动收起底栏'),
-                summary: tr('播放音乐时，上滑留出更多浏览空间，下滑展开底栏'),
-                value: options.autoCollapseNavigation,
-                onChanged: (enabled) => _save(
-                  (old) => old.copyWith(autoCollapseNavigation: enabled),
-                ),
-              ),
               MiuixOverlayDropdownPreference(
                 title: tr("主题模式"),
                 items: [
@@ -268,6 +259,15 @@ class _AppearancePreferencesState extends State<AppearancePreferences> {
                       builder: (_) => const PlayerAppearancePage(),
                     ),
                   ),
+                ),
+              ),
+              MiuixSwitchPreference(
+                key: const ValueKey('auto-collapse-navigation'),
+                title: tr('自动收起底栏'),
+                summary: tr('播放音乐时，上滑留出更多浏览空间，下滑展开底栏'),
+                value: options.autoCollapseNavigation,
+                onChanged: (enabled) => _save(
+                  (old) => old.copyWith(autoCollapseNavigation: enabled),
                 ),
               ),
             ],

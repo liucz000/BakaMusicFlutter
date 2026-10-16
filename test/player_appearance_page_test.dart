@@ -145,6 +145,15 @@ void main() {
           final choice = find.byKey(
             const ValueKey('player-background-coverSoft'),
           );
+          expect(
+            find.byType(SegmentedButton<PlayerBackgroundStyle>),
+            findsOneWidget,
+          );
+          expect(find.byType(Image), findsNothing);
+          expect(
+            find.ancestor(of: choice, matching: find.byType(BakaCard)),
+            embedded ? findsNothing : findsOneWidget,
+          );
           await tester.ensureVisible(choice);
           await tester.tap(choice);
           await tester.pumpAndSettle();
