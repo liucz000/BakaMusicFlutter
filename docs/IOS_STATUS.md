@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 定时停止（2026-10-17）
+
+- 已实现（this commit）：共享 Rust 倒计时及 Flutter 睡前入口，支持预设、自定义、重新计时与取消；iOS 仅停止播放，不主动退出应用。到时取消在途选曲、阻止停止期间再次起播，并保留音乐队列和进度。Apple 头文件、Swift 符号清单及库存断言同步为 42 个生产 ABI。
+- 主机已验证：Flutter 3.47.7 / Dart 3.13.5 下 119 项定向回归通过（含新增 13 项定时服务/UI/播放集成测试及三组导航守卫）；Rust 1.99.0 下 2 项定时边界测试通过；`python scripts/ios_ffi.py check` 42 个符号及 `python -m unittest discover -s scripts -p test_ios_build.py -q` 34 项通过。Android 双 ABI release 原生库与 Kotlin debug 编译通过，不作为 Apple 证明。
+- 待验证：Apple 实际编译/链接、iOS 后台与锁屏到时行为；未获得模拟器或设备证明。既有 parity 与免费账户签名/续签限制不变。实现和验证边界见 `docs/sleep-timer.md`。
+
 ## 底层依赖迁移（2026-10-12）
 
 - 实现及主机/Android 构建验证完成：reqwest 0.13.5、QuickJS-NG 0.16.2 / rquickjs 0.14.0、Symphonia 0.6.1 与 Android JNI 0.22.4 已迁移；保留公共根、证书/主机名校验、Apple 目标 SDK bindgen 与原文件解码边界，不改变生产 FFI 接口。Apple 实际编译、链接及设备运行仍待验证。

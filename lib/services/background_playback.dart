@@ -36,4 +36,9 @@ class BackgroundPlayback {
     if (!supported) return false;
     return await _channel.invokeMethod<bool>('openBatterySettings') ?? false;
   }
+
+  static Future<void> finishForSleep() async {
+    if (!supported) return;
+    await _channel.invokeMethod<void>('finishForSleep');
+  }
 }

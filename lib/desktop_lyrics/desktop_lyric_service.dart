@@ -38,6 +38,13 @@ class DesktopLyricService with WidgetsBindingObserver {
 
   Future<void> initialize() => _initialization ??= _initialize();
 
+  Future<void> hideForSleep() async {
+    if (!_supported) return;
+    ++_request;
+    _timer?.cancel();
+    await channel.invokeMethod<void>('hide');
+  }
+
   Future<void> _initialize() async {
     if (!_supported) return;
     _prefs = await SharedPreferences.getInstance();

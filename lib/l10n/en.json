@@ -1068,5 +1068,21 @@
   "标准": "Standard",
   "文件名暂不可用": "Filename currently unavailable",
   "未知艺术家": "Unknown artist",
-  "开启后可在设置中切换本地与在线音乐，下次默认从在线音乐启动。不会自动安装来源或上传曲库；确认后仍停留在本地。": "Once enabled, you can switch between local and online music in Settings. The app will start in online music next time by default. It will not automatically install sources or upload your library. You will stay in local music after confirming."
+  "开启后可在设置中切换本地与在线音乐，下次默认从在线音乐启动。不会自动安装来源或上传曲库；确认后仍停留在本地。": "Once enabled, you can switch between local and online music in Settings. The app will start in online music next time by default. It will not automatically install sources or upload your library. You will stay in local music after confirming.",
+  "定时停止": "Sleep timer",
+  "正在停止播放…": "Stopping playback…",
+  "睡前设个时间，到时自动停止播放": "Set a sleep timer to stop playback automatically",
+  "{0} 后停止播放": "Playback stops in {0}",
+  "安心听歌、听书入睡，到时自动停止播放并退出应用。": "Drift off to music or an audiobook. Playback stops and the app closes when time is up.",
+  "安心听歌、听书入睡，到时自动停止播放。": "Drift off to music or an audiobook. Playback stops when time is up.",
+  "从现在开始计时，暂停或切歌不会重置；仅本次有效。": "The countdown starts now, even if you pause or change tracks. It applies to this session only.",
+  "自定义时长（分钟）": "Custom duration (minutes)",
+  "1–180 分钟": "1–180 minutes",
+  "请输入 1–180 分钟": "Enter 1–180 minutes",
+  "开始计时": "Start timer",
+  "重新计时": "Restart timer",
+  "取消定时停止": "Cancel sleep timer",
+  "暂时无法开启，请稍后重试": "Couldn't start the timer. Please try again.",
+  "暂时无法取消，请稍后重试": "Couldn't cancel the timer. Please try again.",
+  "定时停止未完成，请手动停止播放": "The sleep timer couldn't finish. Please stop playback manually."
 }

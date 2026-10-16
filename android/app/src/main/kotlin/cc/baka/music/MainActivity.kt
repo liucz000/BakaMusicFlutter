@@ -52,6 +52,11 @@ class MainActivity : AudioServiceActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/background")
             .setMethodCallHandler { call, result ->
+                if (call.method == "finishForSleep") {
+                    result.success(null)
+                    finishAndRemoveTask()
+                    return@setMethodCallHandler
+                }
                 if (call.method == "openNotificationSettings") {
                     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

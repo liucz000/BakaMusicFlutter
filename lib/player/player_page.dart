@@ -39,6 +39,8 @@ import '../features/comments/music_comments_page.dart';
 import '../widgets/quality_abbreviation.dart';
 import '../rust/bridge.dart';
 import '../services/player_service.dart';
+import '../services/sleep_timer_service.dart';
+import '../features/settings/sleep_timer_preference.dart';
 import '../widgets/track_quality_picker.dart';
 import '../widgets/audio_playback_details.dart';
 import '../widgets/track_artwork.dart';
@@ -707,6 +709,21 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
+          ),
+          ListenableBuilder(
+            listenable: SleepTimerService.instance,
+            builder: (context, _) => IconButton(
+              tooltip:
+                  '${tr("定时停止")} · ${sleepTimerLabel(SleepTimerService.instance)}',
+              icon: Icon(
+                SleepTimerService.instance.remaining == null
+                    ? Icons.bedtime_outlined
+                    : Icons.bedtime_rounded,
+              ),
+              onPressed: SleepTimerService.instance.busy
+                  ? null
+                  : () => showSleepTimerSheet(context),
+            ),
           ),
           if (!_immersiveCover &&
               (!widget.localWorkspace || track?.isLocal == true))

@@ -52,7 +52,8 @@ class SourceInventoryTests(unittest.TestCase):
 
     def test_real_production_inventory_matches_rust_types_and_swift(self):
         symbols = ffi.check_sources()
-        self.assertEqual(len(symbols), 40)
+        self.assertEqual(len(symbols), 42)
+        self.assertIn("baka_sleep_timer", symbols)
         self.assertIn("baka_ios_background_download_policy", symbols)
         self.assertIn("baka_wallpaper", symbols)
         self.assertIn("baka_lyric_word_frames", symbols)

@@ -30,6 +30,8 @@ import 'local_media_resolver.dart';
 import 'media_notification.dart';
 import 'media_artwork_publisher.dart';
 import 'background_playback.dart';
+import 'sleep_timer_service.dart';
+import '../desktop_lyrics/desktop_lyric_service.dart';
 import 'playback_state_persistence.dart';
 import 'mixing_audio_player.dart';
 import 'mv_playback_controller.dart';
@@ -410,6 +412,7 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> play() async {
+    if (SleepTimerService.instance.busy) return;
     if (_videoSuspended) {
       await _video?.play();
       return;
@@ -433,13 +436,14 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   @override
-  Future<void> stop() async {
-    if (_videoSuspended) {
+  Future<void> stop({bool includeVideo = false}) async {
+    if (_videoSuspended && !includeVideo) {
       await _video?.pauseForInterruption();
       await _video?.seek(Duration.zero);
       return;
     }
     final stopped = onStopRequested?.call();
+    if (includeVideo) await _video?.pauseForInterruption();
     await player.stop();
     await stopped;
     await onPersist?.call();
@@ -770,7 +774,10 @@ class PlayerService {
   }
 
   Future<void> _requestPlay() async {
+    if (SleepTimerService.instance.busy) return;
+    final token = _playToken;
     await _workspacePause;
+    if (token != _playToken || SleepTimerService.instance.busy) return;
     if (_selectedTrack?.isLocal == false &&
         !_remotePlaybackAllowed &&
         !continuingCurrentInLocal) {
@@ -909,6 +916,7 @@ class PlayerService {
       audioInterruptionEvents: audioInterruptionEvents,
     );
     AppLocale.instance.addListener(handler.refreshLocalizedControls);
+    SleepTimerService.instance.onElapsed = _instance!._stopForSleep;
   }
 
   static PlayerService get instance {
@@ -1296,12 +1304,24 @@ class PlayerService {
     await _persist();
   }
 
+  Future<void> _stopForSleep() async {
+    _resumePositionMs = position;
+    await handler.stop(includeVideo: true);
+    await _persist();
+    try {
+      await DesktopLyricService.instance.hideForSleep();
+    } finally {
+      await BackgroundPlayback.finishForSleep();
+    }
+  }
+
   /// 解析当前曲并出声。整个异步过程挂 [_playToken] 下，过期即弃。
   Future<void> _playCurrent({
     Duration? seekTo,
     bool autoPlay = true,
     String? preferredQuality,
   }) async {
+    if (SleepTimerService.instance.busy) return;
     if (autoPlay) unawaited(BackgroundPlayback.requestNotificationPermission());
     final token = ++_playToken;
     _pendingPlaybackToken = token;

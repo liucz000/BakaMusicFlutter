@@ -70,6 +70,7 @@ mod plugin_lifecycle;
 mod plugin_source_request;
 mod quality_request;
 mod search_text;
+mod sleep_timer;
 mod upgrade_notice;
 mod video_download;
 mod video_request;

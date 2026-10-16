@@ -53,6 +53,7 @@ char * baka_prepare_download_directory(const char * path);
 char * baka_reorder_plugins(BakaEngine * engine, const char * ids_json);
 char * baka_restore_plugins(BakaEngine * engine, const char * plugins_json);
 char * baka_search_text(const char * input);
+int64_t baka_sleep_timer(int32_t minutes);
 void baka_string_free(char * s);
 char * baka_wallpaper(const char * input);
 char * baka_write_download_tags(const char * json);

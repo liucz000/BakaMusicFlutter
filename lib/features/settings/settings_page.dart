@@ -33,6 +33,7 @@ import '../../services/backup_file_service.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'background_playback_preferences.dart';
+import 'sleep_timer_preference.dart';
 import 'appearance_preferences.dart';
 import 'workspace_preferences.dart';
 import 'about_page.dart';
@@ -511,6 +512,7 @@ class _SettingsPageState extends State<SettingsPage> {
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
+              const SleepTimerPreference(),
               BackgroundPlaybackPreferences(
                 onError: widget.snackbarHost.showSnackbar,
               ),

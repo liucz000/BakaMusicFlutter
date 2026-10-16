@@ -105,7 +105,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (final title in ['播放通知设置', '后台播放电池设置', '蓝牙歌词', '与其他应用同时播放']) {
+        for (final title in [
+          '定时停止',
+          '播放通知设置',
+          '后台播放电池设置',
+          '蓝牙歌词',
+          '与其他应用同时播放',
+        ]) {
           await tester.scrollUntilVisible(
             find.text(title),
             150,

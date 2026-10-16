@@ -64,6 +64,7 @@ class RunnerTests: XCTestCase {
     "baka_reorder_plugins",
     "baka_restore_plugins",
     "baka_search_text",
+    "baka_sleep_timer",
     "baka_string_free",
     "baka_wallpaper",
     "baka_write_download_tags",
