@@ -57,9 +57,9 @@ import 'lyric_palette.dart';
 import 'lyric_display_settings.dart';
 import 'now_playing_layout.dart';
 import 'mini_lyric_preview.dart';
+import 'landscape_song_details.dart';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_miuix/miuix.dart' show MiuixTheme, MiuixThemeData;
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, this.localWorkspace = false});
@@ -82,6 +82,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   bool _landscapeQueueOpen = false;
   bool get _immersiveCover =>
       PlayerCoverSettings.instance.value == PlayerCoverStyle.immersive;
+  bool get _landscape => NowPlayingLayout.usesSplit(MediaQuery.of(context));
   int _displayRevision = 0;
   Future<void> _displaySave = Future.value();
 
@@ -111,10 +112,12 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   Future<void> _openPlayerSettings() async {
     if (_playerPanelOpen) return;
-    final box =
-        _playerSettingsAnchor.currentContext!.findRenderObject()! as RenderBox;
-    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
-    final centered = _immersiveCover;
+    final centered = _immersiveCover || _landscape;
+    final box = centered
+        ? null
+        : _playerSettingsAnchor.currentContext?.findRenderObject()
+              as RenderBox?;
+    final bottom = box?.localToGlobal(Offset(0, box.size.height)).dy ?? 0;
     _playerPanelOpen = true;
     _controls.setEnabled(false);
     try {
@@ -606,20 +609,18 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                             ),
                           )
                         : null,
-                    landscapeDetails: _landscapeDetails(track),
-                    landscapeQueue: MiuixTheme(
-                      data: MiuixThemeData.dark(),
-                      child: PlayerQueuePage(
-                        sidePanel: true,
-                        embedded: true,
-                        interceptBack:
-                            _landscapeQueueOpen &&
-                            !_showLyrics &&
-                            NowPlayingLayout.usesSplit(MediaQuery.of(context)),
-                        localWorkspace: widget.localWorkspace,
-                        onClose: () =>
-                            setState(() => _landscapeQueueOpen = false),
-                      ),
+                    landscapeDetailsBuilder: (showCover) =>
+                        _landscapeDetails(track, showCover),
+                    landscapeQueue: PlayerQueuePage(
+                      sidePanel: true,
+                      embedded: true,
+                      interceptBack:
+                          _landscapeQueueOpen &&
+                          !_showLyrics &&
+                          NowPlayingLayout.usesSplit(MediaQuery.of(context)),
+                      localWorkspace: widget.localWorkspace,
+                      onClose: () =>
+                          setState(() => _landscapeQueueOpen = false),
                     ),
                     queueOpen: _landscapeQueueOpen,
                     onQueueChanged: (value) =>
@@ -730,103 +731,23 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     unawaited(openPlayerQueue(context, localWorkspace: widget.localWorkspace));
   }
 
-  Widget _landscapeDetails(Track? track) {
-    Widget section(String title, Widget child) => Container(
-      padding: const EdgeInsets.all(16),
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(color: Colors.white, fontSize: 18),
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    );
-    return ListView(
-      key: const PageStorageKey('landscape-song-details'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: TextButton.icon(
-            style: TextButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: .08),
-              minimumSize: const Size.fromHeight(64),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-            ),
-            onPressed: _openPlayerSettings,
-            icon: const Icon(Icons.tune_rounded, color: Colors.white70),
-            label: Text(
-              tr('播放页设置'),
-              style: const TextStyle(color: Colors.white),
-            ),
+  Widget _landscapeDetails(Track? track, VoidCallback showCover) =>
+      LandscapeSongDetails(
+        track: track,
+        audioInfo: _player.handler.audioInfo,
+        onShowCover: showCover,
+        onSettings: _openPlayerSettings,
+        onPlaybackDetails: () => showAudioPlaybackDetails(
+          context,
+          details: AudioPlaybackDetails(
+            source: _player.handler.audioInfo,
+            inspect: _player.handler.player.audioDiagnostics,
           ),
         ),
-        section(
-          tr('音频信息'),
-          ValueListenableBuilder<Map<String, dynamic>>(
-            valueListenable: _player.handler.audioInfo,
-            builder: (context, info, _) {
-              final description = [
-                if ('${info['codec'] ?? ''}'.isNotEmpty)
-                  '${info['codec']}'.toUpperCase(),
-                if (info['sampleRate'] != null) '${info['sampleRate']} Hz',
-                if (info['sourceChannels'] != null)
-                  tr('{0} 声道', [info['sourceChannels']]),
-              ].join(' · ');
-              return Text(
-                description.isEmpty ? tr('暂未获取') : description,
-                style: const TextStyle(color: Colors.white70, height: 1.6),
-              );
-            },
-          ),
-        ),
-        if (track?.album?.isNotEmpty == true)
-          section(
-            tr('出自专辑'),
-            Row(
-              children: [
-                TrackArtwork(url: artworkUrlForTrack(track!), size: 56),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    track.album!,
-                    style: const TextStyle(color: Colors.white, fontSize: 18),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (track != null && track.artists.isNotEmpty)
-          section(
-            tr('参与创作的艺术家'),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final artist in track.artists)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      artist,
-                      style: const TextStyle(color: Colors.white, fontSize: 18),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
+        onMore: track != null && (!widget.localWorkspace || track.isLocal)
+            ? () => showTrackActions(context, track, fromPlayer: true)
+            : null,
+      );
 
   Widget _lyrics(LyricPalette palette) => LayoutBuilder(
     builder: (context, constraints) => ShaderMask(
@@ -856,7 +777,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     stream: _player.playingStream,
     initialData: _player.isPlaying,
     builder: (context, playing) => AnimatedScale(
-      scale: playing.data == true ? 1 : .9,
+      scale: _landscape || playing.data == true ? 1 : .9,
       duration: const Duration(milliseconds: 500),
       curve: Curves.easeOutCubic,
       child: TrackArtwork(url: track?.artwork, size: size, radius: 18),
@@ -901,6 +822,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             ),
           ),
           if (_immersiveCover &&
+              !_landscape &&
               (!widget.localWorkspace || track?.isLocal == true))
             IconButton(
               tooltip: tr('歌曲选项'),
@@ -923,14 +845,17 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: compact ? 14 : 17,
+                fontSize: compact ? 14 : (_landscape ? 15 : 17),
                 color: Colors.white60,
               ),
             ),
           ),
         ],
       ),
-      if (_immersiveCover && !compact && track?.album?.isNotEmpty == true) ...[
+      if (_immersiveCover &&
+          !_landscape &&
+          !compact &&
+          track?.album?.isNotEmpty == true) ...[
         const SizedBox(height: 4),
         Text(
           track!.album!,
@@ -948,13 +873,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       maxLines: compact ? 1 : 2,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: compact ? 18 : (_immersiveCover ? 28 : 24),
-        fontWeight: FontWeight.w700,
+        fontSize: compact
+            ? 18
+            : (_landscape ? 22 : (_immersiveCover ? 28 : 24)),
+        fontWeight: _landscape ? FontWeight.w500 : FontWeight.w700,
         color: Colors.white,
         height: 1.2,
       ),
     );
-    if (!_immersiveCover) return title;
+    if (!_immersiveCover || _landscape) return title;
     return Tooltip(
       message: tr('播放页设置'),
       child: InkWell(
@@ -1056,7 +983,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         children: [
           IconButton(
             tooltip: tr("上一首"),
-            iconSize: compact ? 30 : 42,
+            iconSize: compact ? 30 : (_landscape ? 36 : 42),
+            padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.skip_previous_rounded),
             onPressed: _player.currentTrack.value == null
@@ -1068,7 +996,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             initialData: _player.isPlaying,
             builder: (context, snapshot) => IconButton(
               tooltip: snapshot.data == true ? tr("暂停") : tr("播放"),
-              iconSize: compact ? 40 : 64,
+              iconSize: compact ? 40 : (_landscape ? 56 : 64),
+              padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(
                 snapshot.data == true
@@ -1082,7 +1011,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
           IconButton(
             tooltip: tr("下一首"),
-            iconSize: compact ? 30 : 42,
+            iconSize: compact ? 30 : (_landscape ? 36 : 42),
+            padding: _landscape ? EdgeInsets.zero : const EdgeInsets.all(8),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.skip_next_rounded),
             onPressed: _player.currentTrack.value == null ? null : _player.next,

@@ -19,6 +19,7 @@ class CurrentTrackLocator extends StatefulWidget {
     this.currentTrack,
     this.currentIndex,
     this.bottom = 16,
+    this.buttonStyle,
   });
 
   final AutoScrollController controller;
@@ -28,6 +29,7 @@ class CurrentTrackLocator extends StatefulWidget {
   // Queue entries can repeat; the queue's actual index takes precedence.
   final int? currentIndex;
   final double bottom;
+  final ButtonStyle? buttonStyle;
 
   @override
   State<CurrentTrackLocator> createState() => _CurrentTrackLocatorState();
@@ -171,13 +173,17 @@ class _CurrentTrackLocatorState extends State<CurrentTrackLocator> {
                               child: IconButton.filledTonal(
                                 tooltip: tr("定位当前播放歌曲"),
                                 onPressed: _locating ? null : _locate,
-                                style: IconButton.styleFrom(
-                                  minimumSize: const Size(48, 48),
-                                  elevation: 3,
-                                  shadowColor: Theme.of(context)
-                                      .colorScheme
-                                      .shadow,
-                                ),
+                                style:
+                                    (widget.buttonStyle ?? const ButtonStyle())
+                                        .merge(
+                                          IconButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                            elevation: 3,
+                                            shadowColor: Theme.of(context)
+                                                .colorScheme
+                                                .shadow,
+                                          ),
+                                        ),
                                 icon: const Icon(Icons.my_location_rounded),
                               ),
                             ),

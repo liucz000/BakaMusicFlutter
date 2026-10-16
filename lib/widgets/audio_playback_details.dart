@@ -4,6 +4,43 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_locale.dart';
+import '../ui/adaptive/adaptive_sheet.dart';
+
+/// Shared by the quality picker and the landscape song information page.
+Future<void> showAudioPlaybackDetails(
+  BuildContext context, {
+  required Widget details,
+}) => showAppAdaptiveSheet<void>(
+  context,
+  builder: (context) => AdaptiveSheetBody(
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr('播放详情'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          details,
+        ],
+      ),
+    ),
+  ),
+);
 
 /// Separates source facts, intermediate PCM, observed sink configuration and
 /// unverified physical output. Polling exists only while this sheet is visible.

@@ -18,6 +18,8 @@ import 'package:baka_music/services/local_media_resolver.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/widgets/track_actions.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/landscape_song_details.dart';
+import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/features/queue/player_queue_page.dart';
 import 'package:baka_music/player/player_navigation.dart';
 import 'package:baka_music/features/queue/player_queue_presenter.dart';
@@ -446,6 +448,81 @@ void main() {
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pumpAndSettle();
       await finishAction(tester);
+    },
+  );
+
+  actionsTest(
+    'landscape local album and artist enter the existing native collections',
+    (tester) async {
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final player = PlayerService.instance;
+      final previous = player.currentTrack.value;
+      addTearDown(() => player.currentTrack.value = previous);
+      player.currentTrack.value = tagged;
+      final asset = await tester.runAsync(
+        () => library.asset(tagged.raw['assetId'] as String),
+      );
+      final operations = [audio.plays, audio.pauses, audio.seeks, audio.stops];
+      await tester.pumpWidget(
+        MiuixSystemTheme(
+          child: MaterialApp(
+            theme: ThemeData(pageTransitionsTheme: appPageTransitionsTheme),
+            home: const PlayerPage(localWorkspace: true),
+          ),
+        ),
+      );
+      final left = find.byKey(const PageStorageKey('landscape-artwork-pages'));
+      await tester.drag(left, const Offset(-290, 0));
+      await tester.pumpAndSettle();
+      await waitFor(
+        tester,
+        find.byWidgetPredicate(
+          (w) =>
+              w is InkWell &&
+              w.key == const ValueKey('landscape-album') &&
+              w.onTap != null,
+        ),
+      );
+      for (final (key, title) in [
+        ('landscape-album', 'Fixture album'),
+        ('landscape-artist-0', 'Fixture artist'),
+      ]) {
+        final entry = find.byKey(ValueKey(key));
+        await tester.ensureVisible(entry);
+        await tester.pumpAndSettle();
+        await tester.tap(entry);
+        await waitFor(tester, find.byType(CollectionView));
+        await waitFor(
+          tester,
+          find.byWidgetPredicate(
+            (w) => w is CollectionView && w.tracks.isNotEmpty,
+          ),
+        );
+        final view = tester.widget<CollectionView>(find.byType(CollectionView));
+        final page = tester.widget<LocalTrackList>(find.byType(LocalTrackList));
+        expect(view.title, title);
+        expect(view.tracks.single.id, tagged.id);
+        expect(view.tracks.single.raw['assetId'], tagged.raw['assetId']);
+        expect(page.source, asset!.sourceId);
+        if (key == 'landscape-album') {
+          expect(page.album!.trackCount, 1);
+        } else {
+          expect(page.artist, 'Fixture artist');
+        }
+        Navigator.of(tester.element(find.byType(LocalTrackList))).pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(LandscapeSongDetails), findsOneWidget);
+        expect(player.currentTrack.value, same(tagged));
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+      }
+      expect(tester.takeException(), isNull);
     },
   );
 

@@ -25,7 +25,7 @@ class NowPlayingLayout extends StatefulWidget {
     this.onLyricsVisibilityChanged,
     this.immersiveCover,
     this.coverPreview,
-    this.landscapeDetails,
+    this.landscapeDetailsBuilder,
     this.landscapeQueue,
     this.queueOpen = false,
     this.onQueueChanged,
@@ -39,7 +39,7 @@ class NowPlayingLayout extends StatefulWidget {
   final Widget actions;
   final Widget? immersiveCover;
   final Widget? coverPreview;
-  final Widget? landscapeDetails;
+  final Widget Function(VoidCallback showCover)? landscapeDetailsBuilder;
   final Widget? landscapeQueue;
   final bool queueOpen;
   final ValueChanged<bool>? onQueueChanged;
@@ -75,10 +75,30 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
   final _lyricsKey = GlobalKey(debugLabel: 'retained-player-lyrics');
   final _pagerKey = GlobalKey(debugLabel: 'retained-cover-lyric-pager');
   final _coverKey = GlobalKey(debugLabel: 'retained-player-cover');
+  final _artworkPages = PageController();
 
   Rect? _restingCover;
   bool _restingRow = false;
   bool _wide = false;
+
+  @override
+  void dispose() {
+    _artworkPages.dispose();
+    super.dispose();
+  }
+
+  void _showArtworkPage(int page) {
+    if (!_artworkPages.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _artworkPages.jumpToPage(page);
+    } else {
+      _artworkPages.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   Widget _controls(Widget child) =>
       CollapsingPlayerControls(visible: widget.controlsVisible, child: child);
@@ -317,15 +337,18 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     ],
   );
 
-  Widget _landscape(bool compact, Widget lyrics) {
-    final narrow = MediaQuery.sizeOf(context).width < 700;
+  Widget _landscape(BoxConstraints bounds, bool compact, Widget lyrics) {
+    final narrow = bounds.maxWidth < 700;
+    final gutter = narrow ? 16.0 : (bounds.maxWidth * .1).clamp(32.0, 96.0);
+    final gap = narrow ? 24.0 : (bounds.maxWidth * .08).clamp(32.0, 80.0);
     final playback = Column(
       children: [
-        if (widget.headerBuilder != null) widget.headerBuilder!(true, compact),
         Expanded(
-          child: Center(
+          child: Align(
+            alignment: Alignment.bottomCenter,
             child: SingleChildScrollView(
               primary: false,
+              padding: EdgeInsets.only(bottom: compact ? 8 : 16),
               child: compact
                   ? widget.compactSongInfo ?? widget.songInfo
                   : widget.songInfo,
@@ -335,16 +358,19 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
         compact
             ? widget.compactTransport ?? widget.transport
             : widget.transport,
+        SizedBox(height: compact ? 8 : 24),
         _actions(),
+        SizedBox(height: compact ? 8 : 24),
       ],
     );
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: narrow ? 16 : 24, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 8),
       child: Row(
         children: [
           Expanded(
             child: PageView(
               key: const PageStorageKey('landscape-artwork-pages'),
+              controller: _artworkPages,
               allowImplicitScrolling: true,
               children: [
                 _RetainedPage(
@@ -352,14 +378,19 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                     children: [
                       Expanded(
                         child: LayoutBuilder(
-                          builder: (context, area) => Center(
-                            child: KeyedSubtree(
-                              key: _coverKey,
-                              child: widget.coverBuilder(
-                                math.min(area.maxWidth, area.maxHeight),
+                          builder: (context, area) {
+                            final size = math.min(
+                              area.maxWidth,
+                              area.maxHeight,
+                            );
+                            return Align(
+                              alignment: Alignment.bottomCenter,
+                              child: KeyedSubtree(
+                                key: _coverKey,
+                                child: widget.coverBuilder(size),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ),
                       if (widget.coverPreview != null) ...[
@@ -369,11 +400,15 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
                     ],
                   ),
                 ),
-                _RetainedPage(child: widget.landscapeDetails!),
+                _RetainedPage(
+                  child: widget.landscapeDetailsBuilder!(
+                    () => _showArtworkPage(0),
+                  ),
+                ),
               ],
             ),
           ),
-          SizedBox(width: narrow ? 24 : 40),
+          SizedBox(width: gap),
           Expanded(
             child: _CoverLyricPager(
               key: _pagerKey,
@@ -424,9 +459,10 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
         );
         final lyrics = KeyedSubtree(key: _lyricsKey, child: widget.lyrics);
         if (wide &&
-            widget.landscapeDetails != null &&
+            widget.landscapeDetailsBuilder != null &&
             widget.landscapeQueue != null) {
           return _landscape(
+            bounds,
             bounds.maxHeight < 360 ||
                 MediaQuery.textScalerOf(context).scale(1) > 1.4,
             lyrics,

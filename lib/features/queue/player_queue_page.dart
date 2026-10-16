@@ -135,14 +135,19 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     PlayerQueueSnapshot snapshot,
   ) {
     final player = PlayerService.instance;
-    if (!player.workspaceQueues) return const SliverToBoxAdapter();
+    final showOnline = player.workspace?.snapshot?.onlineUnlocked == true;
+    if (!player.workspaceQueues ||
+        (widget.embedded && _isActive(snapshot) && !showOnline && !_failed)) {
+      return const SliverToBoxAdapter();
+    }
     return SliverPadding(
       padding: padding + const EdgeInsets.symmetric(vertical: 8),
       sliver: SliverToBoxAdapter(
         child: WorkspaceQueueSelector(
+          compact: widget.embedded,
           view: snapshot.workspace!,
           owner: player.queueNotifier.value.workspace,
-          showOnline: player.workspace?.snapshot?.onlineUnlocked == true,
+          showOnline: showOnline,
           empty: snapshot.tracks.isEmpty,
           busy: _working,
           canPlay: _canPlay(snapshot.current),
@@ -253,68 +258,31 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
       controller: _scroll,
       tracks: snapshot.tracks,
       currentIndex: _isActive(snapshot) ? snapshot.currentIndex : null,
+      buttonStyle: widget.embedded
+          ? IconButton.styleFrom(
+              backgroundColor: theme.colors.onSurface.withValues(alpha: .14),
+              foregroundColor: theme.colors.onSurface,
+              elevation: 0,
+            )
+          : null,
       child: CustomScrollView(
         key: const PageStorageKey('queue-scroll'),
         controller: _scroll,
         slivers: [
           _draftSliver(context, padding, snapshot),
-          SliverPadding(
-            padding: padding + const EdgeInsets.symmetric(vertical: 8),
-            sliver: SliverToBoxAdapter(
-              child: BakaCard(
-                insideMargin: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    if (_isActive(snapshot))
-                      ValueListenableBuilder<bool>(
-                        valueListenable: player.shuffleNotifier,
-                        builder: (context, enabled, _) => IconButton(
-                          tooltip: tr('随机播放'),
-                          onPressed: !_isActive(snapshot) || _working
-                              ? null
-                              : () => unawaited(_operate(player.toggleShuffle)),
-                          icon: Icon(
-                            Icons.shuffle_rounded,
-                            color: enabled
-                                ? theme.colors.primary
-                                : theme.colors.onSurfaceVariantSummary,
-                          ),
-                        ),
-                      ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        tr("{0} 首 · 长按右侧把手调整顺序", [snapshot.tracks.length]),
-                        style: theme.textStyles.body2.copyWith(
-                          color: theme.colors.onSurfaceVariantSummary,
-                        ),
-                      ),
-                    ),
-                    if (_isActive(snapshot))
-                      ValueListenableBuilder<BakaLoopMode>(
-                        valueListenable: player.loopModeNotifier,
-                        builder: (context, mode, _) => MiuixIconButton(
-                          onPressed: !_isActive(snapshot) || _working
-                              ? null
-                              : () => unawaited(_operate(player.cycleLoopMode)),
-                          child: Icon(
-                            mode == BakaLoopMode.one
-                                ? Icons.repeat_one_rounded
-                                : Icons.repeat_rounded,
-                            color: mode == BakaLoopMode.off
-                                ? theme.colors.onSurfaceVariantSummary
-                                : theme.colors.primary,
-                          ),
-                        ),
-                      ),
-                  ],
+          if (!widget.embedded)
+            SliverPadding(
+              padding: padding + const EdgeInsets.symmetric(vertical: 8),
+              sliver: SliverToBoxAdapter(
+                child: BakaCard(
+                  insideMargin: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: _playbackControls(context, snapshot),
                 ),
               ),
             ),
-          ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 20),
             sliver: SliverReorderableList(
@@ -501,6 +469,113 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     );
   }
 
+  Widget _playbackControls(BuildContext context, PlayerQueueSnapshot snapshot) {
+    final player = PlayerService.instance;
+    final theme = MiuixTheme.of(context);
+    final active = _isActive(snapshot);
+    final shuffle = ValueListenableBuilder<bool>(
+      valueListenable: player.shuffleNotifier,
+      builder: (context, enabled, _) => IconButton(
+        tooltip: tr('随机播放'),
+        onPressed: !active || _working
+            ? null
+            : () => unawaited(_operate(player.toggleShuffle)),
+        icon: Icon(
+          Icons.shuffle_rounded,
+          color: enabled
+              ? theme.colors.primary
+              : theme.colors.onSurfaceVariantSummary,
+        ),
+      ),
+    );
+    final loop = ValueListenableBuilder<BakaLoopMode>(
+      valueListenable: player.loopModeNotifier,
+      builder: (context, mode, _) {
+        final label = switch (mode) {
+          BakaLoopMode.off => tr('顺序播放'),
+          BakaLoopMode.all => tr('列表循环'),
+          BakaLoopMode.one => tr('单曲循环'),
+        };
+        final icon = Icon(
+          mode == BakaLoopMode.one
+              ? Icons.repeat_one_rounded
+              : Icons.repeat_rounded,
+        );
+        final onPressed = !active || _working
+            ? null
+            : () => unawaited(_operate(player.cycleLoopMode));
+        return widget.embedded
+            ? TextButton.icon(
+                key: const ValueKey('queue-playback-mode'),
+                onPressed: onPressed,
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colors.onSurface,
+                  backgroundColor: theme.colors.onSurface.withValues(alpha: .1),
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+                icon: icon,
+                label: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              )
+            : Tooltip(
+                message: label,
+                child: MiuixIconButton(
+                  onPressed: onPressed,
+                  child: IconTheme(
+                    data: IconThemeData(
+                      color: mode == BakaLoopMode.off
+                          ? theme.colors.onSurfaceVariantSummary
+                          : theme.colors.primary,
+                    ),
+                    child: icon,
+                  ),
+                ),
+              );
+      },
+    );
+    if (widget.embedded) {
+      return Padding(
+        key: const ValueKey('queue-playback-footer'),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Divider(
+              height: 8,
+              color: theme.colors.onSurface.withValues(alpha: .12),
+            ),
+            Row(
+              children: [
+                Flexible(child: loop),
+                const SizedBox(width: 8),
+                if (active) shuffle,
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    return Row(
+      children: [
+        if (active) shuffle,
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            tr('{0} 首 · 长按右侧把手调整顺序', [snapshot.tracks.length]),
+            style: theme.textStyles.body2.copyWith(
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+        ),
+        if (active) loop,
+      ],
+    );
+  }
+
   Rect? _rect(BuildContext? context) {
     final box = context?.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
@@ -612,13 +687,24 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (widget.embedded) ...[
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 12),
-                  child: Text(
-                    tr('向下滑动返回播放界面'),
-                    style: theme.textStyles.body2.copyWith(
-                      color: theme.colors.onSurfaceVariantSummary,
+              if (widget.embedded && !widget.sidePanel) ...[
+                Tooltip(
+                  message: tr('关闭'),
+                  child: InkWell(
+                    onTap:
+                        widget.onClose ??
+                        () => Navigator.of(context).maybePop(),
+                    borderRadius: BorderRadius.circular(12),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Center(
+                        child: Text(
+                          tr('向下滑动返回播放界面'),
+                          style: theme.textStyles.body2.copyWith(
+                            color: theme.colors.onSurfaceVariantSummary,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -657,23 +743,30 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                 constraints: const BoxConstraints(minHeight: 56),
                 child: Row(
                   children: [
-                    Tooltip(
-                      message: widget.sidePanel ? tr('关闭') : tr('返回'),
-                      child: MiuixIconButton(
-                        minWidth: 48,
-                        minHeight: 48,
-                        onPressed:
-                            widget.onClose ??
-                            () => Navigator.of(context).maybePop(),
-                        child: Icon(
-                          widget.embedded
-                              ? Icons.keyboard_arrow_down_rounded
-                              : widget.sidePanel
-                              ? Icons.close_rounded
-                              : Icons.arrow_back_rounded,
+                    if (widget.embedded)
+                      Text(
+                        '${snapshot.currentIndex < 0 ? 0 : snapshot.currentIndex + 1} / ${snapshot.tracks.length}',
+                        key: const ValueKey('queue-position'),
+                        style: theme.textStyles.body2.copyWith(
+                          color: theme.colors.onSurfaceVariantSummary,
+                        ),
+                      )
+                    else
+                      Tooltip(
+                        message: widget.sidePanel ? tr('关闭') : tr('返回'),
+                        child: MiuixIconButton(
+                          minWidth: 48,
+                          minHeight: 48,
+                          onPressed:
+                              widget.onClose ??
+                              () => Navigator.of(context).maybePop(),
+                          child: Icon(
+                            widget.sidePanel
+                                ? Icons.close_rounded
+                                : Icons.arrow_back_rounded,
+                          ),
                         ),
                       ),
-                    ),
                     Expanded(
                       child: Semantics(
                         header: true,
@@ -731,6 +824,18 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    // Only the in-player content uses light ink over the artwork backdrop.
+    // Keep this State's context on the app theme for showTrackActions and its
+    // follow-up sheets, just like the player's other song-menu entry points.
+    return widget.embedded
+        ? MiuixTheme(
+            data: MiuixThemeData.dark(),
+            child: Builder(builder: _buildQueue),
+          )
+        : _buildQueue(context);
+  }
+
+  Widget _buildQueue(BuildContext context) {
     final player = PlayerService.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -768,6 +873,12 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
             containerColor: widget.embedded ? Colors.transparent : null,
             snackbarHost: MiuixSnackbarHost(state: _snackbar),
             topBar: _header(context, compact, snapshot),
+            bottomBar:
+                widget.embedded &&
+                    snapshot.tracks.isNotEmpty &&
+                    _isActive(snapshot)
+                ? _playbackControls(context, snapshot)
+                : null,
             content: (padding) => AdaptivePageBody(
               padding: padding,
               builder: (context, padding) => Material(

@@ -209,6 +209,7 @@ void main() {
     double scale = 1,
     Brightness brightness = Brightness.light,
     GlobalKey? capture,
+    bool embedded = false,
   }) async {
     await tester.binding.setSurfaceSize(size);
     final defaults = defaultTextStyles();
@@ -233,7 +234,11 @@ void main() {
                   .copyWith(textScaler: TextScaler.linear(scale)),
               child: RepaintBoundary(
                 key: capture,
-                child: const PlayerQueuePage(localWorkspace: true),
+                child: PlayerQueuePage(
+                  localWorkspace: true,
+                  embedded: embedded,
+                  sidePanel: embedded,
+                ),
               ),
             ),
           ),
@@ -269,6 +274,15 @@ void main() {
       expect(tester.takeException(), isNull);
       await populate();
       await tester.pumpAndSettle();
+      await mount(tester, size: const Size(420, 390), embedded: true);
+      expect(find.byType(WorkspaceQueueSelector), findsNothing);
+      expect(find.text(tr('当前播放队列')), findsNothing);
+      expect(find.text('Local Two').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('queue-playback-mode')).hitTestable(),
+        findsOneWidget,
+      );
+      await mount(tester);
       expect(find.text(tr('在线队列')), findsNothing);
       expect(find.text('Remote 1'), findsNothing);
       await policy.unlock(confirmed: true);
@@ -276,6 +290,25 @@ void main() {
       final installs = audio.sources.length,
           stops = audio.stops,
           plays = audio.plays;
+      await mount(tester, size: const Size(420, 390), embedded: true);
+      expect(find.text(tr('当前播放队列')), findsNothing);
+      expect(
+        tester
+            .widget<WorkspaceQueueSelector>(find.byType(WorkspaceQueueSelector))
+            .compact,
+        isTrue,
+      );
+      await viewOnline(tester);
+      expect(find.byKey(const ValueKey('queue-playback-footer')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('adopt-workspace-queue')),
+        findsOneWidget,
+      );
+      expect(audio.sources.length, installs);
+      // Restore the ordinary panel and its initial active view for the rest of
+      // the existing draft-adoption journey.
+      await tester.pumpWidget(const SizedBox());
+      await mount(tester);
       await viewOnline(tester);
       expect(find.text(tr('已保留的队列')), findsOneWidget);
       expect(find.text('Remote 1'), findsOneWidget);

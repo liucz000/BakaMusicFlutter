@@ -12,6 +12,12 @@ import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/lyric/lyric_browse_scroll_controller.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/mini_lyric_preview.dart';
+import 'package:baka_music/player/landscape_song_details.dart';
+import 'package:baka_music/features/collections/collection_page.dart';
+import 'package:baka_music/services/plugin_discovery.dart';
+import 'package:baka_music/widgets/audio_playback_details.dart';
+import 'package:baka_music/widgets/track_artwork.dart';
+import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/immersive_player_cover.dart';
@@ -36,6 +42,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
 
 class _PlayingAudioPlayer extends ControlledAudioPlayer {
+  int diagnostics = 0;
   @override
   bool get playing => true;
   @override
@@ -44,6 +51,16 @@ class _PlayingAudioPlayer extends ControlledAudioPlayer {
   Duration? get duration => const Duration(minutes: 3);
   @override
   Stream<Duration?> get durationStream => Stream.value(duration);
+  @override
+  Future<Map<String, dynamic>> audioDiagnostics() async {
+    diagnostics++;
+    return {
+      'trackInitialized': true,
+      'sinkChannels': 2,
+      'sinkSampleRate': 96000,
+      'sinkEncoding': 21,
+    };
+  }
 }
 
 class _HomeLibrary extends Fake implements LocalLibraryService {
@@ -153,6 +170,15 @@ void main() {
     );
     await bridge.importPlugin('player-landscape-fixture.js', r'''
 module.exports={platform:'Player landscape fixture',
+getAlbumInfo:async(a)=>{
+  if(a.id!=='album-10'||a.albumMID!=='album-mid') throw Error('wrong album');
+  return {isEnd:true,musicList:[{id:20,title:'Album member',artist:'Artist A'}]};
+},
+getArtistWorks:async(a)=>{
+  if(!['artist-a','artist-b'].includes(a.id)) throw Error('wrong artist');
+  if(a.id==='artist-a'&&a.singerMID!=='singer-mid-a') throw Error('lost mid');
+  return {isEnd:true,data:[{id:21,title:'Works by '+a.name,artist:a.name}]};
+},
 getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
 '[00:'+String(i).padStart(2,'0')+'.00]Line '+i+' — landscape lyrics').join('\n')})};
 ''');
@@ -184,6 +210,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     await tester.pumpWidget(
       MiuixSystemTheme(
         child: MaterialApp(
+          theme: ThemeData(pageTransitionsTheme: appPageTransitionsTheme),
           home: MediaQuery(
             data: MediaQueryData(
               size: size,
@@ -262,6 +289,32 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     });
   }
 
+  Future<void> showDetails(WidgetTester tester) async {
+    if (find.byTooltip('播放页设置').hitTestable().evaluate().isEmpty) {
+      final left = find.byKey(const PageStorageKey('landscape-artwork-pages'));
+      await tester.drag(left, Offset(-tester.getSize(left).width * .85, 0));
+      for (var frame = 0; frame < 8; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.widget<PageView>(left).controller!.page, 1);
+    }
+    expect(find.byTooltip('播放页设置').hitTestable(), findsOneWidget);
+  }
+
+  Future<void> waitFor(WidgetTester tester, Finder target) async {
+    for (
+      var attempt = 0;
+      attempt < 100 && target.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(target, findsWidgets);
+  }
+
   for (final localWorkspace in [true, false]) {
     testWidgets(
       'cover switches keep classic header and immersive song settings: $localWorkspace',
@@ -310,7 +363,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         expect(tester.getRect(cover).left, 0);
         expect(tester.getRect(cover).top, 0);
         expect(tester.getRect(cover).width, 390);
-        final title = find.byTooltip('播放页设置');
+        final title = find.byTooltip('播放页设置').hitTestable();
         expect(title.hitTestable(), findsOneWidget);
         expect(
           find.descendant(of: title, matching: find.text(current!.title)),
@@ -474,7 +527,10 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         ]) {
           expect(find.byTooltip(label).hitTestable(), findsOneWidget);
         }
-        final title = find.byTooltip('播放页设置');
+        if (configuration.size.width > configuration.size.height) {
+          await showDetails(tester);
+        }
+        final title = find.byTooltip('播放页设置').hitTestable();
         await tester.ensureVisible(title);
         await tester.tap(title);
         await tester.pump(const Duration(milliseconds: 300));
@@ -808,6 +864,166 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     },
   );
 
+  testWidgets(
+    'landscape album and individual portraits open the existing detail pages',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final player = PlayerService.instance;
+      final previous = player.currentTrack.value;
+      addTearDown(() => player.currentTrack.value = previous);
+      final artwork = File('docs/design/immersive-player/cover.jpg')
+          .absolute
+          .uri
+          .toString();
+      final current = Track.fromJson({
+        'id': 10,
+        'title': '随风而行',
+        'artwork': artwork,
+        'singerList': [
+          {
+            'id': 'artist-a',
+            'mid': 'singer-mid-a',
+            'name': 'Artist A',
+            'avatar': artwork,
+          },
+          {'id': 'artist-b', 'name': 'Artist B', 'avatar': artwork},
+        ],
+        'album': {'id': 'album-10', 'mid': 'album-mid', 'name': '海风与远方'},
+      }, platform: track.platform);
+      player.currentTrack.value = current;
+      final operations = [audio.plays, audio.pauses, audio.seeks, audio.stops];
+      await mount(tester, const Size(844, 390));
+      await showDetails(tester);
+      final album = find.byKey(const ValueKey('landscape-album'));
+      await waitFor(
+        tester,
+        find.byWidgetPredicate(
+          (w) =>
+              w is InkWell &&
+              w.key == const ValueKey('landscape-album') &&
+              w.onTap != null,
+        ),
+      );
+      await screenshot(tester, 'landscape-information-linked');
+      for (final (key, kind, id, member) in [
+        ('landscape-album', SearchKind.album, 'album-10', 'Album member'),
+        (
+          'landscape-artist-0',
+          SearchKind.artist,
+          'artist-a',
+          'Works by Artist A',
+        ),
+        (
+          'landscape-artist-1',
+          SearchKind.artist,
+          'artist-b',
+          'Works by Artist B',
+        ),
+      ]) {
+        final entry = find.byKey(ValueKey(key));
+        await tester.ensureVisible(entry);
+        await tester.pump(const Duration(milliseconds: 100));
+        if (kind == SearchKind.artist) {
+          final portrait = tester.widget<TrackArtwork>(
+            find.descendant(of: entry, matching: find.byType(TrackArtwork)),
+          );
+          expect(portrait.url, artwork);
+          expect(portrait.size, 56);
+          expect(portrait.radius, 14);
+          await screenshot(tester, 'landscape-information-$id');
+        }
+        await tester.tap(entry);
+        await tester.pump(const Duration(milliseconds: 400));
+        await waitFor(tester, find.text(member));
+        final page = tester.widget<CollectionPage>(find.byType(CollectionPage));
+        expect(page.entity.kind, kind);
+        expect(page.entity.id, id);
+        expect(find.byType(CollectionView), findsOneWidget);
+        expect(find.textContaining('(id:'), findsNothing);
+        Navigator.of(tester.element(find.byType(CollectionPage))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(LandscapeSongDetails), findsOneWidget);
+        expect(player.currentTrack.value, same(current));
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+      }
+      await tester.ensureVisible(album);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final style in PlayerCoverStyle.values) {
+    testWidgets(
+      'landscape information opens playback settings and more: $style',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        PlayerCoverSettings.instance.value = style;
+        addTearDown(
+          () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+        );
+        final player = PlayerService.instance;
+        final current = player.currentTrack.value;
+        final info = player.handler.audioInfo.value;
+        addTearDown(() => player.handler.audioInfo.value = info);
+        player.handler.audioInfo.value = {
+          'stage': 'ready',
+          'codec': 'flac',
+          'sampleRate': 96000,
+          'sourceBits': 24,
+          'sourceChannels': 2,
+        };
+        final operations = [
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ];
+        await mount(tester, const Size(844, 390));
+        expect(find.text('正在播放'), findsNothing);
+        await showDetails(tester);
+        expect(find.text('FLAC · 96 kHz'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('landscape-playback-details')),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(AudioPlaybackDetails), findsOneWidget);
+        expect(find.text('音源'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(AudioPlaybackDetails), findsNothing);
+        final polls = audio.diagnostics;
+        await tester.pump(const Duration(seconds: 2));
+        expect(audio.diagnostics, polls);
+        await tester.tap(find.byTooltip('播放页设置').hitTestable());
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('歌词显示'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byTooltip('歌曲选项').hitTestable());
+        await waitFor(tester, find.text('加入歌单'));
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('播放页设置').hitTestable(), findsOneWidget);
+        expect(player.currentTrack.value, same(current));
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final local in [false, true]) {
     for (final portrait in [true, false]) {
       testWidgets(
@@ -1124,7 +1340,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         expect(find.byType(PageView), findsNWidgets(3));
         expect(tester.takeException(), isNull);
         final toggleLabel = PlayerService.instance.isPlaying ? '暂停' : '播放';
-        for (final label in [toggleLabel, '上一首', '下一首', '收起播放器']) {
+        for (final label in [toggleLabel, '上一首', '下一首']) {
           final button = find.byTooltip(label).hitTestable();
           expect(button, findsOneWidget, reason: label);
           final target = find.ancestor(
@@ -1140,35 +1356,45 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         final artwork = tester.getRect(
           find.byKey(const PageStorageKey('landscape-artwork-pages')),
         );
-        final more = tester.getRect(find.byTooltip('歌曲选项'));
         final tools = tester.getRect(find.byTooltip('播放队列'));
         final transport = tester.getRect(find.byTooltip(toggleLabel));
-        expect(more.left, greaterThan(artwork.right));
+        final favorite = tester.getRect(find.byTooltip('收藏歌曲'));
+        expect(favorite.left, greaterThan(artwork.right));
+        expect(find.text('正在播放'), findsNothing);
+        expect(find.byTooltip('收起播放器'), findsNothing);
+        expect(find.byTooltip('歌曲选项').hitTestable(), findsNothing);
         expect(tools.top, greaterThanOrEqualTo(transport.bottom));
         expect(tools.bottom, lessThanOrEqualTo(size.height - 8));
         for (final label in ['随机播放', '歌曲评论', '播放队列']) {
           expect(find.byTooltip(label).hitTestable(), findsOneWidget);
         }
         expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
-        final title = find.widgetWithText(InkWell, '正在播放').hitTestable();
-        expect(title, findsOneWidget);
-        expect(tester.getSize(title).height, greaterThanOrEqualTo(48));
-        await tester.tap(title);
+        await screenshot(tester, 'landscape-${size.width.toInt()}');
+        await showDetails(tester);
+        final settings = find.byTooltip('播放页设置').hitTestable();
+        expect(tester.getSize(settings).height, greaterThanOrEqualTo(48));
+        expect(
+          tester.getRect(settings).right,
+          lessThanOrEqualTo(artwork.right),
+        );
+        await tester.tap(settings);
         await tester.pump();
         expect(find.text('歌词显示'), findsOneWidget);
         expect(find.text('显示歌词'), findsNothing);
         Navigator.of(tester.element(find.text('歌词显示'))).pop();
         await tester.pump();
-        await screenshot(tester, 'landscape-${size.width.toInt()}');
+        await screenshot(tester, 'landscape-details-${size.width.toInt()}');
+        await tester.tap(find.byTooltip('返回封面').hitTestable());
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(seconds: 6));
         await tester.pump(const Duration(milliseconds: 400));
         // The landscape control page stays available even after the idle delay.
-        expect(find.byTooltip('歌曲选项').hitTestable(), findsOneWidget);
+        expect(find.byTooltip(toggleLabel).hitTestable(), findsOneWidget);
         await screenshot(tester, 'immersed-${size.width.toInt()}');
         await tester.tapAt(Offset(size.width / 4, size.height / 2));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byTooltip('歌曲选项').hitTestable(), findsOneWidget);
+        expect(find.byTooltip(toggleLabel).hitTestable(), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
     );
@@ -1212,7 +1438,10 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         expect(find.text('音频信息').hitTestable(), findsOneWidget);
         expect(find.byType(PlayerSeekSlider).hitTestable(), findsOneWidget);
         await screenshot(tester, 'landscape-details-$local');
-        await tester.drag(right, const Offset(-330, 0));
+        await tester.dragFrom(
+          tester.getRect(right).topCenter + const Offset(0, 16),
+          Offset(-tester.getSize(right).width * .8, 0),
+        );
         await settlePages();
         expect(find.byType(PlayerSeekSlider).hitTestable(), findsNothing);
         expect(find.text('音频信息').hitTestable(), findsOneWidget);
@@ -1224,7 +1453,6 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await screenshot(tester, 'landscape-lyrics-$local');
         await tester.drag(right, const Offset(330, 0));
         await settlePages();
-        // Drag the header, outside the seek slider and song-info scroller.
         final area = tester.getRect(right);
         await tester.dragFrom(
           Offset(area.center.dx, area.top + 36),
@@ -1233,6 +1461,9 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await settlePages();
         expect(tester.widget<PageView>(vertical).controller!.page, 1);
         expect(find.text('播放队列').hitTestable(), findsOneWidget);
+        expect(find.text('向下滑动返回播放界面'), findsNothing);
+        expect(find.byTooltip('关闭').hitTestable(), findsNothing);
+        expect(find.byTooltip('收起播放器'), findsNothing);
         await screenshot(tester, 'landscape-queue-$local');
         await tester.dragFrom(
           Offset(area.center.dx, area.top + 28),
@@ -1247,7 +1478,10 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await settlePages();
         expect(tester.widget<PageView>(vertical).controller!.page, 0);
         expect(tester.state(find.byType(PlayerPage)), same(state));
-        await tester.drag(right, const Offset(-330, 0));
+        await tester.dragFrom(
+          tester.getRect(right).topCenter + const Offset(0, 16),
+          Offset(-tester.getSize(right).width * .8, 0),
+        );
         await settlePages();
         expect(tester.widget<ListView>(lyrics).controller, same(controller));
         expect(player.currentTrack.value, same(track));
@@ -1274,7 +1508,8 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       final pause = tester.getRect(find.byTooltip(toggleLabel));
       expect(pause.left, greaterThanOrEqualTo(44));
       expect(pause.bottom, lessThanOrEqualTo(369));
-      await tester.tap(find.text('正在播放'));
+      await showDetails(tester);
+      await tester.tap(find.byTooltip('播放页设置').hitTestable());
       await tester.pump();
       expect(find.text('歌词显示'), findsOneWidget);
       expect(find.text('显示歌词'), findsNothing);
@@ -1298,7 +1533,8 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       expect(tester.state(find.byType(PlayerPage)), same(state));
       expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
       expect(find.byType(PlayerSeekSlider).hitTestable(), findsOneWidget);
-      await tester.tap(find.text('正在播放'));
+      await showDetails(tester);
+      await tester.tap(find.byTooltip('播放页设置').hitTestable());
       await tester.pump();
       expect(find.text('32'), findsOneWidget);
       expect(find.text('显示歌词'), findsNothing);

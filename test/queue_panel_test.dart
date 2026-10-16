@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show DisplayFeature, DisplayFeatureType, DisplayFeatureState;
+import 'dart:ui' as ui;
 
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/features/queue/player_queue_page.dart';
@@ -14,12 +15,14 @@ import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_display_region.dart';
+import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
 import 'package:baka_music/widgets/mini_player_bar.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/widgets/alphabetic_rail.dart';
 import 'package:baka_music/widgets/current_track_locator.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +52,20 @@ void main() {
   late LibraryDb db;
   late Directory directory;
   setUpAll(() async {
+    const font = String.fromEnvironment('queue.qaFont');
+    const icons = String.fromEnvironment('queue.qaIcons');
+    for (final entry in {
+      'sans-serif': font,
+      'Roboto': font,
+      'Segoe UI': font,
+      'MaterialIcons': icons,
+    }.entries) {
+      if (entry.value.isEmpty) continue;
+      await (FontLoader(entry.key)..addFont(
+            File(entry.value).readAsBytes().then(ByteData.sublistView),
+          ))
+          .load();
+    }
     WidgetController.hitTestWarningShouldBeFatal = true;
     activeLanguage = 'zh-Hans';
     SharedPreferences.setMockInitialValues({});
@@ -86,7 +103,12 @@ void main() {
           count,
           (i) => {
             'platform': 'fixture',
-            'raw': {'id': i, 'title': 'Queue $i', 'artist': 'Fixture artist'},
+            'raw': {
+              'id': i,
+              'title': 'Queue $i',
+              'artist': 'Fixture artist',
+              'artwork': const String.fromEnvironment('queue.qaArtwork'),
+            },
           },
         ),
       }),
@@ -119,12 +141,16 @@ void main() {
     bool nested = false,
     bool shell = false,
     bool localWorkspace = false,
+    bool playerPage = false,
+    Brightness brightness = Brightness.light,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     await tester.pumpWidget(
-      MiuixSystemTheme(
+      MiuixTheme(
+        data: MiuixThemeData.of(brightness),
         child: MaterialApp(
+          theme: ThemeData(brightness: brightness),
           builder: (context, child) => MediaQuery(
             data: MediaQueryData(
               size: size,
@@ -135,10 +161,15 @@ void main() {
               displayFeatures: features,
               disableAnimations: reduced,
             ),
-            child: Directionality(textDirection: direction, child: child!),
+            child: RepaintBoundary(
+              key: const ValueKey('queue-qa'),
+              child: Directionality(textDirection: direction, child: child!),
+            ),
           ),
           home: shell
               ? const AppShell()
+              : playerPage
+              ? const PlayerPage()
               : _Opener(
                   focus: origin,
                   nested: nested,
@@ -297,6 +328,168 @@ void main() {
   );
 
   final scroll = find.byKey(const PageStorageKey('queue-scroll'));
+  Future<void> screenshot(WidgetTester tester, String name) async {
+    const directory = String.fromEnvironment('queue.qaDirectory');
+    if (directory.isEmpty) return;
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('queue-qa')),
+    );
+    final image = await boundary.toImage();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    final file = File('$directory/$name.png');
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes!.buffer.asUint8List());
+  }
+
+  for (final brightness in Brightness.values) {
+    for (final (size, scale) in [
+      (const Size(568, 320), 1.0),
+      (const Size(844, 390), 1.0),
+      (const Size(844, 390), 1.6),
+    ]) {
+      queueWidgetTest(
+        'embedded queue footer, locator and song sheet follow their surfaces $brightness $size scale=$scale',
+        (tester) async {
+          addTearDown(tester.view.reset);
+          await queue(tester, 30);
+          final player = PlayerService.instance;
+          await mount(
+            tester,
+            size,
+            playerPage: true,
+            brightness: brightness,
+            scale: scale,
+            safe: scale > 1
+                ? const EdgeInsets.fromLTRB(44, 0, 44, 21)
+                : EdgeInsets.zero,
+          );
+          final pager = find.byWidgetPredicate(
+            (widget) =>
+                widget is PageView && widget.scrollDirection == Axis.vertical,
+          );
+          final pane = tester.getRect(pager);
+          await tester.dragFrom(
+            Offset(pane.center.dx, pane.top + 28),
+            const Offset(0, -220),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(PlayerQueuePage).hitTestable(), findsOneWidget);
+          expect(find.text('当前播放队列'), findsNothing);
+          expect(find.textContaining('长按右侧把手'), findsNothing);
+          expect(find.text('1 / 30'), findsOneWidget);
+          final footer = find.byKey(const ValueKey('queue-playback-footer'));
+          final mode = find.byKey(const ValueKey('queue-playback-mode'));
+          expect(mode.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(scroll).bottom,
+            lessThanOrEqualTo(tester.getRect(footer).top),
+          );
+          expect(tester.getRect(footer).bottom, lessThanOrEqualTo(pane.bottom));
+          expect(tester.getRect(mode).height, greaterThanOrEqualTo(48));
+          final currentRowTitle = find.descendant(
+            of: find.byType(QueueSwipeTile).first,
+            matching: find.text('Queue 0'),
+          );
+          expect(currentRowTitle.hitTestable(), findsOneWidget);
+          final before = player.loopMode;
+          await tester.tap(mode);
+          await tester.pumpAndSettle();
+          expect(player.loopMode, isNot(before));
+          final shuffle = player.shuffle;
+          await tester.tap(find.byTooltip('随机播放').hitTestable());
+          await tester.pumpAndSettle();
+          expect(player.shuffle, !shuffle);
+
+          await tester.drag(scroll, const Offset(0, -200));
+          await tester.pumpAndSettle();
+          final locator = find.widgetWithIcon(
+            IconButton,
+            Icons.my_location_rounded,
+          );
+          expect(locator.hitTestable(), findsOneWidget);
+          final style = tester.widget<IconButton>(locator).style!;
+          final fill = style.backgroundColor!.resolve({})!;
+          final ink = style.foregroundColor!.resolve({})!;
+          expect(
+            fill.a,
+            inExclusiveRange(0, .3),
+            reason: 'artwork remains visible through the locator',
+          );
+          expect(ink.computeLuminance(), greaterThan(.8));
+          expect(style.elevation!.resolve({}), 0);
+          expect(
+            tester.getRect(locator).bottom,
+            lessThan(tester.getRect(footer).top),
+          );
+          await screenshot(
+            tester,
+            'embedded-${brightness.name}-${size.width.toInt()}-$scale',
+          );
+          await tester.tap(locator);
+          await tester.pumpAndSettle();
+          expect(currentRowTitle.hitTestable(), findsOneWidget);
+
+          final options = find.descendant(
+            of: find.byType(QueueSwipeTile).first,
+            matching: find.byTooltip('歌曲选项'),
+          );
+          await tester.tap(options);
+          for (
+            var i = 0;
+            i < 80 && find.byType(AdaptiveSheetBody).evaluate().isEmpty;
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          final sheet = find.byType(AdaptiveSheetBody);
+          expect(sheet, findsOneWidget);
+          final context = tester.element(sheet);
+          final appTheme = MiuixThemeData.of(brightness);
+          expect(Theme.of(context).brightness, brightness);
+          expect(MiuixTheme.of(context).brightness, brightness);
+          final surface = tester.widget<Material>(
+            find
+                .ancestor(
+                  of: sheet,
+                  matching: find.byWidgetPredicate(
+                    (widget) =>
+                        widget is Material &&
+                        widget.type != MaterialType.transparency,
+                  ),
+                )
+                .first,
+          );
+          expect(surface.color, appTheme.colors.surface);
+          final title = find.descendant(
+            of: sheet,
+            matching: find.text('Queue 0'),
+          );
+          final titleInk =
+              tester.widget<Text>(title).style?.color ??
+              DefaultTextStyle.of(tester.element(title)).style.color!;
+          expect(
+            titleInk.computeLuminance(),
+            brightness == Brightness.light ? lessThan(.3) : greaterThan(.5),
+            reason: 'the song header must use the sheet foreground, including under a dark player Theme',
+          );
+          await screenshot(
+            tester,
+            'song-sheet-${brightness.name}-${size.width.toInt()}-$scale',
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          expect(mode.hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+
   AutoScrollController controller(WidgetTester tester) =>
       tester.widget<CustomScrollView>(scroll).controller!
           as AutoScrollController;
@@ -728,7 +921,14 @@ void main() {
         tester.widget<PlayerQueuePage>(find.byType(PlayerQueuePage)).embedded,
         isTrue,
       );
-      expect(tester.getSize(find.byType(PlayerQueuePage)).width, 600);
+      final artwork = tester.getRect(
+        find.byKey(const PageStorageKey('landscape-artwork-pages')),
+      );
+      final queueBounds = tester.getRect(find.byType(PlayerQueuePage));
+      expect(queueBounds.width, artwork.width);
+      expect(queueBounds.left, greaterThan(artwork.right));
+      expect(find.text('向下滑动返回播放界面'), findsNothing);
+      expect(find.byTooltip('关闭').hitTestable(), findsNothing);
       final snapshot = PlayerService.instance.queueNotifier.value;
       await tester.tap(find.byTooltip('清空播放队列').hitTestable());
       for (var frame = 0; frame < 8; frame++) {
@@ -742,7 +942,7 @@ void main() {
       expect(find.text('清空').hitTestable(), findsNothing);
       expect(find.byType(PlayerQueuePage).hitTestable(), findsOneWidget);
       expect(PlayerService.instance.queueNotifier.value, same(snapshot));
-      await tester.tap(find.byTooltip('关闭'));
+      await tester.binding.handlePopRoute();
       for (var frame = 0; frame < 8; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
       }

@@ -5,6 +5,7 @@ import '../data/model/models.dart';
 import '../rust/bridge.dart';
 import '../services/quality_resolver.dart';
 import '../ui/adaptive/adaptive_sheet.dart';
+import 'audio_playback_details.dart';
 import 'track_identity_menu.dart';
 import 'track_file_quality.dart';
 
@@ -126,46 +127,9 @@ class _TrackQualityPickerState extends State<TrackQualityPicker> {
                   if (widget.playbackDetails != null)
                     IconButton.filledTonal(
                       tooltip: tr('播放详情'),
-                      onPressed: () => showAppAdaptiveSheet<void>(
+                      onPressed: () => showAudioPlaybackDetails(
                         context,
-                        builder: (_) => AdaptiveSheetBody(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    24,
-                                    16,
-                                    12,
-                                    8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          tr('播放详情'),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        tooltip: MaterialLocalizations.of(
-                                          context,
-                                        ).closeButtonTooltip,
-                                        onPressed: () =>
-                                            Navigator.of(context).pop(),
-                                        icon: const Icon(Icons.close_rounded),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                widget.playbackDetails!,
-                              ],
-                            ),
-                          ),
-                        ),
+                        details: widget.playbackDetails!,
                       ),
                       icon: const Icon(Icons.graphic_eq_rounded),
                     ),
