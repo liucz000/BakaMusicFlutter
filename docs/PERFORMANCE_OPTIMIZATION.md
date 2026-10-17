@@ -1,5 +1,30 @@
 # 性能优化记录
 
+## 2026-10-17：空白歌词原地保留与线性前瞻
+
+共享 Rust 文本歌词解析器在处理间奏空白行时，会把所有非空 Line 深拷贝进另一个 Vec（包括逐字、ruby、翻译／音译等堆数据）；每个空白行还会重新向后扫描，寻找下一条非空歌词。连续空白行无法触发间奏终止的样本，这一阶段会产生平方级扫描。此次仅优化既有歌词加载／导入链路，不新增本地库功能或改变 P0 范围。
+
+- 将空白处理提取为内部函数，维护前一非空行和单调前进的下一非空行游标；按原顺序判断后，用 `Vec::retain` 原地保留非空行。扫描工作随行数线性增长，不额外分配下一行索引，也不深拷贝保留行。
+- 原来的「首个合格空白行截断前一句」、至少 4 秒间奏门槛、同时间不截断、显式结束／逐字歌词不截断、尾部空白终止和全空白文档原样保留规则不变。后续普通行结束时间推断、排序、索引、时长、附加轨及渲染均未改动。
+- 在优化前先提取原实现并运行基线；测试内冻结原流程，以 512 组、每组 128 行的确定性混合数据比较全部 Line／Word 字段。另覆盖空输入、Unicode 空白、连续／首尾空白、重复时间、4 秒边界、显式结束、逐字／ruby 和富元数据；指针断言确认 Vec、文本、逐字与 ruby 缓冲区复用。
+
+Windows 主机 debug 测量：预热 3 次、测量 7 次取中位数；阶段对照在同进程交替执行冻结旧函数和新函数，输入克隆在计时外，结果完整比较并消费。不设置墙钟通过阈值。最终复测：
+
+| 空白处理阶段样本 | 冻结旧流程 | 优化后 |
+| --- | --- | --- |
+| 1000 连续空白行夹在两句间，下一句不足 4 秒间隔 | 4.4546 ms | 0.0711 ms |
+| 10000 连续空白行，同上 | 407.2975 ms | 0.5953 ms |
+| 10000 条含逐字／ruby 的非空行，无空白行 | 7.0881 ms | 0.2628 ms |
+
+另外，对 110030 字节、含 10000 条重复时间空白行的合成 LRC 执行完整 `formats::parse`：修改前中位 490.9685 ms，最终复测 37.2875 ms，约减少 92%。完整解析前后为分别运行的 debug 测量；这是连续空白行压力样本，不代表普通歌曲普遍提速 92%，也不是 Release、FFI 编解码、在线请求、解密、真机帧率或功耗结论。未做 APK／真机／iOS 设备验证，未改变画质、动效、导航或主题。
+
+验证及复现：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-plugin-host lyric_native --lib`：18 项通过，2 项手动计时默认忽略。新计时复现：过滤器改为 `blank_row_compaction_measurement`，追加 `-- --ignored --nocapture`，通过。
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-plugin-host --test native_rich_lyrics --test desktop_lyric_parity --test amll_lyric`：14 项通过，1 项既有在线 QQ 烟雾测试忽略。`cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi local_library::lyrics --lib`：11 项通过；既有 `video_download.rs` 两项未使用辅助函数警告仍在。
+- FFI debug 构建通过，更新忽略跟踪的主机 DLL 后执行 `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/blank_lyric_rows_ffi_test.dart test/ttml_sidecar_ffi_test.dart test/download_lyric_ffi_test.dart test/imported_lyrics_test.dart test/lyric_test.dart test/flutter_lyric_rendering_test.dart test/lyric_secondary_ink_test.dart`：32 项通过，包含新增插件→Rust→FFI 间奏时长／逐字结束时间回归。
+- 新增 Dart 文件定向 analyze、Rust／Dart 格式检查与 `git diff --check` 通过。未重跑全 workspace，不宣称修复此前组合网络测试失败。
+
 ## 2026-10-17：TTML 翻译／音译按键索引
 
 共享 Rust TTML 解析器为 Apple／iTunes 的 translation、transliteration 元数据逐条用 `ids.iter().find` 扫描正文键列表；唯一键较多的长文档，匹配工作随正文行数与附加轨条数乘积增长。本轮改为每份文档内的 HashMap 索引，匹配的平均工作量改为建索引加逐条查询。不改变 XML 解析器、结构／输入限制、翻译规则、排版或渲染路线。

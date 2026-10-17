@@ -313,28 +313,7 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
             l.lrc = json.lrc;
         }
     }
-    // Blank rows only terminate untimed vocals before a >=4s interlude.
-    if out.iter().any(|l| !l.lrc.trim().is_empty()) {
-        let mut meaningful: Vec<Line> = Vec::new();
-        for (i, l) in out.iter().enumerate() {
-            if !l.lrc.trim().is_empty() {
-                meaningful.push(l.clone());
-                continue;
-            }
-            if let Some(previous) = meaningful.last_mut() {
-                let next = out.iter().skip(i + 1).find(|l| !l.lrc.trim().is_empty());
-                if !previous.explicit_end
-                    && !previous.has_word_timeline
-                    && l.time > previous.time
-                    && next.is_none_or(|n| n.time - l.time >= 4.)
-                {
-                    previous.end_time = l.time;
-                    previous.explicit_end = true;
-                }
-            }
-        }
-        out = meaningful;
-    }
+    prune_blank_rows(&mut out);
     for i in 0..out.len() {
         if !out[i].explicit_end && !out[i].has_word_timeline {
             out[i].end_time = out
@@ -375,6 +354,40 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
     }
     Ok(out)
 }
+fn prune_blank_rows(out: &mut Vec<Line>) {
+    // Blank rows only terminate untimed vocals before a >=4s interlude.
+    let Some(mut previous) = out.iter().position(|row| !row.lrc.trim().is_empty()) else {
+        return;
+    };
+    let mut next = previous + 1;
+    for index in previous + 1..out.len() {
+        if !out[index].lrc.trim().is_empty() {
+            previous = index;
+            continue;
+        }
+        if out[previous].explicit_end
+            || out[previous].has_word_timeline
+            || !(out[index].time > out[previous].time)
+        {
+            continue;
+        }
+        if next <= index {
+            next = index + 1;
+            while next < out.len() && out[next].lrc.trim().is_empty() {
+                next += 1;
+            }
+        }
+        if out
+            .get(next)
+            .is_none_or(|row| row.time - out[index].time >= 4.)
+        {
+            out[previous].end_time = out[index].time;
+            out[previous].explicit_end = true;
+        }
+    }
+    out.retain(|row| !row.lrc.trim().is_empty());
+}
+
 pub(super) fn shift(l: &mut Line, delta: f64) {
     l.time += delta;
     l.end_time += delta;
@@ -387,4 +400,234 @@ pub(super) fn shift(l: &mut Line, delta: f64) {
     }
     words(&mut l.words, delta);
     words(&mut l.romanization_words, delta);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reference_prune_blank_rows(out: &mut Vec<Line>) {
+        // Blank rows only terminate untimed vocals before a >=4s interlude.
+        if out.iter().any(|l| !l.lrc.trim().is_empty()) {
+            let mut meaningful: Vec<Line> = Vec::new();
+            for (i, l) in out.iter().enumerate() {
+                if !l.lrc.trim().is_empty() {
+                    meaningful.push(l.clone());
+                    continue;
+                }
+                if let Some(previous) = meaningful.last_mut() {
+                    let next = out.iter().skip(i + 1).find(|l| !l.lrc.trim().is_empty());
+                    if !previous.explicit_end
+                        && !previous.has_word_timeline
+                        && l.time > previous.time
+                        && next.is_none_or(|n| n.time - l.time >= 4.)
+                    {
+                        previous.end_time = l.time;
+                        previous.explicit_end = true;
+                    }
+                }
+            }
+            *out = meaningful;
+        }
+    }
+
+    fn sample_row(time: f64, kind: usize) -> Line {
+        let mut row = Line {
+            time,
+            end_time: time + 3.,
+            duration: 3.,
+            lrc: match kind % 5 {
+                0 => String::new(),
+                1 => " \t\u{3000}".into(),
+                _ => "主唱 café 🎵".into(),
+            },
+            explicit_end: kind == 3,
+            ..Default::default()
+        };
+        if kind == 4 {
+            row.words = vec![word("主唱 café 🎵", 1000, 2000, 0)];
+            row.words[0].ruby = vec![word("かな", 1000, 2000, 0)];
+            row.words[0].roman_word = Some("kana".into());
+            row.has_word_timeline = true;
+            row.translation = Some("translation".into());
+            row.romanization = Some("kana".into());
+            row.is_bg = true;
+        }
+        row
+    }
+
+    #[test]
+    fn blank_rows_preserve_empty_inputs_and_first_eligible_interlude() {
+        for rows in [vec![], vec![sample_row(1., 0), sample_row(2., 1)]] {
+            let mut actual = rows.clone();
+            prune_blank_rows(&mut actual);
+            assert_eq!(actual, rows);
+        }
+        for next_time in [5.999, 6., 6.001] {
+            let rows = vec![
+                sample_row(0., 1),
+                sample_row(1., 2),
+                sample_row(1., 0),
+                sample_row(2., 1),
+                sample_row(3., 0),
+                sample_row(next_time, 2),
+            ];
+            let mut expected = rows.clone();
+            reference_prune_blank_rows(&mut expected);
+            let mut actual = rows;
+            prune_blank_rows(&mut actual);
+            assert_eq!(actual, expected);
+            assert_eq!(actual.len(), 2);
+            assert_eq!(actual[0].explicit_end, next_time >= 6.);
+            assert_eq!(actual[0].end_time, if next_time >= 6. { 2. } else { 4. });
+        }
+        let mut trailing = vec![sample_row(1., 2), sample_row(2., 0), sample_row(3., 0)];
+        prune_blank_rows(&mut trailing);
+        assert_eq!(trailing.len(), 1);
+        assert_eq!(trailing[0].end_time, 2.);
+    }
+
+    #[test]
+    fn blank_row_compaction_matches_frozen_flow_with_rich_metadata() {
+        for seed in 0..512usize {
+            let mut state = seed + 1;
+            let mut time = -3.;
+            let rows: Vec<_> = (0..128)
+                .map(|index| {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    time += [0., 0.001, 0.03, 1., 4., 4.001][state % 6];
+                    let mut row = sample_row(time, (state >> 8) % 5);
+                    row.index = index;
+                    row.structured = state % 3 == 0;
+                    row.is_duet = state % 7 == 0;
+                    row
+                })
+                .collect();
+            let mut expected = rows.clone();
+            reference_prune_blank_rows(&mut expected);
+            let mut actual = rows;
+            prune_blank_rows(&mut actual);
+            assert_eq!(actual, expected, "seed={seed}");
+        }
+    }
+
+    #[test]
+    fn blank_row_compaction_reuses_owned_text_and_word_buffers() {
+        let mut rows = vec![sample_row(0., 0), sample_row(1., 4), sample_row(2., 1)];
+        let rows_buffer = rows.as_ptr();
+        let text_buffer = rows[1].lrc.as_ptr();
+        let words_buffer = rows[1].words.as_ptr();
+        let ruby_buffer = rows[1].words[0].ruby.as_ptr();
+        prune_blank_rows(&mut rows);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.as_ptr(), rows_buffer);
+        assert_eq!(rows[0].lrc.as_ptr(), text_buffer);
+        assert_eq!(rows[0].words.as_ptr(), words_buffer);
+        assert_eq!(rows[0].words[0].ruby.as_ptr(), ruby_buffer);
+    }
+
+    #[test]
+    fn blank_rows_keep_parsed_timing_and_explicit_word_ends() {
+        let rows = parse(
+            "[00:00.00]\n[00:01.00]first\n[00:02.00]\n[00:03.00]\n[00:06.00]next\n[00:07.00]",
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[0].time, rows[0].end_time, rows[0].duration),
+            (1., 2., 1.)
+        );
+        assert_eq!(
+            (rows[1].time, rows[1].end_time, rows[1].duration),
+            (6., 7., 1.)
+        );
+        assert_eq!((rows[0].index, rows[1].index), (0, 1));
+        for raw in [
+            "[1000,5000]explicit\n[00:02.00]\n[00:08.00]next",
+            "[1000,5000]<0,5000,0>word\n[00:02.00]\n[00:08.00]next",
+        ] {
+            let rows = parse(raw).unwrap();
+            assert_eq!(rows[0].end_time, 6.);
+            assert_eq!(rows[0].duration, 5.);
+        }
+        assert_eq!(parse("[00:01.00]\n[00:02.00]").unwrap().len(), 2);
+    }
+
+    #[test]
+    #[ignore = "manual host timing; no wall-clock assertions"]
+    fn blank_row_compaction_measurement() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+        fn median(mut samples: Vec<Duration>) -> Duration {
+            samples.sort_unstable();
+            samples[samples.len() / 2]
+        }
+        for (count, rich) in [(1000, false), (10000, false), (10000, true)] {
+            let mut rows = vec![sample_row(0., 2)];
+            rows.extend((0..count).map(|index| {
+                sample_row(
+                    if rich { index as f64 } else { 1. },
+                    if rich { 4 } else { 0 },
+                )
+            }));
+            rows.push(sample_row(if rich { count as f64 } else { 2. }, 2));
+            let mut expected = rows.clone();
+            reference_prune_blank_rows(&mut expected);
+            let mut actual = rows.clone();
+            prune_blank_rows(&mut actual);
+            assert_eq!(actual, expected);
+            let mut reference_samples = Vec::new();
+            let mut production_samples = Vec::new();
+            for sample in 0..10 {
+                for production in if sample % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let mut input = rows.clone();
+                    let started = Instant::now();
+                    if production {
+                        prune_blank_rows(&mut input);
+                    } else {
+                        reference_prune_blank_rows(&mut input);
+                    }
+                    let elapsed = started.elapsed();
+                    black_box(&input);
+                    if sample >= 3 {
+                        if production {
+                            production_samples.push(elapsed);
+                        } else {
+                            reference_samples.push(elapsed);
+                        }
+                    }
+                }
+            }
+            eprintln!(
+                "blank stage count={count} rich={rich}: reference={:?} production={:?}",
+                median(reference_samples),
+                median(production_samples)
+            );
+        }
+        let raw = format!(
+            "[00:00.00]first\n{}[00:02.00]next",
+            "[00:01.00]\n".repeat(10000)
+        );
+        let mut samples = Vec::new();
+        for sample in 0..10 {
+            let started = Instant::now();
+            let rows = parse(black_box(&raw)).unwrap();
+            let elapsed = started.elapsed();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].end_time, 2.);
+            black_box(rows);
+            if sample >= 3 {
+                samples.push(elapsed);
+            }
+        }
+        eprintln!(
+            "full text parser bytes={}: {:?}",
+            raw.len(),
+            median(samples)
+        );
+    }
 }
