@@ -106,6 +106,46 @@ void main() {
     },
   );
 
+  for (final timed in [false, true]) {
+    testWidgets('portrait lyric sublines stay grouped: timed=$timed', (
+      tester,
+    ) async {
+      for (final scale in [1.0, 1.6]) {
+        for (final text in [
+          'Short',
+          'A longer sentence that wraps onto two lines',
+        ]) {
+          lines = [
+            LyricLine(
+              startTime: Duration.zero,
+              text: text,
+              romanization: 'romaji',
+              translation: 'translation',
+              words: timed
+                  ? [
+                      LyricWord(
+                        text: text,
+                        startTime: Duration.zero,
+                        duration: const Duration(seconds: 4),
+                      ),
+                    ]
+                  : null,
+            ),
+          ];
+          await show(tester, 0, reduced: true, scale: scale, width: 240);
+          final original = tester.getRect(
+            timed ? find.byType(KaraokeText) : find.text(text),
+          );
+          final romanization = tester.getRect(find.text('romaji'));
+          final translation = tester.getRect(find.text('translation'));
+          expect(original.top - romanization.bottom, closeTo(4, .01));
+          expect(translation.top - original.bottom, closeTo(4, .01));
+          expect(tester.takeException(), isNull);
+        }
+      }
+    });
+  }
+
   double opacity(WidgetTester tester, String sentence) => tester
       .widget<Opacity>(
         find.ancestor(of: find.text(sentence), matching: find.byType(Opacity)),

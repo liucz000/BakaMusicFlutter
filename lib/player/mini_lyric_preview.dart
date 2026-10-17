@@ -76,9 +76,11 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
     final scaler = MediaQuery.textScalerOf(context);
     final maxLines = widget.compact ? 1 : 2;
     final mainHeight =
-        scaler.scale(fontSize) *
-        ((1.4 + (_hasRuby ? .55 : 0)) * maxLines + (_hasRuby ? .55 : 0));
-    final secondaryHeight = scaler.scale(secondarySize) * 1.4;
+        (scaler.scale(fontSize) *
+                ((1.4 + (_hasRuby ? .55 : 0)) * maxLines +
+                    (_hasRuby ? .55 : 0)))
+            .ceilToDouble();
+    final secondaryHeight = (scaler.scale(secondarySize) * 1.4).ceilToDouble();
     final romanization = widget.display.romaji && _hasRomanization;
     final translation = widget.display.translation && _hasTranslation;
     final height =
@@ -94,7 +96,6 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
       position: widget.position,
       fontSize: fontSize,
       secondarySize: secondarySize,
-      mainHeight: mainHeight,
       secondaryHeight: secondaryHeight,
       maxLines: maxLines,
       alignment: alignment,
@@ -167,7 +168,6 @@ class _PreviewLines extends StatelessWidget {
     required this.position,
     required this.fontSize,
     required this.secondarySize,
-    required this.mainHeight,
     required this.secondaryHeight,
     required this.maxLines,
     required this.alignment,
@@ -179,7 +179,7 @@ class _PreviewLines extends StatelessWidget {
 
   final LyricLine line;
   final ValueNotifier<Duration> position;
-  final double fontSize, secondarySize, mainHeight, secondaryHeight;
+  final double fontSize, secondarySize, secondaryHeight;
   final int maxLines;
   final TextAlign alignment;
   final bool romanization, translation, active, nonDynamic;
@@ -226,6 +226,7 @@ class _PreviewLines extends StatelessWidget {
     );
 
     return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (romanization) ...[
           slot(
@@ -246,9 +247,9 @@ class _PreviewLines extends StatelessWidget {
           ),
           const SizedBox(height: 4),
         ],
-        slot(
-          mainHeight,
-          text(
+        SizedBox(
+          width: double.infinity,
+          child: text(
             line,
             fontSize,
             maxLines,

@@ -1442,6 +1442,58 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final size in [const Size(1280, 853), const Size(1920, 1280)]) {
+    for (final scale in [1.0, 1.6]) {
+      testWidgets('tablet artwork and controls stay balanced: $size/$scale', (
+        tester,
+      ) async {
+        addTearDown(tester.view.reset);
+        await mount(
+          tester,
+          size,
+          safe: const EdgeInsets.fromLTRB(24, 24, 12, 16),
+          scale: scale,
+        );
+        final paneFinder = find.byKey(
+          const PageStorageKey('landscape-artwork-pages'),
+        );
+        final pane = tester.getRect(paneFinder);
+        final cover = tester.getRect(
+          find
+              .descendant(of: paneFinder, matching: find.byType(TrackArtwork))
+              .first,
+        );
+        final preview = tester.getRect(find.byType(MiniLyricPreview));
+        expect(cover.width, closeTo(cover.height, .01));
+        expect(preview.left, closeTo(cover.left, .01));
+        expect(preview.width, closeTo(cover.width, .01));
+        expect(preview.top - cover.bottom, closeTo(4, .01));
+        expect(preview.bottom - cover.top, lessThanOrEqualTo(600));
+        expect(
+          cover.top - pane.top,
+          closeTo(pane.bottom - preview.bottom, .01),
+        );
+        final metadata = tester.getRect(find.byTooltip('收藏歌曲'));
+        final progress = tester.getRect(find.byType(PlayerSeekSlider));
+        final transport = tester.getRect(
+          find.byTooltip(PlayerService.instance.isPlaying ? '暂停' : '播放'),
+        );
+        final tools = tester.getRect(find.byTooltip('播放队列'));
+        expect(metadata.bottom, lessThan(progress.top));
+        expect(progress.bottom, lessThan(transport.top));
+        expect(transport.bottom, lessThanOrEqualTo(tools.top));
+        expect(tools.bottom - metadata.top, lessThanOrEqualTo(600));
+        expect(find.byTooltip('播放队列').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await screenshot(
+          tester,
+          'tablet-balanced-${size.width.toInt()}-$scale',
+        );
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
   for (final size in [
     const Size(568, 320),
     const Size(667, 375),
@@ -1478,7 +1530,7 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         final transport = tester.getRect(find.byTooltip(toggleLabel));
         final favorite = tester.getRect(find.byTooltip('收藏歌曲'));
         final progress = tester.getRect(find.byType(PlayerSeekSlider));
-        if (size.height >= 390) {
+        if (size.height >= 390 && size.height <= 600) {
           expect(favorite.top, greaterThanOrEqualTo(size.height * .15));
           expect(favorite.top, lessThan(size.height * .3));
           expect(progress.center.dy, greaterThan(size.height * .38));

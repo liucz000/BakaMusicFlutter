@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart';
 
 import '../ui/adaptive/adaptive_layout.dart';
 
+const _landscapeContentMaxHeight = 600.0;
+
 /// Responsive composition only; playback and lyric timing stay in PlayerPage.
 class NowPlayingLayout extends StatefulWidget {
   const NowPlayingLayout({
@@ -348,32 +350,41 @@ class _NowPlayingLayoutState extends State<NowPlayingLayout> {
     final gap = narrow ? 24.0 : (bounds.maxWidth * .08).clamp(32.0, 80.0);
     final playback = LayoutBuilder(
       builder: (context, area) {
+        final playbackHeight = math.min(
+          area.maxHeight,
+          _landscapeContentMaxHeight,
+        );
         final spacious =
-            area.maxHeight >= 320 &&
+            playbackHeight >= 320 &&
             MediaQuery.textScalerOf(context).scale(1) <= 1.4;
-        return SingleChildScrollView(
-          primary: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: area.maxHeight),
-            child: Padding(
-              padding: EdgeInsets.only(
-                top: area.maxHeight * (spacious ? .18 : .06),
-                bottom: area.maxHeight * (spacious ? .12 : .04),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  compact
-                      ? widget.compactSongInfo ?? widget.songInfo
-                      : widget.songInfo,
-                  if (widget.landscapeProgress != null)
-                    widget.landscapeProgress!,
-                  widget.landscapeControlsBuilder?.call(compact) ??
-                      (compact
-                          ? widget.compactTransport ?? widget.transport
-                          : widget.transport),
-                  _actions(),
-                ],
+        return Center(
+          child: SizedBox(
+            height: playbackHeight,
+            child: SingleChildScrollView(
+              primary: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: playbackHeight),
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    top: playbackHeight * (spacious ? .18 : .06),
+                    bottom: playbackHeight * (spacious ? .12 : .04),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      compact
+                          ? widget.compactSongInfo ?? widget.songInfo
+                          : widget.songInfo,
+                      if (widget.landscapeProgress != null)
+                        widget.landscapeProgress!,
+                      widget.landscapeControlsBuilder?.call(compact) ??
+                          (compact
+                              ? widget.compactTransport ?? widget.transport
+                              : widget.transport),
+                      _actions(),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -797,7 +808,10 @@ class _RenderLandscapeArtwork extends RenderBox
     final gap = previewHeight > 0 ? 4.0 : 0.0;
     final coverSize = math.max(
       0.0,
-      math.min(size.width, size.height - previewHeight - gap),
+      math.min(
+        size.width,
+        math.min(size.height, _landscapeContentMaxHeight) - previewHeight - gap,
+      ),
     );
     cover.layout(BoxConstraints.tight(Size.square(coverSize)));
     preview.layout(
@@ -805,10 +819,12 @@ class _RenderLandscapeArtwork extends RenderBox
       parentUsesSize: true,
     );
     final left = (size.width - coverSize) / 2;
-    final previewTop = math.max(0.0, size.height - preview.size.height);
+    final groupHeight = coverSize + gap + preview.size.height;
+    final coverTop = math.max(0.0, (size.height - groupHeight) / 2);
+    final previewTop = coverTop + coverSize + gap;
     (cover.parentData! as _LandscapeArtworkParentData).offset = Offset(
       left,
-      math.max(0.0, previewTop - gap - coverSize),
+      coverTop,
     );
     (preview.parentData! as _LandscapeArtworkParentData).offset = Offset(
       left,
