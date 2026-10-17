@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use xml::reader::{EventReader, XmlEvent};
 #[derive(Default)]
 struct Node {
@@ -192,7 +192,7 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
     let mut bodies = Vec::new();
     doc.descendants("body", &mut bodies);
     let mut out = Vec::new();
-    let mut ids = Vec::new();
+    let mut ids = HashMap::new();
     let mut first_agent = None;
     for body in bodies {
         let mut paragraphs = Vec::new();
@@ -208,7 +208,7 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
             for b in &mut bg {
                 b.is_duet = l.is_duet;
             }
-            ids.push((p.attr("key").unwrap_or("").to_owned(), out.len()));
+            ids.entry(p.attr("key").unwrap_or("")).or_insert(out.len());
             if !l.lrc.is_empty() {
                 out.push(l);
             }
@@ -224,7 +224,7 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
             container.descendants("text", &mut texts);
             for text in texts {
                 if let Some(key) = text.attr("for") {
-                    if let Some((_, index)) = ids.iter().find(|(id, _)| id == key) {
+                    if let Some(index) = ids.get(key) {
                         if let Some(l) = out.get_mut(*index) {
                             let (sub, _) = parse_line(
                                 text,
@@ -259,4 +259,232 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
         l.has_romanization_word_timeline = false;
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn reference_parse(raw: &str) -> Result<Vec<Line>, String> {
+        let doc = document(raw)?;
+        let mut bodies = Vec::new();
+        doc.descendants("body", &mut bodies);
+        let mut out = Vec::new();
+        let mut ids = Vec::new();
+        let mut first_agent = None;
+        for body in bodies {
+            let mut paragraphs = Vec::new();
+            body.descendants("p", &mut paragraphs);
+            for p in paragraphs {
+                let (mut l, mut bg) = parse_line(p, (0, 3000));
+                if let Some(agent) = p.attr("agent") {
+                    if first_agent.is_none() {
+                        first_agent = Some(agent.to_owned());
+                    }
+                    l.is_duet = agent != "v1" && first_agent.as_deref() != Some(agent);
+                }
+                for b in &mut bg {
+                    b.is_duet = l.is_duet;
+                }
+                ids.push((p.attr("key").unwrap_or("").to_owned(), out.len()));
+                if !l.lrc.is_empty() {
+                    out.push(l);
+                }
+                out.extend(bg);
+            }
+        }
+        // Apple/iTunes sidecar secondary fields, matched by key rather than list order.
+        for (name, roman) in [("translation", false), ("transliteration", true)] {
+            let mut containers = Vec::new();
+            doc.descendants(name, &mut containers);
+            for container in containers {
+                let mut texts = Vec::new();
+                container.descendants("text", &mut texts);
+                for text in texts {
+                    if let Some(key) = text.attr("for") {
+                        if let Some((_, index)) = ids.iter().find(|(id, _)| id == key) {
+                            if let Some(l) = out.get_mut(*index) {
+                                let (sub, _) = parse_line(
+                                    text,
+                                    ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64),
+                                );
+                                if roman {
+                                    l.romanization = Some(
+                                        sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "),
+                                    );
+                                    l.romanization_words = sub.words;
+                                    l.has_romanization_word_timeline =
+                                        !l.romanization_words.is_empty();
+                                } else {
+                                    l.translation = Some(sub.lrc);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let mut roots = Vec::new();
+        doc.descendants("tt", &mut roots);
+        let word_mode = roots.iter().any(|n| n.attr("timing") == Some("Word"))
+            || out.iter().any(|l| l.words.len() > 1);
+        for (i, l) in out.iter_mut().enumerate() {
+            l.index = i;
+            l.has_word_timeline = word_mode && l.words.iter().any(|w| w.end_time > w.start_time);
+            for (word, roman) in l.words.iter_mut().zip(&l.romanization_words) {
+                word.roman_word = Some(roman.text.trim().into());
+            }
+            l.romanization_words.clear();
+            l.has_romanization_word_timeline = false;
+        }
+        Ok(out)
+    }
+
+    fn sidecar_document(count: usize) -> String {
+        use std::fmt::Write;
+        let mut raw = String::from("<tt timing=\"Word\"><head><metadata><translation>");
+        for index in (0..count).rev() {
+            write!(raw, "<text for=\"line-{index}\">Translation {index}</text>").unwrap();
+        }
+        raw.push_str("</translation><transliteration>");
+        for index in (0..count).rev() {
+            let start = index * 1000;
+            let middle = start + 500;
+            let end = start + 1000;
+            write!(raw, "<text for=\"line-{index}\"><span begin=\"{start}ms\" end=\"{middle}ms\">ai</span><span begin=\"{middle}ms\" end=\"{end}ms\">yue</span></text>").unwrap();
+        }
+        raw.push_str("</transliteration></metadata></head><body><div>");
+        for index in 0..count {
+            let start = index * 1000;
+            let middle = start + 500;
+            let end = start + 1000;
+            write!(raw, "<p key=\"line-{index}\" begin=\"{start}ms\" end=\"{end}ms\"><span begin=\"{start}ms\" end=\"{middle}ms\">爱</span><span begin=\"{middle}ms\" end=\"{end}ms\">乐</span></p>").unwrap();
+        }
+        raw.push_str("</div></body></tt>");
+        raw
+    }
+
+    #[test]
+    fn sidecar_lookup_preserves_first_duplicate_and_empty_key_behavior() {
+        let raw = r#"<tt><head><metadata><translation>
+            <text for="duplicate">overwritten</text><text for="duplicate">final translation</text>
+            <text for="">empty key translation</text><text for="missing">ignored</text>
+            <text>no target</text><text for="tail">out of bounds</text>
+            </translation><transliteration><text for="duplicate">first roman</text></transliteration>
+            </metadata></head><body><div>
+            <p key="duplicate" begin="2s" end="3s">first</p>
+            <p key="duplicate" begin="1s" end="2s">second</p>
+            <p/><p begin="4s" end="5s">after empty</p><p key="tail"/>
+            </div></body></tt>"#;
+        let actual = parse(raw).unwrap();
+        assert_eq!(actual, reference_parse(raw).unwrap());
+        let first = actual.iter().find(|line| line.lrc == "first").unwrap();
+        assert_eq!(first.translation.as_deref(), Some("final translation"));
+        assert_eq!(first.romanization.as_deref(), Some("first roman"));
+        assert!(
+            actual
+                .iter()
+                .find(|line| line.lrc == "second")
+                .unwrap()
+                .translation
+                .is_none()
+        );
+        assert_eq!(
+            actual
+                .iter()
+                .find(|line| line.lrc == "after empty")
+                .unwrap()
+                .translation
+                .as_deref(),
+            Some("empty key translation")
+        );
+    }
+
+    #[test]
+    fn sidecars_preserve_word_timing_background_offsets_and_body_order() {
+        let raw = r#"<tt timing="Word"><head><metadata>
+            <translation><text for="two">second</text><text for="one">first</text></translation>
+            <transliteration><text for="one"><span begin="2s" end="2.5s">ai</span><span begin="2.5s" end="3s">yue</span></text></transliteration>
+            </metadata></head><body><div><p key="one" begin="2s" end="3s" agent="v1">
+            <span begin="2s" end="2.5s">爱</span><span begin="2.5s" end="3s">乐</span><span role="x-bg" begin="2s" end="3s">(backing)</span></p></div></body>
+            <body><div><p key="two" begin="1s" end="2s" agent="v2">前行</p></div></body></tt>"#;
+        let actual = parse(raw).unwrap();
+        assert_eq!(actual, reference_parse(raw).unwrap());
+        assert!(actual.iter().any(|line| line.is_bg));
+        let main = actual.iter().find(|line| line.lrc == "爱乐").unwrap();
+        assert_eq!(main.translation.as_deref(), Some("first"));
+        assert_eq!(main.words[0].roman_word.as_deref(), Some("ai"));
+        assert_eq!(main.words[1].roman_word.as_deref(), Some("yue"));
+        let raw = sidecar_document(200);
+        assert_eq!(parse(&raw).unwrap(), reference_parse(&raw).unwrap());
+        for raw in ["<tt>", "<!DOCTYPE tt><tt/>", "<tt/>"] {
+            assert_eq!(parse(raw), reference_parse(raw));
+        }
+    }
+
+    #[test]
+    fn sidecar_keys_remain_case_sensitive_and_unicode_exact() {
+        let raw = r#"<tt><head><translation>
+            <text for="A">upper</text><text for="a">lower</text>
+            <text for="é">composed</text><text for="e&#x301;">combining</text>
+            </translation></head><body><div>
+            <p key="A" begin="0s" end="1s">one</p><p key="a" begin="1s" end="2s">two</p>
+            <p key="é" begin="2s" end="3s">three</p><p key="e&#x301;" begin="3s" end="4s">four</p>
+            </div></body></tt>"#;
+        let actual = parse(raw).unwrap();
+        assert_eq!(actual, reference_parse(raw).unwrap());
+        assert_eq!(
+            actual
+                .iter()
+                .map(|line| line.translation.as_deref())
+                .collect::<Vec<_>>(),
+            vec![
+                Some("upper"),
+                Some("lower"),
+                Some("composed"),
+                Some("combining")
+            ]
+        );
+    }
+
+    #[test]
+    #[ignore = "manual host timing; not a device benchmark"]
+    fn ttml_sidecar_lookup_measurement() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        for (count, sidecars) in [(100, true), (1000, true), (4000, true), (4000, false)] {
+            let full = sidecar_document(count);
+            let raw = if sidecars {
+                full
+            } else {
+                format!(
+                    "<tt timing=\"Word\"><body>{}",
+                    full.split_once("<body>").unwrap().1
+                )
+            };
+            assert!(raw.len() < 2 * 1024 * 1024);
+            assert_eq!(parse(&raw).unwrap(), reference_parse(&raw).unwrap());
+            let mut samples = [Vec::new(), Vec::new()];
+            for sample in 0..10 {
+                for slot in 0..2 {
+                    let variant = (sample + slot) % 2;
+                    let parser = if variant == 0 { reference_parse } else { parse };
+                    let started = Instant::now();
+                    black_box(parser(black_box(&raw)).unwrap());
+                    if sample >= 3 {
+                        samples[variant].push(started.elapsed());
+                    }
+                }
+            }
+            for durations in &mut samples {
+                durations.sort_unstable();
+            }
+            eprintln!(
+                "TTML lines={count} sidecars={sidecars} bytes={}: reference={:?} production={:?}",
+                raw.len(),
+                samples[0][3],
+                samples[1][3]
+            );
+        }
+    }
 }

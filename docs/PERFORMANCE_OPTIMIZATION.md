@@ -1,5 +1,33 @@
 # 性能优化记录
 
+## 2026-10-17：TTML 翻译／音译按键索引
+
+共享 Rust TTML 解析器为 Apple／iTunes 的 translation、transliteration 元数据逐条用 `ids.iter().find` 扫描正文键列表；唯一键较多的长文档，匹配工作随正文行数与附加轨条数乘积增长。本轮改为每份文档内的 HashMap 索引，匹配的平均工作量改为建索引加逐条查询。不改变 XML 解析器、结构／输入限制、翻译规则、排版或渲染路线。
+
+- 用 `entry(...).or_insert(...)` 保留「同键首段拥有映射」的原规则，不能直接 collect／insert 成末段覆盖。索引仍在正文／背景行加入前记录既有输出位置，空段、缺省空键、排序前下标和越界忽略行为均保留。
+- 键直接借用当前 XML 树中的字符串，不逐键复制，不缓存到下一份歌词；HashMap 自身仍有文档内的容量开销，未测量或宣称整体内存下降。查找保持大小写与 Unicode 字符序列精确匹配，不进行归一化。
+- 附加轨仍按原文档顺序处理，所以同键多条翻译后写覆盖、音译逐字绑定、背景／对唱、ruby 及最终时间排序规则都不变。未恢复原生纹理渲染，也未扩展本地音乐功能范围。
+
+先在旧生产函数上验证冻结的原解析流程，再比较完整 Line／Word 结果，包含未序列化的内部字段。新增样本覆盖重复键、空键／空段、未知键、无目标字段、重复翻译、多 body、不同正文／附加轨顺序、背景行、逐字音译、大小写、预组合／组合 Unicode 键、无附加轨、空文档和错误 XML。Flutter 另经插件→Rust→FFI 验证译文归属、音译文本、逐字时间与原输入不变。
+
+Windows 主机 debug 同进程计时：合成文档含逐字正文及逆序翻译／音译，预热 3 次，旧／新完整解析函数交替执行 7 次取中位数，消费全部结果；每组先比较完整输出，输入不超过既有 2 MiB 限制。最后一次复测：
+
+| 正文行数／附加轨 | 冻结旧流程 | 优化后 |
+| --- | --- | --- |
+| 100／翻译＋音译 | 3.9820 ms | 3.7219 ms |
+| 1000／翻译＋音译 | 43.6641 ms | 38.8267 ms |
+| 4000／翻译＋音译 | 222.5695 ms | 161.1320 ms |
+| 4000／无附加轨 | 66.7030 ms | 67.4937 ms |
+
+4000 行双附加轨样本的完整 TTML 解析耗时约减少 28%；无附加轨样本约 1% 的差异处于主机测量波动量级，不宣称有收益。此处不是 Release、在线服务、解密／FFI 编解码、真机加载／帧率或功耗结论，未做 APK／真机／iOS 设备验证。不同运行有调度／分配器波动，不设墙钟阈值作为测试成败条件。
+
+验证及复现：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-plugin-host lyric_native --lib`：14 项通过，1 项手动计时默认忽略。计时复现：同命令将过滤器替换为 `ttml_sidecar_lookup_measurement`，追加 `-- --ignored --nocapture`。
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-plugin-host --test native_rich_lyrics --test desktop_lyric_parity --test lyric_acceptance --test amll_lyric`：15 项通过，1 项既有在线 QQ 烟雾测试忽略。`cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi local_library::lyrics --lib`：11 项通过，覆盖原文件边界及富歌词／ruby／附加轨保留。
+- FFI debug 构建通过，更新忽略跟踪的主机 DLL 后执行 `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/ttml_sidecar_ffi_test.dart test/download_lyric_ffi_test.dart test/imported_lyrics_test.dart test/lyric_test.dart test/flutter_lyric_rendering_test.dart test/lyric_secondary_ink_test.dart`：31 项通过。
+- 变更 Dart 文件定向 analyze、Rust／Dart 格式和 `git diff --check` 通过。既有 `video_download.rs` 两项未使用辅助函数警告仍在；未重跑全 workspace 或声称修复此前组合网络测试失败。未修改导航／主题。
+
 ## 2026-10-17：字母排序使用紧凑分组键与惰性比较
 
 本轮对应既有 P0 歌曲浏览／搜索的整曲库字母导航，不新增本地库内部功能或改变验收范围。共享集合按标题／歌手排序和本地 `browse_index` 都调用 `baka-local-library::alphabetic::order`。原函数为每个标签分配单字符分组字符串，还会急切构建备用 `#` 字符串；生成分组首位置时，又逐项克隆分组字符串并查询映射。排序比较也会在分组不同、结果已确定时继续比较完整拼音键。
