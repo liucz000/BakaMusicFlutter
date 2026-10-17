@@ -250,6 +250,13 @@ img.Image _boxBlurOnce(img.Image src, int radius) {
 img.Image _meshWarp(img.Image src) =>
     _sampleWarpToSize(src, src.width, src.height);
 
+@visibleForTesting
+img.Image debugSampleFlowingWarpToSize(
+  img.Image source,
+  int width,
+  int height,
+) => _sampleWarpToSize(source, width, height);
+
 img.Image _sampleWarpToSize(img.Image src, int outW, int outH) {
   final out = img.Image(width: outW, height: outH);
   const rows = 5, cols = 5;
@@ -278,14 +285,18 @@ img.Image _sampleWarpToSize(img.Image src, int outW, int outH) {
     return oy + (fy0 + (fy1 - fy0) * t - oy) * 1.5;
   }
 
+  final sourceColumns = List<int>.generate(outW, (column) {
+    final position = column / outW;
+    return (distortX(position).clamp(0.0, 1.0) * (srcW - 1)).round();
+  }, growable: false);
+  final sourcePixel = src.getPixel(0, 0);
   for (var y = 0; y < outH; y++) {
     final ny = y / outH;
+    final sy = (distortY(ny).clamp(0.0, 1.0) * (srcH - 1)).round();
     for (var x = 0; x < outW; x++) {
-      final nx = x / outW;
       // 逆映射：目标位置处用网格形变函数偏移采样点。
-      final sx = (distortX(nx).clamp(0.0, 1.0) * (srcW - 1)).round();
-      final sy = (distortY(ny).clamp(0.0, 1.0) * (srcH - 1)).round();
-      out.setPixel(x, y, src.getPixel(sx, sy));
+      final sx = sourceColumns[x];
+      out.setPixel(x, y, src.getPixel(sx, sy, sourcePixel));
     }
   }
   return out;

@@ -1,5 +1,32 @@
 # 性能优化记录
 
+## 2026-10-17：流动背景采样坐标与像素视图复用
+
+`lib/player/flowing_background.dart` 的既有 worker 管线在两次网格扭曲中，为每个输出像素重复计算仅取决于列／行的采样坐标，同时为每次源图读取创建 Pixel 视图。本轮只优化现有采样循环，不新增图像算法、渲染路线或跨封面的全局缓存：
+
+- 横向采样位置在单次调用内按列计算一次；纵向采样位置移到内层循环之外按行计算。600×600 输出的坐标计算从 720000 次降为 1200 次，仍保留原来的浮点运算顺序、clamp、round 和最近邻取样。
+- 使用 `image` 包既有 `getPixel(x, y, pixel)` 重用同源 Pixel 视图；`setPixel` 立即复制通道值，不保留视图。600×600 阶段的源 Pixel 视图创建从每像素一次变成每次采样调用一次，不改变源图数据。
+- 唯一新增的坐标表长度为输出宽度，每次调用结束即可释放；不提高封面缓存限额，不减少背景尺寸／模糊／饱和度，也不降低流动动画频率。封面色彩提取、亮度调整、加载与交叉淡化不变。
+
+新增 `test/flowing_background_warp_test.dart`，先在未优化的生产实现上验证冻结的原始采样规则，再对优化后实现逐字节比较完整输出。18 组测试覆盖 RGB／透明 RGBA 输入、单像素／单行／单列、横竖比例、非整数缩放、边缘截断及实际 150×150、600×600 尺寸，并检查源图没有被修改。另用观测源图断言整张 600×600 输出只有 1 次不传旧 Pixel 的读取，随后 360000 次读取均复用该视图。
+
+主机 `flutter test` 采样阶段计时：每组预热 3 次，记录 7 次并取中位数，参考实现与生产实现交替运行。优化前后生产路径的测量如下：
+
+| 输出尺寸 | 优化前 | 坐标及 Pixel 复用后 |
+| --- | --- | --- |
+| 150×150 | 0.899 ms | 0.255 ms |
+| 600×600 | 14.863 ms | 3.567 ms |
+
+600×600 阶段中位耗时约减少 76%。最后一次同进程对照中的冻结参考实现为 16.450 ms、生产实现为 3.567 ms；不同运行间存在 JIT／GC／调度波动，不以墙钟阈值作为测试成败条件。这只是背景图准备中的网格采样阶段，不是完整管线、每帧 Shader、真机帧率或功耗结论；没有 APK／真机／iOS 设备验证。
+
+计时复现：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOWING_BENCHMARK=true test/flowing_background_warp_test.dart`。不传该 define 时只跑像素等价测试，跳过计时测试。
+
+验证：
+
+- 背景采样／加载／Shader 表面、封面颜色／缓存／工作区传输及三个导航转场回归文件：65 项通过，1 项手动计时默认跳过。覆盖后台／隐藏页面暂停与相位恢复、封面更换、背景仍绘制、预测返回／手势及明暗转场；这些仍是主机测试，不是设备证据。
+- 命令：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/flowing_background_warp_test.dart test/flowing_background_loading_test.dart test/flowing_artwork_surface_test.dart test/artwork_palette_test.dart test/artwork_cache_test.dart test/workspace_artwork_transport_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。
+- 变更 Dart 文件定向 `flutter analyze --no-pub` 无问题；格式检查及 `git diff --check` 通过。未修改 Rust／依赖，不把上一轮 Rust 组合网络测试失败记作已修复。
+
 ## 2026-10-17：歌词字形规划的增量 UTF-16 偏移
 
 `rust/crates/baka-ffi/src/lyric_render.rs` 的 `glyph_plan` 原来为每个匹配的词重新统计从行首到词起点的 UTF-16 长度。对于长行／大量逐字片段，前缀会被重复扫描，偏移统计累计呈二次增长。现同时维护 UTF-8 游标与 UTF-16 游标，只统计新跳过的文本，复用字形遍历已经算出的词尾偏移；这部分扫描随文本长度线性增长，不增加全局缓存或持久内存。
