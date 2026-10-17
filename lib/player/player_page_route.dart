@@ -35,6 +35,8 @@ class PlayerPageRoute extends PageRouteBuilder<void> {
   ) => _PlayerPageTransition(route: this, child: child);
 }
 
+enum _PlayerGesture { pointer, scroll, predictiveBack }
+
 class _PlayerPageTransition extends StatefulWidget {
   const _PlayerPageTransition({required this.route, required this.child});
 
@@ -50,7 +52,8 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
   static const _screen = MethodChannel('cc.baka.music/screen');
   BorderRadius? _corners;
   bool _interactive = false;
-  bool _dragging = false;
+  _PlayerGesture? _gesture;
+  BuildContext? _scrollContext;
   bool _settling = false;
   double _height = 1;
   NavigatorState? _predictiveNavigator;
@@ -59,10 +62,10 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     if (defaultTargetPlatform != TargetPlatform.android ||
         backEvent.isButtonEvent ||
-        _dragging ||
+        _gesture != null ||
         _predictiveNavigator != null ||
         !widget.route.popGestureEnabled ||
-        !_begin()) {
+        !_begin(_PlayerGesture.predictiveBack)) {
       return false;
     }
     _predictiveNavigator = widget.route.navigator;
@@ -72,7 +75,10 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (_predictiveNavigator == null) return;
+    if (_predictiveNavigator == null ||
+        _gesture != _PlayerGesture.predictiveBack) {
+      return;
+    }
     widget.route.handleUpdateBackGestureProgress(
       progress: 1 - backEvent.progress,
     );
@@ -89,7 +95,11 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
     if (navigator == null) return;
     _predictiveNavigator = null;
     try {
-      await _end(cancelled ? 0 : 1000, cancelled: cancelled);
+      await _end(
+        _PlayerGesture.predictiveBack,
+        cancelled ? 0 : 1000,
+        cancelled: cancelled,
+      );
       if (!widget.route.isActive) await widget.route.completed;
     } finally {
       navigator.didStopUserGesture();
@@ -126,40 +136,46 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
     }
   }
 
-  bool _begin() {
-    if (_settling ||
+  bool _begin(_PlayerGesture gesture) {
+    if (_gesture != null ||
+        _settling ||
         !widget.route.isCurrent ||
         widget.route.popDisposition != RoutePopDisposition.pop ||
         widget.route.dragController.isAnimating ||
         widget.route.popGestureInProgress) {
       return false;
     }
-    _dragging = true;
+    _gesture = gesture;
     setState(() => _interactive = true);
     return true;
   }
 
-  void _update(double delta) {
-    if (!_dragging || !widget.route.isCurrent) return;
+  void _update(_PlayerGesture gesture, double delta) {
+    if (_gesture != gesture || !widget.route.isCurrent) return;
     widget.route.dragController.value =
         (widget.route.dragController.value - delta / _height).clamp(0.0, 1.0);
   }
 
-  Future<void> _end(double velocity, {bool cancelled = false}) async {
-    if (!_dragging) return;
-    _dragging = false;
-    if (!widget.route.isCurrent) return;
+  Future<void> _end(
+    _PlayerGesture gesture,
+    double velocity, {
+    bool cancelled = false,
+  }) async {
+    if (_gesture != gesture) return;
+    _gesture = null;
+    _scrollContext = null;
+    if (!mounted || !widget.route.isActive) return;
     _settling = true;
     final controller = widget.route.dragController;
     final dismiss =
         !cancelled &&
         velocity > -700 &&
         (velocity > 700 || controller.value < .78);
-    if (dismiss && widget.route.isCurrent) {
-      await widget.route.navigator!.maybePop();
-      if (!mounted || !widget.route.isCurrent) return;
-    }
     try {
+      if (dismiss && widget.route.isCurrent) {
+        await widget.route.navigator!.maybePop();
+        if (!mounted || !widget.route.isActive) return;
+      }
       await controller
           .animateTo(
             1,
@@ -179,21 +195,32 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
+    if (_gesture != null && _gesture != _PlayerGesture.scroll) return false;
+    final pullAtTop =
+        notification is OverscrollNotification &&
+            notification.dragDetails != null &&
+            notification.overscroll < 0 ||
+        notification is ScrollUpdateNotification &&
+            notification.dragDetails != null &&
+            notification.metrics.pixels <
+                notification.metrics.minScrollExtent &&
+            notification.dragDetails!.delta.dy > 0;
+    if (_gesture == null && pullAtTop && _begin(_PlayerGesture.scroll)) {
+      _scrollContext = notification.context;
+    }
+    if (_gesture != _PlayerGesture.scroll ||
+        notification.context != _scrollContext) {
+      return false;
+    }
     if (notification is OverscrollNotification &&
         notification.dragDetails != null &&
         notification.overscroll < 0) {
-      if (!_dragging) _begin();
-      _update(-notification.overscroll);
+      _update(_PlayerGesture.scroll, -notification.overscroll);
     } else if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null) {
-      if (!_dragging &&
-          notification.metrics.pixels < notification.metrics.minScrollExtent &&
-          notification.dragDetails!.delta.dy > 0) {
-        _begin();
-      }
-      _update(notification.dragDetails!.delta.dy);
-    } else if (notification is ScrollEndNotification && _dragging) {
-      unawaited(_end(0));
+      _update(_PlayerGesture.scroll, notification.dragDetails!.delta.dy);
+    } else if (notification is ScrollEndNotification) {
+      unawaited(_end(_PlayerGesture.scroll, 0));
     }
     return false;
   }
@@ -212,11 +239,14 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
         animation: widget.route.animation!,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: (_) => _begin(),
-          onVerticalDragUpdate: (details) => _update(details.delta.dy),
-          onVerticalDragEnd: (details) =>
-              unawaited(_end(details.velocity.pixelsPerSecond.dy)),
-          onVerticalDragCancel: () => unawaited(_end(0, cancelled: true)),
+          onVerticalDragStart: (_) => _begin(_PlayerGesture.pointer),
+          onVerticalDragUpdate: (details) =>
+              _update(_PlayerGesture.pointer, details.delta.dy),
+          onVerticalDragEnd: (details) => unawaited(
+            _end(_PlayerGesture.pointer, details.velocity.pixelsPerSecond.dy),
+          ),
+          onVerticalDragCancel: () =>
+              unawaited(_end(_PlayerGesture.pointer, 0, cancelled: true)),
           child: NotificationListener<ScrollNotification>(
             onNotification: _onScroll,
             child: widget.child,

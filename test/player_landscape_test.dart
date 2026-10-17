@@ -1892,6 +1892,70 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       unawaited(openPlayerPage(origin, localWorkspace: localWorkspace));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pump();
+      await tester.drag(find.byType(PageView), const Offset(-330, 0));
+      await tester.pump(const Duration(milliseconds: 400));
+      final lyrics = find.descendant(
+        of: find.byType(PlayerPage),
+        matching: find.byType(ListView),
+      );
+      expect(lyrics, findsOneWidget);
+      final lyricScroll = tester.widget<ListView>(lyrics).controller!;
+      Future<void> predictiveBack(String method, [double progress = 0]) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/backgesture',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall(method, {
+              'touchOffset': [5.0 + progress * 300, 300.0],
+              'progress': progress,
+              'swipeEdge': 0,
+            }),
+          ),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      Future<void> dragWithLyricTicks() async {
+        await predictiveBack('startBackGesture');
+        for (final progress in [.12, .25, .4]) {
+          await predictiveBack('updateBackGestureProgress', progress);
+          lyricScroll.jumpTo(
+            (lyricScroll.offset + 20).clamp(
+              0.0,
+              lyricScroll.position.maxScrollExtent,
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(
+            tester
+                .widget<FractionalTranslation>(
+                  find.byKey(const ValueKey('player-page-slide')),
+                )
+                .translation
+                .dy,
+            closeTo(progress, .001),
+          );
+          expect(await originPixel(), originColor);
+        }
+      }
+
+      await dragWithLyricTicks();
+      await predictiveBack('cancelBackGesture');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester
+            .widget<FractionalTranslation>(
+              find.byKey(const ValueKey('player-page-slide')),
+            )
+            .translation
+            .dy,
+        0,
+      );
       unawaited(
         showDialog<void>(
           context: tester.element(find.byType(PlayerPage)),
@@ -1905,7 +1969,8 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('player popup'), findsNothing);
       expect(find.byType(PlayerPage), findsOneWidget);
-      await tester.binding.handlePopRoute();
+      await dragWithLyricTicks();
+      await predictiveBack('commitBackGesture');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(PlayerPage), findsNothing);

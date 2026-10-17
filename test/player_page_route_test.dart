@@ -60,6 +60,25 @@ void main() {
   double offset(WidgetTester tester) =>
       tester.widget<FractionalTranslation>(find.byKey(slideKey)).translation.dy;
 
+  Future<void> sendBack(
+    WidgetTester tester,
+    String method, [
+    double progress = 0,
+  ]) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'flutter/backgesture',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall(method, {
+          'touchOffset': [5.0 + progress * 300, 300.0],
+          'progress': progress,
+          'swipeEdge': 0,
+        }),
+      ),
+      (_) {},
+    );
+    await tester.pump();
+  }
+
   Future<void> checkOriginPaint(WidgetTester tester) async {
     final boundary =
         captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -256,6 +275,184 @@ void main() {
     expect(find.byKey(surfaceKey), findsNothing);
     expect(navigator.currentState!.userGestureInProgress, isFalse);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'lyric auto-scroll cannot end predictive back $size $brightness',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = size;
+          addTearDown(tester.view.reset);
+          final scroll = ScrollController(initialScrollOffset: 150);
+          addTearDown(scroll.dispose);
+          await mount(
+            tester,
+            brightness: brightness,
+            content: ListView.builder(
+              controller: scroll,
+              itemCount: 100,
+              itemExtent: 60,
+              itemBuilder: (_, index) => Text('lyric $index'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          for (final commit in [false, true]) {
+            await sendBack(tester, 'startBackGesture');
+            for (final progress in [.12, .28, .45]) {
+              await sendBack(tester, 'updateBackGestureProgress', progress);
+              scroll.jumpTo(scroll.offset + 20);
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 80));
+              expect(
+                offset(tester),
+                closeTo(progress, .001),
+                reason:
+                    'lyric scroll completion must not settle a system gesture',
+              );
+              expect(navigator.currentState!.userGestureInProgress, isTrue);
+              await checkOriginPaint(tester);
+            }
+            await sendBack(
+              tester,
+              commit ? 'commitBackGesture' : 'cancelBackGesture',
+            );
+            await tester.pumpAndSettle();
+            expect(navigator.currentState!.userGestureInProgress, isFalse);
+            if (commit) {
+              expect(find.byKey(surfaceKey), findsNothing);
+            } else {
+              expect(offset(tester), 0);
+            }
+          }
+          expect(tester.takeException(), isNull);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
+    }
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('lyric auto-scroll cannot end a full-page pull $platform', (
+      tester,
+    ) async {
+      final scroll = ScrollController(initialScrollOffset: 100);
+      addTearDown(scroll.dispose);
+      const handle = ValueKey('pull-area');
+      await mount(
+        tester,
+        content: Column(
+          children: [
+            const SizedBox(key: handle, height: 120, width: double.infinity),
+            Expanded(
+              child: ListView.builder(
+                controller: scroll,
+                itemCount: 100,
+                itemExtent: 60,
+                itemBuilder: (_, index) => Text('lyric $index'),
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(handle)),
+      );
+      await gesture.moveBy(const Offset(0, 24));
+      await gesture.moveBy(const Offset(0, 160));
+      await tester.pump();
+      final dragged = offset(tester);
+      scroll.jumpTo(140);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(offset(tester), dragged);
+      await gesture.moveBy(const Offset(0, 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(surfaceKey), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  for (final physics in [
+    const ClampingScrollPhysics(),
+    const BouncingScrollPhysics(),
+  ]) {
+    testWidgets('only the owning scrollable can end an edge pull $physics', (
+      tester,
+    ) async {
+      final pulling = ScrollController();
+      final other = ScrollController(initialScrollOffset: 100);
+      addTearDown(pulling.dispose);
+      addTearDown(other.dispose);
+      const edge = ValueKey('owning-scroll');
+      Widget list(ScrollController controller, {Key? key}) => ListView.builder(
+        key: key,
+        controller: controller,
+        physics: physics,
+        itemCount: 100,
+        itemExtent: 60,
+        itemBuilder: (_, index) => Text('line $index'),
+      );
+      await mount(
+        tester,
+        content: Column(
+          children: [
+            SizedBox(height: 200, child: list(pulling, key: edge)),
+            Expanded(child: list(other)),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(edge)),
+      );
+      await gesture.moveBy(const Offset(0, 24));
+      await gesture.moveBy(const Offset(0, 150));
+      await tester.pump();
+      final dragged = offset(tester);
+      expect(dragged, greaterThan(.2));
+      other.jumpTo(160);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(offset(tester), dragged);
+      await gesture.moveBy(const Offset(0, 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(surfaceKey), findsNothing);
+    });
+  }
+
+  testWidgets('a popup covering an active pull cannot leave player displaced', (
+    tester,
+  ) async {
+    await mount(tester);
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(surfaceKey)),
+    );
+    await gesture.moveBy(const Offset(0, 24));
+    await gesture.moveBy(const Offset(0, 160));
+    await tester.pump();
+    final popup = showDialog<void>(
+      context: tester.element(find.byKey(surfaceKey)),
+      builder: (_) => const AlertDialog(content: Text('covering popup')),
+    );
+    await tester.pumpAndSettle();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await popup;
+    expect(offset(tester), 0);
+    await tester.drag(find.byKey(surfaceKey), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(surfaceKey), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('system back during an active pull never resurrects route', (
     tester,

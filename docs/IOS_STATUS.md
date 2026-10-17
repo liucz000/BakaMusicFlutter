@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 播放页侧滑半屏停留修复（2026-10-17）
+
+- 已实现（本提交）：根据用户提供的 Android 截图复现了歌词自动滚动结束通知误结束预测返回的问题；旧逻辑共享拖动标志，后续返回进度打断了回弹，导致侧滑取消/完成时留在半屏。改为独立标识下拉、列表边缘交接及预测返回的事件来源，列表事件只能结束同一列表发起的交接；弹窗覆盖拖动后也会恢复播放页位置，退出状态统一清理。
+- 主机验证：修复前 4 个深浅色/横竖屏预测返回并发用例稳定失败、残留在 45% 位移；修复后 `D:\flutter` 下 `flutter test test/player_page_route_test.dart test/player_landscape_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart test/workspace_shell_test.dart` 106 项通过。真实 `PlayerPage` + `WorkspaceShell` 的本地/在线入口已覆盖歌词滚动期间侧滑取消、弹窗返回、再次侧滑完成及后续返回；3 个修改的 Dart 文件定向分析无问题。
+- 本轮只修改 Flutter 手势/UI，不改原生逻辑及 ABI；用户截图是问题证据，不作为修复后的设备证明。Apple 编译及修复版设备侧滑/下拉复验仍待执行，既有 parity 和免费账户签名/续签限制不变。
+
 ## 播放页整页下拉（2026-10-17）
 
 - 已实现（本提交）：本地/在线播放器统一底部展开及整页跟手下拉收起；按用户最新要求，保留竖屏和横屏左上角收起按钮。保留歌词滚动、封面/歌词横向切页及底层页面绘制；取消/短拖回弹、减少动态效果及系统返回共用收起边界，不改变播放和队列。
