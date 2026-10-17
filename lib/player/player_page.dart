@@ -692,7 +692,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             tooltip: tr("收起播放器"),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(context).maybePop(),
           ),
           Expanded(
             child: _immersiveCover

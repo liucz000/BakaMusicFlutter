@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## 播放页整页下拉（2026-10-17）
+
+- 已实现（本提交）：本地/在线播放器统一底部展开及整页跟手下拉收起；按用户最新要求，保留竖屏和横屏左上角收起按钮。保留歌词滚动、封面/歌词横向切页及底层页面绘制；取消/短拖回弹、减少动态效果及系统返回共用收起边界，不改变播放和队列。
+- 圆角：Android 12+ 读取窗口四角半径；iOS 与未提供圆角信息的平台仅在转场使用备用圆角，不声称匹配 iOS 物理屏幕参数。
+- 主机验证：`D:\flutter` 下 `flutter test test/player_page_route_test.dart test/player_landscape_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart test/workspace_shell_test.dart` 97 项通过，含两种平台、深浅色/横竖屏的转场帧/底页像素、Android 预测返回取消/提交及真实 `WorkspaceShell` 下本地/在线播放器、弹窗和连续返回；5 个修改的 Dart 源码/测试文件定向分析无问题，Android `:app:compileDebugKotlin` 通过（既有弃用警告保留）。
+- Apple 编译、实际圆角、下拉及系统返回真机体验仍待验证；主机回归和 Android 编译不作为设备证明。下一步在设备检查屏幕贴合、边缘触摸及手势流畅度；既有 parity 和免费账户签名/续签限制不变。
+
 ## 定时停止页面与入口调整（2026-10-17）
 
 - 已实现（本提交）：定时停止改为共享独立页面，设置中移至播放设置后的「睡眠定时」独立卡片；播放器不再显示独立月亮图标，经典/沉浸及横屏入口统一移入更多菜单额外项。选择时长后明确开始或重新计时，返回页面不改变计时或播放。保留 iOS 仅停止播放、不退出应用的行为；未改动原生逻辑及 ABI。

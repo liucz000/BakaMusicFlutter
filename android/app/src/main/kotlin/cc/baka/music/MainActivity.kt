@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.RoundedCorner
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
@@ -44,6 +45,25 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/screen")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "roundedCorners") {
+                    result.notImplemented()
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val insets = window.decorView.rootWindowInsets
+                    val density = resources.displayMetrics.density.toDouble()
+                    result.success(if (insets == null) null else listOf(
+                        RoundedCorner.POSITION_TOP_LEFT,
+                        RoundedCorner.POSITION_TOP_RIGHT,
+                        RoundedCorner.POSITION_BOTTOM_RIGHT,
+                        RoundedCorner.POSITION_BOTTOM_LEFT,
+                    ).map { position ->
+                        (insets.getRoundedCorner(position)?.radius ?: 0) / density
+                    })
+                } else {
+                    result.success(null)
+                }
+            }
         if (!flutterEngine.plugins.has(AppIconPlugin::class.java)) {
             flutterEngine.plugins.add(AppIconPlugin())
         }

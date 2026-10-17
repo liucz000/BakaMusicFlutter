@@ -20,6 +20,7 @@ import 'package:baka_music/widgets/audio_playback_details.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/player_navigation.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/immersive_player_cover.dart';
 import 'package:baka_music/features/settings/player_background_preferences.dart';
@@ -33,6 +34,7 @@ import 'package:baka_music/services/local_music_session.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/features/local_music/local_playback_intent.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -41,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
+import 'workspace_shell_test.dart' show Harness;
 
 class _PlayingAudioPlayer extends ControlledAudioPlayer {
   int diagnostics = 0;
@@ -1803,6 +1806,123 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final localWorkspace in [true, false]) {
+    testWidgets('real player dismisses over WorkspaceShell: $localWorkspace', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      final owner = Harness();
+      final capture = GlobalKey();
+      await owner.mount(
+        tester,
+        wrap: (app) => RepaintBoundary(
+          key: capture,
+          child: MiuixSystemTheme(child: app),
+        ),
+      );
+      Future<List<int>> originPixel() async => (await tester.runAsync(() async {
+        final boundary =
+            capture.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 1);
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        final position = (100 * image.width + 195) * 4;
+        final pixel = List.generate(
+          4,
+          (channel) => bytes.getUint8(position + channel),
+        );
+        image.dispose();
+        return pixel;
+      }))!;
+      final workspace = localWorkspace ? 'local' : 'online';
+      if (!localWorkspace) {
+        final unlock = owner.runtime.unlock(confirmed: true);
+        await tester.pump();
+        await unlock;
+        await owner.mode(tester, WorkspaceMode.online);
+      }
+      await tester.tap(find.text('$workspace detail'));
+      await tester.pumpAndSettle();
+      final detail = find.byKey(ValueKey('$workspace-detail'));
+      final origin = tester.element(detail);
+      final originColor = await originPixel();
+      final player = PlayerService.instance;
+      final current = player.currentTrack.value;
+      final operations = [audio.plays, audio.pauses, audio.seeks, audio.stops];
+      for (final useButton in [false, true]) {
+        unawaited(openPlayerPage(origin, localWorkspace: localWorkspace));
+        await tester.pump();
+        expect(await originPixel(), originColor);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(PlayerPage), findsOneWidget);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump();
+        expect(find.byTooltip('收起播放器').hitTestable(), findsOneWidget);
+        if (useButton) {
+          await tester.tap(find.byTooltip('收起播放器'));
+        } else {
+          final gesture = await tester.startGesture(const Offset(195, 175));
+          await gesture.moveBy(const Offset(0, 30));
+          await gesture.moveBy(const Offset(0, 280));
+          await tester.pump();
+          expect(await originPixel(), originColor);
+          expect(
+            tester
+                .widget<FractionalTranslation>(
+                  find.byKey(const ValueKey('player-page-slide')),
+                )
+                .translation
+                .dy,
+            greaterThan(.3),
+          );
+          await gesture.up();
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(PlayerPage), findsNothing);
+        expect(tester.element(detail), same(origin));
+      }
+      unawaited(openPlayerPage(origin, localWorkspace: localWorkspace));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.byType(PlayerPage)),
+          builder: (_) => const AlertDialog(content: Text('player popup')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('player popup'), findsNothing);
+      expect(find.byType(PlayerPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(tester.element(detail), same(origin));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('$workspace detail'), findsOneWidget);
+      expect(player.currentTrack.value, same(current));
+      expect([audio.plays, audio.pauses, audio.seeks, audio.stops], operations);
+      expect(tester.takeException(), isNull);
+      await owner.finish(tester);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pump();
+    });
+  }
 
   testWidgets(
     'manual lyric browsing keeps its line when rotation rewraps text',
