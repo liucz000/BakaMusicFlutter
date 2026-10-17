@@ -60,6 +60,33 @@ void main() {
   double offset(WidgetTester tester) =>
       tester.widget<FractionalTranslation>(find.byKey(slideKey)).translation.dy;
 
+  BorderRadiusGeometry corners(WidgetTester tester) => tester
+      .widget<ClipRRect>(find.byKey(const ValueKey('player-page-corners')))
+      .borderRadius;
+
+  Future<void> checkPlayerCornerPaint(WidgetTester tester) async {
+    final boundary =
+        captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 1);
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      for (final position in [
+        0,
+        image.width - 1,
+        (image.height - 1) * image.width,
+        image.height * image.width - 1,
+      ]) {
+        expect(bytes.getUint8(position * 4), 0x16);
+        expect(bytes.getUint8(position * 4 + 1), 0x24);
+        expect(bytes.getUint8(position * 4 + 2), 0x31);
+        expect(bytes.getUint8(position * 4 + 3), 0xFF);
+      }
+      image.dispose();
+    });
+  }
+
   Future<void> sendBack(
     WidgetTester tester,
     String method, [
@@ -490,6 +517,13 @@ void main() {
     );
     await mount(tester);
     await tester.pumpAndSettle();
+    expect(corners(tester), BorderRadius.zero);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(surfaceKey)),
+    );
+    await gesture.moveBy(const Offset(0, 24));
+    await gesture.moveBy(const Offset(0, 100));
+    await tester.pump();
     expect(
       tester
           .widget<ClipRRect>(find.byKey(const ValueKey('player-page-corners')))
@@ -501,7 +535,76 @@ void main() {
         bottomLeft: Radius.circular(30),
       ),
     );
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(corners(tester), BorderRadius.zero);
   });
+
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    for (final brightness in Brightness.values) {
+      for (final reduceMotion in [false, true]) {
+        testWidgets(
+          'native corners never clip fullscreen $size $brightness reduceMotion=$reduceMotion',
+          (tester) async {
+            tester.view.devicePixelRatio = 1;
+            tester.view.physicalSize = size;
+            addTearDown(tester.view.reset);
+            const channel = MethodChannel('cc.baka.music/screen');
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+              channel,
+              (_) async => [42.0, 40.0, 32.0, 30.0],
+            );
+            addTearDown(
+              () => tester.binding.defaultBinaryMessenger
+                  .setMockMethodCallHandler(channel, null),
+            );
+            await mount(
+              tester,
+              brightness: brightness,
+              reduceMotion: reduceMotion,
+            );
+            if (!reduceMotion) {
+              await tester.pump(const Duration(milliseconds: 120));
+              expect(offset(tester), inExclusiveRange(0, 1));
+              expect(
+                (corners(tester) as BorderRadius).topLeft.x,
+                greaterThan(0),
+              );
+            }
+            await tester.pumpAndSettle();
+            expect(corners(tester), BorderRadius.zero);
+            await checkPlayerCornerPaint(tester);
+            final gesture = await tester.startGesture(
+              tester.getCenter(find.byKey(surfaceKey)),
+            );
+            await gesture.moveBy(const Offset(0, 20));
+            await gesture.moveBy(Offset(0, size.height * .01));
+            await tester.pump();
+            final draggedCorners = corners(tester) as BorderRadius;
+            expect(draggedCorners.topLeft.x, inExclusiveRange(0, 42));
+            await gesture.cancel();
+            await tester.pumpAndSettle();
+            expect(corners(tester), BorderRadius.zero);
+            await checkPlayerCornerPaint(tester);
+            await tester.binding.handlePopRoute();
+            if (!reduceMotion) {
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 100));
+              expect(offset(tester), inExclusiveRange(0, 1));
+              expect(
+                (corners(tester) as BorderRadius).topLeft.x,
+                greaterThan(0),
+              );
+            }
+            await tester.pumpAndSettle();
+            expect(find.byKey(surfaceKey), findsNothing);
+            await checkOriginPaint(tester);
+          },
+          variant: TargetPlatformVariant.only(TargetPlatform.android),
+        );
+      }
+    }
+  }
 
   testWidgets('reduced motion and system back retain origin', (tester) async {
     await mount(tester, reduceMotion: true);
