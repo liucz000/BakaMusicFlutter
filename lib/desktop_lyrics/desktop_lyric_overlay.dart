@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../data/lyric/lyric_line.dart';
 import '../lyric/karaoke_text.dart';
+import '../lyric/lyric_interlude_dots.dart';
 import '../lyric/native_lyric_timeline.dart';
 import 'desktop_lyric_settings.dart';
 import 'desktop_lyric_layout.dart';
@@ -26,12 +27,14 @@ class DesktopLyricOverlay extends StatefulWidget {
 class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
     with SingleTickerProviderStateMixin {
   final _timeline = NativeLyricTimeline();
+  final _waitingTimeline = NativeLyricFollowTimeline();
   final _position = ValueNotifier(Duration.zero);
   final _age = Stopwatch();
   final _content = GlobalKey();
   late final Ticker _ticker;
   List<LyricLine> _lines = [];
   List<int> _visible = [];
+  NativeLyricInterlude? _interlude;
   List<Set<int>> _groups = [];
   Object? _layoutSignature;
   double? _lyricHeight;
@@ -71,6 +74,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
               )
               .toList();
           _timeline.setLines(_lines);
+          _waitingTimeline.setLines(_lines);
           _groups = [
             for (final start in _lines.map((line) => line.startTime).toSet())
               _timeline.at(start).active,
@@ -79,6 +83,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
             _title = m['title'] as String? ?? 'BakaMusic';
             _status = m['status'] as String? ?? '';
             _visible = [];
+            _interlude = null;
           });
           _tick();
           _measure();
@@ -134,6 +139,9 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
       ),
     );
     final state = _timeline.at(_position.value);
+    final interlude = state.active.isEmpty
+        ? _waitingTimeline.at(_position.value).interlude
+        : null;
     final indices = state.active.toList()..sort();
     // Keep concurrent main/duet/BG voices, rather than overwriting the lead.
     final next = indices.isNotEmpty
@@ -141,8 +149,11 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
         : state.anchor >= 0
         ? [state.anchor]
         : <int>[];
-    if (_visible.join(',') != next.join(',')) {
-      setState(() => _visible = next);
+    if (_visible.join(',') != next.join(',') || _interlude != interlude) {
+      setState(() {
+        _visible = next;
+        _interlude = interlude;
+      });
       _measure();
     }
   }
@@ -196,6 +207,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
     _collapse?.cancel();
     _ticker.dispose();
     _timeline.dispose();
+    _waitingTimeline.dispose();
     _position.dispose();
     _channel.setMethodCallHandler(null);
     super.dispose();
@@ -445,7 +457,30 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (_visible.isEmpty) ...[
+                                  if (_interlude case final interval?)
+                                    SizedBox(
+                                      height:
+                                          (_expanded ? 144 : _lyricHeight!) -
+                                          24,
+                                      child: Center(
+                                        child: LyricInterludeDots(
+                                          interval: interval,
+                                          position: _position,
+                                          geometry: LyricInterludeGeometry(
+                                            fontSize:
+                                                scaler.scale(
+                                                  _settings.fontSize,
+                                                ) *
+                                                .8,
+                                            windowHeight: 0,
+                                            contentWidth: 0,
+                                          ),
+                                          color: Color(_settings.color),
+                                          alignment: TextAlign.center,
+                                        ),
+                                      ),
+                                    )
+                                  else if (_visible.isEmpty) ...[
                                     Text(
                                       _title,
                                       textAlign: TextAlign.center,

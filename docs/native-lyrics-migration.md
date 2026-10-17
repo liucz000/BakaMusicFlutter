@@ -209,9 +209,8 @@ updates its native phase without creating duplicate AnimatedSwitcher entries;
 replacing the document drops outgoing text/dots immediately. Tapping the waiting
 row still opens the full lyrics through the original preview tap target.
 
-Scope: the desktop overlay is unchanged. A centered, compact waiting indicator
-is a reasonable follow-up, but needs its own overlay timeline, pause/seek and
-stable-window checks; the mini preview change is not desktop implementation proof.
+The desktop overlay was unchanged by the mini-preview commit; the following
+desktop addition records its separate implementation and validation.
 
 Validation on Windows: 93 Flutter tests across mini_lyric_preview,
 lyric_interlude_dots, player_landscape, flutter_lyric_rendering,
@@ -223,6 +222,40 @@ ignored `build/mini_waiting_qa` were inspected for row placement and bounds;
 test-font captures are not device typography, physical-device motion or GPU
 performance proof. No Android APK or Apple/device build was performed. Existing
 video_download test-helper warnings remain unrelated.
+
+
+## Desktop overlay waiting row (2026-10-17)
+
+The desktop overlay now displays the same compact, centered three-dot wait for
+native-qualified intros/interludes. It uses the configured sung color, the shared
+position notifier and LyricInterludeDots, with no dedicated timer, repeating
+ticker, new preference, native ABI or application-side timing formula. Pause and
+buffering freeze the existing snapshot clock; reduced motion retains the shared
+static-scale/countdown-alpha behavior. There is no post-song waiting indicator.
+
+The original NativeLyricTimeline still selects actual concurrent main/duet/BG
+vocals and measures the document's largest stack. A separate follow handle is
+created/reset with the document and released on disposal, supplying only the
+existing Rust waiting interval; it is queried only when no actual voice is
+active. This avoids changing desktop voice selection to buffered follow groups
+or hiding an overlapping/background voice behind the wait. The waiting row
+occupies the already-reserved lyric area in compact and expanded modes, so
+entering/leaving a wait does not resize the native window. Tap-to-expand, playback
+buttons, drag handling, lock/persistence, color presets and empty-document status
+remain owned by their existing paths.
+
+Validation on Windows: 75 Flutter tests passed across all
+`test/desktop_lyric*test.dart` files plus mini_lyric_preview,
+lyric_interlude_dots, lyric_clock_idle and lyric_offset. Seven new overlay tests
+send real platform-channel document/settings/snapshot messages and cover intro,
+interlude, next-line anticipation, no trailing wait, pause/resume, periodic phase
+retention, seeks/offsets, document replacement/empty state, active overlapping
+vocals, short gaps, color/word-mode edits, expanded controls/drag, unchanged resize
+count, and narrow scaled text at minimum/maximum font size. The existing 22 Rust
+lyric_render tests pass (two manual timings ignored); changed Dart files analyze
+and format cleanly. These are host/service/widget checks, not Android floating
+window/device motion, Apple build or GPU/performance evidence; no APK install or
+physical-device validation was performed.
 
 
 ## Delayed subline and background alpha (2026-10-09)
