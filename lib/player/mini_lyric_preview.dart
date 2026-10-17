@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data/lyric/lyric_line.dart';
 import '../l10n/app_locale.dart';
 import '../lyric/karaoke_text.dart';
+import '../lyric/lyric_interlude_dots.dart';
 import '../lyric/native_lyric_timeline.dart';
 import 'lyric_display_settings.dart';
 
@@ -21,6 +22,7 @@ class MiniLyricPreview extends StatefulWidget {
     this.compact = false,
     this.active = true,
     this.nonDynamic = false,
+    this.interlude,
   });
 
   final List<LyricLine> lines;
@@ -31,6 +33,7 @@ class MiniLyricPreview extends StatefulWidget {
   final bool compact;
   final bool active;
   final bool nonDynamic;
+  final NativeLyricInterlude? interlude;
 
   @override
   State<MiniLyricPreview> createState() => _MiniLyricPreviewState();
@@ -68,7 +71,8 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    final line = widget.lines[widget.lineIndex];
+    final interval = widget.interlude;
+    final line = widget.lines[interval?.nextLine ?? widget.lineIndex];
     final fontSize = widget.compact
         ? (widget.display.fontSize * .7).clamp(14.0, 20.0)
         : widget.display.fontSize * .85;
@@ -90,20 +94,35 @@ class _MiniLyricPreviewState extends State<MiniLyricPreview> {
     final alignment =
         widget.display.alignment ??
         (line.isDuet ? TextAlign.right : TextAlign.left);
-    final content = _PreviewLines(
-      key: ObjectKey(line),
-      line: line,
-      position: widget.position,
-      fontSize: fontSize,
-      secondarySize: secondarySize,
-      secondaryHeight: secondaryHeight,
-      maxLines: maxLines,
-      alignment: alignment,
-      romanization: romanization,
-      translation: translation,
-      active: widget.active,
-      nonDynamic: widget.nonDynamic,
-    );
+    final content = interval != null
+        ? Center(
+            key: ValueKey(('interlude', interval.nextLine)),
+            child: LyricInterludeDots(
+              interval: interval,
+              position: widget.position,
+              geometry: LyricInterludeGeometry(
+                fontSize: scaler.scale(fontSize) * .8,
+                windowHeight: 0,
+                contentWidth: 0,
+              ),
+              color: Colors.white,
+              alignment: alignment,
+            ),
+          )
+        : _PreviewLines(
+            key: ObjectKey(line),
+            line: line,
+            position: widget.position,
+            fontSize: fontSize,
+            secondarySize: secondarySize,
+            secondaryHeight: secondaryHeight,
+            maxLines: maxLines,
+            alignment: alignment,
+            romanization: romanization,
+            translation: translation,
+            active: widget.active,
+            nonDynamic: widget.nonDynamic,
+          );
     final reduced =
         MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled;

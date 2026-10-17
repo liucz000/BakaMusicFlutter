@@ -187,6 +187,44 @@ Remaining: live-scale bright/dark masks, exact anchor spacing and inline
 roman-word layout; this does not declare full PC lyric parity.
 
 
+## Mini cover preview waiting row (2026-10-17)
+
+The portrait and landscape mini lyric previews now receive the existing
+`NativeLyricInterlude` from PlayerPage's follow timeline and paint the shared
+`LyricInterludeDots` instead of holding a sentence throughout an intro/interlude.
+Interval eligibility, breathing, progressive alpha and entrance/exit calculations
+remain in Rust; this change adds no dedicated timer, repeating ticker, ABI or
+parallel timing logic.
+It retains the existing four-second threshold, next-line anticipation and absence
+of a trailing wait.
+
+The compact geometry omits the full lyric viewport's width-proportional vertical
+padding and scales dots to the mini type size, keeping shared margins inside the
+reading window. The preview keeps its document-sized
+reading window, so transport controls and artwork do not move between text and
+dots. The next vocal owns default duet direction; explicit alignment, large text,
+narrow widths and reduced-motion behavior use the existing shared components.
+Pause freezes the position-driven dots. Seeking within the same waiting row
+updates its native phase without creating duplicate AnimatedSwitcher entries;
+replacing the document drops outgoing text/dots immediately. Tapping the waiting
+row still opens the full lyrics through the original preview tap target.
+
+Scope: the desktop overlay is unchanged. A centered, compact waiting indicator
+is a reasonable follow-up, but needs its own overlay timeline, pause/seek and
+stable-window checks; the mini preview change is not desktop implementation proof.
+
+Validation on Windows: 93 Flutter tests across mini_lyric_preview,
+lyric_interlude_dots, player_landscape, flutter_lyric_rendering,
+lyric_secondary_ink, desktop_lyrics and lyric_clock_idle; 22 Rust lyric_render
+tests passed with two manual timings ignored. Four changed Dart files analyze
+and format cleanly. The new real-PlayerPage fixture covers intro, active verse,
+interlude and post-song states in portrait/landscape. Host raster captures in
+ignored `build/mini_waiting_qa` were inspected for row placement and bounds;
+test-font captures are not device typography, physical-device motion or GPU
+performance proof. No Android APK or Apple/device build was performed. Existing
+video_download test-helper warnings remain unrelated.
+
+
 ## Delayed subline and background alpha (2026-10-09)
 
 PC 72864ab dom/lyric-line.ts setTransform and styles/lyric-player.module.css

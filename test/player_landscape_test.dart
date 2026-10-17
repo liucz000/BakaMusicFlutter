@@ -9,6 +9,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_listen_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
+import 'package:baka_music/lyric/lyric_interlude_dots.dart';
 import 'package:baka_music/lyric/lyric_browse_scroll_controller.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/mini_lyric_preview.dart';
@@ -179,7 +180,7 @@ getArtistWorks:async(a)=>{
   if(a.id==='artist-a'&&a.singerMID!=='singer-mid-a') throw Error('lost mid');
   return {isEnd:true,data:[{id:21,title:'Works by '+a.name,artist:a.name}]};
 },
-getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
+getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
 '[00:'+String(i).padStart(2,'0')+'.00]Line '+i+' — landscape lyrics').join('\n')})};
 ''');
     audio = _PlayingAudioPlayer();
@@ -805,6 +806,80 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
       session.dispose();
     },
   );
+
+  testWidgets('immersive preview receives native intro and interlude states', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
+    PlayerService.instance.currentTrack.value = Track(
+      platform: track.platform,
+      id: 99,
+      title: 'Waiting fixture',
+      raw: {
+        'lyric': '[00:05.00]First\n[00:06.00]\n[00:14.00]Second\n[00:15.00]',
+      },
+    );
+    addTearDown(() {
+      PlayerService.instance.currentTrack.value = track;
+      PlayerCoverSettings.instance.value = PlayerCoverStyle.classic;
+    });
+    for (final size in [const Size(390, 844), const Size(844, 390)]) {
+      await mount(tester, size);
+      final preview = find.byKey(const ValueKey('player-cover-lyric-preview'));
+      final dots = find.descendant(
+        of: preview,
+        matching: find.byType(LyricInterludeDots),
+      );
+      final clock = tester
+          .widget<LyricLineTile>(
+            find.byType(LyricLineTile, skipOffstage: false).first,
+          )
+          .clock;
+      final positions = StreamController<Duration>(sync: true);
+      final playing = StreamController<bool>(sync: true);
+      addTearDown(() async {
+        await positions.close();
+        await playing.close();
+      });
+      clock.bind(
+        positionStream: positions.stream,
+        playingStream: playing.stream,
+      );
+      await tester.pump();
+      expect(dots, findsOneWidget);
+      final bounds = tester.getRect(preview);
+      positions.add(const Duration(seconds: 2));
+      await tester.pump();
+      expect(dots, findsOneWidget);
+      expect(tester.widget<MiniLyricPreview>(preview).interlude!.nextLine, 0);
+      await screenshot(tester, 'mini-waiting-intro-${size.width.toInt()}');
+      positions.add(const Duration(seconds: 5));
+      await tester.pump();
+      expect(dots, findsNothing);
+      expect(
+        find.descendant(of: preview, matching: find.text('First')),
+        findsOneWidget,
+      );
+      positions.add(const Duration(seconds: 7));
+      await tester.pump();
+      expect(dots, findsOneWidget);
+      expect(tester.widget<MiniLyricPreview>(preview).interlude!.nextLine, 1);
+      expect(tester.getRect(preview), bounds);
+      positions.add(const Duration(seconds: 14));
+      await tester.pump();
+      expect(dots, findsNothing);
+      expect(
+        find.descendant(of: preview, matching: find.text('Second')),
+        findsOneWidget,
+      );
+      positions.add(const Duration(seconds: 16));
+      await tester.pump();
+      expect(dots, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 
   testWidgets(
     'immersive preview follows the clock and controls slide with cover',

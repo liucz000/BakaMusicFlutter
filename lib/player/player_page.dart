@@ -933,6 +933,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
             position: _clock.lyricPosition,
             active: active >= 0,
             nonDynamic: _nativeTimeline.isNonDynamic,
+            interlude: _interlude,
             display: _lyricDisplay,
             compact: compact,
           );

@@ -1,5 +1,7 @@
 import 'package:baka_music/data/lyric/lyric_line.dart';
 import 'package:baka_music/lyric/karaoke_text.dart';
+import 'package:baka_music/lyric/lyric_interlude_dots.dart';
+import 'package:baka_music/lyric/native_lyric_timeline.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/mini_lyric_preview.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +44,7 @@ void main() {
     double scale = 1,
     double width = 320,
     LyricDisplayOptions display = const LyricDisplayOptions(),
+    NativeLyricInterlude? interlude,
   }) => tester.pumpWidget(
     MaterialApp(
       home: MediaQuery(
@@ -67,6 +70,7 @@ void main() {
                       onTap: () => taps++,
                       display: display,
                       compact: compact,
+                      interlude: interlude,
                     ),
                   ),
                   const SizedBox(key: ValueKey('transport'), height: 48),
@@ -78,6 +82,192 @@ void main() {
       ),
     ),
   );
+
+  for (final compact in [false, true]) {
+    testWidgets('waiting dots retain preview bounds and taps: $compact', (
+      tester,
+    ) async {
+      final timeline = NativeLyricFollowTimeline();
+      addTearDown(timeline.dispose);
+      lines = [
+        LyricLine(
+          startTime: const Duration(seconds: 5),
+          lineDuration: const Duration(seconds: 1),
+          text: 'First',
+        ),
+        LyricLine(
+          startTime: const Duration(seconds: 14),
+          lineDuration: const Duration(seconds: 1),
+          text: 'Second',
+          isDuet: true,
+        ),
+      ];
+      timeline.setLines(lines);
+      await show(tester, 0, compact: compact, reduced: true);
+      final bounds = tester.getRect(find.byType(MiniLyricPreview));
+      final transport = tester.getRect(find.byKey(const ValueKey('transport')));
+      final intro = timeline.at(Duration.zero).interlude!;
+      await show(tester, 0, compact: compact, reduced: true, interlude: intro);
+      expect(find.byType(LyricInterludeDots), findsOneWidget);
+      expect(find.text('First'), findsNothing);
+      expect(tester.getRect(find.byType(MiniLyricPreview)), bounds);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('transport'))),
+        transport,
+      );
+      position.value = const Duration(seconds: 2);
+      await tester.pump();
+      expect(
+        tester
+            .widget<LyricInterludeDots>(find.byType(LyricInterludeDots))
+            .interval,
+        intro,
+      );
+      expect(tester.binding.transientCallbackCount, 0);
+      await tester.tap(find.byType(MiniLyricPreview));
+      expect(taps, 1);
+      position.value = const Duration(seconds: 5);
+      await show(
+        tester,
+        0,
+        compact: compact,
+        reduced: true,
+        interlude: timeline.at(position.value).interlude,
+      );
+      expect(find.byType(LyricInterludeDots), findsNothing);
+      expect(find.text('First'), findsOneWidget);
+      position.value = const Duration(seconds: 7);
+      await show(
+        tester,
+        0,
+        compact: compact,
+        reduced: true,
+        interlude: timeline.at(position.value).interlude,
+      );
+      final dots = tester.widget<LyricInterludeDots>(
+        find.byType(LyricInterludeDots),
+      );
+      expect(dots.alignment, TextAlign.right);
+      expect(dots.interval.nextLine, 1);
+      expect(find.text('First'), findsNothing);
+      position.value = const Duration(seconds: 14);
+      await show(
+        tester,
+        1,
+        compact: compact,
+        reduced: true,
+        interlude: timeline.at(position.value).interlude,
+      );
+      expect(find.byType(LyricInterludeDots), findsNothing);
+      expect(find.text('Second'), findsOneWidget);
+      expect(timeline.at(const Duration(seconds: 16)).interlude, isNull);
+      expect(tester.getRect(find.byType(MiniLyricPreview)), bounds);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('waiting dots breathe from position and freeze while paused', (
+    tester,
+  ) async {
+    const interval = NativeLyricInterlude(1, 0, 12, 1);
+    await show(tester, 0, interlude: interval);
+    position.value = const Duration(seconds: 3);
+    await tester.pump();
+    final dot = find.byKey(const ValueKey('interlude-dot-0'));
+    final opacity = tester.widget<Opacity>(dot).opacity;
+    final rect = tester.getRect(dot);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<Opacity>(dot).opacity, opacity);
+    expect(tester.getRect(dot), rect);
+    expect(tester.binding.transientCallbackCount, 0);
+    position.value = const Duration(milliseconds: 3750);
+    await tester.pump();
+    expect(tester.widget<Opacity>(dot).opacity, isNot(opacity));
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('seeking within waiting updates phase without duplicate dots', (
+    tester,
+  ) async {
+    await show(tester, 0, interlude: const NativeLyricInterlude(1, 0, 12, 1));
+    position.value = const Duration(seconds: 3);
+    await tester.pump();
+    await show(
+      tester,
+      0,
+      interlude: const NativeLyricInterlude(1, 3.02, 12, 1),
+    );
+    expect(find.byType(LyricInterludeDots), findsOneWidget);
+    expect(
+      tester
+          .widget<LyricInterludeDots>(find.byType(LyricInterludeDots))
+          .interval
+          .start,
+      3.02,
+    );
+    expect(tester.binding.transientCallbackCount, 0);
+    await show(tester, 1);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text(lines[1].text), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 360));
+    expect(find.byType(LyricInterludeDots), findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('waiting dots fit narrow large type and honor alignment', (
+    tester,
+  ) async {
+    for (final compact in [false, true]) {
+      for (final alignment in [
+        TextAlign.left,
+        TextAlign.center,
+        TextAlign.right,
+      ]) {
+        await show(
+          tester,
+          0,
+          compact: compact,
+          reduced: true,
+          width: 90,
+          scale: 2,
+          interlude: const NativeLyricInterlude(1, 0, 12, 1),
+          display: LyricDisplayOptions(
+            alignment: alignment,
+            translation: false,
+            romaji: false,
+          ),
+        );
+        final dots = tester.widget<LyricInterludeDots>(
+          find.byType(LyricInterludeDots),
+        );
+        expect(dots.alignment, alignment);
+        position.value = const Duration(seconds: 3);
+        await tester.pump();
+        final bounds = tester.getRect(find.byType(MiniLyricPreview));
+        for (var index = 0; index < 3; index++) {
+          final rect = tester.getRect(
+            find.byKey(ValueKey('interlude-dot-$index')),
+          );
+          expect(rect.left, greaterThanOrEqualTo(bounds.left));
+          expect(rect.right, lessThanOrEqualTo(bounds.right));
+          expect(rect.top, greaterThanOrEqualTo(bounds.top));
+          expect(rect.bottom, lessThanOrEqualTo(bounds.bottom));
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('new document removes outgoing waiting dots immediately', (
+    tester,
+  ) async {
+    await show(tester, 0, interlude: const NativeLyricInterlude(1, 0, 12, 1));
+    lines = [LyricLine(startTime: Duration.zero, text: 'Replacement')];
+    await show(tester, 0);
+    expect(find.byType(LyricInterludeDots), findsNothing);
+    expect(find.text('Replacement'), findsOneWidget);
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 
   testWidgets(
     'compact lyrics default left and preserve alignment preferences',
