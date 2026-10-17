@@ -1,5 +1,33 @@
 # 性能优化记录
 
+## 2026-10-17：歌词字形规划的增量 UTF-16 偏移
+
+`rust/crates/baka-ffi/src/lyric_render.rs` 的 `glyph_plan` 原来为每个匹配的词重新统计从行首到词起点的 UTF-16 长度。对于长行／大量逐字片段，前缀会被重复扫描，偏移统计累计呈二次增长。现同时维护 UTF-8 游标与 UTF-16 游标，只统计新跳过的文本，复用字形遍历已经算出的词尾偏移；这部分扫描随文本长度线性增长，不增加全局缓存或持久内存。
+
+改动只消除 Rust 字形规划中的重复工作。Flutter 字形塑形、纹理分辨率、逐字时间、渐变、模糊、弹簧、动画频率及背景均不修改，生产仍不启用 `native-lyric-renderer`。匹配／trim 回退规则、未匹配词的索引、UTF-16 选区、字素簇划分和时间取整保持不变。
+
+回归测试保留修改前的前缀扫描算法作为对照，比较完整规划结果；覆盖组合字符、ZWJ emoji、非 BMP 字符、词间空白／未配时文本、重复词、空词、未匹配词、trim 回退、零／负时长及千词长行。另提供默认忽略的主机计时对照，不以墙钟阈值作为 CI 成败条件。
+
+复现：`cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi glyph_plan_prefix_scan_measurement --lib -- --ignored --nocapture`。该命令比较同一进程内的新旧算法，计时不包含构造输入及结果等价断言，包含规划结果分配和释放；长行是压力样本，不代表普通歌词每行长度或整机性能。
+
+Windows 主机 Rust 1.99.0 debug 对照（每组 20 次，第二次运行）：
+
+| 单行词数 | 原前缀扫描 | 增量偏移 |
+| --- | --- | --- |
+| 100 | 13.969 ms | 6.9703 ms |
+| 1000 | 739.3765 ms | 62.4504 ms |
+| 4000 | 44597.3746 ms | 260.4381 ms |
+
+千词压力样本累计耗时约减少 92%；数据为主机单次 debug 测量，存在运行波动，不外推为手机 release 帧率／启动速度／功耗改善，不承诺普通短行也有相同比例收益。未生成 APK、未做真机或 iOS 验证。
+
+验证记录：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi lyric_render --lib -- --nocapture`：21 项通过，1 项手动计时测试默认忽略；显式计时测试通过。
+- `cargo +1.99.0 build --manifest-path rust/Cargo.toml -p baka-ffi`：成功，更新被忽略的 Windows 测试 DLL；没有开启归档渲染特性。
+- `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/native_lyric_math_test.dart test/flutter_lyric_rendering_test.dart test/lyric_performance_test.dart test/lyric_group_timeline_test.dart test/lyric_paint_animation_test.dart`：29 项通过，覆盖像素／渐变／光晕、复杂文本、时序、60／120 Hz 下纹理复用和无逐帧 Widget 重建。
+- 设置 `NO_PROXY=127.0.0.1,localhost,::1` 的 Rust workspace lib 检查中，core、crypto、ffi、local-library 均通过；plugin-host 的 `host::tests::axios_end_to_end` 因本机 HTTP 请求失败，单独定向复测通过，但 `-p baka-plugin-host -p baka-proxy` 组合复测仍失败（其余 61 项通过）。随后 proxy 单独检查 3 项通过。未修改该网络链路，也未修复组合运行失败；不能记作 Rust 全量通过。
+- 变更文件独立 rustfmt 检查及 `git diff --check` 通过。crate 级 fmt 检查暴露既有 `playback.rs` 测试排版差异，未修改不相关文件。verify-change／verify-quality 脚本仍因用户目录 ESM／CommonJS 配置冲突不能运行；不声称辅助扫描通过。
+
 ## 2026-10-11：约束与排查范围
 
 本轮以消除重复工作为目标，不降低封面分辨率、歌词排版／逐字效果、流动背景、模糊、转场或动画频率，不改变歌曲身份、队列所有权、进度保存频率和来源授权。主机算法／操作次数验证不等于真机帧率、功耗或启动时间证明。

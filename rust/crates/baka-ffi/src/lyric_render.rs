@@ -9,6 +9,7 @@ mod lyric_follow;
 fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
     let text = input["text"].as_str().unwrap_or("");
     let mut cursor = 0;
+    let mut utf16_cursor = 0;
     let mut plan = Vec::new();
     for (index, w) in input["words"].as_array().into_iter().flatten().enumerate() {
         let source = w["text"].as_str().unwrap_or("");
@@ -27,7 +28,7 @@ fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
         let time = w["start"].as_f64().unwrap_or(0.);
         let graphemes: Vec<_> = source.graphemes(true).collect();
         let count = graphemes.len();
-        let mut offset = text[..start].encode_utf16().count();
+        let mut offset = utf16_cursor + text[cursor..start].encode_utf16().count();
         let glyphs: Vec<_> = graphemes
             .iter()
             .enumerate()
@@ -42,6 +43,7 @@ fn glyph_plan(input: &serde_json::Value) -> Vec<serde_json::Value> {
             .collect();
         plan.push(serde_json::json!({"word":index,"glyphs":glyphs}));
         cursor = start + source.len();
+        utf16_cursor = offset;
     }
     plan
 }
@@ -207,6 +209,102 @@ pub unsafe extern "C" fn baka_lyric_word_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn prefix_scan_reference(input: &serde_json::Value) -> Vec<serde_json::Value> {
+        let text = input["text"].as_str().unwrap_or("");
+        let mut cursor = 0;
+        let mut plan = Vec::new();
+        for (index, word) in input["words"].as_array().into_iter().flatten().enumerate() {
+            let source = word["text"].as_str().unwrap_or("");
+            let (start, source) =
+                if let Some(found) = text[cursor..].find(source).filter(|_| !source.is_empty()) {
+                    (cursor + found, source)
+                } else if let Some(found) = text[cursor..]
+                    .find(source.trim())
+                    .filter(|_| !source.trim().is_empty())
+                {
+                    (cursor + found, source.trim())
+                } else {
+                    continue;
+                };
+            let duration = word["duration"].as_f64().unwrap_or(0.).max(0.);
+            let time = word["start"].as_f64().unwrap_or(0.);
+            let graphemes: Vec<_> = source.graphemes(true).collect();
+            let count = graphemes.len();
+            let mut offset = text[..start].encode_utf16().count();
+            let glyphs: Vec<_> = graphemes
+                .iter()
+                .enumerate()
+                .map(|(index, grapheme)| {
+                    let end = offset + grapheme.encode_utf16().count();
+                    let begin = (duration * index as f64 / count as f64).round();
+                    let finish = (duration * (index + 1) as f64 / count as f64).round();
+                    let value = serde_json::json!([offset, end, time + begin, finish - begin]);
+                    offset = end;
+                    value
+                })
+                .collect();
+            plan.push(serde_json::json!({"word":index,"glyphs":glyphs}));
+            cursor = start + source.len();
+        }
+        plan
+    }
+
+    fn large_glyph_input(count: usize) -> serde_json::Value {
+        serde_json::json!({
+            "text": "前奏🙂 ".to_owned() + &"a\u{301}👩‍💻字 / ".repeat(count),
+            "words": (0..count).map(|index| serde_json::json!({
+                "text": "a\u{301}👩‍💻字", "start": index * 9001, "duration": 9001,
+            })).collect::<Vec<_>>()
+        })
+    }
+
+    #[test]
+    fn glyph_plan_matches_prefix_scan_with_skipped_and_trimmed_words() {
+        for text in ["前奏🙂 a\u{301}👩‍💻字 / 字 tail", "字字", "", " a\u{301} "] {
+            let input = serde_json::json!({"text":text,"words":[
+                {"text":"missing", "duration":100},
+                {"text":""}, {"text":"   "},
+                {"text":" a\u{301} ", "start":7, "duration":1001},
+                {"text":"unmatched between valid words"},
+                {"text":"👩‍💻", "start":1008, "duration":0},
+                {"text":" 字 ", "start":1008, "duration":-1},
+                {"text":"字", "start":1009, "duration":17},
+                {"text":"tail", "start":1026}
+            ]});
+            assert_eq!(
+                serde_json::to_vec(&glyph_plan(&input)).unwrap(),
+                serde_json::to_vec(&prefix_scan_reference(&input)).unwrap()
+            );
+        }
+        let input = large_glyph_input(1000);
+        assert_eq!(glyph_plan(&input), prefix_scan_reference(&input));
+    }
+
+    #[test]
+    #[ignore = "host timing comparison; run explicitly with --ignored --nocapture"]
+    fn glyph_plan_prefix_scan_measurement() {
+        for count in [100, 1000, 4000] {
+            let input = large_glyph_input(count);
+            assert_eq!(glyph_plan(&input), prefix_scan_reference(&input));
+            for (label, planner) in [
+                (
+                    "prefix",
+                    prefix_scan_reference as fn(&serde_json::Value) -> Vec<serde_json::Value>,
+                ),
+                ("incremental", glyph_plan),
+            ] {
+                let started = std::time::Instant::now();
+                for _ in 0..20 {
+                    std::hint::black_box(planner(std::hint::black_box(&input)));
+                }
+                eprintln!(
+                    "glyph plan: words={count} runs=20 {label}={:?}",
+                    started.elapsed()
+                );
+            }
+        }
+    }
     #[test]
     fn secondary_ink_preserves_roles_and_normalizes_base_alpha_once() {
         for primary in [0., 0.2, 0.4, 0.7, 1.] {
