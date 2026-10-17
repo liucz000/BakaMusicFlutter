@@ -1145,6 +1145,16 @@ const english = <String, String>{
   "暂时无法取消，请稍后重试": "Couldn't cancel the timer. Please try again.",
   "定时停止未完成，请手动停止播放":
       "The sleep timer couldn't finish. Please stop playback manually.",
+  "睡眠定时": "Sleep timer",
+  "让声音陪你入睡": "Drift off with your favorite sounds",
+  "剩余时间": "Time remaining",
+  "到时停止播放并退出应用，播放进度会为你保留。": "Playback stops and the app closes when time is up. Your listening progress is saved.",
+  "到时停止播放，播放进度会为你保留。":
+      "Playback stops when time is up. Your listening progress is saved.",
+  "播放多久": "How long would you like to listen?",
+  "选择新时长后，点击重新计时": "Choose a duration, then tap Restart timer.",
+  "选好时长，安心听歌或听书": "Set a duration and settle in with music or an audiobook.",
+  "暂停、切歌或离开此页，计时都会继续；仅本次有效。": "The timer keeps running if you pause, change tracks or leave this page. It applies to this session only.",
 };
 const traditionalChinese = <String, String>{
   "播放页外观": "播放頁外觀",
@@ -2248,4 +2258,13 @@ const traditionalChinese = <String, String>{
   "暂时无法开启，请稍后重试": "暫時無法開啟，請稍後重試",
   "暂时无法取消，请稍后重试": "暫時無法取消，請稍後重試",
   "定时停止未完成，请手动停止播放": "定時停止未完成，請手動停止播放",
+  "睡眠定时": "睡眠定時",
+  "让声音陪你入睡": "讓聲音陪你入睡",
+  "剩余时间": "剩餘時間",
+  "到时停止播放并退出应用，播放进度会为你保留。": "到時停止播放並退出應用，播放進度會為你保留。",
+  "到时停止播放，播放进度会为你保留。": "到時停止播放，播放進度會為你保留。",
+  "播放多久": "播放多久",
+  "选择新时长后，点击重新计时": "選擇新時長後，點擊重新計時",
+  "选好时长，安心听歌或听书": "選好時長，安心聽歌或聽書",
+  "暂停、切歌或离开此页，计时都会继续；仅本次有效。": "暫停、切歌或離開此頁，計時都會繼續；僅本次有效。",
 };

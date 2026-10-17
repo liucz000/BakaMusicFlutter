@@ -40,12 +40,13 @@ import '../widgets/quality_abbreviation.dart';
 import '../rust/bridge.dart';
 import '../services/player_service.dart';
 import '../services/sleep_timer_service.dart';
-import '../features/settings/sleep_timer_preference.dart';
+import '../features/settings/sleep_timer_page.dart';
 import '../widgets/track_quality_picker.dart';
 import '../widgets/audio_playback_details.dart';
 import '../widgets/track_artwork.dart';
 import '../widgets/music_video_badge.dart';
 import '../widgets/track_actions.dart';
+import '../widgets/baka_menu.dart';
 import 'player_seek_slider.dart';
 import 'player_time_labels.dart';
 import '../services/library_service.dart';
@@ -710,30 +711,13 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     ),
                   ),
           ),
-          ListenableBuilder(
-            listenable: SleepTimerService.instance,
-            builder: (context, _) => IconButton(
-              tooltip:
-                  '${tr("定时停止")} · ${sleepTimerLabel(SleepTimerService.instance)}',
-              icon: Icon(
-                SleepTimerService.instance.remaining == null
-                    ? Icons.bedtime_outlined
-                    : Icons.bedtime_rounded,
-              ),
-              onPressed: SleepTimerService.instance.busy
-                  ? null
-                  : () => showSleepTimerSheet(context),
-            ),
-          ),
           if (!_immersiveCover &&
               (!widget.localWorkspace || track?.isLocal == true))
             IconButton(
               tooltip: tr("歌曲选项"),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: const Icon(Icons.more_vert_rounded),
-              onPressed: track == null
-                  ? null
-                  : () => showTrackActions(context, track, fromPlayer: true),
+              onPressed: track == null ? null : () => _showPlayerActions(track),
             ),
         ],
       ),
@@ -751,6 +735,24 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     unawaited(openPlayerQueue(context, localWorkspace: widget.localWorkspace));
   }
 
+  Future<void> _showPlayerActions(Track track) => showTrackActions(
+    context,
+    track,
+    fromPlayer: true,
+    extraItems: [
+      BakaMenuItem(
+        'sleepTimer',
+        tr('定时停止'),
+        icon: Icons.timer_outlined,
+        summary: sleepTimerLabel(SleepTimerService.instance),
+        enabled: !SleepTimerService.instance.busy,
+      ),
+    ],
+    onExtraAction: (action) async {
+      if (action == 'sleepTimer' && mounted) await openSleepTimerPage(context);
+    },
+  );
+
   Widget _landscapeDetails(Track? track, VoidCallback showCover) =>
       LandscapeSongDetails(
         track: track,
@@ -765,7 +767,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           ),
         ),
         onMore: track != null && (!widget.localWorkspace || track.isLocal)
-            ? () => showTrackActions(context, track, fromPlayer: true)
+            ? () => _showPlayerActions(track)
             : null,
       );
 
@@ -848,9 +850,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
               tooltip: tr('歌曲选项'),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: const Icon(Icons.more_horiz_rounded),
-              onPressed: track == null
-                  ? null
-                  : () => showTrackActions(context, track, fromPlayer: true),
+              onPressed: track == null ? null : () => _showPlayerActions(track),
             ),
         ],
       ),

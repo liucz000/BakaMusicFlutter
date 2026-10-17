@@ -105,12 +105,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final cards = <String, BakaCard>{};
         for (final title in [
-          '定时停止',
           '播放通知设置',
           '后台播放电池设置',
           '蓝牙歌词',
           '与其他应用同时播放',
+          '定时停止',
         ]) {
           await tester.scrollUntilVisible(
             find.text(title),
@@ -124,7 +125,14 @@ void main() {
             ),
             findsOneWidget,
           );
+          cards[title] = tester.widget<BakaCard>(
+            find.ancestor(
+              of: find.text(title),
+              matching: find.byType(BakaCard),
+            ),
+          );
         }
+        expect(cards['定时停止'], isNot(same(cards['播放通知设置'])));
         final mixing = tester.widget<AudioMixingPreference>(
           find.byType(AudioMixingPreference),
         );

@@ -14,6 +14,7 @@ import '../settings/audio_mixing_preference.dart';
 import '../../services/audio_mixing_settings.dart';
 import '../settings/bluetooth_lyric_preference.dart';
 import '../../services/bluetooth_lyric_service.dart';
+import '../../services/background_playback.dart';
 import '../settings/workspace_preferences.dart';
 import '../settings/about_page.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -40,14 +41,15 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
         padding: insets + const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
           const WorkspacePreferences(),
-          ...[
+          if (BackgroundPlayback.supported ||
+              BluetoothLyricService.supported ||
+              AudioMixingSettings.supported) ...[
             MiuixSmallTitle(tr('播放')),
             BakaCard(
               insideMargin: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SleepTimerPreference(),
                   BackgroundPlaybackPreferences(
                     onOpened: () => setState(() => _playbackError = null),
                     onError: (message) =>
@@ -82,6 +84,7 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
               ),
             ),
           ],
+          const SleepTimerSettingsSection(),
           if (DesktopLyricService.supported) ...[
             MiuixSmallTitle(tr('桌面歌词')),
             const DesktopLyricPreferences(),

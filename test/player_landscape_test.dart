@@ -1008,10 +1008,80 @@ getLyric:async()=>({rawLrc:Array.from({length:60},(_,i)=>
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.byTooltip('歌曲选项').hitTestable());
         await waitFor(tester, find.text('加入歌单'));
-        await tester.binding.handlePopRoute();
         await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byIcon(Icons.bedtime_outlined), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text('定时停止'),
+          150,
+          scrollable: find
+              .ancestor(
+                of: find.text('加入歌单'),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('定时停止'));
+        await waitFor(tester, find.text('让声音陪你入睡'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('让声音陪你入睡'), findsOneWidget);
+        expect(find.text('开始计时'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('让声音陪你入睡'), findsNothing);
         expect(find.byTooltip('播放页设置').hitTestable(), findsOneWidget);
         expect(player.currentTrack.value, same(current));
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final style in PlayerCoverStyle.values) {
+    testWidgets(
+      'portrait more opens sleep timer without changing playback: $style',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        PlayerCoverSettings.instance.value = style;
+        addTearDown(
+          () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+        );
+        final player = PlayerService.instance;
+        player.currentTrack.value = track;
+        final operations = [
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ];
+        await mount(tester, const Size(390, 844));
+        expect(find.byIcon(Icons.bedtime_outlined), findsNothing);
+        expect(find.byIcon(Icons.bedtime_rounded), findsNothing);
+        await tester.tap(find.byTooltip('歌曲选项').hitTestable());
+        await waitFor(tester, find.text('定时停止'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.ensureVisible(find.text('定时停止'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('定时停止'));
+        await waitFor(tester, find.text('让声音陪你入睡'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('让声音陪你入睡'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('让声音陪你入睡'), findsNothing);
+        expect(find.text('加入歌单'), findsNothing);
+        expect(find.byTooltip('歌曲选项').hitTestable(), findsOneWidget);
+        expect(player.currentTrack.value, same(track));
         expect([
           audio.plays,
           audio.pauses,

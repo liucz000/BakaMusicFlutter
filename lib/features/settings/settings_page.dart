@@ -512,7 +512,6 @@ class _SettingsPageState extends State<SettingsPage> {
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
-              const SleepTimerPreference(),
               BackgroundPlaybackPreferences(
                 onError: widget.snackbarHost.showSnackbar,
               ),
@@ -565,6 +564,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
+        const SleepTimerSettingsSection(),
         if (Platform.isIOS) ...[
           MiuixSmallTitle(tr('安装与续签')),
           BakaCard(
