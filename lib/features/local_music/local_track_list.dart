@@ -537,7 +537,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   void _beginPlayback() {
     _playing = true;
-    if (_playFailed || _snapshotTooLarge) {
+    if (widget.pinnedSearch || _playFailed || _snapshotTooLarge) {
       setState(() {
         _playFailed = false;
         _snapshotTooLarge = false;
@@ -545,8 +545,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
+  void _endPlayback() {
+    _playing = false;
+    if (mounted && widget.pinnedSearch) setState(() {});
+  }
+
   Future<void> _playSnapshot() async {
-    if (_playing || _loading) return;
+    if (_playing || _loading || (widget.pinnedSearch && _failed)) return;
     final request = _request;
     final isCurrentIntent = LocalPlaybackIntent.capture(context);
     final library = widget.library;
@@ -555,9 +560,15 @@ class _LocalTrackListState extends State<LocalTrackList> {
     final album = widget.album;
     final folder = widget.folder;
     final sourceId = widget.source;
+    final songs = widget.pinnedSearch;
     _beginPlayback();
     try {
-      final snapshot = sourceId != null && folder != null
+      final snapshot = songs
+          ? await library.browsePlayback(
+              source: sourceId,
+              query: _query.isEmpty ? null : _query,
+            )
+          : sourceId != null && folder != null
           ? await library.folderPlayback(sourceId, folder.directoryId)
           : sourceId != null && album != null
           ? await library.albumPlayback(sourceId, album.key)
@@ -574,7 +585,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
             title: Text(tr('暂无可播放曲目')),
             content: Text(
               tr(
-                folder != null
+                songs
+                    ? '没有可播放的歌曲，当前队列保持不变。'
+                    : folder != null
                     ? '文件夹曲目为空或来源暂不可用，当前队列保持不变。'
                     : album != null
                     ? '专辑曲目为空或来源暂不可用，当前队列保持不变。'
@@ -597,7 +610,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            folder != null
+            songs
+                ? tr('播放全部')
+                : folder != null
                 ? tr('播放文件夹全部曲目')
                 : album != null
                 ? tr('播放整张专辑')
@@ -629,10 +644,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
           confirmed != true) {
         return;
       }
-      final source = await library.source(snapshot.tracks.first.asset.sourceId);
-      if (!mounted || !isCurrentIntent() || request != _request) return;
-      if (source.availability != LocalSourceAvailability.available) {
-        throw StateError('local_snapshot_source_unavailable');
+      for (final sourceId
+          in snapshot.tracks.map((entry) => entry.asset.sourceId).toSet()) {
+        final source = await library.source(sourceId);
+        if (!mounted || !isCurrentIntent() || request != _request) return;
+        if (source.availability != LocalSourceAvailability.available) {
+          throw StateError('local_snapshot_source_unavailable');
+        }
       }
       await onPlayQueue(
         snapshot.tracks
@@ -659,13 +677,14 @@ class _LocalTrackListState extends State<LocalTrackList> {
           _snapshotTooLarge =
               error is RustBridgeException &&
               (error.message.contains('local_library_favorites_too_large') ||
+                  error.message.contains('local_library_browse_too_large') ||
                   error.message.contains('local_library_artist_too_large') ||
                   error.message.contains('local_library_album_too_large') ||
                   error.message.contains('local_library_folder_too_large'));
         });
       }
     } finally {
-      _playing = false;
+      _endPlayback();
     }
   }
 
@@ -711,7 +730,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         setState(() => _playFailed = true);
       }
     } finally {
-      _playing = false;
+      _endPlayback();
     }
   }
 
@@ -796,7 +815,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
                             Text(
                               tr(
                                 _snapshotTooLarge
-                                    ? (widget.folder != null
+                                    ? (widget.pinnedSearch
+                                          ? '歌曲较多，请缩小搜索范围或选择单曲播放。当前队列保持不变。'
+                                          : widget.folder != null
                                           ? '文件夹曲目过多，请选择单曲播放。当前队列保持不变。'
                                           : widget.album != null
                                           ? '专辑曲目过多，请选择单曲播放。当前队列保持不变。'
@@ -823,6 +844,33 @@ class _LocalTrackListState extends State<LocalTrackList> {
                               ),
                               minHeight: 48,
                               onPressed: _loading ? null : _playSnapshot,
+                            ),
+                          if (widget.pinnedSearch && widget.onPlayQueue != null)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    tr('{0} 首', [_itemCount]),
+                                    style: theme.textStyles.footnote1,
+                                  ),
+                                ),
+                                FilledButton.icon(
+                                  onPressed:
+                                      _loading ||
+                                          _failed ||
+                                          _playing ||
+                                          _itemCount == 0
+                                      ? null
+                                      : _playSnapshot,
+                                  icon: const Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 20,
+                                  ),
+                                  label: Text(
+                                    tr(_query.isEmpty ? '播放全部' : '播放搜索结果'),
+                                  ),
+                                ),
+                              ],
                             ),
                           if (widget.artist == null &&
                               widget.album == null &&

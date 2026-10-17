@@ -589,6 +589,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                 ],
                 ...LibraryOverviewSections(
+                  onCreatePlaylist: () => _openPlaylistEditor(),
                   favoriteCount: _favorites.length,
                   historyCount: _history.length,
                   stats: _stats,

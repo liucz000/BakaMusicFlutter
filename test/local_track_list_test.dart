@@ -41,6 +41,18 @@ LocalMetadataEntry entry(
 });
 
 class Library extends Fake implements LocalLibraryService {
+  String? snapshotSource;
+  int browseSnapshots = 0;
+  @override
+  Future<LocalPlaylistPlayback> browsePlayback({
+    String? source,
+    String? query,
+  }) {
+    browseSnapshots++;
+    snapshotSource = source;
+    return favoritesPlayback(query: query);
+  }
+
   String? snapshotQuery;
   Completer<LocalPlaylistPlayback>? snapshotPending;
   bool emptySnapshot = false;
@@ -359,6 +371,7 @@ Widget host(
   Future<void> Function(List<Track>)? playQueue,
   int revision = 0,
   bool allSources = false,
+  bool pinnedSearch = false,
 }) => MiuixSystemTheme(
   child: MaterialApp(
     home: Scaffold(
@@ -367,6 +380,7 @@ Widget host(
         source: source,
         revision: revision,
         allSources: allSources,
+        pinnedSearch: pinnedSearch,
         onPlay: play ?? (_) async {},
         onPlayQueue: playQueue,
       ),
@@ -375,6 +389,59 @@ Widget host(
 );
 
 void main() {
+  testWidgets(
+    'music play all snapshots the full result and requires queue confirmation',
+    (tester) async {
+      final library = Library();
+      final queues = <List<Track>>[];
+      await tester.pumpWidget(
+        host(
+          library,
+          pinnedSearch: true,
+          playQueue: (tracks) async => queues.add(tracks),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(queues, isEmpty);
+      await tester.tap(find.text('播放全部'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('60 首歌曲，跳过 2 首'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(queues, isEmpty);
+      final search = find.byKey(const ValueKey('local-library-search'));
+      await tester.enterText(search, 'needle');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('播放搜索结果'));
+      await tester.pumpAndSettle();
+      expect(library.snapshotSource, 's');
+      expect(library.snapshotQuery, 'needle');
+      await tester.tap(find.text('开始播放'));
+      await tester.pumpAndSettle();
+      expect(queues.single.length, 60);
+      expect(library.browseSnapshots, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('leaving Music rejects a late play all snapshot', (tester) async {
+    final library = Library()
+      ..snapshotPending = Completer<LocalPlaylistPlayback>();
+    var queues = 0;
+    await tester.pumpWidget(
+      host(library, pinnedSearch: true, playQueue: (_) async => queues++),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放全部'));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    library.snapshotPending!.complete(
+      LocalPlaylistPlayback.fromJson({'tracks': [], 'skipped': 0}),
+    );
+    await tester.pumpAndSettle();
+    expect(queues, 0);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'alphabetic revisits and refresh reuse covers beyond the first page',
     (tester) async {

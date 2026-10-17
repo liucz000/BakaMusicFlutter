@@ -1,5 +1,14 @@
 # 本地音乐 P0 产品交付复盘与收尾计划
 
+## 2026-10-18：本地四页收听流程整合
+
+- 对应已有 P0「添加原目录→找到音乐→播放完整结果→整理收藏→维护来源」门槛，不扩展新的 P1 能力。此前目录移除、缺失清理和扫描提示修复见 `2fbab94`；本提交完成全部音乐默认范围、跨目录分类、根列表播放全部、首页与共享歌单空态的产品整合。
+- 原生排序与搜索结果生成完整有界播放快照，用户确认后才替换队列；离线来源跳过并解释，取消、超限、失败和离页均不擅自播放。分类精确保留来源和原始键，详情实际复用共享 CollectionView / CollectionPageFrame。
+- 回归中发现播放等待触发无必要列表重建，已限制根页按钮刷新，集合详情保持原有行实例和播放全部样式；顶部真实下拉恢复导航，程序回顶不误触发。
+- 验证：`cargo +1.99.0 test -p baka-local-library --manifest-path rust/Cargo.toml`（75 通过、1 忽略）；`cargo +1.99.0 test -p baka-ffi --manifest-path rust/Cargo.toml`（295 通过、3 忽略），同工具链构建 baka-ffi 成功。变更 Dart 文件定向分析无问题，`git diff --check` 通过。
+- `D:\flutter\bin\flutter.bat test` 定向运行 local_browse_page、local_library_service、local_music_view、local_playlists_page、local_track_list、scroll_navigation、local_library_overview、local_listen_recovery、local_import_panel、local_source_management_page、app_page_transitions、secondary_navigation、adaptive_detail_workspace_transition、local_collection_detail、local_collection_stability、local_all_favorites、local_source_browser、localization 的测试文件，共 209 项通过。
+- 主机明暗主题预览仅验证页面组合，字体缺失不得当作设备视觉证据；本轮无连接 Android 设备，不宣称权限、外置卷、真实播放和完整 P0 验收完成。下一步按原冻结矩阵进行设备验证，不继续扩张 P0。
+
 ## 2026-10-10：自然顶栏的程序回顶回归
 
 - 在真实工作区祖先下补测标题已被手势折叠后继续输入，复现了查询结果 jumpTo(0) 再展开顶栏的问题。仅隔离固定搜索结果回顶的同步通知；不屏蔽浏览手势、惯性、字母导航或其他页面，也不强制固定顶栏。

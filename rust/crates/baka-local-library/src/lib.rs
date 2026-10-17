@@ -8,6 +8,7 @@ use uuid::Uuid;
 mod albums;
 pub mod alphabetic;
 mod artists;
+mod collections;
 pub mod directory;
 pub mod directory_import;
 mod favorites;
@@ -53,6 +54,8 @@ pub enum Error {
     ArtistTooLarge,
     #[error("local_library_album_too_large")]
     AlbumTooLarge,
+    #[error("local_library_browse_too_large")]
+    BrowseTooLarge,
     #[error("local_library_folder_too_large")]
     FolderTooLarge,
     #[error("local_library_source_unavailable")]

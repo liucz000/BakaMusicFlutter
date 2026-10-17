@@ -4,6 +4,7 @@ import 'package:baka_music/l10n/strings.dart';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_music_view.dart';
+import 'package:baka_music/features/local_music/local_browse_page.dart';
 import 'package:baka_music/features/local_music/local_track_list.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_import_controller.dart';
@@ -17,6 +18,17 @@ class _Library extends Fake implements LocalLibraryService {
   int globalReads = 0;
   final queries = <String>[];
   final allQueries = <String?>[];
+  final catalogs = <(String, String?)>[];
+  @override
+  Future<List<LocalCollectionSummary>> collectionIndex(
+    String kind, {
+    String? source,
+    int limit = 50000,
+  }) async {
+    catalogs.add((kind, source));
+    return [];
+  }
+
   @override
   Future<List<LocalMetadataEntry>> allMetadataPage({
     String? query,
@@ -154,6 +166,30 @@ Future<void> menuAction(
 }
 
 void main() {
+  for (final kind in LocalBrowseKind.values) {
+    testWidgets('${kind.value} opens in all and selected directory scopes', (
+      tester,
+    ) async {
+      final session = _Session()..selected = await _Library().source('saved');
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      await tester.pumpWidget(_host(session, choose: () async {}));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(kind.label));
+      await tester.pumpAndSettle();
+      expect(find.byType(LocalBrowsePage), findsOneWidget);
+      expect(session.library.catalogs.last, (kind.value, null));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await menuAction(tester, '浏览范围', 'Music');
+      await tester.tap(find.text(kind.label));
+      await tester.pumpAndSettle();
+      expect(session.library.catalogs.last, (kind.value, 'saved'));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final language in ['en', 'zh-Hant']) {
     testWidgets(
       'folder recovery and default picker labels translate in $language',
@@ -175,13 +211,12 @@ void main() {
         var picks = 0;
         await tester.pumpWidget(_host(session, choose: () async => picks++));
         await tester.pumpAndSettle();
+        await menuAction(tester, tr('浏览范围'), '用户音乐目录');
         expect(
-          find.text(
-            english ? '用户音乐目录 · Folder access required' : '用户音乐目录 · 需要目錄存取權限',
-          ),
-          findsOneWidget,
+          find.text(english ? 'Folder access required' : '需要目錄存取權限'),
+          findsWidgets,
         );
-        final picker = find.text(english ? 'Choose music folder' : '選擇音樂目錄');
+        final picker = find.text(english ? 'Add music folder' : '新增音樂目錄');
         await tester.ensureVisible(picker.last);
         await tester.tap(picker.last);
         await tester.pumpAndSettle();
@@ -209,14 +244,13 @@ void main() {
   testWidgets(
     'all locations can be searched without selecting a directory and remain distinct from favorites',
     (tester) async {
-      final session = _Session();
+      final session = _Session()..selected = await _Library().source('saved');
       addTearDown(session.dispose);
       addTearDown(session.importer.dispose);
       await tester.pumpWidget(
         _host(session, choose: () async => fail('unexpected picker')),
       );
       await tester.pumpAndSettle();
-      await menuAction(tester, '音乐来源', '全部来源');
       await tester.pumpAndSettle();
       expect(session.library.allQueries, [null]);
       final search = find.byKey(const ValueKey('local-library-search'));
@@ -260,20 +294,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.text(
-            'SD card music · ${availability == LocalSourceAvailability.offline ? '来源离线' : '需要目录访问权限'}',
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('全部音乐'), findsOneWidget);
+        await menuAction(tester, '浏览范围', 'SD card music');
         final message = availability == LocalSourceAvailability.offline
             ? '请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。'
             : '请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。';
         expect(find.text(message), findsOneWidget);
         expect(find.textContaining('private/path'), findsNothing);
         final action = availability == LocalSourceAvailability.offline
-            ? '切换来源'
-            : '选择音乐目录';
+            ? '重新扫描当前目录'
+            : '添加音乐目录';
         await tester.ensureVisible(find.text(action));
         await tester.tap(find.text(action));
         await tester.pumpAndSettle();
@@ -285,7 +315,7 @@ void main() {
           rescans,
           availability == LocalSourceAvailability.offline ? 1 : 0,
         );
-        await menuAction(tester, '音乐来源', '全部来源');
+        await menuAction(tester, '浏览范围', '全部音乐');
         expect(find.text(message), findsNothing);
         expect(
           tester
@@ -338,7 +368,7 @@ void main() {
       );
       await tester.enterText(search, 'favorite song');
       await tester.pumpAndSettle();
-      expect(session.library.queries, ['favorite song']);
+      expect(session.library.allQueries.last, 'favorite song');
       FocusManager.instance.primaryFocus!.unfocus();
       await tester.pumpWidget(home(1));
       await tester.pumpAndSettle();
@@ -354,7 +384,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
       expect(find.text('favorite song'), findsOneWidget);
-      expect(session.library.queries, ['favorite song']);
+      expect(
+        session.library.allQueries.where((query) => query == 'favorite song'),
+        hasLength(1),
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -375,7 +408,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('尚未选择本地来源'), findsOneWidget);
+      expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
       await session.selectSource('saved');
       await tester.pumpAndSettle();
       expect(
@@ -426,12 +459,12 @@ void main() {
         expect(find.text('收藏'), findsNothing);
         expect(find.byType(ChoiceChip), findsNothing);
         expect(find.text('专辑'), findsOneWidget);
-        expect(find.text('选择音乐目录'), findsNothing);
+        expect(find.text('添加音乐目录'), findsNothing);
         await tester.tap(find.byTooltip('更多操作'));
         await tester.pumpAndSettle();
-        expect(find.text('选择音乐目录'), findsOneWidget);
-        final chooseRect = tester.getRect(find.text('选择音乐目录'));
-        final rescanRect = tester.getRect(find.text('切换来源'));
+        expect(find.text('添加音乐目录'), findsOneWidget);
+        final chooseRect = tester.getRect(find.text('添加音乐目录'));
+        final rescanRect = tester.getRect(find.text('重新扫描当前目录'));
         final switchRect = tester.getRect(find.text('管理音乐目录'));
         expect(chooseRect.overlaps(rescanRect), isFalse);
         expect(rescanRect.overlaps(switchRect), isFalse);
@@ -447,12 +480,11 @@ void main() {
   testWidgets('music browsing has no favorites toggle or MD3 scope chips', (
     tester,
   ) async {
-    final session = _Session();
+    final session = _Session()..selected = await _Library().source('saved');
     await tester.pumpWidget(_host(session, choose: () async {}));
     await tester.pumpAndSettle();
     expect(find.text('收藏'), findsNothing);
     expect(find.byType(ChoiceChip), findsNothing);
-    await menuAction(tester, '音乐来源', '全部来源');
     expect(session.library.allQueries, [null]);
     expect(session.library.globalReads, 0);
     await tester.pumpWidget(const SizedBox());
@@ -551,23 +583,23 @@ void main() {
         ),
       );
       expect(choices, 0);
-      expect(find.text('尚未选择本地来源'), findsOneWidget);
-      await tester.tap(find.text('选择音乐目录'));
+      expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
+      await tester.tap(find.text('添加音乐目录'));
       await tester.pump();
-      await tester.tap(find.text('选择音乐目录'));
+      await tester.tap(find.text('添加音乐目录'));
       expect(choices, 1);
       gate.complete();
       await tester.pumpAndSettle();
       expect(find.byType(LocalTrackList), findsOneWidget);
-      expect(session.library.reads, 1);
+      expect(session.library.allQueries, [null]);
       expect(find.text('目录扫描完成'), findsOneWidget);
       expect(find.text('这里还没有歌曲'), findsOneWidget);
       session.update();
       await tester.pumpAndSettle();
-      expect(session.library.reads, 2);
+      expect(session.library.allQueries, [null, null]);
       await tester.tap(find.byTooltip('更多操作'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('切换来源').last);
+      await tester.tap(find.text('重新扫描当前目录').last);
       await tester.pumpAndSettle();
       expect(sources, 1);
       expect(tester.takeException(), isNull);
@@ -582,7 +614,7 @@ void main() {
       final first = _Session(), second = _Session();
       final gate = Completer<void>();
       await tester.pumpWidget(_host(first, choose: () => gate.future));
-      await tester.tap(find.text('选择音乐目录'));
+      await tester.tap(find.text('添加音乐目录'));
       await tester.pump();
       await tester.pumpWidget(_host(second, choose: () async {}));
       gate.completeError(StateError('private/path'));
@@ -605,13 +637,13 @@ void main() {
         },
       ),
     );
-    await tester.tap(find.text('选择音乐目录'));
+    await tester.tap(find.text('添加音乐目录'));
     await tester.pumpAndSettle();
     expect(find.text('操作失败，请检查目录访问状态后重试。'), findsOneWidget);
-    await tester.tap(find.text('选择音乐目录'));
+    await tester.tap(find.text('添加音乐目录'));
     await tester.pumpAndSettle();
     expect(find.text('操作失败，请检查目录访问状态后重试。'), findsNothing);
-    expect(find.text('尚未选择本地来源'), findsOneWidget);
+    expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
     expect(session.library.reads, 0);
   });
 }

@@ -230,11 +230,163 @@ fn v4_favorites_migration_preserves_tracks_and_rolls_back_conflicts() {
         }
     }
 }
+#[test]
+fn collection_index_spans_sources_without_merging_identity_and_preserves_offline_groups() {
+    let (_dir, mut library, source) = setup();
+    let second = library.create_source().unwrap();
+    for current in [&source, &second] {
+        let generation = library.start_scan(current).unwrap();
+        library
+            .commit_batch(current, generation, 0, vec![obs("song.flac")], true)
+            .unwrap();
+        let asset = library.page(current, None, 10).unwrap().remove(0);
+        library
+            .store_metadata(&asset, generation, &parsed_metadata("Song"))
+            .unwrap();
+        library
+            .db
+            .execute(
+                "INSERT INTO asset_directories VALUES(?1,?2,'root','')",
+                params![asset.id, current],
+            )
+            .unwrap();
+    }
+    library
+        .set_source_availability(&second, 1, "offline")
+        .unwrap();
+    for kind in ["albums", "artists", "folders"] {
+        let all = library.collection_index(kind, None, 50000).unwrap();
+        assert_eq!(all.len(), 2, "{kind}");
+        assert_ne!(all[0]["sourceId"], all[1]["sourceId"]);
+        assert_eq!(all[0]["trackCount"], 1);
+        assert!(all.iter().any(|item| item["availability"] == "offline"));
+        assert_eq!(
+            library
+                .collection_index(kind, Some(&source), 50000)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(library.collection_index(kind, None, 1).unwrap().len(), 1);
+        for item in all {
+            let id = item["firstAssetId"].as_str().unwrap();
+            assert_eq!(library.metadata_by_ids(&[id.to_owned()]).unwrap().len(), 1);
+        }
+    }
+    assert!(
+        library
+            .collection_index("albums", Some("missing"), 50000)
+            .is_err()
+    );
+    assert!(
+        library
+            .collection_index("unsafe table", None, 50000)
+            .is_err()
+    );
+    assert!(library.collection_index("albums", None, 0).is_err());
+    assert!(library.collection_index("albums", None, 50001).is_err());
+    library.remove_source(&source).unwrap();
+    assert_eq!(
+        library
+            .collection_index("albums", None, 50000)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
 fn setup() -> (tempfile::TempDir, Library, String) {
     let dir = tempfile::tempdir().unwrap();
     let mut lib = Library::open(dir.path().join("local_library.db")).unwrap();
     let source = lib.create_source().unwrap();
     (dir, lib, source)
+}
+
+#[test]
+fn browse_playback_covers_complete_results_in_display_order_and_skips_offline_sources() {
+    let (_dir, mut library, source) = setup();
+    let second = library.create_source().unwrap();
+    for current in [&source, &second] {
+        let generation = library.start_scan(current).unwrap();
+        library
+            .commit_batch(
+                current,
+                generation,
+                0,
+                (0..70).map(|index| obs(&format!("{index}.flac"))).collect(),
+                true,
+            )
+            .unwrap();
+        for (index, asset) in library.page(current, None, 100).unwrap().iter().enumerate() {
+            library
+                .store_metadata(
+                    asset,
+                    generation,
+                    &parsed_metadata(&format!("Track {index:03}")),
+                )
+                .unwrap();
+        }
+    }
+    let index = library.browse_index(&serde_json::json!({})).unwrap();
+    let snapshot = library.browse_playback(None, None).unwrap();
+    assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 140);
+    let expected: Vec<_> = index["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["assetId"])
+        .collect();
+    let actual: Vec<_> = snapshot["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["asset"]["id"])
+        .collect();
+    assert_eq!(actual, expected);
+    library
+        .set_source_availability(&second, 1, "offline")
+        .unwrap();
+    let snapshot = library.browse_playback(None, Some("Track 001")).unwrap();
+    assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["skipped"], 1);
+    let snapshot = library.browse_playback(Some(&source), None).unwrap();
+    assert_eq!(snapshot["tracks"].as_array().unwrap().len(), 70);
+    assert_eq!(snapshot["skipped"], 0);
+    assert_eq!(
+        library.browse_playback(None, Some("absent")).unwrap()["tracks"],
+        serde_json::json!([])
+    );
+    assert_eq!(library.favorite_count().unwrap(), 0);
+    assert!(library.browse_playback(Some("absent"), None).is_err());
+}
+
+#[test]
+fn browse_playback_budget_rejection_leaves_the_library_usable() {
+    let (_dir, mut library, source) = setup();
+    let generation = library.start_scan(&source).unwrap();
+    for batch in 0..40 {
+        library
+            .commit_batch(
+                &source,
+                generation,
+                batch,
+                (0..256)
+                    .map(|index| obs(&format!("song{:05}.flac", batch * 256 + index)))
+                    .collect(),
+                batch == 39,
+            )
+            .unwrap();
+    }
+    assert!(matches!(
+        library.browse_playback(None, None),
+        Err(Error::BrowseTooLarge)
+    ));
+    let result = library
+        .browse_playback(Some(&source), Some("song00001"))
+        .unwrap();
+    assert_eq!(result["tracks"].as_array().unwrap().len(), 1);
+    assert_eq!(library.favorite_count().unwrap(), 0);
+    assert_eq!(library.progress(&source).unwrap().state, "complete");
 }
 
 #[test]

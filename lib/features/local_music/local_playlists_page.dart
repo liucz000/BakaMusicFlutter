@@ -873,6 +873,9 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
                     ),
                     children: [
                       ...LibraryOverviewSections(
+                        onCreatePlaylist: disabled
+                            ? null
+                            : () => setState(() => _showNameEditor = true),
                         favoriteCount: _favoriteCount,
                         historyCount: _history.length,
                         stats: _stats,

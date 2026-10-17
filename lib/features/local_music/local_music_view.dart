@@ -1,6 +1,5 @@
 import '../../widgets/baka_menu.dart';
-import 'local_folders_page.dart';
-import 'local_albums_page.dart';
+import 'local_browse_page.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -12,7 +11,6 @@ import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 import '../../ui/shell/workspace_content_body.dart';
-import 'local_artists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
 import 'local_source_browser.dart';
@@ -29,8 +27,8 @@ class LocalMusicView extends StatefulWidget {
     required this.onPlay,
     this.onPlayQueue,
     this.searchRequest = 0,
-    this.importLabel = '选择音乐目录',
-    this.sourceLabel = '切换来源',
+    this.importLabel = '添加音乐目录',
+    this.sourceLabel = '重新扫描当前目录',
     this.description = '选择设备上的文件夹，直接播放原文件',
   });
   final LocalMusicSession session;
@@ -47,13 +45,13 @@ class LocalMusicView extends StatefulWidget {
 class _LocalMusicViewState extends State<LocalMusicView> {
   bool _busy = false, _failed = false;
   int _operation = 0;
-  bool _allSources = false;
+  bool _allSources = true;
   @override
   void didUpdateWidget(LocalMusicView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
       _operation++;
-      _allSources = false;
+      _allSources = true;
       _busy = _failed = false;
     }
   }
@@ -110,21 +108,38 @@ class _LocalMusicViewState extends State<LocalMusicView> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  _allSources
-                      ? tr('全部来源')
-                      : selected == null
-                      ? tr('音乐')
-                      : selected.availability ==
-                            LocalSourceAvailability.available
-                      ? selected.label
-                      : tr('{0} · {1}', [
-                          selected.label,
-                          localSourceStatus(selected),
-                        ]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MiuixTheme.of(context).textStyles.subtitle,
+                child: BakaMenu<String>(
+                  tooltip: tr('浏览范围'),
+                  selected: _allSources ? 'all' : 'current',
+                  items: [
+                    BakaMenuItem('all', tr('全部音乐')),
+                    BakaMenuItem(
+                      'current',
+                      selected?.label ?? tr('当前目录'),
+                      enabled: selected != null,
+                    ),
+                  ],
+                  onSelected: (value) =>
+                      setState(() => _allSources = value == 'all'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _allSources
+                                ? tr('全部音乐')
+                                : selected?.label ?? tr('音乐'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: MiuixTheme.of(context).textStyles.title3,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               IconButton(
@@ -133,24 +148,6 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     ? null
                     : () => _run(widget.onChooseDirectory),
                 icon: const Icon(Icons.create_new_folder_outlined),
-              ),
-              BakaMenu<String>(
-                tooltip: tr('音乐来源'),
-                selected: _allSources ? 'all' : 'current',
-                items: [
-                  BakaMenuItem(
-                    'current',
-                    tr('当前来源'),
-                    enabled: selected != null,
-                  ),
-                  BakaMenuItem('all', tr('全部来源')),
-                ],
-                onSelected: (value) =>
-                    setState(() => _allSources = value == 'all'),
-                child: const SizedBox.square(
-                  dimension: 48,
-                  child: Icon(Icons.expand_more_rounded),
-                ),
               ),
               BakaMenu<String>(
                 tooltip: tr('更多操作'),
@@ -189,80 +186,48 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Text(
-              tr(_allSources ? '浏览所有目录中的歌曲' : '歌曲、专辑与艺术家，按你喜欢的方式聆听'),
-              style: MiuixTheme.of(context).textStyles.footnote1,
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                TextButton(
-                  onPressed: null,
-                  child: Text(
-                    tr('歌曲'),
-                    style: TextStyle(
-                      color: MiuixTheme.of(context).colors.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                for (final kind in ['专辑', '艺术家', '文件夹'])
-                  TextButton.icon(
-                    onPressed: disabled || selected == null || _allSources
-                        ? null
-                        : () {
-                            final page = switch (kind) {
-                              '专辑' => LocalAlbumsPage(
-                                library: session.library,
-                                source: selected.id,
-                                onPlay: widget.onPlay,
-                                onPlayQueue: widget.onPlayQueue,
-                              ),
-                              '艺术家' => LocalArtistsPage(
-                                library: session.library,
-                                source: selected.id,
-                                onPlay: widget.onPlay,
-                                onPlayQueue: widget.onPlayQueue,
-                              ),
-                              _ => LocalFoldersPage(
-                                library: session.library,
-                                source: selected.id,
-                                onPlay: widget.onPlay,
-                                onPlayQueue: widget.onPlayQueue,
-                              ),
-                            };
-                            _open(page);
-                          },
-                    icon: Icon(switch (kind) {
-                      '专辑' => Icons.album_outlined,
-                      '艺术家' => Icons.person_outline_rounded,
-                      _ => Icons.folder_open_outlined,
-                    }, size: 20),
-                    label: Text(tr(kind)),
-                  ),
-              ],
-            ),
-          ),
-          if (_allSources && selected != null)
-            TextButton.icon(
-              onPressed: disabled
-                  ? null
-                  : () => setState(() => _allSources = false),
-              icon: const Icon(Icons.folder_open_outlined, size: 18),
-              label: Text(tr('按目录浏览专辑、艺术家和文件夹')),
-            ),
-          if (selected == null && !_allSources)
+          if (selected != null) ...[
+            const SizedBox(height: 8),
             BakaCard(
-              child: MiuixArrowPreference(
-                title: tr(widget.importLabel),
-                summary: tr(widget.description),
-                onClick: disabled ? null : () => _run(widget.onChooseDirectory),
+              insideMargin: EdgeInsets.zero,
+              child: Row(
+                children: [
+                  for (final kind in LocalBrowseKind.values)
+                    Expanded(
+                      child: TextButton(
+                        key: ValueKey('local-browse-${kind.value}'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 18,
+                            horizontal: 4,
+                          ),
+                        ),
+                        onPressed: disabled
+                            ? null
+                            : () => _open(
+                                LocalBrowsePage(
+                                  library: session.library,
+                                  kind: kind,
+                                  source: _allSources ? null : selected.id,
+                                  onPlay: widget.onPlay,
+                                  onPlayQueue: widget.onPlayQueue,
+                                ),
+                              ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(kind.icon, size: 25),
+                            const SizedBox(height: 8),
+                            Text(tr(kind.label), textAlign: TextAlign.center),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+            const SizedBox(height: 8),
+          ],
           if (!_allSources &&
               selected != null &&
               selected.availability != LocalSourceAvailability.available) ...[
@@ -349,7 +314,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
           ],
         ],
       );
-      if (selected == null && !_allSources) {
+      if (selected == null) {
         return ListView(
           padding: EdgeInsets.fromLTRB(
             20,
@@ -369,7 +334,26 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               ),
             ),
             const SizedBox(height: 8),
-            Center(child: Text(tr('尚未选择本地来源'))),
+            Center(
+              child: Text(tr(widget.description), textAlign: TextAlign.center),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: Text(
+                tr('添加一个音乐目录，就能在这里浏览和播放。'),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: FilledButton.icon(
+                onPressed: disabled
+                    ? null
+                    : () => _run(widget.onChooseDirectory),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(tr(widget.importLabel)),
+              ),
+            ),
             const SizedBox(height: 12),
             Center(
               child: TextButton(
@@ -384,7 +368,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
         key: ObjectKey(session),
         pinnedSearch: true,
         library: session.library,
-        source: _allSources ? null : selected!.id,
+        source: _allSources ? null : selected.id,
         allSources: _allSources,
         revision: session.revision,
         header: header,

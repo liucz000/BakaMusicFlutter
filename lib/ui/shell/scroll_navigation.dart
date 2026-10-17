@@ -19,6 +19,13 @@ class ScrollNavigationController extends ValueNotifier<bool> {
       return false;
     }
     if (notification is ScrollStartNotification) _distance = 0;
+    if (notification is OverscrollNotification &&
+        notification.dragDetails != null &&
+        notification.overscroll < 0 &&
+        notification.metrics.pixels <= notification.metrics.minScrollExtent) {
+      reveal();
+      return false;
+    }
     if (notification is! ScrollUpdateNotification ||
         notification.dragDetails == null) {
       return false;

@@ -11,6 +11,54 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('only a user pull past the top reveals the navigation dock', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    final context = tester.element(find.byType(SizedBox).first);
+    final controller = ScrollNavigationController()..value = false;
+    addTearDown(controller.dispose);
+    final metrics = FixedScrollMetrics(
+      minScrollExtent: 0,
+      maxScrollExtent: 100,
+      pixels: 0,
+      viewportDimension: 500,
+      axisDirection: AxisDirection.down,
+      devicePixelRatio: 1,
+    );
+    controller.onNotification(
+      OverscrollNotification(
+        metrics: metrics,
+        context: context,
+        overscroll: -12,
+      ),
+    );
+    expect(controller.value, isFalse);
+    controller.onNotification(
+      OverscrollNotification(
+        metrics: metrics,
+        context: context,
+        overscroll: 12,
+        dragDetails: DragUpdateDetails(
+          delta: const Offset(0, -12),
+          globalPosition: Offset.zero,
+        ),
+      ),
+    );
+    expect(controller.value, isFalse);
+    controller.onNotification(
+      OverscrollNotification(
+        metrics: metrics,
+        context: context,
+        overscroll: -12,
+        dragDetails: DragUpdateDetails(
+          delta: const Offset(0, 12),
+          globalPosition: Offset.zero,
+        ),
+      ),
+    );
+    expect(controller.value, isTrue);
+  });
   for (final dark in [false, true]) {
     testWidgets(
       'dock paints pressed and dragged indicator overflow dark=$dark',

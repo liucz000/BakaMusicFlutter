@@ -628,6 +628,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(favoriteCardValue(tester), '3 首');
     await tester.ensureVisible(find.text('重试'));
+    await tester.pumpAndSettle();
     await tester.runAsync(() async {
       await tester.tap(find.text('重试'));
       await Future<void>.delayed(const Duration(milliseconds: 100));

@@ -8,6 +8,73 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'native collection catalog and play all preserve exact source identity',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-browse-api-',
+      );
+      final service = await LocalLibraryService.open(
+        bridge: await RustBridge.ensureCore(),
+        directory: directory.path,
+      );
+      addTearDown(() async {
+        await service.close();
+        await directory.delete(recursive: true);
+      });
+      final sources = <String>[];
+      for (var index = 0; index < 2; index++) {
+        final source = await service.createSource();
+        sources.add(source);
+        final generation = await service.startScan(source);
+        await service.commitBatch(
+          source: source,
+          generation: generation,
+          sequence: '0',
+          observations: const [
+            LocalObservation(locator: 'shared.flac', size: 1),
+          ],
+          complete: true,
+        );
+      }
+      final collections = await service.collectionIndex('albums');
+      expect(collections.length, 2);
+      expect(collections.map((item) => item.sourceId).toSet(), sources.toSet());
+      expect(
+        (await service.collectionIndex(
+          'albums',
+          source: sources.first,
+        )).single.sourceId,
+        sources.first,
+      );
+      expect(await service.collectionIndex('artists'), isEmpty);
+      expect(await service.collectionIndex('folders'), isEmpty);
+      expect((await service.collectionIndex('albums', limit: 1)).length, 1);
+      await service.setSourceAvailability(
+        source: sources.last,
+        generation: '1',
+        availability: LocalSourceAvailability.offline,
+      );
+      expect(
+        (await service.collectionIndex('albums'))
+            .where((item) => item.availability == 'offline')
+            .length,
+        1,
+      );
+      final snapshot = await service.browsePlayback();
+      expect(snapshot.tracks.single.asset.sourceId, sources.first);
+      expect(snapshot.skipped, 1);
+      expect(
+        (await service.browsePlayback(
+          source: sources.first,
+          query: 'shared',
+        )).tracks.length,
+        1,
+      );
+      expect((await service.browsePlayback(query: 'absent')).tracks, isEmpty);
+      expect(await service.favoriteCount(), 0);
+    },
+  );
+  test(
     'real native all-source facade keeps cursor, favorite and offline identity',
     () async {
       final directory = await Directory.systemTemp.createTemp(

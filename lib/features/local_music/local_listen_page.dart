@@ -51,6 +51,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   int? _checkedRevision;
   int _libraryReadRequest = 0;
   bool? _hasLocalTracks;
+  bool _libraryFailed = false;
   List<LocalMetadataEntry> _preview = const [];
   bool _addingDirectory = false;
   bool _addFailed = false;
@@ -59,7 +60,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   bool _playFailed = false;
   int _historyRequest = 0;
   List<Track> _recent = const [];
-  List<LocalAlbumGroup> _albums = const [];
+  List<LocalCollectionSummary> _albums = const [];
   Future<void> _readRecent() async {
     final request = ++_historyRequest;
     try {
@@ -90,6 +91,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
       _checkedSource = null;
       _checkedRevision = null;
       _hasLocalTracks = null;
+      _libraryFailed = false;
       _preview = const [];
       _albums = const [];
       _playFailed = false;
@@ -118,6 +120,9 @@ class _LocalListenPageState extends State<LocalListenPage> {
       session.addListener(_sessionChanged);
       _sessionChanged();
     } catch (_) {
+      if (mounted && future == widget.session) {
+        setState(() => _libraryFailed = true);
+      }
       // Keep the neutral library entry points available if opening the library
       // failed; the library tab owns its own retry surface.
     }
@@ -131,7 +136,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
     _checkedSource = source?.id;
     _checkedRevision = revision;
     final request = ++_libraryReadRequest;
-    if (session == null || source == null) {
+    if (session == null) {
       setState(() {
         _hasLocalTracks = false;
         _preview = const [];
@@ -141,18 +146,19 @@ class _LocalListenPageState extends State<LocalListenPage> {
     }
     setState(() {
       _hasLocalTracks = null;
+      _libraryFailed = false;
       _preview = const [];
       _albums = const [];
     });
     unawaited(
       session.library
-          .metadataPage(source.id, limit: 4)
+          .allMetadataPage(limit: 4)
           .then((rows) {
             if (!mounted ||
                 request != _libraryReadRequest ||
                 !identical(session, _session) ||
                 session.revision != revision ||
-                session.selected?.id != source.id) {
+                session.selected?.id != source?.id) {
               return;
             }
             setState(() {
@@ -161,8 +167,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
             });
             unawaited(() async {
               try {
-                final albums = await session.library.albumGroupsPage(
-                  source.id,
+                final albums = await session.library.collectionIndex(
+                  'albums',
                   limit: 4,
                 );
                 if (mounted &&
@@ -181,6 +187,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 identical(session, _session)) {
               setState(() {
                 _hasLocalTracks = null;
+                _libraryFailed = true;
                 _preview = const [];
                 _albums = const [];
               });
@@ -297,31 +304,51 @@ class _LocalListenPageState extends State<LocalListenPage> {
                   return ListView(
                     padding: insets + const EdgeInsets.fromLTRB(22, 8, 22, 28),
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          IconButton(
-                            tooltip: tr('搜索本地曲库'),
-                            icon: const Icon(Icons.search_rounded),
-                            onPressed: widget.onSearchLibrary,
-                          ),
-                          IconButton(
-                            tooltip: tr('添加音乐目录'),
-                            onPressed: _addingDirectory ? null : _addDirectory,
-                            icon: const Icon(Icons.add_rounded),
-                          ),
-                        ],
-                      ),
                       if (widget.upgradeNotice != null) widget.upgradeNotice!,
                       if (current != null)
                         _continueListening(context, queue, current)
-                      else
+                      else if (_hasLocalTracks != null)
                         _welcomeCard(
                           context,
                           hasTracks: _hasLocalTracks == true,
                           empty: _hasLocalTracks == false,
                           wide: bounds.maxWidth >= 700,
+                        )
+                      else if (_libraryFailed)
+                        HomeIntroSection(
+                          title: tr('曲库暂时未能打开'),
+                          summary: tr('音乐文件不会受影响，请前往音乐页重试。'),
+                          action: _browseLibraryButton(context, primary: true),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: Text(tr('正在打开本地曲库…')),
                         ),
+                      if (_hasLocalTracks == true) ...[
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            TextButton.icon(
+                              onPressed: widget.onSearchLibrary,
+                              icon: const Icon(Icons.search_rounded, size: 20),
+                              label: Text(tr('搜索本地曲库')),
+                            ),
+                            TextButton.icon(
+                              onPressed: _addingDirectory
+                                  ? null
+                                  : _addDirectory,
+                              icon: const Icon(
+                                Icons.create_new_folder_outlined,
+                                size: 20,
+                              ),
+                              label: Text(tr('添加音乐目录')),
+                            ),
+                          ],
+                        ),
+                      ],
                       if (_addFailed) ...[
                         const SizedBox(height: 12),
                         Text(
@@ -416,8 +443,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
                                         AdaptivePageRoute<void>(
                                           builder: (_) => LocalTrackList(
                                             library: _session!.library,
-                                            source: _session!.selected!.id,
-                                            album: album,
+                                            source: album.sourceId,
+                                            album: album.album,
                                             onPlayQueue: widget.onPlayQueue,
                                             collectionDetail: true,
                                             detailCount: album.trackCount,
@@ -433,24 +460,23 @@ class _LocalListenPageState extends State<LocalListenPage> {
                                           LocalCollectionArtwork(
                                             library: _session!.library,
                                             identity: (
-                                              _checkedSource,
+                                              album.sourceId,
                                               album.key,
                                               _checkedRevision,
                                             ),
-                                            loadFirst: () => _session!.library
-                                                .albumGroupTracks(
-                                                  _checkedSource!,
-                                                  album.key,
-                                                  limit: 1,
+                                            loadFirst: () =>
+                                                _session!.library.metadataByIds(
+                                                  [album.firstAssetId],
                                                 ),
                                             label:
-                                                album.displayAlbum ??
+                                                album.album?.displayAlbum ??
                                                 tr('未知专辑'),
                                             size: 140,
                                           ),
                                           const SizedBox(height: 8),
                                           Text(
-                                            album.displayAlbum ?? tr('未知专辑'),
+                                            album.album?.displayAlbum ??
+                                                tr('未知专辑'),
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
                                           ),
@@ -466,7 +492,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                       if (_preview.isNotEmpty) ...[
                         const SizedBox(height: 28),
                         Text(
-                          tr('歌曲'),
+                          tr('曲库一瞥'),
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,

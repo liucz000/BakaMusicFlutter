@@ -116,9 +116,9 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
               return LocalMusicView(
                 session: session,
                 searchRequest: widget.searchRequest,
-                importLabel: '选择音乐目录',
-                sourceLabel: '重新扫描当前来源',
-                description: '选择手机或 SD 卡中的音乐目录。直接播放原文件，不复制音乐；请允许访问所选目录。',
+                importLabel: '添加音乐目录',
+                sourceLabel: '重新扫描当前目录',
+                description: '选择设备上的文件夹，直接播放原文件',
                 onChooseDirectory: () async {
                   await AndroidLocalMusicRuntime.chooseDirectory(session);
                 },

@@ -29,12 +29,14 @@ class LibraryOverviewSections extends StatelessWidget {
     this.playlistCount,
     this.favoritesSelected = false,
     this.historySelected = false,
+    this.onCreatePlaylist,
   });
   final int? favoriteCount;
   final int historyCount;
   final int? playlistCount;
   final ListeningStatsSummary stats;
   final VoidCallback onFavorites, onHistory;
+  final VoidCallback? onCreatePlaylist;
   final List<Widget> playlistActions, playlists;
   final bool favoritesSelected, historySelected;
   // Keep online playlists as direct ListView children so they remain lazy and
@@ -124,7 +126,22 @@ class LibraryOverviewSections extends StatelessWidget {
       if ((playlistCount ?? playlists.length) == 0)
         BakaCard(
           insideMargin: const EdgeInsets.all(20),
-          child: Text(tr("创建歌单后，可从搜索结果把歌曲加入这里")),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr('把喜欢的歌曲，放在一起。'), style: theme.textStyles.subtitle),
+              const SizedBox(height: 8),
+              Text(tr('在歌曲菜单中选择加入歌单，慢慢整理自己的收藏。')),
+              if (onCreatePlaylist != null) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: onCreatePlaylist,
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(tr('创建歌单')),
+                ),
+              ],
+            ],
+          ),
         )
       else
         ...playlists,

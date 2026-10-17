@@ -515,6 +515,23 @@ class LocalLibraryService {
   Future<int> missingCount(String source) async =>
       await _action({'op': 'missingCount', 'source': source}) as int;
 
+  Future<List<LocalCollectionSummary>> collectionIndex(
+    String kind, {
+    String? source,
+    int limit = 50000,
+  }) async =>
+      (await _action({
+            'op': 'collectionIndex',
+            'kind': kind,
+            'source': source,
+            'limit': limit,
+          }) as List)
+          .map(
+            (entry) =>
+                LocalCollectionSummary.fromJson(entry as Map<String, dynamic>),
+          )
+          .toList(growable: false);
+
   Future<bool> wasSourceRemoved({
     required LocalSourceKind kind,
     required String grantRef,
@@ -845,6 +862,14 @@ class LocalLibraryService {
             as Map<String, dynamic>,
       );
 
+  Future<LocalPlaylistPlayback> browsePlayback({
+    String? source,
+    String? query,
+  }) async => LocalPlaylistPlayback.fromJson(
+    await _action({'op': 'browsePlayback', 'source': source, 'query': query})
+        as Map<String, dynamic>,
+  );
+
   /// Cross-source stored favorites; callers must check source availability before playback.
   Future<List<LocalMetadataEntry>> allFavoritesPage({
     String? query,
@@ -1099,6 +1124,30 @@ class LocalPlaylistPlayback {
       skipped = json['skipped'] as int;
   final List<LocalMetadataEntry> tracks;
   final int skipped;
+}
+
+class LocalCollectionSummary {
+  LocalCollectionSummary.fromJson(Map<String, dynamic> json)
+    : key = json['key'] as String,
+      sourceId = json['sourceId'] as String,
+      sourceLabel = json['sourceLabel'] as String,
+      availability = json['availability'] as String? ?? 'available',
+      title = json['title'] as String,
+      trackCount = (json['trackCount'] as num).toInt(),
+      firstAssetId = json['firstAssetId'] as String,
+      relativeDirectory = json['relativeDirectory'] as String,
+      album = json['album'] == null
+          ? null
+          : LocalAlbumGroup.fromJson(json['album'] as Map<String, dynamic>);
+  final String key,
+      sourceId,
+      sourceLabel,
+      availability,
+      title,
+      firstAssetId,
+      relativeDirectory;
+  final int trackCount;
+  final LocalAlbumGroup? album;
 }
 
 class LocalArtist {

@@ -163,6 +163,15 @@ enum Command {
     deny_unknown_fields
 )]
 enum Action {
+    BrowsePlayback {
+        source: Option<String>,
+        query: Option<String>,
+    },
+    CollectionIndex {
+        kind: String,
+        source: Option<String>,
+        limit: Option<u32>,
+    },
     BrowseIndex {
         scope: Value,
     },
@@ -894,6 +903,14 @@ fn counter(value: &str) -> baka_local_library::Result<u64> {
 }
 fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<Value> {
     Ok(match action {
+        Action::BrowsePlayback { source, query } => {
+            library.browse_playback(source.as_deref(), query.as_deref())?
+        }
+        Action::CollectionIndex {
+            kind,
+            source,
+            limit,
+        } => json!(library.collection_index(&kind, source.as_deref(), limit.unwrap_or(50000))?),
         Action::RegisterSource {
             label,
             kind,
