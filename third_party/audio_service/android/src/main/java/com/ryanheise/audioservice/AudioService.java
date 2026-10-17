@@ -67,9 +67,6 @@ public class AudioService extends MediaBrowserServiceCompat {
     public static final String CUSTOM_ACTION_REWIND = "com.ryanheise.audioservice.action.REWIND";
     private static final String BROWSABLE_ROOT_ID = "root";
     private static final String RECENT_ROOT_ID = "recent";
-    // See the comment in onMediaButtonEvent to understand how the BYPASS keycodes work.
-    // We hijack KEYCODE_MUTE and KEYCODE_MEDIA_RECORD since the media session subsystem
-    // considers these keycodes relevant to media playback and will pass them on to us.
     public static final int KEYCODE_BYPASS_PLAY = KeyEvent.KEYCODE_MUTE;
     public static final int KEYCODE_BYPASS_PAUSE = KeyEvent.KEYCODE_MEDIA_RECORD;
     public static final int MAX_COMPACT_ACTIONS = 3;
@@ -111,13 +108,7 @@ public class AudioService extends MediaBrowserServiceCompat {
     }
 
     public static int toKeyCode(long action) {
-        if (action == PlaybackStateCompat.ACTION_PLAY) {
-            return KEYCODE_BYPASS_PLAY;
-        } else if (action == PlaybackStateCompat.ACTION_PAUSE) {
-            return KEYCODE_BYPASS_PAUSE;
-        } else {
-            return PlaybackStateCompat.toKeyCode(action);
-        }
+        return PlaybackStateCompat.toKeyCode(action);
     }
 
     MediaMetadataCompat createMediaMetadata(String mediaId, String title, String album, String artist, String genre, Long duration, String artUri, Boolean playable, String displayTitle, String displaySubtitle, String displayDescription, RatingCompat rating, Map<?, ?> extras) {
@@ -972,9 +963,11 @@ public class AudioService extends MediaBrowserServiceCompat {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 switch (event.getKeyCode()) {
                 case KEYCODE_BYPASS_PLAY:
+                case KeyEvent.KEYCODE_MEDIA_PLAY:
                     onPlay();
                     break;
                 case KEYCODE_BYPASS_PAUSE:
+                case KeyEvent.KEYCODE_MEDIA_PAUSE:
                     onPause();
                     break;
                 case KeyEvent.KEYCODE_MEDIA_STOP:
@@ -986,18 +979,8 @@ public class AudioService extends MediaBrowserServiceCompat {
                 case KeyEvent.KEYCODE_MEDIA_REWIND:
                     onRewind();
                     break;
-                // Android unfortunately reroutes media button clicks to
-                // KEYCODE_MEDIA_PLAY/PAUSE instead of the expected KEYCODE_HEADSETHOOK
-                // or KEYCODE_MEDIA_PLAY_PAUSE. As a result, we can't genuinely tell if
-                // onMediaButtonEvent was called because a media button was actually
-                // pressed or because a PLAY/PAUSE action was pressed instead! To get
-                // around this, we make PLAY and PAUSE actions use different keycodes:
-                // KEYCODE_BYPASS_PLAY/PAUSE. Now if we get KEYCODE_MEDIA_PLAY/PUASE
-                // we know it is actually a media button press.
                 case KeyEvent.KEYCODE_MEDIA_NEXT:
                 case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                case KeyEvent.KEYCODE_MEDIA_PLAY:
-                case KeyEvent.KEYCODE_MEDIA_PAUSE:
                     // These are the "genuine" media button click events
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                 case KeyEvent.KEYCODE_HEADSETHOOK:

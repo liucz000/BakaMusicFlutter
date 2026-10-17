@@ -69,6 +69,34 @@ where supported by the system layout and dispatch their intended actions.
 System media cards may supply their own transport icons; a working Xiaomi card
 does not prove the app-provided notification drawable resources are present.
 
+## Notification pause/resume key dispatch (2026-10-17)
+
+After restoring the missing transport icons, notification pause worked but
+resume could fail while previous/next still worked. The vendored audio_service
+mapped play to `KEYCODE_MUTE` and pause to `KEYCODE_MEDIA_RECORD` to distinguish
+notification actions from headset clicks. In Android SDK 36 source,
+`MediaController.dispatchMediaButtonEvent` rejects keys not accepted by
+`KeyEvent.isMediaSessionKey`; mute is excluded, but record and skip keys are
+accepted. Thus the play event can be dropped before reaching Dart or the player.
+
+Notification PendingIntents now carry standard media play/pause keys. Explicit
+play and pause keys invoke their matching callbacks and remain idempotent;
+headset hook/play-pause keys still toggle. Legacy bypass callbacks remain
+accepted for existing in-flight intents. No playback queue, audio-source,
+foreground-lifetime or workspace policy is changed.
+
+Host validation: API 36 Robolectric tests reproduced the rejected play key on
+the old implementation (three failing tests). After the fix, all six native
+tests passed, covering repeated pause/resume, explicit command idempotence,
+distinct PendingIntents, skip/Stop, headset toggle/key-up and legacy aliases.
+The notification, artwork, MV media-session and desktop-lyric Flutter suites
+also passed (17 tests). These are host results, not affected-device proof.
+The shared `D:\flutter` release arm64 split-APK build succeeded; `aapt2`
+confirmed the previous icon-retention fix remains present in the resulting
+`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
+On iQOO/Meizu Android 16, still verify repeated pause/resume from both lock
+screen and notification, with the app backgrounded and after a longer pause.
+
 ## Device validation still required
 
 No Android device was connected during implementation. These changes address

@@ -33,6 +33,10 @@ tasks.withType<JavaCompile>().configureEach {
     options.compilerArgs.addAll(args)
 }
 
+tasks.withType<Test>().configureEach {
+    jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+}
+
 // Uncomment when moving to Kotlin
 // val agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.substringBefore('.').toInt()
 // if (agpMajor < 9) {
@@ -70,4 +74,6 @@ android {
 dependencies {
     implementation("androidx.media:media:1.8.0")
     implementation("androidx.core:core:1.19.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
 }
