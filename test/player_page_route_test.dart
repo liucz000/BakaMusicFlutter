@@ -11,6 +11,12 @@ void main() {
   const slideKey = ValueKey('player-page-slide');
   const surfaceKey = ValueKey('test-player');
   const originColor = Color(0xFF24863A);
+  const nativeCorners = BorderRadius.only(
+    topLeft: Radius.circular(42),
+    topRight: Radius.circular(40),
+    bottomRight: Radius.circular(32),
+    bottomLeft: Radius.circular(30),
+  );
   final captureKey = GlobalKey();
   late GlobalKey<NavigatorState> navigator;
 
@@ -566,10 +572,7 @@ void main() {
             if (!reduceMotion) {
               await tester.pump(const Duration(milliseconds: 120));
               expect(offset(tester), inExclusiveRange(0, 1));
-              expect(
-                (corners(tester) as BorderRadius).topLeft.x,
-                greaterThan(0),
-              );
+              expect(corners(tester), nativeCorners);
             }
             await tester.pumpAndSettle();
             expect(corners(tester), BorderRadius.zero);
@@ -580,8 +583,11 @@ void main() {
             await gesture.moveBy(const Offset(0, 20));
             await gesture.moveBy(Offset(0, size.height * .01));
             await tester.pump();
-            final draggedCorners = corners(tester) as BorderRadius;
-            expect(draggedCorners.topLeft.x, inExclusiveRange(0, 42));
+            expect(corners(tester), nativeCorners);
+            await gesture.moveBy(Offset(0, 1 - offset(tester) * size.height));
+            await tester.pump();
+            expect(offset(tester) * size.height, closeTo(1, .001));
+            expect(corners(tester), nativeCorners);
             await gesture.cancel();
             await tester.pumpAndSettle();
             expect(corners(tester), BorderRadius.zero);
@@ -591,10 +597,7 @@ void main() {
               await tester.pump();
               await tester.pump(const Duration(milliseconds: 100));
               expect(offset(tester), inExclusiveRange(0, 1));
-              expect(
-                (corners(tester) as BorderRadius).topLeft.x,
-                greaterThan(0),
-              );
+              expect(corners(tester), nativeCorners);
             }
             await tester.pumpAndSettle();
             expect(find.byKey(surfaceKey), findsNothing);

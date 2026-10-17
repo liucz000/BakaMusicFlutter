@@ -266,11 +266,7 @@ class _PlayerPageTransitionState extends State<_PlayerPageTransition>
           final transitionCorners =
               _corners ??
               (mobile ? BorderRadius.circular(28) : BorderRadius.zero);
-          final corners = BorderRadius.lerp(
-            BorderRadius.zero,
-            transitionCorners,
-            (offset / .08).clamp(0.0, 1.0),
-          )!;
+          final corners = offset > 0 ? transitionCorners : BorderRadius.zero;
           return FractionalTranslation(
             key: const ValueKey('player-page-slide'),
             translation: Offset(0, offset),
