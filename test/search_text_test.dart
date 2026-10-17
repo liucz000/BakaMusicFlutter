@@ -4,6 +4,18 @@ import 'package:baka_music/rust/search_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('native folding preserves ASCII and contextual Unicode casing', () {
+    for (final (input, expected) in [
+      ('LIVE 100%_\\\u0000', 'live 100%_\\\u0000'),
+      ('ΣΟΣ', 'σος'),
+      ('İ I ı i', 'i\u0307 i ı i'),
+      ('Cafe\u0301', 'cafe\u0301'),
+    ]) {
+      expect(NativeSearchText.fold(input), expected);
+      expect(NativeSearchText.simplified(input), input);
+    }
+  });
+
   test(
     'search accepts either script and mixed input without rewriting tracks',
     () {

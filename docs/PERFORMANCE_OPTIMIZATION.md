@@ -1,5 +1,33 @@
 # 性能优化记录
 
+## 2026-10-17：共享搜索归一化快路与字典链预解析
+
+本轮对应既有 P0「歌曲搜索→添加到歌单→返回原列表」中的歌曲匹配路径，不新增本地库内部功能或扩展 P0。共享集合筛选通过 `NativeSearchText` 调用 Rust；本地元数据索引、SQLite 的 `baka_search_fold` 和插件查询的繁简转换也复用 `baka-core::search_text`。原实现对所有输入逐字符查繁简字典，命中后每次沿映射链追踪，纯英文也执行同样工作。
+
+- 纯 ASCII 的 `fold` 直接生成 ASCII 小写输出，不查字典、不先生成中间简体字符串；仅繁简转换的 `simplified` 直接复制原文本。测试锁定当前字典没有 ASCII 源字符，防止未来字典更新破坏快路前提。
+- 首次非 ASCII 输入初始化字典时，一次性解析每个键的完整转换链；后续每个字符只查一次终点。保留原始重复键覆盖规则、自映射停止规则及最多字典长度次的追踪上限。常驻仍是一张同键数的字典，原始临时表在初始化后释放，不增加按输入增长的缓存。
+- 非 ASCII 文本继续使用完整字符串的 Unicode `to_lowercase()`，没有改为逐字符小写；希腊词尾 sigma、土耳其字符、组合字符、emoji、NUL 和字面量通配符均保留既有语义。显示文本、搜索顺序、数据库结构、匹配规则和 UI 不变。
+
+先用未修改的生产函数通过冻结旧算法的对照测试，再改实现。新增对全部 1112064 个有效 Unicode 标量按块逐字比较繁简输出与小写输出；另外覆盖上下文大小写、全部 ASCII 字符及完整字典幂等性，Flutter 测试验证真实 FFI 返回值和共享歌曲筛选。
+
+Windows 主机 Release 同进程对照：每项预热 3 轮，每轮 10000 次归一化，旧算法与生产函数交替运行 7 轮取中位数，结果通过 `black_box` 消费。最后一次测量：
+
+| 输入 | 旧算法 | 优化后 |
+| --- | --- | --- |
+| 英文歌名／歌手／专辑 | 4.6772 ms | 0.3629 ms |
+| 繁体中文元数据 | 8.9279 ms | 7.8938 ms |
+| 中英／组合字符混合 | 6.4224 ms | 5.8668 ms |
+
+该样本的归一化阶段耗时分别约减少 92%、12%、9%；不是完整搜索延迟、端到端 UI 或设备帧率提升。预热计时不包含首次非 ASCII 字典构建；预解析把重复遍历移到首次初始化，会增加一次性构建工作，不以稳态数据证明冷启动收益。不同运行间调度／频率波动明显，不设墙钟阈值作为测试断言，未做 APK／真机／iOS 验证，也不以本次优化宣告 P0 验收关闭。
+
+验证及复现：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-core -p baka-local-library --lib`：core 67 项、本地库 67 项通过，1 项手动计时默认忽略；覆盖既有繁简索引、旧索引兼容、定位符、分页、通配符与离线身份。
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi search_text --lib`：1 项通过；`cargo +1.99.0 build --manifest-path rust/Cargo.toml -p baka-ffi` 通过，并使用重新构建的本地 DLL 执行 Flutter 回归。FFI 测试仍有两项既有 `video_download.rs` 未使用辅助函数警告。
+- `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/search_text_test.dart test/search_page_test.dart test/search_selection_test.dart test/search_landscape_test.dart test/local_library_service_test.dart test/local_collection_detail_test.dart test/local_collection_stability_test.dart`：59 项通过。
+- Release 字符对照：`cargo +1.99.0 test --manifest-path rust/Cargo.toml --release -p baka-core search_text --lib`，6 项通过，1 项计时默认忽略。计时复现：`cargo +1.99.0 test --manifest-path rust/Cargo.toml --release -p baka-core search_normalization_measurement --lib -- --ignored --nocapture`。
+- 变更 Dart 文件定向 analyze、Dart／core Rust 格式检查及 `git diff --check` 通过。未修改导航／主题，未重跑或声称修复上一轮插件组合网络测试失败。
+
 ## 2026-10-17：流动背景采样坐标与像素视图复用
 
 `lib/player/flowing_background.dart` 的既有 worker 管线在两次网格扭曲中，为每个输出像素重复计算仅取决于列／行的采样坐标，同时为每次源图读取创建 Pixel 视图。本轮只优化现有采样循环，不新增图像算法、渲染路线或跨封面的全局缓存：
