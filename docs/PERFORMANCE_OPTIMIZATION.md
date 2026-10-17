@@ -1,5 +1,33 @@
 # 性能优化记录
 
+## 2026-10-17：字母排序使用紧凑分组键与惰性比较
+
+本轮对应既有 P0 歌曲浏览／搜索的整曲库字母导航，不新增本地库内部功能或改变验收范围。共享集合按标题／歌手排序和本地 `browse_index` 都调用 `baka-local-library::alphabetic::order`。原函数为每个标签分配单字符分组字符串，还会急切构建备用 `#` 字符串；生成分组首位置时，又逐项克隆分组字符串并查询映射。排序比较也会在分组不同、结果已确定时继续比较完整拼音键。
+
+- 内部分组改用一个字节表示既有 A–Z／#，仍先寻找首个 Unicode 字母／数字，再按既有规则判断是否为 ASCII 字母；不把非拉丁字母或数字改归其他分组。
+- 比较器仍按分组（# 末尾）、完整拼音／小写键、原始下标依次比较，后两级改为按需执行，保留重复项稳定性与原来的字典序而非自然数字序。
+- 已排序结果中的相同分组连续，只在分组变化时生成字符串和首位置；分组字符串最多构建 27 个，而不是为每个标签重复构建。各标签的完整拼音键仍保留，不引入全局缓存，不改 JSON、FFI、分页、检索范围、显示原文或界面。
+
+先在旧生产函数上验证冻结的原始算法，再比较优化后完整的 indices／sections。覆盖空列表、空白、NUL、中英繁简、组合字符、希腊／土耳其字符、日文／韩文／阿拉伯文、非 BMP 字符、标点、数字、重复项及 5000 项混合列表；手动计时也对 1000／10000／50000 项先做完整等价断言。Flutter 新测试经真实 FFI 验证混合标签、重复项、A–Z 和 # 的全部首位置及源列表不变。
+
+Windows 主机 Release 同进程计时：中英／符号混合合成标签，预热 3 次、旧／新实现交替执行 7 次取中位数，消费完整 JSON 返回值。最后一次复测：
+
+| 标签数量 | 冻结旧算法 | 优化后 |
+| --- | --- | --- |
+| 1000 | 0.2870 ms | 0.1961 ms |
+| 10000 | 3.0900 ms | 2.1478 ms |
+| 50000 | 15.8195 ms | 10.9175 ms |
+
+该样本排序函数耗时约减少 30%–32%。不是 SQLite 查询、FFI 编解码、端到端加载或真机帧率收益；合成标签不代表所有曲库分布。不同运行存在调度／分配器波动，不设耗时阈值，未做 APK／真机／iOS 设备验证，不据此关闭 P0 设备验收。
+
+验证及复现：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-local-library --lib`：68 项通过，1 项手动计时默认忽略；Release 的 `alphabetic` 过滤测试 3 项通过，1 项计时忽略。
+- 计时复现：`cargo +1.99.0 test --manifest-path rust/Cargo.toml --release -p baka-local-library alphabetic_order_measurement --lib -- --ignored --nocapture`。
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi collection_order --lib`：2 项通过；FFI debug 构建通过，更新忽略跟踪的主机 DLL 后跑 Flutter。
+- `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/native_alphabetic_order_test.dart test/collection_sort_test.dart test/collection_alphabetic_scope_test.dart test/alphabetic_navigation_test.dart test/discovery_and_large_collection_test.dart test/local_collection_detail_test.dart test/local_collection_stability_test.dart`：52 项通过，覆盖真实 FFI、全结果字母导航、有限水合、集合筛选／自定义排序与详情保留。
+- 变更 Dart 文件定向 analyze 无问题，Rust／Dart 格式及 `git diff --check` 通过。既有两个 `video_download.rs` 测试辅助函数警告仍在；未重跑全 workspace 或声称修复此前插件组合网络测试失败。未修改导航／主题。
+
 ## 2026-10-17：背景模糊滑动窗口复用像素视图
 
 继网格采样优化后，检查到背景准备管线的 `_boxBlurOnce` 也为每次窗口读取创建 Pixel 视图。本轮仅复用既有 Dart 图像库视图，不改变模糊算法或增加渲染路线：水平阶段的源图与垂直阶段的临时图分别持有两个视图，离开窗口与进入窗口的像素必须用不同视图，避免后一次移动覆盖前一个像素的位置。视图在单次调用内惰性创建、跨行／列复用，不增加全局缓存。

@@ -19,24 +19,33 @@ pub fn order(labels: &[String]) -> Value {
                 .chars()
                 .find(|ch| ch.is_alphanumeric())
                 .filter(|ch| ch.is_ascii_alphabetic())
-                .map(|ch| ch.to_ascii_uppercase().to_string())
-                .unwrap_or("#".into());
+                .map(|ch| ch.to_ascii_uppercase() as u8)
+                .unwrap_or(b'#');
             (initial, key)
         })
         .collect();
     let mut indices: Vec<_> = (0..labels.len()).collect();
-    indices.sort_by(|a, b| {
-        let rank = |i: usize| if keys[i].0 == "#" { "~" } else { &keys[i].0 };
-        rank(*a)
-            .cmp(rank(*b))
-            .then(keys[*a].1.cmp(&keys[*b].1))
-            .then(a.cmp(b))
+    indices.sort_by(|left, right| {
+        let rank = |index: usize| {
+            if keys[index].0 == b'#' {
+                b'~'
+            } else {
+                keys[index].0
+            }
+        };
+        rank(*left)
+            .cmp(&rank(*right))
+            .then_with(|| keys[*left].1.cmp(&keys[*right].1))
+            .then_with(|| left.cmp(right))
     });
     let mut sections = serde_json::Map::new();
-    for (position, i) in indices.iter().enumerate() {
-        sections
-            .entry(keys[*i].0.clone())
-            .or_insert(json!(position));
+    let mut previous = None;
+    for (position, index) in indices.iter().enumerate() {
+        let initial = keys[*index].0;
+        if previous != Some(initial) {
+            sections.insert(char::from(initial).to_string(), json!(position));
+            previous = Some(initial);
+        }
     }
     json!({"indices":indices,"sections":sections})
 }
@@ -109,6 +118,148 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reference_order(labels: &[String]) -> Value {
+        let keys: Vec<_> = labels
+            .iter()
+            .map(|label| {
+                let mut key = String::new();
+                for character in label.trim().chars() {
+                    if let Some(pinyin) = character.to_pinyin() {
+                        key.push_str(pinyin.plain());
+                    } else {
+                        key.extend(character.to_lowercase());
+                    }
+                }
+                let initial = key
+                    .chars()
+                    .find(|character| character.is_alphanumeric())
+                    .filter(|character| character.is_ascii_alphabetic())
+                    .map(|character| character.to_ascii_uppercase().to_string())
+                    .unwrap_or("#".into());
+                (initial, key)
+            })
+            .collect();
+        let mut indices: Vec<_> = (0..labels.len()).collect();
+        indices.sort_by(|left, right| {
+            let rank = |index: usize| {
+                if keys[index].0 == "#" {
+                    "~"
+                } else {
+                    &keys[index].0
+                }
+            };
+            rank(*left)
+                .cmp(rank(*right))
+                .then(keys[*left].1.cmp(&keys[*right].1))
+                .then(left.cmp(right))
+        });
+        let mut sections = serde_json::Map::new();
+        for (position, index) in indices.iter().enumerate() {
+            sections
+                .entry(keys[*index].0.clone())
+                .or_insert(json!(position));
+        }
+        json!({"indices":indices,"sections":sections})
+    }
+
+    fn labels_for_measurement(count: usize) -> Vec<String> {
+        let prefixes = [
+            "周杰倫",
+            "愛樂 LIVE",
+            "Alpha",
+            "Zebra",
+            "123",
+            "😀",
+            "Été",
+            "カタカナ",
+        ];
+        (0..count)
+            .map(|index| {
+                format!(
+                    "{} {:04}",
+                    prefixes[index % prefixes.len()],
+                    (count - index) % 1000
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn alphabetic_order_matches_original_for_unicode_and_duplicate_labels() {
+        let corpus = [
+            "",
+            " ",
+            "\0",
+            "#",
+            "9音乐",
+            "😀",
+            "爱",
+            "愛",
+            "张三",
+            "张三",
+            "alice",
+            "ALICE",
+            "  Alpha",
+            "八",
+            "Zebra",
+            "𠮷",
+            "İ",
+            "ΣΟΣ",
+            "éclair",
+            "Cafe\u{301}",
+            "カタカナ",
+            "한글",
+            "العربية",
+            "123abc",
+            "!Alpha",
+            "\u{2003}Beta\u{2003}",
+        ];
+        assert_eq!(order(&[]), reference_order(&[]));
+        for rotation in 0..corpus.len() {
+            let labels: Vec<_> = corpus
+                .iter()
+                .cycle()
+                .skip(rotation)
+                .take(corpus.len() * 2)
+                .map(|label| label.to_string())
+                .collect();
+            assert_eq!(order(&labels), reference_order(&labels));
+        }
+        let labels = labels_for_measurement(5000);
+        assert_eq!(order(&labels), reference_order(&labels));
+    }
+
+    #[test]
+    #[ignore = "manual host timing; not a device benchmark"]
+    fn alphabetic_order_measurement() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        for count in [1000, 10000, 50000] {
+            let labels = labels_for_measurement(count);
+            assert_eq!(order(&labels), reference_order(&labels));
+            let mut samples = [Vec::new(), Vec::new()];
+            for sample in 0..10 {
+                for slot in 0..2 {
+                    let variant = (sample + slot) % 2;
+                    let planner = if variant == 0 { reference_order } else { order };
+                    let started = Instant::now();
+                    black_box(planner(black_box(&labels)));
+                    if sample >= 3 {
+                        samples[variant].push(started.elapsed());
+                    }
+                }
+            }
+            for durations in &mut samples {
+                durations.sort_unstable();
+            }
+            eprintln!(
+                "alphabetic labels={count}: reference={:?} production={:?}",
+                samples[0][3], samples[1][3]
+            );
+        }
+    }
+
     #[test]
     fn chinese_case_symbols_and_duplicates_are_stable() {
         let labels = [

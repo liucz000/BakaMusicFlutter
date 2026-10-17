@@ -1,0 +1,47 @@
+import 'package:baka_music/rust/collection_order.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test(
+    'native alphabetic order preserves Unicode groups and stable ties',
+    () async {
+      final labels = ['张三', 'alice', '  Alpha', '八', '9音乐', '😀', '爱', 'alice'];
+      final before = List.of(labels);
+      final result = await NativeCollectionOrder.alphabetic(labels);
+      expect(result.indices, [6, 1, 7, 2, 3, 0, 4, 5]);
+      expect(result.sections, {'A': 0, 'B': 4, 'Z': 5, '#': 6});
+      expect(labels, before);
+      final empty = await NativeCollectionOrder.alphabetic([]);
+      expect(empty.indices, isEmpty);
+      expect(empty.sections, isEmpty);
+    },
+  );
+
+  test(
+    'native alphabetic sections retain the first index for all groups',
+    () async {
+      final labels = [
+        for (var code = 90; code >= 65; code--) String.fromCharCode(code),
+        '#',
+        '9music',
+        '😀',
+        'a',
+      ];
+      final result = await NativeCollectionOrder.alphabetic(labels);
+      expect(result.indices, [
+        25,
+        29,
+        for (var index = 24; index >= 0; index--) index,
+        26,
+        27,
+        28,
+      ]);
+      expect(result.sections, {
+        'A': 0,
+        for (var code = 66; code <= 90; code++)
+          String.fromCharCode(code): code - 64,
+        '#': 27,
+      });
+    },
+  );
+}
