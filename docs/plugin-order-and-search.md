@@ -32,6 +32,50 @@
   active results. Flutter owns tab gestures, presentation and preference storage;
   no additional JS application framework is introduced.
 
+### Hot-search plugins (2026-10-18)
+
+- The existing `PluginDiscovery.hotMethod` / `hotSearch` contract already detects
+  `getHotSearch` and passes results through `parseHotSearchWords`. No Flutter UI,
+  navigation, Rust routing or workspace-policy changes are needed.
+- Updated all seven files in the sibling `baka-plugins/plugins` repository and
+  the four requested standalone files in `QQ音乐/Vkey`: `qq - l1.js`,
+  `qq - l2.js`, `kw.js`, and `汽水音乐[K].js`. Each exports `getHotSearch`,
+  normalizes ordered keywords to at most 30 unique nonblank strings, and rejects
+  API/transport errors so the existing retry UI remains effective. Update or
+  re-import installed plugins; editing external files does not update saved JS.
+- NetEase, QQ, Kugou, Kuwo and Migu follow the corresponding
+  `lx-lxwalnut-music-mobile/src/utils/musicSdk/{wy,tx,kg,kw,mg}/hotSearch.js`
+  request/response contracts at reference commit `595c913`.
+  All requests use HTTPS; Migu uses the verified
+  no-port jadeite host instead of the reference HTTP 7090 endpoint.
+- Bilibili reads `data.trending.list[].keyword` from its search-square API.
+  Qishui follows the supplied Android `POST /luna/search-block` request, with
+  `includes: ["search_chart"]`; it uses only chart content whose behavior is
+  `search`, excluding deep links, recommendations and default input hints.
+  Anonymous requests work without copied device IDs, cookies, timestamps or
+  expiring signatures. Playback/signing paths are unchanged.
+- `scripts/check_hot_search_plugin_contracts.cjs` evaluates the actual plugin
+  exports with deterministic HTTP fixtures, including malformed/business-error
+  responses, timeouts, empty results, deduplication, caps, refresh, Kugou HTML
+  entities, Migu song filtering and Qishui deep-link exclusion. It verifies the
+  request method/path and that Qishui sends no captured credentials/unique IDs.
+
+```powershell
+node scripts/check_hot_search_plugin_contracts.cjs ../baka-plugins/plugins '../QQ音乐/Vkey'
+node scripts/check_hot_search_plugin_contracts.cjs ../baka-plugins/plugins '../QQ音乐/Vkey' --live
+D:\flutter\bin\flutter.bat test test/discovery_and_large_collection_test.dart test/search_page_test.dart test/workspace_discovery_pages_test.dart
+D:\flutter\bin\flutter.bat test --no-pub test/search_selection_test.dart
+node scripts/check_mv_plugin_contracts.cjs ../baka-plugins/plugins
+```
+
+- Host verification on 2026-10-18: all 11 plugin contracts passed; live requests
+  returned NetEase 20, QQ 30, Kuwo 20, Kugou 30, Migu 20, Bilibili 30 and Qishui
+  20 words. The three discovery/page/workspace suites passed all 9 tests; search
+  selection passed all 14 tests. All 7 existing MV plugin contracts also passed.
+- Live results are point-in-time Windows network evidence, not device proof.
+  No Android/iOS build, on-device UI check, push or service deployment is claimed.
+  `QQ音乐` is not a Git repository; its four edited files remain local changes.
+
 ### Compact-menu validation (2026-09-13)
 
 - Windows host: Flutter 3.47.2 / Dart 3.13.2.
