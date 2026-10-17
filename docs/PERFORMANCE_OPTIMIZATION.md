@@ -1,5 +1,29 @@
 # 性能优化记录
 
+## 2026-10-17：歌词零位移帧跳过无效缓动求解
+
+`FlutterLyricText` 在系统减少动态效果或活动量为零时，把位移幅度设为零，但仍需要随时间更新逐字高亮遮罩。原 `baka_lyric_word_frames` 对正在运动区间内的词仍执行 20 轮二分求解 CSS ease-out，然后将结果乘以零；已有强调分支本来就会在幅度为零时返回零。
+
+本轮只在位移幅度恰为正零／负零时直接返回对应的负幅度，省去没有可见贡献的缓动求解。不主动关闭动效，不降低帧率，不改原来的高亮遮罩、词状态、时间、缩放、光晕或普通非零位移路径。待唱和结束分支保持原样，非零小幅度不走快路，未新增缓存、分配或 FFI 接口，生产仍不启用 `native-lyric-renderer`。
+
+先在原实现上验证冻结的旧逐字帧算法，再对优化后实现比较。测试组合覆盖开始时间／持续时间／媒体时间边界、正负零、极值、NaN、无穷值、正常与负位移、零／非零活动量；非 NaN 输出比较浮点位模式，保留零的符号，NaN 比较类别。Flutter 新增真实 FFI 测试，确认零幅度切换前后的词状态和完整高亮遮罩相同，位移为零且缩放为一；既有绘制测试继续覆盖减少动态效果、持续音光晕与分数像素纹理位移。
+
+Windows 主机 debug 计时：16 个相继起唱、持续 1.4 秒的词，在 1.5 秒处覆盖待唱／运动／结束状态；每组 10000 次帧规划，预热 3 组，旧／新函数交替执行 7 组取中位数。修改前生产路径零幅度为 11.1529 ms；修改后同进程对照如下：
+
+| 幅度 | 冻结旧算法 | 优化后 |
+| --- | --- | --- |
+| 0 | 11.7038 ms | 1.7734 ms |
+| 1.4 | 14.0645 ms | 13.9600 ms |
+
+零幅度样本的 Rust 逐字帧规划阶段耗时约减少 85%，普通非零路径在测量波动范围内，不宣称它有提速。该阶段每帧绝对耗时很小，数据不是整体绘制／真机帧率／功耗收益，也不是 Release 性能结论；没有 APK／真机／iOS 设备证据。
+
+验证及复现：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi lyric_render --lib`：22 项通过，2 项手动计时默认忽略。
+- 计时：`cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi zero_amplitude_word_frames_measurement --lib -- --ignored --nocapture`。消费输出且不设置耗时断言；正常 CI 不运行该计时。
+- `cargo +1.99.0 build --manifest-path rust/Cargo.toml -p baka-ffi` 通过，更新忽略跟踪的主机 DLL 后运行 `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/desktop_lyric_motion_test.dart test/flutter_lyric_rendering_test.dart test/lyric_texture_motion_test.dart test/lyric_line_scale_test.dart test/lyric_group_timeline_test.dart`：19 项通过。
+- 定向 Dart analyze、变更文件格式检查及 `git diff --check` 通过。仍有既有 `video_download.rs` 两个未使用测试辅助函数警告；未重跑全 workspace 或声称修复此前插件组合网络测试失败。未修改导航／主题或本地库功能范围。
+
 ## 2026-10-17：共享搜索归一化快路与字典链预解析
 
 本轮对应既有 P0「歌曲搜索→添加到歌单→返回原列表」中的歌曲匹配路径，不新增本地库内部功能或扩展 P0。共享集合筛选通过 `NativeSearchText` 调用 Rust；本地元数据索引、SQLite 的 `baka_search_fold` 和插件查询的繁简转换也复用 `baka-core::search_text`。原实现对所有输入逐字符查繁简字典，命中后每次沿映射链追踪，纯英文也执行同样工作。

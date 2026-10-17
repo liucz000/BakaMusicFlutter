@@ -196,7 +196,11 @@ pub unsafe extern "C" fn baka_lyric_word_frames(
             out[2] = 1.;
             continue;
         }
-        out[1] = -amplitude * super::baka_lyric_motion(elapsed, duration, 0);
+        out[1] = if amplitude == 0. {
+            -amplitude
+        } else {
+            -amplitude * super::baka_lyric_motion(elapsed, duration, 0)
+        };
         let emphasis = if amplitude == 0. || row[1] < 1_000_000. {
             0.
         } else {
@@ -209,6 +213,146 @@ pub unsafe extern "C" fn baka_lyric_word_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    unsafe extern "C" fn reference_word_frames(
+        input: *const f64,
+        count: usize,
+        time: f64,
+        amplitude: f64,
+        activity: f64,
+        output: *mut f64,
+    ) {
+        let input = unsafe { std::slice::from_raw_parts(input, count * 2) };
+        let output = unsafe { std::slice::from_raw_parts_mut(output, count * 3) };
+        for (row, out) in input.chunks_exact(2).zip(output.chunks_exact_mut(3)) {
+            let elapsed = time - row[0];
+            let duration = row[1].max(1_000_000.);
+            out[0] = if elapsed < 0. {
+                -1.
+            } else if elapsed >= duration {
+                1.
+            } else {
+                0.
+            };
+            if out[0] != 0. {
+                out[1] = if out[0] > 0. { -amplitude } else { 0. };
+                out[2] = 1.;
+                continue;
+            }
+            out[1] = -amplitude * crate::baka_lyric_motion(elapsed, duration, 0);
+            let emphasis = if amplitude == 0. || row[1] < 1_000_000. {
+                0.
+            } else {
+                crate::baka_lyric_motion(elapsed, duration, 1)
+            };
+            out[2] = 1. + emphasis * 0.035 * activity;
+        }
+    }
+
+    #[test]
+    fn word_frames_match_original_bits_including_zero_amplitude() {
+        let values = [
+            f64::NEG_INFINITY,
+            -2_000_000.,
+            -0.,
+            0.,
+            f64::MIN_POSITIVE,
+            500_000.,
+            999_999.,
+            1_000_000.,
+            1_000_001.,
+            2_000_000.,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NAN,
+        ];
+        let input: Vec<_> = values
+            .iter()
+            .flat_map(|&start| values.iter().flat_map(move |&duration| [start, duration]))
+            .collect();
+        let count = input.len() / 2;
+        let mut expected = vec![0.; count * 3];
+        let mut actual = expected.clone();
+        for time in values {
+            for amplitude in [-0., 0., 1.4, -1.4, f64::INFINITY, f64::NAN] {
+                for activity in [-0., 0., 0.5, 1., f64::NAN] {
+                    unsafe {
+                        reference_word_frames(
+                            input.as_ptr(),
+                            count,
+                            time,
+                            amplitude,
+                            activity,
+                            expected.as_mut_ptr(),
+                        );
+                        baka_lyric_word_frames(
+                            input.as_ptr(),
+                            count,
+                            time,
+                            amplitude,
+                            activity,
+                            actual.as_mut_ptr(),
+                        );
+                    }
+                    for (index, (&actual, &expected)) in actual.iter().zip(&expected).enumerate() {
+                        assert!(
+                            actual.to_bits() == expected.to_bits()
+                                || (actual.is_nan() && expected.is_nan()),
+                            "index={index} time={time} amplitude={amplitude} activity={activity}: {actual:?} != {expected:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual host timing; not a device benchmark"]
+    fn zero_amplitude_word_frames_measurement() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let input: Vec<_> = (0..16)
+            .flat_map(|index| [index as f64 * 180_000., 1_400_000.])
+            .collect();
+        let mut output = vec![0.; 48];
+        for amplitude in [0., 1.4] {
+            let mut samples = [Vec::new(), Vec::new()];
+            for sample in 0..10 {
+                for slot in 0..2 {
+                    let variant = (sample + slot) % 2;
+                    let planner = if variant == 0 {
+                        reference_word_frames
+                    } else {
+                        baka_lyric_word_frames
+                    };
+                    let started = Instant::now();
+                    for _ in 0..10000 {
+                        unsafe {
+                            planner(
+                                black_box(input.as_ptr()),
+                                16,
+                                black_box(1_500_000.),
+                                black_box(amplitude),
+                                black_box(1.),
+                                output.as_mut_ptr(),
+                            );
+                        }
+                        black_box(&output);
+                    }
+                    if sample >= 3 {
+                        samples[variant].push(started.elapsed());
+                    }
+                }
+            }
+            for durations in &mut samples {
+                durations.sort_unstable();
+            }
+            eprintln!(
+                "10000 word frames amplitude={amplitude}: reference={:?} production={:?}",
+                samples[0][3], samples[1][3]
+            );
+        }
+    }
 
     fn prefix_scan_reference(input: &serde_json::Value) -> Vec<serde_json::Value> {
         let text = input["text"].as_str().unwrap_or("");
