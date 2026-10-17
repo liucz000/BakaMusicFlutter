@@ -39,7 +39,9 @@
   navigation, Rust routing or workspace-policy changes are needed.
 - Updated all seven files in the sibling `baka-plugins/plugins` repository and
   the four requested standalone files in `QQ音乐/Vkey`: `qq - l1.js`,
-  `qq - l2.js`, `kw.js`, and `汽水音乐[K].js`. Each exports `getHotSearch`,
+  `qq - l2.js`, `kw.js`, and `汽水音乐[K].js`, plus the additional
+  `汽水音乐/汽水3.2.9.js` file (filename preserved, exported version `3.3.0`).
+  Each exports `getHotSearch`,
   normalizes ordered keywords to at most 30 unique nonblank strings, and rejects
   API/transport errors so the existing retry UI remains effective. Update or
   re-import installed plugins; editing external files does not update saved JS.
@@ -59,10 +61,13 @@
   responses, timeouts, empty results, deduplication, caps, refresh, Kugou HTML
   entities, Migu song filtering and Qishui deep-link exclusion. It verifies the
   request method/path and that Qishui sends no captured credentials/unique IDs.
+  Release versions are asserted too: the requested carry convention upgrades
+  `2.0.9` to `2.1.0`, `3.2.9` to `3.3.0`, and standalone Kuwo `2.1.9` to
+  `2.2.0`, not a trailing `.10`. Site metadata and documentation match.
 
 ```powershell
-node scripts/check_hot_search_plugin_contracts.cjs ../baka-plugins/plugins '../QQ音乐/Vkey'
-node scripts/check_hot_search_plugin_contracts.cjs ../baka-plugins/plugins '../QQ音乐/Vkey' --live
+node scripts/check_hot_search_plugin_contracts.cjs ../baka-plugins/plugins '../QQ音乐/Vkey' '../汽水音乐/汽水3.2.9.js'
+node scripts/check_hot_search_plugin_contracts.cjs ../baka-plugins/plugins '../QQ音乐/Vkey' '../汽水音乐/汽水3.2.9.js' --live
 D:\flutter\bin\flutter.bat test test/discovery_and_large_collection_test.dart test/search_page_test.dart test/workspace_discovery_pages_test.dart
 D:\flutter\bin\flutter.bat test --no-pub test/search_selection_test.dart
 node scripts/check_mv_plugin_contracts.cjs ../baka-plugins/plugins
@@ -72,9 +77,17 @@ node scripts/check_mv_plugin_contracts.cjs ../baka-plugins/plugins
   returned NetEase 20, QQ 30, Kuwo 20, Kugou 30, Migu 20, Bilibili 30 and Qishui
   20 words. The three discovery/page/workspace suites passed all 9 tests; search
   selection passed all 14 tests. All 7 existing MV plugin contracts also passed.
+- Follow-up verification: all 12 files passed keyword and release-version
+  contracts, JavaScript syntax for the additional Qishui file passed, and all
+  7 existing MV contracts passed. The initial full live run hit `ECONNRESET`
+  only for standalone Kuwo; a complete rerun passed all 12 actual exports,
+  including 20 words from `汽水3.2.9.js`, without a code fallback or credentials.
 - Live results are point-in-time Windows network evidence, not device proof.
   No Android/iOS build, on-device UI check, push or service deployment is claimed.
   `QQ音乐` is not a Git repository; its four edited files remain local changes.
+  The additional `汽水音乐/汽水3.2.9.js` was already untracked in its repository;
+  edit it in place without committing its pre-existing device/session defaults
+  or unrelated research changes. Its Android/PC playback configuration is kept.
 
 ### Compact-menu validation (2026-09-13)
 

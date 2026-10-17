@@ -6,24 +6,25 @@ const { createRequire } = require('node:module');
 
 const args = process.argv.slice(2).filter(arg => arg !== '--live');
 const root = args[0];
-if (!root) throw Error('Usage: node scripts/check_hot_search_plugin_contracts.cjs PLUGIN_DIRECTORY [VKEY_DIRECTORY] [--live]');
+if (!root) throw Error('Usage: node scripts/check_hot_search_plugin_contracts.cjs PLUGIN_DIRECTORY [VKEY_DIRECTORY] [QISHUI_FILE] [--live]');
 const pluginRequire = createRequire(path.resolve(root, '../package.json'));
 const live = process.argv.includes('--live');
 const providers = {
-  wy: { field: 'searchWord', endpoint: '/eapi/search/chart/detail', method: 'post', body: list => ({ code: 200, data: { itemList: list } }) },
-  qq: { field: 'query', endpoint: '/cgi-bin/musicu.fcg', method: 'post', body: list => ({ code: 0, hotkey: { code: 0, data: { vec_hotkey: list } } }) },
-  kw: { field: 'key', endpoint: '/hotword.s', method: 'get', body: list => ({ status: 'ok', tagvalue: list }) },
-  kg: { field: 'keyword', endpoint: '/api/v3/search/hot_tab', method: 'get', body: list => ({ errcode: 0, data: { list: [{ keywords: list }, null, {}] } }) },
-  mg: { field: 'word', endpoint: '/music_search/v3/search/hotword', method: 'get', body: list => ({ code: '000000', data: { hotwords: [{ hotwordList: list }] } }) },
-  bilibili: { field: 'keyword', endpoint: '/x/web-interface/wbi/search/square', method: 'get', body: list => ({ code: 0, data: { trending: { list } } }) },
-  qishui: { field: 'keyword', endpoint: '/luna/search-block', method: 'post', body: list => ({ status_info: {}, search_chart_block: { charts: [{ content: list }, null, {}] } }) },
+  wy: { version: '1.1.3', field: 'searchWord', endpoint: '/eapi/search/chart/detail', method: 'post', body: list => ({ code: 200, data: { itemList: list } }) },
+  qq: { version: '1.1.8', field: 'query', endpoint: '/cgi-bin/musicu.fcg', method: 'post', body: list => ({ code: 0, hotkey: { code: 0, data: { vec_hotkey: list } } }) },
+  kw: { version: '1.1.5', field: 'key', endpoint: '/hotword.s', method: 'get', body: list => ({ status: 'ok', tagvalue: list }) },
+  kg: { version: '1.1.5', field: 'keyword', endpoint: '/api/v3/search/hot_tab', method: 'get', body: list => ({ errcode: 0, data: { list: [{ keywords: list }, null, {}] } }) },
+  mg: { version: '1.3.3', field: 'word', endpoint: '/music_search/v3/search/hotword', method: 'get', body: list => ({ code: '000000', data: { hotwords: [{ hotwordList: list }] } }) },
+  bilibili: { version: '2.1.0', field: 'keyword', endpoint: '/x/web-interface/wbi/search/square', method: 'get', body: list => ({ code: 0, data: { trending: { list } } }) },
+  qishui: { version: '3.3.0', field: 'keyword', endpoint: '/luna/search-block', method: 'post', body: list => ({ status_info: {}, search_chart_block: { charts: [{ content: list }, null, {}] } }) },
 };
 const targets = Object.keys(providers).map(provider => ({ provider, file: path.join(root, provider + '.js') }));
 if (args[1]) {
-  for (const [provider, name] of [['qq', 'qq - l1.js'], ['qq', 'qq - l2.js'], ['kw', 'kw.js'], ['qishui', '汽水音乐[K].js']]) {
-    targets.push({ provider, file: path.join(args[1], name) });
+  for (const [provider, name, version] of [['qq', 'qq - l1.js', '1.1.6'], ['qq', 'qq - l2.js', '1.1.6'], ['kw', 'kw.js', '2.2.0'], ['qishui', '汽水音乐[K].js', '4.0.1']]) {
+    targets.push({ provider, file: path.join(args[1], name), version });
   }
 }
+if (args[2]) targets.push({ provider: 'qishui', file: args[2], version: '3.3.0' });
 const cryptoValue = { toString: () => 'fixture', ciphertext: { toString: () => 'fixture' } };
 const cryptoJs = {
   enc: { Utf8: { parse: value => value }, Hex: {}, Base64: { parse: value => value } },
@@ -90,6 +91,7 @@ async function checkTarget(target) {
   });
   const plugin = loadPlugin(file, axios);
   assert.equal(typeof plugin.getHotSearch, 'function', file);
+  assert.equal(plugin.version, target.version ?? spec.version, file + ' release version');
   const item = word => ({ [spec.field]: word, resourceType: 'song', behavior: 'search' });
   const list = [item(' 晚风 '), null, {}, item(''), item('   '), item(42), item('晚风'), item('夏天')];
   if (provider === 'mg') list.unshift({ word: 'not a song', resourceType: 'album' });
@@ -135,15 +137,15 @@ async function main() {
   console.log(targets.length + ' hot-search plugin contracts passed (mock HTTP).');
   if (!live) return;
   let failed = 0;
-  for (const target of targets.slice(0, Object.keys(providers).length)) {
+  for (const target of targets) {
     try {
       const plugin = loadPlugin(target.file, pluginRequire('axios'), true);
       const words = Array.from(await plugin.getHotSearch());
       assert.ok(words.length > 0, 'empty response');
-      console.log(target.provider + ': live ' + words.length + ' words');
+      console.log(path.basename(target.file) + ': live ' + words.length + ' words');
     } catch (error) {
       failed++;
-      console.error(target.provider + ': live failed: ' + error.message);
+      console.error(path.basename(target.file) + ': live failed: ' + error.message);
     }
   }
   if (failed) process.exitCode = 1;
