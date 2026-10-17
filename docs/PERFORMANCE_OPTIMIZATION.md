@@ -1,5 +1,21 @@
 # 性能优化记录
 
+## 2026-10-17：背景模糊滑动窗口复用像素视图
+
+继网格采样优化后，检查到背景准备管线的 `_boxBlurOnce` 也为每次窗口读取创建 Pixel 视图。本轮仅复用既有 Dart 图像库视图，不改变模糊算法或增加渲染路线：水平阶段的源图与垂直阶段的临时图分别持有两个视图，离开窗口与进入窗口的像素必须用不同视图，避免后一次移动覆盖前一个像素的位置。视图在单次调用内惰性创建、跨行／列复用，不增加全局缓存。
+
+150×150、radius=30 的单次水平＋垂直模糊，原先读取创建 108300 个源／临时图 Pixel 视图，现在只需 4 个。窗口初始求和、边缘 clamp、整数累加、每遍的除法／round、RGB 输出格式及透明通道处理均不变；没有减少模糊半径／遍数、图片尺寸或动画频率。实际背景仍走现有 worker isolate 管线，封面颜色、亮度覆盖和交叉淡化不改。
+
+先在原生产实现上验证冻结的旧模糊循环，再对优化后输出逐字节比较。80 组像素等价测试覆盖 1／2／3／4 通道、单像素／单行／单列、横竖图、150×150 实际尺寸及半径 0／1／24／30，检查源图未被修改。另验证三遍连续处理的舍入结果，并用观测源图断言源侧只创建 2 个视图，其余 54148 次读取复用它们。
+
+主机 `flutter test` 计时：150×150 RGB、radius=30，每组连续 10 次单次模糊，预热 3 组、旧／新函数交替执行 7 组取中位数。修改前生产路径为 35.032 ms／10 次；修改后同进程冻结参考为 34.388 ms、生产路径为 30.582 ms／10 次，阶段耗时约减少 11%。这只是 worker 背景准备的一段，不是完整背景加载、每帧 Shader、真机帧率或功耗结论；不同运行存在 JIT／GC／调度波动，未做 APK／真机／iOS 验证。
+
+验证及复现：
+
+- `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOWING_BLUR_BENCHMARK=true test/flowing_background_blur_test.dart`：83 项通过，含手动计时。不传 define 时计时默认跳过，不用墙钟阈值决定成败。
+- 背景模糊／采样／加载／Shader 表面、封面颜色／缓存／工作区传输及三个导航回归：147 项通过，2 项手动计时跳过。命令：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/flowing_background_blur_test.dart test/flowing_background_warp_test.dart test/flowing_background_loading_test.dart test/flowing_artwork_surface_test.dart test/artwork_palette_test.dart test/artwork_cache_test.dart test/workspace_artwork_transport_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。
+- 变更 Dart 文件定向 analyze 无问题，格式检查和 `git diff --check` 通过。本轮未修改 Rust／依赖，不重跑或声称修复此前 Rust 插件组合网络测试失败。
+
 ## 2026-10-17：歌词零位移帧跳过无效缓动求解
 
 `FlutterLyricText` 在系统减少动态效果或活动量为零时，把位移幅度设为零，但仍需要随时间更新逐字高亮遮罩。原 `baka_lyric_word_frames` 对正在运动区间内的词仍执行 20 轮二分求解 CSS ease-out，然后将结果乘以零；已有强调分支本来就会在幅度为零时返回零。

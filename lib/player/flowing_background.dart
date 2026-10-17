@@ -176,16 +176,21 @@ img.Image _boxBlur3(img.Image src, int radius) {
 }
 
 /// 单次水平+垂直 box blur（就地分离卷积）。
+@visibleForTesting
+img.Image debugFlowingBoxBlurOnce(img.Image source, int radius) =>
+    _boxBlurOnce(source, radius);
+
 img.Image _boxBlurOnce(img.Image src, int radius) {
   final w = src.width, h = src.height;
   final tmp = img.Image(width: w, height: h);
   final out = img.Image(width: w, height: h);
+  img.Pixel? sourceRead, sourceIncoming;
   // 水平
   for (var y = 0; y < h; y++) {
     var sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
     for (var x = -radius; x <= radius; x++) {
       final xx = x.clamp(0, w - 1);
-      final p = src.getPixel(xx, y);
+      final p = sourceRead = src.getPixel(xx, y, sourceRead);
       sr += p.r.toInt();
       sg += p.g.toInt();
       sb += p.b.toInt();
@@ -203,20 +208,21 @@ img.Image _boxBlurOnce(img.Image src, int radius) {
       );
       final xOut = (x - radius).clamp(0, w - 1);
       final xIn = (x + radius + 1).clamp(0, w - 1);
-      final po = src.getPixel(xOut, y);
-      final pi = src.getPixel(xIn, y);
+      final po = sourceRead = src.getPixel(xOut, y, sourceRead);
+      final pi = sourceIncoming = src.getPixel(xIn, y, sourceIncoming);
       sr += pi.r.toInt() - po.r.toInt();
       sg += pi.g.toInt() - po.g.toInt();
       sb += pi.b.toInt() - po.b.toInt();
       sa += pi.a.toInt() - po.a.toInt();
     }
   }
+  img.Pixel? temporaryRead, temporaryIncoming;
   // 垂直
   for (var x = 0; x < w; x++) {
     var sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
     for (var y = -radius; y <= radius; y++) {
       final yy = y.clamp(0, h - 1);
-      final p = tmp.getPixel(x, yy);
+      final p = temporaryRead = tmp.getPixel(x, yy, temporaryRead);
       sr += p.r.toInt();
       sg += p.g.toInt();
       sb += p.b.toInt();
@@ -234,8 +240,8 @@ img.Image _boxBlurOnce(img.Image src, int radius) {
       );
       final yOut = (y - radius).clamp(0, h - 1);
       final yIn = (y + radius + 1).clamp(0, h - 1);
-      final po = tmp.getPixel(x, yOut);
-      final pi = tmp.getPixel(x, yIn);
+      final po = temporaryRead = tmp.getPixel(x, yOut, temporaryRead);
+      final pi = temporaryIncoming = tmp.getPixel(x, yIn, temporaryIncoming);
       sr += pi.r.toInt() - po.r.toInt();
       sg += pi.g.toInt() - po.g.toInt();
       sb += pi.b.toInt() - po.b.toInt();
