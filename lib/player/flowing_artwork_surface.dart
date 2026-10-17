@@ -81,7 +81,12 @@ class _FlowingArtworkSurfaceState extends State<FlowingArtworkSurface> {
     }
     return RepaintBoundary(
       child: CustomPaint(
-        painter: FlowingArtworkPainter(shader, _image, widget.seconds),
+        painter: FlowingArtworkPainter(
+          shader,
+          _image,
+          widget.seconds,
+          pixelRatio: MediaQuery.devicePixelRatioOf(context),
+        ),
         child: const SizedBox.expand(),
       ),
     );
@@ -89,12 +94,17 @@ class _FlowingArtworkSurfaceState extends State<FlowingArtworkSurface> {
 }
 
 class FlowingArtworkPainter extends CustomPainter {
-  FlowingArtworkPainter(this.shader, this.image, this.seconds)
-    : super(repaint: seconds);
+  FlowingArtworkPainter(
+    this.shader,
+    this.image,
+    this.seconds, {
+    this.pixelRatio = 1,
+  }) : super(repaint: seconds);
 
   final ui.FragmentShader shader;
   final ui.Image image;
   final Animation<double> seconds;
+  final double pixelRatio;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -103,6 +113,7 @@ class FlowingArtworkPainter extends CustomPainter {
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
       ..setFloat(2, seconds.value)
+      ..setFloat(3, pixelRatio)
       ..setImageSampler(0, image);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
@@ -111,5 +122,6 @@ class FlowingArtworkPainter extends CustomPainter {
   bool shouldRepaint(FlowingArtworkPainter oldDelegate) =>
       oldDelegate.shader != shader ||
       oldDelegate.image != image ||
-      oldDelegate.seconds != seconds;
+      oldDelegate.seconds != seconds ||
+      oldDelegate.pixelRatio != pixelRatio;
 }

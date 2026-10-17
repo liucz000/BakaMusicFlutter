@@ -1,5 +1,17 @@
 # 性能优化记录
 
+## 2026-10-17：流光背景色带修复
+
+原流光底图在两次网格扭曲／150→600 放大时把源坐标取整为最近邻，低分辨率渐变被扩展成重复像素带；最终 Shader 的 8 位颜色输出也缺少抖动。这次保持封面配色、网格、流动速度、暗角和加载过渡不变，不调整导航、主题或工作区行为。
+
+- 两次扭曲均改为双线性插值，预计算每列的相邻坐标与权重，复用 4 个源 Pixel 视图；保持 worker isolate 处理、600×600 输出和原边缘截断规则。原逐字节最近邻等价测试改为双线性参考，并覆盖单像素、单行／列、透明输入及横竖比例。
+- Shader 在最后量化前加入不超过一个 8 位色阶的中性抖动，RGB 共用扰动，不改变透明度；噪声以物理像素坐标定位、不依赖时间，避免引入独立的随机闪烁。像素密度变化会更新 Painter。
+- 新增 2×2 渐变放大回归，检查横／纵颜色层次和相邻跳变量；实际 Shader 离屏测试在 1×／2×／3× 密度检查中灰扰动范围、平均亮度、无偏色、完全不透明和跨时间稳定性。原流动变化与图片生命周期测试保留。
+
+验证：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded test/flowing_background_warp_test.dart test/flowing_artwork_surface_test.dart test/flowing_background_blur_test.dart test/flowing_background_loading_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`：133 项通过、2 项手动计时跳过。4 个修改 Dart 文件定向 analyze 无问题，格式与 `git diff --check` 通过。
+
+手动计时复现：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOWING_BENCHMARK=true test/flowing_background_warp_test.dart`，21 项通过。Windows 主机 debug、预热 3 次后 7 次中位数：生产双线性采样 150×150 为 1.873 ms，600×600 为 30.725 ms；同算法朴素参考为 2.840／40.556 ms。这不是与旧最近邻算法的速度对比，也不是完整管线或设备帧率结论。每帧 Shader 保持原来的两次纹理采样，仅增加轻量算术；尚未验证 Android 真机显示效果、GPU 帧耗时或 iOS 设备效果，不能据主机测试宣称所有屏幕色带消失。
+
 ## 2026-10-17：空白歌词原地保留与线性前瞻
 
 共享 Rust 文本歌词解析器在处理间奏空白行时，会把所有非空 Line 深拷贝进另一个 Vec（包括逐字、ruby、翻译／音译等堆数据）；每个空白行还会重新向后扫描，寻找下一条非空歌词。连续空白行无法触发间奏终止的样本，这一阶段会产生平方级扫描。此次仅优化既有歌词加载／导入链路，不新增本地库功能或改变 P0 范围。

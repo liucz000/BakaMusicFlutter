@@ -42,13 +42,31 @@ img.Image _referenceWarp(img.Image source, int width, int height) {
       final horizontalPosition = column / width;
       final sourceColumn =
           (distort(horizontalPosition, horizontal).clamp(0.0, 1.0) *
-                  (sourceWidth - 1))
-              .round();
+          (sourceWidth - 1));
       final sourceRow =
           (distort(verticalPosition, vertical).clamp(0.0, 1.0) *
-                  (sourceHeight - 1))
-              .round();
-      output.setPixel(column, row, source.getPixel(sourceColumn, sourceRow));
+          (sourceHeight - 1));
+      final firstColumn = sourceColumn.floor();
+      final firstRow = sourceRow.floor();
+      final secondColumn = (firstColumn + 1).clamp(0, source.width - 1);
+      final secondRow = (firstRow + 1).clamp(0, source.height - 1);
+      final horizontalBlend = sourceColumn - firstColumn;
+      final verticalBlend = sourceRow - firstRow;
+      final topLeft = source.getPixel(firstColumn, firstRow);
+      final topRight = source.getPixel(secondColumn, firstRow);
+      final bottomLeft = source.getPixel(firstColumn, secondRow);
+      final bottomRight = source.getPixel(secondColumn, secondRow);
+      num channel(int index) {
+        final top =
+            topLeft[index] +
+            (topRight[index] - topLeft[index]) * horizontalBlend;
+        final bottom =
+            bottomLeft[index] +
+            (bottomRight[index] - bottomLeft[index]) * horizontalBlend;
+        return (top + (bottom - top) * verticalBlend).round();
+      }
+
+      output.setPixelRgb(column, row, channel(0), channel(1), channel(2));
     }
   }
   return output;
@@ -82,26 +100,56 @@ void main() {
       (5, 9, 1, 41),
       (9, 5, 41, 1),
     ]) {
-      test('warp preserves every pixel: channels=$channels $dimensions', () {
-        final (sourceWidth, sourceHeight, width, height) = dimensions;
-        final source = _source(sourceWidth, sourceHeight, channels);
-        final before = source.getBytes().toList();
-        final expected = _referenceWarp(source, width, height);
-        final actual = debugSampleFlowingWarpToSize(source, width, height);
-        expect(actual.width, expected.width);
-        expect(actual.height, expected.height);
-        expect(actual.numChannels, expected.numChannels);
-        expect(actual.getBytes(), orderedEquals(expected.getBytes()));
-        expect(source.getBytes(), orderedEquals(before));
-      });
+      test(
+        'warp matches bilinear sampling: channels=$channels $dimensions',
+        () {
+          final (sourceWidth, sourceHeight, width, height) = dimensions;
+          final source = _source(sourceWidth, sourceHeight, channels);
+          final before = source.getBytes().toList();
+          final expected = _referenceWarp(source, width, height);
+          final actual = debugSampleFlowingWarpToSize(source, width, height);
+          expect(actual.width, expected.width);
+          expect(actual.height, expected.height);
+          expect(actual.numChannels, expected.numChannels);
+          expect(actual.getBytes(), orderedEquals(expected.getBytes()));
+          expect(source.getBytes(), orderedEquals(before));
+        },
+      );
     }
   }
 
-  test('warp reuses one source pixel view across the whole output', () {
+  test('warp reuses four source pixel views across the whole output', () {
     final source = _ObservedImage();
     debugSampleFlowingWarpToSize(source, 600, 600);
-    expect(source.allocatingReads, 1);
-    expect(source.reusedReads, 600 * 600);
+    expect(source.allocatingReads, 4);
+    expect(source.reusedReads, 600 * 600 * 4);
+  });
+
+  test('warp enlarges a gradient without nearest-neighbor stripes', () {
+    final source = img.Image(width: 2, height: 2);
+    source.setPixelRgb(0, 0, 0, 0, 64);
+    source.setPixelRgb(1, 0, 255, 0, 64);
+    source.setPixelRgb(0, 1, 0, 255, 64);
+    source.setPixelRgb(1, 1, 255, 255, 64);
+    final output = debugSampleFlowingWarpToSize(source, 600, 600);
+    final horizontal = [
+      for (var column = 0; column < output.width; column++)
+        output.getPixel(column, 300).r.toInt(),
+    ];
+    final vertical = [
+      for (var row = 0; row < output.height; row++)
+        output.getPixel(300, row).g.toInt(),
+    ];
+    for (final samples in [horizontal, vertical]) {
+      expect(samples.toSet().length, greaterThan(100));
+      for (var index = 1; index < samples.length; index++) {
+        expect(
+          (samples[index] - samples[index - 1]).abs(),
+          lessThanOrEqualTo(3),
+        );
+      }
+    }
+    expect(output.every((pixel) => pixel.b == 64), isTrue);
   });
 
   const measure = bool.fromEnvironment('BAKA_FLOWING_BENCHMARK');

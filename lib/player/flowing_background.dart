@@ -291,18 +291,39 @@ img.Image _sampleWarpToSize(img.Image src, int outW, int outH) {
     return oy + (fy0 + (fy1 - fy0) * t - oy) * 1.5;
   }
 
-  final sourceColumns = List<int>.generate(outW, (column) {
+  final sourceColumns = List<(int, int, double)>.generate(outW, (column) {
     final position = column / outW;
-    return (distortX(position).clamp(0.0, 1.0) * (srcW - 1)).round();
+    final coordinate = distortX(position).clamp(0.0, 1.0) * (srcW - 1);
+    final first = coordinate.floor();
+    return (first, math.min(first + 1, src.width - 1), coordinate - first);
   }, growable: false);
-  final sourcePixel = src.getPixel(0, 0);
+  final topLeft = src.getPixel(0, 0);
+  final topRight = src.getPixel(0, 0);
+  final bottomLeft = src.getPixel(0, 0);
+  final bottomRight = src.getPixel(0, 0);
   for (var y = 0; y < outH; y++) {
     final ny = y / outH;
-    final sy = (distortY(ny).clamp(0.0, 1.0) * (srcH - 1)).round();
+    final coordinate = distortY(ny).clamp(0.0, 1.0) * (srcH - 1);
+    final firstRow = coordinate.floor();
+    final secondRow = math.min(firstRow + 1, src.height - 1);
+    final verticalBlend = coordinate - firstRow;
     for (var x = 0; x < outW; x++) {
-      // 逆映射：目标位置处用网格形变函数偏移采样点。
-      final sx = sourceColumns[x];
-      out.setPixel(x, y, src.getPixel(sx, sy, sourcePixel));
+      final (firstColumn, secondColumn, horizontalBlend) = sourceColumns[x];
+      src.getPixel(firstColumn, firstRow, topLeft);
+      src.getPixel(secondColumn, firstRow, topRight);
+      src.getPixel(firstColumn, secondRow, bottomLeft);
+      src.getPixel(secondColumn, secondRow, bottomRight);
+      num interpolate(int channel) {
+        final top =
+            topLeft[channel] +
+            (topRight[channel] - topLeft[channel]) * horizontalBlend;
+        final bottom =
+            bottomLeft[channel] +
+            (bottomRight[channel] - bottomLeft[channel]) * horizontalBlend;
+        return (top + (bottom - top) * verticalBlend).round();
+      }
+
+      out.setPixelRgb(x, y, interpolate(0), interpolate(1), interpolate(2));
     }
   }
   return out;

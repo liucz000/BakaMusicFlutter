@@ -25,6 +25,62 @@ Future<ui.Image> _artwork() async {
 }
 
 void main() {
+  testWidgets('flow dither is subtle, neutral and stable across time', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final program = await FlowingArtworkSurface.loadProgram();
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0xff808080), BlendMode.src);
+      final picture = recorder.endRecording();
+      final artwork = await picture.toImage(8, 8);
+      picture.dispose();
+      final shader = program.fragmentShader();
+      try {
+        for (final pixelRatio in [1.0, 2.0, 3.0]) {
+          Future<List<int>> render(double seconds) async {
+            final recorder = ui.PictureRecorder();
+            FlowingArtworkPainter(
+              shader,
+              artwork,
+              AlwaysStoppedAnimation(seconds),
+              pixelRatio: pixelRatio,
+            ).paint(Canvas(recorder), const Size(128, 128));
+            final picture = recorder.endRecording();
+            final image = await picture.toImage(128, 128);
+            final bytes = await image.toByteData();
+            image.dispose();
+            picture.dispose();
+            return bytes!.buffer.asUint8List().toList();
+          }
+
+          final initial = await render(0);
+          expect(await render(12), initial);
+          final levels = <int>[];
+          for (var row = 56; row < 72; row++) {
+            for (var column = 56; column < 72; column++) {
+              final offset = (row * 128 + column) * 4;
+              final red = initial[offset];
+              expect(red, inInclusiveRange(127, 129));
+              expect(initial[offset + 1], red);
+              expect(initial[offset + 2], red);
+              expect(initial[offset + 3], 255);
+              levels.add(red);
+            }
+          }
+          expect(levels.toSet().length, greaterThan(1));
+          expect(
+            levels.reduce((sum, value) => sum + value) / levels.length,
+            closeTo(128, 0.15),
+          );
+        }
+      } finally {
+        shader.dispose();
+        artwork.dispose();
+      }
+    });
+  });
+
   testWidgets(
     'cover transition keeps old artwork painted while route is hidden',
     (tester) async {
