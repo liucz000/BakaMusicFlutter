@@ -1,9 +1,44 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:baka_music/services/media_notification.dart';
 import 'package:baka_music/player/artwork_network.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('release resource shrinking keeps every notification control icon', () {
+    final keepXml = File('android/app/src/main/res/raw/keep.xml')
+        .readAsStringSync();
+    final keepAttribute = RegExp(r'tools:keep="([^"]+)"')
+        .firstMatch(keepXml)!
+        .group(1)!;
+    final keptResources = keepAttribute.split(',').map((value) => value.trim());
+    final controlIcons = <String>{};
+    for (final playing in [false, true]) {
+      for (final favorite in [false, true]) {
+        for (final lyricsState in DesktopLyricsNotificationState.values) {
+          controlIcons.addAll(
+            mediaNotificationControls(
+              playing: playing,
+              favorite: favorite,
+              lyricsState: lyricsState,
+            ).map((control) => '@${control.androidIcon}'),
+          );
+        }
+      }
+    }
+    expect(
+      controlIcons,
+      containsAll([
+        '@drawable/audio_service_skip_previous',
+        '@drawable/audio_service_play_arrow',
+        '@drawable/audio_service_pause',
+        '@drawable/audio_service_skip_next',
+      ]),
+    );
+    expect(keptResources, containsAll(controlIcons));
+  });
+
   test('artwork headers survive metadata and duration updates', () {
     final item = MediaItem(
       id: 'track',

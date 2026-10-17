@@ -37,6 +37,38 @@ Additional device checks: notification denied/enabled, channel disabled/enabled,
 expanded five-button order on Android 12, custom actions on Android 13+, favorite
 changes from both app and notification, and lyrics placeholder having no effect.
 
+## Missing transport icons on OEM media cards (2026-10-17)
+
+The existing local release artifact `BakaMusic-η-7.apk` was inspected with
+`aapt2 dump resources`: the desktop-lyrics and favorite drawables were present,
+but `audio_service_skip_previous`, `audio_service_play_arrow`,
+`audio_service_pause` and `audio_service_skip_next` were absent. The release
+resource-shrinker report marked all four as not reachable. These icon names
+arrive from Dart controls and are resolved with Android `getIdentifier`, so
+the resource shrinker does not see ordinary compiled resource references.
+
+The app's `res/raw/keep.xml` now explicitly retains all four transport icons
+alongside the existing custom-action icons. A regression test enumerates every
+playing/favorite/desktop-lyrics combination and checks that each advertised
+control icon is explicitly retained, including both play and pause.
+
+Host validation in this commit: the notification, media-artwork, MV media-session
+and desktop-lyric service suites passed (17 tests); targeted Dart analysis and
+`git diff --check` passed. Using `D:\flutter`,
+`flutter build apk --release --target-platform android-arm64 --split-per-abi`
+succeeded. `aapt2 dump resources` on the resulting
+`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` confirmed all nine
+notification-control drawables, including all five density variants of each
+transport icon. No Android device was connected for this validation.
+
+This fixes a verified release-packaging defect, not a device-confirmed OEM
+compatibility result. The affected iQOO/Meizu Android 16 devices still need
+release-APK checks on the lock screen and collapsed/expanded notification card:
+previous, play/pause (both states), next, lyrics and favorite must be visible
+where supported by the system layout and dispatch their intended actions.
+System media cards may supply their own transport icons; a working Xiaomi card
+does not prove the app-provided notification drawable resources are present.
+
 ## Device validation still required
 
 No Android device was connected during implementation. These changes address
