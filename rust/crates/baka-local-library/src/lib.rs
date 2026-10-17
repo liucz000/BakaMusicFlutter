@@ -12,6 +12,7 @@ pub mod directory;
 pub mod directory_import;
 mod favorites;
 mod folders;
+mod maintenance;
 mod metadata;
 mod playlists;
 mod sources;
@@ -109,7 +110,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].contains(&version) || app != APPLICATION_ID {
+        } else if !(1..=11).contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -147,6 +148,10 @@ impl Library {
         if version < 10 {
             albums::reindex(&tx)?;
             tx.pragma_update(None, "user_version", 10)?;
+        }
+        if version < 11 {
+            tx.execute_batch(include_str!("migration_v11.sql"))?;
+            tx.pragma_update(None, "user_version", 11)?;
         }
         tx.commit()?;
         Ok(Self { db })

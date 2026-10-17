@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -8,9 +10,15 @@ import '../../widgets/baka_card.dart';
 /// Embedded progress UI. The owning feature retains and shuts down the controller.
 /// This widget neither acquires file grants nor starts an import on mount.
 class LocalImportPanel extends StatefulWidget {
-  const LocalImportPanel({super.key, required this.controller, this.onRestart});
+  const LocalImportPanel({
+    super.key,
+    required this.controller,
+    this.onRestart,
+    this.compactCompleted = false,
+  });
   final LocalImportController controller;
   final Future<void> Function()? onRestart;
+  final bool compactCompleted;
 
   @override
   State<LocalImportPanel> createState() => _LocalImportPanelState();
@@ -19,6 +27,61 @@ class LocalImportPanel extends StatefulWidget {
 class _LocalImportPanelState extends State<LocalImportPanel> {
   bool _busy = false;
   bool _commandFailed = false;
+  bool _expanded = false;
+  bool _dismissed = false;
+  Timer? _dismissTimer;
+  LocalImportPhase? _lastPhase;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_updatePhase);
+    _updatePhase();
+  }
+
+  @override
+  void didUpdateWidget(covariant LocalImportPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_updatePhase);
+      widget.controller.addListener(_updatePhase);
+      _lastPhase = null;
+      _updatePhase();
+    }
+  }
+
+  void _updatePhase() {
+    final phase = widget.controller.phase;
+    if (_lastPhase == phase) return;
+    _lastPhase = phase;
+    _dismissTimer?.cancel();
+    _dismissed = false;
+    _expanded = false;
+    if (phase == LocalImportPhase.complete) _scheduleDismiss();
+  }
+
+  void _scheduleDismiss() {
+    _dismissTimer?.cancel();
+    _dismissTimer = Timer(const Duration(seconds: 5), _dismiss);
+  }
+
+  void _dismiss() {
+    _dismissTimer?.cancel();
+    if (mounted) setState(() => _dismissed = true);
+  }
+
+  void _showDetails(bool expanded) {
+    _dismissTimer?.cancel();
+    setState(() => _expanded = expanded);
+    if (!expanded) _scheduleDismiss();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_updatePhase);
+    _dismissTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _command(Future<void> Function() command) async {
     if (_busy) return;
@@ -41,6 +104,12 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
     builder: (context, _) {
       final controller = widget.controller;
       final phase = controller.phase;
+      if (_dismissed) return const SizedBox.shrink();
+      final closeButton = IconButton(
+        tooltip: tr('关闭扫描提示'),
+        onPressed: _dismiss,
+        icon: const Icon(Icons.close_rounded),
+      );
       final theme = MiuixTheme.of(context);
       final title = switch (phase) {
         LocalImportPhase.idle => tr('等待选择音乐目录'),
@@ -52,6 +121,27 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
         LocalImportPhase.cancelled => tr('扫描已取消'),
         LocalImportPhase.error => tr('扫描遇到问题'),
       };
+      if (widget.compactCompleted &&
+          phase == LocalImportPhase.complete &&
+          !_expanded) {
+        return BakaCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: MiuixArrowPreference(
+                  title: title,
+                  summary: tr('已识别 {0} 首歌曲 · 跳过 {1} 项', [
+                    controller.imported,
+                    controller.skipped,
+                  ]),
+                  onClick: () => _showDetails(true),
+                ),
+              ),
+              closeButton,
+            ],
+          ),
+        );
+      }
       Widget button(String label, Future<void> Function() command) =>
           MiuixTextButton(
             label,
@@ -64,9 +154,16 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                liveRegion: true,
-                child: Text(title, style: theme.textStyles.title3),
+              Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(title, style: theme.textStyles.title3),
+                    ),
+                  ),
+                  if (phase == LocalImportPhase.complete) closeButton,
+                ],
               ),
               const SizedBox(height: 12),
               Text(
@@ -94,6 +191,12 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (widget.compactCompleted &&
+                      phase == LocalImportPhase.complete)
+                    TextButton(
+                      onPressed: () => _showDetails(false),
+                      child: Text(tr('收起扫描详情')),
+                    ),
                   if (phase == LocalImportPhase.running)
                     button(tr('暂停'), controller.pause),
                   if (phase == LocalImportPhase.paused)

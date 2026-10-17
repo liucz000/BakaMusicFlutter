@@ -188,6 +188,19 @@ enum Action {
         after_id: Option<String>,
         limit: u32,
     },
+    MissingCount {
+        source: String,
+    },
+    WasSourceRemoved {
+        kind: String,
+        grant_ref: String,
+    },
+    RemoveMissing {
+        source: String,
+    },
+    RemoveSource {
+        source: String,
+    },
     SetSourceAvailability {
         source: String,
         generation: String,
@@ -832,6 +845,10 @@ impl Owner {
                 Ok(Value::Null)
             }
             Command::Execute { handle, action } => {
+                let removed_source = match &action {
+                    Action::RemoveSource { source } => Some(source.clone()),
+                    _ => None,
+                };
                 let revoked_source = match &action {
                     Action::SetSourceAvailability {
                         source,
@@ -842,6 +859,14 @@ impl Owner {
                 };
                 let library = self.library(&handle)?;
                 let result = execute(library, action).map_err(|e| e.to_string())?;
+                if let Some(source) = removed_source {
+                    self.roots.remove(&source);
+                    self.documents
+                        .retain(|_, binding| binding.source_id != source);
+                    if self.scan.as_ref().is_some_and(|scan| scan.source == source) {
+                        self.scan = None;
+                    }
+                }
                 if let Some(source) = revoked_source {
                     self.documents
                         .retain(|_, binding| binding.source_id != source);
@@ -875,6 +900,12 @@ fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<
             grant_ref,
         } => json!(library.register_source(&label, &kind, &grant_ref)?),
         Action::Source { source } => json!(library.source(&source)?),
+        Action::MissingCount { source } => json!(library.missing_count(&source)?),
+        Action::WasSourceRemoved { kind, grant_ref } => {
+            json!(library.was_source_removed(&kind, &grant_ref)?)
+        }
+        Action::RemoveMissing { source } => json!(library.remove_missing(&source)?),
+        Action::RemoveSource { source } => json!(library.remove_source(&source)?),
         Action::SourcePage { after_id, limit } => {
             json!(library.source_page(after_id.as_deref(), limit)?)
         }

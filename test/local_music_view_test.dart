@@ -195,8 +195,8 @@ void main() {
         expect(
           find.text(
             english
-                ? 'Choose a music folder to add songs. You can browse folders you have already added.'
-                : '選擇音樂目錄後匯入；已有來源可直接瀏覽。',
+                ? 'Choose a folder on your device and play the original files.'
+                : '選擇裝置上的資料夾，直接播放原始檔案',
           ),
           findsOneWidget,
         );
@@ -432,7 +432,7 @@ void main() {
         expect(find.text('选择音乐目录'), findsOneWidget);
         final chooseRect = tester.getRect(find.text('选择音乐目录'));
         final rescanRect = tester.getRect(find.text('切换来源'));
-        final switchRect = tester.getRect(find.text('切换音乐来源'));
+        final switchRect = tester.getRect(find.text('管理音乐目录'));
         expect(chooseRect.overlaps(rescanRect), isFalse);
         expect(rescanRect.overlaps(switchRect), isFalse);
         expect(find.text('本地歌单'), findsNothing);
@@ -474,7 +474,7 @@ void main() {
           },
         ),
       );
-      await menuAction(tester, '更多操作', '切换音乐来源');
+      await menuAction(tester, '更多操作', '管理音乐目录');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Music'));
       await tester.pumpAndSettle();

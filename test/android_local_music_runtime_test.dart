@@ -11,6 +11,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // Deterministic fault injection between the filesystem probe and native bind.
 class BindingLibrary extends Fake implements LocalLibraryService {
+  @override
+  Future<bool> wasSourceRemoved({
+    required LocalSourceKind kind,
+    required String grantRef,
+  }) async => false;
   String? failure = 'local_library_invalid_directory';
   int generation = 1;
   int bindings = 0;
@@ -70,6 +75,48 @@ class BindingSession extends Fake implements LocalMusicSession {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('removed legacy folder stays removed after reopen without deleting its files', () async {
+    SharedPreferences.setMockInitialValues({});
+    final support = await Directory.systemTemp.createTemp(
+      'baka-removed-managed-',
+    );
+    final database = await Directory('${support.path}/db').create();
+    final copies = await Directory('${support.path}/local_music_imports')
+        .create();
+    final original = File('${copies.path}/keep.flac');
+    await original.writeAsString('original');
+    final bridge = await RustBridge.ensureCore();
+    var session = await LocalMusicSession.open(
+      bridge: bridge,
+      directory: database.path,
+    );
+    addTearDown(() async {
+      await session.close();
+      session.dispose();
+      await support.delete(recursive: true);
+    });
+    await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+    final source = session.selected!.id;
+    await session.manageSource(source, remove: true);
+    await session.close();
+    session.dispose();
+    session = await LocalMusicSession.open(
+      bridge: bridge,
+      directory: database.path,
+    );
+    await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+    expect(session.selected, isNull);
+    expect(await session.library.sourcePage(), isEmpty);
+    expect(await original.readAsString(), 'original');
+    final replacement = await session.library.registerSource(
+      label: 'Copies',
+      kind: LocalSourceKind.directory,
+      grantRef: 'android-managed-audio-v1',
+    );
+    await AndroidLocalMusicRuntime.restoreManagedCopies(session, support);
+    expect(session.selected!.id, replacement.id);
+    expect(replacement.id, isNot(source));
+  });
   test(
     'rescan refuses unselected and unrelated sources without importing copies',
     () async {

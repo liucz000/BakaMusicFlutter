@@ -57,6 +57,7 @@ Widget _host(
   double scale = 1,
   Brightness brightness = Brightness.light,
   Future<void> Function()? restart,
+  bool compactCompleted = false,
 }) => MiuixSystemTheme(
   child: MaterialApp(
     theme: ThemeData(brightness: brightness),
@@ -64,7 +65,11 @@ Widget _host(
       data: MediaQueryData(textScaler: TextScaler.linear(scale)),
       child: Scaffold(
         body: SingleChildScrollView(
-          child: LocalImportPanel(controller: controller, onRestart: restart),
+          child: LocalImportPanel(
+            controller: controller,
+            onRestart: restart,
+            compactCompleted: compactCompleted,
+          ),
         ),
       ),
     ),
@@ -72,6 +77,73 @@ Widget _host(
 );
 
 void main() {
+  testWidgets(
+    'completion dismisses after five seconds without resetting on updates',
+    (tester) async {
+      final controller = _Controller();
+      await tester.pumpWidget(_host(controller, compactCompleted: true));
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('正在扫描音乐目录'), findsOneWidget);
+      controller.update(LocalImportPhase.complete);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('目录扫描完成'), findsOneWidget);
+      controller.update(LocalImportPhase.complete);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('目录扫描完成'), findsNothing);
+      controller.update(LocalImportPhase.complete);
+      await tester.pump();
+      expect(find.text('目录扫描完成'), findsNothing);
+      controller.update(LocalImportPhase.running);
+      await tester.pump();
+      expect(find.text('正在扫描音乐目录'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'completion can close manually and a new controller cancels the old timer',
+    (tester) async {
+      final controller = _Controller()..phase = LocalImportPhase.complete;
+      final replacement = _Controller();
+      await tester.pumpWidget(_host(controller));
+      await tester.tap(find.byTooltip('关闭扫描提示'));
+      await tester.pump();
+      expect(find.text('目录扫描完成'), findsNothing);
+      controller.update(LocalImportPhase.running);
+      controller.update(LocalImportPhase.complete);
+      await tester.pump();
+      expect(find.text('目录扫描完成'), findsOneWidget);
+      await tester.pumpWidget(_host(replacement));
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('正在扫描音乐目录'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      replacement.dispose();
+    },
+  );
+
+  testWidgets('completed scan stays compact until details are requested', (
+    tester,
+  ) async {
+    final controller = _Controller()..phase = LocalImportPhase.complete;
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_host(controller, compactCompleted: true));
+    expect(find.text('目录扫描完成'), findsOneWidget);
+    expect(find.text('已识别 100000 首歌曲 · 跳过 23456 项'), findsOneWidget);
+    expect(find.textContaining('已检查'), findsNothing);
+    await tester.tap(find.text('目录扫描完成'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已检查'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.textContaining('已检查'), findsOneWidget);
+    await tester.tap(find.text('收起扫描详情'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已检查'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'commands await acknowledgement, debounce and retain controller ownership',
     (tester) async {

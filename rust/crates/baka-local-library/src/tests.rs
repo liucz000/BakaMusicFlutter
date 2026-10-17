@@ -238,6 +238,187 @@ fn setup() -> (tempfile::TempDir, Library, String) {
 }
 
 #[test]
+fn maintenance_removes_only_confirmed_missing_records_and_invalidates_replays() {
+    let (directory, mut library, source) = setup();
+    let other = library.create_source().unwrap();
+    for current in [&source, &other] {
+        let generation = library.start_scan(current).unwrap();
+        library
+            .commit_batch(
+                current,
+                generation,
+                0,
+                vec![obs("keep.flac"), obs("gone.flac")],
+                true,
+            )
+            .unwrap();
+    }
+    let assets = library.page(&source, None, 10).unwrap();
+    let playlist = library.create_playlist("Keep my playlist").unwrap();
+    for asset in &assets {
+        library
+            .store_metadata(asset, 1, &parsed_metadata(&asset.observed.locator))
+            .unwrap();
+        library
+            .set_favorite(&asset.track_id, &asset.id, true)
+            .unwrap();
+        library
+            .set_playlist_track(&playlist.id, &asset.track_id, &asset.id, true)
+            .unwrap();
+    }
+    let generation = library.start_scan(&source).unwrap();
+    library
+        .commit_batch(&source, generation, 0, vec![obs("keep.flac")], true)
+        .unwrap();
+    assert_eq!(library.missing_count(&source).unwrap(), 1);
+    assert_eq!(library.remove_missing(&source).unwrap(), 1);
+    let survivor = library.page(&source, None, 10).unwrap();
+    assert_eq!(survivor.len(), 1);
+    assert_eq!(survivor[0].observed.locator, "keep.flac");
+    assert_eq!(library.favorite_count().unwrap(), 1);
+    assert_eq!(library.playlist_page(&playlist.id, 0, 10).unwrap().len(), 1);
+    assert_eq!(library.page(&other, None, 10).unwrap().len(), 2);
+    assert!(
+        library
+            .commit_batch(&source, generation, 0, vec![obs("keep.flac")], true)
+            .is_err()
+    );
+    let generation = library.start_scan(&source).unwrap();
+    library
+        .commit_batch(
+            &source,
+            generation,
+            0,
+            vec![obs("keep.flac"), obs("gone.flac")],
+            true,
+        )
+        .unwrap();
+    assert_eq!(library.page(&source, None, 10).unwrap().len(), 2);
+    assert_eq!(library.favorite_count().unwrap(), 1);
+    drop(library);
+    let library = Library::open(directory.path().join("local_library.db")).unwrap();
+    assert_eq!(library.page(&source, None, 10).unwrap().len(), 2);
+    assert_eq!(library.favorite_count().unwrap(), 1);
+}
+
+#[test]
+fn maintenance_never_cleans_offline_or_partial_scans() {
+    let (_directory, mut library, source) = setup();
+    let generation = library.start_scan(&source).unwrap();
+    library
+        .commit_batch(&source, generation, 0, vec![obs("keep.flac")], true)
+        .unwrap();
+    let generation = library.start_scan(&source).unwrap();
+    assert_eq!(library.missing_count(&source).unwrap(), 0);
+    assert!(library.remove_missing(&source).is_err());
+    library.pause(&source, generation).unwrap();
+    assert!(library.remove_missing(&source).is_err());
+    library
+        .set_source_availability(&source, generation, "offline")
+        .unwrap();
+    assert!(library.remove_missing(&source).is_err());
+    assert_eq!(library.page(&source, None, 10).unwrap().len(), 1);
+    assert_eq!(library.remove_source(&source).unwrap(), 1);
+    assert!(library.source(&source).is_err());
+}
+
+#[test]
+fn maintenance_removal_preference_survives_reopen_until_explicit_registration() {
+    let (directory, mut library, _) = setup();
+    let source = library
+        .register_source("Copies", "directory", "android-managed-audio-v1")
+        .unwrap();
+    assert!(
+        !library
+            .was_source_removed("directory", "android-managed-audio-v1")
+            .unwrap()
+    );
+    library
+        .db
+        .execute_batch(
+            "CREATE TRIGGER block_remove BEFORE DELETE ON sources
+        BEGIN SELECT RAISE(ABORT, 'test rollback'); END;",
+        )
+        .unwrap();
+    assert!(library.remove_source(&source.id).is_err());
+    assert!(
+        !library
+            .was_source_removed("directory", "android-managed-audio-v1")
+            .unwrap()
+    );
+    library
+        .db
+        .execute_batch("DROP TRIGGER block_remove;")
+        .unwrap();
+    assert_eq!(library.remove_source(&source.id).unwrap(), 0);
+    drop(library);
+    let mut library = Library::open(directory.path().join("local_library.db")).unwrap();
+    assert!(
+        library
+            .was_source_removed("directory", "android-managed-audio-v1")
+            .unwrap()
+    );
+    assert!(
+        !library
+            .was_source_removed("directory", "another-directory")
+            .unwrap()
+    );
+    let replacement = library
+        .register_source("Copies", "directory", "android-managed-audio-v1")
+        .unwrap();
+    assert_ne!(source.id, replacement.id);
+    assert!(
+        !library
+            .was_source_removed("directory", "android-managed-audio-v1")
+            .unwrap()
+    );
+}
+
+#[test]
+fn maintenance_source_removal_is_atomic_and_never_deletes_originals() {
+    let (directory, mut library, source) = setup();
+    let original = directory.path().join("keep.flac");
+    std::fs::write(&original, b"original audio").unwrap();
+    let generation = library.start_scan(&source).unwrap();
+    library
+        .commit_batch(&source, generation, 0, vec![obs("keep.flac")], true)
+        .unwrap();
+    let asset = library.page(&source, None, 1).unwrap().remove(0);
+    library
+        .set_favorite(&asset.track_id, &asset.id, true)
+        .unwrap();
+    let playlist = library
+        .create_playlist_with_track("Saved", &asset.track_id, &asset.id)
+        .unwrap();
+    library
+        .db
+        .execute_batch(
+            "CREATE TRIGGER block_remove BEFORE DELETE ON sources
+        BEGIN SELECT RAISE(ABORT, 'test rollback'); END;",
+        )
+        .unwrap();
+    assert!(library.remove_source(&source).is_err());
+    assert_eq!(library.page(&source, None, 10).unwrap().len(), 1);
+    assert_eq!(library.favorite_count().unwrap(), 1);
+    assert_eq!(library.playlist_page(&playlist.id, 0, 10).unwrap().len(), 1);
+    library
+        .db
+        .execute_batch("DROP TRIGGER block_remove;")
+        .unwrap();
+    assert_eq!(library.remove_source(&source).unwrap(), 1);
+    assert_eq!(library.favorite_count().unwrap(), 0);
+    assert!(
+        library
+            .playlist_page(&playlist.id, 0, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(library.asset(&asset.id).is_err());
+    assert_eq!(std::fs::read(&original).unwrap(), b"original audio");
+    assert!(library.remove_source(&source).is_err());
+}
+
+#[test]
 fn durable_identity_and_progress_survive_reopen_and_repeat_scan() {
     let (dir, mut lib, source) = setup();
     assert!(Uuid::parse_str(&source).is_ok());
@@ -629,7 +810,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        10
+        11
     );
     drop(library);
     assert_eq!(
@@ -945,7 +1126,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                10
+                11
             );
         }
     }
@@ -1166,7 +1347,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
             lib.db
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            10
+            11
         );
         drop(lib);
         assert_eq!(

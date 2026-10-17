@@ -21,6 +21,61 @@ Future<void> complete(LocalMusicSession session) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'source removal and missing cleanup keep queue and original files intact',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-maintenance-',
+      );
+      final bridge = await RustBridge.ensureCore();
+      final session = await LocalMusicSession.open(
+        bridge: bridge,
+        directory: directory.path,
+      );
+      addTearDown(() async {
+        await session.close();
+        session.dispose();
+        await directory.delete(recursive: true);
+      });
+      final original = File('${directory.path}/keep.flac');
+      await original.writeAsString('unchanged');
+      final source = await session.library.createSource();
+      var generation = await session.library.startScan(source);
+      await session.library.commitBatch(
+        source: source,
+        generation: generation,
+        sequence: '0',
+        observations: const [
+          LocalObservation(locator: 'keep.flac', size: 9),
+          LocalObservation(locator: 'gone.flac', size: 9),
+        ],
+        complete: true,
+      );
+      generation = await session.library.startScan(source);
+      await session.library.commitBatch(
+        source: source,
+        generation: generation,
+        sequence: '0',
+        observations: const [LocalObservation(locator: 'keep.flac', size: 9)],
+        complete: true,
+      );
+      await session.selectSource(source);
+      final before = session.revision;
+      final queue = bridge.playbackQueue({'command': 'snapshot'});
+      expect(await session.library.missingCount(source), 1);
+      expect(await session.manageSource(source, remove: false), 1);
+      expect(session.selected!.generation, isNot(generation));
+      expect(await session.library.missingCount(source), 0);
+      expect((await session.library.page(source)).length, 1);
+      expect(await session.manageSource(source, remove: true), 1);
+      expect(session.selected, isNull);
+      expect(session.revision, greaterThan(before));
+      expect(await session.library.sourcePage(), isEmpty);
+      expect(await original.readAsString(), 'unchanged');
+      expect(bridge.playbackQueue({'command': 'snapshot'}), queue);
+    },
+  );
   test('availability refresh keeps selection and queue while notifying source views', () async {
     SharedPreferences.setMockInitialValues({});
     final temp = await Directory.systemTemp.createTemp('baka-source-refresh-');

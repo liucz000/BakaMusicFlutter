@@ -79,6 +79,10 @@ impl Library {
         let id = Uuid::new_v4().to_string();
         tx.execute("INSERT INTO sources(id,label,kind,grant_ref,availability) VALUES(?1,?2,?3,?4,'permissionRequired')",
             params![id,label,kind,grant_ref])?;
+        tx.execute(
+            "DELETE FROM removed_sources WHERE kind=?1 AND grant_ref=?2",
+            params![kind, grant_ref],
+        )?;
         let source = read(&tx, &id)?;
         tx.commit()?;
         Ok(source)

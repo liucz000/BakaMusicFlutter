@@ -16,6 +16,7 @@ import 'local_artists_page.dart';
 import 'local_import_panel.dart';
 import 'local_track_list.dart';
 import 'local_source_browser.dart';
+import 'local_source_management_page.dart';
 
 /// Shared local workspace body. Parent owns the session, platform picker and
 /// playback binding. No native grants or sources are created merely by mounting.
@@ -30,7 +31,7 @@ class LocalMusicView extends StatefulWidget {
     this.searchRequest = 0,
     this.importLabel = '选择音乐目录',
     this.sourceLabel = '切换来源',
-    this.description = '选择音乐目录后导入；已有来源可直接浏览。',
+    this.description = '选择设备上的文件夹，直接播放原文件',
   });
   final LocalMusicSession session;
   final int searchRequest;
@@ -81,33 +82,16 @@ class _LocalMusicViewState extends State<LocalMusicView> {
     final navigator = Navigator.of(context);
     late AdaptivePageRoute<void> route;
     route = AdaptivePageRoute<void>(
-      builder: (_) => MiuixScaffold(
-        topBar: MiuixSmallTopAppBar(
-          title: tr('音乐来源'),
-          navigationIcon: IconButton(
-            tooltip: tr('返回'),
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.arrow_back),
-          ),
-        ),
-        content: (padding) => ListView(
-          padding: padding + const EdgeInsets.all(20),
-          children: [
-            LocalSourceBrowser(
-              initiallyExpanded: true,
-              library: session.library,
-              selectedId: session.selected?.id,
-              revision: session.revision,
-              onSelect: (id) => _run(() async {
-                await session.selectSource(id);
-                if (mounted && identical(session, widget.session)) {
-                  setState(() => _allSources = false);
-                  if (route.isCurrent) navigator.pop();
-                }
-              }),
-            ),
-          ],
-        ),
+      builder: (_) => LocalSourceManagementPage(
+        session: session,
+        onChooseDirectory: widget.onChooseDirectory,
+        onSelect: (id) async {
+          await session.selectSource(id);
+          if (mounted && identical(session, widget.session)) {
+            setState(() => _allSources = false);
+            if (route.isCurrent) navigator.pop();
+          }
+        },
       ),
     );
     navigator.push(route);
@@ -142,6 +126,13 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                   overflow: TextOverflow.ellipsis,
                   style: MiuixTheme.of(context).textStyles.subtitle,
                 ),
+              ),
+              IconButton(
+                tooltip: tr('添加音乐目录'),
+                onPressed: disabled
+                    ? null
+                    : () => _run(widget.onChooseDirectory),
+                icon: const Icon(Icons.create_new_folder_outlined),
               ),
               BakaMenu<String>(
                 tooltip: tr('音乐来源'),
@@ -178,8 +169,8 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                   ),
                   BakaMenuItem(
                     'sources',
-                    tr('切换音乐来源'),
-                    icon: Icons.folder_open_rounded,
+                    tr('管理音乐目录'),
+                    icon: Icons.folder_open_outlined,
                   ),
                 ],
                 onSelected: (value) {
@@ -198,6 +189,13 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               ),
             ],
           ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text(
+              tr(_allSources ? '浏览所有目录中的歌曲' : '歌曲、专辑与艺术家，按你喜欢的方式聆听'),
+              style: MiuixTheme.of(context).textStyles.footnote1,
+            ),
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -213,8 +211,8 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                   ),
                 ),
                 for (final kind in ['专辑', '艺术家', '文件夹'])
-                  TextButton(
-                    onPressed: disabled || selected == null
+                  TextButton.icon(
+                    onPressed: disabled || selected == null || _allSources
                         ? null
                         : () {
                             final page = switch (kind) {
@@ -239,11 +237,24 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                             };
                             _open(page);
                           },
-                    child: Text(tr(kind)),
+                    icon: Icon(switch (kind) {
+                      '专辑' => Icons.album_outlined,
+                      '艺术家' => Icons.person_outline_rounded,
+                      _ => Icons.folder_open_outlined,
+                    }, size: 20),
+                    label: Text(tr(kind)),
                   ),
               ],
             ),
           ),
+          if (_allSources && selected != null)
+            TextButton.icon(
+              onPressed: disabled
+                  ? null
+                  : () => setState(() => _allSources = false),
+              icon: const Icon(Icons.folder_open_outlined, size: 18),
+              label: Text(tr('按目录浏览专辑、艺术家和文件夹')),
+            ),
           if (selected == null && !_allSources)
             BakaCard(
               child: MiuixArrowPreference(
@@ -331,6 +342,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
           if (session.showImportProgress) ...[
             const SizedBox(height: 12),
             LocalImportPanel(
+              compactCompleted: true,
               controller: session.importer,
               onRestart: disabled ? null : () => _run(widget.onChooseDirectory),
             ),
@@ -347,8 +359,24 @@ class _LocalMusicViewState extends State<LocalMusicView> {
           ),
           children: [
             header,
-            const SizedBox(height: 32),
+            const SizedBox(height: 48),
+            const Icon(Icons.library_music_outlined, size: 48),
+            const SizedBox(height: 16),
+            Center(
+              child: Text(
+                tr('把喜欢的音乐带在身边'),
+                style: MiuixTheme.of(context).textStyles.title3,
+              ),
+            ),
+            const SizedBox(height: 8),
             Center(child: Text(tr('尚未选择本地来源'))),
+            const SizedBox(height: 12),
+            Center(
+              child: TextButton(
+                onPressed: disabled ? null : _openSources,
+                child: Text(tr('管理音乐目录')),
+              ),
+            ),
           ],
         );
       }

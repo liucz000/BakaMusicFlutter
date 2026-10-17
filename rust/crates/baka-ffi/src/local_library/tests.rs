@@ -17,6 +17,81 @@ fn open(owner: &mut Owner, path: &Path) -> String {
 }
 
 #[test]
+fn removing_source_releases_binding_and_rejects_late_scan_steps() {
+    let database = tempfile::tempdir().unwrap();
+    let music = tempfile::tempdir().unwrap();
+    let original = music.path().join("song.mp3");
+    std::fs::write(
+        &original,
+        include_bytes!("../../tests/tag_fixtures/tone.mp3"),
+    )
+    .unwrap();
+    let mut owner = Owner::default();
+    let handle = open(&mut owner, database.path());
+    let source = owner
+        .command(action(
+            &handle,
+            json!({"op":"registerSource",
+        "label":"Music","kind":"directory","grantRef":"fixture"}),
+        ))
+        .unwrap()["id"]
+        .clone();
+    owner
+        .command(action(
+            &handle,
+            json!({"op":"setSourceAvailability","source":source,
+        "generation":"0","availability":"available"}),
+        ))
+        .unwrap();
+    let bound = owner
+        .command(request(json!({"op":"directoryBind","handle":handle,
+        "source":source,"directory":music.path(),"generation":"1","grantRef":"fixture"})))
+        .unwrap();
+    let started = owner
+        .command(request(json!({"op":"directoryStart","handle":handle,
+        "source":source,"directory":bound["directory"]})))
+        .unwrap();
+    let step = request(json!({"op":"directoryStep","handle":handle,
+        "session":started["session"],"budget":1,"sequence":"0"}));
+    owner.command(step.clone()).unwrap();
+    assert!(
+        owner
+            .command(action(
+                "wrong",
+                json!({"op":"removeSource","source":source})
+            ))
+            .is_err()
+    );
+    assert!(!owner.roots.is_empty());
+    assert_eq!(
+        owner
+            .command(action(
+                &handle,
+                json!({"op":"removeSource","source":source})
+            ))
+            .unwrap(),
+        json!(1)
+    );
+    assert!(owner.roots.is_empty());
+    assert!(owner.scan.is_none());
+    assert!(owner.command(step).is_err());
+    assert!(
+        owner
+            .command(action(&handle, json!({"op":"source","source":source})))
+            .is_err()
+    );
+    assert!(original.exists());
+    let replacement = owner
+        .command(action(
+            &handle,
+            json!({"op":"registerSource",
+        "label":"Music","kind":"directory","grantRef":"fixture"}),
+        ))
+        .unwrap();
+    assert_ne!(replacement["id"], source);
+}
+
+#[test]
 fn strict_protocol_and_handles_protect_open_owner() {
     let dir = tempfile::tempdir().unwrap();
     let mut owner = Owner::default();

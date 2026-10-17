@@ -179,6 +179,39 @@ class LocalMusicSession extends ChangeNotifier {
     });
   }
 
+  Future<int> manageSource(String id, {required bool remove}) async {
+    var removed = 0;
+    await _enqueue(() async {
+      _checkOpen();
+      _busy = true;
+      _error = null;
+      _notify();
+      try {
+        await importer.cancel();
+        _checkOpen();
+        removed = remove
+            ? await library.removeSource(id)
+            : await library.removeMissing(id);
+        _revision++;
+        if (remove && _importSource == id) _importSource = null;
+        if (remove && _selected?.id == id) {
+          _selected = null;
+          final sources = await library.sourcePage(limit: 1);
+          _selected = sources.firstOrNull;
+        } else if (!remove && _selected?.id == id) {
+          _selected = await library.source(id);
+        }
+      } catch (failure) {
+        _error = failure;
+        rethrow;
+      } finally {
+        _busy = false;
+        _notify();
+      }
+    });
+    return removed;
+  }
+
   /// Reflect a native availability change without selecting another source,
   /// cancelling its scan, or changing playback. All-source views also refresh.
   Future<void> refreshSource(String id) {

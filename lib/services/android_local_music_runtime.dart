@@ -73,6 +73,12 @@ class AndroidLocalMusicRuntime {
     LocalMusicSession session,
     Directory support,
   ) async {
+    if (await session.library.wasSourceRemoved(
+      kind: LocalSourceKind.directory,
+      grantRef: 'android-managed-audio-v1',
+    )) {
+      return;
+    }
     final copies = Directory('${support.path}/local_music_imports');
     if (await copies.exists()) {
       var source = await session.library.registerSource(

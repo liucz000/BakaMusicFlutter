@@ -607,3 +607,8 @@ M4A 必须识别实际 ALAC/FLAC/AAC/MP3 编码，WAV/AIFF 区分 PCM 与压缩�
 完整五文件测试发现旧 `real library and 3000-song detail retain state, filtering and master anchor` 用例仍直接查询已不存在的 `PageStorageKey('library-overview')`，失败于读取概览 ListView，不属于播放器返回回归；本提交只更新共用打开歌单助手使用实际 LibraryPage 的 Scrollable，不扩展修复旧用例。设备侧滑体验仍待单独验收，主机事件测试不作为真机证明。
 
 验证结果：完整五文件为 43 项通过、上述旧用例 1 项失败；使用 `flutter test --no-pub --concurrency=1 test/library_workspace_test.dart test/workspace_shell_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart --name '^(?!real library and 3000-song detail)'` 明确排除失效旧用例后，43 项全部通过。`flutter analyze --no-pub lib/ui/adaptive/app_page_transitions.dart test/library_workspace_test.dart` 无问题；`git diff --check` 通过。
+# 2026-10-18：目录维护数据约束
+
+目录移除与缺失清理由 Rust 单个 SQLite immediate transaction 执行，关联集合成员随记录删除；失败全量回滚。清理前要求来源可用且没有未完成扫描，成功后递增 generation，旧扫描批次不能重放复活记录。FFI 移除成功才释放目录绑定与扫描迭代器；Flutter 负责确认、反馈和刷新集合。
+
+Schema v11 新增 `removed_sources(kind, grant_ref)` 持久化主动移除意图。兼容的受管理导入目录仍保留原文件，但启动不再自动把主动移除的目录注册回来；用户显式重新添加才清除标记。没有音乐复制、文件删除或静默重定向。数据库迁移、事务失败、过期批次、重启以及显式重新添加均有原生回归。

@@ -512,6 +512,34 @@ class LocalLibraryService {
     await _action({'op': 'source', 'source': id}) as Map<String, dynamic>,
   );
 
+  Future<int> missingCount(String source) async =>
+      await _action({'op': 'missingCount', 'source': source}) as int;
+
+  Future<bool> wasSourceRemoved({
+    required LocalSourceKind kind,
+    required String grantRef,
+  }) async => await _action({
+    'op': 'wasSourceRemoved',
+    'kind': kind.name,
+    'grantRef': grantRef,
+  }) as bool;
+
+  Future<int> removeMissing(String source) async {
+    final removed =
+        await _action({'op': 'removeMissing', 'source': source}) as int;
+    favoritesRevision.value++;
+    playlistsRevision.value++;
+    return removed;
+  }
+
+  Future<int> removeSource(String source) async {
+    final removed =
+        await _action({'op': 'removeSource', 'source': source}) as int;
+    favoritesRevision.value++;
+    playlistsRevision.value++;
+    return removed;
+  }
+
   Future<List<LocalSource>> sourcePage({
     String? afterId,
     int limit = 100,
