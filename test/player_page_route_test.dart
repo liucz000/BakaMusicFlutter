@@ -39,7 +39,8 @@ void main() {
           ),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
-                .copyWith(disableAnimations: reduceMotion),
+                .copyWith(disableAnimations: reduceMotion)
+                .applyDisplayCornerRadii(nativeCorners),
             child: child!,
           ),
           home: const ColoredBox(color: originColor),
@@ -70,7 +71,10 @@ void main() {
       .widget<ClipRRect>(find.byKey(const ValueKey('player-page-corners')))
       .borderRadius;
 
-  Future<void> checkPlayerCornerPaint(WidgetTester tester) async {
+  Future<void> checkCornerPaint(
+    WidgetTester tester, {
+    Color expectedColor = const Color(0xFF162431),
+  }) async {
     final boundary =
         captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     await tester.runAsync(() async {
@@ -84,10 +88,11 @@ void main() {
         (image.height - 1) * image.width,
         image.height * image.width - 1,
       ]) {
-        expect(bytes.getUint8(position * 4), 0x16);
-        expect(bytes.getUint8(position * 4 + 1), 0x24);
-        expect(bytes.getUint8(position * 4 + 2), 0x31);
-        expect(bytes.getUint8(position * 4 + 3), 0xFF);
+        final argb = expectedColor.toARGB32();
+        expect(bytes.getUint8(position * 4), (argb >> 16) & 0xFF);
+        expect(bytes.getUint8(position * 4 + 1), (argb >> 8) & 0xFF);
+        expect(bytes.getUint8(position * 4 + 2), argb & 0xFF);
+        expect(bytes.getUint8(position * 4 + 3), (argb >> 24) & 0xFF);
       }
       image.dispose();
     });
@@ -576,7 +581,7 @@ void main() {
             }
             await tester.pumpAndSettle();
             expect(corners(tester), BorderRadius.zero);
-            await checkPlayerCornerPaint(tester);
+            await checkCornerPaint(tester);
             final gesture = await tester.startGesture(
               tester.getCenter(find.byKey(surfaceKey)),
             );
@@ -591,7 +596,7 @@ void main() {
             await gesture.cancel();
             await tester.pumpAndSettle();
             expect(corners(tester), BorderRadius.zero);
-            await checkPlayerCornerPaint(tester);
+            await checkCornerPaint(tester);
             await tester.binding.handlePopRoute();
             if (!reduceMotion) {
               await tester.pump();
@@ -606,6 +611,37 @@ void main() {
           variant: TargetPlatformVariant.only(TargetPlatform.android),
         );
       }
+    }
+  }
+
+  for (final size in [const Size(390, 844), const Size(844, 390)]) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'predictive player exit never leaves origin clipped $size $brightness',
+        (tester) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = size;
+          addTearDown(tester.view.reset);
+          await mount(tester, brightness: brightness);
+          await tester.pumpAndSettle();
+          await sendBack(tester, 'startBackGesture');
+          await sendBack(tester, 'updateBackGestureProgress', .45);
+          await sendBack(tester, 'cancelBackGesture');
+          await tester.pumpAndSettle();
+          expect(navigator.currentState!.userGestureInProgress, isFalse);
+          await checkCornerPaint(tester);
+          await sendBack(tester, 'startBackGesture');
+          await sendBack(tester, 'updateBackGestureProgress', .65);
+          await sendBack(tester, 'commitBackGesture');
+          await tester.pumpAndSettle();
+          expect(find.byKey(surfaceKey), findsNothing);
+          expect(navigator.currentState!.userGestureInProgress, isFalse);
+          await checkCornerPaint(tester, expectedColor: originColor);
+          await tester.pump(const Duration(seconds: 1));
+          await checkCornerPaint(tester, expectedColor: originColor);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
     }
   }
 

@@ -25,24 +25,29 @@ class _RetainedPredictiveBackTransitions
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) {
-    var ancestorsCurrent = true;
-    var navigator = route.navigator;
-    while (navigator != null) {
-      if (ModalRoute.isCurrentOf(navigator.context) == false) {
-        ancestorsCurrent = false;
+  ) => ListenableBuilder(
+    listenable: route.navigator!.userGestureInProgressNotifier,
+    child: child,
+    builder: (context, child) {
+      var ancestorsCurrent = true;
+      var navigator = route.navigator;
+      while (navigator != null) {
+        if (ModalRoute.isCurrentOf(navigator.context) == false) {
+          ancestorsCurrent = false;
+        }
+        navigator = navigator.context.findAncestorStateOfType<NavigatorState>();
       }
-      navigator = navigator.context.findAncestorStateOfType<NavigatorState>();
-    }
-    final PageTransitionsBuilder transitions = ancestorsCurrent
-        ? const PredictiveBackPageTransitionsBuilder()
-        : const FadeForwardsPageTransitionsBuilder();
-    return transitions.buildTransitions(
-      route,
-      context,
-      animation,
-      kAlwaysDismissedAnimation,
-      child,
-    );
-  }
+      final PageTransitionsBuilder transitions =
+          route.isCurrent && ancestorsCurrent
+          ? const PredictiveBackPageTransitionsBuilder()
+          : const FadeForwardsPageTransitionsBuilder();
+      return transitions.buildTransitions(
+        route,
+        context,
+        animation,
+        kAlwaysDismissedAnimation,
+        child!,
+      );
+    },
+  );
 }

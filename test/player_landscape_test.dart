@@ -1818,27 +1818,37 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       final capture = GlobalKey();
       await owner.mount(
         tester,
+        displayCornerRadii: const BorderRadius.all(Radius.circular(42)),
         wrap: (app) => RepaintBoundary(
           key: capture,
           child: MiuixSystemTheme(child: app),
         ),
       );
-      Future<List<int>> originPixel() async => (await tester.runAsync(() async {
-        final boundary =
-            capture.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final image = await boundary.toImage(pixelRatio: 1);
-        final bytes = (await image.toByteData(
-          format: ui.ImageByteFormat.rawRgba,
-        ))!;
-        final position = (100 * image.width + 195) * 4;
-        final pixel = List.generate(
-          4,
-          (channel) => bytes.getUint8(position + channel),
-        );
-        image.dispose();
-        return pixel;
-      }))!;
+      Future<List<int>> originPixel({bool includeCorners = false}) async =>
+          (await tester.runAsync(() async {
+            final boundary =
+                capture.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 1);
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            final pixel = [
+              for (final position in [
+                100 * image.width + 195,
+                if (includeCorners) ...[
+                  0,
+                  image.width - 1,
+                  (image.height - 1) * image.width,
+                  image.height * image.width - 1,
+                ],
+              ])
+                for (var channel = 0; channel < 4; channel++)
+                  bytes.getUint8(position * 4 + channel),
+            ];
+            image.dispose();
+            return pixel;
+          }))!;
       final workspace = localWorkspace ? 'local' : 'online';
       if (!localWorkspace) {
         final unlock = owner.runtime.unlock(confirmed: true);
@@ -1851,6 +1861,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       final detail = find.byKey(ValueKey('$workspace-detail'));
       final origin = tester.element(detail);
       final originColor = await originPixel();
+      final originCorners = await originPixel(includeCorners: true);
       final player = PlayerService.instance;
       final current = player.currentTrack.value;
       final operations = [audio.plays, audio.pauses, audio.seeks, audio.stops];
@@ -1888,6 +1899,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(PlayerPage), findsNothing);
         expect(tester.element(detail), same(origin));
+        expect(await originPixel(includeCorners: true), originCorners);
       }
       unawaited(openPlayerPage(origin, localWorkspace: localWorkspace));
       await tester.pump();
@@ -1973,8 +1985,10 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await predictiveBack('commitBackGesture');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
       expect(find.byType(PlayerPage), findsNothing);
       expect(tester.element(detail), same(origin));
+      expect(await originPixel(includeCorners: true), originCorners);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('$workspace detail'), findsOneWidget);

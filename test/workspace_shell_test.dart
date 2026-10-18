@@ -30,6 +30,7 @@ class Harness {
     WidgetTester tester, {
     TargetPlatform platform = TargetPlatform.android,
     Brightness brightness = Brightness.light,
+    BorderRadius? displayCornerRadii,
     WidgetBuilder? localBuilder,
     Widget Function(Widget)? wrap,
   }) async {
@@ -49,6 +50,11 @@ class Harness {
       native.dispose();
     });
     final app = MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .applyDisplayCornerRadii(displayCornerRadii),
+        child: child!,
+      ),
       theme: ThemeData(
         platform: platform,
         brightness: brightness,
