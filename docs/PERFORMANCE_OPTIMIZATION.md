@@ -363,6 +363,30 @@ Windows 主机 Flutter 3.47.7／Dart 3.13.5，预热 3 组、交替采样 7 组�
 - 失败来自 `localization_test.dart:155` 对 JSON 和已生成词库的一致性断言：JSON 有额外键 `播放页隐藏状态栏`。该断言在调用翻译函数之前失败；测试、词库和两份 JSON 均与修改前 HEAD 一致（`git diff --exit-code HEAD -- test/localization_test.dart lib/l10n/catalog.dart lib/l10n/en.json lib/l10n/zh_Hant.json` 返回 0），单独复跑同样失败。本轮未修改无关词库，也不将扩展回归报告为全绿。
 - 两份变更 Dart 文件定向 analyze 无问题，格式与 `git diff --check` 通过。未改依赖／Rust／持久化格式，未执行 APK／Apple 构建或真机 Profile，现有设备验收状态不变。
 
+## 2026-10-18：混合文本中的 ASCII 跳过繁简字典查询
+
+`rust/crates/baka-core/src/search_text.rs` 此前只在整串均为 ASCII 时走快速路径；歌曲标题／歌手／专辑同时包含中文与英文时，每个英文字母、数字、空格和 ASCII 标点仍会执行 HashMap 字典查询。现在在混合文本的字符遍历中直接保留 ASCII，仅为非 ASCII 字符查询原来的已解析繁简映射。原生搜索归一化仍留在 Rust；不增加缓存、依赖或 FFI 接口，不改变搜索匹配和显示文本，也不修改索引格式或重建策略。
+
+字典不含 ASCII 键的既有穷举断言继续约束这个快路径。保留整串 Unicode `to_lowercase`，不能改成逐字符小写而破坏希腊词尾 sigma 等上下文规则。新增将全部 128 个 ASCII 值分别嵌入繁体中文／希腊文／土耳其文／emoji 的精确对照；原有全部 Unicode scalar、字典字符、幂等性及跨文字搜索测试一并通过。
+
+先添加冻结本轮修改前算法的计时入口并在原生产实现上运行，再加入字符快路径。Windows 主机 Rust 1.99.0，每样本 10000 次 fold，预热 3 组、交替采样 7 组取中位数，用 black_box 消费输入／输出，等价断言置于计时之外。debug 下修改前生产函数四组分别为 4.562／43.711／43.561／94.278 ms，冻结算法为 4.563／41.830／42.939／93.343 ms，确认基线量级一致。最终优化构建的同进程结果如下，不能与 debug 数字混算：
+
+| release 样本 | 修改前冻结算法／10000 次 | 修改后生产函数／10000 次 |
+| --- | --- | --- |
+| 纯 ASCII 标题 | 0.385 ms | 0.375 ms |
+| 纯繁体中文 | 7.049 ms | 6.427 ms |
+| 中英／组合音标／希腊文／emoji 混合 | 5.054 ms | 3.827 ms |
+| 少量中文、主要为英文的标题 | 7.807 ms | 3.249 ms |
+
+两个混合样本的批次耗时约减少 24% 和 58%；纯 ASCII 仍使用原先整串快路径。HashMap 随机种子、编译器与主机调度会带来波动，不设置墙钟通过阈值，也不将该结果外推为整个搜索页面或真机帧率收益。首次字典初始化不在这些预热计时中；重复调用已被上层搜索文本缓存命中时，本轮也不会再节省一次原生查询。
+
+验证及复现：
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-core -p baka-local-library --lib`：143 项通过、3 项手动压力／计时测试跳过，包含本地索引和跨源／分页／繁简搜索回归。
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi search_text --lib`：1 项通过，验证实际重新编译的 C ABI 所有权、大小写开关、非法／空指针输入。构建有未修改的 `video_download.rs` 两个测试辅助函数 dead_code 警告，不宣称该构建零警告。
+- `cargo +1.99.0 test --release --manifest-path rust/Cargo.toml -p baka-core --lib`：68 项通过、2 项手动计时跳过。手动基准：`cargo +1.99.0 test --release --manifest-path rust/Cargo.toml -p baka-core mixed_ascii_lookup_measurement --lib -- --ignored --nocapture`，1 项通过；去掉 `--release` 可复现 debug 对照。
+- `cargo +1.99.0 clippy --manifest-path rust/Cargo.toml -p baka-core --lib --tests -- -D warnings`、变更文件 rustfmt 检查及 `git diff --check` 通过。未替换应用内已打包的动态库，未构建 APK／Apple 包或执行真机 Profile；需随正常原生应用构建集成，不能把宿主原生测试视为已安装应用验证。
+
 ## 后续测量门槛
 
 下一轮需在 Android profile／release 实机记录冷启动、5000／50000 首滚动及 A–Z、歌词与流动背景同时运行、后台保存的 frame timing 和内存／功耗。未测量前，不提高全局图片缓存、降低效果或把本轮局部改善称作全项目性能已经优化完毕。现有 P0 真机发布验收仍未闭合。
