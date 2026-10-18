@@ -61,16 +61,6 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                     onError: (message) =>
                         setState(() => _playbackError = message),
                   ),
-                  if (PlayerScreenAwakeSettings.supported)
-                    PlayerScreenAwakePreference(
-                      onError: (message) =>
-                          setState(() => _playbackError = message),
-                    ),
-                  if (PlayerStatusBarSettings.supported)
-                    PlayerStatusBarPreference(
-                      onError: (message) =>
-                          setState(() => _playbackError = message),
-                    ),
                   if (BluetoothLyricService.supported)
                     BluetoothLyricPreference(
                       enabled: BluetoothLyricService.instance.enabled,
@@ -90,6 +80,16 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                       },
                       onError: () =>
                           setState(() => _playbackError = tr('设置未保存，请重试')),
+                    ),
+                  if (PlayerScreenAwakeSettings.supported)
+                    PlayerScreenAwakePreference(
+                      onError: (message) =>
+                          setState(() => _playbackError = message),
+                    ),
+                  if (PlayerStatusBarSettings.supported)
+                    PlayerStatusBarPreference(
+                      onError: (message) =>
+                          setState(() => _playbackError = message),
                     ),
                   if (_playbackError != null)
                     Padding(

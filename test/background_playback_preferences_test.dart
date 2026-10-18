@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:baka_music/features/local_music/local_settings_page.dart';
 import 'package:baka_music/features/settings/background_playback_preferences.dart';
 import 'package:baka_music/features/settings/audio_mixing_preference.dart';
+import 'package:baka_music/features/settings/player_screen_awake_preference.dart';
+import 'package:baka_music/features/settings/player_status_bar_preference.dart';
 import 'package:baka_music/services/audio_mixing_settings.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:flutter/material.dart';
@@ -111,6 +113,8 @@ void main() {
           '后台播放电池设置',
           '蓝牙歌词',
           '与其他应用同时播放',
+          '播放页保持亮屏',
+          '播放页隐藏状态栏',
           '定时停止',
         ]) {
           await tester.scrollUntilVisible(
@@ -133,6 +137,18 @@ void main() {
           );
         }
         expect(cards['定时停止'], isNot(same(cards['播放通知设置'])));
+        expect(cards['播放页保持亮屏'], same(cards['与其他应用同时播放']));
+        expect(cards['播放页隐藏状态栏'], same(cards['与其他应用同时播放']));
+        final playbackRows = (cards['播放页隐藏状态栏']!.child! as Column).children;
+        final mixingIndex = playbackRows.indexWhere(
+          (row) => row is AudioMixingPreference,
+        );
+        expect(
+          playbackRows[mixingIndex + 1],
+          isA<PlayerScreenAwakePreference>(),
+        );
+        expect(playbackRows[mixingIndex + 2], isA<PlayerStatusBarPreference>());
+        expect(playbackRows.last, isA<PlayerStatusBarPreference>());
         final mixing = tester.widget<AudioMixingPreference>(
           find.byType(AudioMixingPreference),
         );

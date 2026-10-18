@@ -4,6 +4,8 @@ import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/download/download_service.dart';
 import 'package:baka_music/features/settings/audio_mixing_preference.dart';
 import 'package:baka_music/features/settings/bluetooth_lyric_preference.dart';
+import 'package:baka_music/features/settings/player_screen_awake_preference.dart';
+import 'package:baka_music/features/settings/player_status_bar_preference.dart';
 import 'package:baka_music/features/settings/settings_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/rust/bridge.dart';
@@ -84,7 +86,7 @@ void main() {
     for (final size in [const Size(320, 640), const Size(840, 400)]) {
       for (final brightness in Brightness.values) {
         testWidgets(
-          'mixing stays last in playback card: $platform $size $brightness',
+          'player display switches follow playback switches: $platform $size $brightness',
           (tester) async {
             final previousLanguage = activeLanguage;
             activeLanguage = 'zh-Hans';
@@ -133,10 +135,13 @@ void main() {
             expect(card, findsOneWidget);
             final playbackCard = tester.widget<BakaCard>(card);
             expect(playbackCard.insideMargin, EdgeInsets.zero);
-            expect(
-              (playbackCard.child! as Column).children.last,
-              isA<AudioMixingPreference>(),
+            final rows = (playbackCard.child! as Column).children;
+            final mixingIndex = rows.indexWhere(
+              (row) => row is AudioMixingPreference,
             );
+            expect(rows[mixingIndex + 1], isA<PlayerScreenAwakePreference>());
+            expect(rows[mixingIndex + 2], isA<PlayerStatusBarPreference>());
+            expect(rows.last, isA<PlayerStatusBarPreference>());
             final bluetooth = find.descendant(
               of: card,
               matching: find.byType(BluetoothLyricPreference),

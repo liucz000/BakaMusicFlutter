@@ -519,14 +519,6 @@ class _SettingsPageState extends State<SettingsPage> {
               BackgroundPlaybackPreferences(
                 onError: widget.snackbarHost.showSnackbar,
               ),
-              if (PlayerScreenAwakeSettings.supported)
-                PlayerScreenAwakePreference(
-                  onError: widget.snackbarHost.showSnackbar,
-                ),
-              if (PlayerStatusBarSettings.supported)
-                PlayerStatusBarPreference(
-                  onError: widget.snackbarHost.showSnackbar,
-                ),
               ValueListenableBuilder(
                 valueListenable: player.preferredQualityNotifier,
                 builder: (context, quality, _) => QualityPreference(
@@ -572,6 +564,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AudioMixingSettings.instance.setEnabled,
                   onError: () =>
                       widget.snackbarHost.showSnackbar(tr('设置未保存，请重试')),
+                ),
+              if (PlayerScreenAwakeSettings.supported)
+                PlayerScreenAwakePreference(
+                  onError: widget.snackbarHost.showSnackbar,
+                ),
+              if (PlayerStatusBarSettings.supported)
+                PlayerStatusBarPreference(
+                  onError: widget.snackbarHost.showSnackbar,
                 ),
             ],
           ),
