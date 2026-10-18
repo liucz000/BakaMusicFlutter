@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.RoundedCorner
+import android.view.WindowManager
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
@@ -47,7 +48,19 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/screen")
             .setMethodCallHandler { call, result ->
-                if (call.method != "roundedCorners") {
+                if (call.method == "setKeepScreenOn") {
+                    val enabled = call.arguments as? Boolean
+                    if (enabled == null) {
+                        result.error("invalid_argument", "Expected a boolean", null)
+                    } else {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        result.success(null)
+                    }
+                } else if (call.method != "roundedCorners") {
                     result.notImplemented()
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val insets = window.decorView.rootWindowInsets

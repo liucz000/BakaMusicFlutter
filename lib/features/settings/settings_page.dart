@@ -33,6 +33,8 @@ import '../../services/backup_file_service.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'background_playback_preferences.dart';
+import 'player_screen_awake_preference.dart';
+import '../../player/player_screen_awake.dart';
 import 'sleep_timer_preference.dart';
 import 'appearance_preferences.dart';
 import 'workspace_preferences.dart';
@@ -515,6 +517,10 @@ class _SettingsPageState extends State<SettingsPage> {
               BackgroundPlaybackPreferences(
                 onError: widget.snackbarHost.showSnackbar,
               ),
+              if (PlayerScreenAwakeSettings.supported)
+                PlayerScreenAwakePreference(
+                  onError: widget.snackbarHost.showSnackbar,
+                ),
               ValueListenableBuilder(
                 valueListenable: player.preferredQualityNotifier,
                 builder: (context, quality, _) => QualityPreference(

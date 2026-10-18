@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ui/adaptive/adaptive_display_region.dart';
+import 'player_screen_awake.dart';
 
 class PlayerPageRoute extends PageRouteBuilder<void> {
   PlayerPageRoute({required WidgetBuilder builder, bool reduceMotion = false})
@@ -12,7 +13,7 @@ class PlayerPageRoute extends PageRouteBuilder<void> {
         settings: const RouteSettings(name: 'player'),
         opaque: false,
         pageBuilder: (context, animation, secondaryAnimation) =>
-            AdaptiveDisplayRegion(builder: builder),
+            PlayerScreenAwake(child: AdaptiveDisplayRegion(builder: builder)),
         transitionDuration: reduceMotion
             ? Duration.zero
             : const Duration(milliseconds: 420),

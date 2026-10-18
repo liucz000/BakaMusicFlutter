@@ -1,4 +1,8 @@
 {
+  "播放页保持亮屏": "Keep screen on in player",
+  "停留在播放页时不自动息屏，离开后恢复。开启会增加耗电": "Keep the screen on while viewing the player. Normal timeout resumes when you leave. Uses more battery.",
+  "亮屏设置读取失败，请重试": "Couldn't load the screen setting. Please try again.",
+  "亮屏设置未保存，请重试": "Couldn't save the screen setting. Please try again.",
   "更多": "More",
   "发现": "Discover",
   "歌单分类": "Playlist categories",

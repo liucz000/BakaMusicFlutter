@@ -12,6 +12,23 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PlayerScreenPlugin") {
+      let channel = FlutterMethodChannel(
+        name: "cc.baka.music/screen", binaryMessenger: registrar.messenger()
+      )
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "setKeepScreenOn" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        guard let enabled = call.arguments as? Bool else {
+          result(FlutterError(code: "invalid_argument", message: "Expected a boolean", details: nil))
+          return
+        }
+        UIApplication.shared.isIdleTimerDisabled = enabled
+        result(nil)
+      }
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AudioRoutePlugin") {
       AudioRoutePlugin.register(with: registrar)
     }

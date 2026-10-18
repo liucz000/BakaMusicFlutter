@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## 播放页保持亮屏（2026-10-18）
+
+- 已实现（本提交，等待设备验证）：共享播放路由接入可选常亮，设置位于本地/在线的播放卡片，名称为「播放页保持亮屏」；默认关闭，全局保存，不依赖歌曲是否正在播放。离开播放页、其他路由覆盖、应用非前台时释放，回到播放页按设置恢复；多个播放路由不会互相错误释放。
+- iOS 通过现有隐式引擎注册入口桥接 `UIApplication.isIdleTimerDisabled`；Android 使用窗口亮屏标志，不添加电源锁权限。不引入 Rust 渲染或新的依赖。
+- 主机验证：`D:\flutter` 下新增 `player_screen_awake_test.dart` 17 项通过，覆盖持久化、默认关闭、前后台、页面覆盖/返回、弹窗、路由叠加、销毁期间原生请求、平台异常重试、保存失败、三语言/深浅色/窄屏大字。与 `player_page_route_test.dart`、`app_page_transitions_test.dart`、`secondary_navigation_test.dart`、`adaptive_detail_workspace_transition_test.dart`、`workspace_shell_test.dart`、`settings_keyboard_layout_test.dart`、`background_playback_preferences_test.dart` 合计 99 项通过；`flutter test --no-pub test/player_landscape_test.dart --name '^(?!local listen ).*$'` 另 45 项通过，共 144 项。6 个 Dart 文件定向分析、格式检查、双语 JSON 解析和 diff 检查通过。
+- Android 原生验证：`android/gradlew.bat :app:compileDebugKotlin -x :app:compileFlutterBuildDebug` 成功（155 项任务），不是完整 APK 构建或设备证明。扩展回归的三个 `local listen` 旧首页文案断言仍失败；临时禁用本提交新增的路由常亮包裹后仍复现，且旧用例清理挂起，终止对应测试子进程后恢复常亮包裹，未修改无关测试或首页。
+- Windows 无法验证 Apple 编译/模拟器/真机，本轮 Android/iOS 真机常亮与视觉验证均待执行，主机结果不作为设备证据。既有 parity 和免费账户签名/续签限制不变，下一步在设备验证自动息屏、手动锁屏及前后台往返。
+
 ## 播放页返回后底页圆角残留修复（2026-10-18）
 
 - 已实现（本提交）：Android 共享转场仅为当前可见路由选择预测返回，并监听 Navigator 手势状态完成后的重建。之前底页误用 Navigator 全局手势标志进入预测转场，真实 `MediaQuery.displayCornerRadii` 会使根路由保持圆角裁剪；冷启动仅清除现场，不是缓存问题。不改变播放器移动时固定系统圆角、全屏直角的合同，也不改原生逻辑及 ABI。
