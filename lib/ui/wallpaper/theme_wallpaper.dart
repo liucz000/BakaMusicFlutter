@@ -123,6 +123,22 @@ class WallpaperImage extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
+                  if (options.fit == WallpaperFit.contain)
+                    ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(
+                        sigmaX: math.max(24, options.blur),
+                        sigmaY: math.max(24, options.blur),
+                        tileMode: TileMode.clamp,
+                      ),
+                      child: Image(
+                        image: _WallpaperFileImage(File(path), imageRevision),
+                        key: const ValueKey('wallpaper-fill'),
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                        excludeFromSemantics: true,
+                        errorBuilder: (_, _, _) => ColoredBox(color: base),
+                      ),
+                    ),
                   ImageFiltered(
                     enabled: options.blur > 0,
                     imageFilter: ui.ImageFilter.blur(

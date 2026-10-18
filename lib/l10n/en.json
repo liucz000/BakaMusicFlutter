@@ -89,7 +89,7 @@
   "跟随主题明暗，数值越大文字越清晰": "Follows the light or dark theme. Higher values improve readability.",
   "壁纸适配": "Image fit",
   "铺满背景，超出部分居中裁剪": "Fill the background and crop from the center",
-  "保留完整图片，空白处使用主题底色": "Show the entire image with theme-colored margins",
+  "保留完整图片，空白处使用同图模糊背景": "Show the entire image with a blurred image backdrop",
   "裁剪": "Crop",
   "完整": "Fit",
   "居中裁剪": "Center crop",

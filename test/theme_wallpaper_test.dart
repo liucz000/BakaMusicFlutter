@@ -171,7 +171,7 @@ void main() {
   );
 
   testWidgets(
-    'fit leaves theme-colored margins and blur never wraps foreground controls',
+    'contain adds a blurred fill and blur never wraps foreground controls',
     (tester) async {
       settings.value = WallpaperState(
         imagePath: file.path,
@@ -183,7 +183,9 @@ void main() {
       );
       final content = GlobalKey<_ContentState>();
       await mount(tester, child: _Content(key: content));
-      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+      final images = tester.widgetList<Image>(find.byType(Image)).toList();
+      expect(images.map((image) => image.fit), [BoxFit.cover, BoxFit.contain]);
+      expect(images.first.image, images.last.image);
       expect(
         find.ancestor(
           of: find.byType(TextField),
@@ -208,6 +210,75 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final dark in [false, true]) {
+    for (final fit in WallpaperFit.values) {
+      testWidgets(
+        'portrait wallpaper fills edges across rotation dark=$dark fit=$fit',
+        (tester) async {
+          final portrait = img.Image(width: 40, height: 80);
+          img.fill(portrait, color: img.ColorRgb8(230, 50, 70));
+          await tester.runAsync(
+            () => file.writeAsBytes(img.encodePng(portrait)),
+          );
+          final boundary = GlobalKey();
+          settings.value = WallpaperState(
+            imagePath: file.path,
+            options: WallpaperOptions(
+              asset: assetA,
+              enabled: true,
+              fit: fit,
+              blur: 0,
+              scrim: .5,
+            ),
+          );
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          for (final size in [
+            const Size(400, 800),
+            const Size(960, 440),
+            const Size(400, 800),
+          ]) {
+            await tester.binding.setSurfaceSize(size);
+            await mount(
+              tester,
+              child: const SizedBox.expand(),
+              dark: dark,
+              boundary: boundary,
+            );
+            final rendered = await pixels(tester, boundary);
+            final base = (dark ? MiuixThemeData.dark() : MiuixThemeData.light())
+                .colors
+                .surface;
+            final expected = Color.alphaBlend(
+              base.withValues(alpha: .5),
+              const Color(0xffe63246),
+            );
+            for (final point in [
+              Offset(1, size.height / 2),
+              Offset(size.width - 2, size.height / 2),
+              Offset(size.width / 2, 1),
+              Offset(size.width / 2, size.height - 2),
+              size.center(Offset.zero),
+            ]) {
+              final offset =
+                  (point.dy.toInt() * size.width.toInt() + point.dx.toInt()) *
+                  4;
+              expect(rendered[offset], closeTo((expected.r * 255).round(), 2));
+              expect(
+                rendered[offset + 1],
+                closeTo((expected.g * 255).round(), 2),
+              );
+              expect(
+                rendered[offset + 2],
+                closeTo((expected.b * 255).round(), 2),
+              );
+            }
+            expect(tester.takeException(), isNull);
+          }
+        },
+      );
+    }
+  }
 
   testWidgets(
     'enable, adjust, disable and remove preserve input, scroll and child State',

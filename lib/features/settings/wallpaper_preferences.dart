@@ -231,7 +231,7 @@ class _WallpaperPreferencesState extends State<WallpaperPreferences> {
                   title: tr('显示方式'),
                   summary: options.fit == WallpaperFit.cover
                       ? tr('铺满背景，超出部分居中裁剪')
-                      : tr('保留完整图片，空白处使用主题底色'),
+                      : tr('保留完整图片，空白处使用同图模糊背景'),
                   valueLabel: options.fit == WallpaperFit.cover
                       ? tr('裁剪')
                       : tr('完整'),
