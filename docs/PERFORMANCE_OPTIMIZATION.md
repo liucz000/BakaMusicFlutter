@@ -339,6 +339,30 @@ Windows 主机 Flutter 3.47.7／Dart 3.13.5，同进程交替执行冻结原算�
 - 失败为 `lyric_line_seek_wiring_test.dart` 的源码字符串断言：要求桌面 overlay 不包含 `NativeLyricFollowTimeline()`，但当前 overlay 已使用它。该测试不导入本次几何实现，只读取三份源码；测试及三份源码均与优化前 HEAD 一致（`git diff --exit-code HEAD -- test/lyric_line_seek_wiring_test.dart lib/player/player_page.dart lib/services/bluetooth_lyric_service.dart lib/desktop_lyrics/desktop_lyric_overlay.dart` 返回 0），单独复跑仍为 1 项通过／同一项失败。未为消除失败改动桌面歌词行为或放宽断言；不能把扩展回归报告为全绿。
 - 变更 Dart 文件定向 analyze 无问题，格式及 `git diff --check` 通过。未改 Rust、依赖或存储格式，未做 APK／Apple 构建或真机 Profile；现有设备验收状态不变。
 
+## 2026-10-18：界面翻译跳过无占位符的替换扫描
+
+`lib/l10n/strings.dart` 的 `translate` 是界面、通知及后台适配器共用的轻量文案入口。此前每次调用都获取正则并执行 `replaceAllMapped`，普通按钮／菜单等不含占位符的文案也走完整替换流程。现在先按原语言规则取出模板；不含左花括号时直接返回模板，其余情况复用一份惰性初始化的占位符正则并执行原来的一次替换。
+
+不缓存翻译结果、不改变词库或生成文件，不调整语言回退、文案、布局和动画。参数内容中的花括号不会再次插值，缺参／前导零／重复占位符及 null 转换保持原行为；即使没有参数，超出整数范围的数字占位符仍抛出原来的 FormatException，不能用“参数为空就直接返回”跳过。这里只优化 Flutter 侧文案适配，不迁移或新增重型应用逻辑。
+
+新增冻结原算法的全词库精确对照：两份词库键并集、四种语言路径、四组参数；另覆盖未知文案、空字符串、非数字／嵌套／Unicode 花括号、整数上界／溢出及连续切换语言／参数。先在未修改的生产函数上通过全部 5 项（包括手动计时），再启用快路径重跑。
+
+Windows 主机 Flutter 3.47.7／Dart 3.13.5，预热 3 组、交替采样 7 组取中位数，消费全部结果；计时外比较校验和，不以墙钟阈值判定通过。全词库样本为 1146 个键 × 三种语言 × 50 轮，另独立重复含数字占位符的文案，以免混合样本掩盖插值路径的退化：
+
+| 样本 | 调用数 | 修改前生产函数 | 修改后同进程冻结原算法 | 修改后生产函数 |
+| --- | --- | --- | --- | --- |
+| 全词库混合 | 171900 | 73.909 ms | 72.790 ms | 21.083 ms |
+| 仅数字占位符文案 | 172176 | 未单独采集 | 130.218 ms | 123.220 ms |
+
+混合批次同进程约减少 71% 耗时，插值批次约减少 5%。这是集中调用的主机压力样本，不代表日常单帧会调用这些次数，也不是手机 release 帧率、冷启动、内存或功耗证明。
+
+验证及复现：
+
+- `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_TRANSLATION_BENCHMARK=true test/localization_strings_performance_test.dart`：5 项通过；普通运行时 4 项通过、1 项手动计时跳过。
+- 14 个翻译／通知／设置及三个导航守卫文件扩展回归：113 项通过、1 项失败、1 项手动计时跳过。文件为 `localization_strings_performance_test.dart`、`localization_test.dart`、`media_notification_test.dart`、`audio_mixing_settings_test.dart`、`app_icon_settings_test.dart`、`lyric_display_settings_test.dart`、`lx_network_settings_test.dart`、`playback_settings_test.dart`、`player_appearance_settings_test.dart`、`wallpaper_settings_test.dart`、`settings_keyboard_layout_test.dart`、`app_page_transitions_test.dart`、`secondary_navigation_test.dart`、`adaptive_detail_workspace_transition_test.dart`，均位于 `test/`。
+- 失败来自 `localization_test.dart:155` 对 JSON 和已生成词库的一致性断言：JSON 有额外键 `播放页隐藏状态栏`。该断言在调用翻译函数之前失败；测试、词库和两份 JSON 均与修改前 HEAD 一致（`git diff --exit-code HEAD -- test/localization_test.dart lib/l10n/catalog.dart lib/l10n/en.json lib/l10n/zh_Hant.json` 返回 0），单独复跑同样失败。本轮未修改无关词库，也不将扩展回归报告为全绿。
+- 两份变更 Dart 文件定向 analyze 无问题，格式与 `git diff --check` 通过。未改依赖／Rust／持久化格式，未执行 APK／Apple 构建或真机 Profile，现有设备验收状态不变。
+
 ## 后续测量门槛
 
 下一轮需在 Android profile／release 实机记录冷启动、5000／50000 首滚动及 A–Z、歌词与流动背景同时运行、后台保存的 frame timing 和内存／功耗。未测量前，不提高全局图片缓存、降低效果或把本轮局部改善称作全项目性能已经优化完毕。现有 P0 真机发布验收仍未闭合。

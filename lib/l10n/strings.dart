@@ -4,6 +4,8 @@ import 'catalog.dart';
 /// and background services; user/provider content is never translated.
 String activeLanguage = 'zh-Hans';
 
+final _placeholderPattern = RegExp(r'\{(\d+)\}');
+
 String translate(
   String message,
   String language, [
@@ -14,8 +16,9 @@ String translate(
     'zh-Hant' => traditionalChinese[message] ?? message,
     _ => message,
   };
+  if (!template.contains('{')) return template;
   // One pass: values containing braces must not become replacement templates.
-  return template.replaceAllMapped(RegExp(r'\{(\d+)\}'), (match) {
+  return template.replaceAllMapped(_placeholderPattern, (match) {
     final index = int.parse(match[1]!);
     return index < args.length ? '${args[index]}' : match[0]!;
   });
