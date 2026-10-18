@@ -376,9 +376,39 @@ double _brightnessAt(img.Image src) {
   return (0.299 * p.r + 0.587 * p.g + 0.114 * p.b) / 255.0;
 }
 
+@visibleForTesting
+void debugApplyFlowingOverlay(
+  img.Image source,
+  int red,
+  int green,
+  int blue,
+  int alpha,
+) => _applyOverlay(source, red, green, blue, alpha);
+
 void _applyOverlay(img.Image src, int r, int g, int b, int a) {
   // alpha 31% 叠加：out = src*(1-a) + c*a
   final alpha = a / 255.0;
+  if (src.format == img.Format.uint8 && !src.hasPalette) {
+    List<int> channelValues(int color) => List<int>.generate(
+      256,
+      (value) => (value * (1 - alpha) + color * alpha).round(),
+      growable: false,
+    );
+    final red = channelValues(r);
+    final green = g == r ? red : channelValues(g);
+    final blue = b == r ? red : (b == g ? green : channelValues(b));
+    for (final pixel in src) {
+      src.setPixelRgba(
+        pixel.x,
+        pixel.y,
+        red[pixel.r.toInt()],
+        green[pixel.g.toInt()],
+        blue[pixel.b.toInt()],
+        255,
+      );
+    }
+    return;
+  }
   for (final pixel in src) {
     src.setPixelRgba(
       pixel.x,

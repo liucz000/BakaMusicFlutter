@@ -287,6 +287,31 @@ Windows 主机 Flutter 3.47.7／Dart 3.13.5，冻结原逐项算法与新实现�
 - 变更 Dart 文件定向 `flutter analyze --no-pub` 无问题；格式检查、`git diff --check` 通过。verify-change 辅助脚本仍因用户目录 ESM／CommonJS 配置冲突无法运行，不计作扫描通过。
 - 没有修改 Rust、依赖或持久化格式；没有执行 APK／Apple 构建或真机 Profile，不将主机回归描述为设备视觉／性能证据。
 
+## 2026-10-18：流动背景亮度叠色的通道查表
+
+完整背景管线的最后一步在 600×600 RGB 缓冲上按亮度叠加黑色或白色，透明度仍为 79／255。原实现对 360000 个像素的三个颜色通道各计算一次乘加及 round；8 位通道只有 256 个可能值，相同计算大量重复。
+
+现在仅为无调色板的 uint8 图像在单次叠色调用内预计算通道映射，再用原 Pixel 读写路径查表。黑／白叠色的三个通道共用一份 256 项映射；不同颜色至多三份，调用结束即可回收，不增加全局缓存、不保留图像副本。浮点／高位深／调色板图像继续使用原逐像素算法，避免截断、越界或改变既有索引写入语义。
+
+映射使用完全相同的浮点表达式和 round，而非近似整数公式。背景尺寸、模糊、饱和度、亮度阈值、叠色强度、输出透明度、Shader、动画频率和封面切换均不改；处理仍在原 worker isolate 中执行。没有变更导航、主题或播放行为。
+
+先添加测试入口与冻结的原算法，在未修改生产算法时完成 21 项测试及计时，再启用查表重跑。逐字节对照覆盖 1／2／3／4 通道，各通道的全部 256 个输入值和全部 256 档透明度，分别使用黑、白及不同 RGB 颜色；另覆盖单像素／单行／单列／横竖图及真实 600×600 尺寸、uint16／float32 和调色板输入。
+
+Windows 主机 Flutter 3.47.7／Dart 3.13.5 的手动计时：每组对同一 600×600 缓冲连续叠色 5 次，预热 3 组，原算法／生产算法交替采样 7 组取中位数；不包含构造、图像解码、其他管线步骤或像素等价断言。
+
+| 叠色 | 修改前生产路径／5 次 | 修改后同进程冻结原算法／5 次 | 修改后生产路径／5 次 |
+| --- | --- | --- | --- |
+| 黑色，79／255 | 63.320 ms | 63.130 ms | 19.404 ms |
+| 白色，79／255 | 63.329 ms | 62.515 ms | 18.273 ms |
+
+该阶段主机测量约减少 69%–71% 耗时。重复叠色压力测试不代表完整背景加载、手机 release 耗时、真机帧率或功耗；不设置不稳定的墙钟阈值。此前背景启动与切歌体验仍需设备 Profile，不能仅凭此结果关闭设备验收。
+
+验证及复现：
+
+- 单项对照：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOWING_OVERLAY_BENCHMARK=true test/flowing_background_overlay_test.dart`，优化前／后均 21 项通过；不传 define 时 20 项通过、1 项手动计时默认跳过。
+- 背景叠色／模糊／采样／加载／Shader 表面、封面颜色／缓存／工作区传输及三个导航守卫合计 169 项通过、3 项手动计时跳过。命令为 `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded` 后接 `test/flowing_background_overlay_test.dart test/flowing_background_blur_test.dart test/flowing_background_warp_test.dart test/flowing_background_loading_test.dart test/flowing_artwork_surface_test.dart test/artwork_palette_test.dart test/artwork_cache_test.dart test/workspace_artwork_transport_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。
+- 变更 Dart 文件定向 analyze 无问题，Dart 格式及 `git diff --check` 通过。未改 Rust／依赖／持久化格式，未运行 APK／Apple 构建或真机 Profile；不把主机转场／Shader 测试当作设备视觉证明。
+
 ## 后续测量门槛
 
 下一轮需在 Android profile／release 实机记录冷启动、5000／50000 首滚动及 A–Z、歌词与流动背景同时运行、后台保存的 frame timing 和内存／功耗。未测量前，不提高全局图片缓存、降低效果或把本轮局部改善称作全项目性能已经优化完毕。现有 P0 真机发布验收仍未闭合。
