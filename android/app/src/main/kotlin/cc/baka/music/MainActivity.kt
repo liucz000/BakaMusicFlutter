@@ -14,6 +14,9 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.RoundedCorner
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
@@ -32,6 +35,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private var pendingResult: MethodChannel.Result? = null
+    private var statusBarBehavior: Int? = null
     private var pendingPayload: ByteArray? = null
     private var pendingSourceFile: File? = null
 
@@ -48,7 +52,24 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/screen")
             .setMethodCallHandler { call, result ->
-                if (call.method == "setKeepScreenOn") {
+                if (call.method == "setStatusBarHidden") {
+                    val hidden = call.arguments as? Boolean
+                    if (hidden == null) {
+                        result.error("invalid_argument", "Expected a boolean", null)
+                    } else {
+                        val controller = WindowCompat.getInsetsController(window, window.decorView)
+                        if (hidden) {
+                            if (statusBarBehavior == null) statusBarBehavior = controller.systemBarsBehavior
+                            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            controller.hide(WindowInsetsCompat.Type.statusBars())
+                        } else {
+                            controller.show(WindowInsetsCompat.Type.statusBars())
+                            statusBarBehavior?.let { controller.systemBarsBehavior = it }
+                            statusBarBehavior = null
+                        }
+                        result.success(null)
+                    }
+                } else if (call.method == "setKeepScreenOn") {
                     val enabled = call.arguments as? Boolean
                     if (enabled == null) {
                         result.error("invalid_argument", "Expected a boolean", null)

@@ -22,6 +22,7 @@ import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/player/scrolling_song_title.dart';
 import 'package:baka_music/player/player_navigation.dart';
+import 'package:baka_music/player/player_status_bar.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/immersive_player_cover.dart';
 import 'package:baka_music/features/settings/player_background_preferences.dart';
@@ -1882,6 +1883,20 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     testWidgets('real player dismisses over WorkspaceShell: $localWorkspace', (
       tester,
     ) async {
+      final statusBarRequests = <bool>[];
+      const screen = MethodChannel('cc.baka.music/screen');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(screen, (call) async {
+        if (call.method == 'setStatusBarHidden') {
+          statusBarRequests.add(call.arguments as bool);
+        }
+        return null;
+      });
+      await PlayerStatusBarSettings.instance.setEnabled(true);
+      addTearDown(() async {
+        await PlayerStatusBarSettings.instance.setEnabled(false);
+        messenger.setMockMethodCallHandler(screen, null);
+      });
       addTearDown(tester.view.reset);
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -1942,6 +1957,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         expect(await originPixel(), originColor);
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(PlayerPage), findsOneWidget);
+        expect(statusBarRequests.last, isTrue);
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 80)),
         );
@@ -1969,6 +1985,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(PlayerPage), findsNothing);
+        expect(statusBarRequests.last, isFalse);
         expect(tester.element(detail), same(origin));
         expect(await originPixel(includeCorners: true), originCorners);
       }
@@ -2030,6 +2047,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await dragWithLyricTicks();
       await predictiveBack('cancelBackGesture');
       await tester.pump(const Duration(milliseconds: 300));
+      expect(statusBarRequests.last, isTrue);
       expect(
         tester
             .widget<FractionalTranslation>(
@@ -2047,17 +2065,20 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      expect(statusBarRequests.last, isFalse);
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('player popup'), findsNothing);
       expect(find.byType(PlayerPage), findsOneWidget);
+      expect(statusBarRequests.last, isTrue);
       await dragWithLyricTicks();
       await predictiveBack('commitBackGesture');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       expect(find.byType(PlayerPage), findsNothing);
+      expect(statusBarRequests.last, isFalse);
       expect(tester.element(detail), same(origin));
       expect(await originPixel(includeCorners: true), originCorners);
       await tester.binding.handlePopRoute();

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 
 SystemUiOverlayStyle bakaSystemBarStyle(Brightness brightness) =>
     (brightness == Brightness.dark
@@ -20,8 +21,62 @@ SystemUiOverlayStyle bakaSystemBarStyle(Brightness brightness) =>
           systemNavigationBarContrastEnforced: false,
         );
 
-Future<void> enableBakaEdgeToEdge() =>
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+Future<void> enableBakaEdgeToEdge() async {
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  await BakaStatusBarVisibility.reapply();
+}
+
+class BakaStatusBarVisibility {
+  static const _channel = MethodChannel('cc.baka.music/screen');
+  static final _owners = <Object>{};
+  static Future<void>? _pending;
+  static bool? _requested = false;
+
+  static Future<void> setHidden(Object owner, bool hidden) {
+    if (hidden) {
+      _owners.add(owner);
+    } else {
+      _owners.remove(owner);
+    }
+    return _apply();
+  }
+
+  static Future<void> reapply() =>
+      _owners.isEmpty ? Future<void>.value() : _apply(force: true);
+
+  static Future<void> _apply({bool force = false}) {
+    final hidden = _owners.isNotEmpty;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS) ||
+        (!force && hidden == _requested)) {
+      return Future<void>.value();
+    }
+    _requested = hidden;
+    late final Future<void> operation;
+    operation = (_pending ?? Future<void>.value()).then((_) async {
+      try {
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          await _channel.invokeMethod<void>('setStatusBarHidden', hidden);
+        } else {
+          await SystemChrome.setEnabledSystemUIMode(
+            hidden ? SystemUiMode.manual : SystemUiMode.edgeToEdge,
+            overlays: hidden ? [SystemUiOverlay.bottom] : null,
+          );
+        }
+      } on MissingPluginException {
+        _requested = null;
+      } on PlatformException catch (error) {
+        _requested = null;
+        debugPrint('Status bar visibility unavailable: $error');
+      } finally {
+        if (identical(_pending, operation)) _pending = null;
+      }
+    });
+    _pending = operation;
+    return operation;
+  }
+}
 
 class BakaSystemBars extends StatefulWidget {
   const BakaSystemBars({

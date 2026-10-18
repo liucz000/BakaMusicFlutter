@@ -1,4 +1,8 @@
 {
+  "播放页隐藏状态栏": "Hide status bar in player",
+  "隐藏顶部时间、电量等信息，离开播放页后恢复": "Hide the time, battery and other status icons while viewing the player. Restore them when you leave.",
+  "状态栏设置读取失败，请重试": "Couldn't load the status bar setting. Please try again.",
+  "状态栏设置未保存，请重试": "Couldn't save the status bar setting. Please try again.",
   "播放页保持亮屏": "Keep screen on in player",
   "停留在播放页时不自动息屏，离开后恢复。开启会增加耗电": "Keep the screen on while viewing the player. Normal timeout resumes when you leave. Uses more battery.",
   "亮屏设置读取失败，请重试": "Couldn't load the screen setting. Please try again.",

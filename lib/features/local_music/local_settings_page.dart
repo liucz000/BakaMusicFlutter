@@ -10,6 +10,8 @@ import '../../desktop_lyrics/desktop_lyric_service.dart';
 import '../settings/appearance_preferences.dart';
 import '../settings/background_playback_preferences.dart';
 import '../settings/player_screen_awake_preference.dart';
+import '../settings/player_status_bar_preference.dart';
+import '../../player/player_status_bar.dart';
 import '../../player/player_screen_awake.dart';
 import '../settings/sleep_timer_preference.dart';
 import '../settings/audio_mixing_preference.dart';
@@ -45,6 +47,7 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
           const WorkspacePreferences(),
           if (BackgroundPlayback.supported ||
               PlayerScreenAwakeSettings.supported ||
+              PlayerStatusBarSettings.supported ||
               BluetoothLyricService.supported ||
               AudioMixingSettings.supported) ...[
             MiuixSmallTitle(tr('播放')),
@@ -60,6 +63,11 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                   ),
                   if (PlayerScreenAwakeSettings.supported)
                     PlayerScreenAwakePreference(
+                      onError: (message) =>
+                          setState(() => _playbackError = message),
+                    ),
+                  if (PlayerStatusBarSettings.supported)
+                    PlayerStatusBarPreference(
                       onError: (message) =>
                           setState(() => _playbackError = message),
                     ),

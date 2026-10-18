@@ -118,9 +118,9 @@ class _MvPlayerPageState extends State<MvPlayerPage>
     _revealControls();
   }
 
-  Future<void> _applySystemUi() => SystemChrome.setEnabledSystemUIMode(
-    _fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-  );
+  Future<void> _applySystemUi() => _fullscreen
+      ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky)
+      : enableBakaEdgeToEdge();
 
   Future<void> _back() async {
     if (_fullscreen) {
@@ -143,7 +143,7 @@ class _MvPlayerPageState extends State<MvPlayerPage>
       await _playback.close();
     } finally {
       await SystemChrome.setPreferredOrientations([]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await enableBakaEdgeToEdge();
       final release = _releaseMusic;
       _releaseMusic = null;
       await release?.call(_foreground);

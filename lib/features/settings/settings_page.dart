@@ -34,6 +34,8 @@ import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'background_playback_preferences.dart';
 import 'player_screen_awake_preference.dart';
+import 'player_status_bar_preference.dart';
+import '../../player/player_status_bar.dart';
 import '../../player/player_screen_awake.dart';
 import 'sleep_timer_preference.dart';
 import 'appearance_preferences.dart';
@@ -519,6 +521,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               if (PlayerScreenAwakeSettings.supported)
                 PlayerScreenAwakePreference(
+                  onError: widget.snackbarHost.showSnackbar,
+                ),
+              if (PlayerStatusBarSettings.supported)
+                PlayerStatusBarPreference(
                   onError: widget.snackbarHost.showSnackbar,
                 ),
               ValueListenableBuilder(
