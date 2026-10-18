@@ -1,6 +1,9 @@
 import 'package:baka_music/l10n/strings.dart';
 
 import 'dart:isolate';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
 import '../rust/bridge.dart';
@@ -143,9 +146,142 @@ List<Map<String, dynamic>> parseDiscoveryCards(Object? value) {
   ];
 }
 
+class DiscoveryGroup {
+  const DiscoveryGroup(this.title, this.items);
+  final String title;
+  final List<Map<String, dynamic>> items;
+}
+
+class RecommendationSession {
+  RecommendationSession({
+    required this.pinned,
+    required this.groups,
+    required this.all,
+    required this.selected,
+  });
+  final List<Map<String, dynamic>> pinned, all;
+  final List<DiscoveryGroup> groups;
+  Map<String, dynamic> selected;
+
+  factory RecommendationSession.fromJson(Map<String, dynamic> value) =>
+      RecommendationSession(
+        pinned: parseDiscoveryCards(value['pinned']),
+        all: parseDiscoveryCards(value['all']),
+        groups: [
+          for (final group in (value['groups'] as List).whereType<Map>())
+            DiscoveryGroup(
+              group['title'].toString(),
+              parseDiscoveryCards(group['data']),
+            ),
+        ],
+        selected: Map<String, dynamic>.from(value['selected'] as Map),
+      );
+}
+
 class PluginDiscovery {
   PluginDiscovery(this.bridge);
   final RustBridge bridge;
+  static final _sessions = Expando<Map<String, RecommendationSession>>();
+  Map<String, RecommendationSession> get _tagSessions =>
+      _sessions[bridge] ??= {};
+
+  Future<RecommendationSession> recommendationTags(
+    String platform, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    final id = bridge.pluginFor(platform)?.id ?? platform;
+    final cached = _tagSessions[id];
+    if (cached != null) return cached;
+    if (!supports(platform, 'getRecommendSheetTags')) {
+      return _tagSessions[id] = RecommendationSession(
+        pinned: const [],
+        groups: const [],
+        all: const [],
+        selected: {'id': '', 'title': ''},
+      );
+    }
+    final raw = await bridge
+        .callEntry(
+          platform,
+          'getRecommendSheetTags',
+          [],
+          workspacePermit: workspacePermit,
+        )
+        .timeout(const Duration(seconds: 25));
+    final prefs = await SharedPreferences.getInstance();
+    final previous = prefs.getString('home.randomTag.v1.$id');
+    Object? previousId;
+    try {
+      previousId = previous == null ? null : jsonDecode(previous);
+    } on FormatException {
+      previousId = null;
+    }
+    final normalized = await bridge.callEntry('', '__discoveryTags', [
+      {'tags': raw, 'previous': previousId},
+    ]);
+    final session = RecommendationSession.fromJson(
+      Map<String, dynamic>.from(normalized as Map),
+    );
+    final winner = _tagSessions[id] ??= session;
+    if (identical(winner, session)) {
+      await prefs.setString(
+        'home.randomTag.v1.$id',
+        jsonEncode(session.selected['id']),
+      );
+    }
+    return winner;
+  }
+
+  Future<DiscoveryResult> recommendationPage(
+    String platform,
+    Map<String, dynamic> tag,
+    int page, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    if (!supports(platform, 'getRecommendSheetsByTag')) {
+      return const DiscoveryResult([], true);
+    }
+    final raw = await bridge.callEntry(platform, 'getRecommendSheetsByTag', [
+      tag,
+      page,
+    ], workspacePermit: workspacePermit);
+    final parsed = DiscoveryResult.parse(raw);
+    return DiscoveryResult(parseDiscoveryCards(raw), parsed.isEnd);
+  }
+
+  Future<List<DiscoveryGroup>> chartGroups(
+    String platform, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    if (!supports(platform, 'getTopLists')) return [];
+    final raw = await bridge.callEntry(
+      platform,
+      'getTopLists',
+      [],
+      workspacePermit: workspacePermit,
+    );
+    final list = raw is Map ? raw['data'] ?? raw['list'] ?? raw['sheets'] : raw;
+    if (list is! List) return [];
+    final groups = <DiscoveryGroup>[];
+    final ungrouped = <Map<String, dynamic>>[];
+    for (final item in list.whereType<Map>()) {
+      if (item['id'] != null) {
+        ungrouped.add(item.cast<String, dynamic>());
+      } else {
+        final cards = parseDiscoveryCards(item);
+        if (cards.isNotEmpty) {
+          groups.add(
+            DiscoveryGroup(
+              (item['title'] ?? item['name'] ?? '').toString(),
+              cards,
+            ),
+          );
+        }
+      }
+    }
+    if (ungrouped.isNotEmpty) groups.insert(0, DiscoveryGroup('', ungrouped));
+    return groups;
+  }
 
   bool _declaresLyricSearch(String platform) =>
       bridge.pluginFor(platform)?.supportedSearchTypes.contains('lyric') ??
@@ -245,25 +381,15 @@ class PluginDiscovery {
   }) async {
     final permit = workspacePermit ?? await bridge.capturePluginPermit();
     if (!supports(platform, 'getRecommendSheetsByTag')) return [];
-    Map<String, dynamic> tag = {};
-    if (supports(platform, 'getRecommendSheetTags')) {
-      final tags = await bridge.callEntry(
-        platform,
-        'getRecommendSheetTags',
-        [],
-        workspacePermit: permit,
-      );
-      final pinned = tags is Map
-          ? parseDiscoveryCards(tags['pinned'])
-          : <Map<String, dynamic>>[];
-      tag = pinned.firstOrNull ?? parseDiscoveryCards(tags).firstOrNull ?? {};
-    }
-    final result = await bridge.callEntry(platform, 'getRecommendSheetsByTag', [
-      tag,
+    final session = await recommendationTags(platform, workspacePermit: permit);
+    final result = await recommendationPage(
+      platform,
+      session.selected,
       1,
-    ], workspacePermit: permit);
+      workspacePermit: permit,
+    );
     return [
-      for (final raw in parseDiscoveryCards(result))
+      for (final raw in result.items)
         MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
     ];
   }
@@ -273,14 +399,12 @@ class PluginDiscovery {
     Map<String, dynamic>? workspacePermit,
   }) async {
     if (!supports(platform, 'getTopLists')) return [];
-    final result = await bridge.callEntry(
+    final groups = await chartGroups(
       platform,
-      'getTopLists',
-      [],
       workspacePermit: workspacePermit,
     );
     return [
-      for (final raw in parseDiscoveryCards(result))
+      for (final raw in groups.expand((group) => group.items))
         MusicEntity(
           platform: platform,
           kind: SearchKind.sheet,

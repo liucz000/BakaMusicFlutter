@@ -44,6 +44,7 @@ mod background_download_policy;
 mod cloud_backup;
 mod collection_order;
 mod comment_request;
+mod discovery;
 mod download_paths;
 mod download_postprocess;
 mod download_quality;
@@ -1001,6 +1002,13 @@ unsafe fn call_impl(
     let entry = unsafe { read_str(entry, "entry")? };
     let args_json = unsafe { read_str(args_json, "args_json")? };
     let (args, plugin_permit) = plugin_call::decode(&platform, &args_json)?;
+
+    if entry == "__discoveryTags" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("discovery_invalid_envelope".into());
+        }
+        return to_c_string(discovery::normalize(&args[0])?.to_string());
+    }
 
     if matches!(
         entry.as_str(),

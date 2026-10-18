@@ -1,0 +1,397 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+
+import '../../l10n/app_locale.dart';
+import '../../rust/bridge.dart';
+import '../../services/plugin_discovery.dart';
+import '../../services/workspace_application.dart';
+import '../../services/workspace_page_requests.dart';
+import '../../ui/adaptive/adaptive_page_route.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
+import '../../widgets/floating_player.dart';
+import '../collections/collection_page.dart';
+import 'discovery_widgets.dart';
+
+class DiscoveryBrowsePage extends StatefulWidget {
+  const DiscoveryBrowsePage({
+    super.key,
+    required this.platform,
+    this.charts = false,
+    this.session,
+    this.initialItems = const [],
+    this.initialGroups = const [],
+    this.isEnd = false,
+    this.onSessionChanged,
+  });
+  final String platform;
+  final bool charts, isEnd;
+  final RecommendationSession? session;
+  final ValueChanged<RecommendationSession>? onSessionChanged;
+  final List<MusicEntity> initialItems;
+  final List<DiscoveryGroup> initialGroups;
+
+  @override
+  State<DiscoveryBrowsePage> createState() => _DiscoveryBrowsePageState();
+}
+
+class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
+  final _bridge = RustBridge.instance;
+  late final _discovery = PluginDiscovery(_bridge);
+  late final WorkspacePageRequests _requests;
+  late List<MusicEntity> _items;
+  late List<DiscoveryGroup> _groups;
+  RecommendationSession? _session;
+  int _generation = 0, _page = 1;
+  int? _group;
+  bool _busy = false, _end = false, _retryReset = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.session;
+    _items = List.of(widget.initialItems);
+    _groups = List.of(widget.initialGroups);
+    _end = widget.isEnd;
+    _requests = WorkspacePageRequests(
+      bridge: _bridge,
+      runtime: WorkspaceApplication.current?.runtime,
+      onChanged: (active) {
+        _generation++;
+        if (!mounted) return;
+        setState(() => _busy = false);
+        if (active) unawaited(_load(reset: true));
+      },
+    );
+    _bridge.catalogRevision.addListener(_catalogChanged);
+    if (widget.charts ? _groups.isEmpty : _items.isEmpty) {
+      unawaited(_load(reset: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _bridge.catalogRevision.removeListener(_catalogChanged);
+    _requests.dispose();
+    super.dispose();
+  }
+
+  void _catalogChanged() => unawaited(_load(reset: true));
+
+  Future<void> _load({bool reset = false}) async {
+    if (_busy && !reset) return;
+    final request = _requests.capture();
+    if (request == null) return;
+    final generation = ++_generation;
+    final page = reset ? 1 : _page + 1;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _retryReset = reset;
+    });
+    try {
+      final permit = await request.permit();
+      if (!mounted || !request.current || generation != _generation) return;
+      if (!_bridge.platforms.contains(widget.platform)) {
+        setState(() {
+          _items = [];
+          _groups = [];
+        });
+        throw StateError('discovery_platform_unavailable');
+      }
+      if (widget.charts) {
+        final groups = await _discovery
+            .chartGroups(widget.platform, workspacePermit: permit)
+            .timeout(const Duration(seconds: 25));
+        if (!mounted || !request.current || generation != _generation) return;
+        setState(() {
+          _groups = groups;
+          _group = null;
+        });
+      } else {
+        final session =
+            _session ??
+            await _discovery.recommendationTags(
+              widget.platform,
+              workspacePermit: permit,
+            );
+        if (!mounted || !request.current || generation != _generation) return;
+        final result = await _discovery
+            .recommendationPage(
+              widget.platform,
+              session.selected,
+              page,
+              workspacePermit: permit,
+            )
+            .timeout(const Duration(seconds: 25));
+        if (!mounted || !request.current || generation != _generation) return;
+        setState(() {
+          _session = session;
+          widget.onSessionChanged?.call(session);
+          final previous = reset ? <MusicEntity>[] : _items;
+          final seen = previous.map((item) => item.id).toSet();
+          _items = [
+            ...previous,
+            for (final raw in result.items)
+              if (seen.add(raw['id']))
+                MusicEntity(
+                  platform: widget.platform,
+                  kind: SearchKind.sheet,
+                  raw: raw,
+                ),
+          ];
+          _end =
+              result.isEnd ||
+              result.items.isEmpty ||
+              (!reset && _items.length == previous.length);
+          _page = page;
+        });
+      }
+    } catch (_) {
+      if (mounted && request.current && generation == _generation) {
+        setState(() => _error = tr('暂时没能加载，请重试'));
+      }
+    } finally {
+      if (mounted && request.current && generation == _generation) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  void _selectTag(Map<String, dynamic> tag) {
+    if (!_requests.active || _session?.selected['id'] == tag['id']) return;
+    setState(() {
+      _session!.selected = tag;
+      widget.onSessionChanged?.call(_session!);
+      _items = [];
+      _page = 1;
+      _end = false;
+    });
+    unawaited(_load(reset: true));
+  }
+
+  Future<void> _chooseTag() async {
+    final request = _requests.capture(needsPlugin: false);
+    if (_session == null || request == null) return;
+    final tag = await chooseDiscoveryTag(context, _session!);
+    if (mounted && request.current && tag != null) _selectTag(tag);
+  }
+
+  void _open(MusicEntity entity) => Navigator.of(context).push(
+    AdaptivePageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    AppLocale.watch(context);
+    final colors = MiuixTheme.of(context).colors;
+    return ThemeWallpaper(
+      child: Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: WallpaperScope.activeOf(context)
+              ? Colors.transparent
+              : colors.surface,
+          appBar: AppBar(
+            title: Text(tr(widget.charts ? '全部榜单' : '推荐歌单')),
+            backgroundColor: WallpaperScope.surface(
+              context,
+              colors.surface,
+              header: true,
+            ),
+          ),
+          body: Stack(
+            children: [
+              RefreshIndicator(
+                onRefresh: () => _load(reset: true),
+                child: CustomScrollView(
+                  key: const PageStorageKey('discovery-browser'),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.platform,
+                              style: TextStyle(
+                                color: colors.onSurfaceVariantSummary,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (!widget.charts && _session != null)
+                              DiscoveryTags(
+                                session: _session!,
+                                onSelected: _selectTag,
+                                onChoose: _chooseTag,
+                              ),
+                            if (widget.charts && _groups.length > 1)
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final index in [
+                                      null,
+                                      ...List.generate(
+                                        _groups.length,
+                                        (index) => index,
+                                      ),
+                                    ])
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(
+                                            index == null
+                                                ? tr('全部榜单')
+                                                : _groups[index].title.isEmpty
+                                                ? tr('其他榜单')
+                                                : _groups[index].title,
+                                          ),
+                                          selected: _group == index,
+                                          onSelected: (_) =>
+                                              setState(() => _group = index),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            if (_busy)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 12),
+                                child: LinearProgressIndicator(minHeight: 2),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (widget.charts) ...[
+                      for (final index in List.generate(
+                        _groups.length,
+                        (index) => index,
+                      ))
+                        if (_group == null || _group == index) ...[
+                          if (_groups[index].title.isNotEmpty)
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(
+                                22,
+                                12,
+                                22,
+                                12,
+                              ),
+                              sliver: SliverToBoxAdapter(
+                                child: Text(
+                                  _groups[index].title,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          SliverPadding(
+                            padding: const EdgeInsets.symmetric(horizontal: 22),
+                            sliver: SliverList.builder(
+                              itemCount: _groups[index].items.length,
+                              itemBuilder: (context, itemIndex) {
+                                final entity = MusicEntity(
+                                  platform: widget.platform,
+                                  kind: SearchKind.sheet,
+                                  raw: {
+                                    ..._groups[index].items[itemIndex],
+                                    '_discoveryTopList': true,
+                                  },
+                                );
+                                return DiscoveryChartTile(
+                                  entity: entity,
+                                  index: itemIndex,
+                                  onTap: () => _open(entity),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                    ] else
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        sliver: SliverLayoutBuilder(
+                          builder: (context, bounds) {
+                            final columns = (bounds.crossAxisExtent / 150)
+                                .floor()
+                                .clamp(2, 6);
+                            final size =
+                                (bounds.crossAxisExtent - (columns - 1) * 14) /
+                                columns;
+                            return SliverGrid.builder(
+                              itemCount: _items.length,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: columns,
+                                    crossAxisSpacing: 14,
+                                    mainAxisSpacing: 20,
+                                    mainAxisExtent:
+                                        size +
+                                        12 +
+                                        MediaQuery.textScalerOf(context)
+                                            .scale(40),
+                                  ),
+                              itemBuilder: (context, index) =>
+                                  DiscoverySheetCard(
+                                    entity: _items[index],
+                                    size: size,
+                                    onTap: () => _open(_items[index]),
+                                  ),
+                            );
+                          },
+                        ),
+                      ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(22, 16, 22, 100),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          children: [
+                            if (_error != null) ...[
+                              Text(_error!, textAlign: TextAlign.center),
+                              TextButton(
+                                onPressed: () => _load(reset: _retryReset),
+                                child: Text(tr('重试')),
+                              ),
+                            ] else if (!_busy &&
+                                (widget.charts
+                                    ? _groups.isEmpty
+                                    : _items.isEmpty))
+                              Text(tr('这里暂时没有内容，换个分类试试'))
+                            else if (!widget.charts && !_end && !_busy)
+                              TextButton(
+                                onPressed: () => _load(),
+                                child: Text(tr('加载更多')),
+                              )
+                            else if (!widget.charts &&
+                                _end &&
+                                _items.isNotEmpty)
+                              Text(
+                                tr('已加载全部'),
+                                style: TextStyle(
+                                  color: colors.onSurfaceVariantSummary,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Positioned.fill(child: FloatingPlayer()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -58,9 +58,17 @@ getTopLists:async()=>{charts++;return Array.from({length:40},(_,i)=>({id:i,title
         );
       }))!;
   Future<void> settle(WidgetTester tester) async {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 60)),
-    );
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+      if (find.byType(LinearProgressIndicator).evaluate().isEmpty &&
+          (carousel.evaluate().isNotEmpty ||
+              find.text('重新加载').evaluate().isNotEmpty)) {
+        break;
+      }
+    }
     await tester.pumpAndSettle();
   }
 
@@ -124,12 +132,12 @@ getTopLists:async()=>{charts++;return Array.from({length:40},(_,i)=>({id:i,title
         expect(carouselController(tester).offset, greaterThan(0));
         expect(vertical.pixels, closeTo(before, 1));
         await tester.scrollUntilVisible(
-          find.text('Chart 39'),
+          find.text('Chart 5'),
           220,
           scrollable: mainScroll(),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Chart 39').hitTestable(), findsOneWidget);
+        expect(find.text('Chart 5').hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -161,7 +169,7 @@ getTopLists:async()=>{charts++;return Array.from({length:40},(_,i)=>({id:i,title
         expect(tester.takeException(), isNull);
       }
       await tester.scrollUntilVisible(
-        find.text('Chart 39'),
+        find.text('Chart 5'),
         220,
         scrollable: mainScroll(),
       );

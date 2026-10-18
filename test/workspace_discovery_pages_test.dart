@@ -116,7 +116,13 @@ module.exports={platform:'Pages',count:async()=>n,searchCount:async()=>s,
       bridge.pluginPermitProvider = provider;
       await drive(app.runtime.switchMode(WorkspaceMode.online));
       await settleWork();
-      expect(find.text('Page fixture'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const PageStorageKey('home-recommendations')),
+          matching: find.text('Page fixture'),
+        ),
+        findsOneWidget,
+      );
       final before = await drive(bridge.callEntry('Pages', 'count', []));
       release.complete();
       await settleWork();

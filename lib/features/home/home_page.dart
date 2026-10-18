@@ -1,7 +1,8 @@
 import 'home_intro_section.dart';
+import 'discovery_browse_page.dart';
+import 'discovery_widgets.dart';
 
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
-import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/l10n/app_locale.dart';
 
 import 'dart:async';
@@ -17,7 +18,6 @@ import '../../services/plugin_discovery.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
-import '../../widgets/track_artwork.dart';
 import '../collections/collection_page.dart';
 import '../plugins/plugins_page.dart';
 
@@ -36,6 +36,10 @@ class _HomePageState extends State<HomePage> {
   late final _discovery = PluginDiscovery(_bridge);
   String _platform = '';
   List<MusicEntity> _sheets = [], _charts = [];
+  List<DiscoveryGroup> _chartGroups = [];
+  RecommendationSession? _session;
+  bool _sheetEnd = false, _categoryLoading = false;
+  int _sheetRevision = 0;
   String? _sheetError, _chartError;
   bool _loading = false;
   int _generation = 0;
@@ -66,7 +70,10 @@ class _HomePageState extends State<HomePage> {
   void _workspaceChanged(bool active) {
     _generation++;
     if (!mounted) return;
-    setState(() => _loading = false);
+    setState(() {
+      _loading = false;
+      _categoryLoading = false;
+    });
     if (active) {
       if (_restored) {
         _pluginsChanged();
@@ -115,7 +122,10 @@ class _HomePageState extends State<HomePage> {
     _preferredPluginId = id;
     unawaited(_load(request: request));
     final prefs = await SharedPreferences.getInstance();
-    if (request.current && id != null) {
+    if (request.current &&
+        id != null &&
+        _platform == platform &&
+        _preferredPluginId == id) {
       await prefs.setString('home.platform.v1', id);
     }
   }
@@ -125,11 +135,16 @@ class _HomePageState extends State<HomePage> {
     if (request == null || !request.current) return;
     final operation = request;
     final gen = ++_generation;
+    final sheetRevision = ++_sheetRevision;
     final platform = _platform;
     setState(() {
       _loading = platform.isNotEmpty;
       _sheets = [];
       _charts = [];
+      _chartGroups = [];
+      _session = null;
+      _sheetEnd = false;
+      _categoryLoading = false;
       _sheetError = null;
       _chartError = null;
     });
@@ -138,14 +153,53 @@ class _HomePageState extends State<HomePage> {
       try {
         final permit = await operation.permit();
         if (!mounted || !operation.current || gen != _generation) return;
-        final result =
-            await (charts
-                    ? _discovery.charts(platform, workspacePermit: permit)
-                    : _discovery.recommendations(
-                        platform,
-                        workspacePermit: permit,
-                      ))
-                .timeout(const Duration(seconds: 25));
+        List<MusicEntity> result;
+        if (charts) {
+          final groups = await _discovery
+              .chartGroups(platform, workspacePermit: permit)
+              .timeout(const Duration(seconds: 25));
+          if (!mounted || !operation.current || gen != _generation) return;
+          _chartGroups = groups;
+          result = [
+            for (final raw in groups.expand((group) => group.items))
+              MusicEntity(
+                platform: platform,
+                kind: SearchKind.sheet,
+                raw: {...raw, '_discoveryTopList': true},
+              ),
+          ];
+        } else {
+          final session = await _discovery.recommendationTags(
+            platform,
+            workspacePermit: permit,
+          );
+          if (!mounted ||
+              !operation.current ||
+              gen != _generation ||
+              sheetRevision != _sheetRevision) {
+            return;
+          }
+          setState(() => _session = session);
+          final page = await _discovery
+              .recommendationPage(
+                platform,
+                session.selected,
+                1,
+                workspacePermit: permit,
+              )
+              .timeout(const Duration(seconds: 25));
+          if (!mounted ||
+              !operation.current ||
+              gen != _generation ||
+              sheetRevision != _sheetRevision) {
+            return;
+          }
+          _sheetEnd = page.isEnd;
+          result = [
+            for (final raw in page.items)
+              MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
+          ];
+        }
         if (mounted && operation.current && gen == _generation) {
           setState(() {
             if (charts) {
@@ -156,7 +210,10 @@ class _HomePageState extends State<HomePage> {
           });
         }
       } catch (e) {
-        if (mounted && operation.current && gen == _generation) {
+        if (mounted &&
+            operation.current &&
+            gen == _generation &&
+            (charts || sheetRevision == _sheetRevision)) {
           setState(() {
             if (charts) {
               _chartError = '$e';
@@ -176,6 +233,121 @@ class _HomePageState extends State<HomePage> {
 
   void _open(MusicEntity entity) => Navigator.of(context).push(
     AdaptivePageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
+  );
+
+  Future<void> _selectTag(
+    Map<String, dynamic> tag, {
+    bool force = false,
+  }) async {
+    final request = _requests.capture();
+    if (request == null ||
+        _session == null ||
+        (!force && tag['id'] == _session!.selected['id'])) {
+      return;
+    }
+    final revision = ++_sheetRevision;
+    final gen = _generation;
+    final platform = _platform;
+    setState(() {
+      _session!.selected = tag;
+      _sheets = [];
+      _sheetError = null;
+      _categoryLoading = true;
+    });
+    if (_sheetScroll.hasClients) _sheetScroll.jumpTo(0);
+    try {
+      final permit = await request.permit();
+      if (!mounted ||
+          !request.current ||
+          gen != _generation ||
+          revision != _sheetRevision) {
+        return;
+      }
+      final result = await _discovery
+          .recommendationPage(platform, tag, 1, workspacePermit: permit)
+          .timeout(const Duration(seconds: 25));
+      if (!mounted ||
+          !request.current ||
+          gen != _generation ||
+          revision != _sheetRevision) {
+        return;
+      }
+      setState(() {
+        _sheetEnd = result.isEnd;
+        _sheets = [
+          for (final raw in result.items)
+            MusicEntity(platform: platform, kind: SearchKind.sheet, raw: raw),
+        ];
+      });
+    } catch (_) {
+      if (mounted &&
+          request.current &&
+          gen == _generation &&
+          revision == _sheetRevision) {
+        setState(() => _sheetError = tr('暂时没能加载，请重试'));
+      }
+    } finally {
+      if (mounted &&
+          request.current &&
+          gen == _generation &&
+          revision == _sheetRevision) {
+        setState(() => _categoryLoading = false);
+      }
+    }
+  }
+
+  Future<void> _chooseTag() async {
+    final request = _requests.capture(needsPlugin: false);
+    final platform = _platform;
+    if (_session == null || request == null) return;
+    final tag = await chooseDiscoveryTag(context, _session!);
+    if (mounted && request.current && platform == _platform && tag != null) {
+      await _selectTag(tag);
+    }
+  }
+
+  Future<void> _browse(bool charts) async {
+    final request = _requests.capture(needsPlugin: false);
+    if (request == null) return;
+    final platform = _platform;
+    final selected = _session?.selected['id'];
+    await Navigator.of(context).push(
+      AdaptivePageRoute<void>(
+        builder: (_) => DiscoveryBrowsePage(
+          platform: platform,
+          charts: charts,
+          session: _session,
+          onSessionChanged: (session) {
+            if (mounted && request.current && platform == _platform) {
+              _session = session;
+            }
+          },
+          initialItems: _sheets,
+          initialGroups: _chartGroups,
+          isEnd: _sheetEnd,
+        ),
+      ),
+    );
+    if (!charts &&
+        mounted &&
+        request.current &&
+        platform == _platform &&
+        _session != null &&
+        selected != _session!.selected['id']) {
+      await _selectTag(_session!.selected, force: true);
+    }
+  }
+
+  Widget _more(bool charts) => TextButton(
+    key: ValueKey(charts ? 'home-more-charts' : 'home-more-sheets'),
+    onPressed: () => _browse(charts),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(tr('更多')),
+        const Icon(Icons.chevron_right_rounded, size: 18),
+      ],
+    ),
   );
   Widget _heading(
     String title,
@@ -277,7 +449,7 @@ class _HomePageState extends State<HomePage> {
         Text(
           error != null
               ? tr("加载暂未完成，请重试")
-              : _loading
+              : _loading || _categoryLoading
               ? tr("正在寻找好音乐…")
               : _discovery.supports(_platform, method)
               ? tr("这个平台暂时没有内容")
@@ -317,10 +489,11 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Expanded(
                   child: Text(
-                    tr("为今天，找到一段旋律。"),
+                    tr('发现'),
                     style: TextStyle(
-                      color: colors.onSurfaceVariantSummary,
-                      fontSize: 14,
+                      color: colors.onSurface,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
@@ -341,13 +514,43 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ] else ...[
-            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            if (_loading || _categoryLoading)
+              const LinearProgressIndicator(minHeight: 2),
+            if (!compact &&
+                (_sheets.isNotEmpty ||
+                    ((_loading || _categoryLoading) &&
+                        _discovery.supports(
+                          _platform,
+                          'getRecommendSheetsByTag',
+                        )))) ...[
+              const SizedBox(height: 14),
+              DiscoveryHero(
+                entity: _sheets.firstOrNull,
+                tag: discoveryTagTitle(_session?.selected),
+                onTap: _sheets.isEmpty ? null : () => _open(_sheets.first),
+              ),
+            ],
             _heading(
               tr('精选歌单'),
               tr('换一种心情，听见新的喜欢'),
               compact: compact,
-              trailing: compact ? _platformMenu() : null,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (compact) _platformMenu(),
+                  if (_discovery.supports(_platform, 'getRecommendSheetsByTag'))
+                    _more(false),
+                ],
+              ),
             ),
+            if (_session != null && _session!.all.isNotEmpty) ...[
+              DiscoveryTags(
+                session: _session!,
+                onSelected: _selectTag,
+                onChoose: _chooseTag,
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_sheets.isEmpty)
               _empty(_sheetError, 'getRecommendSheetsByTag')
             else
@@ -361,109 +564,40 @@ class _HomePageState extends State<HomePage> {
                   key: const PageStorageKey('home-recommendations'),
                   controller: _sheetScroll,
                   scrollDirection: Axis.horizontal,
-                  itemCount: _sheets.length,
+                  itemCount: _sheets.length.clamp(0, 12),
                   separatorBuilder: (_, _) => const SizedBox(width: 14),
                   itemBuilder: (_, i) {
                     final item = _sheets[i];
                     return SizedBox(
                       width: artworkSize,
-                      child: GestureDetector(
+                      child: DiscoverySheetCard(
+                        entity: item,
+                        size: artworkSize,
+                        compact: compact,
                         onTap: () => _open(item),
-                        child: Semantics(
-                          button: true,
-                          label: item.title,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TrackArtwork(
-                                url: item.artwork,
-                                size: artworkSize,
-                                radius: compact ? 16 : 22,
-                              ),
-                              SizedBox(height: titleGap),
-                              Text(
-                                item.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                     );
                   },
                 ),
               ),
-            _heading(tr('此刻热榜'), tr('正在被反复播放的好音乐'), compact: compact),
+            _heading(
+              tr('此刻热榜'),
+              tr('正在被反复播放的好音乐'),
+              compact: compact,
+              trailing: _discovery.supports(_platform, 'getTopLists')
+                  ? _more(true)
+                  : null,
+            ),
             if (_charts.isEmpty)
               _empty(_chartError, 'getTopLists')
             else
-              ...List.generate(_charts.length, (i) {
+              ...List.generate(_charts.length.clamp(0, 6), (i) {
                 final item = _charts[i];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Material(
-                    color: WallpaperScope.surface(
-                      context,
-                      colors.surfaceContainer,
-                    ),
-                    borderRadius: BorderRadius.circular(22),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => _open(item),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            TrackArtwork(
-                              url: item.artwork,
-                              size: compact ? 48 : 64,
-                              radius: compact ? 12 : 14,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    item.description.isEmpty
-                                        ? _platform
-                                        : item.description,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.onSurfaceVariantSummary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              color: colors.onSurfaceVariantSummary,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                return DiscoveryChartTile(
+                  entity: item,
+                  index: i,
+                  compact: compact,
+                  onTap: () => _open(item),
                 );
               }),
           ],
