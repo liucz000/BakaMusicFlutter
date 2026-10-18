@@ -345,11 +345,27 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
             matching: find.byType(Transform),
           );
           expect(title, findsOneWidget);
-          expect(tester.widget<Text>(find.text(track.title)).maxLines, 1);
+          expect(tester.widget<Text>(find.text(track.title).first).maxLines, 1);
           await tester.pump(const Duration(seconds: 2));
           expect(
             tester.widget<Transform>(translation).transform.storage[12],
             lessThan(0),
+          );
+          expect(find.text(track.title), findsNWidgets(2));
+          final initialOffset = tester
+              .widget<Transform>(translation)
+              .transform
+              .storage[12];
+          final stride =
+              (tester.getTopLeft(find.text(track.title).last).dx -
+                      tester.getTopLeft(find.text(track.title).first).dx)
+                  .abs();
+          await tester.pump(
+            Duration(microseconds: (stride / 32 * 1000000).round()),
+          );
+          expect(
+            tester.widget<Transform>(translation).transform.storage[12],
+            closeTo(initialOffset, 0.01),
           );
           await mount(
             tester,
@@ -358,7 +374,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
             animations: true,
           );
           expect(title, findsOneWidget);
-          expect(tester.widget<Text>(find.text(track.title)).maxLines, 1);
+          expect(tester.widget<Text>(find.text(track.title).first).maxLines, 1);
           if (translation.evaluate().isNotEmpty) {
             expect(
               tester.widget<Transform>(translation).transform.storage[12],

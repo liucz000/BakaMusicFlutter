@@ -1,9 +1,13 @@
+import 'dart:ui' as ui;
+
 import 'package:baka_music/player/scrolling_song_title.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   const longTitle = '很长的歌曲名称 / A very long song title with featured artists';
+  final captureKey = GlobalKey();
 
   Future<void> mount(
     WidgetTester tester, {
@@ -25,9 +29,12 @@ void main() {
             child: Center(
               child: SizedBox(
                 width: width,
-                child: ScrollingSongTitle(
-                  title,
-                  style: const TextStyle(fontSize: 24, height: 1.2),
+                child: RepaintBoundary(
+                  key: captureKey,
+                  child: ScrollingSongTitle(
+                    title,
+                    style: const TextStyle(fontSize: 24, height: 1.2),
+                  ),
                 ),
               ),
             ),
@@ -48,6 +55,20 @@ void main() {
       .transform
       .storage[12];
 
+  Future<List<int>> pixels(
+    WidgetTester tester,
+  ) async => (await tester.runAsync(() async {
+    final boundary =
+        captureKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 1);
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      return bytes!.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }))!;
+
   testWidgets('short titles stay still on one line', (tester) async {
     await mount(tester, title: 'Short');
     final text = tester.widget<Text>(find.text('Short'));
@@ -64,31 +85,41 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
-  testWidgets('long titles pause, scroll to the end, pause and return', (
+  testWidgets('long titles ease into a constant-speed seamless loop', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
     await mount(tester);
-    final text = tester.widget<Text>(find.text(longTitle));
+    final text = tester.widget<Text>(find.text(longTitle).first);
     expect(text.maxLines, 1);
     expect(text.softWrap, isFalse);
     expect(find.bySemanticsLabel(longTitle), findsOneWidget);
-    final overflow =
-        tester.widget<OverflowBox>(find.byType(OverflowBox)).maxWidth! - 180;
+    expect(find.text(longTitle), findsNWidgets(2));
+    final width = tester.getSize(find.text(longTitle).first).width;
+    final stride = width + 48;
     expect(offset(tester), 0);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 800));
     expect(offset(tester), 0);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(offset(tester), closeTo(-1.5, 0.01));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(offset(tester), closeTo(-8, 0.01));
     await tester.pump(const Duration(seconds: 1));
-    expect(offset(tester), closeTo(-14, 0.1));
-    final travelMs = (overflow / 28 * 1000).ceil();
-    await tester.pump(Duration(milliseconds: travelMs));
-    expect(offset(tester), closeTo(-overflow, 0.1));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(offset(tester), closeTo(-overflow, 0.1));
+    expect(offset(tester), closeTo(-40, 0.01));
     await tester.pump(const Duration(seconds: 1));
-    expect(offset(tester), greaterThan(-overflow));
-    await tester.pump(Duration(milliseconds: travelMs));
-    expect(offset(tester), closeTo(0, 0.1));
+    expect(offset(tester), closeTo(-72, 0.01));
+    final remaining = (stride - 72) / 32;
+    await tester.pump(
+      Duration(microseconds: (remaining * 1000000).ceil() - 1000),
+    );
+    final incomingBefore = tester.getTopLeft(find.text(longTitle).last).dx;
+    expect(offset(tester), closeTo(-stride, 0.05));
+    await tester.pump(const Duration(milliseconds: 2));
+    final incomingAfter = tester.getTopLeft(find.text(longTitle).first).dx;
+    expect(incomingBefore - incomingAfter, closeTo(0.064, 0.01));
+    expect(offset(tester), closeTo(0, 0.05));
+    await tester.pump(const Duration(seconds: 1));
+    expect(offset(tester), closeTo(-32, 0.05));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     expect(tester.hasRunningAnimations, isFalse);
@@ -153,5 +184,106 @@ void main() {
     expect(offset(tester), greaterThan(0));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final direction in TextDirection.values) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'seam keeps direction, speed and fading $direction scale=$scale',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          await mount(tester, direction: direction, scale: scale);
+          final stride =
+              tester.getSize(find.text(longTitle).first).width + 48 * scale;
+          final sign = direction == TextDirection.ltr ? -1 : 1;
+          await tester.pump(const Duration(seconds: 2));
+          final firstOffset = offset(tester);
+          expect(firstOffset, closeTo(sign * 30.4 * scale, 0.01));
+          final mask = tester.widget<ShaderMask>(find.byType(ShaderMask));
+          expect(mask.blendMode, BlendMode.dstIn);
+          final cache = tester.widget<RepaintBoundary>(
+            find.descendant(
+              of: find.byType(ScrollingSongTitle),
+              matching: find.byType(RepaintBoundary),
+            ),
+          );
+          expect(cache.child, isA<Row>());
+          await tester.pump(
+            Duration(microseconds: (stride / (32 * scale) * 1000000).round()),
+          );
+          expect(offset(tester), closeTo(firstOffset, 0.01));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            offset(tester) - firstOffset,
+            closeTo(sign * 3.2 * scale, 0.01),
+          );
+          expect(find.bySemanticsLabel(longTitle), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+          semantics.dispose();
+        },
+      );
+    }
+  }
+
+  testWidgets('nearly fitting titles have a fixed readable speed', (
+    tester,
+  ) async {
+    await mount(tester);
+    final width = tester.getSize(find.text(longTitle).first).width;
+    await mount(tester, width: width - 1);
+    await tester.pump(const Duration(seconds: 2));
+    expect(offset(tester), closeTo(-30.4, 0.01));
+    await tester.pump(const Duration(seconds: 1));
+    expect(offset(tester), closeTo(-62.4, 0.01));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final direction in TextDirection.values) {
+    testWidgets(
+      'painted loop repeats without blank frames or fading flashes $direction',
+      (tester) async {
+        await mount(tester, direction: direction);
+        final stride = tester.getSize(find.text(longTitle).first).width + 48;
+        await tester.pump(const Duration(seconds: 2));
+        final before = await pixels(tester);
+        expect(
+          [for (int index = 3; index < before.length; index += 4) before[index]]
+              .where((alpha) => alpha > 0)
+              .length,
+          greaterThan(100),
+        );
+        await tester.pump(
+          Duration(microseconds: (stride / 32 * 1000000).round()),
+        );
+        final after = await pixels(tester);
+        expect(after.length, before.length);
+        final difference = [
+          for (int index = 0; index < before.length; index++)
+            (after[index] - before[index]).abs(),
+        ].fold<int>(0, (sum, value) => sum + value);
+        expect(difference / before.length, lessThan(0.01));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets('zero-width and unbounded layouts never start a ticker', (
+    tester,
+  ) async {
+    await mount(tester, width: 0);
+    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ScrollingSongTitle(longTitle, style: TextStyle(fontSize: 24)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(tester.takeException(), isNull);
   });
 }

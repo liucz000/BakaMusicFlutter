@@ -12,21 +12,21 @@ class ScrollingSongTitle extends StatefulWidget {
 
 class _ScrollingSongTitleState extends State<ScrollingSongTitle>
     with SingleTickerProviderStateMixin {
-  static const _pixelsPerSecond = 28.0;
-  static const _pauseSeconds = 1.5;
-  late final _controller = AnimationController(vsync: this);
+  static const _pixelsPerSecond = 32.0;
+  late final _controller = AnimationController.unbounded(vsync: this);
   Object? _configuration;
+  Object? _activeConfiguration;
 
-  void _configure(Object configuration, double cycleSeconds, bool animate) {
+  void _configure(Object configuration, double speed, bool animate) {
     if (_configuration == configuration) return;
     _configuration = configuration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _configuration != configuration) return;
-      _controller.reset();
+      _controller.stop();
+      _activeConfiguration = configuration;
+      _controller.value = 0;
       if (animate) {
-        _controller.repeat(
-          period: Duration(milliseconds: (cycleSeconds * 1000).ceil()),
-        );
+        _controller.animateWith(_TitleScrollSimulation(speed));
       }
     });
   }
@@ -59,22 +59,22 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
         final overflow = bounds.hasBoundedWidth
             ? (textWidth - bounds.maxWidth).clamp(0.0, double.infinity)
             : 0.0;
-        final travelSeconds = overflow / _pixelsPerSecond;
-        final cycleSeconds = 2 * (travelSeconds + _pauseSeconds);
-        final animate = overflow > 0 && !reducedMotion;
-        _configure(
-          (
-            widget.title,
-            style,
-            scaler,
-            locale,
-            direction,
-            bounds.maxWidth,
-            animate,
-          ),
-          cycleSeconds,
+        final fontSize = style.fontSize ?? 14;
+        final scale = scaler.scale(fontSize) / fontSize;
+        final gap = scaler.scale(fontSize) * 2;
+        final stride = textWidth + gap;
+        final speed = _pixelsPerSecond * scale;
+        final animate = overflow > 0 && bounds.maxWidth > 0 && !reducedMotion;
+        final configuration = (
+          widget.title,
+          style,
+          scaler,
+          locale,
+          direction,
+          bounds.maxWidth,
           animate,
         );
+        _configure(configuration, speed, animate);
         final text = Text(
           widget.title,
           maxLines: 1,
@@ -94,22 +94,57 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
                 animation: _controller,
                 child: OverflowBox(
                   alignment: AlignmentDirectional.centerStart,
-                  minWidth: textWidth,
-                  maxWidth: textWidth,
-                  child: text,
+                  minWidth: textWidth * 2 + gap,
+                  maxWidth: textWidth * 2 + gap,
+                  child: RepaintBoundary(
+                    child: Row(
+                      children: [
+                        SizedBox(width: textWidth, child: text),
+                        SizedBox(width: gap),
+                        SizedBox(width: textWidth, child: text),
+                      ],
+                    ),
+                  ),
                 ),
                 builder: (context, child) {
-                  final elapsed = _controller.value * cycleSeconds;
-                  final distance = elapsed <= travelSeconds + _pauseSeconds
-                      ? (elapsed - _pauseSeconds) * _pixelsPerSecond
-                      : (cycleSeconds - elapsed) * _pixelsPerSecond;
-                  final offset = distance.clamp(0.0, overflow);
-                  return Transform.translate(
-                    offset: Offset(
-                      direction == TextDirection.rtl ? offset : -offset,
-                      0,
+                  final distance = _activeConfiguration == configuration
+                      ? _controller.value
+                      : 0.0;
+                  final offset = distance % stride;
+                  final fadeWidth = (16 * scale).clamp(
+                    0.0,
+                    bounds.maxWidth / 4,
+                  );
+                  final leadingFade = (distance / fadeWidth).clamp(0.0, 1.0);
+                  return ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (rect) => LinearGradient(
+                      begin: direction == TextDirection.rtl
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      end: direction == TextDirection.rtl
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      colors: [
+                        Colors.white.withValues(alpha: 1 - leadingFade),
+                        Colors.white,
+                        Colors.white,
+                        Colors.transparent,
+                      ],
+                      stops: [
+                        0,
+                        fadeWidth / rect.width,
+                        1 - fadeWidth / rect.width,
+                        1,
+                      ],
+                    ).createShader(rect),
+                    child: Transform.translate(
+                      offset: Offset(
+                        direction == TextDirection.rtl ? offset : -offset,
+                        0,
+                      ),
+                      child: child,
                     ),
-                    child: child,
                   );
                 },
               ),
@@ -119,4 +154,37 @@ class _ScrollingSongTitleState extends State<ScrollingSongTitle>
       },
     );
   }
+}
+
+class _TitleScrollSimulation extends Simulation {
+  _TitleScrollSimulation(this.speed);
+
+  final double speed;
+  static const _delay = 0.8;
+  static const _acceleration = 0.5;
+
+  @override
+  double x(double time) {
+    final elapsed = time - _delay;
+    if (elapsed <= 0) return 0;
+    if (elapsed < _acceleration) {
+      final progress = elapsed / _acceleration;
+      return speed *
+          _acceleration *
+          progress *
+          progress *
+          progress *
+          (1 - progress / 2);
+    }
+    return speed * (elapsed - _acceleration / 2);
+  }
+
+  @override
+  double dx(double time) {
+    final progress = ((time - _delay) / _acceleration).clamp(0.0, 1.0);
+    return speed * progress * progress * (3 - 2 * progress);
+  }
+
+  @override
+  bool isDone(double time) => false;
 }
