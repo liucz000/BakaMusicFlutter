@@ -27,7 +27,6 @@ import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../rust/bridge.dart';
 import '../../rust/collection_order.dart';
-import '../../rust/search_text.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_detail_workspace.dart';
 import '../../ui/adaptive/adaptive_sheet.dart';
@@ -35,14 +34,11 @@ import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
 import '../../widgets/track_actions.dart';
 import '../../widgets/batch_download_sheet.dart';
+import 'collection_track_filter.dart';
+
+export 'collection_track_filter.dart' show collectionTrackMatches;
 
 typedef LocalCollectionLoader = Future<List<Track>> Function();
-
-bool collectionTrackMatches(Track track, String query) =>
-    query.isEmpty ||
-    NativeSearchText.fold(
-      '${track.title} ${track.artists.join(' ')} ${track.album ?? ''}',
-    ).contains(NativeSearchText.fold(query));
 
 class CollectionPage extends StatefulWidget {
   const CollectionPage({
@@ -76,6 +72,7 @@ class _CollectionPageState extends State<CollectionPage> {
     ),
   );
   final _filter = TextEditingController();
+  final _trackFilter = CollectionTrackFilter();
   final List<Track> _tracks = [];
   List<Track> _visible = [];
   Map<String, int> _alphabeticSections = {};
@@ -463,9 +460,7 @@ class _CollectionPageState extends State<CollectionPage> {
       ordered = result.tracks;
     }
     final query = _filter.text.trim().toLowerCase();
-    _visible = query.isEmpty
-        ? List.of(ordered)
-        : ordered.where((t) => collectionTrackMatches(t, query)).toList();
+    _visible = _trackFilter.filter(ordered, query);
     _alphabeticSections = {};
     final alphaRequest = ++_alphabeticRequest;
     if (_sort == 'title' || _sort == 'artist') {

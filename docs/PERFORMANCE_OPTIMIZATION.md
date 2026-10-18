@@ -258,6 +258,35 @@ Windows 主机 Rust 1.99.0 debug 对照（每组 20 次，第二次运行）：
 - 全项目 `flutter analyze --no-pub` 只有 third_party/just_audio 的 7 条既有 use_super_parameters info，退出码为 1；变更 Dart 文件定向分析无问题。不能把全项目分析描述为零告警。
 - verify-change／verify-quality 辅助脚本因用户目录 package.json 的 type=module 与 CommonJS require 不兼容而无法运行；改用原生测试、分析器、格式检查和手工 diff／授权边界审查，不声称辅助扫描通过。
 
+## 2026-10-18：大歌单重复搜索的页面级文本复用
+
+共享 `CollectionPage` 原来逐首调用 `collectionTrackMatches`，每首重复查询归一化后的关键词；歌曲可搜索文本也依赖最多 2048 条的全局 LRU。按固定顺序反复筛选 5000／10000 首时，已淘汰的前部文本挤出后部文本，下一轮仍需对几乎整份列表执行同步 Rust FFI／JSON 转换。
+
+新增页面持有的 `CollectionTrackFilter`：每轮只归一化一次关键词，按完整标题／歌手／专辑文本复用既有 Rust 归一化结果。不修改 Rust 转换规则，不扩大全局 LRU，不引入数据库或跨页面常驻索引。页面筛选时只保留当前列表中的文本；删除、重新排序、同 ID 换元数据和原地修改歌手列表不会错误复用。空关键词释放本页缓存并保持原来的独立列表副本语义，超过 4096 个 UTF-16 单元的文本正常搜索但不保留。
+
+缓存内存与当前已加载歌曲的不同可搜索文本数相关，最多每个不同文本一份键值，不保留 Track 副本；页面销毁后随 State 回收。首次搜索仍需转换文本，不宣称冷搜索零成本。筛选结果仍为原 Track 对象，保持顺序、重复项和原始标量 ID；原函数通过原路径继续导出，既有调用方无须修改。
+
+不改布局、封面、歌词、模糊、动画频率、导航、播放和设置。该优化直接减少共享歌单浏览／筛选流程中 UI isolate 的同步工作，不扩大本地音乐 P0 功能范围，也不代表真机发布验收已闭合。
+
+Windows 主机 Flutter 3.47.7／Dart 3.13.5，冻结原逐项算法与新实现同进程交替运行：预热 3 次，采样 7 次取中位数，完整结果等价断言放在计时之外。数据是缓存预热后的重复筛选，不包含取歌、排序或 Widget 帧耗时：
+
+| 已加载歌曲数 | 原逐项筛选 | 页面缓存筛选 |
+| --- | --- | --- |
+| 1000 | 0.322 ms | 0.238 ms |
+| 5000 | 39.412 ms | 1.452 ms |
+| 10000 | 68.018 ms | 2.842 ms |
+
+一万首压力样本本次主机测量约减少 96% 筛选耗时；不设置墙钟断言，不外推为 Android／iOS 真机帧率、功耗或整体启动速度。另通过可计数的归一化边界验证：5000 首首轮调用 5001 次，下一关键词仅调用 1 次，重排不再转换曲目；移除后重新加入会重新转换。
+
+复现：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_COLLECTION_SEARCH_BENCHMARK=true test/collection_track_filter_test.dart test/search_text_test.dart`（10 项通过）；不传 define 默认跳过计时。
+
+验证：
+
+- 歌单相关 10 个测试文件合计 74 项通过、1 项计时默认跳过：`collection_track_filter_test`、`search_text_test`、`collection_sort_test`、`collection_alphabetic_scope_test`、`discovery_and_large_collection_test`、`local_collection_detail_test`、`local_collection_stability_test`、`workspace_collection_pages_test`、`collection_header_layout_test`、`collection_orientation_regression_test`。覆盖简繁／混输／Unicode／标点、空搜索、超长元数据、缓存失效、共享详情、懒加载、横竖屏／明暗、筛选编辑及工作区保留。
+- 三个导航守卫及 `current_track_locator_test.dart` 合计 31 项通过，包含预测返回、取消／完成手势、转场 underlay 和大列表定位。两组命令均为 `flutter test --no-pub --reporter expanded` 后接对应 `test/*.dart` 文件。
+- 变更 Dart 文件定向 `flutter analyze --no-pub` 无问题；格式检查、`git diff --check` 通过。verify-change 辅助脚本仍因用户目录 ESM／CommonJS 配置冲突无法运行，不计作扫描通过。
+- 没有修改 Rust、依赖或持久化格式；没有执行 APK／Apple 构建或真机 Profile，不将主机回归描述为设备视觉／性能证据。
+
 ## 后续测量门槛
 
 下一轮需在 Android profile／release 实机记录冷启动、5000／50000 首滚动及 A–Z、歌词与流动背景同时运行、后台保存的 frame timing 和内存／功耗。未测量前，不提高全局图片缓存、降低效果或把本轮局部改善称作全项目性能已经优化完毕。现有 P0 真机发布验收仍未闭合。
