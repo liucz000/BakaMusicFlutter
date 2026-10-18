@@ -312,6 +312,33 @@ Windows 主机 Flutter 3.47.7／Dart 3.13.5 的手动计时：每组对同一 60
 - 背景叠色／模糊／采样／加载／Shader 表面、封面颜色／缓存／工作区传输及三个导航守卫合计 169 项通过、3 项手动计时跳过。命令为 `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded` 后接 `test/flowing_background_overlay_test.dart test/flowing_background_blur_test.dart test/flowing_background_warp_test.dart test/flowing_background_loading_test.dart test/flowing_artwork_surface_test.dart test/artwork_palette_test.dart test/artwork_cache_test.dart test/workspace_artwork_transport_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart`。
 - 变更 Dart 文件定向 analyze 无问题，Dart 格式及 `git diff --check` 通过。未改 Rust／依赖／持久化格式，未运行 APK／Apple 构建或真机 Profile；不把主机转场／Shader 测试当作设备视觉证明。
 
+## 2026-10-18：歌词视口高度前缀按需复用
+
+`LyricViewportMetrics.centerBeforePadding` 原来每次定位都从首行累加到目标行；长歌词的连续定位会重复访问相同的实测／估算行高，顺序访问全部行时总读取量呈二次增长。这个类只管理 Flutter 排版几何，不接管 Rust 时间轴、逐字规则或数值动效。
+
+现在按需保存从零开始、与原实现同顺序累加的高度前缀。重复查询已覆盖的目标只读取目标行本身；向后定位时只补齐尚未计算的前缀。某行高度变化时只丢弃包含该行及其后的前缀；间奏留白插入、移位、改变高度或移除均从受影响的最早位置失效。仅切换间奏的偏移标志而行高未变时不重新累加。重排版 invalidate 和换歌 reset 都清空缓存。
+
+不使用会改变浮点累加顺序的减法更新／树状求和，中心位置、跟随偏移及手动浏览锚点与冻结原算法直接精确比较。保留行高变化 0.5 px、留白变化 0.01 px 的原容差及未知行估算；不改字体、换行、间距、滚动弹簧、背景、时间轴或动画频率。缓存是视口实例内的一份前缀列表，随查询惰性增长至当前行数量级，不是全局歌词缓存；首次远距离查询或前部几何变化后仍可能执行线性累加。
+
+先在原生产实现上通过几何对照和手动计时，再启用缓存。新增确定性读取次数断言：顺序查询 20000 行只读取 39999 次行高（原算法需 200010000 次）；预热到第 19000 行后，对邻近目标进行 240 次定位只读取 240 次；第 18000 行改高后重新定位第 19000 行只读取 1001 次。另覆盖布局签名、换歌后空／单行／长文档、间奏高度及非法输入、负／越界目标和 150 轮固定种子的混合更新。
+
+Windows 主机 Flutter 3.47.7／Dart 3.13.5，同进程交替执行冻结原算法和新实现，预热 3 组、采样 7 组取中位数。每组对末尾邻近 32 行查询 240 次，消费全部结果，等价断言放在计时之外；这是已预热、几何不变的重复定位压力样本：
+
+| 歌词行数 | 修改前生产路径／240 次 | 修改后同进程冻结原算法／240 次 | 修改后生产路径／240 次 |
+| --- | --- | --- | --- |
+| 200 | 0.300 ms | 0.146 ms | 0.001 ms |
+| 2000 | 3.183 ms | 1.697 ms | 0.003 ms |
+| 10000 | 14.780 ms | 8.882 ms | 0.003 ms |
+
+不同进程间存在明显 JIT／调度波动，极短时间也受计时分辨率影响，不以墙钟阈值判断测试成功。上述数字不包含布局／绘制、锚点反查或完整滚动帧，也不代表常规歌曲、频繁前部重排版、真机帧率或功耗收益。
+
+验证及复现：
+
+- `D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_LYRIC_PREFIX_BENCHMARK=true test/lyric_viewport_prefix_test.dart`：7 项通过；普通运行时 6 项通过，1 项手动计时默认跳过。
+- 33 个歌词／几何／时序／渲染／手动浏览／转场测试文件扩展回归：198 项通过、1 项失败、1 项手动计时跳过。PowerShell 选择方式：`$tests = @(rg --files test | Where-Object { (Split-Path $_ -Leaf) -match '^(lyric|flutter_lyric|native_lyric|mini_lyric|immersive_lyrics|blank_lyric_rows|app_page_transitions|secondary_navigation|adaptive_detail_workspace_transition).*_test\.dart$' }); & D:/flutter/bin/flutter.bat test --no-pub --reporter expanded @tests`。
+- 失败为 `lyric_line_seek_wiring_test.dart` 的源码字符串断言：要求桌面 overlay 不包含 `NativeLyricFollowTimeline()`，但当前 overlay 已使用它。该测试不导入本次几何实现，只读取三份源码；测试及三份源码均与优化前 HEAD 一致（`git diff --exit-code HEAD -- test/lyric_line_seek_wiring_test.dart lib/player/player_page.dart lib/services/bluetooth_lyric_service.dart lib/desktop_lyrics/desktop_lyric_overlay.dart` 返回 0），单独复跑仍为 1 项通过／同一项失败。未为消除失败改动桌面歌词行为或放宽断言；不能把扩展回归报告为全绿。
+- 变更 Dart 文件定向 analyze 无问题，格式及 `git diff --check` 通过。未改 Rust、依赖或存储格式，未做 APK／Apple 构建或真机 Profile；现有设备验收状态不变。
+
 ## 后续测量门槛
 
 下一轮需在 Android profile／release 实机记录冷启动、5000／50000 首滚动及 A–Z、歌词与流动背景同时运行、后台保存的 frame timing 和内存／功耗。未测量前，不提高全局图片缓存、降低效果或把本轮局部改善称作全项目性能已经优化完毕。现有 P0 真机发布验收仍未闭合。

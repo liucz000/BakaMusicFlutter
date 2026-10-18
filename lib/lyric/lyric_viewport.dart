@@ -48,6 +48,7 @@ class LyricViewportMetrics {
 
   final double estimatedLineHeight;
   List<double?> _heights = const [];
+  List<double> _prefixHeights = [0];
   Object? _layoutSignature;
   int _leadingIndex = -1;
   double _leadingHeight = 0;
@@ -68,6 +69,10 @@ class LyricViewportMetrics {
         _shiftForInterlude == shiftPrevious) {
       return false;
     }
+    if (_leadingIndex != index || _leadingHeight != height) {
+      _invalidatePrefixFrom(_leadingIndex);
+      _invalidatePrefixFrom(index);
+    }
     _leadingIndex = index;
     _leadingHeight = height;
     _shiftForInterlude = shiftPrevious;
@@ -82,6 +87,7 @@ class LyricViewportMetrics {
 
   void reset(int lineCount) {
     _heights = List<double?>.filled(lineCount, null);
+    _prefixHeights = [0];
     _leadingIndex = -1;
     _leadingHeight = 0;
     _shiftForInterlude = false;
@@ -97,6 +103,7 @@ class LyricViewportMetrics {
   }
 
   void invalidate() {
+    _prefixHeights = [0];
     for (var i = 0; i < _heights.length; i++) {
       _heights[i] = null;
     }
@@ -107,7 +114,14 @@ class LyricViewportMetrics {
     final previous = _heights[index];
     if (previous != null && (previous - height).abs() < 0.5) return false;
     _heights[index] = height;
+    _invalidatePrefixFrom(index);
     return true;
+  }
+
+  void _invalidatePrefixFrom(int index) {
+    if (index >= 0 && index + 1 < _prefixHeights.length) {
+      _prefixHeights.length = index + 1;
+    }
   }
 
   double heightAt(int index) {
@@ -118,11 +132,11 @@ class LyricViewportMetrics {
   double centerBeforePadding(int index) {
     if (_heights.isEmpty) return 0;
     final safeIndex = index.clamp(0, _heights.length - 1);
-    var result = 0.0;
-    for (var i = 0; i < safeIndex; i++) {
-      result += heightAt(i);
+    while (_prefixHeights.length <= safeIndex) {
+      final row = _prefixHeights.length - 1;
+      _prefixHeights.add(_prefixHeights.last + heightAt(row));
     }
-    return result + heightAt(safeIndex) / 2;
+    return _prefixHeights[safeIndex] + heightAt(safeIndex) / 2;
   }
 
   double topPaddingFor(double viewportHeight) {
