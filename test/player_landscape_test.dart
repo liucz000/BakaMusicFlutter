@@ -20,6 +20,7 @@ import 'package:baka_music/widgets/audio_playback_details.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/scrolling_song_title.dart';
 import 'package:baka_music/player/player_navigation.dart';
 import 'package:baka_music/player/lyric_display_settings.dart';
 import 'package:baka_music/player/immersive_player_cover.dart';
@@ -319,6 +320,58 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     expect(target, findsWidgets);
   }
 
+  for (final style in PlayerCoverStyle.values) {
+    for (final localWorkspace in [true, false]) {
+      testWidgets(
+        'song title scrolls on the real player and resets on rotation: $style local=$localWorkspace',
+        (tester) async {
+          addTearDown(tester.view.reset);
+          addTearDown(
+            () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+          );
+          await tester.runAsync(
+            () => PlayerCoverSettings.instance.setCover(style),
+          );
+          PlayerService.instance.currentTrack.value = track;
+          await mount(
+            tester,
+            const Size(390, 844),
+            localWorkspace: localWorkspace,
+            animations: true,
+          );
+          final title = find.byType(ScrollingSongTitle);
+          final translation = find.descendant(
+            of: title,
+            matching: find.byType(Transform),
+          );
+          expect(title, findsOneWidget);
+          expect(tester.widget<Text>(find.text(track.title)).maxLines, 1);
+          await tester.pump(const Duration(seconds: 2));
+          expect(
+            tester.widget<Transform>(translation).transform.storage[12],
+            lessThan(0),
+          );
+          await mount(
+            tester,
+            const Size(844, 390),
+            localWorkspace: localWorkspace,
+            animations: true,
+          );
+          expect(title, findsOneWidget);
+          expect(tester.widget<Text>(find.text(track.title)).maxLines, 1);
+          if (translation.evaluate().isNotEmpty) {
+            expect(
+              tester.widget<Transform>(translation).transform.storage[12],
+              0,
+            );
+          }
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+
   for (final localWorkspace in [true, false]) {
     testWidgets(
       'cover switches keep classic header and immersive song settings: $localWorkspace',
@@ -338,6 +391,8 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         );
         final player = PlayerService.instance;
         final current = player.currentTrack.value;
+        expect(find.byType(ScrollingSongTitle), findsOneWidget);
+        expect(tester.widget<Text>(find.text(current!.title)).maxLines, 1);
         final queue = List.generate(player.queueLength, player.trackAt);
         final background = PlayerAppearanceSettings.instance.value;
         final audio = player.handler.player as ControlledAudioPlayer;
@@ -370,7 +425,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         final title = find.byTooltip('播放页设置').hitTestable();
         expect(title.hitTestable(), findsOneWidget);
         expect(
-          find.descendant(of: title, matching: find.text(current!.title)),
+          find.descendant(of: title, matching: find.text(current.title)),
           findsOneWidget,
         );
         expect(

@@ -49,6 +49,7 @@ import '../widgets/track_actions.dart';
 import '../widgets/baka_menu.dart';
 import 'player_seek_slider.dart';
 import 'player_time_labels.dart';
+import 'scrolling_song_title.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
 import 'player_appearance_settings.dart';
@@ -888,10 +889,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   );
 
   Widget _songTitle(Track? track, {required bool compact}) {
-    final title = Text(
+    final title = ScrollingSongTitle(
       track?.title ?? tr('未在播放'),
-      maxLines: compact ? 1 : 2,
-      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: compact
             ? 18
