@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 最新修复 IPA 交付（2026-10-19，构建和下载已验证）
+
+- 用户要求构建包含最新修复的 iOS 包并直接下载；[run 39239491453](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39239491453) 成功，源码 `31bbc4de6d3d64217ff38c279e73e699dcaa020b`，包括 `c137f24` 的 Vorbis/播放质量修复、`a29aee3` 的插件导入判别修复、`4654c69` 的插件变量持久化/恢复回归覆盖。构建、43 ABI 审计、IPA 打包及缓存保存通过，不代表已通过设备运行或用户自签验收。
+- 已直接下载到 `D:\Downloads\BakaMusic-iOS-20261019-31bbc4d\BakaMusic-0.3.0+1-unsigned.ipa`，18,173,169 字节；SHA256 `d055e70788ed9e385d4848bb6e9a7e5e83cb938461be6dcd07e6d6cb1c8f6367`。下载后重新检查 SHA256SUMS/manifest、ZIP CRC、源码提交、Bundle ID `cc.baka.music`、版本 `0.3.0+1` 及未嵌入签名 profile，通过；同目录保留清单和自签提示。
+- 资源范围：按用户要求，仅等待当前 Android `39238654285` 收尾，不再追加 Android 热缓存测试或双平台全量验证；本次 iOS 交付也不追加重复构建。未来版本推送自动构建机制保持启用。
+
 ## 插件配置保存核查（2026-10-19，主机验证通过，iOS 存储待复验）
 
 - 针对用户提出的配置未保存疑问，核对了配置表单、注册表持久化、运行时重建和启动恢复。配置按插件 ID 分别保存；Rust 向普通插件提供 env.getUserVariables() 和 env.userVariables，修改变量会使旧懒加载快照失效。不能仅凭日志的缺 API Key 提示认定用户未填写或存储失败。
