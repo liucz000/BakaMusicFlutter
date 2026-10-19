@@ -1,0 +1,131 @@
+name: Android release packages
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_BUILD_JOBS: '2'
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.configuration-cache=false -Dorg.gradle.workers.max=2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Resolve version
+        id: version
+        run: python3 scripts/ci_mobile.py version --always
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restore pinned Flutter and Pub
+        id: flutter
+        uses: ./.github/actions/setup-flutter
+        with:
+          platform: android
+      - name: Prepare Android and Rust toolchains
+        env:
+          RUST_PIN: ${{ steps.version.outputs.rust }}
+          FLUTTER_ROOT: ${{ steps.flutter.outputs.root }}
+        run: |
+          set -euo pipefail
+          ndk=$(python3 -c 'import os,pathlib,re; print(re.search(r"val ndkVersion(?:\s*:\s*\w+)?\s*=\s*\"([^\"]+)\"", (pathlib.Path(os.environ["FLUTTER_ROOT"])/"packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt").read_text())[1])')
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;$ndk"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUST_PIN" --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          echo "RUSTUP_TOOLCHAIN=$RUST_PIN" >> "$GITHUB_ENV"
+      - name: Identify native toolchain
+        id: native
+        run: python3 scripts/ci_mobile.py cache --platform android
+      - name: Restore Cargo compilation and downloads
+        id: cargo
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            rust/target
+          key: cargo-android-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.fingerprint }}-${{ hashFiles('rust/**/Cargo.lock', 'rust/**/Cargo.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: cargo-android-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.fingerprint }}-${{ hashFiles('rust/**/Cargo.lock', 'rust/**/Cargo.toml') }}-
+      - name: Restore Gradle dependencies and build cache
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947
+        with:
+          cache-read-only: false
+          gradle-home-cache-excludes: |
+            configuration-cache
+            gradle.properties
+            init.d
+      - name: Host checks and locked Dart dependencies
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_mobile_ci.py' -v
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub lib test
+          flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart
+      - name: Prepare optional release signing
+        id: signing
+        env:
+          BAKA_ANDROID_KEYSTORE_BASE64: ${{ secrets.BAKA_ANDROID_KEYSTORE_BASE64 }}
+          BAKA_ANDROID_STORE_PASSWORD: ${{ secrets.BAKA_ANDROID_STORE_PASSWORD }}
+          BAKA_ANDROID_KEY_ALIAS: ${{ secrets.BAKA_ANDROID_KEY_ALIAS }}
+          BAKA_ANDROID_KEY_PASSWORD: ${{ secrets.BAKA_ANDROID_KEY_PASSWORD }}
+        run: python3 scripts/ci_mobile.py signing
+      - name: Build APKs and App Bundle
+        shell: pwsh
+        env:
+          BAKA_FLUTTER_SDK: ${{ steps.flutter.outputs.root }}
+          BAKA_ANDROID_STORE_PASSWORD: ${{ secrets.BAKA_ANDROID_STORE_PASSWORD }}
+          BAKA_ANDROID_KEY_ALIAS: ${{ secrets.BAKA_ANDROID_KEY_ALIAS }}
+          BAKA_ANDROID_KEY_PASSWORD: ${{ secrets.BAKA_ANDROID_KEY_PASSWORD }}
+        run: ./scripts/build-release.ps1 -Format All -SkipChecks -AllowUnsigned
+      - name: Upload packages and checksums
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-${{ steps.version.outputs.version }}-signed-${{ steps.signing.outputs.signed }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            artifacts/release/**/packages/*
+            artifacts/release/**/SHA256SUMS
+            artifacts/release/**/build-manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload private debugging symbols
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-symbols-${{ steps.version.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            artifacts/release/**/dart-symbols/
+            artifacts/release/**/symbols/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove temporary signing material
+        if: always()
+        run: python3 scripts/ci_mobile.py signing --clean
+      - name: Save Cargo progress even after a later build failure
+        if: always() && !cancelled() && steps.cargo.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            rust/target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}

@@ -43,14 +43,15 @@ Python 覆盖生产 Dart 导入图、Rust C 签名、生成清单漂移、SDK/ta
    对话记录和诊断文件留在本机；CI 使用已提交内容，不包含本地未提交修改。
 2. 工作流文件进入默认分支后，在 **Actions → iOS unsigned IPA → Run workflow**
    手动选择分支运行。首次保留 Intel simulator 选项关闭；只有明确需要时再启用。
-3. 成功后下载 `ios-unsigned-<run>-<attempt>` artifact，解开外层 ZIP 后才是 IPA。
+3. 成功后下载 `ios-unsigned-<version>-<run>-<attempt>` artifact，解开外层 ZIP 后才是 IPA。
    包内同时包含 `SHA256SUMS`、`manifest.json`、`README.txt`，按
    [自签与测试指引](IOS_SELF_SIGNING.md) 校验、自签和回报。
 4. 失败时先查看 Actions 失败步骤；若已有诊断文件，下载
    `ios-build-diagnostics-<run>-<attempt>`，其中保留已生成的工具版本、构建/检查日志、
    Rust 来源信息、Release app 收据及实际 Pod/SPM 锁文件。失败不会上传旧 IPA 冒充本次成功产物。
 
-工作流只手动触发、`contents: read`、checkout 不持久化凭据；无需配置 Apple Secrets，
+工作流支持手动运行，也由双平台版本入口调用；版本触发和缓存见 [CI 说明](CI.md)。
+工作流使用 `contents: read`、checkout 不持久化凭据；无需配置 Apple Secrets，
 不签名、不自动发布 GitHub Release，也不自动回写仓库。Artifacts 保留 14 天，及时保存
 需要测试的 IPA、校验和来源清单。公开/私有仓库的 runner 可用性、额度及费用按 GitHub
 当前方案核对；这不要求开发者自备 Mac，也不使用 Windows runner 编译 Apple 产物。

@@ -1,0 +1,43 @@
+name: Pinned Flutter and Pub cache
+description: Restore the platform SDK and package downloads; always check the SDK revision.
+inputs:
+  platform:
+    description: android or ios
+    required: true
+outputs:
+  root:
+    description: Flutter SDK root
+    value: ${{ runner.temp }}/baka-flutter
+runs:
+  using: composite
+  steps:
+    - name: Cache pinned Flutter SDK
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}/baka-flutter
+        key: flutter-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.platform }}-abaf9c523780a608bd46686fd5e53740a07077f8
+    - name: Install and verify Flutter
+      shell: bash
+      env:
+        TARGET_PLATFORM: ${{ inputs.platform }}
+        FLUTTER_VERSION: '3.47.7'
+        FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
+      run: |
+        set -euo pipefail
+        case "$TARGET_PLATFORM" in android|ios) ;; *) exit 1 ;; esac
+        sdk="$RUNNER_TEMP/baka-flutter"
+        export PUB_CACHE="$RUNNER_TEMP/baka-pub"
+        echo "PUB_CACHE=$PUB_CACHE" >> "$GITHUB_ENV"
+        if [ ! -d "$sdk/.git" ]; then
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
+        fi
+        test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+        echo "$sdk/bin" >> "$GITHUB_PATH"
+        "$sdk/bin/flutter" config --no-analytics
+        "$sdk/bin/flutter" precache "--$TARGET_PLATFORM"
+    - name: Cache Pub downloads
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}/baka-pub
+        key: pub-v1-${{ runner.os }}-${{ runner.arch }}-abaf9c5237-${{ hashFiles('pubspec.lock') }}
+        restore-keys: pub-v1-${{ runner.os }}-${{ runner.arch }}-abaf9c5237-

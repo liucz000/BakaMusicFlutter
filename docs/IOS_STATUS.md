@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## Android / iOS CI 与缓存（2026-10-19，已实现，云端验证中）
+
+- 本次提交新增双平台版本入口、Android 构建和共享 Flutter/Pub 缓存；iOS 支持 workflow_call，增加 Apple 下载缓存及按实际 Rust/Xcode/SDK 隔离的 Cargo 快照。Android 根据 Flutter NDK 准备工具链，明确双 ABI Rust linker，强制 Pub lock；可选 Secrets 全有或全无，临时密钥清理。main 仅版本变化构建，版本标签必须匹配 pubspec，不发布 Release。
+- 本机验证：81 项 iOS Python 回归、13 项 CI/版本/签名/缓存回归通过，actionlint 三份工作流通过。实际冷/热缓存运行待验证，Apple 设备/自签验收仍未完成。使用方式见 [CI.md](CI.md)。
+
+- 用户要求补全双平台 CI、缓存及版本推送自动构建。正在实现版本标签/主分支版本变更触发、平台隔离的依赖与编译缓存，以及 Android Release 与既有未签名 iOS 流水线；iOS 签名仍由用户完成，设备和续签等未验收项不变。不会缓存签名材料或将旧 IPA/原生库直接当作新构建结果。
+
 ## 首次真实 BakaMusic 未签名 IPA（2026-10-19，构建交付已验证）
 
 - 已验证构建交付：[run 39230145750](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39230145750) 全部步骤通过，源码 `df512e94e2828a584685cd8dfbf34e8dc4ef5293`；私有主仓库为 [Zencok/BakaMusicFlutter](https://github.com/Zencok/BakaMusicFlutter)，本地 origin 已关联。真实 macOS 15.7.9 / ARM64、Xcode 26.3 / SDK 26.2、Rust 1.99.0、Flutter 3.47.7、Python 3.13.15、CocoaPods 1.17.0 完成设备/模拟器 Rust Release 库、XCFramework、自定义 Swift 桥接及 Flutter 设备 Release 编译。Rust 归档逐架构、最终 Runner 的 43 项活动 ABI 与 dyld export trie，以及 IPA 中各 Mach-O 的设备架构/平台/部署版本审计均通过；未启用归档 renderer。

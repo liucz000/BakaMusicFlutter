@@ -34,11 +34,12 @@ class IosCiTests(unittest.TestCase):
 
     def test_actions_and_flutter_are_immutable_and_runner_is_macos(self):
         actions = re.findall(r"uses:\s*(\S+)", self.workflow)
-        self.assertEqual(len(actions), 4)
         for action in actions:
+            if action.startswith('./'):
+                continue
             self.assertRegex(
                 action,
-                r"^actions/(checkout|setup-python|upload-artifact)@[0-9a-f]{40}$",
+                r"^actions/(checkout|setup-python|upload-artifact|cache(?:/restore|/save)?)@[0-9a-f]{40}$",
             )
         self.assertIn("runs-on: macos-15", self.workflow)
         self.assertIn(
@@ -46,14 +47,15 @@ class IosCiTests(unittest.TestCase):
             self.workflow,
         )
         self.assertIn("timeout-minutes: 120", self.workflow)
-        self.assertIn("FLUTTER_VERSION: '3.47.7'", self.workflow)
+        flutter = (ROOT / '.github/actions/setup-flutter/action.yml').read_text()
+        self.assertIn("FLUTTER_VERSION: '3.47.7'", flutter)
         self.assertIn(
             "FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8",
-            self.workflow,
+            flutter,
         )
         self.assertIn(
             'test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"',
-            self.workflow,
+            flutter,
         )
         self.assertIn("rust/rust-toolchain.toml", self.workflow)
 
@@ -74,7 +76,7 @@ class IosCiTests(unittest.TestCase):
         self.assertIn("flutter analyze --no-pub lib test", self.workflow)
         upload = self.workflow.split("name: Upload unsigned IPA and checksum", 1)[
             1
-        ].split("name: Keep build diagnostics", 1)[0]
+        ].split("name: Save Cargo progress", 1)[0]
         self.assertNotIn("always()", upload)
         self.assertIn("if-no-files-found: error", upload)
         self.assertIn("compression-level: 0", upload)

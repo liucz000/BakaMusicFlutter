@@ -1,0 +1,54 @@
+# Android / iOS 版本构建
+
+入口为 `.github/workflows/mobile-release.yml`，Android 和 iOS 子工作流也支持独立手动运行。
+
+- 推送到 `main` 且 `pubspec.yaml` 的 `version` 相对 push 前实际变化时，自动构建两个平台。只修改依赖而不改版本会跳过构建。
+- 推送 `v*` 标签时必须匹配 pubspec，例如 `version: 0.3.0+1` 对应 `v0.3.0` 或 `v0.3.0+1`；不匹配会报错。
+- Actions → Android and iOS version builds → Run workflow 可选择 all / android / ios。Intel iOS simulator Rust 切片默认关闭。
+- 不自动发布 Release，不自动递增版本。同一版本同时推送分支和标签可能产生两次构建。
+
+```powershell
+gh workflow run mobile-release.yml --ref main -f platform=all
+# 发布版本时先修改并提交 pubspec.yaml，再创建与之匹配的标签，例如：
+git tag v0.3.0+1
+git push origin v0.3.0+1
+```
+
+## 产物和签名
+
+成功后从 Actions artifacts 下载，保留 14 天。Android 包含 arm64-v8a / x86_64 APK、AAB、SHA256SUMS 和 build-manifest.json；混淆符号单独保存。校验和文件中的文件名相对于 packages 目录。iOS 包含未签名 IPA、校验和及来源清单，按 [自签说明](IOS_SELF_SIGNING.md) 由用户签名安装。
+
+Android 仓库 Secrets 可选配置以下四项，必须全部提供或全部留空：
+
+| Secret | 内容 |
+| --- | --- |
+| BAKA_ANDROID_KEYSTORE_BASE64 | release keystore 的 Base64 |
+| BAKA_ANDROID_STORE_PASSWORD | keystore 密码 |
+| BAKA_ANDROID_KEY_ALIAS | 签名别名 |
+| BAKA_ANDROID_KEY_PASSWORD | 别名密码 |
+
+未配置时明确输出 unsigned 包，不能直接安装。部分配置会失败，不降级。密钥仅解码到 runner 临时目录，结束时删除，不上传、不缓存。iOS 无需 Apple 账号或签名 Secrets。
+
+## 缓存与失效
+
+| 层 | 隔离及失效条件 |
+| --- | --- |
+| Flutter SDK | 系统、架构、平台、完整 Flutter revision；恢复后核对 HEAD |
+| Pub 下载 | 系统、架构、Flutter revision、pubspec.lock；允许恢复同 SDK 旧下载缓存，始终 enforce-lockfile |
+| Cargo 下载及编译 | 系统、架构、Rust 实际版本、NDK/Apple SDK/clang、Cargo 清单和 lock；iOS 另隔离 Intel simulator 选项 |
+| Gradle | 官方 setup-gradle 缓存；关闭配置缓存，排除本地 properties/init.d |
+| CocoaPods / SwiftPM | 系统、架构、Apple 工具链、依赖锁；只缓存下载目录 |
+
+Cargo 每次运行保存独立快照，恢复最近兼容快照，后续 App 构建失败时也保存编译进度。源码变化后 Cargo 仍检查并增量编译；所有流程仍执行构建、原生复制及平台审计。不缓存 IPA、Pods 集成工程或 DerivedData。
+
+缓存有仓库容量和 GitHub 淘汰限制，miss 属于正常情况；删除对应缓存即可强制冷构建。首次运行填充缓存，第二次相同工具链运行检查恢复日志。命中缓存不代表已通过签名或设备验证。
+
+## 本地验证
+
+```powershell
+python -m unittest discover -s scripts -p 'test_mobile_ci.py' -v
+python -m unittest discover -s scripts -p 'test_ios_*.py' -q
+actionlint -shellcheck=
+```
+
+Windows 使用共享 `D:\flutter`；云端使用核对 revision 的固定 SDK。Android/Linux 由 build-release.ps1 明确配置 NDK Rust linker，不依赖被忽略的本机 Cargo 配置。

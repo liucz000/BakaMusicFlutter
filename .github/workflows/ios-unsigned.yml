@@ -1,7 +1,11 @@
 name: iOS unsigned IPA
 
-# Manual only: first builds are integration tests, not automatic releases.
 on:
+  workflow_call:
+    inputs:
+      include_intel_simulator:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       include_intel_simulator:
@@ -25,8 +29,6 @@ jobs:
       run:
         shell: bash
     env:
-      FLUTTER_VERSION: '3.47.7'
-      FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CARGO_BUILD_JOBS: '2'
       COCOAPODS_DISABLE_STATS: 'true'
@@ -42,15 +44,14 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Install pinned Flutter
-        run: |
-          set -euo pipefail
-          sdk="$RUNNER_TEMP/baka-flutter"
-          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
-          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
-          echo "$sdk/bin" >> "$GITHUB_PATH"
-          "$sdk/bin/flutter" config --no-analytics
-          "$sdk/bin/flutter" precache --ios
+      - name: Resolve version
+        id: version
+        run: python3 scripts/ci_mobile.py version --always
+
+      - name: Restore pinned Flutter and Pub
+        uses: ./.github/actions/setup-flutter
+        with:
+          platform: ios
 
       - name: Prepare toolchain and record actual versions
         run: |
@@ -59,6 +60,8 @@ jobs:
           test -d "$DEVELOPER_DIR"
           pin=$(python3 -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("rust/rust-toolchain.toml").read_text())["toolchain"]["channel"])')
           rustup toolchain install "$pin" --profile minimal
+          export RUSTUP_TOOLCHAIN="$pin"
+          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
           {
             printf 'Source commit: %s\n' "$GITHUB_SHA"
             printf 'Runner: %s / %s\n' "$RUNNER_OS" "$RUNNER_ARCH"
@@ -73,10 +76,42 @@ jobs:
             pod --version
           } 2>&1 | tee build/ios-ci/toolchain.log
 
+      - name: Identify native toolchain
+        id: native
+        env:
+          INTEL: ${{ inputs.include_intel_simulator }}
+        run: |
+          args=()
+          if [[ "$INTEL" == true ]]; then args+=(--intel); fi
+          python3 scripts/ci_mobile.py cache --platform ios "${args[@]}"
+
+      - name: Restore Cargo compilation and downloads
+        id: cargo
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            build/ios-rust/cargo
+          key: cargo-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.fingerprint }}-${{ hashFiles('rust/**/Cargo.lock', 'rust/**/Cargo.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: cargo-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.fingerprint }}-${{ hashFiles('rust/**/Cargo.lock', 'rust/**/Cargo.toml') }}-
+
+      - name: Cache CocoaPods and SwiftPM downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods
+            ~/Library/Caches/org.swift.swiftpm
+            ~/.cache/org.swift.swiftpm
+          key: apple-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.native.outputs.fingerprint }}-${{ hashFiles('ios/Podfile.lock', 'ios/**/Package.resolved') }}
+
       - name: Host contracts, locked dependencies and Dart checks
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts -p 'test_ios_*.py' -v 2>&1 | tee build/ios-ci/host-tests.log
+          python3 -m unittest discover -s scripts -p 'test_mobile_ci.py' -v
           python3 scripts/ios_ffi.py check 2>&1 | tee build/ios-ci/ffi-sources.log
           flutter pub get --enforce-lockfile 2>&1 | tee build/ios-ci/pub-get.log
           flutter analyze --no-pub lib test 2>&1 | tee build/ios-ci/analyze.log
@@ -108,11 +143,22 @@ jobs:
       - name: Upload unsigned IPA and checksum
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ios-unsigned-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ios-unsigned-${{ steps.version.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: build/ios-unsigned/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+      - name: Save Cargo progress even after a later build failure
+        if: always() && !cancelled() && steps.cargo.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            ~/.cargo/git/checkouts
+            build/ios-rust/cargo
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
 
       - name: Keep build diagnostics and resolved lockfiles
         if: always()

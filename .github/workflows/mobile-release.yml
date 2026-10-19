@@ -1,0 +1,54 @@
+name: Android and iOS version builds
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: [pubspec.yaml]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platforms to build
+        type: choice
+        options: [all, android, ios]
+        default: all
+      include_intel_simulator:
+        description: Include the optional Intel iOS simulator Rust slice
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-version-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Validate version tag or detect version change
+        id: version
+        run: python3 scripts/ci_mobile.py version
+  android:
+    needs: version
+    if: needs.version.outputs.build == 'true' && (inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'android')
+    uses: ./.github/workflows/android-release.yml
+    secrets: inherit
+  ios:
+    needs: version
+    if: needs.version.outputs.build == 'true' && (inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'ios')
+    uses: ./.github/workflows/ios-unsigned.yml
+    with:
+      include_intel_simulator: ${{ inputs.include_intel_simulator || false }}

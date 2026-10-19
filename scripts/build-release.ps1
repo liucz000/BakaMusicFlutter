@@ -126,6 +126,8 @@ if ($Clean) {
     Invoke-Checked 'cargo' @('clean') $RustRoot
 }
 
+Invoke-Checked $FlutterCommand @('pub', 'get', '--enforce-lockfile') $ProjectRoot
+
 if (-not $SkipChecks) {
     Invoke-Checked $FlutterCommand @('analyze') $ProjectRoot
     Invoke-Checked $FlutterCommand @('test') $ProjectRoot
@@ -138,6 +140,8 @@ $env:CC_aarch64_linux_android = Join-Path $toolchain "aarch64-linux-android$api-
 $env:AR_aarch64_linux_android = $archiver
 $env:CC_x86_64_linux_android = Join-Path $toolchain "x86_64-linux-android$api-clang$commandSuffix"
 $env:AR_x86_64_linux_android = $archiver
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $env:CC_aarch64_linux_android
+$env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $env:CC_x86_64_linux_android
 
 Invoke-Checked 'cargo' @(
     'build', '-p', 'baka-ffi', '--release', '--locked',
@@ -157,7 +161,7 @@ foreach ($native in @(
 }
 
 $commonFlutterArguments = @(
-    '--release',
+    '--release', '--no-pub',
     '--target-platform', 'android-arm64,android-x64',
     '--tree-shake-icons'
 )
