@@ -47,8 +47,7 @@ import '../widgets/track_artwork.dart';
 import '../widgets/music_video_badge.dart';
 import '../widgets/track_actions.dart';
 import '../widgets/baka_menu.dart';
-import 'player_seek_slider.dart';
-import 'player_time_labels.dart';
+import 'player_progress.dart';
 import 'scrolling_song_title.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
@@ -326,9 +325,6 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   // 手动模式状态机
   bool _manualMode = false;
   Timer? _manualExitTimer;
-
-  // 进度条预览（preview-then-seek）
-  double? _previewPositionMs;
 
   PlayerService get _player => PlayerService.instance;
 
@@ -953,53 +949,26 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     stream: _player.durationStream,
     initialData: _player.duration,
     builder: (context, snapshot) {
-      final duration = snapshot.data ?? Duration.zero;
-      final total = duration.inMilliseconds;
-      return Column(
-        children: [
-          ValueListenableBuilder<Duration>(
-            valueListenable: _clock.position,
-            builder: (context, position, _) {
-              final shown =
-                  (_previewPositionMs ?? position.inMilliseconds.toDouble())
-                      .clamp(0.0, total.toDouble());
-              return PlayerSeekSlider(
-                value: total == 0 ? 0 : shown / total,
-                onChanged: total == 0
-                    ? null
-                    : (value) =>
-                          setState(() => _previewPositionMs = value * total),
-                onChangeEnd: total == 0
-                    ? null
-                    : (value) {
-                        setState(() => _previewPositionMs = null);
-                        _needsLyricTimelineSeek = true;
-                        _interludeRestartRequested = true;
-                        unawaited(
-                          _player.handler
-                              .seek(
-                                Duration(milliseconds: (value * total).round()),
-                              )
-                              .then((_) {
-                                if (!mounted) return;
-                                _needsLyricTimelineSeek = true;
-                                _interludeRestartRequested = true;
-                                if (_clock.lyricsVisible) _onLyricTick();
-                              }),
-                        );
-                      },
-              );
-            },
-          ),
-          PlayerTimeLabels(
-            position: _clock.position,
-            duration: duration,
-            previewPositionMs: _previewPositionMs,
-          ),
-        ],
+      return PlayerProgress(
+        position: _clock.position,
+        duration: snapshot.data ?? Duration.zero,
+        onSeek: _seekFromProgress,
       );
     },
   );
+
+  void _seekFromProgress(Duration position) {
+    _needsLyricTimelineSeek = true;
+    _interludeRestartRequested = true;
+    unawaited(
+      _player.handler.seek(position).then((_) {
+        if (!mounted) return;
+        _needsLyricTimelineSeek = true;
+        _interludeRestartRequested = true;
+        if (_clock.lyricsVisible) _onLyricTick();
+      }),
+    );
+  }
 
   Widget _playbackControls({bool compact = false}) => Row(
     mainAxisAlignment: MainAxisAlignment.spaceEvenly,

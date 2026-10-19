@@ -321,6 +321,42 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     expect(target, findsWidgets);
   }
 
+  for (final localWorkspace in [true, false]) {
+    testWidgets('seek dragging retains player content: $localWorkspace', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      PlayerService.instance.currentTrack.value = track;
+      await mount(tester, const Size(390, 844), localWorkspace: localWorkspace);
+      final title = tester.widget<ScrollingSongTitle>(
+        find.byType(ScrollingSongTitle),
+      );
+      final slider = tester.getRect(find.byType(PlayerSeekSlider));
+      final initialSeeks = audio.seeks;
+      final gesture = await tester.startGesture(
+        Offset(slider.left + slider.width * .25, slider.center.dy),
+      );
+      await tester.pump();
+      for (var step = 3; step <= 7; step++) {
+        await gesture.moveTo(
+          Offset(slider.left + slider.width * step / 10, slider.center.dy),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          tester.widget<ScrollingSongTitle>(find.byType(ScrollingSongTitle)),
+          same(title),
+          reason: 'Drag previews must not rebuild the player content.',
+        );
+        expect(audio.seeks, initialSeeks);
+      }
+      await gesture.up();
+      await tester.pump();
+      expect(audio.seeks, initialSeeks + 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final style in PlayerCoverStyle.values) {
     for (final localWorkspace in [true, false]) {
       testWidgets(
