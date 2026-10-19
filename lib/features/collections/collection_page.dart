@@ -734,21 +734,26 @@ class _CollectionPageState extends State<CollectionPage> {
         currentTrack: PlayerService.instance.currentTrack,
         itemBuilder: _showAlbums
             ? _albumTile
-            : (context, i) => MusicTrackTile(
-                key: ValueKey((_visible[i].platform, _visible[i].id)),
-                track: _visible[i],
-                onTap: () => _play(i),
-                onMore: () => showTrackActions(
-                  context,
-                  _visible[i],
-                  onRemove: widget.removeTrack == null
-                      ? null
-                      : () async {
-                          await widget.removeTrack!(_visible[i]);
-                          await _load(reset: true);
-                        },
-                ),
-              ),
+            : (context, i) {
+                // A sync can reorder or shrink the list while the menu is open.
+                // Its actions must keep targeting the song shown in the menu.
+                final track = _visible[i];
+                return MusicTrackTile(
+                  key: ValueKey((track.platform, track.id)),
+                  track: track,
+                  onTap: () => _play(i),
+                  onMore: () => showTrackActions(
+                    context,
+                    track,
+                    onRemove: widget.removeTrack == null
+                        ? null
+                        : () async {
+                            await widget.removeTrack!(track);
+                            if (mounted) await _load(reset: true);
+                          },
+                  ),
+                );
+              },
         footer: _showAlbums
             ? Padding(
                 padding: const EdgeInsets.all(24),
