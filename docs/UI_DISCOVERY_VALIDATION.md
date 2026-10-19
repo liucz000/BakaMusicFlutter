@@ -1,5 +1,13 @@
 # 搜索与大歌单 UI 联调（2026-09-08）
 
+## 2026-10-19：排序偏好被迟到分页覆盖
+
+补充排查复现了排序持久化竞态：在线歌单选择名称/歌手排序时等待下一页，期间改选默认、倒序、自定义或另一种字母排序，旧请求完成后仍保存先前选项；离页重进并重新选择也会被旧页面覆盖。分页现在独立继续，选择发生时立即保存偏好，迟到的加载不再写入排序方式。
+
+新增 `collection_sort_race_test.dart`，使用真实 Rust 插件及可控的分页许可延迟，覆盖上述 5 种操作并核验持久化重读、重新进入。5 项在修复前均于保存值断言失败，修复后通过。
+
+验证：`D:/flutter/bin/flutter.bat test --no-pub --concurrency=1` 分组执行 `collection_sort_race_test.dart`、`collection_sort_test.dart`、`large_playlist_loading_test.dart`、`discovery_and_large_collection_test.dart`、`collection_track_filter_test.dart`、`workspace_collection_pages_test.dart`，合计 30 项通过，2 项手动计时默认跳过；两个修改的 Dart 文件定向 analyze、format、diff 检查通过。6000 首连续 20 帧滚动仍为 0 次缓存行重建。本次只调整异步加载与偏好保存的关系，未做设备验证。
+
 ## 2026-10-19：6000 首在线歌单进入与滚动
 
 本次针对在线歌曲组成的导入、已保存歌单及收藏详情；继续使用同一 `CollectionPage` / `CollectionView`，不缩减曲目、画质、动效或可用操作。

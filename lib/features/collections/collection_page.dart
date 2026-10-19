@@ -304,7 +304,9 @@ class _CollectionPageState extends State<CollectionPage> {
       _reindex();
     });
     if ((value == 'title' || value == 'artist') && !_loading && !_end) {
-      await _load();
+      // Pagination can outlive this selection or even this page. Save the
+      // user's choice now, without a late response overwriting a newer one.
+      unawaited(_load());
     }
     if (_sortKey == null) return;
     try {
