@@ -667,7 +667,9 @@ class PlayerService {
 
   /// 播放队列与索引。_order 是播放顺序（队列下标的排列），随机模式时
   /// 与队列顺序不同；_orderPos 是 _order 里「当前」的位置。
-  final List<Track> _queue = [];
+  // Replace on membership/artwork changes; index-only snapshots retain this
+  // immutable list so previous UI snapshots remain stable without recopying it.
+  List<Track> _queue = const [];
   int _queueIndex = -1;
   int? _automaticNextIndex;
   int? _nativePlayToken;
@@ -1606,6 +1608,7 @@ class PlayerService {
   String _queueCommand(String command, [Map<String, dynamic> args = const {}]) {
     final state = RustBridge.instance.playbackQueue({
       'command': command,
+      'compact': true,
       if (workspaceQueues)
         'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
       ...args,
@@ -1626,16 +1629,14 @@ class PlayerService {
         : Duration(milliseconds: state['resumePositionMs'] as int);
     final tracks = state['tracks'] as List?;
     if (tracks != null) {
-      _queue
-        ..clear()
-        ..addAll(
-          tracks.map(
-            (item) => Track.fromJson(
-              (item['raw'] as Map).cast<String, dynamic>(),
-              platform: item['platform'] as String,
-            ),
+      _queue = List<Track>.unmodifiable(
+        tracks.map(
+          (item) => Track.fromJson(
+            (item['raw'] as Map).cast<String, dynamic>(),
+            platform: item['platform'] as String,
           ),
-        );
+        ),
+      );
     }
     _queueIndex = state['index'] as int;
     _automaticNextIndex = state['nextIndex'] as int?;
@@ -1669,7 +1670,7 @@ class PlayerService {
 
   void _publishQueue() {
     queueNotifier.value = PlayerQueueSnapshot(
-      tracks: List.unmodifiable(_queue),
+      tracks: _queue,
       currentIndex: _queueIndex,
       workspace: _queueWorkspace,
     );

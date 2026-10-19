@@ -323,10 +323,7 @@ impl Queues {
         if self.managed.is_none() {
             if name == "selectTrack" {
                 let track = &input["track"];
-                let state = self.active.command(&json!({"command":"snapshot"}))?;
-                let found = state["tracks"].as_array().unwrap().iter().position(|t| {
-                    t["platform"] == track["platform"] && t["raw"]["id"] == track["raw"]["id"]
-                });
+                let found = self.active.find_track(track);
                 let result = self.active.command(&if let Some(index) = found {
                     json!({"command":"play","index":index})
                 } else {
@@ -395,11 +392,8 @@ impl Queues {
                     .as_u64()
                     .and_then(|v| usize::try_from(v).ok())
                     .ok_or("queue_invalid_draft_index")?;
-                let snapshot = queue.command(&json!({"command":"snapshot"}))?;
-                let track = snapshot["tracks"]
-                    .as_array()
-                    .unwrap()
-                    .get(index)
+                let track = queue
+                    .track_at(index)
                     .ok_or("queue_draft_selection_expired")?;
                 if track["platform"] != expected["platform"]
                     || track["raw"]["id"] != expected["raw"]["id"]
@@ -409,8 +403,7 @@ impl Queues {
             }
         }
         let mut result = if name == "workspaceActivate" {
-            let mut state = queue.command(&json!({"command":"snapshot"}))?;
-            if state["tracks"].as_array().unwrap().is_empty() {
+            if queue.is_empty() {
                 return self.snapshot();
             }
             if input.get("index").is_some() {
@@ -418,8 +411,7 @@ impl Queues {
                     .as_u64()
                     .and_then(|v| usize::try_from(v).ok())
                     .ok_or("queue_invalid_draft_index")?;
-                let tracks = state["tracks"].as_array().unwrap();
-                let track = tracks.get(index).ok_or("queue_invalid_draft_index")?;
+                let track = queue.track_at(index).ok_or("queue_invalid_draft_index")?;
                 if let Some(expected) = input.get("expectedTrack") {
                     track_lane(expected)?;
                     if track["platform"] != expected["platform"]
@@ -429,8 +421,8 @@ impl Queues {
                     }
                 }
                 queue.command(&json!({"command":"play","index":index}))?;
-                state = queue.command(&json!({"command":"snapshot"}))?;
             }
+            let mut state = queue.command(&json!({"command":"snapshot"}))?;
             state["action"] = json!("play");
             state["resumePositionMs"] = json!(if input.get("index").is_some() {
                 0
@@ -439,11 +431,8 @@ impl Queues {
             });
             state
         } else if name == "selectTrack" {
-            let state = queue.command(&json!({"command":"snapshot"}))?;
             let track = &input["track"];
-            let found = state["tracks"].as_array().unwrap().iter().position(|t| {
-                t["platform"] == track["platform"] && t["raw"]["id"] == track["raw"]["id"]
-            });
+            let found = queue.find_track(track);
             queue.command(&if let Some(index) = found {
                 json!({"command":"play","index":index})
             } else {
@@ -464,7 +453,7 @@ impl Queues {
         {
             return Err("workspace_network_disabled".into());
         }
-        if lane != owner && !inactive_edit {
+        if lane != owner && !inactive_edit && !result["tracks"].is_array() {
             let mut full = queue.command(&json!({"command":"snapshot"}))?;
             full["action"] = result["action"].clone();
             if let Some(position) = result.get("resumePositionMs") {

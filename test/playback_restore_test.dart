@@ -92,8 +92,15 @@ void main() {
       expect(audio.plays, 0);
       expect(player.autoPlayOnStartupNotifier.value, false);
       expect(resolver.calls, 0);
+      final restoredSnapshot = player.queueNotifier.value;
       await player.cycleLoopMode();
+      expect(player.queueNotifier.value.tracks, same(restoredSnapshot.tracks));
       await player.toggleShuffle();
+      expect(player.queueNotifier.value.tracks, same(restoredSnapshot.tracks));
+      await player.setLyricOffset(player.currentTrack.value!, 100);
+      expect(player.queueNotifier.value.tracks, same(restoredSnapshot.tracks));
+      expect(player.lyricOffsetMs.value, 100);
+      expect(() => restoredSnapshot.tracks.clear(), throwsUnsupportedError);
       await player.stop();
       final prefs = await SharedPreferences.getInstance();
       final saved = jsonDecode(prefs.getString(isolatedKey)!);
@@ -114,6 +121,8 @@ void main() {
       await player.setAutoPlayOnStartup(false);
       expect(prefs.getBool(PlayerService.autoPlayOnStartupKey), false);
       await player.clearQueue();
+      expect(restoredSnapshot.tracks.single.id, 1);
+      expect(player.queueNotifier.value.tracks, isEmpty);
       expect(jsonDecode(prefs.getString(isolatedKey)!)['positionMs'], 0);
       await player.setAutoPlayOnStartup(true);
       await player.restoreFromPrefs();

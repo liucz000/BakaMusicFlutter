@@ -1,4 +1,39 @@
 use super::*;
+
+#[test]
+#[ignore = "manual queue mutation benchmark; no wall-clock assertions"]
+fn queue_mutation_measurement() {
+    let tracks: Vec<_> = (0..5000).map(|id| json!({"platform":"plugin","raw":{"id":id,"title":format!("Song {id}"),"artwork":"https://example.test/cover"}})).collect();
+    let mut q = Queues::default();
+    q.command(&json!({"command":"workspaceRestore","version":1}))
+        .unwrap();
+    q.command(&json!({"command":"replace","tracks":tracks}))
+        .unwrap();
+    for id in 0..4 {
+        q.command(&json!({"command":"artwork","platform":"plugin","id":id,"artwork":"file:///custom.png"})).unwrap();
+    }
+    for name in ["next", "repeat", "lyricOffset"] {
+        let mut times = Vec::new();
+        let mut bytes = 0;
+        for round in 0..10 {
+            let start = std::time::Instant::now();
+            for step in 0..30 {
+                let result = q.command(&json!({"command":name,"platform":"plugin","id":0,"offsetMs":step,"compact":true})).unwrap().to_string();
+                bytes = result.len();
+                std::hint::black_box(result);
+            }
+            if round >= 3 {
+                times.push(start.elapsed());
+            }
+        }
+        times.sort();
+        eprintln!(
+            "5000 tracks / 4 cover overrides / 30 {name}: median={:?}, response={bytes} bytes",
+            times[3]
+        );
+    }
+}
+
 fn local(id: &str) -> Value {
     json!({"platform":"__local_library__","raw":{"id":id,"assetId":id,"title":"local"}})
 }
