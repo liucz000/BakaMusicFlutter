@@ -65,6 +65,23 @@ fn declared_order(source: &Value, channels: usize) -> Result<Option<(Vec<usize>,
     )))
 }
 
+// Vorbis I 4.3.9 -> ascending WAVE speaker bits. Larger layouts still require
+// provider evidence and retain the existing explicit compatibility fallback.
+fn standard_order(channels: usize) -> Option<(Vec<usize>, u32)> {
+    let (order, mask): (&[usize], u32) = match channels {
+        1 => (&[0], 0x4),
+        2 => (&[0, 1], 0x3),
+        3 => (&[0, 2, 1], 0x7),
+        4 => (&[0, 1, 2, 3], 0x33),
+        5 => (&[0, 2, 1, 3, 4], 0x37),
+        6 => (&[0, 2, 1, 5, 3, 4], 0x3f),
+        7 => (&[0, 2, 1, 6, 5, 3, 4], 0x70f),
+        8 => (&[0, 2, 1, 7, 5, 6, 3, 4], 0x63f),
+        _ => return None,
+    };
+    Some((order.to_vec(), mask))
+}
+
 // CRC-checked EOS page at physical EOF, same logical stream. Duration comments
 // and incidental OggS bytes are not evidence of the decoded sample count.
 fn final_granule(tail: &[u8], serial: u32) -> Result<u64> {
@@ -113,6 +130,7 @@ impl MediaProxy {
         src: Url,
         headers: HeaderMap,
         total: u64,
+        apple: bool,
     ) -> Result<Value> {
         let (prefix, _) = fetch(
             &self.shared.client,
@@ -139,11 +157,11 @@ impl MediaProxy {
             "sampleRate":rate, "decoder":"platform", "processing":"none", "outputVerified":false,
             "layoutEvidence":if channels <= 8 {"codec-default"} else {"unknown"},
             "spatialOutput":"unverified"});
-        if channels <= 8 {
+        if channels <= 8 && !apple {
             return Ok(source);
         }
-        if channels > 18 || rate == 0 || rate > 384000 {
-            return Err("Vorbis PCM supports 9-18 channels up to 384 kHz".into());
+        if channels == 0 || channels > 18 || rate == 0 || rate > 384000 {
+            return Err("Vorbis PCM supports 1-18 channels up to 384 kHz".into());
         }
         let start = total.saturating_sub(TAIL);
         let (tail, _) = fetch(
@@ -156,7 +174,15 @@ impl MediaProxy {
         )
         .await?;
         let samples = final_granule(&tail, packet.stream_serial())?;
-        let (order, mask) = match declared_order(&source, channels)? {
+        let declared = declared_order(&source, channels)?;
+        let layout_evidence = if declared.is_some() {
+            "provider-declared"
+        } else if channels <= 8 {
+            "codec-default"
+        } else {
+            "unknown"
+        };
+        let (order, mask) = match declared.or_else(|| standard_order(channels)) {
             Some((order, mask)) => (Some(order), mask),
             None => (Some((0..channels).collect()), 0),
         };
@@ -190,11 +216,7 @@ impl MediaProxy {
         } else {
             "unknown-layout-discrete"
         });
-        source["audioInfo"]["layoutEvidence"] = serde_json::json!(if mask != 0 {
-            "provider-declared"
-        } else {
-            "unknown"
-        });
+        source["audioInfo"]["layoutEvidence"] = serde_json::json!(layout_evidence);
         let layout = Layout {
             rate,
             source_channels: channels,
@@ -408,6 +430,22 @@ mod tests {
             write_i24(&mut out, x);
         }
         assert_eq!(out, [0, 0, 0, 0, 0, 0, 0, 0, 128, 255, 255, 127]);
+    }
+    #[test]
+    fn standard_vorbis_layouts_preserve_all_channels_in_wave_order() {
+        for channels in 1..=8 {
+            let (order, mask) = standard_order(channels).unwrap();
+            let mut indexes = order.clone();
+            indexes.sort_unstable();
+            assert_eq!(indexes, (0..channels).collect::<Vec<_>>());
+            assert_eq!(mask.count_ones() as usize, channels);
+        }
+        assert_eq!(standard_order(6), Some((vec![0, 2, 1, 5, 3, 4], 0x3f)));
+        assert_eq!(
+            standard_order(8),
+            Some((vec![0, 2, 1, 7, 5, 6, 3, 4], 0x63f))
+        );
+        assert!(standard_order(12).is_none());
     }
     #[test]
     fn random_tail_is_not_a_duration() {

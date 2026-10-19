@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## iOS 在线播放与音质故障（2026-10-19，已实现修复，待设备复验）
+
+- 用户反馈已安装运行；两份脱敏日志分别来自 iOS 16.5.1、26.7.1。第一份有 LX HTTP 200 后播放器 -11828/-1100，以及汽水请求 flac、实际 192k；第二份有订阅 JSON 当 JS 导入后的语法错误、LX 未提供 musicUrl sources、普通插件缺 API Key 和 QQ 取地址失败。HTTP 200 不证明返回了有效音频，播放器错误码也不能单独证明编码类型；不能将全部故障合并归因于解码。日志属于用户证据，不代表本地设备复验。
+- 本提交将 iOS 首次解析、失效缓存重试及预取接入既有 Rust 播放准备；iOS 的普通 1–8 声道 Vorbis 增加 Rust 流式 PCM，按 Vorbis I 4.3.9 排列 WAVE 声道，保留采样率，不通过低码率转码兜底。FLAC 保持原有按帧大小选择解码的规则，Android 普通 Vorbis 保持平台解码。解析结果采用插件返回的 `quality`，未声明时才沿用请求档位；这仍是插件声明，不是码流音质实测。日志同时记录请求档位、返回档位、LX/native 路由及解码器，不记录音频 URL、密钥或请求头。
+- Windows 主机验证：`cargo test -p baka-ffi playback_tests --lib` 14 项通过；`cargo test -p baka-proxy --lib --test vorbis_pcm` 9 项通过、1 项外部样本测试跳过；Flutter 播放加载/音质作用域/解析/LX 路由 4 文件 15 项通过，定向 analyze 无问题；`python scripts/ios_ffi.py check` 43 个活动 ABI 通过。更新 LX 测试中过时的 Future 对象同一性断言，改验共享结果和底层调用仅一次。
+- 扩展 FLAC 回归发现原有 `truncated_frames_fail_instead_of_emitting_short_successful_pcm` 长时间不退出，已终止并单独保留待修复；不能将整套 FLAC 回归标为通过。合成立体声 Vorbis 验证 WAV MIME、HEAD 长度、声道分离和任意字节 Range 一致性，不等于 AVPlayer/真机输出验证。
+- 下一步：重新构建 IPA，在上述系统分别复验 QQ/网易/酷狗/酷我/咪咕的 LX 与普通插件、切换音质、拖动及预取；核对新日志的路由/返回音质和真实音频。插件缺 Key、无有效 LX 声明、过期或错误地址，以及 Opus/DASH 等未覆盖格式不因本次修复自动恢复；不宣称所有歌曲或无损音质已恢复。
+- 免费账户签名/续签限制及既有 iOS parity 待办继续保留；本任务不改变签名策略。
+
 ## Android / iOS CI 与缓存（2026-10-19，已实现，云端验证中）
 
 - 首轮双平台运行 `39235428960` 的 Android 工具链步骤发现 Google SDK 包名已为 `platforms;android-37.0`，原 `android-37` 不存在；已核对官方 repository2-3.xml 及本机 SDK source.properties 并修正安装参数。iOS 继续独立构建，不降低 app 的 API 版本。

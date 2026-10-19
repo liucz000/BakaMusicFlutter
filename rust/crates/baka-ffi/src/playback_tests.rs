@@ -39,6 +39,32 @@ fn engine() -> *mut BakaEngine {
 }
 
 #[test]
+fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
+    let script = r#"module.exports={platform:'Test',supportedQualities:['flac'],
+        getMediaSource:async(t,q)=>({url:'https://example.test/audio.mp3',quality:t.actual})};"#;
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    for (actual, expected) in [
+        (json!("192k"), "192k"),
+        (Value::Null, "flac"),
+        (json!(""), "flac"),
+    ] {
+        let request = json!([{"platform":"test","track":{"id":1,"actual":actual},
+            "preferred":"flac","fallback":false}]);
+        for hit in [false, true] {
+            let resolved = call(engine, "__playbackResolve", request.clone());
+            assert_eq!(resolved["quality"], expected);
+            assert_eq!(resolved["requestedQuality"], "flac");
+            assert_eq!(resolved["providerKind"], "native");
+            assert_eq!(resolved["cacheHit"], hit);
+        }
+    }
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
 fn source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds() {
     let script = r#"let infoStarted=false; module.exports={platform:'Test',
         supportedQualities:['flac','128k'],

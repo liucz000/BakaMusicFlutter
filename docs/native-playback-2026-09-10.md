@@ -1,5 +1,26 @@
 # Rust playback core
 
+## iOS source compatibility update (2026-10-19)
+
+iOS now requests Rust playback preparation for initial loading, stale-cache retry
+and next-track prefetch. Large-frame FLAC uses the existing PCM path. Ordinary
+1–8 channel Vorbis also uses streaming 24-bit PCM on iOS; other platforms retain
+their existing ordinary Vorbis decoder. Sampling rate and channel count remain
+unchanged; WAVE channel order follows
+[Vorbis I section 4.3.9](https://www.xiph.org/vorbis/doc/Vorbis_I_spec.html).
+The existing treatment of unknown larger layouts remains explicit.
+
+Native resolution propagates the provider's nonempty `quality` field rather than
+always reporting the requested tier, with `requestedQuality` and `providerKind`
+retained for diagnostics and cache hits. Missing quality still falls back to the
+attempted tier; provider declarations are not independent bitstream measurements.
+
+Host tests cover Apple-policy stereo decoding, HTTP HEAD/Range, quality propagation
+and LX routing. This is not iOS device proof. A broader FLAC run stalled in the
+existing truncated-frame test; that case remains open. Import failures, missing
+provider API keys and invalid upstream URLs are separate from codec compatibility.
+See [iOS status](IOS_STATUS.md) for current validation and device follow-up.
+
 ## Implemented
 
 - Rust owns queue replacement/insertion/removal/reordering, shuffle, repeat,

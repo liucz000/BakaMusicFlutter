@@ -9,6 +9,7 @@ import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -59,7 +60,8 @@ class _Audio extends AudioPlayer {
 }
 
 class _Request {
-  _Request(this.track, this.preferred);
+  _Request(this.track, this.preferred, this.softwareFlac);
+  final bool softwareFlac;
   final String preferred;
   final Track track;
   final result = Completer<ResolvedMedia>();
@@ -86,7 +88,11 @@ class _Resolver extends QualityResolver {
     bool fallback = true,
     bool softwareFlac = false,
   }) {
-    final request = _Request(track, preferred ?? preferredQuality);
+    final request = _Request(
+      track,
+      preferred ?? preferredQuality,
+      softwareFlac,
+    );
     requests.add(request);
     return request.result.future;
   }
@@ -107,6 +113,8 @@ void main() {
   test(
     'track quality override leaves global preference and next track unchanged',
     () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       SharedPreferences.setMockInitialValues({});
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -142,11 +150,14 @@ void main() {
         Track(platform: 'test', id: 2, title: 'Next'),
       ];
       final initial = service.playQueue(tracks);
-      (await resolver.request(0)).succeed();
+      final first = await resolver.request(0);
+      expect(first.softwareFlac, isTrue);
+      first.succeed();
       await initial;
       final switching = service.switchQuality('320k');
       final selected = await resolver.request(1);
       expect(selected.preferred, '320k');
+      expect(selected.softwareFlac, isTrue);
       selected.succeed();
       await switching;
       expect(service.preferredQuality, 'master');
@@ -156,6 +167,7 @@ void main() {
       final next = service.playAt(1);
       final nextRequest = await resolver.request(2);
       expect(nextRequest.preferred, 'master');
+      expect(nextRequest.softwareFlac, isTrue);
       nextRequest.succeed();
       await next;
     },

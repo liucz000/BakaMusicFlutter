@@ -81,6 +81,58 @@ const MAP: [&str; 12] = [
 ];
 
 #[tokio::test]
+async fn apple_stereo_vorbis_uses_pcm_without_changing_rate_or_channel_count() {
+    let origin = server(include_bytes!("fixtures/vorbis2.ogg").to_vec(), false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let raw = source(&origin);
+    let ordinary = proxy.prepare_playback(raw.clone()).await.unwrap();
+    if !cfg!(target_os = "ios") {
+        assert_eq!(ordinary["url"], raw["url"]);
+    }
+    let prepared = proxy.prepare_apple_playback(raw).await.unwrap();
+    assert_eq!(prepared["playbackDecoder"], "rust-vorbis-pcm");
+    assert_eq!(prepared["audioInfo"]["sourceChannels"], 2);
+    assert_eq!(prepared["audioInfo"]["pcmChannels"], 2);
+    assert_eq!(prepared["audioInfo"]["sampleRate"], 8000);
+    assert_eq!(prepared["audioInfo"]["layoutEvidence"], "codec-default");
+    assert!(prepared.get("compatibilitySource").is_none());
+    assert_eq!(prepared["headers"], json!({}));
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let url = prepared["url"].as_str().unwrap();
+    let head = client.head(url).send().await.unwrap();
+    assert_eq!(head.headers()["content-type"], "audio/wav");
+    let full = client.get(url).send().await.unwrap().bytes().await.unwrap();
+    assert_eq!(head.headers()["content-length"], full.len().to_string());
+    assert_eq!(full.len(), 68 + 8000 * 2 * 3);
+    assert_eq!(&full[..4], b"RIFF");
+    assert_eq!(&full[40..44], &3u32.to_le_bytes());
+    assert!(full[68..].iter().any(|byte| *byte != 0));
+    assert!(
+        full[68..]
+            .chunks_exact(6)
+            .any(|frame| frame[..3] != frame[3..])
+    );
+    for (a, b) in [
+        (0, 67),
+        (69, 577),
+        (24007, 24987),
+        (full.len() - 603, full.len() - 1),
+    ] {
+        let response = client
+            .get(url)
+            .header("range", format!("bytes={a}-{b}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 206);
+        assert_eq!(&response.bytes().await.unwrap()[..], &full[a..=b]);
+    }
+}
+
+#[tokio::test]
 async fn unknown_layout_is_disclosed_and_seek_is_byte_exact() {
     exercise(FIXTURE.to_vec(), false, false, None).await;
     exercise(FIXTURE.to_vec(), true, false, None).await;

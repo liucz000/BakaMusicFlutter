@@ -69,11 +69,16 @@ lx.send(lx.EVENT_NAMES.inited, {sources: {tx: {actions: ['musicUrl'], qualitys: 
             return v;
           });
       final first = bridge.getLyric(track);
-      expect(identical(first, bridge.getLyric(track)), isTrue);
+      // The permission-checking async facade returns separate Futures. Assert
+      // shared work/results (lyricCalls below), not Future object identity.
+      final duplicate = bridge.getLyric(track);
       expect((await first).rawLrc, contains('original lyrics'));
+      expect((await duplicate).rawLrc, contains('original lyrics'));
       expect(finished, isFalse);
       final result = await playback;
       expect(result['quality'], 'master');
+      expect(result['requestedQuality'], 'master');
+      expect(result['providerKind'], 'lx');
       expect((result['source'] as Map)['url'], endsWith('/lx/master'));
       expect(result['platform'], 'QQ音乐');
       expect(await bridge.callEntry('QQ音乐', 'lyricCalls', []), 1);

@@ -394,6 +394,14 @@ impl Request<'_> {
                     self.timings.push(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
                     match prepared {
                         Ok(mut source) => {
+                            // Providers can fulfill a request at a lower quality
+                            // (e.g. a preview/SEO URL). Preserve their result rather
+                            // than labelling the stream with the requested format.
+                            let actual_quality = source["quality"]
+                                .as_str()
+                                .filter(|q| !q.trim().is_empty())
+                                .unwrap_or(&quality)
+                                .to_owned();
                             if let Some(proxy) = self.engine.media_proxy.get() {
                                 if !self.guard.cache_scope().is_null() {
                                     source = proxy.protect_playback(source, &self.guard)?;
@@ -402,7 +410,9 @@ impl Request<'_> {
                                 }
                             }
                             return Ok(
-                                json!({"source":source,"quality":quality,"track":track,"platform":provider["platform"]}),
+                                json!({"source":source,"quality":actual_quality,"requestedQuality":quality,
+                                    "providerKind":if route.is_some() { "lx" } else { "native" },
+                                    "track":track,"platform":provider["platform"]}),
                             );
                         }
                         Err(e) => last = e,
@@ -608,9 +618,18 @@ mod tests {
             &json!({"duration_ms":250001})
         ));
         assert!(same_song(&json!({}), &json!({"duration":800})));
-        assert!(same_song(&json!({"duration":"04:00"}), &json!({"interval":240})));
-        assert!(!same_song(&json!({"duration":"04:00"}), &json!({"interval":300})));
-        assert!(same_song(&json!({"duration":10800}), &json!({"duration_ms":10800000})));
+        assert!(same_song(
+            &json!({"duration":"04:00"}),
+            &json!({"interval":240})
+        ));
+        assert!(!same_song(
+            &json!({"duration":"04:00"}),
+            &json!({"interval":300})
+        ));
+        assert!(same_song(
+            &json!({"duration":10800}),
+            &json!({"duration_ms":10800000})
+        ));
         assert_eq!(
             keyword(&json!({"name":"Song","artists":[{"name":"Singer"}]})),
             "Song Singer"

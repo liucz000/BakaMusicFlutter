@@ -115,6 +115,17 @@ impl MediaProxy {
     /// Playback-only preparation, AFTER encrypted source resolution. Downloads
     /// deliberately never call this method and retain their original container.
     pub async fn prepare_playback(&self, source: Value) -> Result<Value> {
+        self.prepare_playback_inner(source, cfg!(target_os = "ios"))
+            .await
+    }
+
+    /// Explicit Apple policy also lets host tests exercise the iOS decoder path.
+    /// Standard Vorbis streams require PCM as well as large/multichannel ones.
+    pub async fn prepare_apple_playback(&self, source: Value) -> Result<Value> {
+        self.prepare_playback_inner(source, true).await
+    }
+
+    async fn prepare_playback_inner(&self, source: Value, apple: bool) -> Result<Value> {
         let raw = source["url"].as_str().ok_or("Missing media URL")?;
         let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
         if !matches!(src.scheme(), "http" | "https") || src.host_str().is_none() {
@@ -141,7 +152,9 @@ impl MediaProxy {
             _ => return Err("FLAC header request failed or timed out".into()),
         };
         if probe.get(..4) == Some(b"OggS") {
-            return self.prepare_vorbis(source, src, headers, total).await;
+            return self
+                .prepare_vorbis(source, src, headers, total, apple)
+                .await;
         }
         let mut source = source;
         if probe.get(..4) == Some(b"fLaC") && probe.len() >= 42 {

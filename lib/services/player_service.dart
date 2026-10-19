@@ -1392,7 +1392,9 @@ class PlayerService {
         preferred: preferredQuality,
         token: nativeToken,
         softwareFlac:
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+            !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS),
       );
       if (token != _playToken) return;
       if (track.isLocal) {
@@ -1439,7 +1441,9 @@ class PlayerService {
           token: nativeToken,
           fresh: true,
           softwareFlac:
-              !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+              !kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS),
         );
         if (token != _playToken) return;
         await load();
@@ -1450,7 +1454,7 @@ class PlayerService {
         category: 'playback',
         tag: 'Player',
         detail:
-            'source=${track.isLocal ? "local" : "online"}; quality=${resolved.quality}; elapsedMs=${started.elapsedMilliseconds}; cache=${resolved.diagnostics["cacheHit"]}',
+            'source=${track.isLocal ? "local" : "online"}; route=${resolved.diagnostics["providerKind"]}; requestedQuality=${resolved.diagnostics["requestedQuality"]}; quality=${resolved.quality}; decoder=${resolved.source.audioInfo["decoder"]}; elapsedMs=${started.elapsedMilliseconds}; cache=${resolved.diagnostics["cacheHit"]}',
       );
       sourceLoaded = true;
       _needsSelectedSource = false;
@@ -1547,7 +1551,9 @@ class PlayerService {
         playing: handler.player.playing,
         preferred: preferredQuality,
         softwareFlac:
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+            !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS),
       );
     }
     _listeningEvent('position', {'positionMs': position.inMilliseconds});
