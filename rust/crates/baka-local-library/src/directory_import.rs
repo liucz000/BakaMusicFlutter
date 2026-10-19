@@ -249,13 +249,13 @@ mod tests {
         std::fs::remove_file(media.path().join("one.flac")).unwrap();
         let mut session = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
         assert!(session.step(&mut library, 1).unwrap().complete);
-        assert!(!library.asset(&asset.id).unwrap().available);
+        assert!(matches!(library.asset(&asset.id), Err(Error::AssetMissing)));
         assert_eq!(
             library
                 .db
                 .query_row::<i64, _, _>("SELECT COUNT(*) FROM asset_directories", [], |r| r.get(0))
                 .unwrap(),
-            1
+            0
         );
     }
 

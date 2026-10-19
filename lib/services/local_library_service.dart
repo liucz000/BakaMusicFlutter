@@ -322,16 +322,29 @@ class LocalLibraryService {
     required String sequence,
     required List<LocalDocumentTreeEntry> entries,
     required bool complete,
-  }) async => LocalDirectoryStep.fromJson(
-    await _directoryCommand({
-      'op': 'documentTreeBatch',
-      'source': source,
-      'generation': generation,
-      'sequence': sequence,
-      'entries': entries.map((entry) => entry.toJson()).toList(growable: false),
-      'complete': complete,
-    }) as Map<String, dynamic>,
-  );
+  }) async {
+    final step = LocalDirectoryStep.fromJson(
+      await _directoryCommand({
+        'op': 'documentTreeBatch',
+        'source': source,
+        'generation': generation,
+        'sequence': sequence,
+        'entries': entries
+            .map((entry) => entry.toJson())
+            .toList(growable: false),
+        'complete': complete,
+      }) as Map<String, dynamic>,
+    );
+    _notifyScanComplete(step);
+    return step;
+  }
+
+  void _notifyScanComplete(LocalDirectoryStep step) {
+    if (!step.complete) return;
+    // Native synchronization can remove members from both retained views.
+    favoritesRevision.value++;
+    playlistsRevision.value++;
+  }
 
   /// Tree assets need the provider's display name, not a decoded URI basename.
   Future<void> bindTreeDocument(String id, int fd, String name) async {
@@ -460,7 +473,7 @@ class LocalLibraryService {
     int budget = 128,
   }) async {
     _checkSession(session);
-    return LocalDirectoryStep.fromJson(
+    final step = LocalDirectoryStep.fromJson(
       await _directoryCommand({
         'op': 'directoryStep',
         'session': session._token,
@@ -468,6 +481,8 @@ class LocalLibraryService {
         'sequence': sequence,
       }) as Map<String, dynamic>,
     );
+    _notifyScanComplete(step);
+    return step;
   }
 
   Future<void> pauseDirectoryImport(LocalDirectorySession session) async {

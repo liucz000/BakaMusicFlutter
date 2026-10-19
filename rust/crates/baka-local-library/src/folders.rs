@@ -318,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn folders_page_exact_membership_and_missing_assets_survive_reopen() {
+    fn folders_page_exact_membership_reflects_rescan_removals_after_reopen() {
         let media = tempfile::tempdir().unwrap();
         let storage = tempfile::tempdir().unwrap();
         let path = storage.path().join("library.db");
@@ -379,14 +379,11 @@ mod tests {
         let lib = Library::open(path).unwrap();
         assert_eq!(
             lib.folders_page(&source.id, None, 1).unwrap()[0].track_count,
-            2
+            1
         );
         let members = lib.folder_tracks(&source.id, root, None, 10).unwrap();
-        let missing = members
-            .iter()
-            .find(|m| m.asset.id == member.asset.id)
-            .unwrap();
-        assert!(!missing.asset.available);
-        assert!(missing.favorite);
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].asset.id, second.asset.id);
+        assert!(lib.all_favorites_page(None, None, 10).unwrap().is_empty());
     }
 }

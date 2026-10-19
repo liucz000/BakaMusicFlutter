@@ -180,6 +180,51 @@ void main() {
       await library.cancelDirectoryImport(restarted);
       await library.releaseDirectoryImport(restarted);
       expect((await library.page(source.id)).single.trackId, imported.trackId);
+
+      // Rescan is a directory synchronization: publish additions and remove
+      // deleted originals from browsing and collection membership together.
+      await library.setFavorite(
+        trackId: imported.trackId,
+        assetId: imported.id,
+        favorite: true,
+      );
+      await File.fromUri(resolved.uri).delete();
+      await File('${media.path}/added.flac').writeAsBytes(audio);
+      final favoritesRevision = LocalLibraryService.favoritesRevision.value;
+      final playlistsRevision = LocalLibraryService.playlistsRevision.value;
+      final synchronized = await library.startDirectoryImport(
+        source: source.id,
+        directory: boundDirectory,
+      );
+      sequence = '0';
+      while (true) {
+        final step = await library.stepDirectoryImport(
+          synchronized,
+          sequence: sequence,
+          budget: 1,
+        );
+        sequence = step.nextSequence;
+        if (step.complete) break;
+      }
+      await library.releaseDirectoryImport(synchronized);
+      final current = (await library.metadataPage(source.id)).single;
+      expect(current.asset.observation.locator, endsWith('added.flac'));
+      expect(current.metadata, isNotNull);
+      expect(current.asset.available, isTrue);
+      expect(await library.isFavorite(imported.trackId), isFalse);
+      expect(
+        LocalLibraryService.favoritesRevision.value,
+        greaterThan(favoritesRevision),
+      );
+      expect(
+        LocalLibraryService.playlistsRevision.value,
+        greaterThan(playlistsRevision),
+      );
+      expect(await File('${media.path}/cover.png').readAsBytes(), [0]);
+      await expectLater(
+        library.asset(imported.id),
+        throwsA(isA<RustBridgeException>()),
+      );
     },
   );
 }

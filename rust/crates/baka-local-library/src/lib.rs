@@ -16,6 +16,8 @@ mod folders;
 mod maintenance;
 mod metadata;
 mod playlists;
+#[cfg(test)]
+mod rescan_tests;
 mod sources;
 pub use albums::{AlbumCandidateEntry, AlbumGroup};
 pub use artists::ArtistSummary;
@@ -383,10 +385,17 @@ impl Library {
             }
         }
         if batch.marks_unseen_missing() {
-            tx.execute(
-                "UPDATE assets SET available=0 WHERE source_id=?1 AND seen_generation<>?2",
-                params![source, current],
-            )?;
+            if locations.is_some() {
+                // A completed directory scan is an authoritative music snapshot.
+                // Prune old omissions (including previously misindexed artwork)
+                // in this same transaction; partial/failed scans never get here.
+                maintenance::remove_unseen(&tx, source, current)?;
+            } else {
+                tx.execute(
+                    "UPDATE assets SET available=0 WHERE source_id=?1 AND seen_generation<>?2",
+                    params![source, current],
+                )?;
+            }
         }
         if let Some(locations) = locations {
             for location in locations {

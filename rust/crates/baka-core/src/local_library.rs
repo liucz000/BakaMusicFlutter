@@ -156,8 +156,9 @@ impl Batch {
     pub fn observations(&self) -> &[Observation] {
         &self.observations
     }
-    /// Only the final successfully persisted batch may mark unseen assets
-    /// missing. This is not permission to delete physical files or library IDs.
+    /// Only the final successfully persisted batch establishes unseen assets.
+    /// Storage marks generic observations missing or prunes directory records;
+    /// neither operation permits deleting physical files.
     pub fn marks_unseen_missing(&self) -> bool {
         self.enumeration_complete
     }

@@ -1,5 +1,14 @@
 # 本地音乐 P0 产品交付复盘与收尾计划
 
+## 2026-10-19：重新扫描同步新增和移除
+
+- 对应冻结 P0 的原目录扫描／来源维护：用户明确要求重新扫描同时加入新歌曲和清理旧歌曲。本次将完整目录扫描（文件系统目录及 Android SAF）的最终事务改为同步音乐快照：保留本轮识别的歌曲及其稳定 ID，移除本轮未再识别的旧记录，包含历史误收图片、删除／移动的音乐及当前扫描规则排除的条目。清理对应收藏、歌单成员、元数据及分类索引，保留歌单容器和其他来源，不修改或删除原文件，也不替换当前播放队列。
+- 部分扫描、取消、暂停、失败、权限丢失、来源离线和过期扫描不得触发清理；最终事务失败整体回滚，可重试同一批次。通用手动批次仍保留缺失记录语义。完成后刷新现有收藏和歌单视图。
+- 设备诊断：Android 17、BakaMusic 0.3.0 / 2001。Music 来源完整扫描第 7 轮有 274 条记录，异常恰为 3 张仍可读取的 JPEG（2 张隐藏缩略图、1 张封面），均无歌曲元数据；不是用户删除了三首歌，而是早期误收和后续扫描只标记缺失的组合问题。只读诊断工具已卸载，诊断产物不提交。
+- 主机验证（本提交收尾复测）：`cargo test -p baka-local-library` 为 77 通过、1 忽略；`cargo test -p baka-ffi` 为 308 通过、1 失败、5 忽略，失败项为 `playback_tests::source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds` 的 `infoStarted` 两秒等待断言，单项复测仍失败；从基线 `9237773` 导出的原始代码使用 Rust 1.99.0 单项运行也在同一断言失败，确认为本次变更前已存在的问题，另行处理；不得沿用此前 309 全通过的结果。新增覆盖完整／空目录同步、新增、历史图片、集合级联、跨来源隔离、回滚／重放／重启，以及不完整／不可用扫描保护。
+- Flutter：`D:/flutter/bin/flutter.bat test` 执行 `local_directory_import_test.dart`、`android_local_directory_test.dart`、`local_import_controller_test.dart`、`local_library_service_test.dart`、`local_playlist_service_test.dart`、`local_all_favorites_test.dart`、`local_collection_stability_test.dart`，32 项通过；服务及目录导入测试文件的 `flutter analyze` 无问题。收藏／歌单级联和完成通知有主机回归，保留中的收藏／歌单页面即时刷新尚无完整实机证据。
+- 修复版实机闭环：Music 第 9 轮完整扫描为 272 首（包含临时 WAV），第 10 轮移除测试音频并重扫后为 271 首，来源 complete / available；对比最初 274 条记录，仅历史误收的 3 张 JPEG 退出索引，原有 271 首的 asset / track ID 全部不变，缺失或无元数据记录为 0。测试 WAV 已确认不存在，只读诊断 APK 已卸载；截图、数据库身份及诊断报告留在仓库外，不提交。本次不扩展 P0，也不据此关闭其他待验收项。
+
 ## 2026-10-18：本地四页收听流程整合
 
 - 对应已有 P0「添加原目录→找到音乐→播放完整结果→整理收藏→维护来源」门槛，不扩展新的 P1 能力。此前目录移除、缺失清理和扫描提示修复见 `2fbab94`；本提交完成全部音乐默认范围、跨目录分类、根列表播放全部、首页与共享歌单空态的产品整合。

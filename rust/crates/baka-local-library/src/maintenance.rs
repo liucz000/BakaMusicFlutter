@@ -1,6 +1,36 @@
 use super::{Error, Library, Result, sources};
 use rusqlite::{TransactionBehavior, params};
 
+/// Called only within the successful final directory-batch transaction. Remove
+/// index references, never source files, other sources, or playlist containers.
+pub(super) fn remove_unseen(
+    transaction: &rusqlite::Transaction<'_>,
+    source: &str,
+    generation: i64,
+) -> Result<()> {
+    for table in ["favorites", "playlist_entries"] {
+        transaction.execute(
+            &format!(
+                "DELETE FROM {table} WHERE track_id IN (
+                    SELECT t.id FROM tracks t JOIN assets a ON a.id=t.asset_id
+                    WHERE a.source_id=?1 AND a.seen_generation<>?2)"
+            ),
+            params![source, generation],
+        )?;
+    }
+    transaction.execute(
+        "DELETE FROM tracks WHERE asset_id IN (
+            SELECT id FROM assets WHERE source_id=?1 AND seen_generation<>?2)",
+        params![source, generation],
+    )?;
+    // Metadata, artists, albums and directory memberships cascade from assets.
+    transaction.execute(
+        "DELETE FROM assets WHERE source_id=?1 AND seen_generation<>?2",
+        params![source, generation],
+    )?;
+    Ok(())
+}
+
 impl Library {
     pub fn was_source_removed(&self, kind: &str, grant_ref: &str) -> Result<bool> {
         Ok(self.db.query_row(

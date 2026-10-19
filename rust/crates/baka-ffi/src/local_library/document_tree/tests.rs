@@ -275,14 +275,10 @@ fn interrupted_and_cancelled_scans_keep_unseen_originals_until_a_successful_fina
             true,
         )
         .unwrap();
-    assert!(
-        !owner
-            .library(&handle)
-            .unwrap()
-            .asset(&second.id)
-            .unwrap()
-            .available
-    );
+    assert!(matches!(
+        owner.library(&handle).unwrap().asset(&second.id),
+        Err(baka_local_library::Error::AssetMissing)
+    ));
 }
 #[test]
 fn bad_scope_or_descriptor_never_publishes_a_partial_batch() {
@@ -450,6 +446,109 @@ fn recognized_audio_only_and_bounded_batches_do_not_turn_non_audio_into_tracks()
             )
             .unwrap_err(),
         "local_library_document_tree_invalid_batch"
+    );
+}
+
+#[test]
+fn tree_rescan_adds_music_and_removes_deleted_and_legacy_non_audio_records() {
+    let (_db, media, mut owner, handle, path) = setup();
+    let original = std::fs::read(&path).unwrap();
+    let cover_path = media.path().join("cover.jpg");
+    std::fs::write(&cover_path, b"legacy cover, not audio").unwrap();
+    let cover_uri = format!("{TWO}-cover");
+    let new_uri = format!("{ONE}-new");
+    let (source, generation) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![
+                entry(&path, ONE, "One.wav"),
+                entry(&path, TWO, "Deleted.wav"),
+            ],
+            true,
+        )
+        .unwrap();
+    let keep = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, ONE)
+        .unwrap();
+    let deleted = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, TWO)
+        .unwrap();
+    // Simulate a historical importer that admitted image files without tags.
+    let (_, legacy_generation) = start(&mut owner, &handle);
+    let legacy = [&*cover_uri, ONE, TWO]
+        .iter()
+        .map(|uri| documents::observation(&File::open(&path).unwrap(), uri).unwrap())
+        .collect();
+    owner
+        .library(&handle)
+        .unwrap()
+        .commit_batch(
+            &source,
+            counter(&legacy_generation).unwrap(),
+            0,
+            legacy,
+            true,
+        )
+        .unwrap();
+    let (_, generation) = start(&mut owner, &handle);
+    let first = owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![
+                entry(&path, ONE, "One.wav"),
+                entry(&path, &new_uri, "New.wav"),
+                entry(&cover_path, &cover_uri, "cover.jpg"),
+            ],
+            false,
+        )
+        .unwrap();
+    assert_eq!(first["imported"], 2);
+    assert_eq!(first["skipped"], 1);
+    assert!(owner.library(&handle).unwrap().asset(&deleted.id).is_ok());
+    owner
+        .import_document_tree_batch(&handle, &source, &generation, "1", vec![], true)
+        .unwrap();
+    let library = owner.library(&handle).unwrap();
+    assert_eq!(library.page(&source, None, 10).unwrap().len(), 2);
+    assert_eq!(library.asset_by_locator(&source, ONE).unwrap().id, keep.id);
+    assert!(
+        library
+            .asset_by_locator(&source, &new_uri)
+            .unwrap()
+            .available
+    );
+    assert!(matches!(
+        library.asset(&deleted.id),
+        Err(baka_local_library::Error::AssetMissing)
+    ));
+    assert!(matches!(
+        library.asset_by_locator(&source, &cover_uri),
+        Err(baka_local_library::Error::AssetMissing)
+    ));
+    assert_eq!(
+        library
+            .metadata_page(&source, None, 10)
+            .unwrap()
+            .iter()
+            .filter(|e| e.metadata.is_some())
+            .count(),
+        2
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(
+        std::fs::read(&cover_path).unwrap(),
+        b"legacy cover, not audio"
     );
 }
 #[test]
