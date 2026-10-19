@@ -318,7 +318,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
   }
 
   private func presenter() -> UIViewController? {
-    guard let viewController = registrar.viewController(), viewController.viewIfLoaded?.window != nil,
+    guard let viewController = registrar.viewController, viewController.viewIfLoaded?.window != nil,
       viewController.presentedViewController == nil else { return nil }
     return viewController
   }

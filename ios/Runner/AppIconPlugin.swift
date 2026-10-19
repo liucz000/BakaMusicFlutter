@@ -46,7 +46,7 @@ final class AppIconPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
     }
     // Resolve at call time: an implicit engine can register before its scene's
     // FlutterViewController has attached. No keyWindow/single-scene assumption.
-    guard let presenter = registrar.viewController(),
+    guard let presenter = registrar.viewController,
       presenter.viewIfLoaded?.window != nil,
       presenter.presentedViewController == nil
     else {

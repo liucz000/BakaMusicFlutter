@@ -26,7 +26,7 @@ final class SharePlugin: NSObject, FlutterPlugin, UIAdaptivePresentationControll
       return
     }
     guard let args = call.arguments as? [String: Any], let message = args["message"] as? String, !message.isEmpty,
-      let presenter = registrar.viewController(), presenter.viewIfLoaded?.window != nil,
+      let presenter = registrar.viewController, presenter.viewIfLoaded?.window != nil,
       presenter.presentedViewController == nil else {
       result(false)
       return

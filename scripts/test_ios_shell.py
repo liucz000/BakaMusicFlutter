@@ -85,7 +85,7 @@ class IosShellTests(unittest.TestCase):
         plugin = (IOS / "Runner/AppIconPlugin.swift").read_text()
         for contract in ("UIDocumentPickerViewController(forExporting:", "asCopy: true",
                          "documentPickerWasCancelled", "presentationControllerDidDismiss",
-                         "registrar.viewController()", 'finish("cancelled")'):
+                         "registrar.viewController", 'finish("cancelled")'):
             self.assertIn(contract, plugin)
         self.assertNotIn("setAlternateIconName", plugin)
         project = (IOS / "Runner.xcodeproj/project.pbxproj").read_text()
