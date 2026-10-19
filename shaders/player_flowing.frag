@@ -4,6 +4,10 @@
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uPixelRatio;
+// Frame-constant cos/sin pairs; uSlide is unscaled sin/cos for its two axes.
+uniform vec2 uPrimaryRotation;
+uniform vec2 uSecondaryRotation;
+uniform vec2 uSlide;
 uniform sampler2D uArtwork;
 
 out vec4 fragColor;
@@ -12,9 +16,9 @@ float screenNoise(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-vec2 flowUv(vec2 point, float angle, vec2 offset) {
-    float cosine = cos(angle);
-    float sine = sin(angle);
+vec2 flowUv(vec2 point, vec2 rotation, vec2 offset) {
+    float cosine = rotation.x;
+    float sine = rotation.y;
     vec2 rotated = mat2(cosine, -sine, sine, cosine) * point;
     return 0.5 + 0.46 * sin(rotated + offset);
 }
@@ -28,11 +32,11 @@ void main() {
         sin(point.y * 1.2 + time * 0.23) + sin(point.x * 0.7 - time * 0.17),
         cos(point.x * 1.1 - time * 0.19) + cos(point.y * 0.8 + time * 0.21)
     ) * 0.32;
-    vec2 slide = vec2(sin(time * 0.13), cos(time * 0.11)) * 0.65;
-    vec3 primary = texture(uArtwork, flowUv(point + warp, time * 0.075, slide)).rgb;
+    vec2 slide = uSlide * 0.65;
+    vec3 primary = texture(uArtwork, flowUv(point + warp, uPrimaryRotation, slide)).rgb;
     vec3 secondary = texture(
         uArtwork,
-        flowUv(point * 0.85 - warp.yx, -time * 0.055 + 2.1, -slide.yx)
+        flowUv(point * 0.85 - warp.yx, uSecondaryRotation, -slide.yx)
     ).rgb;
     float blend = 0.5 + 0.28 * sin(time * 0.16 + point.x * 0.7 + point.y * 0.5);
     vec3 color = mix(primary, secondary, blend);

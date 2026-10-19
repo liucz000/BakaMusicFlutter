@@ -1,5 +1,30 @@
 # 性能优化记录
 
+## 2026-10-19：流光背景按帧预计算旋转与漂移
+
+优先处理 `player_flowing.frag` 中只依赖时间的计算：两层旋转的 sin/cos 和漂移的 sin/cos 共 6 次，由 `FlowingArtworkPainter` 每次绘制计算一次，通过 uniforms 传入。源码中的逐像素三角函数标量求值从 15 次减为 9 次；这不是 GPU 帧耗时下降 40% 的承诺，实际收益还取决于后端编译、纹理读取和其他渲染工作。
+
+- 保留全屏输出分辨率、600×600 预处理纹理、两次纹理采样、空间 warp、流速、混合、暗角、物理像素抖动和暂停／恢复时钟。未采用低分辨率中间图，也未改变歌词布局、逐字动效或光晕。
+- 用可复用的 Float32List 保存时间、阶段常量和相位，保留原单精度输入及运算舍入，避免 Dart double 相位在长时间累计后偏离 Shader 的 uTime。CPU 与光栅后端的三角函数近似仍有微小差异，不声称逐字节等价。
+- 冻结 `f5de2ef` 的原 Shader 作为测试夹具，由当前 Flutter SDK 的 impellerc 编译到测试资产目录，不加入生产 pubspec。修改前先验证两条路径的像素完全一致；修改后比较两种合成封面经过真实背景预处理后的输出，覆盖横／竖／方形、1×／2×／3× 密度、60／120 Hz 起始帧以及累计 1／6／24 小时。新增实际全屏尺寸的横竖屏对照，并检查完全不透明。
+- 小尺寸矩阵的最大单通道差为 3 个 8 位色阶，最大平均 RGB 绝对差为 0.00875 个色阶；测试同时限制局部误差与平均误差。未经预处理的锐利纹理会在最近邻采样边界放大浮点差异，不将该改动描述为任意输入纹理的严格像素等价。
+- 1200×2607／2607×1200 的完整离屏帧，平均 RGB 绝对差分别为 0.003815／0.004363 个色阶，最大为 4；竖屏 3128400 个像素中只有 1 个达到 4。前后 PNG 及 64 倍差分图未见整体形态或配色变化，保留浮点近似差异；这仍是合成封面主机画面对照。
+
+Windows 主机（Flutter 3.47.7 / Dart 3.13.5）成对计时：600×600 预处理纹理，3 次预热后交替执行 7 组取中位数，包含 uniforms、录制、软件光栅和像素读回，不设置耗时通过阈值。
+
+| 输出尺寸 | 冻结原 Shader | 按帧预计算后 |
+| --- | --- | --- |
+| 1200×2607 | 1498.744 ms | 1327.950 ms |
+| 2607×1200 | 1451.459 ms | 1346.873 ms |
+
+这是主机离屏软件渲染测量，不能换算为 Android GPU 帧率或耗电收益。独立 Android arm64 Profile 探针 APK 已构建；设备安装返回 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`，探针未运行，未获得真机 GPU 或完整播放页视觉证据。探针使用独立包名；设备证据仍待补充。
+
+复现：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOW_SHADER_BENCHMARK=true test/flowing_shader_equivalence_test.dart`。计时默认跳过；另加 `--dart-define=BAKA_FLOW_SHADER_ARTIFACTS=true` 可将预处理输入及全屏前后 PNG 导出到忽略跟踪的 `artifacts/flowing-shader/`，截图编码不计入基准。
+
+最终验证：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOW_SHADER_ARTIFACTS=true test/flowing_shader_equivalence_test.dart test/flowing_artwork_surface_test.dart test/flowing_background_loading_test.dart test/flowing_background_test.dart test/flowing_background_warp_test.dart test/flowing_background_blur_test.dart test/flowing_background_overlay_test.dart`：133 项通过，4 项手动计时跳过。两个变更 Dart 文件定向 analyze、格式检查与 `git diff --check` 通过。
+
+后续顺序：先优化歌词尺寸测量的数据复用／重复文本缓存，保持精确行高和滚动锚点；再评估逐字绘制合批与光晕缓存。低分辨率背景中间渲染单独做画面与 GPU 对照，不作为本次优化的一部分。
+
 ## 2026-10-19：播放进度拖动局部刷新
 
 将播放页的拖动预览状态下沉到 `PlayerProgress`。拖动只重建滑块和时间标签，松手通过回调提交一次 seek；播放页继续负责歌词时间线重定位。正常播放的位置 tick 仍只重建滑块，时间标签保持按显示秒数更新。
