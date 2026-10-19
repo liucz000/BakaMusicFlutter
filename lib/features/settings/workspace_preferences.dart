@@ -51,52 +51,55 @@ class _WorkspacePreferencesState extends State<WorkspacePreferences> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             MiuixSmallTitle(tr('工作区')),
-            BakaCard(
-              key: const ValueKey('workspace-settings-card'),
-              insideMargin: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: WorkspaceModeControl(
-                      runtime: scope.runtime,
-                      player: scope.player,
-                      activeDownloads: scope.activeDownloads,
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    indent: 16,
-                    endIndent: 16,
-                    color: theme.colors.dividerLine,
-                  ),
-                  MiuixSwitchPreference(
-                    key: const ValueKey('workspace-startup-preference'),
-                    title: tr('记住上次工作区'),
-                    summary: tr('关闭时默认从在线音乐启动；开启后记住上次使用的工作区。'),
-                    value:
-                        snapshot!.startupMode ==
-                        WorkspaceStartupMode.rememberLast,
-                    enabled:
-                        !_saving &&
-                        !scope.runtime.busy &&
-                        scope.runtime.operational,
-                    onChanged: (value) => _save(scope.runtime, value),
-                  ),
-                  if (_failed)
+            AbsorbPointer(
+              key: const ValueKey('workspace-settings-save-guard'),
+              // Block duplicate input without flashing the disabled palette.
+              absorbing: _saving || scope.runtime.busy,
+              child: BakaCard(
+                key: const ValueKey('workspace-settings-card'),
+                insideMargin: EdgeInsets.zero,
+                child: Column(
+                  children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          tr('工作区设置保存失败'),
-                          style: theme.textStyles.footnote1.copyWith(
-                            color: theme.colors.error,
+                      padding: const EdgeInsets.all(16),
+                      child: WorkspaceModeControl(
+                        runtime: scope.runtime,
+                        player: scope.player,
+                        activeDownloads: scope.activeDownloads,
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: theme.colors.dividerLine,
+                    ),
+                    MiuixSwitchPreference(
+                      key: const ValueKey('workspace-startup-preference'),
+                      title: tr('记住上次工作区'),
+                      summary: tr('关闭时默认从在线音乐启动；开启后记住上次使用的工作区。'),
+                      value:
+                          snapshot!.startupMode ==
+                          WorkspaceStartupMode.rememberLast,
+                      enabled:
+                          !scope.runtime.switching && scope.runtime.operational,
+                      onChanged: (value) => _save(scope.runtime, value),
+                    ),
+                    if (_failed)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            tr('工作区设置保存失败'),
+                            style: theme.textStyles.footnote1.copyWith(
+                              color: theme.colors.error,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

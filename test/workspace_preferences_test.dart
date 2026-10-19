@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/settings/workspace_preferences.dart';
@@ -11,6 +12,7 @@ import 'package:baka_music/services/workspace_startup.dart';
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/widgets/workspace_controls_scope.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,6 +26,30 @@ class _Player extends Fake implements PlayerService {
 }
 
 void main() {
+  Future<List<int>> modePixels(WidgetTester tester) async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('workspace-card-paint')),
+    );
+    final rect = tester.getRect(find.byType(SegmentedButton<WorkspaceMode>));
+    final origin = boundary.localToGlobal(Offset.zero);
+    final image = await boundary.toImage();
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final pixels = bytes!.buffer.asUint8List();
+      final x = (rect.left - origin.dx).round();
+      final y = (rect.top - origin.dy).round();
+      return [
+        for (var row = y; row < y + rect.height.floor(); row++)
+          ...pixels.sublist(
+            (row * image.width + x) * 4,
+            (row * image.width + x + rect.width.floor()) * 4,
+          ),
+      ];
+    } finally {
+      image.dispose();
+    }
+  }
+
   for (final fail in [false, true]) {
     testWidgets(
       'shared workspace card persists before adopting startup choice: fail=$fail',
@@ -81,7 +107,10 @@ void main() {
                     player: player,
                     activeDownloads: downloads,
                     child: const SingleChildScrollView(
-                      child: WorkspacePreferences(),
+                      child: RepaintBoundary(
+                        key: ValueKey('workspace-card-paint'),
+                        child: WorkspacePreferences(),
+                      ),
                     ),
                   ),
                 ),
@@ -110,6 +139,11 @@ void main() {
             final epoch = policy.snapshot!.epoch;
             final card = find.byKey(const ValueKey('workspace-settings-card'));
             final cardRect = tester.getRect(card);
+            final beforePixels = await modePixels(tester);
+            final titleColor = tester
+                .widget<Text>(find.text(tr('记住上次工作区')))
+                .style!
+                .color;
             entered = Completer<void>();
             release = Completer<void>();
             failWrite = fail;
@@ -129,8 +163,32 @@ void main() {
             );
             expect(
               tester.widget<MiuixSwitchPreference>(preference).enabled,
-              false,
+              true,
             );
+            expect(
+              tester
+                  .widget<AbsorbPointer>(
+                    find.byKey(const ValueKey('workspace-settings-save-guard')),
+                  )
+                  .absorbing,
+              true,
+            );
+            for (final milliseconds in [0, 16, 80, 200]) {
+              await tester.pump(Duration(milliseconds: milliseconds));
+              expect(await modePixels(tester), beforePixels);
+              expect(
+                tester.widget<Text>(find.text(tr('记住上次工作区'))).style!.color,
+                titleColor,
+              );
+              expect(
+                tester.widget<MiuixSwitch>(find.byType(MiuixSwitch)).enabled,
+                true,
+              );
+            }
+            await tester.tap(find.text(tr('记住上次工作区')), warnIfMissed: false);
+            await tester.pump();
+            expect(runtime.mode, WorkspaceMode.local);
+            expect(starts, 0);
             release.complete();
             for (var i = 0; i < 200 && runtime.busy; i++) {
               await Future<void>.delayed(const Duration(milliseconds: 5));

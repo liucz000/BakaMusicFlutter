@@ -90,7 +90,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
         if (widget.runtime.policy.snapshot?.onlineUnlocked != true) {
           return const SizedBox.shrink();
         }
-        final busy = _requesting || widget.runtime.busy;
+        final switching = _requesting || widget.runtime.switching;
         final theme = MiuixTheme.of(context);
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -112,7 +112,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
               ],
               selected: {widget.runtime.mode},
               showSelectedIcon: false,
-              onSelectionChanged: busy || !widget.runtime.operational
+              onSelectionChanged: switching || !widget.runtime.operational
                   ? null
                   : (value) => _switch(value.single),
               style: ButtonStyle(
@@ -135,7 +135,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
                 textStyle: WidgetStatePropertyAll(theme.textStyles.button),
               ),
             ),
-            if (_requesting || widget.runtime.switching)
+            if (switching)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Semantics(
