@@ -32,6 +32,7 @@ import 'ui/system_bars.dart';
 import 'ui/wallpaper/wallpaper_settings.dart';
 import 'core/frame_diagnostics.dart';
 import 'core/startup_trace.dart';
+import 'core/app_log.dart';
 import 'core/startup_tasks.dart';
 import 'desktop_lyrics/desktop_lyric_service.dart';
 import 'services/bluetooth_lyric_service.dart';
@@ -55,6 +56,8 @@ Future<void> main() async {
   StartupTrace.begin();
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
+  installAppLogHooks();
+  await AppLog.instance.initialize();
   await ExternalDocumentInbox.instance.initialize();
   await AndroidOriginalMusicInbox.instance.initialize();
   // Restore branding before the first Flutter frame, avoiding a flash of the
@@ -111,7 +114,14 @@ Future<void> main() async {
         StartupTrace.mark('profileError', extra: {'error': '$error'});
       }
     }
-  } catch (error) {
+  } catch (error, stack) {
+    AppLog.instance.record(
+      '启动失败',
+      level: 'ERROR',
+      tag: 'Startup',
+      error: error,
+      stack: stack,
+    );
     runApp(BootstrapErrorApp(error: error));
     StartupTrace.mark('bootstrapError', extra: {'error': '$error'});
   }

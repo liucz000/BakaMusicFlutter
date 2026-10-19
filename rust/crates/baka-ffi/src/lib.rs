@@ -183,6 +183,7 @@ fn record_startup(engine: &BakaEngine, profile: StartupProfile) {
 
 thread_local! { static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) }; }
 fn set_last_error(message: String) {
+    baka_logging::record("ERROR", "native", "FFI", &message, "");
     LAST_ERROR.with(|slot| *slot.borrow_mut() = message);
 }
 fn take_last_error() -> String {
@@ -2204,5 +2205,22 @@ mod lyric_motion_tests {
         assert!((baka_lyric_spring(0., 20., 300., 40., 0) - 20.).abs() < 1e-8);
         assert!((baka_lyric_spring(0., 20., 300., 40., 1) - 40.).abs() < 1e-8);
         assert!((baka_lyric_spring(3., 20., 300., 40., 0) - 300.).abs() < 0.001);
+    }
+}
+
+/// Process-wide diagnostics, independent of plugin/workspace engine lifetime.
+/// # Safety
+/// `input` must point to a null-terminated UTF-8 JSON command.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_diagnostics(input: *const c_char) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| {
+        let input = unsafe { read_str(input, "diagnostics") }?;
+        let value: serde_json::Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+        let output = baka_logging::command(&value)?;
+        to_c_string(output.to_string())
+    });
+    match result {
+        Ok(Ok(value)) => value,
+        _ => std::ptr::null_mut(),
     }
 }

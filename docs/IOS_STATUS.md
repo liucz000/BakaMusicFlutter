@@ -1080,3 +1080,16 @@
 - 主机阶段：Rust 本地库专项 12 项、Flutter 封面/解析器/播放回归 5 项通过，定向 analyze 零问题。Apple 编译、设备封面效果、免费账户签名续签及既有 parity 仍待验证。
 
 - 收尾：Android Rust 库构建成功，APK 资源压缩受宿主 C 盘空间不足阻碍，未新安装。曲库批量封面、目录图和歌词仍待完成；共享实现不代表 iOS 已接平台导入或通过设备验证。
+
+
+## 共享诊断日志（2026-10-19，已实现，待 Apple/设备验证）
+
+- 已实现（this commit）：Rust 有界持久化日志/异常归档与异步写入线程；Flutter
+  运行异常、启动、播放、扫描、下载、插件及网络诊断；本地/在线设置共用日志页。
+  新增 baka_diagnostics ABI，已同步 C 头文件和 RunnerTests 静态链接符号清单。
+- 主机验证：Flutter 相关回归 52 项通过，最终日志/导航调整后 8 项复跑通过；
+  Rust 相关 18 项通过，baka-logging clippy 与 baka-ffi 构建通过；变更 Dart analyze
+  无问题，ios_ffi.py check 验证 43 个生产符号。完整命令/边界见 docs/LOGGING.md。
+- 待验证：在 Apple 主机重建包含新 ABI 的 XCFramework，验证 Release 静态链接、
+  真机异常保留和 Files 导出；本次 Windows 检查不是 Apple/设备证据。
+  其他 parity 与免费账户签名/续签限制继续按本文件原有记录保留。

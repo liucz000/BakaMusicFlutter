@@ -21,6 +21,7 @@ import '../../services/bluetooth_lyric_service.dart';
 import '../../services/background_playback.dart';
 import '../settings/workspace_preferences.dart';
 import '../settings/about_page.dart';
+import '../settings/log_page.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
 
 /// Local settings never instantiate the legacy plugin/download settings owner.
@@ -118,15 +119,20 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
           MiuixSmallTitle(tr('关于')),
           BakaCard(
             insideMargin: EdgeInsets.zero,
-            child: MiuixArrowPreference(
-              title: 'BakaMusic',
-              summary: tr('版本与应用信息'),
-              onClick: () => Navigator.of(context).push(
-                AdaptivePageRoute<void>(
-                  settings: const RouteSettings(name: '/about'),
-                  builder: (_) => const AboutPage(),
+            child: Column(
+              children: [
+                const LogPreference(),
+                MiuixArrowPreference(
+                  title: 'BakaMusic',
+                  summary: tr('版本与应用信息'),
+                  onClick: () => Navigator.of(context).push(
+                    AdaptivePageRoute<void>(
+                      settings: const RouteSettings(name: '/about'),
+                      builder: (_) => const AboutPage(),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],

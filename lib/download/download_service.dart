@@ -17,6 +17,7 @@ import '../data/model/models.dart';
 import '../data/model/music_video.dart';
 import 'video_download.dart';
 import 'audio_download.dart';
+import '../core/app_log.dart';
 import '../rust/bridge.dart';
 import '../rust/download_quality.dart';
 import '../services/quality_resolver.dart';
@@ -1253,6 +1254,16 @@ class DownloadService {
   }
 
   void _update(DownloadTask task) {
+    final previous = _tasks[task.id];
+    if (previous?.state != task.state) {
+      AppLog.instance.record(
+        '下载状态：${task.state.name}',
+        level: task.state == DownloadTaskState.failed ? 'ERROR' : 'INFO',
+        category: 'download',
+        tag: 'Download',
+        detail: task.error,
+      );
+    }
     _tasks[task.id] = task;
     _notify();
   }

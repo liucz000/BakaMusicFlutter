@@ -703,6 +703,7 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
 
     for level in ["log", "info", "warn", "error", "debug"] {
         let logs = logs.clone();
+        let diagnostic_tag = id.as_str().to_string();
 
         let f = Function::new(ctx.clone(), move |args: Rest<Coerced<String>>| {
             let body = args
@@ -710,6 +711,7 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
                 .map(|arg| arg.0.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
+            baka_logging::record(level, "plugin", &diagnostic_tag, &body, "");
             let line = format!("{level}: {body}");
 
             // Mirror to stderr so a hanging plugin still shows progress.

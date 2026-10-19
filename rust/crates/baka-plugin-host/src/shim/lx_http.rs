@@ -138,12 +138,28 @@ impl LxHttp {
         } else if let Some(body) = config.body {
             request = request.body(body);
         }
-        let mut response = request
-            .headers(headers)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
+        let diagnostic_start = std::time::Instant::now();
+        let mut response = request.headers(headers).send().await.map_err(|e| {
+            baka_logging::record("WARN", "network", "LX", "Transport failed", &e.to_string());
+            e.to_string()
+        })?;
         let status = response.status();
+        baka_logging::record(
+            if status.as_u16() >= 400 {
+                "WARN"
+            } else {
+                "INFO"
+            },
+            "network",
+            "LX",
+            &format!(
+                "{} HTTP {} headers received in {} ms",
+                config.method,
+                status.as_u16(),
+                diagnostic_start.elapsed().as_millis()
+            ),
+            "",
+        );
         let mut headers = BTreeMap::<String, String>::new();
         for (name, value) in response.headers() {
             let entry = headers.entry(name.to_string()).or_default();

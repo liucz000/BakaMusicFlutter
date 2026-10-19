@@ -6,6 +6,23 @@ pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, Strin
         .call_entry("getLyric", args)
         .await
         .map_err(|e| e.to_string());
+    match &original {
+        Err(error) => baka_logging::record(
+            "WARN",
+            "lyrics",
+            "LyricRequest",
+            "Lyric request failed",
+            error,
+        ),
+        Ok(value) if !has_lyrics(value) => baka_logging::record(
+            "INFO",
+            "lyrics",
+            "LyricRequest",
+            "No lyrics; checking metadata fallback",
+            "",
+        ),
+        _ => baka_logging::record("INFO", "lyrics", "LyricRequest", "Lyrics resolved", ""),
+    }
     if original.as_ref().is_ok_and(has_lyrics) {
         return original;
     }

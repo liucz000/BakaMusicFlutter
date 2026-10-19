@@ -18,6 +18,7 @@ typedef struct BakaEngine BakaEngine;
 char * baka_call(BakaEngine * engine, const char * platform, const char * entry, const char * args_json);
 char * baka_collection_order(const char * input);
 double baka_desktop_lyric_clock(double position, double age, double speed, double duration);
+char * baka_diagnostics(const char * input);
 char * baka_download_quality_order(const char * input);
 char * baka_download_state_transition(const char * input);
 void baka_engine_free(BakaEngine * engine);

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../rust/bridge.dart';
+import '../core/app_log.dart';
 import 'local_import_controller.dart';
 import 'local_library_service.dart';
 import 'local_media_resolver.dart';
@@ -47,6 +48,17 @@ class LocalMusicSession extends ChangeNotifier {
 
   void _onImport() {
     final phase = importer.phase;
+    if (phase != _lastPhase) {
+      AppLog.instance.record(
+        '音乐扫描：${phase.name}',
+        level: phase == LocalImportPhase.error ? 'ERROR' : 'INFO',
+        category: 'library',
+        tag: 'LocalScan',
+        error: importer.error,
+        detail:
+            'examined=${importer.examined}, imported=${importer.imported}, skipped=${importer.skipped}',
+      );
+    }
     if (phase != _lastPhase &&
         (phase == LocalImportPhase.complete ||
             phase == LocalImportPhase.cancelled ||

@@ -21,6 +21,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/model/models.dart';
+import '../core/app_log.dart';
 import '../rust/bridge.dart';
 import '../player/flowing_background.dart';
 import '../player/artwork_network.dart';
@@ -493,6 +494,17 @@ class PlayerService {
     // 播完自动接续（completed 是 just_audio 的可靠结束语义）。
     handler.player.processingStateStream.listen((state) {
       if (state == ProcessingState.completed) _onTrackEnded();
+    });
+    playbackError.addListener(() {
+      final error = playbackError.value;
+      if (error != null) {
+        AppLog.instance.record(
+          error,
+          level: 'ERROR',
+          category: 'playback',
+          tag: 'Player',
+        );
+      }
     });
     handler.player.errorStream.listen((error) {
       if (_pendingPlaybackToken != null || _needsSelectedSource) return;
@@ -1433,6 +1445,13 @@ class PlayerService {
         await load();
       }
       if (token != _playToken) return;
+      AppLog.instance.record(
+        '播放源已载入',
+        category: 'playback',
+        tag: 'Player',
+        detail:
+            'source=${track.isLocal ? "local" : "online"}; quality=${resolved.quality}; elapsedMs=${started.elapsedMilliseconds}; cache=${resolved.diagnostics["cacheHit"]}',
+      );
       sourceLoaded = true;
       _needsSelectedSource = false;
       handler.updateTrackMetadata(displayTrack);

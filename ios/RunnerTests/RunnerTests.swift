@@ -29,6 +29,7 @@ class RunnerTests: XCTestCase {
     "baka_call",
     "baka_collection_order",
     "baka_desktop_lyric_clock",
+    "baka_diagnostics",
     "baka_download_quality_order",
     "baka_download_state_transition",
     "baka_engine_free",

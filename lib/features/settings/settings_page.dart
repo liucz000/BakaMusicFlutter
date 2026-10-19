@@ -41,6 +41,7 @@ import 'sleep_timer_preference.dart';
 import 'appearance_preferences.dart';
 import 'workspace_preferences.dart';
 import 'about_page.dart';
+import 'log_page.dart';
 import 'track_tap_preference.dart';
 import 'audio_mixing_preference.dart';
 import '../../services/audio_mixing_settings.dart';
@@ -861,6 +862,7 @@ class _SettingsPageState extends State<SettingsPage> {
           insideMargin: EdgeInsets.zero,
           child: Column(
             children: [
+              const LogPreference(),
               MiuixArrowPreference(
                 title: 'BakaMusic',
                 summary: _version.isEmpty

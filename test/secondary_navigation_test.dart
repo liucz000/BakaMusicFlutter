@@ -5,6 +5,7 @@ import 'dart:ui' show ImageByteFormat;
 import 'package:flutter/rendering.dart';
 import 'package:baka_music/ui/app.dart';
 import 'package:baka_music/features/settings/about_page.dart';
+import 'package:baka_music/features/settings/log_page.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 
 import 'package:baka_music/data/db/library_db.dart';
@@ -114,6 +115,7 @@ void main() {
         ('设置', find.text('插件管理')),
         ('设置', find.text('下载管理')),
         ('设置', find.text('BakaMusic')),
+        ('设置', find.text('日志')),
         ('音乐库', find.byTooltip('导入歌单')),
         ('音乐库', find.byTooltip('通过 ID 播放')),
       ]) {
@@ -169,7 +171,21 @@ void main() {
           });
         }
         try {
-          navigator.pop();
+          if (find.byType(LogPage).evaluate().isNotEmpty) {
+            await tester.ensureVisible(find.text('清空记录'));
+            await tester.tap(find.text('清空记录'));
+            await settle(tester);
+            await tester.binding.handlePopRoute();
+            await settle(tester);
+            expect(
+              find.byType(LogPage),
+              findsOneWidget,
+              reason: 'back dismisses the popup before leaving logs',
+            );
+            await tester.binding.handlePopRoute();
+          } else {
+            navigator.pop();
+          }
           await tester.pump();
           await tester.pump(const Duration(seconds: 1));
           if (tab == '音乐库') {

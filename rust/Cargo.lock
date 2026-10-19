@@ -207,6 +207,7 @@ dependencies = [
  "axum",
  "baka-core",
  "baka-local-library",
+ "baka-logging",
  "baka-plugin-host",
  "baka-proxy",
  "base64",
@@ -245,12 +246,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "baka-logging"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "baka-plugin-host"
 version = "0.1.0"
 dependencies = [
  "aes",
  "axum",
  "baka-core",
+ "baka-logging",
  "base64",
  "cbc",
  "encoding_rs",

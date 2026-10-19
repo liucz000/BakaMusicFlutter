@@ -1,4 +1,5 @@
 import 'startup_trace.dart';
+import 'app_log.dart';
 
 /// Observe errors as soon as independent startup tasks are launched. Callers
 /// await every guarded task before publishing services or rethrowing the first
@@ -10,8 +11,17 @@ class StartupTasks {
   Future<T?> guard<T>(String phase, Future<T> Function() body) =>
       StartupTrace.stage(phase, () async {
         try {
-          return await body();
+          final result = await body();
+          AppLog.instance.record('启动阶段完成', tag: phase);
+          return result;
         } catch (error, stackTrace) {
+          AppLog.instance.record(
+            '启动阶段失败',
+            level: 'ERROR',
+            tag: phase,
+            error: error,
+            stack: stackTrace,
+          );
           _error ??= error;
           _stackTrace ??= stackTrace;
           return null;

@@ -162,11 +162,37 @@ impl HttpShim {
             request = request.body(body.clone());
         }
 
+        let diagnostic_start = std::time::Instant::now();
         let mut response = match request.send().await {
             Ok(r) => r,
-            Err(e) => return error_envelope(format!("network error: {e}")),
+            Err(e) => {
+                baka_logging::record(
+                    "WARN",
+                    "network",
+                    "Axios",
+                    &format!(
+                        "{} transport failed after {} ms",
+                        config.method,
+                        diagnostic_start.elapsed().as_millis()
+                    ),
+                    &e.to_string(),
+                );
+                return error_envelope(format!("network error: {e}"));
+            }
         };
         let status = response.status().as_u16();
+        baka_logging::record(
+            if status >= 400 { "WARN" } else { "INFO" },
+            "network",
+            "Axios",
+            &format!(
+                "{} HTTP {} headers received in {} ms",
+                config.method,
+                status,
+                diagnostic_start.elapsed().as_millis()
+            ),
+            "",
+        );
         let mut headers = std::collections::BTreeMap::new();
         for (name, value) in response.headers() {
             let entry = headers
