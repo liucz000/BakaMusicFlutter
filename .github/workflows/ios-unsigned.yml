@@ -2,6 +2,10 @@ name: iOS unsigned IPA
 
 on:
   workflow_call:
+    outputs:
+      artifact_id:
+        description: Exact IPA artifact from the successful build job
+        value: ${{ jobs.build.outputs.artifact_id }}
     inputs:
       include_intel_simulator:
         type: boolean
@@ -22,6 +26,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      artifact_id: ${{ steps.packages.outputs.artifact-id }}
     name: Device Release for user signing
     runs-on: macos-15
     timeout-minutes: 120
@@ -141,10 +147,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload unsigned IPA and checksum
+        id: packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-unsigned-${{ steps.version.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
-          path: build/ios-unsigned/
+          path: |
+            build/ios-unsigned/*.ipa
+            build/ios-unsigned/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -166,6 +175,8 @@ jobs:
         with:
           name: ios-build-diagnostics-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
+            build/ios-unsigned/manifest.json
+            build/ios-unsigned/README.txt
             build/ios-ci/
             build/ios-rust/logs/
             build/ios-rust/app-build.json

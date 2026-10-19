@@ -3,6 +3,10 @@ name: Android release packages
 on:
   workflow_dispatch:
   workflow_call:
+    outputs:
+      artifact_id:
+        description: Exact package artifact from the successful build job
+        value: ${{ jobs.build.outputs.artifact_id }}
 
 permissions:
   contents: read
@@ -13,6 +17,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      artifact_id: ${{ steps.packages.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     defaults:
@@ -98,22 +104,21 @@ jobs:
           BAKA_ANDROID_KEY_ALIAS: ${{ secrets.BAKA_ANDROID_KEY_ALIAS }}
           BAKA_ANDROID_KEY_PASSWORD: ${{ secrets.BAKA_ANDROID_KEY_PASSWORD }}
         run: python3 scripts/ci_mobile.py signing
-      - name: Build APKs and App Bundle
+      - name: Build ARM64 and x86_64 APKs
         shell: pwsh
         env:
           BAKA_FLUTTER_SDK: ${{ steps.flutter.outputs.root }}
           BAKA_ANDROID_STORE_PASSWORD: ${{ secrets.BAKA_ANDROID_STORE_PASSWORD }}
           BAKA_ANDROID_KEY_ALIAS: ${{ secrets.BAKA_ANDROID_KEY_ALIAS }}
           BAKA_ANDROID_KEY_PASSWORD: ${{ secrets.BAKA_ANDROID_KEY_PASSWORD }}
-        run: ./scripts/build-release.ps1 -Format All -SkipChecks -AllowUnsigned
+        run: ./scripts/build-release.ps1 -SkipChecks -AllowUnsigned
       - name: Upload packages and checksums
+        id: packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: android-${{ steps.version.outputs.version }}-signed-${{ steps.signing.outputs.signed }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             artifacts/release/**/packages/*
-            artifacts/release/**/SHA256SUMS
-            artifacts/release/**/build-manifest.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -124,6 +129,7 @@ jobs:
           path: |
             artifacts/release/**/dart-symbols/
             artifacts/release/**/symbols/
+            artifacts/release/**/build-manifest.json
           if-no-files-found: warn
           retention-days: 14
       - name: Remove temporary signing material

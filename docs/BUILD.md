@@ -6,8 +6,8 @@
 
 | 平台 | 架构 | 当前状态 | 可交付产物 |
 | --- | --- | --- | --- |
-| Android | ARM64 (`arm64-v8a`) | 已接通并验证 | APK、AAB |
-| Android | x86_64 (`x86_64`) | 已接通并验证，主要用于模拟器 | APK、AAB |
+| Android | ARM64 (`arm64-v8a`) | 已接通并验证 | 对应 ABI 的独立 APK |
+| Android | x86_64 (`x86_64`) | 已接通并验证，主要用于模拟器 | 对应 ABI 的独立 APK |
 | Android | ARMv7 (`armeabi-v7a`) | 不支持，缺少 Rust FFI `.so` | 无 |
 | Android | x86 (`x86`) | 不支持，缺少 Rust FFI `.so` | 无 |
 | Windows | x64 | Rust FFI 可编译，但仓库未提交 `windows/` 工程 | 需完成平台接入后才能生成 EXE 目录 |
@@ -199,24 +199,15 @@ build/app/outputs/flutter-apk/app-x86_64-release.apk
 - x86_64 Android 模拟器安装 `app-x86_64-release.apk`
 - 不要加入 `android-arm`，项目当前没有 `armeabi-v7a/libbaka_ffi.so`
 
-### 4.6 Release AAB（Google Play）
+### 4.6 规范 Release 产物
 
-```powershell
-./scripts/build-plugin-android.ps1 -Ndk "<NDK 路径>"
-flutter build appbundle --release --target-platform android-arm64,android-x64
-```
-
-产物：
-
-```text
-build/app/outputs/bundle/release/app-release.aab
-```
-
-AAB 由应用商店按设备拆分，不需要也不支持 `--split-per-abi`。
+使用 `pwsh ./scripts/build-release.ps1` 生成 ARM64 / x86_64 APK，不再生成 AAB。
+命名、归档目录和签名说明见 [Android Release 构建](ANDROID_RELEASE_BUILD.md)，
+三种移动包的自动发布规则见 [CI](CI.md)。
 
 ### 4.7 正式签名
 
-仓库当前的 `android/app/build.gradle.kts` 明确让 release 使用 debug 签名，只适合本地测试，不能作为正式商店发布配置。正式发布前应创建自己的 keystore，将密码放入不提交 Git 的属性文件或环境变量，并在 Gradle 中增加 release `signingConfig`。
+Release 使用 `android/key.properties` 或 `BAKA_ANDROID_*` 环境变量配置的正式密钥，不使用 debug key。缺少密钥时仅在显式允许下生成未签名检查包；配置不完整时 CI 报错。详见 [签名说明](ANDROID_RELEASE_BUILD.md)。
 
 生成 keystore 的示例：
 

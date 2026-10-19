@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## Mobile Release publication (2026-10-19, implemented; host validation passed)
+
+- Requested delivery: ARM64 APK, x86_64 APK and unsigned IPA only, with SHA256SUMS. AAB is removed from the Android release script. Signing checks remain in place.
+- Full mobile builds will publish a GitHub Release after both platforms succeed; independent platform builds retain Actions downloads. Package names use BakaMusic-VERSION-ABI-release.apk and BakaMusic-VERSION-unsigned.ipa; metadata, symbols and diagnostics stay in separate artifacts.
+- Validation on Windows: `python -m unittest discover -s scripts -p test_mobile_ci.py -v` (14 passed), `python -m unittest discover -s scripts -p "test_ios_*.py" -q` (81 passed), actionlint with shellcheck disabled, PowerShell parser, Black for the new publisher and `git diff --check` passed. This commit has not been run on GitHub or on a device; the next step is a full mobile workflow run after pushing. Existing iOS parity and free-account signing/renewal limitations remain pending; the IPA still requires user signing.
+
 ## 最新修复 IPA 交付（2026-10-19，构建和下载已验证）
 
 - 用户要求构建包含最新修复的 iOS 包并直接下载；[run 39239491453](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39239491453) 成功，源码 `31bbc4de6d3d64217ff38c279e73e699dcaa020b`，包括 `c137f24` 的 Vorbis/播放质量修复、`a29aee3` 的插件导入判别修复、`4654c69` 的插件变量持久化/恢复回归覆盖。构建、43 ABI 审计、IPA 打包及缓存保存通过，不代表已通过设备运行或用户自签验收。

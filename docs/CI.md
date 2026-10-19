@@ -4,8 +4,8 @@
 
 - 推送到 `main` 且 `pubspec.yaml` 的 `version` 相对 push 前实际变化时，自动构建两个平台。只修改依赖而不改版本会跳过构建。
 - 推送 `v*` 标签时必须匹配 pubspec，例如 `version: 0.3.0+1` 对应 `v0.3.0` 或 `v0.3.0+1`；不匹配会报错。
-- Actions → Android and iOS version builds → Run workflow 可选择 all / android / ios。Intel iOS simulator Rust 切片默认关闭。
-- 不自动发布 Release，不自动递增版本。同一版本同时推送分支和标签可能产生两次构建。
+- Actions → Android and iOS release → Run workflow 可选择 all / android / ios。Intel iOS simulator Rust 切片默认关闭。
+- 双平台全部成功后自动发布 GitHub Release；单平台手动构建仅上传 Actions artifacts。main 版本变更或手动运行使用 `v完整版本` 标签（含 build number），标签触发使用原标签；不自动递增版本。同一版本应保持相同源码提交，重跑可更新附件；已指向其他提交的标签会拒绝发布。避免为同一版本混用含/不含 build number 的标签。
 
 ```powershell
 gh workflow run mobile-release.yml --ref main -f platform=all
@@ -16,7 +16,20 @@ git push origin v0.3.0+1
 
 ## 产物和签名
 
-成功后从 Actions artifacts 下载，保留 14 天。Android 包含 arm64-v8a / x86_64 APK、AAB、SHA256SUMS 和 build-manifest.json；混淆符号单独保存。校验和文件中的文件名相对于 packages 目录。iOS 包含未签名 IPA、校验和及来源清单，按 [自签说明](IOS_SELF_SIGNING.md) 由用户签名安装。
+Release 附件固定为下列文件，`VERSION` 包含 build number（例如 `0.3.5+2`）：
+
+```text
+BakaMusic-VERSION-arm64-v8a-release.apk
+BakaMusic-VERSION-x86_64-release.apk
+BakaMusic-VERSION-unsigned.ipa
+SHA256SUMS
+```
+
+没有 AAB、通用 APK 或其他架构包。发布前校验两端原始 SHA256SUMS，严格检查三包齐全、无重复和多余文件，再合并为同目录校验清单。新 Release 先创建 draft，附件全部上传成功后公开；预发布版本（例如 beta）标记 prerelease。发布 job 单独获得 `contents: write`，构建 job 继续只读；使用内置 GITHUB_TOKEN，无需额外发布 Secret。仓库/组织须允许工作流写入 Releases。
+
+Actions artifacts 保留 14 天：Android 包 artifact 只有两 APK 和 SHA256SUMS；iOS 包 artifact 只有 IPA 和 SHA256SUMS。Android 构建清单与符号放入 android-symbols，iOS 清单/自签说明与日志放入 ios-build-diagnostics；这些开发资料不作为 Release 附件。下载 artifact 后解压，在含包的目录校验 SHA256SUMS。iOS 按 [自签说明](IOS_SELF_SIGNING.md) 由用户签名安装。
+
+Android 本地归档为 `artifacts/release/VERSION-TIMESTAMP/`，`packages/` 下包含规范命名的两个 APK 和 SHA256SUMS，其余目录保留符号和构建清单。iOS 本地封装仍在 `build/ios-unsigned/`，CI 按上述规则筛选上传。发布任务临时目录为 `artifacts/publish/input/{android,ios}/` 与扁平的 `artifacts/publish/assets/`。
 
 Android 仓库 Secrets 可选配置以下四项，必须全部提供或全部留空：
 

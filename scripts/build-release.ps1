@@ -1,7 +1,5 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('All', 'AppBundle', 'Apk')]
-    [string]$Format = 'All',
     [string]$Ndk,
     [string]$FlutterSdk,
     [switch]$Clean,
@@ -169,28 +167,16 @@ if (-not $DisableDartObfuscation) {
     $commonFlutterArguments += @('--obfuscate', '--split-debug-info', $dartSymbols)
 }
 
-if ($Format -in @('All', 'AppBundle')) {
-    Invoke-Checked $FlutterCommand (@('build', 'appbundle') + $commonFlutterArguments) $ProjectRoot
-}
-if ($Format -in @('All', 'Apk')) {
-    Invoke-Checked $FlutterCommand (@('build', 'apk', '--split-per-abi') + $commonFlutterArguments) $ProjectRoot
-}
+Invoke-Checked $FlutterCommand (@('build', 'apk', '--split-per-abi') + $commonFlutterArguments) $ProjectRoot
 
 $packageDirectory = Join-Path $releaseRoot 'packages'
 $metadataDirectory = Join-Path $releaseRoot 'symbols'
 New-Item -ItemType Directory -Path $packageDirectory, $metadataDirectory -Force | Out-Null
 
-$outputCandidates = @()
-if ($Format -in @('All', 'AppBundle')) {
-    $outputCandidates += Join-Path $ProjectRoot 'build/app/outputs/bundle/release/app-release.aab'
-}
-if ($Format -in @('All', 'Apk')) {
-    $outputCandidates += Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'build/app/outputs/flutter-apk') -Filter '*-release.apk' -File |
-        Where-Object { $_.Name -match 'arm64-v8a|x86_64' } |
-        Select-Object -ExpandProperty FullName
-}
-foreach ($output in $outputCandidates) {
-    if (Test-Path -LiteralPath $output -PathType Leaf) { Copy-Item -LiteralPath $output -Destination $packageDirectory -Force }
+foreach ($abi in @('arm64-v8a', 'x86_64')) {
+    $source = Join-Path $ProjectRoot "build/app/outputs/flutter-apk/app-$abi-release.apk"
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release APK: $source" }
+    Copy-Item -LiteralPath $source -Destination (Join-Path $packageDirectory "BakaMusic-$version-$abi-release.apk") -Force
 }
 
 foreach ($symbolSource in @(
@@ -209,7 +195,7 @@ $checksums = foreach ($package in $packages) {
     $hash = Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256
     "$($hash.Hash.ToLowerInvariant())  $($package.Name)"
 }
-$checksums | Set-Content -LiteralPath (Join-Path $releaseRoot 'SHA256SUMS') -Encoding utf8NoBOM
+$checksums | Set-Content -LiteralPath (Join-Path $packageDirectory 'SHA256SUMS') -Encoding utf8NoBOM
 
 $gitRevision = (& git -C $ProjectRoot rev-parse --short HEAD 2>$null)
 if ($LASTEXITCODE -ne 0) { $gitRevision = 'uncommitted' }

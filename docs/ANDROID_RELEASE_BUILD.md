@@ -52,7 +52,7 @@ R8 裁剪的 arm64 APK。连续 10 次冷启动完成，`appRunApp` 为 332–42
 | Rust | `opt-level=3`、fat LTO、单 codegen unit、`panic=abort`、关闭增量编译 |
 | Native | 仅交付 `arm64-v8a` 与 `x86_64`，APK 按 ABI 拆分，保留独立符号文件 |
 | 构建 | Gradle 并行执行、构建缓存、文件系统监听 |
-| 归档 | AAB/APK、Dart/R8/Rust/native 符号、构建清单、SHA-256 校验清单 |
+| 归档 | 双 ABI APK、Dart/R8/Rust/native 符号、构建清单、SHA-256 校验清单 |
 
 `armeabi-v7a` 和 `x86` 不在发布 ABI 中，因为应用依赖的 `libbaka_ffi.so` 只构建
 64 位版本。构建脚本会同时生成两个完整 ABI 的 Rust 库，避免产物声明了某个 ABI、
@@ -118,7 +118,7 @@ CI 可直接设置以下变量：
 
 ## 一键构建
 
-生成 AAB 与按 ABI 拆分的 APK：
+生成 arm64-v8a 与 x86_64 两个独立 APK（不生成 AAB）：
 
 ```powershell
 pwsh ./scripts/build-release.ps1
@@ -127,17 +127,14 @@ pwsh ./scripts/build-release.ps1
 常用选项：
 
 ```powershell
-# 只生成 Play / 应用商店 AAB
-pwsh ./scripts/build-release.ps1 -Format AppBundle
-
 # 只生成两个独立 APK
-pwsh ./scripts/build-release.ps1 -Format Apk
+pwsh ./scripts/build-release.ps1
 
 # 全量清理后构建
 pwsh ./scripts/build-release.ps1 -Clean
 
 # 本地验证打包链，不执行 Flutter/Rust 测试且允许未签名
-pwsh ./scripts/build-release.ps1 -Format Apk -SkipChecks -AllowUnsigned
+pwsh ./scripts/build-release.ps1 -SkipChecks -AllowUnsigned
 ```
 
 默认流程依次执行：
@@ -145,7 +142,7 @@ pwsh ./scripts/build-release.ps1 -Format Apk -SkipChecks -AllowUnsigned
 1. 校验发布签名与 NDK；
 2. `flutter analyze`、`flutter test`、`cargo test --workspace --locked`；
 3. 使用与 Flutter 工程一致的 NDK 构建两种 ABI 的 Rust FFI；
-4. 生成混淆 AAB 和拆分 APK；
+4. 生成混淆的双 ABI APK；
 5. 将包、符号、清单统一归档。
 
 ## 产物与符号
@@ -154,12 +151,14 @@ pwsh ./scripts/build-release.ps1 -Format Apk -SkipChecks -AllowUnsigned
 
 ```text
 artifacts/release/VERSION-TIMESTAMP/
-├─ packages/                  # AAB / ABI APK
+├─ packages/
+│  ├─ BakaMusic-VERSION-arm64-v8a-release.apk
+│  ├─ BakaMusic-VERSION-x86_64-release.apk
+│  └─ SHA256SUMS
 ├─ dart-symbols/              # flutter symbolize 使用
 ├─ symbols/
 │  ├─ r8/                     # mapping.txt、usage.txt、seeds.txt 等
 │  └─ android-native/         # AGP 生成的 native symbols（含 Rust）
-├─ SHA256SUMS
 └─ build-manifest.json
 ```
 

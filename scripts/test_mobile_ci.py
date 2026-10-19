@@ -82,5 +82,98 @@ class CacheTests(unittest.TestCase):
                     self.assertRegex(action, r'@[0-9a-f]{40}$')
 
 
+class ReleaseTests(unittest.TestCase):
+    def make_inputs(self, root):
+        import hashlib
+        for platform, suffixes in {
+            'android': ['arm64-v8a-release.apk', 'x86_64-release.apk'],
+            'ios': ['unsigned.ipa'],
+        }.items():
+            folder = root / platform / 'nested'
+            folder.mkdir(parents=True)
+            lines = []
+            for suffix in suffixes:
+                name = f'BakaMusic-1.2.3+4-{suffix}'
+                (folder / name).write_bytes(name.encode())
+                lines.append(f'{hashlib.sha256(name.encode()).hexdigest()}  {name}\n')
+            (folder / 'SHA256SUMS').write_text(''.join(lines))
+
+    def test_exact_assets_and_combined_checksums(self):
+        import publish_mobile as release
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_inputs(root / 'input')
+            assets = release.prepare_assets(root / 'input', root / 'assets', '1.2.3+4')
+            self.assertEqual(len(assets), 4)
+            self.assertEqual(len((root / 'assets/SHA256SUMS').read_text().splitlines()), 3)
+            self.assertTrue(all(p.parent == root / 'assets' for p in assets))
+
+    def test_missing_extra_duplicate_and_corrupted_packages_fail_before_staging(self):
+        import publish_mobile as release
+        for case in ('missing', 'extra', 'duplicate', 'corrupted', 'bad-checksum'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.make_inputs(root / 'input')
+                apk = next((root / 'input/android').rglob('*.apk'))
+                if case == 'missing':
+                    apk.unlink()
+                elif case == 'extra':
+                    (apk.parent / 'app.aab').write_bytes(b'extra')
+                elif case == 'duplicate':
+                    (root / 'input/android' / apk.name).write_bytes(apk.read_bytes())
+                elif case == 'corrupted':
+                    apk.write_bytes(b'corrupted')
+                else:
+                    (apk.parent / 'SHA256SUMS').write_text('invalid')
+                with self.assertRaises(ValueError):
+                    release.prepare_assets(root / 'input', root / 'assets', '1.2.3+4')
+                self.assertFalse((root / 'assets').exists())
+
+    def test_release_draft_upload_publish_order_and_prerelease(self):
+        import publish_mobile as release
+        from subprocess import CompletedProcess
+        for ref, version, prerelease in (
+            ('refs/heads/main', '1.2.3+4', 'false'),
+            ('refs/tags/v1.2.3-beta+4', '1.2.3-beta+4', 'true'),
+        ):
+            calls = []
+            def run(args, **kwargs):
+                calls.append(args)
+                code = 1 if args[:3] in (['git', 'rev-parse', '--verify'], ['gh', 'release', 'view']) else 0
+                return CompletedProcess(args, code, stdout='')
+            with patch.dict(os.environ, GITHUB_SHA='a' * 40, GITHUB_REF=ref):
+                release.publish([Path('test.apk')], version, run=run)
+            self.assertEqual([c[2] for c in calls[1:]], ['view', 'create', 'upload', 'edit'])
+            self.assertIn('--draft', calls[2])
+            self.assertIn(f'--prerelease={prerelease}', calls[-1])
+
+    def test_upload_failure_does_not_publish_draft(self):
+        import publish_mobile as release
+        from subprocess import CalledProcessError, CompletedProcess
+        calls = []
+        def run(args, **kwargs):
+            calls.append(args)
+            if args[:3] == ['gh', 'release', 'upload']:
+                raise CalledProcessError(1, args)
+            return CompletedProcess(args, 1 if args[0] == 'git' or args[2] == 'view' else 0, stdout='')
+        with patch.dict(os.environ, GITHUB_SHA='a' * 40, GITHUB_REF='refs/heads/main'):
+            with self.assertRaises(CalledProcessError):
+                release.publish([Path('test.apk')], '1.2.3+4', run=run)
+        self.assertFalse(any(c[:3] == ['gh', 'release', 'edit'] for c in calls))
+
+    def test_existing_release_is_updated_and_wrong_commit_is_rejected(self):
+        import publish_mobile as release
+        from unittest.mock import Mock
+        from subprocess import CompletedProcess
+        with patch.dict(os.environ, GITHUB_SHA='a' * 40, GITHUB_REF='refs/tags/v1.2.3'):
+            run = Mock(return_value=CompletedProcess([], 0, stdout='b' * 40))
+            with self.assertRaises(ValueError):
+                release.publish([], '1.2.3+4', run=run)
+            self.assertEqual(run.call_count, 1)
+            run = Mock(return_value=CompletedProcess([], 0, stdout='a' * 40))
+            release.publish([Path('test.apk')], '1.2.3+4', run=run)
+            self.assertEqual([c.args[0][2] for c in run.call_args_list[1:]], ['view', 'upload', 'edit'])
+
+
 if __name__ == '__main__':
     unittest.main()
