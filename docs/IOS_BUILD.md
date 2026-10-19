@@ -52,8 +52,8 @@ Python 覆盖生产 Dart 导入图、Rust C 签名、生成清单漂移、SDK/ta
 需要测试的 IPA、校验和来源清单。公开/私有仓库的 runner 可用性、额度及费用按 GitHub
 当前方案核对；这不要求开发者自备 Mac，也不使用 Windows runner 编译 Apple 产物。
 
-当前固定 `macos-15`（标准 ARM64 runner）、Xcode **26.3**、Flutter **3.47.2** 及完整
-revision `d3b14c876900e553bc736ca19295fc09e3853e8e`；Rust 读取仓库的 **1.93.1** pin，
+当前固定 `macos-15`（标准 ARM64 runner）、Xcode **26.3**、Flutter **3.47.7** 及完整
+revision `abaf9c523780a608bd46686fd5e53740a07077f8`；Rust 读取仓库的 **1.99.0** pin，
 Python 使用 3.13 系列。官方 Actions 均固定完整 commit SHA。Xcode SDK、CocoaPods、
 Python patch 和 runner image 实际版本写入日志；镜像更新不视为 bit-for-bit 可复现。
 若固定 Xcode 被镜像移除，更新固定值并重新验收，而非静默切到预览 Xcode。
@@ -71,8 +71,8 @@ ABI/IPA 检查 → artifact。**目前不执行模拟器 XCTest 或真机测试*
 
 ### 1. 工具链与依赖
 
-安装完整 Xcode、Python 3.11+、Flutter 3.47.2、Rust/rustup、CocoaPods；选择所用
-Xcode 并完成其首次初始化。Rust 版本由 `rust/rust-toolchain.toml` 固定为 1.93.1，
+安装完整 Xcode、Python 3.11+、Flutter 3.47.7、Rust/rustup、CocoaPods；选择所用
+Xcode 并完成其首次初始化。Rust 版本由 `rust/rust-toolchain.toml` 固定为 1.99.0，
 Cargo 必须在 `rust/` 工作目录执行，确保读取该 pin。记录以下输出：
 
 ```bash

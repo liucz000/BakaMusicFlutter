@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## BakaMusic 未签名 IPA 构建（2026-10-19，进行中）
+
+- 用户要求编译本项目 IPA，由用户自行签名安装。已核对现有 Flutter/CocoaPods/Rust 构建入口及 xcross v2.0.6 源码：其 Flutter Runner 使用生成的 Objective-C shim，不能直接保留本项目 AppDelegate/SceneDelegate、自定义 Swift 桥接与 BakaFfi pod 接线；本轮保留完整工程，准备使用既有 macOS unsigned workflow。工具链示例不作为本次交付。
+- 已修复远程构建前置问题：Flutter 3.47.7 固定 revision 改为 `abaf9c523780a608bd46686fd5e53740a07077f8`（与本机 SDK、官方 tag 一致）；分析范围收敛到严格检查 `lib test`，避免未修改的第三方仓库 info 阻断；源清单测试同步到当前 43 个活动 ABI。仍使用明确安装有 Xcode 26.3 的 macos-15 镜像，Rust 读取仓库 1.99.0 pin；本提交不证明 Apple 编译成功。
+- 已完成主机预检：`python scripts/ios_ffi.py check` 43 项通过；`python -m unittest discover -s scripts -p 'test_ios_*.py' -q` 80 项通过；`D:\flutter\bin\flutter.bat analyze --no-pub lib test` 无问题；两项 download_directory 测试文件共 17 项通过；actionlint 1.7.12 检查 workflow 无错误。构建快照中再次执行 80 项 Python 测试通过。
+- 已准备本机构建快照 `D:\Builds\BakaMusic-iOS-20261019`，含构建所需 1,068 个文件、约 18.5 MB，记录源提交及逐文件 SHA256；该快照用于预检，未上传。用户随后明确授权直接建立私有 `BakaMusicFlutter` 主仓库，因此改为创建 `Zencok/BakaMusicFlutter`、关联本地 origin 并推送项目已提交代码，再执行现有 macOS workflow；不使用临时构建仓库。未跟踪的对话文档、凭据、签名材料与生成目录不纳入推送。当前仍在准备首次推送及构建，目标 IPA 尚未生成，签名、设备验证和待补 parity 仍未完成。
+
 ## 本地 Xcode DMG 接入（2026-10-19，SDK 与示例构建已验证）
 
 - 已实现（本提交）：使用用户提供的 `D:\Downloads\Xcode_27.1\Xcode_27.1.dmg`（3,110,340,012 字节），安装 xtool 精简 Darwin SDK 至 `/home/zako/.swiftpm/swift-sdks/darwin.artifactbundle`，占约 3.4 GB。`xtool sdk status` 显示 slim / `epoch=3,darwinTools=1.1.0,oam=1.3.0`，`swift sdk list` 列出 darwin。实际归档为 Xcode 27.1（27A9275），包含 iPhoneOS / iPhoneSimulator 27.1 和 MacOSX 27.0 SDK；安装与未签名构建无需 Apple 登录。

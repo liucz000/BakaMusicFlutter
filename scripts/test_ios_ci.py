@@ -46,8 +46,11 @@ class IosCiTests(unittest.TestCase):
             self.workflow,
         )
         self.assertIn("timeout-minutes: 120", self.workflow)
-        self.assertIn("FLUTTER_VERSION: '3.47.2'", self.workflow)
-        self.assertRegex(self.workflow, r"FLUTTER_REVISION: [0-9a-f]{40}")
+        self.assertIn("FLUTTER_VERSION: '3.47.7'", self.workflow)
+        self.assertIn(
+            "FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8",
+            self.workflow,
+        )
         self.assertIn(
             'test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"',
             self.workflow,
@@ -68,6 +71,7 @@ class IosCiTests(unittest.TestCase):
             )
         ]
         self.assertEqual(positions, sorted(positions))
+        self.assertIn("flutter analyze --no-pub lib test", self.workflow)
         upload = self.workflow.split("name: Upload unsigned IPA and checksum", 1)[
             1
         ].split("name: Keep build diagnostics", 1)[0]

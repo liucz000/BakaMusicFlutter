@@ -26,7 +26,7 @@ jobs:
         shell: bash
     env:
       FLUTTER_VERSION: '3.47.7'
-      FLUTTER_REVISION: d3b14c876900e553bc736ca19295fc09e3853e8e
+      FLUTTER_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       CARGO_BUILD_JOBS: '2'
       COCOAPODS_DISABLE_STATS: 'true'
@@ -79,7 +79,7 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_ios_*.py' -v 2>&1 | tee build/ios-ci/host-tests.log
           python3 scripts/ios_ffi.py check 2>&1 | tee build/ios-ci/ffi-sources.log
           flutter pub get --enforce-lockfile 2>&1 | tee build/ios-ci/pub-get.log
-          flutter analyze --no-pub 2>&1 | tee build/ios-ci/analyze.log
+          flutter analyze --no-pub lib test 2>&1 | tee build/ios-ci/analyze.log
           flutter test --no-pub --concurrency=1 test/download_directory_path_test.dart test/download_directory_picker_test.dart 2>&1 | tee build/ios-ci/path-tests.log
 
       - name: Build Rust slices and unsigned device Release
