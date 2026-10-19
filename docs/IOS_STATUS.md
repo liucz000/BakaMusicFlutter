@@ -4,7 +4,7 @@
 
 - 用户要求构建包含最新修复的 iOS 包并直接下载；[run 39239491453](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39239491453) 成功，源码 `31bbc4de6d3d64217ff38c279e73e699dcaa020b`，包括 `c137f24` 的 Vorbis/播放质量修复、`a29aee3` 的插件导入判别修复、`4654c69` 的插件变量持久化/恢复回归覆盖。构建、43 ABI 审计、IPA 打包及缓存保存通过，不代表已通过设备运行或用户自签验收。
 - 已直接下载到 `D:\Downloads\BakaMusic-iOS-20261019-31bbc4d\BakaMusic-0.3.0+1-unsigned.ipa`，18,173,169 字节；SHA256 `d055e70788ed9e385d4848bb6e9a7e5e83cb938461be6dcd07e6d6cb1c8f6367`。下载后重新检查 SHA256SUMS/manifest、ZIP CRC、源码提交、Bundle ID `cc.baka.music`、版本 `0.3.0+1` 及未嵌入签名 profile，通过；同目录保留清单和自签提示。
-- 资源范围：按用户要求，仅等待当前 Android `39238654285` 收尾，不再追加 Android 热缓存测试或双平台全量验证；本次 iOS 交付也不追加重复构建。未来版本推送自动构建机制保持启用。
+- 资源范围：按用户要求，当前 Android `39238654285` 已成功结束，不再追加 Android 热缓存测试或双平台全量验证；本次 iOS 交付也不追加重复构建。未来版本推送自动构建机制保持启用。
 
 ## 插件配置保存核查（2026-10-19，主机验证通过，iOS 存储待复验）
 
@@ -25,18 +25,20 @@
 - 下一步：重新构建 IPA，在上述系统分别复验 QQ/网易/酷狗/酷我/咪咕的 LX 与普通插件、切换音质、拖动及预取；核对新日志的路由/返回音质和真实音频。插件缺 Key、无有效 LX 声明、过期或错误地址，以及 Opus/DASH 等未覆盖格式不因本次修复自动恢复；不宣称所有歌曲或无损音质已恢复。
 - 免费账户签名/续签限制及既有 iOS parity 待办继续保留；本任务不改变签名策略。
 
-## Android / iOS CI 与缓存（2026-10-19，已实现，云端验证中）
+## Android / iOS CI 与缓存（2026-10-19，已实现，构建通过）
+
+- Android [run 39238654285](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39238654285) 完整成功，源码 `31bbc4d`。清理后可用空间 25.7 GiB，双 ABI Rust、Dart 检查、AAB（163.1 MB）、arm64 APK（20.7 MB）和 x86_64 APK（21.3 MB）构建及包/符号上传通过；未配置签名 Secrets，本次明确为 unsigned。Cargo、Gradle、Pub、Flutter 缓存保存完成，无磁盘耗尽错误。Android 热缓存恢复未复验，按用户要求不再追加全量运行；Android 设备/签名验证也不在本次结果中。
 
 - Android 首轮 `39235804053` 已完成双 ABI Rust 编译，但 Gradle mergeReleaseNativeLibs 因 runner 磁盘耗尽失败，后续 Cargo 缓存压缩也因无空间未保存。已停止旧配置的 Android 重跑，增加仅针对 GitHub 托管 runner 的闲置 SDK/镜像清理及 25 GiB 空间门槛，再执行构建；此问题不影响已成功的两轮 iOS。
 
-- iOS 冷/热构建已验证：[首轮 iOS job](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39235428960/job/118003318051) 和 [第二轮 iOS job](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39236887631/job/118008087102) 均成功。第二轮日志确认 Flutter、Pub、Cargo、CocoaPods/SwiftPM 四层恢复命中，构建步骤从 8 分 32 秒降为 5 分 52 秒；仍执行 Rust、Swift/Flutter Release、43 ABI/平台审计及 IPA 打包。首轮 IPA 下载后的 SHA256、ZIP CRC、来源提交检查通过，副本在 `D:\Builds\Mobile-CI-20261019\ios-cold`。Android 冷/热构建仍待完成，不将上述结果扩展为 Android 或设备验证。
+- iOS 冷/热构建已验证：[首轮 iOS job](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39235428960/job/118003318051) 和 [第二轮 iOS job](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39236887631/job/118008087102) 均成功。第二轮日志确认 Flutter、Pub、Cargo、CocoaPods/SwiftPM 四层恢复命中，构建步骤从 8 分 32 秒降为 5 分 52 秒；仍执行 Rust、Swift/Flutter Release、43 ABI/平台审计及 IPA 打包。首轮 IPA 下载后的 SHA256、ZIP CRC、来源提交检查通过，副本在 `D:\Builds\Mobile-CI-20261019\ios-cold`。Android 的独立结果见本节开头，不将缓存命中扩展为设备验证。
 
 - 首轮双平台运行 `39235428960` 的 Android 工具链步骤发现 Google SDK 包名已为 `platforms;android-37.0`，原 `android-37` 不存在；已核对官方 repository2-3.xml 及本机 SDK source.properties 并修正安装参数。iOS 继续独立构建，不降低 app 的 API 版本。
 
 - 本次提交新增双平台版本入口、Android 构建和共享 Flutter/Pub 缓存；iOS 支持 workflow_call，增加 Apple 下载缓存及按实际 Rust/Xcode/SDK 隔离的 Cargo 快照。Android 根据 Flutter NDK 准备工具链，明确双 ABI Rust linker，强制 Pub lock；可选 Secrets 全有或全无，临时密钥清理。main 仅版本变化构建，版本标签必须匹配 pubspec，不发布 Release。
-- 本机验证：81 项 iOS Python 回归、13 项 CI/版本/签名/缓存回归通过，actionlint 三份工作流通过。实际冷/热缓存运行待验证，Apple 设备/自签验收仍未完成。使用方式见 [CI.md](CI.md)。
+- 本机验证：81 项 iOS Python 回归、13 项 CI/版本/签名/缓存回归通过，actionlint 三份工作流及 PowerShell 语法检查通过。实际 iOS 冷/热缓存、Android 构建及缓存保存通过；Android 热缓存恢复未追加复验，Apple 设备/自签验收仍未完成。使用方式见 [CI.md](CI.md)。
 
-- 用户要求补全双平台 CI、缓存及版本推送自动构建。正在实现版本标签/主分支版本变更触发、平台隔离的依赖与编译缓存，以及 Android Release 与既有未签名 iOS 流水线；iOS 签名仍由用户完成，设备和续签等未验收项不变。不会缓存签名材料或将旧 IPA/原生库直接当作新构建结果。
+- 用户要求补全双平台 CI、缓存及版本推送自动构建。已实现版本标签/主分支版本变更触发、平台隔离的依赖与编译缓存，以及 Android Release 与未签名 iOS 流水线；iOS 签名仍由用户完成，设备和续签等未验收项不变。不会缓存签名材料或将旧 IPA/原生库直接当作新构建结果。
 
 ## 首次真实 BakaMusic 未签名 IPA（2026-10-19，构建交付已验证）
 
