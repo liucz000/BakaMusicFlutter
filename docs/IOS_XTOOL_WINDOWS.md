@@ -12,8 +12,10 @@ CocoaPods 插件、Dart AOT 和 Rust XCFramework 构建仍采用
 执行现有 `flutter build ios`；本机 Flutter SDK 的
 `packages/flutter_tools/lib/src/commands/build_ios.dart` 仍限制 macOS 主机。
 
-可验证的接入方向是：现有 macOS 构建流程产生 IPA，再通过 WSL xtool
-进行 Apple 身份认证、签名与设备安装。此流程尚未取得实际 IPA/设备验证。
+现有 macOS 构建流程已产出实际 BakaMusic Release IPA，保存在
+`build/ios-unsigned/`，通过编译、链接、打包及本机完整性检查，详见
+[iOS 状态](IOS_STATUS.md)。WSL xtool 的 Apple 身份认证、签名与设备安装仍待验证；
+本次按用户要求交付未签名 IPA，由用户自行签名安装。
 若将完整 Flutter 工程改造成可用 xtool 的跨平台构建，仍需单独实现和验证
 Flutter AOT、插件、资源、原生桥接、Rust 链接及打包，不能用一个 SwiftPM
 示例代替本应用的构建成功。

@@ -1,0 +1,21 @@
+PODS:
+  - BakaFfi (0.1.0)
+  - Flutter (1.0.0)
+
+DEPENDENCIES:
+  - BakaFfi (from `Rust`)
+  - Flutter (from `Flutter`)
+
+EXTERNAL SOURCES:
+  BakaFfi:
+    :path: Rust
+  Flutter:
+    :path: Flutter
+
+SPEC CHECKSUMS:
+  BakaFfi: fe2bf233ae88d8c358b82a9849bc870a7b75c336
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+
+PODFILE CHECKSUM: 98c581afde0f0df6eafa793f0e857a9a190b1e8e
+
+COCOAPODS: 1.17.0

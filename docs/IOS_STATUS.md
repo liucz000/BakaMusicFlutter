@@ -1,11 +1,20 @@
 # iOS 开发状态（持续更新）
 
+## 首次真实 BakaMusic 未签名 IPA（2026-10-19，构建交付已验证）
+
+- 已验证构建交付：[run 39230145750](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39230145750) 全部步骤通过，源码 `df512e94e2828a584685cd8dfbf34e8dc4ef5293`；私有主仓库为 [Zencok/BakaMusicFlutter](https://github.com/Zencok/BakaMusicFlutter)，本地 origin 已关联。真实 macOS 15.7.9 / ARM64、Xcode 26.3 / SDK 26.2、Rust 1.99.0、Flutter 3.47.7、Python 3.13.15、CocoaPods 1.17.0 完成设备/模拟器 Rust Release 库、XCFramework、自定义 Swift 桥接及 Flutter 设备 Release 编译。Rust 归档逐架构、最终 Runner 的 43 项活动 ABI 与 dyld export trie，以及 IPA 中各 Mach-O 的设备架构/平台/部署版本审计均通过；未启用归档 renderer。
+- 本机交付：`build/ios-unsigned/BakaMusic-0.3.0+1-unsigned.ipa`（18,171,896 字节），Bundle ID `cc.baka.music`，版本 `0.3.0+1`，最低系统声明 `15.0`。SHA256 为 `ee7f9bc6df5395fd4280402f07cb76413047cf801b3c246c41c492b575aee715`。同目录含 SHA256SUMS、manifest.json、README.txt 和 local-verification.json；从 GitHub 下载后、复制至交付目录后分别校验 SHA256、ZIP CRC、源码提交、Bundle ID、主程序/Flutter engine/AOT 的 arm64 架构通过，无 embedded.mobileprovision 或私钥材料。
+- 真实依赖记录：已审查并保存本次产生的 `ios/Podfile.lock`（BakaFfi 0.1.0、Flutter 1.0.0 本地 pod，CocoaPods 1.17.0），Podfile SHA1 与锁文件匹配；其余插件由 Flutter SwiftPM 集成。诊断 artifact 本次未包含 Package.resolved，未伪造该文件。完整日志、Rust 构建清单及 App 收据位于 `D:\Builds\BakaMusic-iOS-20261019\run-39230145750`；IPA 原始下载副本位于该目录同级 output。构建曾提示混合 Podfile 与 Profile 配置警告，Release 实际编译/链接已通过，不将该结果扩展为 Profile/模拟器运行验证。
+- 验证边界：这是实际 BakaMusic AOT Release IPA，可由用户自行签名安装；尚未签名、安装或在 iPhone/iPad 上运行。最低系统声明不等于该系统上的设备验收；Swift XCTest、Flutter 主/worker isolate 运行、后台播放/下载、Files/Keychain、iPad、免费账户签名/续签及既有 parity 门禁仍保持待验证。排障历史见下文，以本节为最新构建状态。
+
 ## Flutter registrar Swift API 编译修复（2026-10-19）
 
-- 第二次构建 [run 39225708367](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39225708367) 已成功编译设备/模拟器 Rust 库、通过匹配 LLVM 的符号审计并生成 XCFramework；Flutter Release 在三处自定义桥接报 Swift 编译错误：`registrar.viewController()` 把 Swift 导入的可选属性当成函数调用。
-- 本提交将 AppIconPlugin、DocumentsPlugin、SharePlugin 改为读取 `registrar.viewController`，保留原有窗口附着、重复展示与场景检查，并同步图标导出的静态契约测试。`python -m unittest discover -s scripts -p 'test_ios_*.py' -q` 81 项、43 项 FFI 源清单及 diff 检查通过。准备重跑实际 Apple 编译；尚未生成 BakaMusic IPA，用户自签/真机验证及待补 parity 仍未完成。日志已下载至 `D:\Builds\BakaMusic-iOS-20261019\run-39225708367`。
+以下为第三次构建前的排障记录；最终结果以上一节为准。
 
-## BakaMusic 未签名 IPA 构建（2026-10-19，进行中）
+- 第二次构建 [run 39225708367](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39225708367) 已成功编译设备/模拟器 Rust 库、通过匹配 LLVM 的符号审计并生成 XCFramework；Flutter Release 在三处自定义桥接报 Swift 编译错误：`registrar.viewController()` 把 Swift 导入的可选属性当成函数调用。
+- `df512e9` 将 AppIconPlugin、DocumentsPlugin、SharePlugin 改为读取 `registrar.viewController`，保留原有窗口附着、重复展示与场景检查，并同步图标导出的静态契约测试。`python -m unittest discover -s scripts -p 'test_ios_*.py' -q` 81 项、43 项 FFI 源清单及 diff 检查通过。随后第三次实际 Apple 构建 [run 39230145750](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39230145750) 成功，完整交付及验证边界见顶部。第二次失败构建日志已下载至 `D:\Builds\BakaMusic-iOS-20261019\run-39225708367`。
+
+## BakaMusic 未签名 IPA 构建准备与排障（2026-10-19，历史记录）
 
 - 用户要求编译本项目 IPA，由用户自行签名安装。已核对现有 Flutter/CocoaPods/Rust 构建入口及 xcross v2.0.6 源码：其 Flutter Runner 使用生成的 Objective-C shim，不能直接保留本项目 AppDelegate/SceneDelegate、自定义 Swift 桥接与 BakaFfi pod 接线；本轮保留完整工程，准备使用既有 macOS unsigned workflow。工具链示例不作为本次交付。
 - 已修复远程构建前置问题：Flutter 3.47.7 固定 revision 改为 `abaf9c523780a608bd46686fd5e53740a07077f8`（与本机 SDK、官方 tag 一致）；分析范围收敛到严格检查 `lib test`，避免未修改的第三方仓库 info 阻断；源清单测试同步到当前 43 个活动 ABI。仍使用明确安装有 Xcode 26.3 的 macos-15 镜像，Rust 读取仓库 1.99.0 pin；本提交不证明 Apple 编译成功。

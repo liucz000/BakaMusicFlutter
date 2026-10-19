@@ -2,8 +2,9 @@
 
 ## 当前状态
 
-GitHub 构建/封装接线已实现；**首次远程 Apple 构建、真实 IPA 和自签安装仍待验证**。
-本文是待实测的操作指引，不是“设备已支持”的声明。最新结果见 [iOS 状态](IOS_STATUS.md)。
+**首次远程 Apple Release 构建、真实 IPA 及下载完整性校验已通过；自签安装仍待验证。**
+已交付 `build/ios-unsigned/BakaMusic-0.3.0+1-unsigned.ipa`，源码 `df512e9`。
+本文的签名/设备操作仍需用户实测，不是“设备已支持”的声明。最新结果见 [iOS 状态](IOS_STATUS.md)。
 开发者本地无 Mac，Apple 编译交给 GitHub 托管 macOS runner；用户在自己的电脑上签名。
 
 ## 1. 取得正确的包
@@ -20,7 +21,7 @@ GitHub 构建/封装接线已实现；**首次远程 Apple 构建、真实 IPA �
 
 ```powershell
 # 文件名以实际版本为准。
-Get-FileHash -LiteralPath '.\BakaMusic-0.1.0+1-unsigned.ipa' -Algorithm SHA256
+Get-FileHash -LiteralPath '.\BakaMusic-0.3.0+1-unsigned.ipa' -Algorithm SHA256
 Get-Content -LiteralPath '.\SHA256SUMS'
 ```
 

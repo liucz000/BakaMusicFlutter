@@ -1,14 +1,17 @@
 # iOS 工程与 Rust 静态构建
 
-## 当前边界（2026-09-13）
+## 当前边界（2026-10-19）
 
-**M1 构建接线已实现，Apple 集成待验证。** 已有单 Runner 工程、统一 FFI
-加载器、Apple 双 target 构建脚本、静态 XCFramework 本地 pod、活动 ABI 清单及
-Release 符号门禁。当前没有 Apple 编译、Swift 测试、模拟器、真机或免费签名
-通过记录，也没有 IPA；实际结果见 [持续状态](IOS_STATUS.md)。
+**真实 Apple Release 构建、链接和 IPA 审计已通过；用户签名及设备验证待完成。**
+首次成功产物来自 [run 39230145750](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39230145750)，
+源码 `df512e9`，版本 `0.3.0+1`。包括设备/模拟器 Rust 库、静态 XCFramework、
+Flutter/Swift 插件和自定义桥接，以及最终 Runner 的 43 项活动 ABI 与 dyld exports。
+本机 IPA、校验和来源清单位于 `build/ios-unsigned/`，详细环境与 SHA256 见
+[持续状态](IOS_STATUS.md)。尚无 Swift XCTest、模拟器/真机运行或免费账户签名通过记录。
 
-GitHub Actions 手动工作流和未签名 IPA 封装现已接线，主机 fixture 验证与真实 Apple
-构建分开记账。用户本地无 Mac；后续由 GitHub macOS runner 构建、用户自签测试。
+GitHub Actions 手动构建与未签名 IPA 打包器已完成上述真实运行，主仓库为
+私有 [Zencok/BakaMusicFlutter](https://github.com/Zencok/BakaMusicFlutter)。用户无需
+自备 Mac，可在 GitHub macOS runner 构建后自行签名测试；构建不需要 Apple 凭据。
 
 `ios/` 基于 Flutter 3.47.2（`d3b14c8769`），采用 Swift SceneDelegate 和自动
 插件注册；标识基值 `cc.baka.music`，显示名 BakaMusic，版本来自 pubspec。
