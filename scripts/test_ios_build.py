@@ -346,6 +346,9 @@ class FakeMac:
     def __init__(self, root, *, fail_target=None):
         self.root, self.fail_target, self.calls, self.arches = root, fail_target, [], {}
         self.toolchain = root / "synthetic Xcode/usr"
+        self.rust_sysroot = root / "synthetic Rust"
+        self.rust_nm = self.rust_sysroot / "lib/rustlib/aarch64-apple-darwin/bin/llvm-nm"
+        write(self.rust_nm, "fixture")
         for filename in ("bin/clang", "bin/ar", "lib/libclang.dylib"):
             write(self.toolchain / filename, "fixture")
         for sdk in ("iphoneos", "iphonesimulator"):
@@ -356,6 +359,16 @@ class FakeMac:
         self.calls.append((args, kwargs))
         if args[:2] == ["rustc", "--version"]:
             return "rustc 1.93.1 (fixture)"
+        if args == ["rustc", "--print", "sysroot"]:
+            return str(self.rust_sysroot)
+        if args == ["rustc", "--print", "host-tuple"]:
+            return "aarch64-apple-darwin"
+        if args[:3] == ["rustup", "component", "add"]:
+            return ""
+        if args[0] == str(self.rust_nm):
+            if args[1:] == ["--version"]:
+                return "Rust LLVM fixture"
+            return "_baka_probe\n"
         if args == ["xcodebuild", "-version"]:
             return "Xcode fixture"
         if args in (["flutter", "--version"], ["pod", "--version"]):
@@ -467,6 +480,7 @@ class BuildWorkflowTests(unittest.TestCase):
         self.assertFalse(metadata["rendererEnabled"])
         self.assertEqual(metadata["headerSha256"], build.sha256(self.root / ffi.HEADER))
         self.assertEqual(metadata["symbols"], ["baka_probe"])
+        self.assertEqual(metadata["toolVersions"]["llvmNm"], "Rust LLVM fixture")
         self.assertEqual(
             set(metadata["archiveSha256"]),
             {build.DEVICE.triple, build.SIMULATOR.triple},
@@ -475,6 +489,21 @@ class BuildWorkflowTests(unittest.TestCase):
         self.assertEqual(metadata["nativeLibraries"]["frameworks"], ["Security"])
         self.assertFalse(any(args[0] == "flutter" for args, _ in fake.calls))
         self.assertFalse(list((self.root / "ios/Rust").glob(".build-*")))
+        inspections = [
+            args for args, _ in fake.calls
+            if args[0] == str(fake.rust_nm) and args[-1].endswith(".a")
+        ]
+        self.assertEqual(len(inspections), 4)
+        self.assertTrue(all("--arch=arm64" in args for args in inspections))
+        self.assertFalse(any(args[:2] == ["xcrun", "nm"] for args, _ in fake.calls))
+
+    def test_missing_matching_rust_nm_stops_before_build_or_publish(self):
+        fake = FakeMac(self.root)
+        fake.rust_nm.unlink()
+        with self.assertRaisesRegex(ffi.IntegrationError, "llvm-tools-preview"):
+            self.run_build(fake=fake)
+        self.assertFalse(any(args[:2] == ["cargo", "rustc"] for args, _ in fake.calls))
+        self.assertFalse((self.root / "ios/Rust/Frameworks").exists())
 
     def test_optional_intel_combines_only_simulator_inputs(self):
         fake = self.run_build(intel=True)

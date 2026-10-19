@@ -199,7 +199,7 @@ def write_app_receipt(app, *, root=ROOT):
 
 
 def validate_xcframework(
-    framework, include_intel, symbols, *, root=ROOT, run=command_output
+    framework, include_intel, symbols, *, root=ROOT, run=command_output, llvm_nm=None
 ):
     framework = Path(framework).resolve()
     info = plistlib.loads((framework / "Info.plist").read_bytes())
@@ -231,7 +231,7 @@ def validate_xcframework(
             raise IntegrationError("XCFramework slice must contain libbaka_ffi.a")
         if header.read_bytes() != (root / HEADER).read_bytes():
             raise IntegrationError("XCFramework header differs from the production ABI")
-        audit_archive(binary, sorted(arches), symbols, run=run)
+        audit_archive(binary, sorted(arches), symbols, run=run, llvm_nm=llvm_nm)
     if seen != set(expected):
         raise IntegrationError("XCFramework is missing the device or simulator slice")
 
@@ -279,12 +279,16 @@ def print_plan(include_intel, rust_only):
     print(f"iOS {MIN_IOS}; Rust Release staticlib; renderer feature disabled")
     targets = build_targets(include_intel)
     print("rustup target add " + " ".join(t.triple for t in targets))
+    print("rustup component add llvm-tools-preview (pinned Rust toolchain)")
     for target in targets:
         print(
             f"[{target.sdk}/{target.arch}] SDKROOT=xcrun --sdk {target.sdk} --show-sdk-path"
         )
         print("  (cwd: rust) " + shlex.join(cargo_command(target)))
-        print(f"  xcrun nm -arch {target.arch} -gUj <libbaka_ffi.a>")
+        print(
+            f"  <Rust llvm-nm> --arch={target.arch} --defined-only "
+            "--extern-only --just-symbol-name <libbaka_ffi.a>"
+        )
     if include_intel:
         print(
             "xcrun lipo -create <arm64 simulator .a> <x86_64 simulator .a> -output <simulator .a>"
@@ -305,6 +309,19 @@ def print_plan(include_intel, rust_only):
     print(
         "Plan only: no toolchain, artifact, simulator, device or signing verification performed"
     )
+
+
+def rust_llvm_nm(rust, *, run=command_output):
+    """Read Rust archives with the LLVM version that produced their bitcode."""
+    run(["rustup", "component", "add", "llvm-tools-preview"], cwd=rust)
+    sysroot = Path(run(["rustc", "--print", "sysroot"], cwd=rust).strip())
+    host = run(["rustc", "--print", "host-tuple"], cwd=rust).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", host):
+        raise IntegrationError(f"Invalid Rust host tuple: {host}")
+    nm = sysroot / "lib/rustlib" / host / "bin/llvm-nm"
+    if not nm.is_file():
+        raise IntegrationError(f"Rust llvm-tools-preview did not provide {nm}")
+    return nm
 
 
 def build(*, include_intel=False, rust_only=False, root=ROOT, run=command_output):
@@ -330,6 +347,8 @@ def build(*, include_intel=False, rust_only=False, root=ROOT, run=command_output
     if not version.startswith(f"rustc {pin} "):
         raise IntegrationError(f"Expected Rust {pin}; got {version}")
     versions = {"rustc": version, "xcode": run(["xcodebuild", "-version"]).strip()}
+    llvm_nm = rust_llvm_nm(rust, run=run)
+    versions["llvmNm"] = run([llvm_nm, "--version"]).strip()
     if not rust_only:
         versions["flutter"] = run(["flutter", "--version"], cwd=root).strip()
         versions["cocoapods"] = run(["pod", "--version"], cwd=root).strip()
@@ -384,7 +403,7 @@ def build(*, include_intel=False, rust_only=False, root=ROOT, run=command_output
             archive = (
                 root / "build/ios-rust/cargo" / target.triple / "release/libbaka_ffi.a"
             )
-            audit_archive(archive, [target.arch], symbols, run=run)
+            audit_archive(archive, [target.arch], symbols, run=run, llvm_nm=llvm_nm)
             hashes[target.triple] = sha256(archive)
             archives[target.triple] = archive
         simulator = archives[SIMULATOR.triple]
@@ -419,7 +438,9 @@ def build(*, include_intel=False, rust_only=False, root=ROOT, run=command_output
                 framework,
             ]
         )
-        validate_xcframework(framework, include_intel, symbols, root=root, run=run)
+        validate_xcframework(
+            framework, include_intel, symbols, root=root, run=run, llvm_nm=llvm_nm
+        )
         metadata = {
             "schema": 1,
             "generatedBy": GENERATOR,

@@ -254,12 +254,27 @@ def require_symbols(actual, expected, context):
         )
 
 
-def audit_archive(path, architectures, symbols, *, run=command_output):
+def audit_archive(path, architectures, symbols, *, run=command_output, llvm_nm=None):
     actual_arches = run(["xcrun", "lipo", "-archs", path]).split()
     if set(actual_arches) != set(architectures):
         raise IntegrationError(f"{path}: expected {architectures}, got {actual_arches}")
     for arch in architectures:
-        output = run(["xcrun", "nm", "-arch", arch, "-gUj", path])
+        # Rust staticlibs can contain compiler-builtins LLVM bitcode newer than
+        # Xcode's reader. Use the producing Rust toolchain for those archives;
+        # final app Mach-O inspection continues to use Apple's tools.
+        command = (
+            [
+                llvm_nm,
+                f"--arch={arch}",
+                "--defined-only",
+                "--extern-only",
+                "--just-symbol-name",
+                path,
+            ]
+            if llvm_nm is not None
+            else ["xcrun", "nm", "-arch", arch, "-gUj", path]
+        )
+        output = run(command)
         require_symbols(nm_symbols(output), symbols, f"{path} ({arch})")
 
 

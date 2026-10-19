@@ -152,7 +152,10 @@ bash scripts/package-ios-unsigned.sh
 - 本地 pod 对 **25 个当前活动符号**逐个添加 `-u` 链接根；`BakaFfi.xcconfig` 在
   Debug/Release（Profile 复用 Release）保留外部符号。没有全局 `-all_load`，也不设置
   可能隐藏其他插件导出的全应用 exported-symbol whitelist。
-- 每个静态库架构独立执行 `nm -gUj` 检查；设备 Release 额外核对 Runner 的 arm64
+- 每个静态库架构使用固定 Rust 工具链的 `llvm-nm` 独立检查；脚本自动安装
+  `llvm-tools-preview` 并记录版本，以读取 Rust compiler_builtins 的新版 bitcode。
+  Xcode 26.3 nm 不能读取 Rust 1.99 的 LLVM 23 bitcode，不能忽略该错误后继续。
+  设备 Release 使用 Xcode nm 额外核对 Runner 的 arm64
   架构、定义符号和 **dyld export trie**。仅在未链接 `.a` 中找到符号不算通过，合并
   两个架构的符号集合也不算通过；归档 renderer 符号出现即报错。
 - `build-ios.sh` 本身产出并检查 `build/ios/iphoneos/Runner.app`，写入 Release 收据；

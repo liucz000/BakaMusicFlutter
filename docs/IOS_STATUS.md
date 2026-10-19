@@ -5,7 +5,9 @@
 - 用户要求编译本项目 IPA，由用户自行签名安装。已核对现有 Flutter/CocoaPods/Rust 构建入口及 xcross v2.0.6 源码：其 Flutter Runner 使用生成的 Objective-C shim，不能直接保留本项目 AppDelegate/SceneDelegate、自定义 Swift 桥接与 BakaFfi pod 接线；本轮保留完整工程，准备使用既有 macOS unsigned workflow。工具链示例不作为本次交付。
 - 已修复远程构建前置问题：Flutter 3.47.7 固定 revision 改为 `abaf9c523780a608bd46686fd5e53740a07077f8`（与本机 SDK、官方 tag 一致）；分析范围收敛到严格检查 `lib test`，避免未修改的第三方仓库 info 阻断；源清单测试同步到当前 43 个活动 ABI。仍使用明确安装有 Xcode 26.3 的 macos-15 镜像，Rust 读取仓库 1.99.0 pin；本提交不证明 Apple 编译成功。
 - 已完成主机预检：`python scripts/ios_ffi.py check` 43 项通过；`python -m unittest discover -s scripts -p 'test_ios_*.py' -q` 80 项通过；`D:\flutter\bin\flutter.bat analyze --no-pub lib test` 无问题；两项 download_directory 测试文件共 17 项通过；actionlint 1.7.12 检查 workflow 无错误。构建快照中再次执行 80 项 Python 测试通过。
-- 已准备本机构建快照 `D:\Builds\BakaMusic-iOS-20261019`，含构建所需 1,068 个文件、约 18.5 MB，记录源提交及逐文件 SHA256；该快照用于预检，未上传。用户随后明确授权直接建立私有 `BakaMusicFlutter` 主仓库，因此改为创建 `Zencok/BakaMusicFlutter`、关联本地 origin 并推送项目已提交代码，再执行现有 macOS workflow；不使用临时构建仓库。未跟踪的对话文档、凭据、签名材料与生成目录不纳入推送。当前仍在准备首次推送及构建，目标 IPA 尚未生成，签名、设备验证和待补 parity 仍未完成。
+- 已准备本机构建快照 `D:\Builds\BakaMusic-iOS-20261019`，含构建所需 1,068 个文件、约 18.5 MB，记录源提交及逐文件 SHA256；该快照用于预检，未上传。用户随后明确授权直接建立私有主仓库，已创建并验证 [Zencok/BakaMusicFlutter](https://github.com/Zencok/BakaMusicFlutter) 为 private，关联本地 origin 并推送 main；不使用临时构建仓库。推送前对当前跟踪文件及 main 历史 4,480 个 blob 的常见凭据模式检查无发现。工作区未提交的日志页面等改动保留在本机，未跟踪的对话文档、凭据、签名材料与生成目录未纳入推送。
+- 首次 macOS 构建 [run 39224234520](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39224234520)（源码 `77b8a5a`）的工具链、锁定依赖、分析和路径测试通过；Rust arm64 设备库编译成功，但符号审计失败：Xcode 26.3 nm 无法读取 Rust 1.99 compiler_builtins 的 LLVM 23 bitcode（Unknown attribute kind）。诊断已下载至 `D:\Builds\BakaMusic-iOS-20261019\run-39224234520`；实际 runner 为 macOS 15.7.9 / ARM64、Xcode 26.3 / SDK 26.2、Rust 1.99.0、Flutter 3.47.7、Python 3.13.15、CocoaPods 1.17.0。
+- 已修复（本提交，远程待验证）：Rust 原始库及 XCFramework 切片使用固定 Rust 工具链的 llvm-tools-preview / llvm-nm 进行逐架构完整符号检查，并记录其版本；最终 App 仍使用 Xcode nm 与 dyld export trie 审计。不存在忽略 nm 错误或跳过 ABI 检查的分支；新增缺少匹配工具时停止构建的回归，81 项 Python 测试通过。待推送重试；目标 BakaMusic IPA 尚未生成，签名、设备验证和待补 parity 仍未完成。
 
 ## 本地 Xcode DMG 接入（2026-10-19，SDK 与示例构建已验证）
 
