@@ -266,6 +266,18 @@ fn load_host(
     network: baka_plugin_host::lx_network::LxNetwork,
     lease: &plugin_lifecycle::Lease,
 ) -> Result<(Arc<PluginHost>, PluginKind), String> {
+    // Subscription/error JSON and HTML are not executable source. Reject them
+    // before trying both runtimes: asking the user to change plugin kind cannot
+    // repair such a response, and response bodies may contain credentials.
+    let content = source.trim_start_matches('\u{feff}').trim();
+    if serde_json::from_str::<serde_json::Value>(content)
+        .is_ok_and(|value| value.is_object() || value.is_array())
+    {
+        return Err("导入内容是 JSON 数据，可能是订阅列表或接口响应。请获取直接返回 JavaScript 的 .js 音源链接后重试。".into());
+    }
+    if content.starts_with('<') {
+        return Err("音源链接返回了网页。请使用直接返回 JavaScript 的 .js 音源链接后重试。".into());
+    }
     let load = |kind| {
         load_host_as_kind(
             rt,
@@ -1756,6 +1768,36 @@ api[['s', 'e', 'n', 'd'].join('')](events[['i', 'n', 'i', 't', 'e', 'd'].join(''
         assert!(error.contains("普通插件"), "{error}");
         assert!(error.contains("LX 音源"), "{error}");
         assert!(!error.contains("Cannot convert undefined or null to object"));
+        unsafe { baka_engine_free(engine) };
+    }
+    #[test]
+    fn non_script_imports_do_not_suggest_switching_kind_or_expose_response_secrets() {
+        let engine = engine();
+        for kind in ["auto", "native", "lx"] {
+            for (source, expected) in [
+                (
+                    "\u{feff} {\"plugins\":[\"https://example.test/private-script.js\"]}",
+                    "JSON",
+                ),
+                ("[{\"key\":\"private-token\"}]", "JSON"),
+                ("{\"error\":\"private-token\"}", "JSON"),
+                ("<!DOCTYPE html><html>private-token</html>", "网页"),
+            ] {
+                let result = reload(
+                    engine,
+                    serde_json::json!([
+                        {"platform":"bad-response","kind":kind,"source":source}
+                    ]),
+                );
+                assert!(result.is_null());
+                let error = take_last_error();
+                assert!(error.contains(expected), "{error}");
+                assert!(error.contains(".js"), "{error}");
+                assert!(!error.contains("[plugin-kind:auto]"), "{error}");
+                assert!(!error.contains("private-"), "{error}");
+                assert!(!error.contains("example.test"), "{error}");
+            }
+        }
         unsafe { baka_engine_free(engine) };
     }
     #[test]
