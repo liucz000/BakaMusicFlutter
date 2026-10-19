@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 pub const LOCAL_KEY: &str = "player.local.state.v1";
 pub const ONLINE_KEY: &str = "player.state.v1";
 pub const OWNER_KEY: &str = "player.queue.owner.v1";
+pub const LOCAL_PROGRESS_KEY: &str = "player.local.progress.v1";
+pub const ONLINE_PROGRESS_KEY: &str = "player.progress.v1";
 #[derive(Clone, Copy, PartialEq)]
 enum Lane {
     Local,
@@ -35,6 +37,48 @@ struct Draft {
     position: i64,
     dirty: bool,
     invalid: bool,
+    checkpoint: Checkpoint,
+}
+/// A checkpoint is retried until the platform confirms its ordered writes.
+/// Its random identity prevents stale progress from matching a replaced queue.
+#[derive(Clone, Default)]
+struct Checkpoint {
+    id: Option<String>,
+    acknowledged: bool,
+    encoded: Option<String>,
+}
+
+impl Checkpoint {
+    fn acknowledge(&mut self, id: &Value) {
+        if self.id.as_deref().is_some_and(|current| id == current) {
+            self.acknowledged = true;
+            self.encoded = None;
+        }
+    }
+
+    fn writes(
+        &mut self,
+        queue: &Queue,
+        position: i64,
+        key: &str,
+        progress_key: &str,
+    ) -> Result<Vec<Value>, String> {
+        let mut writes = Vec::new();
+        if !self.acknowledged {
+            if self.id.is_none() {
+                let mut bytes = [0u8; 16];
+                getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+                self.id = Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect());
+            }
+            if self.encoded.is_none() {
+                self.encoded = Some(queue.stored_checkpoint(position, self.id.as_deref())?);
+            }
+            writes.push(json!({"key":key,"encoded":self.encoded}));
+        }
+        writes.push(json!({"key":progress_key,
+            "encoded":json!({"version":1,"checkpointId":self.id,"positionMs":position}).to_string()}));
+        Ok(writes)
+    }
 }
 struct Managed {
     owner: Lane,
@@ -44,6 +88,7 @@ struct Managed {
 pub struct Queues {
     active: Queue,
     managed: Option<Managed>,
+    legacy_checkpoint: Checkpoint,
 }
 
 fn position(input: &Value, field: &str) -> i64 {
@@ -66,7 +111,7 @@ fn track_lane(track: &Value) -> Result<Lane, String> {
         Ok(Lane::Online)
     }
 }
-fn restore(raw: &Value, local: bool) -> Draft {
+fn restore(raw: &Value, progress: &Value, local: bool) -> Draft {
     if raw.is_null() {
         return Draft::default();
     }
@@ -84,9 +129,30 @@ fn restore(raw: &Value, local: bool) -> Draft {
         queue.command(&json!({"command":if local {"restoreLocal"} else {"restore"},"tracks":tracks,
             "index":value["index"],"shuffle":value["shuffle"],"loopMode":value["loopMode"],
             "lyricOffsets":value["lyricOffsets"],"lyricSources":value["lyricSources"],"artworkOverrides":value["artworkOverrides"]}))?;
+        let checkpoint_id = value["checkpointId"]
+            .as_str()
+            .filter(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()))
+            .map(str::to_owned);
+        let progress = progress
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let resume = progress.filter(|p| {
+            p["version"] == 1
+                && checkpoint_id
+                    .as_deref()
+                    .is_some_and(|id| p["checkpointId"] == id)
+                && p["positionMs"]
+                    .as_i64()
+                    .is_some_and(|position| position >= 0)
+        });
         Ok(Draft {
             queue,
-            position: position(&value, "positionMs"),
+            position: position(resume.as_ref().unwrap_or(&value), "positionMs"),
+            checkpoint: Checkpoint {
+                acknowledged: checkpoint_id.is_some(),
+                id: checkpoint_id,
+                encoded: None,
+            },
             ..Draft::default()
         })
     })();
@@ -94,9 +160,6 @@ fn restore(raw: &Value, local: bool) -> Draft {
         invalid: true,
         ..Draft::default()
     })
-}
-fn stored(draft: &mut Draft) -> Result<String, String> {
-    draft.queue.stored(draft.position)
 }
 impl Queues {
     pub fn next_track(&self) -> Option<&Value> {
@@ -137,13 +200,51 @@ impl Queues {
         let name = input["command"]
             .as_str()
             .ok_or("missing queue command name")?;
+        if self.managed.is_none() {
+            match name {
+                "queueRestore" => {
+                    let draft = restore(
+                        &input["stored"],
+                        &input["progress"],
+                        input["localOnly"] == true,
+                    );
+                    if draft.invalid {
+                        return Err("queue_invalid_saved_draft".into());
+                    }
+                    self.active = draft.queue;
+                    self.legacy_checkpoint = draft.checkpoint;
+                    let mut state = self.snapshot()?;
+                    state["resumePositionMs"] = json!(draft.position);
+                    return Ok(state);
+                }
+                "queuePersist" => {
+                    let (key, progress_key) = match input["key"].as_str() {
+                        Some(LOCAL_KEY) => (LOCAL_KEY, LOCAL_PROGRESS_KEY),
+                        Some(ONLINE_KEY) => (ONLINE_KEY, ONLINE_PROGRESS_KEY),
+                        _ => return Err("queue_invalid_storage_key".into()),
+                    };
+                    let writes = self.legacy_checkpoint.writes(
+                        &self.active,
+                        position(input, "positionMs"),
+                        key,
+                        progress_key,
+                    )?;
+                    return Ok(json!({"writes":writes,"checkpoint":self.legacy_checkpoint.id}));
+                }
+                "queuePersistAck" => {
+                    self.legacy_checkpoint.acknowledge(&input["checkpoint"]);
+                    return Ok(json!({}));
+                }
+                _ => {}
+            }
+        }
         if name == "workspaceRestore" {
             if self.managed.is_some() || input["version"] != 1 {
                 return Err("queue_workspace_already_restored".into());
             }
             let drafts = [
-                restore(&input["local"], true),
-                restore(&input["online"], false),
+                restore(&input["local"], &input["localProgress"], true),
+                restore(&input["online"], &input["onlineProgress"], false),
             ];
             let saved_owner = input["owner"].as_str().and_then(|encoded| {
                 let value: Value = serde_json::from_str(encoded).ok()?;
@@ -166,6 +267,16 @@ impl Queues {
             state["resumePositionMs"] = json!(resume);
             return Ok(state);
         }
+        if name == "workspacePersistAck" {
+            let managed = self
+                .managed
+                .as_mut()
+                .ok_or("queue_workspace_not_restored")?;
+            for (index, draft) in managed.drafts.iter_mut().enumerate() {
+                draft.checkpoint.acknowledge(&input["checkpoints"][index]);
+            }
+            return Ok(json!({}));
+        }
         if name == "workspacePersist" {
             self.checkpoint_position(input);
             let managed = self
@@ -175,13 +286,24 @@ impl Queues {
             let mut writes = Vec::new();
             for (index, draft) in managed.drafts.iter_mut().enumerate() {
                 if draft.dirty && !draft.invalid {
-                    writes.push(json!({"key":if index == 0 { LOCAL_KEY } else { ONLINE_KEY },"encoded":stored(draft)?}));
+                    writes.extend(draft.checkpoint.writes(
+                        &draft.queue,
+                        draft.position,
+                        if index == 0 { LOCAL_KEY } else { ONLINE_KEY },
+                        if index == 0 {
+                            LOCAL_PROGRESS_KEY
+                        } else {
+                            ONLINE_PROGRESS_KEY
+                        },
+                    )?);
                 }
             }
             writes.push(json!({"key":OWNER_KEY,"encoded":serde_json::to_string(
                 &json!({"version":1,"workspace":managed.owner.name()})
             ).map_err(|e| e.to_string())?}));
-            return Ok(json!({"writes":writes}));
+            return Ok(
+                json!({"writes":writes,"checkpoints":managed.drafts.iter().map(|draft| &draft.checkpoint.id).collect::<Vec<_>>()}),
+            );
         }
         if name == "workspaceDraft" {
             let lane = Lane::parse(&input["workspace"])?;
@@ -205,13 +327,19 @@ impl Queues {
                 let found = state["tracks"].as_array().unwrap().iter().position(|t| {
                     t["platform"] == track["platform"] && t["raw"]["id"] == track["raw"]["id"]
                 });
-                return self.active.command(&if let Some(index) = found {
+                let result = self.active.command(&if let Some(index) = found {
                     json!({"command":"play","index":index})
                 } else {
                     json!({"command":"appendPlay","track":track})
-                });
+                })?;
+                self.legacy_checkpoint = Checkpoint::default();
+                return Ok(result);
             }
-            return self.active.command(input);
+            let result = self.active.command(input)?;
+            if !matches!(name, "snapshot" | "lyricOffsetGet" | "lyricSourceGet") {
+                self.legacy_checkpoint = Checkpoint::default();
+            }
+            return Ok(result);
         }
         if name == "restore" || name == "restoreLocal" {
             return Err("queue_workspace_restore_required".into());
@@ -350,6 +478,7 @@ impl Queues {
         draft.queue = queue.clone();
         draft.invalid = false;
         draft.dirty = true;
+        draft.checkpoint = Checkpoint::default();
         if result["action"] == "stop" {
             draft.position = 0;
         }

@@ -37,6 +37,8 @@ fn startup_restores_last_playback_owner_and_progress_without_online_permission()
                 LOCAL_KEY => "local",
                 ONLINE_KEY => "online",
                 OWNER_KEY => "owner",
+                LOCAL_PROGRESS_KEY => "localProgress",
+                ONLINE_PROGRESS_KEY => "onlineProgress",
                 _ => panic!("unexpected queue storage key"),
             };
             input[field] = write["encoded"].clone();
@@ -64,9 +66,9 @@ fn startup_restores_last_playback_owner_and_progress_without_online_permission()
             .find(|write| {
                 write["key"]
                     == if lane == Lane::Local {
-                        LOCAL_KEY
+                        LOCAL_PROGRESS_KEY
                     } else {
-                        ONLINE_KEY
+                        ONLINE_PROGRESS_KEY
                     }
             })
             .unwrap();
@@ -165,7 +167,7 @@ fn draft_adoption_is_explicit_and_saves_to_original_source_namespace() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|v| v["key"] == ONLINE_KEY)
+        .find(|v| v["key"] == ONLINE_PROGRESS_KEY)
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(online["encoded"].as_str().unwrap()).unwrap()["positionMs"],
@@ -208,7 +210,7 @@ fn corrupt_local_storage_is_preserved_and_cannot_adopt_online_as_local() {
     let writes = q
         .command(&json!({"command":"workspacePersist","positionMs":100}))
         .unwrap();
-    assert_eq!(writes["writes"].as_array().unwrap().len(), 2);
+    assert_eq!(writes["writes"].as_array().unwrap().len(), 3);
     assert_eq!(writes["writes"][0]["key"], LOCAL_KEY);
 }
 #[test]
@@ -287,7 +289,7 @@ fn local_item_in_legacy_online_draft_can_play_without_retargeting_the_draft() {
     let writes = q
         .command(&json!({"command":"workspacePersist","positionMs":20}))
         .unwrap();
-    assert_eq!(writes["writes"].as_array().unwrap().len(), 2);
+    assert_eq!(writes["writes"].as_array().unwrap().len(), 3);
     assert_eq!(writes["writes"][0]["key"], ONLINE_KEY);
 }
 
@@ -302,7 +304,7 @@ fn cleared_active_draft_saves_only_its_namespace_and_remains_retryable() {
     let saved = q
         .command(&json!({"command":"workspacePersist","positionMs":0}))
         .unwrap();
-    assert_eq!(saved["writes"].as_array().unwrap().len(), 2);
+    assert_eq!(saved["writes"].as_array().unwrap().len(), 3);
     assert_eq!(saved["writes"][0]["key"], LOCAL_KEY);
     let state: Value =
         serde_json::from_str(saved["writes"][0]["encoded"].as_str().unwrap()).unwrap();
@@ -457,7 +459,7 @@ fn completion_retains_both_drafts_and_stops_the_active_local_song() {
     );
 }
 #[test]
-fn persistence_large_queue_measurement() {
+fn large_queue_periodic_progress_is_bounded_and_restores_latest_position() {
     let mut queues = Queues::default();
     queues
         .command(&json!({"command":"workspaceRestore","version":1}))
@@ -466,25 +468,280 @@ fn persistence_large_queue_measurement() {
     queues
         .command(&json!({"command":"replace","tracks":tracks}))
         .unwrap();
-    let started = std::time::Instant::now();
+    let mut storage = json!({});
     for position in 0..30 {
         let result = queues
             .command(&json!({"command":"workspacePersist","positionMs":position}))
             .unwrap();
-        let encoded = result["writes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|write| write["key"] == ONLINE_KEY)
-            .unwrap()["encoded"]
-            .as_str()
+        if position > 0 {
+            assert!(result.to_string().len() < 512);
+            assert!(
+                !result["writes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w["key"] == ONLINE_KEY)
+            );
+        }
+        apply_writes(&mut storage, &result);
+        acknowledge(&mut queues, &result);
+    }
+    let mut restarted = Queues::default();
+    storage["command"] = json!("workspaceRestore");
+    storage["version"] = json!(1);
+    storage["onlineUnlocked"] = json!(true);
+    let state = restarted.command(&storage).unwrap();
+    assert_eq!(state["tracks"], json!(tracks));
+    assert_eq!(state["resumePositionMs"], 29);
+}
+
+fn apply_writes(storage: &mut Value, snapshot: &Value) {
+    for write in snapshot["writes"].as_array().unwrap() {
+        let field = match write["key"].as_str().unwrap() {
+            LOCAL_KEY => "local",
+            ONLINE_KEY => "online",
+            LOCAL_PROGRESS_KEY => "localProgress",
+            ONLINE_PROGRESS_KEY => "onlineProgress",
+            OWNER_KEY => "owner",
+            _ => panic!("unexpected storage key"),
+        };
+        storage[field] = write["encoded"].clone();
+    }
+}
+
+fn acknowledge(queues: &mut Queues, snapshot: &Value) {
+    queues
+        .command(&json!({"command":"workspacePersistAck","checkpoints":snapshot["checkpoints"]}))
+        .unwrap();
+}
+
+#[test]
+fn failed_and_partial_writes_retry_checkpoint_and_stale_ack_cannot_drop_new_queue() {
+    let mut q = restored();
+    let first = q
+        .command(&json!({"command":"workspacePersist","positionMs":100}))
+        .unwrap();
+    let retry = q
+        .command(&json!({"command":"workspacePersist","positionMs":200}))
+        .unwrap();
+    assert_eq!(first["writes"][0], retry["writes"][0]);
+    let mut storage = json!({});
+    apply_writes(&mut storage, &retry);
+    acknowledge(&mut q, &retry);
+    q.command(&json!({"command":"replace","tracks":[local("new")]}))
+        .unwrap();
+    acknowledge(&mut q, &first);
+    let changed = q
+        .command(&json!({"command":"workspacePersist","positionMs":300}))
+        .unwrap();
+    assert_eq!(changed["writes"][0]["key"], LOCAL_KEY);
+    assert_ne!(changed["checkpoints"][0], first["checkpoints"][0]);
+
+    // Simulate a crash after the new checkpoint write, before its progress write.
+    storage["local"] = changed["writes"][0]["encoded"].clone();
+    storage["command"] = json!("workspaceRestore");
+    storage["version"] = json!(1);
+    let state = Queues::default().command(&storage).unwrap();
+    assert_eq!(state["tracks"], json!([local("new")]));
+    assert_eq!(state["resumePositionMs"], 300);
+    // Retry still contains the full replacement until it is acknowledged.
+    let retry = q
+        .command(&json!({"command":"workspacePersist","positionMs":400}))
+        .unwrap();
+    assert_eq!(retry["writes"][0], changed["writes"][0]);
+    apply_writes(&mut storage, &retry);
+    let state = Queues::default().command(&storage).unwrap();
+    assert_eq!(state["resumePositionMs"], 400);
+}
+
+#[test]
+fn malformed_unmatched_or_legacy_progress_falls_back_to_checkpoint() {
+    let id = "a".repeat(32);
+    let stored =
+        json!({"queue":[local("a")],"index":0,"positionMs":42,"checkpointId":id}).to_string();
+    for progress in [
+        Value::Null,
+        json!(false),
+        json!("broken"),
+        json!(json!({"version":2,"checkpointId":id,"positionMs":900}).to_string()),
+        json!(json!({"version":1,"checkpointId":"b".repeat(32),"positionMs":900}).to_string()),
+        json!(json!({"version":1,"checkpointId":id,"positionMs":-1}).to_string()),
+        json!(json!({"version":1,"checkpointId":id,"positionMs":1.5}).to_string()),
+    ] {
+        let state = Queues::default().command(&json!({"command":"workspaceRestore","version":1,"local":stored,"localProgress":progress})).unwrap();
+        assert_eq!(state["resumePositionMs"], 42);
+    }
+    let legacy = saved(vec![local("legacy")], 123);
+    let state = Queues::default()
+        .command(
+            &json!({"command":"workspaceRestore","version":1,"local":legacy,
+        "localProgress":json!({"version":1,"checkpointId":id,"positionMs":900}).to_string()}),
+        )
+        .unwrap();
+    assert_eq!(state["resumePositionMs"], 123);
+}
+
+#[test]
+fn acknowledged_drafts_survive_switch_edits_clear_and_restart_independently() {
+    let mut q = restored();
+    let mut storage = json!({"online":saved(vec![remote(json!(1))],8000)});
+    for command in [
+        json!({"command":"workspacePersist","positionMs":100}),
+        json!({"command":"selectTrack","track":remote(json!(1)),"positionMs":200}),
+        json!({"command":"workspacePersist","positionMs":300}),
+        json!({"command":"insert","track":local("b"),"positionMs":400}),
+        json!({"command":"workspacePersist","positionMs":500}),
+        json!({"command":"clear","workspace":"local","positionMs":600}),
+        json!({"command":"workspacePersist","positionMs":700}),
+    ] {
+        let snapshot = q.command(&command).unwrap();
+        if command["command"] == "workspacePersist" {
+            apply_writes(&mut storage, &snapshot);
+            acknowledge(&mut q, &snapshot);
+        }
+    }
+    storage["command"] = json!("workspaceRestore");
+    storage["version"] = json!(1);
+    storage["onlineUnlocked"] = json!(true);
+    let mut restarted = Queues::default();
+    let state = restarted.command(&storage).unwrap();
+    assert_eq!(state["tracks"], json!([remote(json!(1))]));
+    assert_eq!(state["resumePositionMs"], 700);
+    assert_eq!(
+        restarted
+            .command(&json!({"command":"workspaceDraft","workspace":"local"}))
+            .unwrap()["tracks"],
+        json!([])
+    );
+}
+
+#[test]
+fn standalone_entry_uses_progress_sidecar_and_ignores_stale_ack() {
+    for key in [LOCAL_KEY, ONLINE_KEY] {
+        let mut q = Queues::default();
+        q.command(&json!({"command":"restore","tracks":[remote(json!(1))],"index":0}))
             .unwrap();
-        let stored: Value = serde_json::from_str(encoded).unwrap();
-        assert_eq!(stored["queue"], json!(tracks));
-        assert_eq!(stored["positionMs"], position);
+        let first = q
+            .command(&json!({"command":"queuePersist","key":key,"positionMs":100}))
+            .unwrap();
+        q.command(&json!({"command":"queuePersistAck","checkpoint":first["checkpoint"]}))
+            .unwrap();
+        let progress = q
+            .command(&json!({"command":"queuePersist","key":key,"positionMs":200}))
+            .unwrap();
+        assert_eq!(progress["writes"].as_array().unwrap().len(), 1);
+        let state = Queues::default().command(&json!({"command":"queueRestore","stored":first["writes"][0]["encoded"],"progress":progress["writes"][0]["encoded"]})).unwrap();
+        assert_eq!(state["resumePositionMs"], 200);
+        assert_eq!(state["tracks"], json!([remote(json!(1))]));
+        q.command(&json!({"command":"clear"})).unwrap();
+        q.command(&json!({"command":"queuePersistAck","checkpoint":first["checkpoint"]}))
+            .unwrap();
+        let empty = q
+            .command(&json!({"command":"queuePersist","key":key,"positionMs":0}))
+            .unwrap();
+        assert_eq!(empty["writes"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            serde_json::from_str::<Value>(empty["writes"][0]["encoded"].as_str().unwrap()).unwrap()
+                ["queue"],
+            json!([])
+        );
+    }
+}
+
+#[test]
+fn queue_preferences_metadata_and_edits_invalidate_acknowledged_checkpoints() {
+    let mut q = restored();
+    let mut storage = json!({});
+    let first = q
+        .command(&json!({"command":"workspacePersist","positionMs":0}))
+        .unwrap();
+    apply_writes(&mut storage, &first);
+    acknowledge(&mut q, &first);
+    let mut previous_id = first["checkpoints"][0].clone();
+    for command in [
+        json!({"command":"lyricOffset","platform":"__local_library__","id":"a","offsetMs":123}),
+        json!({"command":"lyricSource","platform":"__local_library__","id":"a","source":remote(json!("lyrics"))}),
+        json!({"command":"artwork","platform":"__local_library__","id":"a","artwork":"file:///cover.png"}),
+        json!({"command":"artworkReset","platform":"__local_library__","id":"a"}),
+        json!({"command":"shuffle"}),
+        json!({"command":"repeat"}),
+        json!({"command":"insert","track":local("b")}),
+        json!({"command":"move","index":0,"to":1}),
+        json!({"command":"remove","index":1}),
+    ] {
+        q.command(&command).unwrap();
+        let snapshot = q
+            .command(&json!({"command":"workspacePersist","positionMs":42}))
+            .unwrap();
+        assert_ne!(snapshot["checkpoints"][0], previous_id);
+        previous_id = snapshot["checkpoints"][0].clone();
+        assert_eq!(snapshot["writes"][0]["key"], LOCAL_KEY);
+        apply_writes(&mut storage, &snapshot);
+        acknowledge(&mut q, &snapshot);
+        storage["command"] = json!("workspaceRestore");
+        storage["version"] = json!(1);
+        let state = Queues::default().command(&storage).unwrap();
+        let expected = q.command(&json!({"command":"snapshot"})).unwrap();
+        for field in [
+            "tracks",
+            "index",
+            "shuffle",
+            "loopMode",
+            "lyricOffsets",
+            "lyricSources",
+            "artworkOverrides",
+        ] {
+            assert_eq!(
+                state[field], expected[field],
+                "after {command}, field {field}"
+            );
+        }
+        assert_eq!(state["resumePositionMs"], 42);
+    }
+}
+
+#[test]
+#[ignore = "manual native serialization benchmark; no wall-clock assertions"]
+fn progress_checkpoint_measurement() {
+    let tracks: Vec<_> = (0..5000).map(|id| json!({"platform":"plugin","raw":{"id":id,"title":format!("Song {id}"),"artwork":"https://example.test/cover"}})).collect();
+    let mut q = Queues::default();
+    q.command(&json!({"command":"workspaceRestore","version":1}))
+        .unwrap();
+    q.command(&json!({"command":"replace","tracks":tracks}))
+        .unwrap();
+    let first = q
+        .command(&json!({"command":"workspacePersist","positionMs":0}))
+        .unwrap();
+    acknowledge(&mut q, &first);
+    let mut timings = [Vec::new(), Vec::new()];
+    let mut sizes = [0, 0];
+    for sample in 0..10 {
+        for slot in 0..2 {
+            let path = (sample + slot) % 2;
+            let start = std::time::Instant::now();
+            for position in 0..30 {
+                let encoded = if path == 0 {
+                    // Previous workspacePersist path: full stored queue in a JSON envelope.
+                    json!({"writes":[{"key":ONLINE_KEY,"encoded":q.active.stored(position).unwrap()},
+                        {"key":OWNER_KEY,"encoded":json!({"version":1,"workspace":"online"}).to_string()}]}).to_string()
+                } else {
+                    q.command(&json!({"command":"workspacePersist","positionMs":position}))
+                        .unwrap()
+                        .to_string()
+                };
+                sizes[path] = encoded.len();
+                std::hint::black_box(encoded);
+            }
+            if sample >= 3 {
+                timings[path].push(start.elapsed());
+            }
+        }
+    }
+    for times in &mut timings {
+        times.sort();
     }
     eprintln!(
-        "workspace persistence: 5000 tracks, 30 saves, {:?}",
-        started.elapsed()
+        "5000 tracks / 30 saves: full={:?}, progress={:?}; envelope bytes full={}, progress={}",
+        timings[0][3], timings[1][3], sizes[0], sizes[1]
     );
 }

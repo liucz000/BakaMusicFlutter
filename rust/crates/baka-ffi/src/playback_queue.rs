@@ -14,10 +14,21 @@ pub struct Queue {
     lyric_sources: Vec<Value>,
 }
 impl Queue {
+    #[cfg(test)]
     pub fn stored(&self, position_ms: i64) -> Result<String, String> {
+        self.stored_checkpoint(position_ms, None)
+    }
+
+    pub fn stored_checkpoint(
+        &self,
+        position_ms: i64,
+        checkpoint_id: Option<&str>,
+    ) -> Result<String, String> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct StoredQueue<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            checkpoint_id: Option<&'a str>,
             queue: &'a [Value],
             index: i64,
             loop_mode: &'static str,
@@ -28,6 +39,7 @@ impl Queue {
             artwork_overrides: &'a [Value],
         }
         serde_json::to_string(&StoredQueue {
+            checkpoint_id,
             artwork_overrides: &self.artwork_overrides,
             index: self.index.map(|index| index as i64).unwrap_or(-1),
             loop_mode: ["off", "one", "all"][self.repeat as usize],

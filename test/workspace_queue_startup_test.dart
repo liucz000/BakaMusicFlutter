@@ -251,7 +251,19 @@ void runWorkspaceQueueStartupTest({
       await handler.pause();
       player.autoplayAfterWorkspaceStartup();
       expect(audio.plays, 1);
-      expect(jsonDecode(prefs.getString(ownerKey)!)['positionMs'], 57000);
+      final progressKey = localOwner
+          ? PlaybackStatePersistence.localProgressPrefsKey
+          : PlaybackStatePersistence.progressPrefsKey;
+      expect(jsonDecode(prefs.getString(progressKey)!)['positionMs'], 57000);
+      final checkpoint = prefs.getString(ownerKey)!;
+      expect(
+        jsonDecode(prefs.getString(progressKey)!)['checkpointId'],
+        jsonDecode(checkpoint)['checkpointId'],
+      );
+      audio.progress = const Duration(seconds: 58);
+      await handler.pause();
+      expect(prefs.getString(ownerKey), checkpoint);
+      expect(jsonDecode(prefs.getString(progressKey)!)['positionMs'], 58000);
       expect(
         jsonDecode(
           prefs.getString(PlaybackStatePersistence.queueOwnerPrefsKey)!,

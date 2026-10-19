@@ -547,22 +547,27 @@ class PlayerService {
     _persistence = PlaybackStatePersistence(
       write: (encoded) async {
         final prefs = await SharedPreferences.getInstance();
-        if (workspaceQueues) {
-          final envelope = jsonDecode(encoded) as Map;
-          for (final write in envelope['writes'] as List) {
-            final key = write['key'] as String;
-            if (key != PlaybackStatePersistence.localPrefsKey &&
-                key != PlaybackStatePersistence.prefsKey &&
-                key != PlaybackStatePersistence.queueOwnerPrefsKey) {
-              throw StateError('invalid_workspace_queue_storage');
-            }
-            if (!await prefs.setString(key, write['encoded'] as String)) {
-              throw StateError('workspace_queue_not_saved');
-            }
+        final envelope = jsonDecode(encoded) as Map;
+        for (final write in envelope['writes'] as List) {
+          final key = write['key'] as String;
+          if (key != PlaybackStatePersistence.localPrefsKey &&
+              key != PlaybackStatePersistence.prefsKey &&
+              key != PlaybackStatePersistence.queueOwnerPrefsKey &&
+              key != PlaybackStatePersistence.progressPrefsKey &&
+              key != PlaybackStatePersistence.localProgressPrefsKey) {
+            throw StateError('invalid_workspace_queue_storage');
           }
-        } else if (!await prefs.setString(persistenceKey, encoded)) {
-          throw StateError('playback_state_not_saved');
+          if (!await prefs.setString(key, write['encoded'] as String)) {
+            throw StateError('workspace_queue_not_saved');
+          }
         }
+        RustBridge.instance.playbackQueue({
+          'command': workspaceQueues
+              ? 'workspacePersistAck'
+              : 'queuePersistAck',
+          if (workspaceQueues) 'checkpoints': envelope['checkpoints'],
+          if (!workspaceQueues) 'checkpoint': envelope['checkpoint'],
+        });
       },
       snapshot: _persistenceSnapshot,
       playingStream: handler.player.playingStream,
@@ -1676,25 +1681,11 @@ class PlayerService {
 
   Map<String, dynamic>? _persistenceSnapshot() {
     if (!_restored) return null;
-    if (workspaceQueues) {
-      return RustBridge.instance.playbackQueue({
-        'command': 'workspacePersist',
-        'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
-      });
-    }
-    final native = RustBridge.instance.playbackQueue({'command': 'snapshot'});
-    return {
-      'lyricSources': native['lyricSources'],
-      'lyricOffsets': native['lyricOffsets'],
-      'artworkOverrides': native['artworkOverrides'],
-      'queue': [
-        for (final t in _queue) {'platform': t.platform, 'raw': t.raw},
-      ],
-      'index': _queueIndex,
-      'loopMode': _loopMode.name,
-      'shuffle': _shuffle,
+    return RustBridge.instance.playbackQueue({
+      'command': workspaceQueues ? 'workspacePersist' : 'queuePersist',
+      if (!workspaceQueues) 'key': persistenceKey,
       'positionMs': _queue.isEmpty ? 0 : position.inMilliseconds,
-    };
+    });
   }
 
   /// Restore saved state. Opt-in playback resolves in the background so
@@ -1719,6 +1710,12 @@ class PlayerService {
           'version': 1,
           'local': prefs.get(PlaybackStatePersistence.localPrefsKey),
           'online': prefs.get(PlaybackStatePersistence.prefsKey),
+          'localProgress': prefs.get(
+            PlaybackStatePersistence.localProgressPrefsKey,
+          ),
+          'onlineProgress': prefs.get(
+            PlaybackStatePersistence.progressPrefsKey,
+          ),
           'owner': prefs.get(PlaybackStatePersistence.queueOwnerPrefsKey),
           'startupWorkspace': workspace?.snapshot?.startupTarget.name,
           'onlineUnlocked': workspace?.snapshot?.onlineUnlocked == true,
@@ -1737,38 +1734,21 @@ class PlayerService {
       }
       final raw = prefs.getString(persistenceKey);
       if (raw == null) return;
-      final state = jsonDecode(raw) as Map<String, dynamic>;
-      final queueJson = state['queue'] as List? ?? [];
-      final tracks = <Track>[];
-      for (final item in queueJson) {
-        if (item is Map<String, dynamic> &&
-            item['raw'] is Map<String, dynamic>) {
-          tracks.add(
-            Track.fromJson(
-              item['raw'] as Map<String, dynamic>,
-              platform: item['platform'].toString(),
-            ),
-          );
-        }
-      }
-
-      _queueCommand(localOnlyRestore ? 'restoreLocal' : 'restore', {
-        'lyricSources': state['lyricSources'],
-        'lyricOffsets': state['lyricOffsets'],
-        'artworkOverrides': state['artworkOverrides'],
-        'tracks': tracks.map(_nativeTrack).toList(),
-        'index': tracks.isEmpty
-            ? 0
-            : (state['index'] as num? ?? 0).toInt().clamp(0, tracks.length - 1),
-        'loopMode': state['loopMode'],
-        'shuffle': state['shuffle'],
+      _queueCommand('queueRestore', {
+        'stored': raw,
+        'progress': prefs.get(
+          persistenceKey == PlaybackStatePersistence.localPrefsKey
+              ? PlaybackStatePersistence.localProgressPrefsKey
+              : PlaybackStatePersistence.progressPrefsKey,
+        ),
+        'localOnly': localOnlyRestore,
       });
       _needsSelectedSource = true;
       final policy = RustBridge.instance.playbackQueue({'command': 'snapshot'});
       startupAutoplayAllowed = policy['startupAutoplayAllowed'] == true;
       final posMs = policy['resumeFromStart'] == true
           ? 0
-          : (state['positionMs'] as num? ?? 0).toInt();
+          : (_queueResumePosition?.inMilliseconds ?? 0);
       _resumePositionMs = Duration(milliseconds: posMs < 0 ? 0 : posMs);
 
       loopModeNotifier.value = _loopMode;
