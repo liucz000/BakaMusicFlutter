@@ -1796,10 +1796,37 @@ class RustBridge {
         : Map<String, dynamic>.unmodifiable(workspacePermit);
     _requirePluginPermit(permit);
     final route = pluginFor(platform)?.id ?? platform;
-    final raw = await _pluginRaw(_engineAddress, route, entry, args, permit);
+    final result = await _pluginResult(
+      _engineAddress,
+      route,
+      entry,
+      args,
+      permit,
+    );
     _requirePluginPermit(permit);
-    return jsonDecode(raw);
+    return result;
   }
+
+  // Decode before Isolate.run transfers ownership of the result. A collection
+  // response can contain thousands of songs; decoding its JSON on the caller
+  // blocks route animations even though the native plugin call is asynchronous.
+  static Future<Object?> _pluginResult(
+    int engine,
+    String route,
+    String entry,
+    List<Object?> args,
+    Map<String, dynamic>? permit,
+  ) => Isolate.run(
+    () => jsonDecode(
+      _BakaFfi.instance.call(
+        engine,
+        route,
+        entry,
+        args,
+        workspacePermit: permit,
+      ),
+    ),
+  );
 
   // Keep worker captures separate from facade/provider Futures.
   static Future<String> _pluginRaw(

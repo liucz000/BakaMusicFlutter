@@ -464,14 +464,52 @@ class PluginDiscovery {
     final updated = metadata is Map
         ? entity.merged(metadata.cast<String, dynamic>())
         : entity;
-    final parsed = DiscoveryResult.parse(result);
-    final items = parsed.items;
-    final platform = entity.platform;
-    final tracks = await Isolate.run(
-      () => items
-          .map((item) => Track.fromJson(item, platform: platform))
-          .toList(),
-    );
-    return (updated, tracks, method == 'getTopListDetail' || parsed.isEnd);
+    final decoded = await _decodeCollectionTracks(result, entity.platform);
+    return (updated, decoded.$1, method == 'getTopListDetail' || decoded.$2);
   }
 }
+
+// Static worker boundaries must not capture the page, bridge or its listeners.
+Future<(List<Track>, bool)> _decodeCollectionTracks(
+  Map result,
+  String platform,
+) => Isolate.run(() {
+  final parsed = DiscoveryResult.parse(result);
+  return (
+    parsed.items
+        .map((item) => Track.fromJson(item, platform: platform))
+        .toList(),
+    parsed.isEnd,
+  );
+});
+
+Future<List<Track>> decodeImportedPlaylistTracks(
+  Map<String, dynamic> sheet,
+) async {
+  final platform = sheet['platform'] as String;
+  final items = sheet['musicList'] as List;
+  final tracks = <Track>[];
+  // Isolate.run copies its input graph on the caller. Bound that transfer too:
+  // one large import can carry megabytes of provider-owned metadata.
+  for (var start = 0; start < items.length; start += 256) {
+    final end = start + 256;
+    tracks.addAll(
+      await _decodeImportedTrackBatch(
+        items.sublist(start, end < items.length ? end : items.length),
+        platform,
+      ),
+    );
+  }
+  return tracks;
+}
+
+Future<List<Track>> _decodeImportedTrackBatch(List items, String platform) =>
+    Isolate.run(
+      () => [
+        for (final item in items)
+          Track.fromJson(
+            (item as Map).cast<String, dynamic>(),
+            platform: platform,
+          ),
+      ],
+    );

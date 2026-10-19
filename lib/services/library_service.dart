@@ -296,7 +296,11 @@ class LibraryService {
   }
 
   Future<List<Track>> favorites() async {
-    final rows = await _database.query('favorites', orderBy: 'added_at DESC');
+    final rows = await _database.query(
+      'favorites',
+      columns: ['platform', 'track_json'],
+      orderBy: 'added_at DESC',
+    );
     return decodeLibraryTracks(rows);
   }
 
@@ -845,6 +849,8 @@ class LibraryService {
   Future<List<Track>> playlistTracks(String playlistId) async {
     final rows = await _database.query(
       'playlist_tracks',
+      // Sync provenance can be large and is not needed to display/play songs.
+      columns: ['platform', 'track_json'],
       where: 'playlist_id = ?',
       orderBy: 'position, rowid_index',
       whereArgs: [playlistId],

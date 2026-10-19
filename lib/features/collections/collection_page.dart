@@ -61,6 +61,7 @@ class CollectionPage extends StatefulWidget {
 }
 
 class _CollectionPageState extends State<CollectionPage> {
+  static const _synchronousOrderLimit = 256;
   late MusicEntity _entity = widget.entity;
   late final _scroll = AutoScrollController(
     suggestedRowHeight: 80,
@@ -85,6 +86,8 @@ class _CollectionPageState extends State<CollectionPage> {
   bool _sortSelected = false;
   bool _editingOrder = false;
   List<String> _customOrder = [];
+  List<Track>? _customTracks;
+  bool _ordering = false;
   Future<void> _orderSave = Future.value();
   SharedPreferences? _preferences;
   late final String? _sortKey = widget.entity.id == null
@@ -360,6 +363,7 @@ class _CollectionPageState extends State<CollectionPage> {
         _tracks
           ..clear()
           ..addAll(tracks);
+        _customTracks = null;
         _keys
           ..clear()
           ..addAll(tracks.map((t) => (t.platform, t.id)));
@@ -390,9 +394,12 @@ class _CollectionPageState extends State<CollectionPage> {
       _loading = true;
       _error = null;
       if (reset) {
+        _alphabeticRequest++;
+        _ordering = false;
         _page = 0;
         _end = false;
         _tracks.clear();
+        _customTracks = null;
         _keys.clear();
         _visible = [];
       }
@@ -434,6 +441,7 @@ class _CollectionPageState extends State<CollectionPage> {
       }
       _page++;
       _end = end || added == 0;
+      if (added > 0) _customTracks = null;
       _reindex();
     } catch (e) {
       if (mounted && request?.current != false && generation == _generation) {
@@ -454,15 +462,47 @@ class _CollectionPageState extends State<CollectionPage> {
 
   void _reindex() {
     var ordered = _tracks;
-    if (_sort == 'custom') {
+    final alphaRequest = ++_alphabeticRequest;
+    final query = _filter.text.trim().toLowerCase();
+    _alphabeticSections = {};
+    _ordering = false;
+    if (_sort == 'custom' &&
+        _customTracks == null &&
+        (_tracks.length > _synchronousOrderLimit ||
+            _customOrder.length > _synchronousOrderLimit)) {
+      final snapshot = List<Track>.of(_tracks);
+      _ordering = true;
+      unawaited(() async {
+        try {
+          final result = await NativeCollectionOrder.resolveAsync(
+            _customOrder,
+            snapshot,
+          );
+          if (!mounted || alphaRequest != _alphabeticRequest) return;
+          setState(() {
+            _ordering = false;
+            _customOrder = result.order;
+            _customTracks = result.tracks;
+            _visible = _trackFilter.filter(result.tracks, query);
+          });
+        } catch (error) {
+          if (!mounted || alphaRequest != _alphabeticRequest) return;
+          debugPrint('[Collection] restore custom order failed: $error');
+          setState(() {
+            _ordering = false;
+            _visible = _trackFilter.filter(snapshot, query);
+          });
+        }
+      }());
+      return;
+    }
+    if (_sort == 'custom' && _customTracks == null) {
       final result = NativeCollectionOrder.resolve(_customOrder, _tracks);
       _customOrder = result.order;
-      ordered = result.tracks;
+      _customTracks = result.tracks;
     }
-    final query = _filter.text.trim().toLowerCase();
+    if (_sort == 'custom') ordered = _customTracks!;
     _visible = _trackFilter.filter(ordered, query);
-    _alphabeticSections = {};
-    final alphaRequest = ++_alphabeticRequest;
     if (_sort == 'title' || _sort == 'artist') {
       final visible = List<Track>.of(_visible);
       unawaited(() async {
@@ -512,7 +552,12 @@ class _CollectionPageState extends State<CollectionPage> {
   }
 
   void _reorder(int oldIndex, int newIndex) {
-    if (!_editingOrder || _sort != 'custom' || oldIndex == newIndex) return;
+    if (!_editingOrder ||
+        _ordering ||
+        _sort != 'custom' ||
+        oldIndex == newIndex) {
+      return;
+    }
     try {
       final result = NativeCollectionOrder.resolve(
         _customOrder,
@@ -523,6 +568,7 @@ class _CollectionPageState extends State<CollectionPage> {
       );
       setState(() {
         _customOrder = result.order;
+        _customTracks = result.tracks;
         _reindex();
       });
       final snapshot = List<String>.of(_customOrder);
@@ -647,7 +693,8 @@ class _CollectionPageState extends State<CollectionPage> {
             : null,
         sort: _sort,
         onSort: _showAlbums ? null : _selectSort,
-        onReorder: !_showAlbums && _sort == 'custom' && _editingOrder
+        onReorder:
+            !_showAlbums && !_ordering && _sort == 'custom' && _editingOrder
             ? _reorder
             : null,
         onToggleOrderEditing: !_showAlbums && _sort == 'custom'
@@ -733,7 +780,7 @@ class _CollectionPageState extends State<CollectionPage> {
               )
             : Padding(
                 padding: const EdgeInsets.all(24),
-                child: _loading
+                child: _loading || _ordering
                     ? const Center(child: CircularProgressIndicator())
                     : _error != null
                     ? Column(
@@ -1362,9 +1409,12 @@ class _CollectionViewState extends State<CollectionView> {
                 key: const ValueKey('collection-filter'),
                 child: widget.filter,
               ),
-            SliverLayoutBuilder(
+            // The rail only needs the sliver's render geometry. A layout
+            // builder recreates the delegate on every scroll offset, rebuilding
+            // every cached row (and restarting its artwork FutureBuilder).
+            KeyedSubtree(
               key: _trackSliverKey,
-              builder: (context, constraints) => SliverPadding(
+              child: SliverPadding(
                 key: const ValueKey('collection-tracks'),
                 padding: contentPadding.copyWith(
                   right: contentPadding.right + (_indexVisible ? 30 : 0),

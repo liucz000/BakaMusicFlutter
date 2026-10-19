@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../ui/adaptive/adaptive_layout.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
-import '../../data/model/models.dart';
 import '../../rust/bridge.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
@@ -138,13 +137,7 @@ class _MusicInputPageState extends State<MusicInputPage> {
             raw: sheet,
           ),
           allowSave: true,
-          localLoader: () async => [
-            for (final item in sheet['musicList'] as List)
-              Track.fromJson(
-                (item as Map).cast<String, dynamic>(),
-                platform: platform,
-              ),
-          ],
+          localLoader: () => decodeImportedPlaylistTracks(sheet),
         ),
       ),
     );

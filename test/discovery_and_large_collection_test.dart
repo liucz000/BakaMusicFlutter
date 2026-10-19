@@ -84,7 +84,7 @@ void main() {
       expect(tracks.last.id, 999);
     },
   );
-  for (final count in [750, 3000]) {
+  for (final count in [750, 3000, 6000]) {
     testWidgets(
       '$count tracks build lazily rather than expanding a song column',
       (tester) async {
@@ -131,4 +131,54 @@ void main() {
       },
     );
   }
+  testWidgets('scrolling 6000 songs reuses rows already in the viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = AutoScrollController();
+    addTearDown(controller.dispose);
+    final builds = <int, int>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CollectionView(
+            controller: controller,
+            title: '6000 songs',
+            subtitle: '',
+            count: 6000,
+            loadedCount: 6000,
+            itemCount: 6000,
+            onBack: () {},
+            onRefresh: () {},
+            itemBuilder: (_, i) {
+              builds.update(i, (count) => count + 1, ifAbsent: () => 1);
+              return SizedBox(height: 76, child: Text('SONG $i'));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    controller.jumpTo(800);
+    await tester.pumpAndSettle();
+    final initial = Map.of(builds);
+    for (var frame = 0; frame < 20; frame++) {
+      controller.jumpTo(801.0 + frame);
+      await tester.pump();
+    }
+    final rebuilt = builds.entries
+        .where((e) => initial.containsKey(e.key))
+        .fold(0, (total, e) => total + e.value - initial[e.key]!);
+    debugPrint(
+      '6000 songs: rebuilt $rebuilt cached rows over 20 scroll frames',
+    );
+    expect(
+      rebuilt,
+      0,
+      reason: 'Scroll layout must not rebuild cached song rows',
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
