@@ -17,7 +17,28 @@ Windows 主机（Flutter 3.47.7 / Dart 3.13.5）成对计时：600×600 预处�
 | 1200×2607 | 1498.744 ms | 1327.950 ms |
 | 2607×1200 | 1451.459 ms | 1346.873 ms |
 
-这是主机离屏软件渲染测量，不能换算为 Android GPU 帧率或耗电收益。独立 Android arm64 Profile 探针 APK 已构建；设备安装返回 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`，探针未运行，未获得真机 GPU 或完整播放页视觉证据。探针使用独立包名；设备证据仍待补充。
+这是主机离屏软件渲染测量，不能换算为 Android GPU 帧率或耗电收益。独立 Android arm64 Profile 探针首次安装被设备拒绝，2026-10-19 重试已成功，完成三轮运行；本次收尾另重启复测一轮，均输出 `complete`。原实现提交为 `9237773`，本次仅补齐验证记录。
+
+### Android 独立探针实测（2026-10-19）
+
+设备型号 2512BPNDAC、Android 17，Flutter 3.47.7／Dart 3.13.5。包名 `cc.baka.perf.flowing_shader_probe`，物理输出 1200×2608 与 2608×1200、DPR 3。探针使用同一张 600×600 合成封面预处理底图，冻结原 Shader 与生产 Shader 成对渲染。探针 Painter 与生产代码仅格式／注释不同，Shader 仅注释不同；未改动原应用安装及播放数据。
+
+每轮检查横竖两种离屏尺寸，各取 0、1/120、12.345、3599.99、21600.123、86400.125 秒，共 12 帧对照。四轮的最大单通道差均为 1 个 8 位色阶，最大平均 RGB 绝对差均为 0.000003728 个色阶，单帧最多 27 个像素有差异。已查看原探针并排截图，未见明显配色或形态差异。横屏数据来自横屏尺寸离屏输出，不代表已验证设备旋转或完整播放页。
+
+计时包含 uniforms、Picture 录制、`toImage` 和 `toByteData` 像素读回，每种尺寸先预热 5 对，再交替执行 15 对取各路径中位数。下表单位为 ms，均为原版 → 优化版：
+
+| 轮次 | 1200×2608 | 2608×1200 |
+| --- | --- | --- |
+| 原第 1 轮 | 17.819 → 19.068 | 25.528 → 27.653 |
+| 原第 2 轮 | 21.185 → 20.376 | 29.767 → 30.563 |
+| 原第 3 轮 | 23.561 → 21.131 | 30.191 → 30.729 |
+| 本次收尾复测 | 15.902 → 18.206 | 23.798 → 23.511 |
+
+计时方向不稳定，样本分布重叠，**尚未证实真机提速**。它是包含同步与像素读回的设备离屏端到端耗时，不能称为纯 GPU Shader 耗时，也不能换算为应用帧率、120 Hz 达标或功耗收益。保留全分辨率优化，但不据此宣称设备性能验收完成；完整播放页 FrameTiming／GPU profile、真实封面、实际旋转及暂停恢复视觉证据仍待补充。
+
+本地证据保留在忽略跟踪的 `artifacts/flowing-shader/`：`device-probe-20261019-run1.log` 至 `run3.log`、`device-summary-20261019.json`、`device-probe-20261019-closeout.log`、`device-comparison.png`。探针工程位于忽略跟踪的 `build/flowing_shader_probe/`，入口 `lib/probe.dart`；这些临时产物不随提交分发，也不是仓库内可独立重建的测试套件。已构建 APK 的 SHA-256 为 `21a33b48221c2f4be106ca00a0e800d63884f611d566ba2fb6feae12239bd990`。
+
+本地复测：`adb shell am force-stop cc.baka.perf.flowing_shader_probe` 后执行 `adb shell am start -n cc.baka.perf.flowing_shader_probe/.MainActivity`，从该进程 logcat 收集 `FLOW_PROBE`，确认 12 条 `pixels`、2 条 `timing` 及 `complete`。本次重新运行下述七文件回归：133 项通过、4 项手动计时跳过；两文件定向 analyze 无问题。本次不扩展歌词测量缓存、逐字绘制或低分辨率渲染工作。
 
 复现：`D:/flutter/bin/flutter.bat test --no-pub --reporter expanded --dart-define=BAKA_FLOW_SHADER_BENCHMARK=true test/flowing_shader_equivalence_test.dart`。计时默认跳过；另加 `--dart-define=BAKA_FLOW_SHADER_ARTIFACTS=true` 可将预处理输入及全屏前后 PNG 导出到忽略跟踪的 `artifacts/flowing-shader/`，截图编码不计入基准。
 
