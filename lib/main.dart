@@ -57,23 +57,23 @@ Future<void> main() async {
   // Flutter 绑定先就位，assets/通道才可用。
   WidgetsFlutterBinding.ensureInitialized();
   installAppLogHooks();
-  await AppLog.instance.initialize();
-  await ExternalDocumentInbox.instance.initialize();
-  await AndroidOriginalMusicInbox.instance.initialize();
-  // Restore branding before the first Flutter frame, avoiding a flash of the
-  // bundled logo followed by the custom image. No plugin engine is needed.
-  await Future.wait([
-    AppLocale.instance.restore(),
-    AppIconSettings.instance.restore(),
-  ]);
-  // Configure system bars before attaching the bootstrap UI.
-  await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
-  startFrameDiagnostics();
-
-  runApp(const BootstrapApp());
-  StartupTrace.mark('bootstrapRunApp');
-
   try {
+    await AppLog.instance.initialize();
+    await ExternalDocumentInbox.instance.initialize();
+    await AndroidOriginalMusicInbox.instance.initialize();
+    // Restore branding before the first Flutter frame, avoiding a flash of the
+    // bundled logo followed by the custom image. No plugin engine is needed.
+    await Future.wait([
+      AppLocale.instance.restore(),
+      AppIconSettings.instance.restore(),
+    ]);
+    // Configure system bars before attaching the bootstrap UI.
+    await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
+    startFrameDiagnostics();
+
+    runApp(const BootstrapApp());
+    StartupTrace.mark('bootstrapRunApp');
+
     await _startup();
     runApp(
       BakaApp(

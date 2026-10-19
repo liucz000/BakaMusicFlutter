@@ -1,5 +1,45 @@
 # Android 正式版构建指南
 
+## 启动 JNI 回归（2026-10-19）
+
+P0：已安装的 0.3.0 正式包可复现持续停在原生 logo 页。设备日志报告
+`SharedPreferencesApiRegistrar.getAll` 的 `NoSuchMethodError`。R8 mapping
+显示 registrar 和方法名仍在，但参数类型 `kotlin.coroutines.Continuation`
+被重命名；Dart JNI 绑定按原始 JVM descriptor 查找，无法匹配。
+`jni 1.1.0/lib/src/kotlin.dart` 另外按名称查找 `CoroutineSingletons`、
+`IntrinsicsKt`、`Result` / `Result$Failure` 和 `Unit`；其 consumer rules
+只保留自己的 Java 包，未覆盖这些 Kotlin 运行时契约。
+
+本次在应用 ProGuard 规则中保留两种 preferences registrar 的 descriptor
+类型及上述 Kotlin 桥接类型、字段和方法，继续启用 R8 和资源裁剪。
+同时将日志、文件入口、语言/品牌恢复、系统栏等首帧前准备纳入 `main()`
+现有异常处理，失败时展示错误页，避免未捕获异常将原生启动画面永久留住。
+本次不更改设置格式、不清理用户数据，也不通过默认设置覆盖读取失败的偏好。
+
+连接单台 adb 设备，安装带启动追踪的 **release** APK 后运行：
+
+```powershell
+flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define=BAKA_STARTUP_TRACE=true
+adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+./scripts/test-android-startup.ps1 -Attempts 10
+flutter test --no-pub test/startup_failure_test.dart test/startup_tasks_test.dart test/app_startup_logo_test.dart
+```
+
+脚本每轮 force-stop 后冷启动，只读取本轮进程日志，以 `appRunApp` 为成功
+条件，并拒绝启动错误/未捕获异常。该时间从 Dart `main()` 开始计算，
+不是原生进程启动或首帧上屏耗时。脚本不替代页面截图和实际交互检查；
+不要用 debug 构建证明 release 的混淆契约正确。
+
+本次验证：Windows 共享 Flutter 3.47.7 SDK，保留现有 Rust Android 库；
+Android 17 / API 37、型号 2512BPNDAC 实机，保留数据覆盖安装正式签名、
+R8 裁剪的 arm64 APK。连续 10 次冷启动完成，`appRunApp` 为 332–420 ms；
+另检查截图和 UI hierarchy，确认进入在线首页、显示原有队列/壁纸，
+不是仅通过 Activity 启动或仍留在 logo 页。首帧前偏好读取异常回归、
+启动任务/图标测试合计 12 项通过；工作区启动及蓝牙歌词相关测试 7 项通过。
+修改 Dart 文件的静态分析通过。此证据限定本次连接设备与已保存启动偏好，
+不表示所有设备/全新安装路径均已实机验证。设备日志、截图、SDK 本地配置
+和 APK 留在忽略的构建/诊断目录，不提交。
+
 ## 已启用的发布优化
 
 正式版构建链同时处理 Flutter、Android 和 Rust 三层：
