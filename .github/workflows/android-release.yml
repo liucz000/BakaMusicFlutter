@@ -22,6 +22,16 @@ jobs:
       CARGO_BUILD_JOBS: '2'
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.configuration-cache=false -Dorg.gradle.workers.max=2
     steps:
+      - name: Reclaim hosted runner space before restoring caches
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -h /
+          # This job uses Java, Android, Rust and Flutter, not these preinstalled SDKs.
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/system-images
+          docker image prune --all --force
+          df -h /
+          python3 -c 'import shutil; free=shutil.disk_usage("/").free; print(f"Free disk: {free / 2**30:.1f} GiB"); assert free >= 25 * 2**30, "Android release and cache compression need at least 25 GiB free"'
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false

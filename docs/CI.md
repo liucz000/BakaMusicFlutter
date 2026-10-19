@@ -41,6 +41,8 @@ Android 仓库 Secrets 可选配置以下四项，必须全部提供或全部留
 
 Cargo 每次运行保存独立快照，恢复最近兼容快照，后续 App 构建失败时也保存编译进度。源码变化后 Cargo 仍检查并增量编译；所有流程仍执行构建、原生复制及平台审计。不缓存 IPA、Pods 集成工程或 DerivedData。
 
+Android 在 GitHub 托管 runner 上先清理不用的 .NET/Haskell/CodeQL、系统镜像及 Docker 镜像，并要求至少 25 GiB 可用空间，避免双 ABI 编译、Gradle 合并和缓存压缩争用磁盘。该清理仅在临时托管 runner 执行。
+
 缓存有仓库容量和 GitHub 淘汰限制，miss 属于正常情况；删除对应缓存即可强制冷构建。首次运行填充缓存，第二次相同工具链运行检查恢复日志。命中缓存不代表已通过签名或设备验证。
 
 ## 本地验证
