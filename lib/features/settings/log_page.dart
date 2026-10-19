@@ -10,6 +10,9 @@ import '../../services/backup_file_service.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
+import '../../ui/adaptive/adaptive_sheet.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
+import '../../widgets/baka_menu.dart';
 import '../../ui/shell/workspace_page_scaffold.dart';
 import '../../widgets/baka_card.dart';
 
@@ -186,40 +189,477 @@ class _LogPageState extends State<LogPage> with WidgetsBindingObserver {
     String value,
     Map<String, String> values,
     ValueChanged<String> changed,
-  ) => SizedBox(
-    width: 150,
-    child: DropdownButtonFormField<String>(
-      key: ValueKey('$label:$value'),
-      initialValue: value,
-      decoration: InputDecoration(labelText: tr(label)),
-      isExpanded: true,
-      items: [
-        DropdownMenuItem(value: '', child: Text(tr('全部'))),
-        for (final item in values.entries)
-          DropdownMenuItem(value: item.key, child: Text(tr(item.value))),
-      ],
-      onChanged: (v) {
-        setState(() => changed(v ?? ''));
+  ) {
+    final keys = ['', ...values.keys];
+    return MiuixWindowDropdownPreference(
+      title: tr(label),
+      items: [tr('全部'), ...values.values.map(tr)],
+      selectedIndex: keys.indexOf(value),
+      insideMargin: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      onSelectedIndexChange: (index) {
+        setState(() => changed(keys[index]));
         _filterChanged();
       },
+    );
+  }
+
+  Widget _iconAction(
+    String label,
+    IconData icon,
+    VoidCallback? action, {
+    Color? color,
+  }) => Tooltip(
+    message: tr(label),
+    child: SizedBox.square(
+      dimension: 40,
+      child: MiuixIconButton(
+        onPressed: action,
+        child: Icon(icon, size: 22, color: color),
+      ),
+    ),
+  );
+
+  Future<void> _showDetail(Map<String, dynamic> entry) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _detail = entry);
+    try {
+      await showAppAdaptiveSheet<void>(
+        context,
+        builder: (sheetContext) => AdaptiveSheetBody(
+          heightFraction: .82,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 32,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: MiuixTheme.of(sheetContext).colors.dividerLine,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr('日志详情'),
+                        style: MiuixTheme.of(sheetContext).textStyles.title4,
+                      ),
+                    ),
+                    _iconAction(
+                      '复制',
+                      Icons.copy_rounded,
+                      () => _action(() async {
+                        await Clipboard.setData(
+                          ClipboardData(text: _text(entry)),
+                        );
+                        if (sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                        if (mounted) {
+                          setState(() => _notice = tr('已复制到剪贴板'));
+                        }
+                      }),
+                    ),
+                    _iconAction(
+                      '关闭',
+                      Icons.close_rounded,
+                      () => Navigator.of(sheetContext).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                BakaCard(
+                  cornerRadius: 16,
+                  insideMargin: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _LogDetailField(label: tr('时间'), value: _time(entry)),
+                      _LogDetailField(
+                        label: tr('级别'),
+                        value: '${entry['level']}',
+                      ),
+                      _LogDetailField(
+                        label: tr('分类'),
+                        value: tr(
+                          logCategories[entry['category']] ??
+                              '${entry['category']}',
+                        ),
+                      ),
+                      _LogDetailField(
+                        label: tr('标签'),
+                        value: '${entry['tag']}',
+                      ),
+                      if ('${entry['session'] ?? ''}'.isNotEmpty)
+                        _LogDetailField(
+                          label: tr('会话'),
+                          value: '${entry['session']}',
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _detailText(sheetContext, tr('消息'), '${entry['message']}'),
+                if ('${entry['detail'] ?? ''}'.trim().isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  _detailText(sheetContext, tr('详细信息'), '${entry['detail']}'),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _detail = null);
+    }
+  }
+
+  Widget _detailText(BuildContext context, String label, String value) {
+    final theme = MiuixTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          style: theme.textStyles.body2.copyWith(
+            color: theme.colors.onSurfaceVariantSummary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SelectableText(
+          value,
+          style: theme.textStyles.body2.copyWith(
+            color: theme.colors.onSurface,
+            height: 1.5,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    final notices = [
+      if (_error != null || _service.failure != null)
+        _error ?? tr(_service.failure!),
+      if (_service.dropped + _nativeDropped > 0)
+        tr('部分日志未保留：{0} 条', [_service.dropped + _nativeDropped]),
+      ?_notice,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            for (final crashes in [false, true]) ...[
+              if (crashes) const SizedBox(width: 9),
+              Expanded(
+                child: Semantics(
+                  selected: _crashes == crashes,
+                  inMutuallyExclusiveGroup: true,
+                  child: Material(
+                    color: _crashes == crashes
+                        ? WallpaperScope.surface(
+                            context,
+                            theme.colors.surfaceContainer,
+                          )
+                        : Colors.transparent,
+                    shape: MiuixSquircleBorder(
+                      cornerRadius: 12,
+                      side: BorderSide(color: theme.colors.outline, width: 1),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        setState(() {
+                          _crashes = crashes;
+                          _category = '';
+                        });
+                        _filterChanged();
+                      },
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 42),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Text(
+                            tr(crashes ? '异常记录' : '运行日志'),
+                            textAlign: TextAlign.center,
+                            style: theme.textStyles.body1.copyWith(
+                              color: _crashes == crashes
+                                  ? theme.colors.onSurface
+                                  : theme.colors.onSurfaceVariantSummary,
+                              fontWeight: _crashes == crashes
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
+        BakaCard(
+          cornerRadius: 16,
+          insideMargin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              _select('级别', _level, const {
+                'DEBUG': '调试',
+                'INFO': '信息',
+                'WARN': '警告',
+                'ERROR': '错误',
+              }, (value) => _level = value),
+              if (!_crashes) ...[
+                const _LogDivider(),
+                _select(
+                  '分类',
+                  _category,
+                  logCategories,
+                  (value) => _category = value,
+                ),
+              ],
+              const _LogDivider(),
+              MiuixSwitchPreference(
+                title: tr('实时刷新'),
+                value: _live,
+                insideMargin: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14,
+                ),
+                onChanged: (value) {
+                  setState(() => _live = value);
+                  if (value) {
+                    _offset = 0;
+                    _refresh();
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        BakaCard(
+          cornerRadius: 16,
+          insideMargin: EdgeInsets.zero,
+          child: TextField(
+            controller: _search,
+            style: theme.textStyles.body2.copyWith(
+              color: theme.colors.onSurface,
+            ),
+            decoration: InputDecoration(
+              hintText: tr('搜索日志'),
+              hintStyle: theme.textStyles.body2.copyWith(
+                color: theme.colors.onSurfaceVariantSummary,
+              ),
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                size: 22,
+                color: theme.colors.onSurfaceVariantSummary,
+              ),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: tr('清除搜索'),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () {
+                        _debounce?.cancel();
+                        setState(_search.clear);
+                        _filterChanged();
+                      },
+                    ),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 16,
+              ),
+            ),
+            onChanged: (_) {
+              setState(() {});
+              _debounce?.cancel();
+              _debounce = Timer(
+                const Duration(milliseconds: 300),
+                _filterChanged,
+              );
+            },
+          ),
+        ),
+        for (final notice in notices) ...[
+          const SizedBox(height: 12),
+          BakaCard(
+            cornerRadius: 16,
+            insideMargin: const EdgeInsets.all(16),
+            child: SelectableText(
+              notice,
+              style: theme.textStyles.body2.copyWith(
+                color: theme.colors.onSurface,
+              ),
+            ),
+          ),
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 20, 4, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tr('匹配 {0} 条 · 共 {1} 条', [_matched, _total]),
+                  style: theme.textStyles.footnote1.copyWith(
+                    color: theme.colors.onSurfaceVariantSummary,
+                  ),
+                ),
+              ),
+              _iconAction(
+                '刷新',
+                Icons.refresh_rounded,
+                _loading || _busy ? null : _refresh,
+              ),
+            ],
+          ),
+        ),
+        if (_busy || (_loading && _entries.isEmpty))
+          const LinearProgressIndicator(minHeight: 2),
+        if (_entries.isEmpty)
+          BakaCard(
+            cornerRadius: 16,
+            insideMargin: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 32,
+            ),
+            child: Text(
+              tr(
+                _loading
+                    ? '正在读取日志…'
+                    : _crashes
+                    ? '暂无异常记录'
+                    : '暂无匹配日志，可尝试调整筛选。',
+              ),
+              textAlign: TextAlign.center,
+              style: theme.textStyles.body2.copyWith(
+                color: theme.colors.onSurfaceVariantSummary,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _pagination() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Row(
+      children: [
+        _iconAction(
+          '上一页',
+          Icons.chevron_left_rounded,
+          _offset == 0 || _loading
+              ? null
+              : () {
+                  setState(() {
+                    _offset = (_offset - 200).clamp(0, _matched);
+                    _live = false;
+                  });
+                  _refresh();
+                },
+        ),
+        Expanded(
+          child: Text(
+            '${_matched == 0 ? 0 : _offset + 1}–${(_offset + _entries.length).clamp(0, _matched)} / $_matched',
+            textAlign: TextAlign.center,
+            style: MiuixTheme.of(context).textStyles.footnote1.copyWith(
+              color: MiuixTheme.of(context).colors.onSurfaceVariantSummary,
+            ),
+          ),
+        ),
+        _iconAction(
+          '下一页',
+          Icons.chevron_right_rounded,
+          _offset + 200 >= _matched || _loading
+              ? null
+              : () {
+                  setState(() {
+                    _offset += 200;
+                    _live = false;
+                  });
+                  _refresh();
+                },
+        ),
+      ],
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    final theme = MiuixTheme.of(context);
     return WorkspacePageScaffold(
       title: tr('日志'),
       subtitle: '',
       secondary: true,
-      topBar: MiuixSmallTopAppBar(
-        title: tr('日志'),
-        navigationIcon: MiuixIconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          child: MiuixIcon(
-            icon: Icons.arrow_back_rounded,
-            contentDescription: tr('返回'),
+      topBar: WallpaperHeaderBlur(
+        child: MiuixSmallTopAppBar(
+          title: tr('日志'),
+          color: WallpaperScope.surface(
+            context,
+            theme.colors.surface,
+            header: true,
           ),
+          navigationIcon: _iconAction(
+            '返回',
+            Icons.arrow_back_rounded,
+            () => Navigator.of(context).maybePop(),
+          ),
+          actions: [
+            SizedBox.square(
+              dimension: 40,
+              child: BakaMenu<bool>(
+                tooltip: tr('导出日志'),
+                enabled: !_busy,
+                items: [
+                  BakaMenuItem(
+                    false,
+                    tr('导出筛选结果'),
+                    icon: Icons.filter_alt_outlined,
+                  ),
+                  BakaMenuItem(
+                    true,
+                    tr('导出全部日志'),
+                    icon: Icons.description_outlined,
+                    summary: tr('分享前请检查是否包含个人信息。'),
+                  ),
+                ],
+                onSelected: _export,
+                child: const Icon(Icons.ios_share_rounded, size: 22),
+              ),
+            ),
+            const SizedBox(width: 4),
+            _iconAction(
+              '清空记录',
+              Icons.delete_outline_rounded,
+              _busy
+                  ? null
+                  : () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _clear = true);
+                    },
+              color: theme.colors.error,
+            ),
+          ],
         ),
       ),
       content: (padding) => Stack(
@@ -227,299 +667,217 @@ class _LogPageState extends State<LogPage> with WidgetsBindingObserver {
         children: [
           AdaptivePageBody(
             padding: padding,
-            builder: (context, insets) => ListView(
-              padding: insets + const EdgeInsets.all(16),
-              children: [
-                BakaCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: Text(tr('运行日志')),
-                            selected: !_crashes,
-                            onSelected: (_) {
-                              setState(() {
-                                _crashes = false;
-                                _category = '';
-                              });
-                              _filterChanged();
-                            },
-                          ),
-                          ChoiceChip(
-                            label: Text(tr('异常记录')),
-                            selected: _crashes,
-                            onSelected: (_) {
-                              setState(() {
-                                _crashes = true;
-                                _category = '';
-                              });
-                              _filterChanged();
-                            },
-                          ),
-                        ],
-                      ),
-                      TextField(
-                        controller: _search,
-                        decoration: InputDecoration(
-                          labelText: tr('搜索日志'),
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: IconButton(
-                            tooltip: tr('清除搜索'),
-                            icon: const Icon(Icons.close),
-                            onPressed: () {
-                              _debounce?.cancel();
-                              _search.clear();
-                              _filterChanged();
-                            },
-                          ),
-                        ),
-                        onChanged: (_) {
-                          _debounce?.cancel();
-                          _debounce = Timer(
-                            const Duration(milliseconds: 300),
-                            _filterChanged,
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _select('级别', _level, const {
-                            'DEBUG': '调试',
-                            'INFO': '信息',
-                            'WARN': '警告',
-                            'ERROR': '错误',
-                          }, (v) => _level = v),
-                          if (!_crashes)
-                            _select(
-                              '类型',
-                              _category,
-                              logCategories,
-                              (v) => _category = v,
-                            ),
-                          FilterChip(
-                            label: Text(tr('实时刷新')),
-                            selected: _live,
-                            onSelected: (v) {
-                              setState(() => _live = v);
-                              if (v) {
-                                _offset = 0;
-                                _refresh();
-                              }
-                            },
-                          ),
-                          IconButton(
-                            tooltip: tr('刷新'),
-                            onPressed: _loading ? null : _refresh,
-                            icon: const Icon(Icons.refresh),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            onPressed: _busy ? null : () => _export(false),
-                            child: Text(tr('导出筛选结果')),
-                          ),
-                          TextButton(
-                            onPressed: _busy ? null : () => _export(true),
-                            child: Text(tr('导出全部日志')),
-                          ),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() => _clear = true),
-                            child: Text(tr('清空记录')),
-                          ),
-                        ],
-                      ),
-                      Text(tr('日志会自动清理较早记录。导出前请检查是否包含个人信息。')),
-                    ],
+            builder: (context, insets) => ListView.builder(
+              key: const PageStorageKey('log-entries'),
+              padding: insets + const EdgeInsets.fromLTRB(12, 8, 12, 24),
+              itemCount: _entries.length + 2,
+              itemBuilder: (context, index) {
+                if (index == 0) return _header(context);
+                if (index == _entries.length + 1) {
+                  return _matched > 200
+                      ? _pagination()
+                      : const SizedBox(height: 16);
+                }
+                final entry = _entries[index - 1];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _LogEntryCard(
+                    key: ValueKey(entry['id']),
+                    entry: entry,
+                    onTap: () => _showDetail(entry),
                   ),
-                ),
-                if (_error != null || _service.failure != null)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(_error ?? tr(_service.failure!)),
-                  ),
-                if (_service.dropped + _nativeDropped > 0)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      tr('部分日志未保留：{0} 条', [_service.dropped + _nativeDropped]),
-                    ),
-                  ),
-                if (_notice != null)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SelectableText(_notice!),
-                  ),
-                if (_busy) const LinearProgressIndicator(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(tr('匹配 {0} 条 · 共 {1} 条', [_matched, _total])),
-                ),
-                if (_entries.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      tr(
-                        _loading
-                            ? '正在读取日志…'
-                            : _crashes
-                            ? '暂无异常记录'
-                            : '暂无匹配日志，试试调整筛选条件',
-                      ),
-                    ),
-                  ),
-                // A page contains at most 200 lightweight rows. Details expand on demand.
-                for (final entry in _entries)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: BakaCard(
-                      insideMargin: EdgeInsets.zero,
-                      child: ListTile(
-                        isThreeLine: true,
-                        title: Text(
-                          '${entry['level']} · ${entry['tag']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${_time(entry)}\n${entry['message']}',
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => setState(() => _detail = entry),
-                      ),
-                    ),
-                  ),
-                Wrap(
-                  spacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    TextButton(
-                      onPressed: _offset == 0 || _loading
-                          ? null
-                          : () {
-                              setState(() {
-                                _offset = (_offset - 200).clamp(0, _matched);
-                                _live = false;
-                              });
-                              _refresh();
-                            },
-                      child: Text(tr('上一页')),
-                    ),
-                    Text(
-                      '${_matched == 0 ? 0 : _offset + 1}–${(_offset + _entries.length).clamp(0, _matched)} / $_matched',
-                    ),
-                    TextButton(
-                      onPressed: _offset + 200 >= _matched || _loading
-                          ? null
-                          : () {
-                              setState(() {
-                                _offset += 200;
-                                _live = false;
-                              });
-                              _refresh();
-                            },
-                      child: Text(tr('下一页')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Positioned.fill(
-            child: AdaptiveOverlayDialog(
-              show: _detail != null,
-              title: tr('日志详情'),
-              onDismissRequest: () => setState(() => _detail = null),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _detail == null
-                      ? const SizedBox.shrink()
-                      : SizedBox(
-                          height: MediaQuery.sizeOf(context).height * .45,
-                          child: SingleChildScrollView(
-                            child: SelectableText(_text(_detail!)),
-                          ),
-                        ),
-                  Wrap(
-                    children: [
-                      TextButton(
-                        onPressed: _detail == null
-                            ? null
-                            : () => _action(() async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: _text(_detail!)),
-                                );
-                                if (mounted) {
-                                  setState(() {
-                                    _detail = null;
-                                    _notice = tr('已复制');
-                                  });
-                                }
-                              }),
-                        child: Text(tr('复制')),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() => _detail = null),
-                        child: Text(tr('关闭')),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ),
           Positioned.fill(
             child: AdaptiveOverlayDialog(
               show: _clear,
               title: tr('清空记录'),
+              summary: tr(
+                _crashes ? '清空全部异常记录？此操作无法撤销。' : '清空全部运行和异常记录？此操作无法撤销。',
+              ),
               onDismissRequest: () => setState(() => _clear = false),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
+              content: Row(
                 children: [
-                  Text(
-                    tr(_crashes ? '清空所有异常记录？此操作无法撤销。' : '清空所有运行和异常记录？此操作无法撤销。'),
+                  Expanded(
+                    child: MiuixTextButton(
+                      tr('取消'),
+                      onPressed: () => setState(() => _clear = false),
+                    ),
                   ),
-                  Wrap(
-                    children: [
-                      TextButton(
-                        onPressed: () => setState(() => _clear = false),
-                        child: Text(tr('取消')),
-                      ),
-                      TextButton(
-                        onPressed: _busy
-                            ? null
-                            : () {
-                                setState(() => _clear = false);
-                                _action(() async {
-                                  await _service.command({
-                                    'op': 'clear',
-                                    'crashes': _crashes,
-                                  });
-                                  _offset = 0;
-                                  await _refresh();
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: MiuixButton(
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              setState(() => _clear = false);
+                              _action(() async {
+                                await _service.command({
+                                  'op': 'clear',
+                                  'crashes': _crashes,
                                 });
-                              },
-                        child: Text(tr('清空')),
-                      ),
-                    ],
+                                _offset = 0;
+                                await _refresh();
+                              });
+                            },
+                      child: Text(tr('清空')),
+                    ),
                   ),
                 ],
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogDivider extends StatelessWidget {
+  const _LogDivider();
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    child: Divider(
+      height: 1,
+      thickness: .5,
+      color: MiuixTheme.of(context).colors.dividerLine,
+    ),
+  );
+}
+
+class _LogEntryCard extends StatelessWidget {
+  const _LogEntryCard({super.key, required this.entry, required this.onTap});
+  final Map<String, dynamic> entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    final level = '${entry['level']}';
+    final accent = switch (level) {
+      'ERROR' || 'CRASH' => theme.colors.error,
+      'WARN' || 'WARNING' =>
+        theme.brightness == Brightness.dark
+            ? const Color(0xFFE9BC70)
+            : const Color(0xFF926117),
+      'DEBUG' => theme.colors.onSurfaceVariantSummary,
+      _ => theme.colors.primary,
+    };
+    final time = DateTime.fromMillisecondsSinceEpoch(
+      (entry['time'] as num).toInt(),
+    ).toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return BakaCard(
+      cornerRadius: 16,
+      insideMargin: const EdgeInsets.all(16),
+      onPressed: onTap,
+      feedbackType: MiuixPressFeedbackType.sink,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      level,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: .4,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      tr(
+                        logCategories[entry['category']] ??
+                            '${entry['category']}',
+                      ),
+                      style: theme.textStyles.body2.copyWith(
+                        color: theme.colors.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '${two(time.hour)}:${two(time.minute)}:${two(time.second)}',
+                style: theme.textStyles.footnote1.copyWith(
+                  color: theme.colors.onSurfaceVariantSummary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '${entry['message']}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textStyles.body2.copyWith(
+              color: theme.colors.onSurface,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '${entry['tag']}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textStyles.footnote1.copyWith(
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogDetailField extends StatelessWidget {
+  const _LogDetailField({required this.label, required this.value});
+  final String label, value;
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            label,
+            style: theme.textStyles.footnote1.copyWith(
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+          const SizedBox(height: 3),
+          SelectableText(
+            value,
+            style: theme.textStyles.body2.copyWith(
+              color: theme.colors.onSurface,
             ),
           ),
         ],

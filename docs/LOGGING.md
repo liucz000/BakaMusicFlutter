@@ -27,6 +27,37 @@
 
 ## Halcyon 参考证据
 
+### 2026-10-19 日志页视觉重做
+
+按下述 Halcyon 1.3.0 源码中的 `LogScreen.kt`、`LogScreenComponents.kt`
+和 `DiagnosticsCommon.kt` 重新整理 UI：顶栏导出/清空，独立的筛选分组与
+搜索框，级别徽标、分类、短时间、两行消息和次要标签组成的日志卡片。
+使用实际共享 `BakaCard`、Miuix 选择行、壁纸与页面框架，不另建日志主题。
+根据用户反馈，顶部保留两个独立圆角选项，选中与未选中使用同色、同宽
+描边，选中项保留原来的浅底与加粗文字。顶栏导出与清空使用相同 40 dp
+点击框、22 dp 图标并居中对齐，清空图标使用主题错误色。
+
+记录改为惰性构建；每页仍为 200 条，搜索、分页、刷新与导出的范围继续
+由 Rust 日志库负责。详情使用共享自适应底部面板，将时间、级别、分类、
+标签、会话与消息/详情分组展示，保留完整复制。导出菜单保留筛选结果和
+全部记录两个范围；隐私提示收进导出菜单。清空继续二次确认。
+
+日志 UI 回归覆盖浅/深色、横/竖屏、小屏 1.6 倍字体、视图切换、搜索、
+暂停、详情返回/复制与确认清空；真实 `BakaApp`/`WorkspaceShell` 导航回归
+覆盖详情面板和清空弹层的连续返回。另运行三个导航过渡守卫和多语言校验。
+Android 实机已检查重做后的列表与共享壁纸；Halcyon 仍仅为源码参考，
+没有运行参考应用，不能将这些检查当作对 Halcyon 的实机复刻证明。
+
+本次 Windows / `D:/flutter` 验证：`log_page_test`、`localization_test`、
+`secondary_navigation_test`、`app_page_transitions_test` 与
+`adaptive_detail_workspace_transition_test` 合计 46 项通过；修改的三个 Dart
+页面/测试文件静态分析与 `git diff --check` 通过。英文与繁体 JSON 和生成
+目录同步校验通过；同时重新生成了 JSON 中已有但旧目录漏掉的翻译项。
+边框和顶栏按钮调整后，日志页/真实导航 9 项回归再次通过；额外检查两个
+顶栏按钮的渲染尺寸和中心高度一致。最终 arm64 release 包已保留数据覆盖
+安装到 Android 17 / API 37 实机，截图确认两项描边一致、按钮对齐及红色
+清空图标。构建产物和截图仅保存在忽略目录。
+
 参考 D:/Github/Music/Halcyon，源码 HEAD：
 38e6d8e1cc8cf0f71bfc74ea14cb2aeb590602ed。
 

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:baka_music/core/app_log.dart';
+
 import 'package:flutter/rendering.dart';
 import 'package:baka_music/ui/app.dart';
 import 'package:baka_music/features/settings/about_page.dart';
@@ -48,6 +50,18 @@ void main() {
       ..loaded.complete(const Duration(minutes: 3));
     PlayerService.init(BakaAudioHandler(audioPlayer: audio), bridge);
     await DownloadService.open(QualityResolver(bridge), bridge);
+    await nativeLogCommand({
+      'op': 'append',
+      'entries': [
+        {
+          'level': 'INFO',
+          'category': 'app',
+          'tag': 'NavigationTest',
+          'message': 'navigation detail fixture',
+          'detail': 'sheet back fixture',
+        },
+      ],
+    });
   });
 
   tearDownAll(() async {
@@ -172,8 +186,29 @@ void main() {
         }
         try {
           if (find.byType(LogPage).evaluate().isNotEmpty) {
-            await tester.ensureVisible(find.text('清空记录'));
-            await tester.tap(find.text('清空记录'));
+            await tester.scrollUntilVisible(
+              find.text('navigation detail fixture'),
+              180,
+              scrollable: find
+                  .descendant(
+                    of: find.byType(LogPage),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            );
+            await Scrollable.ensureVisible(
+              tester.element(find.text('navigation detail fixture')),
+              alignment: .5,
+            );
+            await settle(tester);
+            await tester.tap(find.text('navigation detail fixture'));
+            await settle(tester);
+            expect(find.text('日志详情'), findsOneWidget);
+            await tester.binding.handlePopRoute();
+            await settle(tester);
+            expect(find.text('日志详情'), findsNothing);
+            expect(find.byType(LogPage), findsOneWidget);
+            await tester.tap(find.byTooltip('清空记录'));
             await settle(tester);
             await tester.binding.handlePopRoute();
             await settle(tester);

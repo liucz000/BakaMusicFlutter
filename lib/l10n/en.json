@@ -1187,5 +1187,18 @@
   "暂无匹配日志，试试调整筛选条件": "No matching logs. Try changing the filters.",
   "日志详情": "Log details",
   "清空所有异常记录？此操作无法撤销。": "Clear all error reports? This cannot be undone.",
-  "清空所有运行和异常记录？此操作无法撤销。": "Clear all activity and error records? This cannot be undone."
+  "清空所有运行和异常记录？此操作无法撤销。": "Clear all activity and error records? This cannot be undone.",
+  "时间": "Time",
+  "标签": "Tag",
+  "会话": "Session",
+  "消息": "Message",
+  "详细信息": "Details",
+  "导出日志": "Export logs",
+  "分享前请检查是否包含个人信息。": "Review logs for personal information before sharing.",
+  "分类": "Category",
+  "网络": "Network",
+  "复制": "Copy",
+  "暂无匹配日志，可尝试调整筛选。": "No matching logs. Try changing the filters.",
+  "清空全部异常记录？此操作无法撤销。": "Clear all error reports? This cannot be undone.",
+  "清空全部运行和异常记录？此操作无法撤销。": "Clear all activity and error records? This cannot be undone."
 }
