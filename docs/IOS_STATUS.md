@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## 依赖升级（2026-10-19）
+
+- 已实现（本提交，Apple 构建及设备待验证）：使用 `D:\flutter`（Flutter 3.47.7 / Dart 3.13.5）升级 15 个兼容的 Pub 依赖，更新锁文件，并提高 `sqflite` / `sqflite_common_ffi` 的最低依赖版本。iOS 插件升级为 `file_selector_ios 0.5.3+7`、`image_picker_ios 0.8.13+12`、`shared_preferences_foundation 2.6.0`、`sqflite_darwin 2.4.4+1`；文件和照片选择插件要求 iOS 15，与现有 Podfile / Xcode 最低部署版本一致。Foundation 偏好插件改用 Pigeon FFI，须在 Apple 环境验证持久化和升级恢复。
+- `flutter pub get` 成功；`flutter pub outdated` 确认可解析版本已全部更新。保留固定的 flutter_miuix revision 与 SDK：flutter_miuix 约束 `cupertino_icons ^1.0.8` / `dynamic_color ^1.9.0`，文件选择插件约束 `cross_file 0.3.x`，Flutter SDK 固定 `material_color_utilities 0.13.0` / `test_api 0.7.12`，未添加 dependency_overrides。
+- 主机回归：`flutter test --no-pub test/system_theme_colors_test.dart test/appearance_photo_picker_test.dart test/appearance_test.dart test/backup_v3_test.dart test/backup_file_service_test.dart test/playlist_import_storage_test.dart test/workspace_preferences_test.dart test/workspace_cloud_backup_test.dart test/app_page_transitions_test.dart test/secondary_navigation_test.dart test/adaptive_detail_workspace_transition_test.dart test/background_playback_preferences_test.dart --reporter expanded` 共 76 项通过，覆盖主题、照片选择、偏好、SQLite 导入/备份与导航回归。
+- Android：`android/gradlew.bat :app:compileDebugKotlin -x :app:compileFlutterBuildDebug` 成功（155 个任务），含新版 shared_preferences_android 2.5.0 的 Pigeon JNI 编译；第三方协程 opt-in 和现有弃用提示未阻断编译。此结果不是完整 APK 或设备验证。
+- 静态分析：`flutter analyze --no-pub lib test` 无问题；全项目 `flutter analyze --no-pub` 仅报告未修改的 `third_party/just_audio` 中 7 条 `use_super_parameters` info，退出码 1；`git diff --check` 通过。Windows 未执行 Apple 构建、模拟器或真机验证；现有 iOS parity、免费账户签名/续签限制及设备验收项保持待完成。
+
 ## 播放设置开关排布（2026-10-18）
 
 - 已实现（本提交）：将保持亮屏、隐藏状态栏从播放卡片上方移到现有播放开关之后，两项屏幕开关相邻并位于卡片底部；本地与在线保持相同顺序，不修改默认值、持久化或平台行为。
