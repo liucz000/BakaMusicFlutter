@@ -135,7 +135,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
                 textStyle: WidgetStatePropertyAll(theme.textStyles.button),
               ),
             ),
-            if (busy)
+            if (_requesting || widget.runtime.switching)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Semantics(

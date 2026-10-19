@@ -108,12 +108,21 @@ void main() {
               false,
             );
             final epoch = policy.snapshot!.epoch;
+            final card = find.byKey(const ValueKey('workspace-settings-card'));
+            final cardRect = tester.getRect(card);
             entered = Completer<void>();
             release = Completer<void>();
             failWrite = fail;
             await tester.tap(find.text(tr('记住上次工作区')));
             await entered.future;
             await tester.pump();
+            expect(runtime.busy, true);
+            expect(runtime.switching, false);
+            expect(find.text(tr('正在切换工作区…')), findsNothing);
+            expect(tester.getRect(card), cardRect);
+            expect(runtime.mode, WorkspaceMode.local);
+            expect(starts, 0);
+            expect(stops, 0);
             expect(
               tester.widget<MiuixSwitchPreference>(preference).value,
               false,
@@ -129,6 +138,7 @@ void main() {
             }
             release = null;
             await tester.pumpAndSettle();
+            expect(find.text(tr('正在切换工作区…')), findsNothing);
             if (fail) {
               expect(policy.operational, true);
               expect(policy.nativeFaultConfirmed, false);
@@ -151,6 +161,7 @@ void main() {
                 true,
               );
               expect(jsonDecode(stored!)['startupMode'], 'rememberLast');
+              expect(tester.getRect(card), cardRect);
               expect(starts, 0);
             } else {
               expect(
@@ -158,6 +169,7 @@ void main() {
                 true,
               );
               expect(jsonDecode(stored!)['startupMode'], 'rememberLast');
+              expect(tester.getRect(card), cardRect);
               expect(policy.snapshot!.epoch, epoch);
               expect(starts, 0);
               await tester.tap(find.text(tr('在线音乐')));
@@ -178,6 +190,8 @@ void main() {
               expect(runtime.mode, WorkspaceMode.online);
               expect(stops, 0);
               await tester.tap(find.text(tr('记住上次工作区')));
+              await tester.pump();
+              expect(find.text(tr('正在切换工作区…')), findsNothing);
               await tester.pumpAndSettle();
               expect(jsonDecode(stored!)['startupMode'], 'online');
               expect(runtime.mode, WorkspaceMode.online);

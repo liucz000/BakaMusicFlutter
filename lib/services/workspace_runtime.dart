@@ -25,6 +25,7 @@ class WorkspaceRuntime extends ChangeNotifier {
   bool _closed = false;
   bool _disposed = false;
   bool _busy = false;
+  bool _switching = false;
   bool _transitioning = false;
   String? _invalidationEpoch;
   Object? _error;
@@ -34,6 +35,9 @@ class WorkspaceRuntime extends ChangeNotifier {
   /// incoming producers have started. Policy may revoke transport earlier.
   WorkspaceMode get mode => _mode;
   bool get busy => _busy;
+
+  /// Preference writes are serialized too, but do not switch visible content.
+  bool get switching => _switching;
   Object? get error => _error;
   bool get operational => !_closed && policy.operational;
   bool get hasPendingCleanup => _active.isNotEmpty && !operational;
@@ -46,12 +50,16 @@ class WorkspaceRuntime extends ChangeNotifier {
     if (!operational) throw StateError('workspace_runtime_unavailable');
   }
 
-  Future<void> _serialize(Future<void> Function() work) {
+  Future<void> _serialize(
+    Future<void> Function() work, {
+    bool changesMode = true,
+  }) {
     if (_disposed) {
       return Future.error(StateError('workspace_runtime_disposed'));
     }
     final next = _pending.then((_) async {
       _busy = true;
+      _switching = changesMode;
       _error = null;
       _notify();
       try {
@@ -61,6 +69,7 @@ class WorkspaceRuntime extends ChangeNotifier {
         rethrow;
       } finally {
         _busy = false;
+        _switching = false;
         _notify();
       }
     });
@@ -73,14 +82,14 @@ class WorkspaceRuntime extends ChangeNotifier {
     _requireOpen();
     await policy.unlock(confirmed: confirmed);
     _requireOpen();
-  });
+  }, changesMode: false);
 
   Future<void> setStartupMode(WorkspaceStartupMode mode) =>
       _serialize(() async {
         _requireOpen();
         await policy.setStartupMode(mode);
         _requireOpen();
-      });
+      }, changesMode: false);
 
   /// Called explicitly by bootstrap for a remembered online preference. The
   /// constructor deliberately does not activate any producers.
