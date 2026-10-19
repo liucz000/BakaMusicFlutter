@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## xtool 本机工具链与 WSL 升级（2026-10-19）
+
+- 已实现（本提交，Apple 构建及设备待验证）：本机 WSL Ubuntu 通过官方 do-release-upgrade 从 25.04 升级到 26.04.1 LTS；安装 Microsoft 官方数字签名的 WSL 2.7.13.0 MSI（退出码 0），重启后实际内核为 6.18.33.2-microsoft-standard-WSL2。按用户明确指示取消备份；保留现有用户与 xtool 环境。
+- 已安装：官方 xtool 1.22.2 AppImage、Ubuntu 26.04 专用 Swift 6.4.1（swiftly 下载并验证签名，设为全局默认）、usbmuxd、libimobiledevice-utils、binutils-gold，以及 Windows usbipd-win 5.3.0。系统升级后旧 Swift 6.4.0 的 Ubuntu 24.04 二进制缺少 libxml2.so.2，已用官方 26.04 工具链替换并移除本次安装的旧版本，没有混用 libxml2 ABI。
+- 本机验证：APT full-upgrade 为 0 待升级，dpkg --audit 和 apt-get check 通过，apt list --upgradable 无包，Snap 无更新，systemctl --failed 为 0；新内核下 Swift Linux HostSmoke clean/run 编译成功并输出 Hello, world!，xtool CLI、SwiftPM manifest 解析、默认 zsh 的 Swift/xtool 路径与运行检查通过。xtool devices 成功退出但无 iOS 设备；这些结果不作为 Apple 构建或设备证据。
+- Apple 官方 Xcode XIP 下载实测跳转 unauthorized，尚无 Darwin SDK 或 Apple 登录；xtool 示例 iOS 编译停在 SDK 初始化，未生成 IPA。当前 Flutter + CocoaPods + Rust Runner 不能直接由 xtool SwiftPM 构建替代，仍沿用 macOS 构建流程；xtool 的 IPA 签名/安装待真实产物与设备验证，个人免费账户签名/续签和其余 parity 均待验收。安装位置、命令与边界见 [IOS_XTOOL_WINDOWS.md](IOS_XTOOL_WINDOWS.md)。
+
 ## 依赖升级（2026-10-19）
 
 - 已实现（本提交，Apple 构建及设备待验证）：使用 `D:\flutter`（Flutter 3.47.7 / Dart 3.13.5）升级 15 个兼容的 Pub 依赖，更新锁文件，并提高 `sqflite` / `sqflite_common_ffi` 的最低依赖版本。iOS 插件升级为 `file_selector_ios 0.5.3+7`、`image_picker_ios 0.8.13+12`、`shared_preferences_foundation 2.6.0`、`sqflite_darwin 2.4.4+1`；文件和照片选择插件要求 iOS 15，与现有 Podfile / Xcode 最低部署版本一致。Foundation 偏好插件改用 Pigeon FFI，须在 Apple 环境验证持久化和升级恢复。
