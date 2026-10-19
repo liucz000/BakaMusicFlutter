@@ -39,6 +39,60 @@ void main() {
     },
   );
 
+  test(
+    'imported identities display plugin names and retain routing IDs',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final bridge = await RustBridge.ensure({});
+      await bridge.importPlugin(
+        'identity-wy.js',
+        '''module.exports = {platform:'网易云音乐', version:'1',
+        importMusicSheet: async () => ({id:7, title:'Playlist', musicList:[{
+          id:287398, title:'我不难过', platformName:'stale provider name',
+          singerList:[{id:8326, name:'孙燕姿'}], album:'未完成', albumId:100
+        }]})};''',
+        srcUrl: 'https://plugins.example.test/wy.js?source=fixture',
+      );
+      final plugin = bridge.pluginCatalog.single;
+      addTearDown(() => bridge.removePlugin(plugin.id));
+      final sheet = await bridge.callEntry(plugin.id, '__importMusicSheet', [
+        '5021087445',
+      ]) as Map;
+      final track = Track.fromJson(
+        Map<String, dynamic>.from((sheet['musicList'] as List).single as Map),
+        platform: plugin.id,
+      );
+      final original = jsonEncode(track.toPluginJson());
+      for (final enabled in [true, false]) {
+        if (!enabled) {
+          await bridge.setPluginEnabled(plugin.id, false);
+          await bridge.restorePlugins();
+          expect(bridge.pluginFor(plugin.id), isNull);
+        }
+        final menu = await TrackIdentityMenu.load(track);
+        expect(menu.items.first.label, 'ID: 网易云音乐 (id: 287398)');
+        expect(jsonDecode(menu.data['song']['copy'] as String), {
+          'platform': '网易云音乐',
+          'name': '我不难过',
+          'id': '287398',
+        });
+        for (final payload in [
+          menu.data['artist']['copy'],
+          menu.artists.single['copy'],
+          menu.data['album']['copy'],
+        ]) {
+          expect(jsonDecode(payload as String)['platform'], '网易云音乐');
+          expect(payload, isNot(contains(plugin.id)));
+        }
+        expect(menu.platform, plugin.id);
+        expect(menu.artists.single['entity']['platform'], plugin.id);
+        expect(menu.data['album']['entity']['platform'], plugin.id);
+        expect(jsonEncode(track.toPluginJson()), original);
+        expect(track.id, 287398);
+      }
+    },
+  );
+
   for (final gesture in ['tap', 'long', 'right']) {
     testWidgets('identity sheet $gesture chooses correct action', (
       tester,

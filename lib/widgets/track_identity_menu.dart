@@ -46,17 +46,17 @@ class TrackIdentityMenu {
       }
       return _LocalTrackIdentityMenu(details, library, track);
     }
-    final result = await RustBridge.instance.callEntry(
-      track.platform,
-      '__musicIdentity',
-      [
-        {
-          // Do not synthesize an artist string over the desktop list fallback.
-          ...(track.raw.isEmpty ? track.toPluginJson() : track.raw),
-          'platform': track.platform,
-        },
-      ],
-    );
+    final bridge = RustBridge.instance;
+    final result = await bridge.callEntry(track.platform, '__musicIdentity', [
+      {
+        // Do not synthesize an artist string over the desktop list fallback.
+        ...(track.raw.isEmpty ? track.toPluginJson() : track.raw),
+        'platform': track.platform,
+        // Registry IDs route requests; catalog names label public identity.
+        // Disabled plugins retain display metadata without executing scripts.
+        'platformName': bridge.installedPluginInfo(track.platform)?.platform,
+      },
+    ]);
     return TrackIdentityMenu(
       (result as Map).cast<String, dynamic>(),
       track.platform,
