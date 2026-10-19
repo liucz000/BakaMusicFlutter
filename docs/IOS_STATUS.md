@@ -2,6 +2,8 @@
 
 ## Android / iOS CI 与缓存（2026-10-19，已实现，云端验证中）
 
+- 首轮双平台运行 `39235428960` 的 Android 工具链步骤发现 Google SDK 包名已为 `platforms;android-37.0`，原 `android-37` 不存在；已核对官方 repository2-3.xml 及本机 SDK source.properties 并修正安装参数。iOS 继续独立构建，不降低 app 的 API 版本。
+
 - 本次提交新增双平台版本入口、Android 构建和共享 Flutter/Pub 缓存；iOS 支持 workflow_call，增加 Apple 下载缓存及按实际 Rust/Xcode/SDK 隔离的 Cargo 快照。Android 根据 Flutter NDK 准备工具链，明确双 ABI Rust linker，强制 Pub lock；可选 Secrets 全有或全无，临时密钥清理。main 仅版本变化构建，版本标签必须匹配 pubspec，不发布 Release。
 - 本机验证：81 项 iOS Python 回归、13 项 CI/版本/签名/缓存回归通过，actionlint 三份工作流通过。实际冷/热缓存运行待验证，Apple 设备/自签验收仍未完成。使用方式见 [CI.md](CI.md)。
 

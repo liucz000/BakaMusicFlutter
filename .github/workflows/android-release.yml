@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           ndk=$(python3 -c 'import os,pathlib,re; print(re.search(r"val ndkVersion(?:\s*:\s*\w+)?\s*=\s*\"([^\"]+)\"", (pathlib.Path(os.environ["FLUTTER_ROOT"])/"packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt").read_text())[1])')
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "ndk;$ndk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;$ndk"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
           rustup toolchain install "$RUST_PIN" --profile minimal --target aarch64-linux-android,x86_64-linux-android
           echo "RUSTUP_TOOLCHAIN=$RUST_PIN" >> "$GITHUB_ENV"
