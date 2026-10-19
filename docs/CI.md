@@ -29,6 +29,8 @@ Android 仓库 Secrets 可选配置以下四项，必须全部提供或全部留
 
 未配置时明确输出 unsigned 包，不能直接安装。部分配置会失败，不降级。密钥仅解码到 runner 临时目录，结束时删除，不上传、不缓存。iOS 无需 Apple 账号或签名 Secrets。
 
+2026-10-19：已按用户要求，将本机 `android/key.properties` 当前引用的项目签名同步到 `Zencok/BakaMusicFlutter` 上述四项 Actions Secrets。同步前通过 keystore/私钥密码验证及签名验签，之后确认四项仓库 Secret 均存在。证书 SHA256 为 `14:93:18:E7:14:89:E6:B6:E2:77:AC:FE:F5:59:15:27:13:B1:84:26:1F:B2:2E:B3:45:85:5E:13:7D:44:DC:87`。密码和 keystore 内容通过进程标准输入提交，不进入命令行、日志或 Git。按用户资源要求未触发构建，云端签名产物仍待下次构建验证；此前 unsigned 产物保持原样。
+
 ## 缓存与失效
 
 | 层 | 隔离及失效条件 |
