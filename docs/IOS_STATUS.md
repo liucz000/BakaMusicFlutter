@@ -1,6 +1,15 @@
 # iOS 开发状态（持续更新）
 
+## 本地 Xcode DMG 接入（2026-10-19，SDK 与示例构建已验证）
+
+- 已实现（本提交）：使用用户提供的 `D:\Downloads\Xcode_27.1\Xcode_27.1.dmg`（3,110,340,012 字节），安装 xtool 精简 Darwin SDK 至 `/home/zako/.swiftpm/swift-sdks/darwin.artifactbundle`，占约 3.4 GB。`xtool sdk status` 显示 slim / `epoch=3,darwinTools=1.1.0,oam=1.3.0`，`swift sdk list` 列出 darwin。实际归档为 Xcode 27.1（27A9275），包含 iPhoneOS / iPhoneSimulator 27.1 和 MacOSX 27.0 SDK；安装与未签名构建无需 Apple 登录。
+- 完整性边界：DMG SHA256 `5458d22b559b8c2e0e05658b842bc03267b60ff43e3946ceef1527a3f5d8f79a` 与随附第三方清单一致，不作为 Apple 官方来源证明。Ubuntu 7zip 26.00 在独立 ext4 暂存区提取；459 个含上级路径的内部符号链接经目标范围检查后恢复，未发现链接逃出 Xcode.app。镜像中 5,569 个 macOS 手册文件名被改成下划线，已按 CodeResources 记录、确认文件哈希后在源与安装 SDK 中恢复冒号；另恢复一处等价符号链接的原始拼写。复核 59,856 个 SDK/工具链文件 SHA256、8,589 个链接记录全部匹配。此为资源一致性检查，rcodesign 0.29.0 自述验签不完整且签名信息命令报 DER 解析错误，因此不宣称完整 Apple 签名/信任链已验证。
+- 编译验证：Swift 6.4.1 / xtool 1.22.2 执行 `xtool dev build --ipa` 成功，产出 `/home/zako/Developer/xtool/XtoolSmoke/xtool/XtoolSmoke.ipa`，并复制到 `D:\Tools\Xcode\XtoolSmoke.ipa`。ZIP 校验通过，内含 arm64 Mach-O、SwiftUI 链接及 `com.example.XtoolSmoke` 标识，无 embedded.mobileprovision；这是未完成设备签名的工具链示例，不是 BakaMusic 产物或设备证据。
+- 独立性验证：卸载 D 盘提取镜像后执行 `swift package clean` 和 `xtool dev build --ipa`，重新编译打包成功（8.33 秒），再次通过 IPA 内容检查；SDK 不依赖暂存挂载。已删除本次创建的 16 GB 临时 ext4 镜像并停止临时保活进程，保留原始 DMG、日志、校验报告与示例 IPA；日志位于 `D:\Tools\Xcode`。Apple 账户仍为 Logged out；当前 Flutter + CocoaPods + Rust 工程的 Apple 构建、签名、真机验证及待补 parity 仍未完成，原有 macOS 构建流程保持有效。免费账户签名/续签限制不变，不记录账户凭据或设备标识。
+
 ## Apple SDK 替代下载调查（2026-10-19，SDK 待取得）
+
+以下为安装前调查快照；最新 SDK 安装与构建结果以上一节为准。
 
 - 用户反馈无法登录 Apple，已调查免 Apple 登录渠道。SYSIN 发布页提供 Xcode 27.1 DMG（页面标注 2.85 GB）的百度网盘链接；本机 HTTP 请求返回 200 并到达提取码页面，尚未下载文件、核验内容/Apple 签名或验证 SDK 导入。具体链接、提取码与边界见 [IOS_XTOOL_WINDOWS.md](IOS_XTOOL_WINDOWS.md)。第三方发布页的版本与大小不能作为文件完整性证据。
 - xtool 源码支持 XIP、完整 Xcode.app 和 darwin.xtoolsdk，不直接支持 DMG；单独 iPhoneOS SDK 仓库也不足以满足其 iPhoneSimulator、MacOSX SDK 和 Swift 库需求。Xcode Releases 仍链接 Apple 下载；xcross 的官方说明同样需要完整 Xcode XIP，不能解决本次下载阻碍。
