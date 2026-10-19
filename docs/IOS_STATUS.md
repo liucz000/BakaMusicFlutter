@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## Apple SDK 替代下载调查（2026-10-19，SDK 待取得）
+
+- 用户反馈无法登录 Apple，已调查免 Apple 登录渠道。SYSIN 发布页提供 Xcode 27.1 DMG（页面标注 2.85 GB）的百度网盘链接；本机 HTTP 请求返回 200 并到达提取码页面，尚未下载文件、核验内容/Apple 签名或验证 SDK 导入。具体链接、提取码与边界见 [IOS_XTOOL_WINDOWS.md](IOS_XTOOL_WINDOWS.md)。第三方发布页的版本与大小不能作为文件完整性证据。
+- xtool 源码支持 XIP、完整 Xcode.app 和 darwin.xtoolsdk，不直接支持 DMG；单独 iPhoneOS SDK 仓库也不足以满足其 iPhoneSimulator、MacOSX SDK 和 Swift 库需求。Xcode Releases 仍链接 Apple 下载；xcross 的官方说明同样需要完整 Xcode XIP，不能解决本次下载阻碍。
+- 另一条免 Apple 登录的构建路径是 GitHub 预装 Xcode 的 macOS runner；仓库已有手动 unsigned IPA workflow。本机 GitHub CLI 已登录，但当前仓库没有配置 remote，因此本轮未上传源码或触发远程构建。云端构建不是本机 SDK 已安装的证据。
+- xtool 1.22.2、Swift 6.4.1 的既有工具链验证保持有效；Darwin SDK 尚未安装，未生成 IPA。下一步取得完整可验证的 Xcode 输入后安装 SDK，或配置远端执行现有 macOS 构建；Apple 签名、免费账户续签限制、设备验证及待补 parity 仍未关闭。C 盘约 10 GB、D 盘约 61 GB 可用，提取前须重新确认空间；不在聊天或文档记录账号凭据。
+
 ## xtool 本机工具链与 WSL 升级（2026-10-19）
 
 - 已实现（本提交，Apple 构建及设备待验证）：本机 WSL Ubuntu 通过官方 do-release-upgrade 从 25.04 升级到 26.04.1 LTS；安装 Microsoft 官方数字签名的 WSL 2.7.13.0 MSI（退出码 0），重启后实际内核为 6.18.33.2-microsoft-standard-WSL2。按用户明确指示取消备份；保留现有用户与 xtool 环境。

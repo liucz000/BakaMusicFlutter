@@ -70,6 +70,45 @@ Apple ID、密码、API Key 和双重认证只在本机交互流程输入，不�
 命令行示例或状态文档。个人免费账户的签名有效期、能力限制和续签仍需验证，
 见 [自签名说明](IOS_SELF_SIGNING.md)。xtool 登录不等于浏览器已取得 Xcode 下载会话。
 
+## 无法登录 Apple 时的替代渠道（2026-10-19）
+
+已核对以下来源，尚未通过这些渠道取得或安装 SDK：
+
+| 渠道 | 已确认内容 | 使用边界 |
+| --- | --- | --- |
+| [SYSIN Xcode 发布页](https://sysin.org/blog/apple-xcode-27/) | 提供 Xcode 27.1 DMG，页面标注 2.85 GB；[百度网盘](https://pan.baidu.com/s/1oL18YPqtjvHapQTdqsHRxQ?pwd=k3x3)，提取码 `k3x3` | 本机请求返回 HTTP 200 并进入提取码页面；未验证下载、归档内容、Apple 签名或哈希。可能需要百度账号/客户端；这是第三方来源。 |
+| [GitHub macOS runner 软件清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md) | 镜像预装 Xcode，可直接用于未签名构建，无须用户登录 Apple | 本仓库已有 `.github/workflows/ios-unsigned.yml`，使用 macOS 15 / Xcode 26.3；本轮未运行。下载或导出本机 SDK 是额外步骤，尚未验证。 |
+| [xybp888/iOS-SDKs](https://github.com/xybp888/iOS-SDKs) | 可公开访问独立 iPhoneOS SDK 目录 | 缺少完整 xtool 输入所需的其他平台 SDK 与工具链库，不能直接当作 darwin.xtoolsdk 安装。 |
+
+xtool 的 `sdk install` 接受 Xcode XIP、完整 Xcode.app 或生成的
+`darwin.xtoolsdk`；不直接接受 DMG。若从第三方取得 DMG，须先确认
+能完整提取 Xcode.app、保留符号链接，并核验来源和完整性，之后才能尝试：
+
+```bash
+xtool sdk install /path/to/Xcode.app
+swift sdk list
+xtool sdk status
+```
+
+也可以在已有完整 Xcode 的 macOS 机器上，使用对应版本 xtool 为本机
+Linux x86_64 准备 SDK，再传回本机；此路径仅完成命令/源码核对，尚未实测：
+
+```bash
+xtool sdk build /Applications/Xcode.app /path/to/output --arch x86_64
+# 传回 WSL 后：
+xtool sdk install /mnt/d/path/to/output/darwin.xtoolsdk
+```
+
+[Xcode Releases](https://xcodereleases.com/) 的下载仍托管在 Apple；
+[xcross](https://github.com/arxdeus/xcross) 虽提供另一套 Flutter 跨平台
+构建流程，其官方要求仍包含完整 Xcode XIP，不能消除本次下载依赖。
+本轮仅调查这些方案，未安装 xcross，也未迁移 Flutter/CocoaPods 工程。
+
+对当前 BakaMusic 工程，已有 macOS unsigned workflow 是较直接的编译路径。
+本机 GitHub CLI 已登录，但仓库尚无 remote；本轮未创建远端仓库、上传代码
+或触发 workflow。未签名产物仍需另行完成签名才能正常装到未越狱设备；
+取得 SDK 与 Apple 开发者服务登录是两个独立步骤。
+
 ## 设备与示例验证
 
 连接 iPhone/iPad 后，在 Windows 管理员终端查询并绑定实际 BUSID：
