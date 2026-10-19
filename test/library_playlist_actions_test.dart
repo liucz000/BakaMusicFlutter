@@ -118,7 +118,7 @@ void main() {
         id = await LibraryService.instance.createPlaylist('已有歌单间距验证');
       });
       await mount(tester);
-      expect(find.text('创建歌单后，可从搜索结果把歌曲加入这里'), findsNothing);
+      expect(find.text('在歌曲菜单中选择加入歌单，慢慢整理自己的收藏。'), findsNothing);
       final card = find.byKey(ValueKey(('library-playlist', id)));
       await tester.ensureVisible(card);
       await tester.pumpAndSettle();
@@ -141,7 +141,7 @@ void main() {
         tester,
       ) async {
         await mount(tester, width: width, brightness: brightness);
-        expect(find.text('创建歌单后，可从搜索结果把歌曲加入这里'), findsOneWidget);
+        expect(find.text('在歌曲菜单中选择加入歌单，慢慢整理自己的收藏。'), findsOneWidget);
         expect(find.byType(AlphabeticRail), findsNothing);
         expect(find.byType(AlphabeticListView), findsNothing);
         expect(find.byTooltip('按名称 A–Z 排序'), findsNothing);
@@ -155,7 +155,11 @@ void main() {
           expect(button.enabled, isTrue);
           expect(button.onPressed, isNotNull);
           expect(
-            tester.widget<Icon>(find.byIcon(icon)).color,
+            tester
+                .widget<Icon>(
+                  find.descendant(of: finder, matching: find.byIcon(icon)),
+                )
+                .color,
             theme.colors.primary,
           );
           // Removing the plate must preserve the original hit area.
