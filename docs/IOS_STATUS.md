@@ -1,6 +1,8 @@
 # iOS 开发状态（持续更新）
 
-## 0.4.0+3 发布（2026-10-20，准备推送）
+## 0.4.0+3 发布（2026-10-20，已推送；CI 排队中）
+
+- 版本提交 `daa0143` 已推送 origin/main；[mobile-release 39450970084](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39450970084) 已进入队列。版本门禁识别 `0.4.0+3`，`test_mobile_ci.py` 14 项与 `test_ios_ci.py` 4 项通过；尚未确认 Apple 构建与 Release 产物完成。
 
 - 用户授权推送 GitHub 并发布新版本；应用版本从 `0.3.5+2` 更新为 `0.4.0+3`，构建号递增以保持升级顺序。随 main 版本变更触发既有 mobile-release 流程，由 CI 构建 Android/iOS 并生成 Release；构建成功前不视为包已发布。
 - 包含本轮网络读取、LX 探测、入口 I/O 取消、元数据字段保护与歌词消费者生命周期修复。已完成的本机回归见下节；Apple CI 构建结果与真机弱网验证仍待确认，原有 iOS parity 欠账及免费账户签名/续签限制保留。
