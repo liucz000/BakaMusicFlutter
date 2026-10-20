@@ -1,12 +1,21 @@
 # iOS 开发状态（持续更新）
 
+## 截断响应及时失败（2026-10-20，已实现，主机验证通过，待 Apple/真机验证）
+
+- 本次提交关闭 `6506cd4` 留下的截断响应等待问题。Windows 主机上，FLAC 解码器已将错误交给 HTTP 响应流，但仅丢弃带有缓冲写入的连接，客户端仍可能等待缺失的 Content-Length，直到自己超时；独立的有界通道响应也能复现，不依赖 FLAC 解码器。
+- Rust 代理增加连接级失败标记：仅在响应流实际返回错误时标记该连接，并在关闭时设置零 linger，明确中止损坏的响应，让客户端及时收到连接错误。标记由 HTTP body 观察器传给所属 socket，不改变正常连接的 linger、keep-alive 或解码数据；观察器保留帧、结束状态和长度提示，已缓冲的固定响应保留原路径。覆盖远程 PCM、加密流及工作区保护后的响应流，不降低上游安全校验，也不补零或伪造完整音频。
+- FLAC 截断回归增加 3 秒客户端截止，明确拒绝把 timeout 当作成功，并接受错误发生在响应头到达前或读取 body 时。修复前稳定触发 timeout；修复后单项约 0.1 秒结束。另增加 8 次独立连接的“先收到响应头、再输出部分音频、再报错”传输回归，以及正常固定/流式响应完整数据与连续请求回归。此耗时仅是 Windows 本地测试，不是真机点播到出声数据。
+- `cargo test -p baka-proxy -- --test-threads=1`：38 项通过、3 项需要授权外部样本而 ignored、0 项过滤，包含此前跳过的截断测试、首包、逐字节 PCM、Range、取消、撤销、Vorbis、原始文件 ALAC/FLAC 和代理流回归。`cargo test -p baka-ffi playback_tests --lib` 14 项通过（保留原有 video_download 测试辅助函数的 dead_code 警告）。`rustfmt --edition 2024 --check`（本次 Rust 文件）和 `git diff --check` 通过。 verify-change 暂存区检查通过（仅本次调用以 CommonJS loader 执行技能原脚本，绕过技能目录上级 ESM 配置；未修改技能文件），其新增文件/配置变更的信息提示已人工核对并同步于此。
+- `cargo clippy -p baka-proxy --all-targets -- -D warnings` 未通过：被依赖 `baka-crypto` 中既有 36 项 lint（如 cenc/qmc2 的 unnecessary_cast、needless_range_loop）阻断；这些文件不在本次修改范围。补充探索中，显式 `Connection: close` 的大块裸 TCP 读取在原始 Axum 路径也出现 reset，未将该观察扩展为正常 keep-alive 播放失败；本次正常 HTTP 消费与音频完整性测试通过。
+- 工具为 Windows / Rust 1.99.0；无本轮 Apple 构建、iOS 系统版本或设备证据。iPhone/iPad 正式版的损坏源错误反馈、重试/切歌和 Wi-Fi/蜂窝网络仍待验证，既有 iOS parity 与免费账户签名/续签限制保持可见。
+
 ## iOS 点击播放后的网络等待（2026-10-20，修复已实现，有限主机验证通过，待 Apple/真机验证）
 
 - 本次提交修复 Rust FLAC / iOS Vorbis 共用 `RemoteReader` 的额外等待：此前每次先收满最多 256 KiB 的 Range 窗口才交给解码器；现在收到非空 HTTP 数据块即返回，复用未读完的响应，保留窗口缓存上限、Range 跳转、撤销和取消检查。受益范围是经过 Rust PCM 解码的远程歌曲，不能据此声称所有音源请求均已提速。
 - 新增本地暂停传输回归：源站发送足够完整帧后，在 224 KiB 暂停，消费者必须在释放剩余数据前取得真实 PCM；旧实现 2 秒截止失败，新实现通过。完整音频逐字节一致，同时检查请求次数，避免短读变成额外请求。这是确定性的弱网等待模拟，不是真机出声测速。
 - 正式版日志增加 Rust `Resolver` 的音源调用与 `prepareSource` 阶段耗时，以及 Flutter `PlayerTiming` 的 `resolveSource` / `resolveFreshSource`、`waitForPreviousLoad`、`loadSource`。通过原生 request 编号关联，记录成功与否；新增阶段日志不写 URL、请求头、插件返回内容或错误正文。加载完成记录包含解析耗时和实际播放器解码器；`loadSource` 是播放器加载/确认与发起播放耗时，不等于硬件首次出声。
 - 已通过：Rust `cargo test -p baka-ffi playback_tests --lib` 14 项；`D:/flutter/bin/flutter.bat test test/playback_loading_test.dart test/quality_resolver_test.dart test/app_log_test.dart` 14 项；`flutter analyze --no-pub lib/services/player_service.dart` 无问题。工具：Windows、共享 Flutter 3.47.7 / Dart 3.13.5、Rust 1.99.0。`cargo test -p baka-proxy --lib --test flac_pcm --test vorbis_pcm -- --skip truncated_frames --test-threads=1` 18 项通过、2 项外部样本 ignored、1 项显式过滤；覆盖完整 PCM、Range 跳转、取消、工作区撤销和 Vorbis。
-- 未关闭的主机问题：`truncated_frames_fail_instead_of_emitting_short_successful_pcm` 在截断 FLAC 时已报告解码错误，但 HTTP 客户端可能迟迟收不到连接结束；临时增加 5 / 15 秒客户端截止且拒绝把 timeout 当成功后可复现。切回 HEAD 的原读取器，同样出现 15 秒超时，确认不是本次逐块读取新引入；最终保留原测试，组合验证显式跳过此项，不能宣称截断响应验证通过。另有一次并行组合测试的多声道 EOF，单独重跑与最终顺序组合均通过，仍保留并行运行的偶发失败记录。
+- 历史主机问题（已由上方本次截断响应修复关闭）：`truncated_frames_fail_instead_of_emitting_short_successful_pcm` 在截断 FLAC 时已报告解码错误，但 HTTP 客户端可能迟迟收不到连接结束；临时增加 5 / 15 秒客户端截止且拒绝把 timeout 当成功后可复现。切回 HEAD 的原读取器，同样出现 15 秒超时，确认不是本次逐块读取新引入；最终保留原测试，组合验证显式跳过此项，不能宣称截断响应验证通过。另有一次并行组合测试的多声道 EOF，单独重跑与最终顺序组合均通过，仍保留并行运行的偶发失败记录。
 - 待验证：Apple 构建、iPhone/iPad 正式版日志落盘、真实 Wi-Fi/蜂窝弱网的点击到出声与取消/跳转，以及 Vorbis 首包提速；当前没有本轮真机/系统版本或设备证据。既有 iOS parity、免费账户签名/续签限制仍按下方记录保留。已人工审阅 diff 与文档同步并通过 `git diff --check`；verify-change 脚本被其上级 `package.json` 的 ESM 设置阻断（`require is not defined`），未宣称该脚本执行通过。
 
 ## Mobile Release publication (2026-10-19, implemented; host validation passed)

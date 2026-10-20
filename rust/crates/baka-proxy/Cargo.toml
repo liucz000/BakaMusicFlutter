@@ -15,8 +15,10 @@ futures-core = "0.3"
 futures-util = "0.3"
 getrandom = "0.4.3"
 hex = "0.4"
+http-body = "1"
 reqwest = { workspace = true, features = ["stream"] }
 serde_json = "1"
+socket2 = "0.6"
 symphonia = { version = "0.6.1", default-features = false, features = ["flac", "alac", "isomp4"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 lewton = "0.10.2"

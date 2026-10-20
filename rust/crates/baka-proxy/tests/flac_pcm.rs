@@ -367,13 +367,22 @@ async fn truncated_frames_fail_instead_of_emitting_short_successful_pcm() {
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
     let response = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(3))
         .build()
         .unwrap()
         .get(prepared["url"].as_str().unwrap())
         .send()
-        .await
-        .unwrap();
-    assert!(response.bytes().await.is_err());
+        .await;
+    // A fast decoder failure can abort before headers reach the consumer.
+    let error = match response {
+        Ok(response) => response.bytes().await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert!(
+        !error.is_timeout(),
+        "truncation must abort without client timeout: {error:?}"
+    );
 }
 
 #[tokio::test]

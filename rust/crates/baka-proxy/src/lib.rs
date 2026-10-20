@@ -4,6 +4,7 @@
 mod flac;
 pub mod local_alac;
 mod relay;
+mod transport;
 mod vorbis;
 
 use axum::{
@@ -137,10 +138,12 @@ impl MediaProxy {
         });
         let router = Router::new()
             .route("/stream/{token}", any(serve))
-            .with_state(shared.clone());
+            .with_state(shared.clone())
+            .layer(axum::middleware::from_fn(transport::abort_failed_body))
+            .into_make_service_with_connect_info::<transport::ConnectionFailure>();
         let (shutdown, closed) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, router)
+            let _ = axum::serve(transport::MediaListener(listener), router)
                 .with_graceful_shutdown(async {
                     let _ = closed.await;
                 })
