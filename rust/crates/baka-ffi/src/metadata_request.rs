@@ -16,6 +16,24 @@ type Work = BoxFuture<'static, Result<Value, String>>;
 #[derive(Default)]
 pub(super) struct Requests(Mutex<HashMap<String, WeakShared<Work>>>);
 
+/// Presentation enrichment follows the same merge contract as source retries.
+/// Keep raw getMusicInfo calls compatible for existing plugin API consumers.
+pub(super) async fn enriched(
+    slot: &Arc<RegisteredPlugin>,
+    rt: Arc<tokio::runtime::Runtime>,
+    args: &[Value],
+    guard: &WorkspaceRequestGuard,
+) -> Result<Value, String> {
+    let mut track = args
+        .first()
+        .filter(|v| v.is_object())
+        .cloned()
+        .ok_or("missing track")?;
+    let info = get(slot, rt, args, guard).await?;
+    super::quality_request::merge_metadata(&mut track, info);
+    Ok(track)
+}
+
 pub(super) async fn get(
     slot: &Arc<RegisteredPlugin>,
     rt: Arc<tokio::runtime::Runtime>,

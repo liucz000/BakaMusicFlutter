@@ -106,7 +106,7 @@ async fn execute(
             biased;
             _ = selection.changed() => return Err("Playback request superseded".into()),
             result = tokio::time::timeout(std::time::Duration::from_secs(3),
-                metadata_request::get(&slot, engine.rt.clone(), std::slice::from_ref(track), guard)) =>
+                metadata_request::enriched(&slot, engine.rt.clone(), std::slice::from_ref(track), guard)) =>
                 result.map_err(|_| "Playback metadata timed out".to_owned())?,
         };
         if token != *selection.borrow() {
@@ -116,6 +116,9 @@ async fn execute(
     }
     if entry == "getMusicInfo" {
         return metadata_request::get(&slot, engine.rt.clone(), args, guard).await;
+    }
+    if entry == "__musicInfo" {
+        return metadata_request::enriched(&slot, engine.rt.clone(), args, guard).await;
     }
     let host = slot.get(engine.rt.clone()).await?;
     let result = if entry == "getMediaSource" && is_lx {

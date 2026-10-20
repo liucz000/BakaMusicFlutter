@@ -1,5 +1,10 @@
 # iOS 开发状态（持续更新）
 
+## 元数据字段保留及歌词取消修复（2026-10-20，进行中）
+
+- 开始修复 `c42174a` 记录的两处缺口。先将展示元数据合并放回 Rust，覆盖普通及播放 token 入口；随后为播放歌词提供独立消费者的选择 token/截止时间与共享请求生命周期。保留非播放消费者，Apple/真机验证仍待执行。
+- 元数据部分本次提交已实现：bridge 用 `__musicInfo` / `__playbackMusicInfo` 获取 Rust 合并后的 Track，复用 `quality_request::merge_metadata`，保留 id/platform、非空 token 和每音质 hash/URL；通用插件 `getMusicInfo` 仍返回插件原始响应。Windows / Rust 1.99.0：metadata_request 6 项通过；Flutter metadata_enrichment / playback_metadata_lifetime / lx_plugin_routing 串行共 5 项通过，analyze 无问题，43 个生产 C ABI 检查通过。首次 Flutter 并行出现 lifetime 等待超时，单项及串行复查通过。歌词部分仍在进行，不能视作两处均已关闭。
+
 ## 后续网络位点排查（2026-10-20，已复现两处，待修复）
 
 - 本次提交只交付离线诊断与定位记录，生产行为未改动。诊断文件为 `test/diagnostics/network_followup_diagnosis_test.dart`，默认跳过，以 `--dart-define=BAKA_DIAGNOSE_NETWORK=true` 显式运行。它输出观察值，不把当前错误行为写成必须保持的回归断言，也不保存用户日志、真实 URL 或设备标识。

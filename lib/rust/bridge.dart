@@ -1451,7 +1451,7 @@ class RustBridge {
     try {
       final info = await callEntry(
         plugin.id,
-        playbackToken == null ? 'getMusicInfo' : '__playbackMusicInfo',
+        playbackToken == null ? '__musicInfo' : '__playbackMusicInfo',
         playbackToken == null
             ? [track.toPluginJson()]
             : [
@@ -1459,11 +1459,7 @@ class RustBridge {
               ],
       );
       if (info is Map<String, dynamic>) {
-        return Track.fromJson({
-          ...track.toPluginJson(),
-          ...info,
-          'id': track.id,
-        }, platform: track.platform);
+        return Track.fromJson(info, platform: track.platform);
       }
     } catch (_) {
       /* Search metadata remains usable if enrichment fails. */

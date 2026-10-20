@@ -83,3 +83,10 @@ deadline, a surviving independent consumer, full-input separation, fresh retries
 late tokens and managed workspace revocation/re-entry. Flutter covers the bridge
 token path and existing player/routing journeys. Apple builds and device network
 measurements remain pending.
+
+Presentation metadata returned through `__musicInfo` / `__playbackMusicInfo`
+uses Rust's existing `quality_request::merge_metadata` before crossing FFI.
+Flutter constructs the display Track directly, preserving identity, non-null
+tokens and nested quality/source fields. Raw plugin `getMusicInfo` responses
+retain their original contract. The existing metadata lifetime and sharing
+rules apply to both presentation entries; no C ABI symbols are added.
