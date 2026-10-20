@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## 后续网络位点排查（2026-10-20，已复现两处，待修复）
+
+- 本次提交只交付离线诊断与定位记录，生产行为未改动。诊断文件为 `test/diagnostics/network_followup_diagnosis_test.dart`，默认跳过，以 `--dart-define=BAKA_DIAGNOSE_NETWORK=true` 显式运行。它输出观察值，不把当前错误行为写成必须保持的回归断言，也不保存用户日志、真实 URL 或设备标识。
+- 确认 Flutter 元数据浅合并仍会破坏原始取源字段：`RustBridge.getMusicInfo` 使用 `{...track.toPluginJson(), ...info}`，整项替换 `qualities` / `source`，并允许顶层 null 覆盖 token。此前修复的是 Rust 补全重试路径；本次诊断通过真实 bridge / FFI / 插件入口观察到 `originalPlayable=true`、`enrichedPlayable=false`，补全后的 qualityHash/sourceUrl/token 三项 retained 均为 false。补全 Track 被后续消费者复用时可导致取源失败或额外补全/回退；播放器当前首轮取源仍使用原始 track，不能据此认定每次首播都受到影响。
+- 确认歌词预加载没有播放选择生命周期：`PlayerService` 独立发起 `getLyric(track)`，bridge 通过 worker isolate 调普通 `getLyric`，没有播放 token 或整体截止时间；插件单次 HTTP 仍有各自超时，并非 HTTP 完全无限等待。诊断令本地歌词响应体暂停，随后 `beginPlaybackRequest` 切换 selection，在 350 ms 观察窗口内得到 `socketRetainedAfterSelection=true`；补齐响应后旧歌词仍正常解析完成。窗口仅用来观察连接状态，不是实测额外耗时或 iPhone 提速数据。连续切歌时旧歌词请求可能继续占用网络，token 校验 UI 结果不能释放请求。
+- 歌词请求由缓存、多处 UI、桌面/蓝牙歌词及下载等消费者使用，修复不能直接关闭 host 或全局取消同曲请求；应引入按消费者的取消/截止时间，并保留仍有使用者的工作。元数据合并应复用 Rust 的保留 identity/null/每音质字段合同，避免在 Flutter 再维护一套重型业务规则。
+- Windows / Rust 1.99.0、共享 `D:\flutter`：显式运行诊断连续两次通过，两次均得到上述观察值；服务端使用 loopback 原始 TCP，释放响应后检查 Rust 歌词解析结果，清理连接和 listener。未执行新的 Apple 编译或 iPhone/iPad 网络测试；既有 iOS parity 欠账和免费账户签名/续签限制保持可见。
+- 诊断文件 `flutter analyze --no-pub`、Dart 格式与 diff 检查通过；未携带 opt-in define 时确认仅跳过该手动诊断，不让常规测试依赖缺陷继续存在。既有全量本地扫描测试失败记录沿用上节，本次无生产变更，未重复全量构建。
+
 ## 播放元数据请求修复（2026-10-20，已实现，主机验证通过，待 Apple/真机验证）
 
 - 本次提交修复定位提交 `34c4e60` 中的两处缺口。展示补全携带原生播放 token，通过已有 `baka_call` 的 `__playbackMusicInfo` 命令执行；Rust 在加载插件前拒绝旧 token，3 秒预算包含初始化等待，切歌或截止时间到达时丢弃此消费者。Flutter 保留原曲信息，不再用只结束 Dart 等待的 `.timeout` 代替原生取消。43 个生产 C ABI 不变。
