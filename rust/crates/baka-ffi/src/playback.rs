@@ -345,11 +345,7 @@ impl Request<'_> {
         let info = (&mut info.0).await.ok().flatten();
         if let Some(Value::Object(fields)) = info {
             let mut enriched = raw.clone();
-            for (key, value) in fields {
-                if key != "id" && key != "platform" && !value.is_null() {
-                    enriched[&key] = value;
-                }
-            }
+            super::quality_request::merge_metadata(&mut enriched, Value::Object(fields));
             if enriched != *raw {
                 return self.try_track_raw(provider, &enriched).await;
             }

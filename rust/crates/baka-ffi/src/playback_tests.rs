@@ -65,6 +65,46 @@ fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
 }
 
 #[test]
+fn playback_metadata_retry_preserves_existing_quality_hashes_and_source_urls() {
+    let script = r#"let calls=0; module.exports={platform:'Test',supportedQualities:['flac'],
+        getMusicInfo:async()=>({id:'wrong',platform:'wrong',token:'ready',
+            qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}}),
+        getMediaSource:async(t,q)=>{
+            calls++;
+            if(!t.token) throw Error('metadata token required');
+            if(t.id!==42 || t.platform!=='Test' || t.qualities.flac.hash!=='HASH'
+                || t.source.flac.url!=='https://example.test/original')
+                throw Error('metadata refresh erased playback source fields');
+            return {url:'https://example.test/audio.mp3'};
+        }, count:()=>calls};"#;
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    let resolved = call(
+        engine,
+        "__playbackResolve",
+        json!([{
+            "platform":"test","track":{"id":42,"platform":"Test",
+                "qualities":{"flac":{"hash":"HASH"}},
+                "source":{"flac":{"url":"https://example.test/original"}}},
+            "preferred":"flac","fallback":false
+        }]),
+    );
+    assert_eq!(resolved["quality"], "flac");
+    assert_eq!(
+        resolved["track"]["qualities"]["flac"],
+        json!({"hash":"HASH","size":42})
+    );
+    assert_eq!(
+        resolved["track"]["source"]["flac"]["url"],
+        "https://example.test/original"
+    );
+    assert_eq!(call(engine, "count", json!([])), 2);
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
 fn lx_cdn_probe_does_not_consume_the_plugin_url_budget() {
     let engine = engine();
     let native = unsafe { &*engine };

@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## 播放/歌词重试覆盖音质凭据（2026-10-20，已修复，主机验证通过，待真机验证）
+
+- 确认首次取源失败、等待 `getMusicInfo` 后重试的路径对歌曲详情执行浅合并。详情仅返回音质大小或空字段时，原有 `qualities[quality].hash` / `source[quality].url` 会被整块覆盖，使已补齐 token 的第二次取源仍失败，可能继续降级/跨源回退。歌词元数据补全重试存在同类覆盖问题；歌词原路径还允许详情覆盖 platform。
+- 本次提交复用音质菜单已有的 Rust 元数据合并规则：按音质合并 `qualities` / `source` 子字段，跳过空值，保留原 ID 的标量类型及 platform；保持首次直接取源、补充详情后重试的顺序，不改变超时、音质选择或跨源策略。音质菜单也调用同一函数。
+- 真实引擎/FFI 回归构造“首次缺 token，详情补 token 但只返回 size/null hash/null URL”：修复前第二次取源明确失败（`metadata refresh erased playback source fields`），本次提交通过，断言保留 hash、原地址、ID/platform，并且仅调用两次取源入口。歌词重试回归同样验证保留这些字段及原 token。此测试使用合成插件，无外部 CDN 或 iPhone 网络耗时结论。
+- Windows / Rust 1.99.0：在 `rust/` 运行 `cargo test -p baka-ffi playback_tests --lib` 16 项通过；`cargo test -p baka-ffi quality_request::tests --lib` 3 项通过；`cargo test -p baka-ffi lyric_request::tests --lib` 3 项通过。改动文件 rustfmt 与 diff 检查通过；既有 video_download 测试辅助函数 dead_code 警告保留。暂存 diff 人工审阅，verify-change 继续采用此前说明的临时 CommonJS loader 检查（不依赖其新增/删除行数统计）。
+- Apple 构建、安装包、iPhone/iPad 真机取源/歌词重试尚待验证；用户原日志没有这次元数据合并的字段证据，不能认定其中某次超时由本问题造成。既有 iOS parity 与免费账户签名/续签限制保持待验。
+
 ## CENC 文件结构探测额外缓冲（2026-10-20，已修复，主机验证通过，待真机验证）
 
 - 确认 CENC 加密媒体在 `discover` 阶段固定等满 256 KiB 初始 Range，即便 ftyp/moov/mdat 结构已到达，仍会等待后续无关音频或填充数据。此路径不同于先前修复的 FLAC/Vorbis `RemoteReader`。现在收到首个响应块即解析，沿用既有 box walker 按需补读缺失头部/布局；保留媒体大小、Range、MP4 box、密钥、工作区取消与解密检查。

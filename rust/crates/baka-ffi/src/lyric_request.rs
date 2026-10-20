@@ -41,19 +41,15 @@ pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, Strin
     let Ok(Value::Object(info)) = host.call_entry("getMusicInfo", &args[..1]).await else {
         return original;
     };
-    let mut enriched = track.clone();
+    let mut enriched = Value::Object(track.clone());
     // Imported IDs retain their scalar type; optional null fields must not
     // erase backup metadata such as provider tokens, hashes or songmid.
-    for (key, value) in info {
-        if key != "id" && !value.is_null() {
-            enriched.insert(key, value);
-        }
-    }
-    if &enriched == track {
+    super::quality_request::merge_metadata(&mut enriched, Value::Object(info));
+    if enriched.as_object() == Some(track) {
         return original;
     }
     let mut enriched_args = args.to_vec();
-    enriched_args[0] = Value::Object(enriched);
+    enriched_args[0] = enriched;
     host.call_entry("getLyric", &enriched_args)
         .await
         .map_err(|e| e.to_string())
@@ -83,17 +79,22 @@ mod tests {
             let host = PluginHost::new("imported-lyrics").await.unwrap();
             host.load_script(
                 r#"module.exports = {
-                getMusicInfo: async t => ({id: 'wrong', songmid: 'MID', token: null}),
+                getMusicInfo: async t => ({id: 'wrong', platform:'wrong', songmid: 'MID', token: null,
+                    qualities:{flac:{size:42,hash:null}},source:{flac:{size:84,url:null}}}),
                 getLyric: async t => {
                     if (!t.songmid) throw Error('missing songmid');
                     if (t.id !== 42 || t.token !== 'keep') throw Error('lost identity');
+                    if(t.platform!=='Test' || t.qualities.flac.hash!=='HASH'
+                        || t.source.flac.url!=='https://example.test/original') throw Error('lost source fields');
                     return {rawLrc: '[00:01.00]imported lyrics'};
                 }
             }"#,
             )
             .await
             .unwrap();
-            let result = get_lyric(&host, &[json!({"id":42,"token":"keep"})])
+            let result = get_lyric(&host, &[json!({"id":42,"platform":"Test","token":"keep",
+                "qualities":{"flac":{"hash":"HASH"}},
+                "source":{"flac":{"url":"https://example.test/original"}}})])
                 .await
                 .unwrap();
             assert!(has_lyrics(&result));

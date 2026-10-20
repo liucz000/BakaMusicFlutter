@@ -101,6 +101,36 @@ fn choices_with_policy(track: &Value, allowed: &[Value], require_declared: bool)
             .collect::<Vec<_>>()
     )
 }
+/// Merge partial provider metadata without erasing source identity or per-quality tokens.
+pub(super) fn merge_metadata(track: &mut Value, mut info: Value) {
+    normalize(track);
+    normalize(&mut info);
+    if !info.is_object() {
+        return;
+    }
+    for (key, value) in info.as_object().unwrap().clone() {
+        if key == "id" || key == "platform" || value.is_null() {
+            continue;
+        }
+        if (key == "qualities" || key == "source") && value.is_object() && track[&key].is_object() {
+            for (q, fields) in value.as_object().unwrap() {
+                if fields.is_object() && track[&key][q].is_object() {
+                    for (field, v) in fields.as_object().unwrap() {
+                        if !v.is_null() {
+                            track[&key][q][field] = v.clone();
+                        }
+                    }
+                } else if !fields.is_null() {
+                    track[&key][q] = fields.clone();
+                }
+            }
+        } else {
+            track[&key] = value;
+        }
+    }
+    normalize(track);
+}
+
 pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
     let mut track = args
         .first()
@@ -125,31 +155,7 @@ pub async fn resolve(host: &PluginHost, args: &[Value]) -> Result<Value, String>
     )
     .await
     {
-        let mut info = Value::Object(info);
-        normalize(&mut info);
-        for (key, value) in info.as_object().unwrap().clone() {
-            if key == "id" || key == "platform" || value.is_null() {
-                continue;
-            }
-            if (key == "qualities" || key == "source")
-                && value.is_object()
-                && track[&key].is_object()
-            {
-                for (q, fields) in value.as_object().unwrap() {
-                    if fields.is_object() && track[&key][q].is_object() {
-                        for (field, v) in fields.as_object().unwrap() {
-                            if !v.is_null() {
-                                track[&key][q][field] = v.clone();
-                            }
-                        }
-                    } else if !fields.is_null() {
-                        track[&key][q] = fields.clone();
-                    }
-                }
-            } else {
-                track[&key] = value;
-            }
-        }
+        merge_metadata(&mut track, Value::Object(info));
     }
     normalize(&mut track);
     let allowed = args
