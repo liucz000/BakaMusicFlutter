@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## 播放附属请求排查（2026-10-20，已定位两处缺口，待修复）
+
+- 本次提交新增离线诊断 `rust/crates/baka-ffi/examples/diagnose_playback_metadata.rs`，经真实 `baka_call` / BakaEngine / QuickJS 入口验证；未修改生产行为，以下两处仍待修复。
+- 同曲重复补全：`PlayerService._playCurrent` 为展示调用 `RustBridge.getMusicInfo`，同时 `playback::Request::try_track` 独立启动同一首歌的 `getMusicInfo`，没有跨入口合并。可控场景记录 `metadataCallsForOneTrack=2`，且取源成功。实际是否产生两次 HTTP 取决于插件实现及完成顺序；歌词缺失后的补全还可能另起请求，未把它计入本次实测数量。
+- 切歌未覆盖附属入口：播放器的展示请求是独立 worker isolate / FFI 调用，没有携带播放 token；Dart 的 3 秒 `.timeout` 只结束等待，没有取消对应 `baka_call`。诊断先令展示元数据的本地 HTTP 响应体暂停，再调用 `__playbackBegin` 切换 generation，观察到 `selectionChanged=true`、`metadataSocketRetainedAfterSelection=true`；释放响应体后旧入口才正常完成。350 ms 是诊断观察窗口，不是生产请求额外耗时。前一轮 per-entry scope 修复仍然有效，但此处没有结束或丢弃入口 future，因而没有触发它。
+- 网络影响：弱网/连续切歌时，重复及过时的元数据请求会增加请求量，可能竞争带宽或触发接口限流。尚不能从旧用户日志量化这两处对原来 11–20 秒取源的贡献，也没有 iPhone/iPad 设备证据。
+- 下一步优先设计可取消的播放附属请求，并保留共享调用中仍有消费者的请求；再在 Rust 统一元数据补全，按引擎/插件版本/工作区许可/完整歌曲输入区分请求。不能直接关闭整个 host，也不能把详情页、歌词共享消费者或后台任务随切歌全部取消。
+- Windows / Rust 1.99.0：`cargo run -p baka-ffi --example diagnose_playback_metadata` 连续两次通过，输出上述离线诊断结果；`cargo clippy -p baka-ffi --example diagnose_playback_metadata --no-deps` 完成（FFI 库 55 条既有警告，新增示例无警告），示例 rustfmt 与 diff 检查通过。示例会在所有 FFI worker 返回后释放 engine，不保存 URL、用户日志或设备标识。Apple 编译、真机网络与切歌测试仍待执行；既有 iOS parity 欠账及免费账户签名/续签限制保持可见。
+
 ## 单次插件调用取消 HTTP（2026-10-20，已实现，主机验证通过，待 Apple/真机验证）
 
 - 本次提交修复 `1db1f9b` 记录的孤立 HTTP：每次 `call_entry` 建立 Rust scope；入口成功/失败结束、超时或切歌丢弃 future 时，注销 scope 并 abort 该 scope 所属的 Axios/LX HTTP 和 timer 原生任务。原生任务独立运行于已有 Tokio runtime，即使 QuickJS 不再轮询该 Promise 也能释放网络工作。失效 scope 的后续回调不能降为后台任务，也不能再发请求。终止 host 时同时停止后台和入口任务。
