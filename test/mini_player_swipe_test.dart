@@ -1,4 +1,5 @@
 import 'package:baka_music/widgets/mini_player_bar.dart';
+import 'package:baka_music/widgets/mini_player_track_transition.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +16,7 @@ void main() {
     bool enabled = true,
     bool reducedMotion = false,
     bool changeTrack = false,
+    bool naturalTransitions = false,
   }) async {
     previous = 0;
     next = 0;
@@ -44,7 +46,7 @@ void main() {
                     next++;
                     if (changeTrack) selection.value++;
                   },
-                  builder: (context, offset) => InkWell(
+                  builder: (context, offset, swipeTransition) => InkWell(
                     onTap: () => taps++,
                     child: SizedBox(
                       width: 320,
@@ -55,11 +57,16 @@ void main() {
                             child: ClipRect(
                               child: Transform.translate(
                                 offset: Offset(offset, 0),
-                                child: ColoredBox(
-                                  key: const Key('moving-content'),
-                                  color: Colors.blue,
-                                  child: Center(
-                                    child: Text('Track ${selection.value}'),
+                                child: MiniPlayerTrackTransition(
+                                  contentKey: selection.value,
+                                  animate:
+                                      naturalTransitions && !swipeTransition,
+                                  child: ColoredBox(
+                                    key: const Key('moving-content'),
+                                    color: Colors.blue,
+                                    child: Center(
+                                      child: Text('Track ${selection.value}'),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -318,6 +325,28 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
+  testWidgets('natural handover resumes after a directional swipe', (
+    tester,
+  ) async {
+    await mount(tester, changeTrack: true, naturalTransitions: true);
+    final control = find.byTooltip('Playback control');
+    final origin = tester.getTopLeft(control);
+    await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+    await tester.pump();
+    expect(find.text('Track 0'), findsNothing);
+    expect(find.text('Track 1'), findsOneWidget);
+    await tester.pumpAndSettle();
+    selection.value = 2;
+    await tester.pump();
+    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track 2'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(control), origin);
+    await tester.pumpAndSettle();
+    expect(find.text('Track 1'), findsNothing);
+    expect(find.text('Track 2'), findsOneWidget);
+  });
+
   testWidgets('unfulfilled swipe cannot animate an unrelated later selection', (
     tester,
   ) async {
@@ -335,7 +364,7 @@ void main() {
   testWidgets(
     'returning from a page without a minibar shows current track at rest',
     (tester) async {
-      await mount(tester);
+      await mount(tester, naturalTransitions: true);
       final content = find.byKey(const Key('moving-content'));
       final origin = tester.getTopLeft(content);
       // Also cover a swipe whose request has not produced a new snapshot yet.

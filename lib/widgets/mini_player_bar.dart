@@ -11,6 +11,7 @@ import '../services/workspace_service.dart';
 import 'track_artwork.dart';
 import 'glass_dock.dart';
 import 'playback_progress.dart';
+import 'mini_player_track_transition.dart';
 import '../ui/shell/scroll_navigation.dart';
 
 class MiniPlayerBar extends StatelessWidget {
@@ -49,7 +50,7 @@ class MiniPlayerBar extends StatelessWidget {
                   : (current.platform, current.id),
               onPrevious: player.previous,
               onNext: player.next,
-              builder: (context, offset) => InkWell(
+              builder: (context, offset, swipeTransition) => InkWell(
                 onTap: current == null
                     ? () => openPlayerQueue(
                         context,
@@ -82,55 +83,61 @@ class MiniPlayerBar extends StatelessWidget {
                                 offset: Offset(offset, 0),
                                 child: Opacity(
                                   opacity: 1 - offset.abs() / 240,
-                                  child: Row(
-                                    children: [
-                                      TrackArtwork(
-                                        url: current?.artwork,
-                                        size: compact ? 40 : 48,
-                                        radius: compact ? 14 : 24,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              current?.title ?? tr("播放队列"),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w600,
-                                                color: colors.onSurface,
-                                              ),
-                                            ),
-                                            SizedBox(height: compact ? 1 : 3),
-                                            Text(
-                                              player.continuingCurrentInLocal
-                                                  ? tr('在线音源 · 只听完当前曲')
-                                                  : current?.artists.join(
-                                                          ' / ',
-                                                        ) ??
-                                                        tr(
-                                                          localWorkspace
-                                                              ? '本地队列'
-                                                              : '在线队列',
-                                                        ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: colors
-                                                    .onSurfaceVariantSummary,
-                                              ),
-                                            ),
-                                            SizedBox(height: compact ? 2 : 5),
-                                            const PlaybackProgress(),
-                                          ],
+                                  child: MiniPlayerTrackTransition(
+                                    contentKey: current == null
+                                        ? null
+                                        : (current.platform, current.id),
+                                    animate: !swipeTransition,
+                                    child: Row(
+                                      children: [
+                                        TrackArtwork(
+                                          url: current?.artwork,
+                                          size: compact ? 40 : 48,
+                                          radius: compact ? 14 : 24,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                current?.title ?? tr("播放队列"),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: colors.onSurface,
+                                                ),
+                                              ),
+                                              SizedBox(height: compact ? 1 : 3),
+                                              Text(
+                                                player.continuingCurrentInLocal
+                                                    ? tr('在线音源 · 只听完当前曲')
+                                                    : current?.artists.join(
+                                                            ' / ',
+                                                          ) ??
+                                                          tr(
+                                                            localWorkspace
+                                                                ? '本地队列'
+                                                                : '在线队列',
+                                                          ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: colors
+                                                      .onSurfaceVariantSummary,
+                                                ),
+                                              ),
+                                              SizedBox(height: compact ? 2 : 5),
+                                              const PlaybackProgress(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -213,7 +220,12 @@ class PlayerTrackSwipeSurface extends StatefulWidget {
   final bool enabled;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
-  final Widget Function(BuildContext context, double offset) builder;
+  final Widget Function(
+    BuildContext context,
+    double offset,
+    bool swipeTransition,
+  )
+  builder;
   final Object? contentKey;
 
   @override
@@ -230,12 +242,14 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
   double? _pendingDirection;
   Timer? _pendingSwipe;
   bool _reducedMotion = false;
+  bool _swipeTransition = false;
 
   bool get _isActive =>
       TickerMode.valuesOf(context).enabled &&
       (ModalRoute.of(context)?.isCurrent ?? true);
 
   void _resetMotion() {
+    _swipeTransition = false;
     _pendingSwipe?.cancel();
     _pendingDirection = null;
     _displacement = 0;
@@ -268,6 +282,7 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
       final direction = _pendingDirection;
       final animate = direction != null && !_reducedMotion && _isActive;
       _resetMotion();
+      _swipeTransition = animate;
       _motion.value = animate ? -direction * 32 : 0;
       _settle();
     }
@@ -308,6 +323,7 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
       behavior: HitTestBehavior.opaque,
       onHorizontalDragStart: widget.enabled
           ? (details) {
+              setState(() => _swipeTransition = true);
               _motion.stop();
               _pendingSwipe?.cancel();
               _pendingDirection = null;
@@ -349,7 +365,8 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
       onHorizontalDragCancel: widget.enabled ? _cancelGesture : null,
       child: AnimatedBuilder(
         animation: _motion,
-        builder: (context, _) => widget.builder(context, _motion.value),
+        builder: (context, _) =>
+            widget.builder(context, _motion.value, _swipeTransition),
       ),
     ),
   );
