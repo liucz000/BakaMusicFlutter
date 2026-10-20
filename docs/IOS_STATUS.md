@@ -1,12 +1,22 @@
 # iOS 开发状态（持续更新）
 
-## 播放附属请求排查（2026-10-20，已定位两处缺口，待修复）
+## 播放元数据请求修复（2026-10-20，已实现，主机验证通过，待 Apple/真机验证）
 
-- 本次提交新增离线诊断 `rust/crates/baka-ffi/examples/diagnose_playback_metadata.rs`，经真实 `baka_call` / BakaEngine / QuickJS 入口验证；未修改生产行为，以下两处仍待修复。
+- 本次提交修复定位提交 `34c4e60` 中的两处缺口。展示补全携带原生播放 token，通过已有 `baka_call` 的 `__playbackMusicInfo` 命令执行；Rust 在加载插件前拒绝旧 token，3 秒预算包含初始化等待，切歌或截止时间到达时丢弃此消费者。Flutter 保留原曲信息，不再用只结束 Dart 等待的 `.timeout` 代替原生取消。43 个生产 C ABI 不变。
+- 每个不可变 `RegisteredPlugin` 实例持有元数据并发请求表，使用工作区原始 session/epoch 和完整参数区分请求；同 epoch 内已分别准入的 Stream 取源补全和 Plugin 展示调用可共享固定的 `getMusicInfo` 操作，仍逐消费者检查原始 guard、逐插件检查 lease 后发布。不同引擎、插件实例、参数或 epoch 不复用。表中仅保留 WeakShared；最后一个消费者离开时销毁入口 future、关闭其 HTTP/timer；详情页仍在等待时不取消共享工作。仅合并重叠请求，不缓存已完成结果或错误；歌词/评论/导入内部的专用补全仍遵守原合同，未宣称全局去重。
+- 离线真实 FFI 诊断对比：同曲并发 `metadataCallsForOneTrack` 从 2 变为 1，取源保持成功；切歌后 `metadataSocketRetainedAfterSelection` 从 true 变为 false，旧展示入口返回 `Playback request superseded`。新增原生回归覆盖最后消费者在切歌/原生截止时间后关闭真实 HTTP body 连接、共享详情消费者继续成功、快速可播放 URL 不等待元数据、完整输入隔离、错误重试、旧 token 拒绝、managed 工作区跨能力共享与撤销/重新进入后的旧许可拒绝。socket 关闭窗口从原生调用返回后开始观察，避免把测试 runner 调度选曲命令的等待误计入关闭窗口；撤销/host shutdown 允许合法的错误竞态，但都不得发布结果。
+- Windows / Rust 1.99.0：新增 metadata_request 6 项专项通过；原有 playback_tests 17 项通过。全量 `cargo test -p baka-ffi --lib -- --test-threads=1` 为 316 通过、2 失败、5 ignored；两项失败均在未改动的 document_tree 删除/扫描断言（tests.rs:278、523），修复前已构建的 `baka_ffi-2e5281a3d0ecd379.exe` 独立运行该组也复现相同失败（8 通过、2 失败），本提交未改动该功能。默认高并发全量首次另有原有 200 ms 调度断言及新增 socket 观察窗口失败；串行复查上述网络项通过，随后明确了新测试的关闭窗口和取消错误断言，不能声称默认全量零失败。
+- `D:\flutter`：playback_metadata_lifetime、playback_switch_diagnosis、lx_plugin_routing、imported_lyrics、quality_resolver 共 8 项通过；修改的 Dart 文件 analyze 无问题。首次运行加载了仓库根目录的旧 ignored DLL，使用本次 `cargo build -p baka-ffi --lib` 产物刷新后通过。`python scripts/ios_ffi.py check` 检查 43 个生产符号通过。FFI clippy 完成，55 条既有库警告，新增 metadata_request 无诊断；测试编译保留两条既有 video_download dead_code 警告。
+- verify-quality 扫描 69 个源文件通过（18 条既有 warning；新增测试一条长行 info），verify-security 对此 Rust 目录扫描 0 文件，未把这个空扫描作为安全证据；人工核对 admission/epoch/lease、锁顺序、弱引用与最后消费者释放，生产变更没有新增 unsafe/URL 日志。设计见 `docs/PLUGIN_ROUTING_PARITY.md`，变更与格式检查在提交前执行。没有 Apple 编译或新增 iPhone/iPad 网络证据，不能量化真实取源提速；既有 iOS parity 欠账及免费账户签名/续签限制保持可见。
+- 最终测试夹具调整后，`cargo test -p baka-ffi --lib -- --test-threads=4` 同为 316 通过、2 项上述既有扫描失败、5 ignored，新增网络项全部通过。暂存区 verify-change 与 diff/格式检查通过；verify-change 仍错误显示行数为 0 和不存在的 rust/DESIGN.md，已人工审阅真实暂存 diff 与本次更新的路由设计文档，不使用该统计作为证据。
+
+## 播放附属请求排查（2026-10-20，历史定位提交 34c4e60）
+
+- 定位提交新增离线诊断 `rust/crates/baka-ffi/examples/diagnose_playback_metadata.rs`，经真实 `baka_call` / BakaEngine / QuickJS 入口验证；该提交未修改生产行为。以下保留修复前证据，当前修复状态见上节。
 - 同曲重复补全：`PlayerService._playCurrent` 为展示调用 `RustBridge.getMusicInfo`，同时 `playback::Request::try_track` 独立启动同一首歌的 `getMusicInfo`，没有跨入口合并。可控场景记录 `metadataCallsForOneTrack=2`，且取源成功。实际是否产生两次 HTTP 取决于插件实现及完成顺序；歌词缺失后的补全还可能另起请求，未把它计入本次实测数量。
 - 切歌未覆盖附属入口：播放器的展示请求是独立 worker isolate / FFI 调用，没有携带播放 token；Dart 的 3 秒 `.timeout` 只结束等待，没有取消对应 `baka_call`。诊断先令展示元数据的本地 HTTP 响应体暂停，再调用 `__playbackBegin` 切换 generation，观察到 `selectionChanged=true`、`metadataSocketRetainedAfterSelection=true`；释放响应体后旧入口才正常完成。350 ms 是诊断观察窗口，不是生产请求额外耗时。前一轮 per-entry scope 修复仍然有效，但此处没有结束或丢弃入口 future，因而没有触发它。
 - 网络影响：弱网/连续切歌时，重复及过时的元数据请求会增加请求量，可能竞争带宽或触发接口限流。尚不能从旧用户日志量化这两处对原来 11–20 秒取源的贡献，也没有 iPhone/iPad 设备证据。
-- 下一步优先设计可取消的播放附属请求，并保留共享调用中仍有消费者的请求；再在 Rust 统一元数据补全，按引擎/插件版本/工作区许可/完整歌曲输入区分请求。不能直接关闭整个 host，也不能把详情页、歌词共享消费者或后台任务随切歌全部取消。
+- 定位时建议优先设计可取消的播放附属请求，并保留共享调用中仍有消费者的请求；再在 Rust 统一元数据补全，按引擎/插件版本/工作区许可/完整歌曲输入区分请求。不能直接关闭整个 host，也不能把详情页、歌词共享消费者或后台任务随切歌全部取消。
 - Windows / Rust 1.99.0：`cargo run -p baka-ffi --example diagnose_playback_metadata` 连续两次通过，输出上述离线诊断结果；`cargo clippy -p baka-ffi --example diagnose_playback_metadata --no-deps` 完成（FFI 库 55 条既有警告，新增示例无警告），示例 rustfmt 与 diff 检查通过。示例会在所有 FFI worker 返回后释放 engine，不保存 URL、用户日志或设备标识。Apple 编译、真机网络与切歌测试仍待执行；既有 iOS parity 欠账及免费账户签名/续签限制保持可见。
 
 ## 单次插件调用取消 HTTP（2026-10-20，已实现，主机验证通过，待 Apple/真机验证）

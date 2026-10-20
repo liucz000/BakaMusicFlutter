@@ -83,14 +83,41 @@ async fn execute(
 
     let slot = host;
     let is_lx = slot.metadata["kind"] == "lx";
-    let host = slot.get(engine.rt.clone()).await?;
 
     // Block until the entry (and everything it awaits) resolves. This holds
     // the calling thread for as long as the plugin works — Dart callers must
     // stay off the UI isolate.
     if entry == "__hostLogs" {
+        let host = slot.get(engine.rt.clone()).await?;
         return slot.publish(|| serde_json::to_value(host.logs()).map_err(|e| e.to_string()));
     }
+    if entry == "__playbackMusicInfo" {
+        let input = args.first().ok_or("missing playback metadata request")?;
+        let token = input["token"].as_u64().ok_or("missing playback token")?;
+        let track = input
+            .get("track")
+            .filter(|v| v.is_object())
+            .ok_or("missing track")?;
+        let mut selection = engine.playback.subscribe();
+        if token != *selection.borrow() {
+            return Err("Playback request superseded".into());
+        }
+        let result = tokio::select! {
+            biased;
+            _ = selection.changed() => return Err("Playback request superseded".into()),
+            result = tokio::time::timeout(std::time::Duration::from_secs(3),
+                metadata_request::get(&slot, engine.rt.clone(), std::slice::from_ref(track), guard)) =>
+                result.map_err(|_| "Playback metadata timed out".to_owned())?,
+        };
+        if token != *selection.borrow() {
+            return Err("Playback request superseded".into());
+        }
+        return slot.publish(|| result);
+    }
+    if entry == "getMusicInfo" {
+        return metadata_request::get(&slot, engine.rt.clone(), args, guard).await;
+    }
+    let host = slot.get(engine.rt.clone()).await?;
     let result = if entry == "getMediaSource" && is_lx {
         host.resolve_lx_media(&args)
             .await

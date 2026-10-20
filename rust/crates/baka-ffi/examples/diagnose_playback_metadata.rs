@@ -29,10 +29,14 @@ fn decode(ptr: *mut c_char) -> Result<Value, String> {
 }
 
 fn call(engine: *mut BakaEngine, entry: &str, args: Value) -> Value {
+    try_call(engine, entry, args).unwrap()
+}
+
+fn try_call(engine: *mut BakaEngine, entry: &str, args: Value) -> Result<Value, String> {
     let platform = CString::new("test").unwrap();
     let entry = CString::new(entry).unwrap();
     let args = CString::new(args.to_string()).unwrap();
-    decode(unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) }).unwrap()
+    decode(unsafe { baka_call(engine, platform.as_ptr(), entry.as_ptr(), args.as_ptr()) })
 }
 
 fn engine(script: &str) -> *mut BakaEngine {
@@ -147,17 +151,17 @@ fn metadata_survives_selection() -> Value {
         r#"const axios=require('axios');module.exports={platform:'Test',
         getMusicInfo:async t=>(await axios.get(t.url,{timeout:2000})).data};"#,
     );
-    let before = call(engine, "__playbackBegin", json!([]));
+    let before = call(engine, "__playbackBegin", json!([])).as_u64().unwrap();
     let address = engine as usize;
     let metadata = std::thread::spawn(move || {
-        call(
+        try_call(
             address as *mut BakaEngine,
-            "getMusicInfo",
-            json!([{"id":1,"url":url}]),
+            "__playbackMusicInfo",
+            json!([{"token":before,"track":{"id":1,"url":url}}]),
         )
     });
     ready_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    let after = call(engine, "__playbackBegin", json!([]));
+    let after = call(engine, "__playbackBegin", json!([])).as_u64().unwrap();
     check_tx.send(()).unwrap();
     let completed = metadata.join().unwrap();
     let retained = server.join().unwrap();

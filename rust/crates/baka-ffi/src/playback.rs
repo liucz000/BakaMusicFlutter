@@ -49,6 +49,9 @@ impl Default for Playback {
     }
 }
 impl Playback {
+    pub(super) fn subscribe(&self) -> watch::Receiver<u64> {
+        self.generation.subscribe()
+    }
     pub fn begin(&self) -> u64 {
         let _selection = self.selection.lock().unwrap_or_else(|p| p.into_inner());
         let mut token = 0;
@@ -318,6 +321,7 @@ impl Request<'_> {
             .cloned();
         let input = raw.clone();
         let rt = self.engine.rt.clone();
+        let guard = self.guard.clone();
         // Separate tasks retain independent wakeups when a URL timeout cancels
         // its QuickJS promise. Abort the metadata task on every exit path.
         struct PendingInfo(tokio::task::JoinHandle<Option<Value>>);
@@ -328,12 +332,10 @@ impl Request<'_> {
         }
         let mut info = PendingInfo(tokio::spawn(async move {
             let slot = host?;
-            tokio::time::timeout(ATTEMPT_BUDGET, async {
-                let host = slot.get(rt).await?;
-                host.call_entry("getMusicInfo", &[input])
-                    .await
-                    .map_err(|e| e.to_string())
-            })
+            tokio::time::timeout(
+                ATTEMPT_BUDGET,
+                super::metadata_request::get(&slot, rt, &[input], &guard),
+            )
             .await
             .ok()?
             .ok()

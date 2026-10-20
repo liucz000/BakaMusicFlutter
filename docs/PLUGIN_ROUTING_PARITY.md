@@ -48,3 +48,38 @@ independent background timers/HTTP and terminal shutdown. An engine/FFI test
 checks that a new playback selection closes the previous plugin HTTP request
 and resolves the next track. Apple builds and iOS/Android device evidence remain
 pending; the offline results do not quantify real-network startup gains.
+
+## Shared playback metadata (2026-10-20)
+
+The player supplies its native selection token to `getMusicInfo`. The bridge
+dispatches `__playbackMusicInfo` through the existing `baka_call` ABI. Rust
+rejects an obsolete token before initializing the plugin, waits at most three
+seconds including initialization, and drops that consumer on a new selection
+or deadline. The UI retains the original display metadata on failure. Ordinary
+`getMusicInfo` callers have their own lifetime and survive unrelated selections.
+
+Each immutable `RegisteredPlugin` owns an in-flight metadata map. Its key retains
+the complete plugin arguments and original workspace session/epoch; engine and
+plugin generation isolation follow from registry ownership. The fixed metadata
+operation may be joined by independently admitted Stream (source hydration) and
+Plugin (display) consumers in that same epoch. Only the capability discriminator
+is omitted from the shared key, not admission or publication checks. The shared
+work retains its original workspace follow-up admission, and each consumer
+rechecks its own guard and plugin lease before publishing. Download-only plugin
+contexts remain separate and do not participate in this map.
+
+The map stores `WeakShared` futures, not tasks or completed values. A dropped
+consumer releases its reference; remaining consumers continue the same entry.
+The last consumer dropping destroys the entry future and its existing I/O scope.
+Successful source resolution therefore cancels unused hydration without killing
+a simultaneous display/detail consumer. Completed successes and errors are not
+cached; changed hashes, inputs, epochs and plugin replacements cannot reuse old
+results. This merges overlapping requests only; later requests still refresh.
+Lyrics, comments and import-specific internal enrichment keep their existing
+contracts; this change does not claim global coalescing of every metadata call.
+
+Native regressions cover coalescing, last-waiter socket closure on selection and
+deadline, a surviving independent consumer, full-input separation, fresh retries,
+late tokens and managed workspace revocation/re-entry. Flutter covers the bridge
+token path and existing player/routing journeys. Apple builds and device network
+measurements remain pending.

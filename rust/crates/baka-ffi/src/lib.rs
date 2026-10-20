@@ -93,6 +93,7 @@ mod playback_stats;
 #[cfg(test)]
 mod playback_tests;
 
+mod metadata_request;
 mod playlist_sync;
 mod playlist_sync_store;
 mod workspace_download_tasks;

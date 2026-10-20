@@ -213,6 +213,7 @@ dependencies = [
  "base64",
  "cbc",
  "cosmic-text",
+ "futures-util",
  "getrandom 0.4.3",
  "image",
  "jni",

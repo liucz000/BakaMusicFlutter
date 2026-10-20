@@ -9,6 +9,7 @@ use tokio::runtime::Runtime;
 
 pub(super) struct RegisteredPlugin {
     pub metadata: Value,
+    pub info_requests: super::metadata_request::Requests,
     source: PendingPlugin,
     lease: super::plugin_lifecycle::Lease,
     host: OnceLock<Result<Arc<PluginHost>, String>>,
@@ -68,6 +69,7 @@ impl RegisteredPlugin {
     ) -> Arc<Self> {
         Arc::new(Self {
             metadata,
+            info_requests: Default::default(),
             source,
             lease,
             host: OnceLock::from(Ok(host)),
@@ -80,6 +82,7 @@ impl RegisteredPlugin {
     ) -> Arc<Self> {
         Arc::new(Self {
             metadata,
+            info_requests: Default::default(),
             source,
             lease,
             host: OnceLock::new(),

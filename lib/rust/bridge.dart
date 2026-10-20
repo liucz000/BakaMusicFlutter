@@ -1442,16 +1442,22 @@ class RustBridge {
     return _parseSearch(jsonDecode(raw) as Map<String, dynamic>, platform);
   });
 
-  Future<Track> getMusicInfo(Track track) async {
+  Future<Track> getMusicInfo(Track track, {int? playbackToken}) async {
     if (track.isLocal) return track;
     final plugin = pluginFor(track.platform);
     if (plugin == null || !plugin.methods.contains('getMusicInfo')) {
       return track;
     }
     try {
-      final info = await callEntry(plugin.id, 'getMusicInfo', [
-        track.toPluginJson(),
-      ]);
+      final info = await callEntry(
+        plugin.id,
+        playbackToken == null ? 'getMusicInfo' : '__playbackMusicInfo',
+        playbackToken == null
+            ? [track.toPluginJson()]
+            : [
+                {'token': playbackToken, 'track': track.toPluginJson()},
+              ],
+      );
       if (info is Map<String, dynamic>) {
         return Track.fromJson({
           ...track.toPluginJson(),

@@ -1420,8 +1420,7 @@ class PlayerService {
       if (!track.isLocal) {
         unawaited(
           RustBridge.instance
-              .getMusicInfo(track)
-              .timeout(const Duration(seconds: 3), onTimeout: () => track)
+              .getMusicInfo(track, playbackToken: nativeToken)
               .then((info) {
                 if (token != _playToken) return;
                 displayTrack = info;
