@@ -7,16 +7,19 @@ use rquickjs::{
 };
 use std::time::Duration;
 
-pub(super) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+pub(super) fn install(
+    ctx: &Ctx<'_>,
+    scopes: crate::call_scope::CallScopes,
+) -> rquickjs::Result<()> {
     let baka: rquickjs::Object = ctx.globals().get("__baka")?;
     let waits = Cancellations::default();
     let cancel = waits.clone();
     baka.set("timer_cancel", Func::from(move |id: u64| cancel.cancel(id)))?;
     baka.set(
         "timer_wait",
-        Func::from(Async(move |id: u64, ms: u64| {
+        Func::from(Async(move |ctx: Ctx<'_>, id: u64, ms: u64| {
             let (guard, registration) = waits.register(id);
-            async move {
+            let task = scopes.start(&ctx, async move {
                 let _guard = guard;
                 Abortable::new(
                     futures_timer::Delay::new(Duration::from_millis(ms)),
@@ -24,7 +27,8 @@ pub(super) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 )
                 .await
                 .is_ok()
-            }
+            });
+            async move { task.await.unwrap_or(false) }
         })),
     )?;
     Ok(())

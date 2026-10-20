@@ -47,6 +47,7 @@
 //! — M1. That crate is still deliberately absent until the first real FFI
 //! call exists.
 
+mod call_scope;
 mod host;
 mod http_client;
 mod lifecycle;

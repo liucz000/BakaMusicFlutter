@@ -44,8 +44,9 @@ html-escape = "0.2"
 # TextDecoder backend -- gb18030 is the whole point (kw lyrics); native support
 # is why the QuickJS route beats Hermes (MusicFree bug #4).
 encoding_rs = "0.8"
-# setTimeout without pulling tokio into the host itself
+# Native timer delays and independently abortable transport tasks.
 futures-timer = "3"
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 rcgen = { version = "0.14.10", default-features = false, features = ["ring"] }

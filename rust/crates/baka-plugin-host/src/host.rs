@@ -111,6 +111,7 @@ impl Drop for CallRegistration {
 /// plugins cannot see or clobber each other's globals. That is the whole point
 /// of this design: see the crate docs for the four MusicFree bugs it removes.
 pub struct PluginHost {
+    call_scopes: crate::call_scope::CallScopes,
     lifecycle: Arc<Lifecycle>,
     lx_network: crate::lx_network::LxNetwork,
     background_abort: Mutex<Option<futures_util::future::AbortHandle>>,
@@ -163,16 +164,18 @@ impl PluginHost {
 
         let logs: LogSink = Arc::new(Mutex::new(Vec::new()));
         let lx_update = Arc::new(Mutex::new(None));
+        let call_scopes = crate::call_scope::CallScopes::default();
 
         let install = {
             let network = network.clone();
             let id = id.clone();
             let logs = logs.clone();
             let lx_update = lx_update.clone();
+            let scopes = call_scopes.clone();
             context
                 .with(move |ctx| {
                     install_console(&ctx, &id, logs)?;
-                    shim::install_with_network(&ctx, network.clone())?;
+                    shim::install_scoped(&ctx, network.clone(), scopes)?;
                     let baka: Object = ctx
                         .globals()
                         .get("__baka")
@@ -194,6 +197,7 @@ impl PluginHost {
         install?;
 
         Ok(Self {
+            call_scopes,
             lifecycle,
             lx_network: network,
             background_abort: Mutex::new(None),
@@ -212,6 +216,7 @@ impl PluginHost {
     /// online activation must create a fresh host; it cannot resume this one.
     pub fn shutdown(&self) {
         self.lifecycle.stop();
+        self.call_scopes.stop();
         self.stop_background_driver();
     }
 
@@ -559,6 +564,8 @@ impl PluginHost {
         let name_for_err = name.to_string();
         let name_json = serde_json::to_string(name)?;
         let args_json = serde_json::to_string(args)?;
+        let owner = self.call_scopes.begin();
+        let scope_id = owner.id;
 
         let outcome = Arc::new(Mutex::new(None));
         let completed = outcome.clone();
@@ -569,6 +576,7 @@ impl PluginHost {
         let completion_calls = registration.calls.clone();
         let completion_id = registration.id;
         self.context.with(move |ctx| {
+            let _context = crate::call_scope::EnteredContext::new(&ctx, scope_id);
             let callback = Function::new(ctx.clone(), move |ok: bool, value: String| {
                 *completed.lock().unwrap_or_else(|p| p.into_inner()) = Some((ok, value));
                 // Another caller may execute this job. Wake the result's owner,
@@ -701,6 +709,7 @@ impl PluginHost {
 impl Drop for PluginHost {
     fn drop(&mut self) {
         self.lifecycle.stop();
+        self.call_scopes.stop();
         if let Some(abort) = self
             .background_abort
             .get_mut()

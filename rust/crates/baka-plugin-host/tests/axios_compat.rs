@@ -68,8 +68,14 @@ async fn post_preserves_buffer_body_bytes() {
                 request.extend_from_slice(&chunk[..n]);
             }
             stream
-                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\n\r\n{\"ok\":true}")
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\nconnection: close\r\n\r\n{\"ok\":true}")
                 .unwrap();
+            // Keep Windows from resetting a response still in its send buffer.
+            stream.flush().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let _ = stream.read(&mut [0]);
             return request[header_end..header_end + length].to_vec();
         }
     });

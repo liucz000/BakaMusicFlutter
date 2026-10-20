@@ -64,6 +64,14 @@ pub(crate) fn install_with_network(
     ctx: &Ctx<'_>,
     network: crate::lx_network::LxNetwork,
 ) -> Result<()> {
+    install_scoped(ctx, network, crate::call_scope::CallScopes::default())
+}
+
+pub(crate) fn install_scoped(
+    ctx: &Ctx<'_>,
+    network: crate::lx_network::LxNetwork,
+    scopes: crate::call_scope::CallScopes,
+) -> Result<()> {
     js::install_baka_namespace(ctx)
         .map_err(|e| BakaError::js("<shim>", format!("namespace install failed: {e}")))?;
 
@@ -71,11 +79,11 @@ pub(crate) fn install_with_network(
         .map_err(|e| BakaError::js("<shim>", format!("crypto install failed: {e}")))?;
     install_misc(ctx).map_err(|e| BakaError::js("<shim>", format!("misc install failed: {e}")))?;
     HttpShim::with_network(network.clone())
-        .install(ctx)
+        .install_scoped(ctx, scopes.clone())
         .map_err(|e| BakaError::js("<shim>", format!("http install failed: {e}")))?;
-    lx_http::install(ctx, network)
+    lx_http::install(ctx, network, scopes.clone())
         .map_err(|e| BakaError::js("<shim>", format!("LX HTTP install failed: {e}")))?;
-    timers::install(ctx)
+    timers::install(ctx, scopes)
         .map_err(|e| BakaError::js("<shim>", format!("timer install failed: {e}")))?;
 
     ctx.eval::<(), _>(js::SHIM_JS)

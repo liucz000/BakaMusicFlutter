@@ -94,15 +94,30 @@ impl HttpShim {
 
     /// Define `__baka.http(configJson) -> Promise<envelopeString>`.
     ///
-    /// `Async` turns the returned future into a promise; the closure carries
-    /// no lifetime-tied values, which keeps the rquickjs function-impl bounds
-    /// trivially satisfied (a native that both takes `Ctx<'js>` and returns
-    /// `Value<'js>` hits invariance and does not infer).
+    /// `Async` turns the returned future into a promise. Ctx is used only to
+    /// capture its numeric call scope; the independently polled I/O task and
+    /// returned future contain no JS values or context/runtime pointers.
     pub fn install(self, ctx: &rquickjs::Ctx<'_>) -> rquickjs::Result<()> {
+        self.install_scoped(ctx, crate::call_scope::CallScopes::default())
+    }
+
+    pub(crate) fn install_scoped(
+        self,
+        ctx: &rquickjs::Ctx<'_>,
+        scopes: crate::call_scope::CallScopes,
+    ) -> rquickjs::Result<()> {
         let shim = self.clone();
-        let native = Func::from(Async(move |config_json: String| {
+        let native = Func::from(Async(move |ctx: rquickjs::Ctx<'_>, config_json: String| {
             let shim = shim.clone();
-            async move { shim.request_envelope(config_json).await }
+            // Capture ownership synchronously, before QuickJS polls the future.
+            let task = scopes.start(
+                &ctx,
+                async move { shim.request_envelope(config_json).await },
+            );
+            async move {
+                task.await
+                    .unwrap_or_else(|error| error_envelope(error.into()))
+            }
         }));
 
         let globals = ctx.globals();

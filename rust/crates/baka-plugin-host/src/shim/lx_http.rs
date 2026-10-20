@@ -185,6 +185,7 @@ impl LxHttp {
 pub(super) fn install(
     ctx: &Ctx<'_>,
     network: crate::lx_network::LxNetwork,
+    scopes: crate::call_scope::CallScopes,
 ) -> rquickjs::Result<()> {
     let baka: rquickjs::Object = ctx.globals().get("__baka")?;
     let http = LxHttp {
@@ -206,16 +207,21 @@ pub(super) fn install(
     )?;
     baka.set(
         "lx_http",
-        Func::from(Async(move |id: u64, config: String| {
+        Func::from(Async(move |ctx: Ctx<'_>, id: u64, config: String| {
             let (guard, registration) = http.cancellations.register(id);
             let http = http.clone();
-            async move {
+            let task = scopes.start(&ctx, async move {
                 let _guard = guard;
                 match Abortable::new(http.request(config), registration).await {
                     Ok(Ok(value)) => value.to_string(),
                     Ok(Err(error)) => json!({"error":error}).to_string(),
                     Err(_) => json!({"error":"canceled", "code":"ERR_CANCELED"}).to_string(),
                 }
+            });
+            async move {
+                task.await.unwrap_or_else(|error| {
+                    json!({"error":error,"code":"ERR_CANCELED"}).to_string()
+                })
             }
         })),
     )?;

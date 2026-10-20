@@ -1,12 +1,23 @@
 # iOS 开发状态（持续更新）
 
-## 插件调用取消后 HTTP 仍存活（2026-10-20，主机已复现，尚未修复）
+## 单次插件调用取消 HTTP（2026-10-20，已实现，主机验证通过，待 Apple/真机验证）
+
+- 本次提交修复 `1db1f9b` 记录的孤立 HTTP：每次 `call_entry` 建立 Rust scope；入口成功/失败结束、超时或切歌丢弃 future 时，注销 scope 并 abort 该 scope 所属的 Axios/LX HTTP 和 timer 原生任务。原生任务独立运行于已有 Tokio runtime，即使 QuickJS 不再轮询该 Promise 也能释放网络工作。失效 scope 的后续回调不能降为后台任务，也不能再发请求。终止 host 时同时停止后台和入口任务。
+- 为跨 `await` / `then` / timer 回调继承调用归属，vendored QuickJS 的 job / promise reaction 增加不含数据的 u64 context；promise 在订阅时记录归属，而非在第三方调用兑现共享 Promise 时改用兑现方的归属。进入/退出 job 恢复嵌套 context；Rust 只在锁内同步访问 runtime，Tokio 任务不保存 JS 值或 runtime 指针。初始化/独立后台任务使用 scope 0，不受其他入口的取消影响。与入口关联的未 await 工作也在入口结束时清理。
+- 原始离线诊断修复前曾在 Axios/LX 两路观察到保留连接和取消后第二个请求；本次提交两路均显示 `connectionRetainedAfterDeadline=false`、`followupDispatchedAfterDeadline=false`、`activeCallTimeouts=0`。这只是 loopback 生命周期证据，不是 iPhone 提速百分比或真实 CDN 数据。
+- 新回归覆盖 Axios/LX 等待响应头及 body 时关闭连接、`await` 后发起的请求、取消 timer 后不再请求、取消/存活订阅者共享同一 Promise、另一个 HTTP 调用继续成功、独立后台 timer/HTTP 与 terminal shutdown；Rust 单元回归专门验证“不再轮询 JS waiter”时原生工作仍被销毁。真实 BakaEngine/FFI 回归验证开始下一首会关闭上一首插件的 HTTP，旧调用返回 superseded、下一首正常取源。
+- Windows / Rust 1.99.0：`cargo test -p baka-plugin-host --lib --test entry_cancellation --test concurrent_entries --test lx_background --test lx_http --test lx_lifecycle --test lx_network` 96 项通过、2 项手工性能测试 ignored；另运行 axios_compat / host_shutdown / lx_compat / lx_desktop_parity，14 项通过、1 项需本地授权脚本 ignored（entry_cancellation 重复验证不重复计数）。`cargo test -p baka-ffi playback_tests --lib` 17 项通过；`cargo test -p baka-proxy -- --test-threads=1` 39 项通过、3 项外部样本 ignored。`python scripts/ios_ffi.py check` 检查 43 个生产 ABI 符号通过。
+- `cargo clippy -p baka-plugin-host --lib --no-deps` 完成，保留 41 条既有警告，新 call_scope 无诊断；FFI 编译保留原有 video_download 测试辅助函数 dead_code 警告。verify-quality 扫描 34 个源码文件通过（7 条既有 warning，call_scope 无问题）；verify-security 的扩展名范围仅扫描到 10 个文件，通过且有一条既有 medium，不将此扫描当作 Rust/C 安全证明，已人工检查 context 锁、生命周期、并发锁序、指针边界及不变的工作区/TLS/重定向策略。改动 Rust 库/测试 rustfmt、完整 diff 检查通过；verify-change 使用既有临时 CommonJS loader 校验，不修改技能文件。
+- 修复过程中将 Axios 二进制请求的本地测试服务器改为完成响应后有界等待客户端关闭，避免 Windows 上缓冲响应被过早关闭重置；字节校验保持不变。QuickJS build.rs 新增源文件/头文件依赖追踪，确保热缓存也重编译新增 engine helper；具体设计见 `docs/PLUGIN_ROUTING_PARITY.md` 与 vendor `BAKA_PATCHES.md`。生产 Baka C/Flutter ABI 无变化。
+- Apple 编译、iPhone/iPad 新包、弱网连续切歌和实际插件后台行为仍待设备验证；当前仅关闭已复现的 host 生命周期缺口，不能宣称全部“请求慢”反馈已解决。私有 engine helper 必须与 Rust host 一起构建；既有 iOS parity 与免费账户签名/续签限制不变。
+
+## 插件调用取消后 HTTP 仍存活（2026-10-20，历史定位提交 1db1f9b；修复见上方）
 
 - 新确认的生命周期缺口：`call_entry_inner` 的 Rust waiter 取消后，`CallRegistration` 只移除 waker、唤醒其余调用，没有把取消信号传播给该调用创建的 JS Promise / Axios / LX HTTP。播放取源的 3 秒尝试超时、30 秒总预算及切歌 generation 都会丢弃外层 future；不能据此断言插件内部 HTTP 已取消。已有 LX 显式取消函数与工作区撤权测试不覆盖这个入口生命周期。
 - 已新增独立离线复现 `rust/crates/baka-plugin-host/examples/diagnose_cancelled_entry.rs`。在 `rust/` 执行 `cargo run -p baka-plugin-host --example diagnose_cancelled_entry`：本地服务器立即返回 HTTP 200 响应头、暂停 body，确认请求已发出后使外层 waiter 在 50 ms 超时并实际 drop；保留共享 host/driver，继续执行无网络的另一入口。Axios 与 LX 均观测到 `outerTimedOut=true`、`connectionRetainedAfterDeadline=true`（服务器在约 700 ms 仍未收到断连），Axios 也观测到 `followupDispatchedAfterDeadline=true`。此前延迟响应头的变体中，Axios/LX 都曾观测到取消后第二个请求；后续请求是否在有限窗口内出现受调度影响，false 不是已确认取消的证据。
-- 诊断每轮只在 loopback 发两个固定请求，不使用用户 URL、凭据或真实音源。额外记录 `activeCallTimeouts` 和 JS 阶段；观察窗口有限，每轮总截止 8 秒，不将这段模拟耗时当作用户真机提速或网络压力数据。本机 Windows / Rust 1.99.0 已编译并运行，最终响应体暂停场景中两路的活动入口超时计数均为 0；格式及 diff 检查通过。本次提交只交付问题定位和复现程序，没有修改生产取消策略，也没有把诊断命令退出成功写作缺陷修复通过。
+- 诊断每轮只在 loopback 发两个固定请求，不使用用户 URL、凭据或真实音源。额外记录 `activeCallTimeouts` 和 JS 阶段；观察窗口有限，每轮总截止 8 秒，不将这段模拟耗时当作用户真机提速或网络压力数据。本机 Windows / Rust 1.99.0 已编译并运行，最终响应体暂停场景中两路的活动入口超时计数均为 0；格式及 diff 检查通过。定位提交 1db1f9b 只交付问题定位和复现程序，没有修改生产取消策略，也没有把诊断命令退出成功写作缺陷修复通过。
 - 修复必须给每次插件入口建立独立原生 I/O 生命周期，并跨 JS await/回调继承：超时/切歌后关闭所属 socket、禁止旧调用后续请求，同时保留同 host 的歌词、详情、其他入口与独立 LX 后台任务。全局取消或关闭整个 host 会误伤并发工作，尚未采用；仅取消第一次 HTTP 也不能覆盖 await 后的重试。验收需覆盖 Axios/LX、等待响应头/响应体、跨 await 重试、另一个并发调用完成、后台任务，以及工作区撤权。
-- Apple 编译与真机连续切歌/弱网证据尚缺；原用户日志不足以将该缺口和某次超时一一对应。此问题作为未关闭网络待办保留；既有 iOS parity 与免费账户签名/续签限制不变。
+- Apple 编译与真机连续切歌/弱网证据尚缺；原用户日志不足以将该缺口和某次超时一一对应。该历史定位时尚未关闭，当前修复范围见上方；既有 iOS parity 与免费账户签名/续签限制不变。
 
 ## 播放/歌词重试覆盖音质凭据（2026-10-20，已修复，主机验证通过，待真机验证）
 

@@ -752,7 +752,8 @@ function scheduleTimer(fn, ms, repeat, args) {
   timers.set(id, true);
   function wait() {
     __baka.timer_wait(id, ms).then(active => {
-      if (!active || !timers.has(id)) return;
+      if (!active) { timers.delete(id); return; }
+      if (!timers.has(id)) return;
       if (!repeat) timers.delete(id);
       try { fn(...args); } catch (error) { console.error('Timer callback failed:', error.message); }
       if (repeat && timers.has(id)) wait();

@@ -392,6 +392,7 @@ struct JSRuntime {
     void *host_promise_rejection_tracker_opaque;
 
     struct list_head job_list; /* list of JSJobEntry.link */
+    uint64_t host_job_context; /* opaque embedding scope, zero is background */
 
     bool module_normalize_has_attr;
     union {
@@ -1074,6 +1075,7 @@ typedef struct JSJobEntry {
     struct list_head link;
     JSContext *ctx;
     JSJobFunc *job_func;
+    uint64_t host_job_context;
     int argc;
     JSValue argv[];
 } JSJobEntry;
@@ -2490,6 +2492,18 @@ void JS_SetSharedArrayBufferFunctions(JSRuntime *rt,
     rt->sab_funcs = *sf;
 }
 
+uint64_t JS_GetHostJobContext(JSRuntime *rt)
+{
+    return rt->host_job_context;
+}
+
+uint64_t JS_SetHostJobContext(JSRuntime *rt, uint64_t context)
+{
+    uint64_t previous = rt->host_job_context;
+    rt->host_job_context = context;
+    return previous;
+}
+
 /* return 0 if OK, < 0 if exception */
 int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
                   int argc, JSValueConst *argv)
@@ -2505,6 +2519,7 @@ int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
         return -1;
     e->ctx = ctx;
     e->job_func = job_func;
+    e->host_job_context = rt->host_job_context;
     e->argc = argc;
     for(i = 0; i < argc; i++) {
         e->argv[i] = js_dup(argv[i]);
@@ -2534,6 +2549,7 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
     JSJobEntry *e;
     JSValue res;
     int i, ret;
+    uint64_t previous_context;
 
     if (list_empty(&rt->job_list)) {
         *pctx = NULL;
@@ -2544,7 +2560,9 @@ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
     e = list_entry(rt->job_list.next, JSJobEntry, link);
     list_del(&e->link);
     ctx = e->ctx;
+    previous_context = JS_SetHostJobContext(rt, e->host_job_context);
     res = e->job_func(e->ctx, e->argc, vc(e->argv));
+    JS_SetHostJobContext(rt, previous_context);
     for(i = 0; i < e->argc; i++)
         JS_FreeValue(ctx, e->argv[i]);
     if (JS_IsException(res))
@@ -55475,6 +55493,7 @@ typedef struct JSPromiseReactionData {
     struct list_head link; /* not used in promise_reaction_job */
     JSValue resolving_funcs[2];
     JSValue handler;
+    uint64_t host_job_context; /* context of subscription, not settlement */
 } JSPromiseReactionData;
 
 JSPromiseStateEnum JS_PromiseState(JSContext *ctx, JSValueConst promise)
@@ -55645,7 +55664,9 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
         args[2] = rd->handler;
         args[3] = js_bool(is_reject);
         args[4] = value;
+        uint64_t previous_context = JS_SetHostJobContext(ctx->rt, rd->host_job_context);
         JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
+        JS_SetHostJobContext(ctx->rt, previous_context);
         list_del(&rd->link);
         promise_reaction_data_free(ctx->rt, rd);
     }
@@ -56451,6 +56472,7 @@ static __exception int perform_promise_then(JSContext *ctx,
         if (!JS_IsFunction(ctx, handler))
             handler = JS_UNDEFINED;
         rd->handler = js_dup(handler);
+        rd->host_job_context = ctx->rt->host_job_context;
         rd_array[i] = rd;
     }
 
@@ -56467,7 +56489,9 @@ static __exception int perform_promise_then(JSContext *ctx,
         args[2] = rd->handler;
         args[3] = js_bool(i);
         args[4] = s->promise_result;
+        uint64_t previous_context = JS_SetHostJobContext(ctx->rt, rd->host_job_context);
         JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
+        JS_SetHostJobContext(ctx->rt, previous_context);
         for(i = 0; i < 2; i++)
             promise_reaction_data_free(ctx->rt, rd_array[i]);
     }

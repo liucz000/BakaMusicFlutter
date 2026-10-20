@@ -65,6 +65,81 @@ fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
 }
 
 #[test]
+fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
+    use std::io::{Read, Write};
+    let script = r#"const axios=require('axios');module.exports={platform:'Test',supportedQualities:['128k'],
+        getMediaSource:async t=>{
+            if(t.id===1){try{await axios.get(t.origin+'/slow')}catch(_){}await axios.get(t.origin+'/late')}
+            return {url:'https://example.test/'+t.id+'.mp3'};
+        }};"#;
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (sent, received) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut b = [0];
+            socket.read_exact(&mut b).unwrap();
+            request.push(b[0]);
+        }
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+            .unwrap();
+        sent.send(()).unwrap();
+        match socket.read(&mut [0]) {
+            Ok(0) => (),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                ()
+            }
+            other => panic!("superseded plugin HTTP was retained: {other:?}"),
+        }
+        listener.set_nonblocking(true).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            listener.accept().is_err(),
+            "superseded script dispatched another request"
+        );
+    });
+    let token = call(engine, "__playbackBegin", json!([]));
+    let address = engine as usize;
+    let old = std::thread::spawn(move || {
+        resolve_failure(
+            address as *mut BakaEngine,
+            json!({
+                "platform":"test","track":{"id":1,"origin":origin},"preferred":"128k","fallback":false,"token":token
+            }),
+        )
+    });
+    received.recv_timeout(Duration::from_secs(2)).unwrap();
+    let token = call(engine, "__playbackBegin", json!([]));
+    let next = call(
+        engine,
+        "__playbackResolve",
+        json!([{
+            "platform":"test","track":{"id":2},"preferred":"128k","fallback":false,"token":token
+        }]),
+    );
+    assert!(old.join().unwrap().contains("Playback request superseded"));
+    assert_eq!(next["track"]["id"], 2);
+    assert_eq!(next["source"]["url"], "https://example.test/2.mp3");
+    server.join().unwrap();
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
 fn playback_metadata_retry_preserves_existing_quality_hashes_and_source_urls() {
     let script = r#"let calls=0; module.exports={platform:'Test',supportedQualities:['flac'],
         getMusicInfo:async()=>({id:'wrong',platform:'wrong',token:'ready',

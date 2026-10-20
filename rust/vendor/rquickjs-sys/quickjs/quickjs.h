@@ -1243,6 +1243,11 @@ JS_EXTERN bool JS_IsJobPending(JSRuntime *rt);
 JS_EXTERN JSContext *JS_GetPendingJobContext(JSRuntime *rt);
 JS_EXTERN int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx);
 
+/* Baka embedding extension: opaque context inherited by jobs and by promise
+   reactions at subscription, including async/await. No JS values are retained. */
+JS_EXTERN uint64_t JS_GetHostJobContext(JSRuntime *rt);
+JS_EXTERN uint64_t JS_SetHostJobContext(JSRuntime *rt, uint64_t context);
+
 /* Structure to retrieve (de)serialized SharedArrayBuffer objects. */
 typedef struct JSSABTab {
     uint8_t **tab;
