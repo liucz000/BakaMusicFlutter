@@ -468,7 +468,10 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       _lyricError = null;
     });
     try {
-      final text = await RustBridge.instance.getLyric(track);
+      final text = await RustBridge.instance.getLyric(
+        track,
+        playbackToken: _player.lyricPlaybackToken,
+      );
       if (!mounted || request != _lyricRequest) return;
       final lines =
           text.parsedLines ??

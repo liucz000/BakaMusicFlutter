@@ -90,3 +90,16 @@ Flutter constructs the display Track directly, preserving identity, non-null
 tokens and nested quality/source fields. Raw plugin `getMusicInfo` responses
 retain their original contract. The existing metadata lifetime and sharing
 rules apply to both presentation entries; no C ABI symbols are added.
+
+Playback lyric consumers pass the current native selection through
+`__playbackLyric`; its 30-second total deadline includes initialization and
+metadata fallback. Reading `__playbackToken` does not start a new selection.
+Ordinary bridge consumers use `__lyric` and survive playback changes. Rust
+shares in-flight work through weak registrations and cancels the entry when its
+last consumer leaves. Successful parsed lyrics are cached up to 32 results per
+immutable plugin instance, keyed by the original workspace permit and complete
+arguments. Empty/error results remain retryable; stale tokens are rejected even
+on cache hits. This replaces Dart's global 32-entry Future cache. Raw plugin calls
+and download-specific contexts retain their contracts. No public C ABI symbols
+were added. IOS_STATUS.md records pending Apple/device verification and the
+intermittent metadata fixture scheduling failure in combined Flutter runs.

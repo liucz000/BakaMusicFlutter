@@ -1,20 +1,12 @@
 //! In-flight metadata belongs to its consumers, not to the first caller.
 use super::RegisteredPlugin;
+pub(super) use super::shared_request::Requests;
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
-use futures_util::{
-    FutureExt,
-    future::{BoxFuture, WeakShared},
-};
+use futures_util::FutureExt;
+#[cfg(test)]
+use futures_util::future::WeakShared;
 use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
-
-type Work = BoxFuture<'static, Result<Value, String>>;
-
-#[derive(Default)]
-pub(super) struct Requests(Mutex<HashMap<String, WeakShared<Work>>>);
+use std::sync::Arc;
 
 /// Presentation enrichment follows the same merge contract as source retries.
 /// Keep raw getMusicInfo calls compatible for existing plugin API consumers.
@@ -50,35 +42,22 @@ pub(super) async fn get(
         scope.remove("capability");
     }
     let key = json!([scope, args]).to_string();
-    let work = {
-        let mut pending = slot
-            .info_requests
-            .0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        pending.retain(|_, weak| weak.upgrade().is_some_and(|work| work.peek().is_none()));
-        if let Some(work) = pending.get(&key).and_then(WeakShared::upgrade) {
-            work
-        } else {
-            let request = guard.admit_followup()?;
-            let slot = slot.clone();
-            let args = args.to_vec();
-            let work = async move {
-                request
-                    .run(async {
-                        let host = slot.get(rt).await?;
-                        host.call_entry("getMusicInfo", &args)
-                            .await
-                            .map_err(|e| e.to_string())
-                    })
-                    .await
-            }
-            .boxed()
-            .shared();
-            pending.insert(key, work.downgrade().expect("unpolled shared request"));
-            work
+    let work = slot.info_requests.join(key, || {
+        let request = guard.admit_followup()?;
+        let slot = slot.clone();
+        let args = args.to_vec();
+        Ok(async move {
+            request
+                .run(async {
+                    let host = slot.get(rt).await?;
+                    host.call_entry("getMusicInfo", &args)
+                        .await
+                        .map_err(|e| e.to_string())
+                })
+                .await
         }
-    };
+        .boxed())
+    })?;
     // The map holds only WeakShared. Last-waiter drop synchronously drops the
     // entry future, triggering per-entry HTTP/timer cancellation. No detached
     // task or success/error cache can keep an obsolete request alive.

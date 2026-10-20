@@ -146,7 +146,11 @@ class BluetoothLyricService {
     final track = _player.currentTrack.value!;
     await _publisher.load(
       () async =>
-          (await RustBridge.instance.getLyric(track)).parsedLines ?? const [],
+          (await RustBridge.instance.getLyric(
+            track,
+            playbackToken: _player.lyricPlaybackToken,
+          )).parsedLines ??
+          const [],
     );
     _snapshot();
   }

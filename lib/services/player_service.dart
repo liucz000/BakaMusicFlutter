@@ -673,6 +673,7 @@ class PlayerService {
   int _queueIndex = -1;
   int? _automaticNextIndex;
   int? _nativePlayToken;
+  int get lyricPlaybackToken => RustBridge.instance.currentPlaybackRequest();
   Future<void> _sourceTail = Future<void>.value();
 
   BakaLoopMode _loopMode = BakaLoopMode.off;
@@ -1408,7 +1409,7 @@ class PlayerService {
       // Start lyrics independently, even when the player page is closed.
       unawaited(
         RustBridge.instance
-            .getLyric(track)
+            .getLyric(track, playbackToken: nativeToken)
             .then<void>((_) {}, onError: (Object e, StackTrace st) {}),
       );
       playbackError.value = null;

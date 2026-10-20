@@ -1,5 +1,84 @@
 use baka_plugin_host::PluginHost;
+use futures_util::FutureExt;
 use serde_json::Value;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
+
+#[derive(Default)]
+pub(super) struct Requests {
+    pending: super::shared_request::Requests,
+    completed: Mutex<VecDeque<(String, Value)>>,
+}
+
+impl Requests {
+    fn cached(&self, key: &str) -> Option<Value> {
+        self.completed
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+/// Parsed successful results are cached; in-flight work is owned only by its
+/// consumers. Complete arguments and the original permit identify each result.
+pub(super) async fn shared(
+    slot: &Arc<super::RegisteredPlugin>,
+    rt: Arc<tokio::runtime::Runtime>,
+    args: &[Value],
+    guard: &baka_plugin_host::workspace_transport::WorkspaceRequestGuard,
+) -> Result<Value, String> {
+    guard.publish(|| Ok(()))?;
+    let key = serde_json::json!([guard.cache_scope(), args]).to_string();
+    let cached = slot.lyric_requests.cached(&key);
+    if let Some(value) = cached {
+        return slot.publish(|| Ok(value));
+    }
+    let work = slot.lyric_requests.pending.join(key.clone(), || {
+        // Another thread can complete between the first cache lookup and
+        // acquiring the pending map. Do not start a second request in that gap.
+        if let Some(value) = slot.lyric_requests.cached(&key) {
+            return Ok(futures_util::future::ready(Ok(value)).boxed());
+        }
+        let request = guard.admit_followup()?;
+        let slot = slot.clone();
+        let args = args.to_vec();
+        Ok(async move {
+            let value = request
+                .run(async {
+                    let host = slot.get(rt).await?;
+                    get_lyric(&host, &args).await
+                })
+                .await?;
+            if has_lyrics(&value) {
+                slot.publish(|| {
+                    let mut cache = slot
+                        .lyric_requests
+                        .completed
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    if cache.len() >= 32 {
+                        cache.pop_front();
+                    }
+                    cache.push_back((key, value.clone()));
+                    Ok(())
+                })?;
+            }
+            Ok(value)
+        }
+        .boxed())
+    })?;
+    let result = work.await;
+    guard.publish(|| Ok(()))?;
+    slot.publish(|| result)
+}
+
+#[cfg(test)]
+#[path = "lyric_lifetime_tests.rs"]
+mod lifetime_tests;
 
 pub async fn get_lyric(host: &PluginHost, args: &[Value]) -> Result<Value, String> {
     let original = host

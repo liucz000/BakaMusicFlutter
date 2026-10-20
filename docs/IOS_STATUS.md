@@ -1,9 +1,17 @@
 # iOS 开发状态（持续更新）
 
-## 元数据字段保留及歌词取消修复（2026-10-20，进行中）
+## 元数据字段保留及歌词取消修复（2026-10-20，已实现；验证仍有未关闭项，待 Apple/真机验证）
+
+- 元数据字段保护已提交 `5f0503c`；本提交完成歌词生命周期修复和临时诊断日志清理。Windows / Rust 1.99.0：`cargo test -p baka-ffi lyric_request --lib` 7 项通过，metadata_request 6 项、playback 17 项通过；新歌词 socket 关闭/重试与元数据生命周期两文件串行 2 项通过；桌面歌词、蓝牙启动、下载歌词、切歌四文件共 5 项通过。8 个改动 Dart 文件 analyze 无问题，43 个公开 C ABI 检查通过。
+- 显式网络诊断结果为原始字段全部保留、切歌后旧歌词入口取消且 socket 不再保留。成功缓存调整为每个不可变插件实例最多 32 条（原 Dart 为全局 32），按原始 permit 和完整参数隔离，空结果/错误不缓存；切歌只释放该消费者，最后消费者离开才取消底层入口。下载专用上下文与原始插件入口合同不变。
+- 未关闭验证项：较大 Flutter 组合中，原有 metadata lifetime 测试仍间歇性在插件入口开始前等待超时（observed 0），单独/两文件运行通过，尚未定位，不能把组合验证标记为通过。本次组合有 7 项通过、1 项失败，桌面服务文件加载停滞后中止；其余四文件随后独立运行 5 项全部通过。全量 Rust 为 320 通过、2 失败、5 忽略，两项 document_tree 失败已用修复前二进制复现，不包含在本修复范围。
+- 人工复核消费者引用、缓存隔离、失效 token 和发布检查；没有新增公开 C ABI、设备日志或凭据。质量扫描与 Clippy 的既有警告保留；安全脚本未识别 Rust 文件，不能作为 Rust 安全验证证据。下一步定位组合运行的入口调度间歇问题，并执行 Apple 编译及 iPhone/iPad 弱网切歌/歌词验证。本机测试不是 iOS 性能改善幅度或真机完成证据；原有 parity 欠账与免费账户签名/续签限制保持待办。
+
+Implementation history below; the final status and validation results are recorded above.
 
 - 开始修复 `c42174a` 记录的两处缺口。先将展示元数据合并放回 Rust，覆盖普通及播放 token 入口；随后为播放歌词提供独立消费者的选择 token/截止时间与共享请求生命周期。保留非播放消费者，Apple/真机验证仍待执行。
 - 元数据部分本次提交已实现：bridge 用 `__musicInfo` / `__playbackMusicInfo` 获取 Rust 合并后的 Track，复用 `quality_request::merge_metadata`，保留 id/platform、非空 token 和每音质 hash/URL；通用插件 `getMusicInfo` 仍返回插件原始响应。Windows / Rust 1.99.0：metadata_request 6 项通过；Flutter metadata_enrichment / playback_metadata_lifetime / lx_plugin_routing 串行共 5 项通过，analyze 无问题，43 个生产 C ABI 检查通过。首次 Flutter 并行出现 lifetime 等待超时，单项及串行复查通过。歌词部分仍在进行，不能视作两处均已关闭。
+- 歌词生产接线已实现，正在验证：预加载、播放页、桌面和蓝牙歌词通过当前原生 token 进入 `__playbackLyric`，30 秒整体预算含初始化/歌词补全重试；普通 bridge 消费者用 `__lyric`。Rust 按插件实例、完整参数和原始许可共享请求，每插件最多保留 32 个成功解析结果；空/错误不缓存，过期 token 即使命中缓存也拒绝。Dart 不再用 Future 缓存持有无消费者的请求，独立详情/下载消费者仍可保留共享工作。本地歌词继续直接读取；原始插件/下载专用入口合同不变。元数据和歌词复用弱引用共享请求工具，保持原有元数据 3 秒预算。
 
 ## 后续网络位点排查（2026-10-20，已复现两处，待修复）
 

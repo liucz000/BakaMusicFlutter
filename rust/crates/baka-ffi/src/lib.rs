@@ -94,6 +94,7 @@ mod playback_stats;
 mod playback_tests;
 
 mod metadata_request;
+mod shared_request;
 mod playlist_sync;
 mod playlist_sync_store;
 mod workspace_download_tasks;
@@ -1141,6 +1142,9 @@ unsafe fn call_impl(
     }
     if entry == "__playbackBegin" {
         return to_c_string(engine.playback.begin().to_string());
+    }
+    if entry == "__playbackToken" {
+        return to_c_string(engine.playback.subscribe().borrow().to_string());
     }
     if entry == "__playbackInstalled" || entry == "__playbackReleased" {
         if !platform.is_empty() || args.len() != 1 {

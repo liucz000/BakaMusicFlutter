@@ -26,11 +26,17 @@ void main() {
       ''',
       });
       final track = Track(platform: 'Metadata', id: 1, title: 'Original');
-      Future<void> waitForCalls(int expected) => (() async {
-        while (await bridge.callEntry('Metadata', 'count', []) != expected) {
+      Future<void> waitForCalls(int expected) async {
+        final deadline = Stopwatch()..start();
+        while (true) {
+          final actual = await bridge.callEntry('Metadata', 'count', []);
+          if (actual == expected) return;
+          if (deadline.elapsed > const Duration(seconds: 3)) {
+            fail('Expected $expected metadata calls, observed $actual');
+          }
           await Future<void>.delayed(const Duration(milliseconds: 2));
         }
-      })().timeout(const Duration(seconds: 3));
+      }
 
       final token = bridge.beginPlaybackRequest();
       final obsolete = bridge.getMusicInfo(track, playbackToken: token);

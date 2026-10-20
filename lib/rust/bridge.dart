@@ -1472,6 +1472,10 @@ class RustBridge {
     _BakaFfi.instance.call(_engineAddress, '', '__playbackBegin', []),
   ) as int;
 
+  int currentPlaybackRequest() => jsonDecode(
+    _BakaFfi.instance.call(_engineAddress, '', '__playbackToken', []),
+  ) as int;
+
   /// Confirm the actual platform-selected variant, after load and before play.
   void acknowledgePlaybackSource(
     Track track,
@@ -1679,7 +1683,6 @@ class RustBridge {
   }
 
   /// 取歌词。插件契约：{rawLrc, translation?, romanization?}。
-  static final _lyricRequests = <String, Future<LyricText>>{};
 
   /// Bound by the local library owner; local lyrics never use online routing.
   Future<LyricText> Function(Track)? localLyricLoader;
@@ -1699,6 +1702,7 @@ class RustBridge {
   Future<LyricText> getLyric(
     Track track, {
     bool useAssociatedSource = true,
+    int? playbackToken,
   }) async {
     // Read afresh: sidecars can change without a media rescan or queue mutation.
     if (track.isLocal) return _getLocalLyric(track);
@@ -1708,57 +1712,38 @@ class RustBridge {
     final engine = _engineAddress;
     final platform = pluginFor(track.platform)?.id ?? track.platform;
     final trackJson = track.toPluginJson();
-    final key = jsonEncode([
+    final result = await _fetchLyric(
       engine,
-      catalogRevision.value,
-      permit,
       platform,
       trackJson,
-    ]);
-    final existing = _lyricRequests[key];
-    if (existing != null) {
-      final result = await existing;
-      _requirePluginPermit(permit);
-      return result;
-    }
-    if (_lyricRequests.length >= 32) {
-      _lyricRequests.remove(_lyricRequests.keys.first);
-    }
-    final request = _fetchLyric(engine, platform, trackJson, permit);
-    _lyricRequests[key] = request;
-    unawaited(
-      request.then<void>(
-        (value) {
-          if (value.rawLrc.trim().isEmpty &&
-              (value.parsedLines?.isEmpty ?? true) &&
-              identical(_lyricRequests[key], request)) {
-            _lyricRequests.remove(key);
-          }
-        },
-        onError: (Object e, StackTrace st) {
-          if (identical(_lyricRequests[key], request)) {
-            _lyricRequests.remove(key);
-          }
-        },
-      ),
+      permit,
+      playbackToken,
     );
-    final result = await request;
     _requirePluginPermit(permit);
     return result;
   }
 
-  // Keep isolate closures separate from cache bookkeeping: Futures are not
-  // sendable, and Dart closures in one scope can share a captured context.
+  // Only serializable input crosses the worker boundary. Rust owns sharing,
+  // cancellation and the parsed-result cache.
   static Future<LyricText> _fetchLyric(
     int engine,
     String platform,
     Map<String, dynamic> trackJson,
     Map<String, dynamic>? permit,
+    int? playbackToken,
   ) {
     return Isolate.run(() {
-      final raw = _BakaFfi.instance.call(engine, platform, 'getLyric', [
-        trackJson,
-      ], workspacePermit: permit);
+      final raw = _BakaFfi.instance.call(
+        engine,
+        platform,
+        playbackToken == null ? '__lyric' : '__playbackLyric',
+        playbackToken == null
+            ? [trackJson]
+            : [
+                {'token': playbackToken, 'track': trackJson},
+              ],
+        workspacePermit: permit,
+      );
       return _decodeLyric(jsonDecode(raw));
     });
   }

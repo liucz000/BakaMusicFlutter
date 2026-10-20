@@ -202,6 +202,7 @@ class DesktopLyricService with WidgetsBindingObserver {
     final request = ++_request;
     if (!settings.value.enabled) return;
     final track = _player.currentTrack.value;
+    final playbackToken = _player.lyricPlaybackToken;
     _document = {
       'lines': <dynamic>[],
       'title': track?.title ?? 'BakaMusic',
@@ -210,7 +211,10 @@ class DesktopLyricService with WidgetsBindingObserver {
     await _send('document', _document);
     if (track == null) return;
     try {
-      final lyric = await RustBridge.instance.getLyric(track);
+      final lyric = await RustBridge.instance.getLyric(
+        track,
+        playbackToken: playbackToken,
+      );
       if (request != _request || !settings.value.enabled) return;
       // Rust owns decryption, format detection, repair and vocal metadata.
       final lines = lyric.parsedLines ?? const [];

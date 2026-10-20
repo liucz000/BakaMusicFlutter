@@ -100,15 +100,18 @@ void main() {
         await subscription.cancel();
         await server.close();
       });
-      bridge.beginPlaybackRequest();
-      final lyric = bridge.getLyric(
-        Track(
-          platform: 'Followup',
-          id: 'lyric',
-          title: 'Lyric',
-          raw: {'api': 'http://127.0.0.1:${server.port}/lyric'},
-        ),
-      );
+      final playbackToken = bridge.beginPlaybackRequest();
+      final lyric = bridge
+          .getLyric(
+            Track(
+              platform: 'Followup',
+              id: 'lyric',
+              title: 'Lyric',
+              raw: {'api': 'http://127.0.0.1:${server.port}/lyric'},
+            ),
+            playbackToken: playbackToken,
+          )
+          .then<Object>((value) => value, onError: (Object error) => error);
       await ready.future.timeout(const Duration(seconds: 3));
       bridge.beginPlaybackRequest();
       // This is an observation window, not a production timeout or speed gain.
@@ -120,7 +123,7 @@ void main() {
         await connection!.close();
       }
       final result = await lyric.timeout(const Duration(seconds: 3));
-      expect(result.parsedLines, isNotEmpty); // Native parser and cleanup work.
+      if (result is LyricText) expect(result.parsedLines, isNotEmpty);
       // This opt-in diagnostic emits fixture booleans, never URLs or payloads.
       // ignore: avoid_print
       print(
@@ -135,7 +138,12 @@ void main() {
                 'https://example.test/original',
             'tokenRetained': enriched.raw['token'] == 'keep',
           },
-          'lyrics': {'socketRetainedAfterSelection': retained},
+          'lyrics': {
+            'socketRetainedAfterSelection': retained,
+            'oldEntryCancelled':
+                result is RustBridgeException &&
+                result.toString().contains('superseded'),
+          },
         }),
       );
     },

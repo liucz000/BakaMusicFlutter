@@ -91,27 +91,45 @@ async fn execute(
         let host = slot.get(engine.rt.clone()).await?;
         return slot.publish(|| serde_json::to_value(host.logs()).map_err(|e| e.to_string()));
     }
-    if entry == "__playbackMusicInfo" {
+    if entry == "__playbackMusicInfo" || entry == "__playbackLyric" {
         let input = args.first().ok_or("missing playback metadata request")?;
         let token = input["token"].as_u64().ok_or("missing playback token")?;
         let track = input
             .get("track")
             .filter(|v| v.is_object())
             .ok_or("missing track")?;
-        let mut selection = engine.playback.subscribe();
-        if token != *selection.borrow() {
-            return Err("Playback request superseded".into());
-        }
-        let result = tokio::select! {
-            biased;
-            _ = selection.changed() => return Err("Playback request superseded".into()),
-            result = tokio::time::timeout(std::time::Duration::from_secs(3),
-                metadata_request::enriched(&slot, engine.rt.clone(), std::slice::from_ref(track), guard)) =>
-                result.map_err(|_| "Playback metadata timed out".to_owned())?,
-        };
-        if token != *selection.borrow() {
-            return Err("Playback request superseded".into());
-        }
+        let lyric = entry == "__playbackLyric";
+        let result = engine
+            .playback
+            .selected(
+                token,
+                std::time::Duration::from_secs(if lyric { 30 } else { 3 }),
+                if lyric {
+                    "Playback lyrics timed out"
+                } else {
+                    "Playback metadata timed out"
+                },
+                async {
+                    if lyric {
+                        lyric_request::shared(
+                            &slot,
+                            engine.rt.clone(),
+                            std::slice::from_ref(track),
+                            guard,
+                        )
+                        .await
+                    } else {
+                        metadata_request::enriched(
+                            &slot,
+                            engine.rt.clone(),
+                            std::slice::from_ref(track),
+                            guard,
+                        )
+                        .await
+                    }
+                },
+            )
+            .await;
         return slot.publish(|| result);
     }
     if entry == "getMusicInfo" {
@@ -119,6 +137,9 @@ async fn execute(
     }
     if entry == "__musicInfo" {
         return metadata_request::enriched(&slot, engine.rt.clone(), args, guard).await;
+    }
+    if entry == "__lyric" {
+        return lyric_request::shared(&slot, engine.rt.clone(), args, guard).await;
     }
     let host = slot.get(engine.rt.clone()).await?;
     let result = if entry == "getMediaSource" && is_lx {

@@ -49,6 +49,27 @@ impl Default for Playback {
     }
 }
 impl Playback {
+    pub(super) async fn selected<T>(
+        &self,
+        token: u64,
+        budget: Duration,
+        timeout_message: &'static str,
+        work: impl std::future::Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        let mut selection = self.subscribe();
+        if token != *selection.borrow() {
+            return Err("Playback request superseded".into());
+        }
+        let result = tokio::select! {
+            biased;
+            _ = selection.changed() => return Err("Playback request superseded".into()),
+            result = tokio::time::timeout(budget, work) => result.map_err(|_| timeout_message.to_owned())?,
+        };
+        if token != *selection.borrow() {
+            return Err("Playback request superseded".into());
+        }
+        result
+    }
     pub(super) fn subscribe(&self) -> watch::Receiver<u64> {
         self.generation.subscribe()
     }
