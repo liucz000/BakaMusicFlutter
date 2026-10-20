@@ -1,4 +1,5 @@
 import 'package:baka_music/features/settings/about_page.dart';
+import 'package:baka_music/features/settings/language_preference.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/features/local_music/local_settings_page.dart';
 import 'package:baka_music/widgets/baka_card.dart';
@@ -449,6 +450,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('曲库与文件'), findsNothing);
+      // Earlier sections can put appearance outside the ListView's lazy build
+      // range. Reach the language row before checking its card ancestry.
+      await tester.scrollUntilVisible(
+        find.byType(LanguagePreference),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(
         find.ancestor(of: find.text('语言'), matching: find.byType(BakaCard)),
         findsOneWidget,
