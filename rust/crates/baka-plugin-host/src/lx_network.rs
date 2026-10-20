@@ -124,11 +124,22 @@ impl LxNetwork {
     /// Drop the stream immediately after headers, even if Range is ignored.
     /// Only HTTP status failures are retryable, matching the desktop manager.
     pub async fn probe(&self, url: &str) -> Result<(), (String, bool)> {
-        self.admit(baka_core::workspace::NetworkCapability::Stream)
+        let started = std::time::Instant::now();
+        let result = self
+            .admit(baka_core::workspace::NetworkCapability::Stream)
             .map_err(|e| (e, false))?
             .run(async { Ok(self.probe_transport(url).await) })
             .await
-            .map_err(|e| (e, false))?
+            .map_err(|e| (e, false))?;
+        baka_logging::record(
+            if result.is_ok() { "INFO" } else { "WARN" },
+            "network",
+            "LXProbe",
+            "Media URL probe finished",
+            &serde_json::json!({"ms":started.elapsed().as_millis(), "ok":result.is_ok()})
+                .to_string(),
+        );
+        result
     }
 
     async fn probe_transport(&self, url: &str) -> Result<(), (String, bool)> {

@@ -65,6 +65,65 @@ fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
 }
 
 #[test]
+fn lx_cdn_probe_does_not_consume_the_plugin_url_budget() {
+    let engine = engine();
+    let native = unsafe { &*engine };
+    let listener = native
+        .rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let url = format!("http://{}/audio.mp3", listener.local_addr().unwrap());
+    let probes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = probes.clone();
+    let app = axum::Router::new().route(
+        "/audio.mp3",
+        axum::routing::get(move || {
+            let seen = seen.clone();
+            async move {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(3300)).await;
+                ""
+            }
+        }),
+    );
+    let server = native
+        .rt
+        .spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let script = format!(
+        r#"lx.on('request',()=>({}));
+        lx.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['flac','128k']}}}}}});"#,
+        json!(url)
+    );
+    let input = CString::new(
+        json!([
+            {"platform":"test","kind":"native","source":
+                "module.exports={platform:'QQ\\u97f3\\u4e50',supportedQualities:['flac','128k']}"},
+            {"platform":"lx-fixture","kind":"lx","source":script}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    result(unsafe { reload_plugins_impl(engine, input.as_ptr(), false) }.unwrap());
+    native.lx_network.configure(None, true).unwrap();
+    let started = Instant::now();
+    let resolved = call(
+        engine,
+        "__playbackResolve",
+        json!([{
+            "platform":"test","track":{"id":1},"preferred":"flac",
+            "lx":"lx-fixture","fallback":false
+        }]),
+    );
+    assert_eq!(resolved["providerKind"], "lx");
+    assert_eq!(resolved["quality"], "flac");
+    assert_eq!(resolved["source"]["url"], url);
+    assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(started.elapsed() < Duration::from_secs(6));
+    server.abort();
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
 fn source_resolution_is_independent_of_metadata_and_times_out_after_three_seconds() {
     let script = r#"let infoStarted=false; module.exports={platform:'Test',
         supportedQualities:['flac','128k'],

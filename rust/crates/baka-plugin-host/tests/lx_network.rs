@@ -36,6 +36,23 @@ fn server(
 }
 
 #[tokio::test]
+async fn source_budget_still_bounds_a_stalled_lx_handler() {
+    let host = PluginHost::new("source-budget").await.unwrap();
+    host.load_lx_script("lx.on('request',()=>new Promise(()=>{}));lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});", "fixture").await.unwrap();
+    let error = tokio::time::timeout(
+        Duration::from_secs(1),
+        host.resolve_lx_media_with_source_budget(
+            &[json!({}), json!("128k"), json!("tx")],
+            Duration::from_millis(50),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert!(error.to_string().contains("getMediaSource timed out"));
+}
+
+#[tokio::test]
 async fn proxy_changes_apply_to_existing_runtime_requests() {
     let network = LxNetwork::default();
     let (first, a) = server(vec![200], "https://example.test/first");
@@ -75,7 +92,10 @@ async fn probe_retries_http_failure_with_a_fresh_url_and_accepts_partial_content
         .unwrap();
     host.load_lx_script(&format!("let calls=0;lx.on('request',()=>{}+'/'+(++calls));lx.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['128k']}}}}}});",json!(url)),"fixture").await.unwrap();
     let result = host
-        .resolve_lx_media(&[json!({}), json!("128k"), json!("tx")])
+        .resolve_lx_media_with_source_budget(
+            &[json!({}), json!("128k"), json!("tx")],
+            Duration::from_secs(1),
+        )
         .await
         .unwrap();
     assert_eq!(result["url"], format!("{url}/2"));

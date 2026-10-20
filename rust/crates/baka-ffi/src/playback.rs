@@ -286,18 +286,25 @@ impl Request<'_> {
         let id = provider["id"].as_str().ok_or("missing provider ID")?;
         let host = self.hosts.get(id).ok_or("provider was removed")?;
         let started = Instant::now();
-        let result = tokio::time::timeout(budget, async {
-            let host = host.get(self.engine.rt.clone()).await?;
-            if entry == "getMediaSource" && provider["kind"] == "lx" {
-                return host.resolve_lx_media(args).await.map_err(|e| e.to_string());
-            }
-            host.call_entry(entry, args)
+        let result = async {
+            let host = tokio::time::timeout(budget, host.get(self.engine.rt.clone()))
                 .await
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|_| format!("{entry} timed out"))
-        .and_then(|r| r.map_err(|e| e.to_string()));
+                .map_err(|_| format!("{entry} initialization timed out"))??;
+            if entry == "getMediaSource" && provider["kind"] == "lx" {
+                return host
+                    .resolve_lx_media_with_source_budget(args, budget)
+                    .await
+                    .map_err(|e| e.to_string());
+            }
+            tokio::time::timeout(
+                budget.saturating_sub(started.elapsed()),
+                host.call_entry(entry, args),
+            )
+            .await
+            .map_err(|_| format!("{entry} timed out"))?
+            .map_err(|e| e.to_string())
+        }
+        .await;
         self.record_timing(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
         result
     }

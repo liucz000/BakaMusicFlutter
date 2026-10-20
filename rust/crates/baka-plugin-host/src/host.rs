@@ -304,15 +304,39 @@ impl PluginHost {
     }
 
     pub async fn resolve_lx_media(&self, args: &[serde_json::Value]) -> Result<serde_json::Value> {
-        self.run(self.resolve_lx_media_inner(args)).await
+        self.run(self.resolve_lx_media_inner(args, None)).await
+    }
+
+    /// Bound the plugin's URL work separately from the optional CDN probe.
+    /// The probe owns its transport deadline; a fast URL must not be discarded
+    /// just because its CDN needs longer than the plugin budget to send headers.
+    pub async fn resolve_lx_media_with_source_budget(
+        &self,
+        args: &[serde_json::Value],
+        budget: std::time::Duration,
+    ) -> Result<serde_json::Value> {
+        self.run(self.resolve_lx_media_inner(args, Some(budget)))
+            .await
     }
 
     async fn resolve_lx_media_inner(
         &self,
         args: &[serde_json::Value],
+        source_budget: Option<std::time::Duration>,
     ) -> Result<serde_json::Value> {
         for attempt in 0..2 {
-            let source = self.call_entry("getMediaSource", args).await?;
+            let source = if let Some(budget) = source_budget {
+                let call = std::pin::pin!(self.call_entry("getMediaSource", args));
+                let deadline = std::pin::pin!(futures_timer::Delay::new(budget));
+                match futures_util::future::select(call, deadline).await {
+                    futures_util::future::Either::Left((result, _)) => result?,
+                    futures_util::future::Either::Right(_) => {
+                        return Err(BakaError::js(self.id.as_str(), "getMediaSource timed out"));
+                    }
+                }
+            } else {
+                self.call_entry("getMediaSource", args).await?
+            };
             if !self.lx_network.probes_enabled() {
                 return Ok(source);
             }
