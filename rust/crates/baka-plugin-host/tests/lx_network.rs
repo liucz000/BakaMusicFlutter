@@ -36,6 +36,61 @@ fn server(
 }
 
 #[tokio::test]
+async fn media_probe_preserves_source_headers_and_user_agent() {
+    use axum::{
+        Router,
+        body::Body,
+        http::{HeaderMap, StatusCode},
+        response::Response,
+        routing::get,
+    };
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let app = Router::new().route(
+        "/audio",
+        get(move |headers: HeaderMap| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move {
+                let authorized = headers.get("authorization").and_then(|v| v.to_str().ok())
+                    == Some("Bearer fixture")
+                    && headers.get("referer").and_then(|v| v.to_str().ok())
+                        == Some("https://fixture.test/")
+                    && headers.get("user-agent").and_then(|v| v.to_str().ok())
+                        == Some("FixturePlayer/1")
+                    && headers.get("range").and_then(|v| v.to_str().ok()) == Some("bytes=0-1");
+                Response::builder()
+                    .status(if authorized {
+                        StatusCode::PARTIAL_CONTENT
+                    } else {
+                        StatusCode::FORBIDDEN
+                    })
+                    .body(Body::empty())
+                    .unwrap()
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/audio", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let network = LxNetwork::default();
+    network.configure(None, true).unwrap();
+    let host = PluginHost::new_with_network("media-headers", network)
+        .await
+        .unwrap();
+    let source = json!({"url":url,"headers":{"Authorization":"Bearer fixture","Referer":"https://fixture.test/","Range":"bytes=0-9999"},"userAgent":"FixturePlayer/1"});
+    host.load_lx_script(&format!("lx.on('request',()=>({source}));lx.send('inited',{{sources:{{tx:{{actions:['musicUrl'],qualitys:['128k']}}}}}});"), "fixture").await.unwrap();
+    let resolved = host
+        .resolve_lx_media_with_source_budget(
+            &[json!({}), json!("128k"), json!("tx")],
+            Duration::from_secs(1),
+        )
+        .await;
+    server.abort();
+    assert_eq!(resolved.unwrap(), source);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn source_budget_still_bounds_a_stalled_lx_handler() {
     let host = PluginHost::new("source-budget").await.unwrap();
     host.load_lx_script("lx.on('request',()=>new Promise(()=>{}));lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});", "fixture").await.unwrap();

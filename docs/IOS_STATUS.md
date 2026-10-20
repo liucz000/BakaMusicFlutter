@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## LX 探测丢失音源请求头（2026-10-20，已修复，主机验证通过，待真机验证）
+
+- 确认 LX 返回的 `headers` / `userAgent` 仅供实际播放使用，探测只拿 URL 并写死 User-Agent。要求 Authorization / Referer / 专用 UA 的有效音源因此可能被探测成 403，再刷新 URL、降级或跨源回退。本次提交统一 Rust 探测和媒体代理的请求头解析，保留媒体头优先于 `userAgent` 的规则；原生仍控制 Host / Range / 压缩及连接分帧，探测固定 `bytes=0-1`，不记录请求头或凭据。
+- 本地 LX 真实 HTTP 回归要求三项请求头及两字节 Range：修复前失败（HTTP 403），修复后一次通过，原始音源字段保持一致。共享解析器回归覆盖非法头名/值/类型、UA 优先级及原生控制头的过滤。
+- Windows / Rust 1.99.0：`cargo test -p baka-plugin-host --lib lx_network::workspace_tests` 2 项通过；LX 网络 6 项通过；`cargo test -p baka-proxy -- --test-threads=1` 38 项通过、3 项需要授权外部样本的测试 ignored；`cargo test -p baka-ffi playback_tests --lib` 15 项通过（既有 video_download 测试辅助函数 dead_code 警告）。改动文件 rustfmt 与 diff 检查通过。真实 iOS 构建、鉴权 CDN/Wi-Fi/蜂窝验证待进行；不能由模拟请求头测试认定用户现场的全部延迟已解决。既有 iOS parity 与免费账户签名/续签限制保持可见。
+
 ## LX 取源与 CDN 探测超时冲突（2026-10-20，修复已实现，主机验证通过，待 Apple/真机验证）
 
 - 用户提供的 iOS 26.7 / BakaMusic 0.3.5+2 日志：7 次成功取源耗时 11.543–20.470 秒，5 次原生取源超过 30 秒；334 条 HTTP 响应头耗时 38–558 ms，中位数 111 ms。响应头计时不包含完整响应体、脚本后续工作及音频地址探测，不能据此判断网络整体正常；原日志缺少探测分段证据，不能断言全部慢请求属于同一原因。

@@ -16,6 +16,7 @@ use axum::{
     routing::any,
 };
 use baka_crypto::{CencDecoder, Qmc2Decoder, decrypt_ekey};
+use baka_plugin_host::lx_network::media_headers as source_headers;
 use baka_plugin_host::workspace_transport::{WorkspaceRequest, WorkspaceRequestGuard};
 use futures_util::StreamExt;
 use reqwest::{Client, Url};
@@ -472,47 +473,6 @@ fn register(
     object.remove("userAgent");
     object.insert("headers".into(), serde_json::json!({}));
     Ok(source)
-}
-
-fn source_headers(source: &Value) -> Result<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    if let Some(value) = source.get("headers").filter(|v| !v.is_null()) {
-        let object = value.as_object().ok_or("Invalid media headers")?;
-        if object.len() > 64 {
-            return Err("Too many media headers".into());
-        }
-        for (name, value) in object {
-            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| "Invalid media header name")?;
-            if [
-                "host",
-                "range",
-                "accept-encoding",
-                "connection",
-                "content-length",
-                "transfer-encoding",
-            ]
-            .contains(&name.as_str())
-            {
-                continue;
-            }
-            let value = value.as_str().ok_or("Invalid media header value")?;
-            headers.insert(
-                name,
-                HeaderValue::from_str(value).map_err(|_| "Invalid media header value")?,
-            );
-        }
-    }
-    if !headers.contains_key("user-agent") {
-        if let Some(agent) = source.get("userAgent").and_then(Value::as_str) {
-            headers.insert(
-                "user-agent",
-                HeaderValue::from_str(agent).map_err(|_| "Invalid user agent")?,
-            );
-        }
-    }
-    headers.insert("accept-encoding", HeaderValue::from_static("identity"));
-    Ok(headers)
 }
 
 fn content_range(value: &str) -> Option<(u64, u64, u64)> {

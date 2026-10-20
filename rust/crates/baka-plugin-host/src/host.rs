@@ -340,10 +340,7 @@ impl PluginHost {
             if !self.lx_network.probes_enabled() {
                 return Ok(source);
             }
-            let url = source["url"]
-                .as_str()
-                .ok_or_else(|| BakaError::js(self.id.as_str(), "Missing LX media URL"))?;
-            match self.lx_network.probe(url).await {
+            match self.lx_network.probe_source(&source).await {
                 Ok(()) => return Ok(source),
                 Err((_, true)) if attempt == 0 => continue,
                 Err((message, _)) => return Err(BakaError::js(self.id.as_str(), message)),

@@ -1,6 +1,10 @@
 //! Shared, live LX transport policy. In-flight requests retain their client;
 //! later requests (including background work) observe the newest proxy.
-use reqwest::{Client, Url};
+use reqwest::{
+    Client, Url,
+    header::{HeaderMap, HeaderValue},
+};
+use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -124,11 +128,15 @@ impl LxNetwork {
     /// Drop the stream immediately after headers, even if Range is ignored.
     /// Only HTTP status failures are retryable, matching the desktop manager.
     pub async fn probe(&self, url: &str) -> Result<(), (String, bool)> {
+        self.probe_source(&serde_json::json!({"url":url})).await
+    }
+
+    pub async fn probe_source(&self, source: &Value) -> Result<(), (String, bool)> {
         let started = std::time::Instant::now();
         let result = self
             .admit(baka_core::workspace::NetworkCapability::Stream)
             .map_err(|e| (e, false))?
-            .run(async { Ok(self.probe_transport(url).await) })
+            .run(async { Ok(self.probe_transport(source).await) })
             .await
             .map_err(|e| (e, false))?;
         baka_logging::record(
@@ -142,17 +150,26 @@ impl LxNetwork {
         result
     }
 
-    async fn probe_transport(&self, url: &str) -> Result<(), (String, bool)> {
+    async fn probe_transport(&self, source: &Value) -> Result<(), (String, bool)> {
+        let url = source["url"]
+            .as_str()
+            .ok_or_else(|| ("Missing LX media URL".into(), false))?;
         let parsed = Url::parse(url).map_err(|_| ("Invalid LX media URL".into(), false))?;
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             return Err(("Invalid LX media URL".into(), false));
         }
+        let mut headers = media_headers(source).map_err(|e| (e, false))?;
+        headers
+            .entry("user-agent")
+            .or_insert(HeaderValue::from_static(
+                "Mozilla/5.0 BakaMusic LX Compatibility/2.0",
+            ));
+        headers.insert("range", HeaderValue::from_static("bytes=0-1"));
         let response = self
             .client()
             .map_err(|e| (e, false))?
             .get(parsed)
-            .header("Range", "bytes=0-1")
-            .header("User-Agent", "Mozilla/5.0 BakaMusic LX Compatibility/2.0")
+            .headers(headers)
             .timeout(Duration::from_secs(8))
             .send()
             .await
@@ -170,9 +187,82 @@ impl LxNetwork {
     }
 }
 
+/// Shared playback/probe headers. Keep transport framing under native control.
+pub fn media_headers(source: &Value) -> Result<HeaderMap, String> {
+    let mut headers = HeaderMap::new();
+    if let Some(value) = source.get("headers").filter(|v| !v.is_null()) {
+        let object = value.as_object().ok_or("Invalid media headers")?;
+        if object.len() > 64 {
+            return Err("Too many media headers".into());
+        }
+        for (name, value) in object {
+            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| "Invalid media header name")?;
+            if [
+                "host",
+                "range",
+                "accept-encoding",
+                "connection",
+                "content-length",
+                "transfer-encoding",
+            ]
+            .contains(&name.as_str())
+            {
+                continue;
+            }
+            let value = value.as_str().ok_or("Invalid media header value")?;
+            headers.insert(
+                name,
+                HeaderValue::from_str(value).map_err(|_| "Invalid media header value")?,
+            );
+        }
+    }
+    if !headers.contains_key("user-agent") {
+        if let Some(agent) = source.get("userAgent").and_then(Value::as_str) {
+            headers.insert(
+                "user-agent",
+                HeaderValue::from_str(agent).map_err(|_| "Invalid user agent")?,
+            );
+        }
+    }
+    headers.insert("accept-encoding", HeaderValue::from_static("identity"));
+    Ok(headers)
+}
+
 #[cfg(test)]
 mod workspace_tests {
     use super::*;
+
+    #[test]
+    fn media_headers_validate_values_and_preserve_native_framing() {
+        let headers = media_headers(&serde_json::json!({"headers":{
+            "Authorization":"Bearer fixture", "User-Agent":"HeaderAgent",
+            "Host":"wrong.invalid", "Range":"bytes=99-", "Accept-Encoding":"gzip",
+            "Connection":"close", "Content-Length":"9", "Transfer-Encoding":"chunked"
+        }, "userAgent":"FallbackAgent"}))
+        .unwrap();
+        assert_eq!(headers["authorization"], "Bearer fixture");
+        assert_eq!(headers["user-agent"], "HeaderAgent");
+        assert_eq!(headers["accept-encoding"], "identity");
+        for name in [
+            "host",
+            "range",
+            "connection",
+            "content-length",
+            "transfer-encoding",
+        ] {
+            assert!(!headers.contains_key(name));
+        }
+        for source in [
+            serde_json::json!({"headers":[]}),
+            serde_json::json!({"headers":{"Bad Name":"x"}}),
+            serde_json::json!({"headers":{"Authorization":"bad\r\ninjected: x"}}),
+            serde_json::json!({"headers":{"Referer":4}}),
+            serde_json::json!({"userAgent":"bad\nagent"}),
+        ] {
+            assert!(media_headers(&source).is_err());
+        }
+    }
 
     #[tokio::test]
     async fn blocked_probe_is_not_retryable_and_never_builds_client() {
