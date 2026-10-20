@@ -195,6 +195,7 @@ pub(super) struct RemoteReader {
     position: u64,
     window_start: u64,
     window: Vec<u8>,
+    response: Option<reqwest::Response>,
 }
 
 impl RemoteReader {
@@ -214,6 +215,7 @@ impl RemoteReader {
             position: 0,
             window_start: 0,
             window: Vec::new(),
+            response: None,
         }
     }
 }
@@ -229,39 +231,67 @@ impl Read for RemoteReader {
         if self.position < self.window_start
             || self.position >= self.window_start + self.window.len() as u64
         {
-            let start = self.position;
+            // Continue the same Range body at the cache edge. A seek outside
+            // buffered data replaces it; backwards seeks within the cache do
+            // not issue another request. WINDOW bounds memory, not first read.
+            if self.position != self.window_start + self.window.len() as u64
+                || self.response.is_none()
+            {
+                self.response = None;
+                self.window.clear();
+                self.window_start = self.position;
+            }
+            let start = self.window_start;
             let size = WINDOW.min(self.total - start);
-            self.window = self.runtime.block_on(async {
+            let runtime = self.runtime.clone();
+            let chunk = runtime.block_on(async {
                 tokio::select! {
                     biased;
                     _ = self.sender.closed() => Err(io::Error::other("PCM request cancelled")),
                     result = tokio::time::timeout(Duration::from_secs(15), async {
                         let admission = self.session.admission()?;
                         let read = async {
-                            let client = self.session.client(&self.shared.client);
-                            let (mut response, total, skip) = upstream(&client,
-                                &self.session.src, &self.session.headers, start, start + size - 1).await?;
-                            if total != self.total || skip != 0 {
-                                return Err("FLAC origin changed length or ignored Range".to_owned());
+                            if self.response.is_none() {
+                                let client = self.session.client(&self.shared.client);
+                                let (response, total, skip) = upstream(&client,
+                                    &self.session.src, &self.session.headers, start, start + size - 1).await?;
+                                if total != self.total || skip != 0 {
+                                    return Err("PCM origin changed length or ignored Range".to_owned());
+                                }
+                                self.response = Some(response);
                             }
-                            let mut bytes = Vec::with_capacity(size as usize);
-                            while bytes.len() < size as usize {
-                                let chunk = response.chunk().await.map_err(|_| "FLAC range read failed")?
-                                    .ok_or("Truncated FLAC range")?;
-                                let n = (size as usize - bytes.len()).min(chunk.len());
-                                bytes.extend_from_slice(&chunk[..n]);
+                            // Read::read may return a short read. Publish the
+                            // first available bytes rather than waiting for a
+                            // complete 256 KiB window on a slow connection.
+                            loop {
+                                let chunk = self.response.as_mut().unwrap().chunk().await
+                                    .map_err(|_| "PCM range read failed")?
+                                    .ok_or("Truncated PCM range")?;
+                                if !chunk.is_empty() {
+                                    return Ok(chunk);
+                                }
                             }
-                            Ok(bytes)
                         };
                         match admission {
                             Some(request) => request.run(read).await,
                             None => read.await,
                         }
-                    }) => result.map_err(|_| io::Error::other("FLAC range timed out"))?
+                    }) => result.map_err(|_| io::Error::other("PCM range read timed out"))?
                         .map_err(io::Error::other),
                 }
-            })?;
-            self.window_start = start;
+            });
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(error) => {
+                    self.response = None;
+                    return Err(error);
+                }
+            };
+            let n = (size as usize - self.window.len()).min(chunk.len());
+            self.window.extend_from_slice(&chunk[..n]);
+            if self.window.len() == size as usize {
+                self.response = None;
+            }
         }
         let offset = (self.position - self.window_start) as usize;
         let n = out.len().min(self.window.len() - offset);
@@ -323,16 +353,13 @@ pub(super) async fn stream(
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let reader = RemoteReader {
+        let reader = RemoteReader::new(
             shared,
             session,
             runtime,
-            sender: sender.clone(),
-            total: layout.source_total,
-            position: 0,
-            window_start: 0,
-            window: Vec::new(),
-        };
+            sender.clone(),
+            layout.source_total,
+        );
         if let Err(error) = decode(reader, &layout, start, end, &sender) {
             #[cfg(debug_assertions)]
             eprintln!("PCM stream [{start}-{end}] failed: {error}");
@@ -340,7 +367,9 @@ pub(super) async fn stream(
         }
     });
     let body = async_stream::stream! {
-        while let Some(chunk) = receiver.recv().await { yield chunk; }
+        while let Some(chunk) = receiver.recv().await {
+            yield chunk;
+        }
     };
     Ok(Body::from_stream(body))
 }

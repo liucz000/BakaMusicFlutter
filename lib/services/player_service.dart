@@ -1353,6 +1353,43 @@ class PlayerService {
     _needsSelectedSource = true;
     _setDesiredPlaying(autoPlay);
     final started = Stopwatch()..start();
+    // These events also run in release builds. Never include URLs, headers or
+    // plugin payloads; native Resolver events share the same request number.
+    Future<T> timed<T>(String stage, Future<T> Function() action) async {
+      final timer = Stopwatch()..start();
+      var ok = false;
+      try {
+        final result = await action();
+        ok = true;
+        return result;
+      } finally {
+        AppLog.instance.record(
+          '播放阶段结束',
+          category: 'playback',
+          tag: 'PlayerTiming',
+          detail:
+              'request=$nativeToken; selection=$token; '
+              'source=${track.isLocal ? "local" : "online"}; stage=$stage; '
+              'ms=${timer.elapsedMilliseconds}; elapsedMs=${started.elapsedMilliseconds}; '
+              'ok=$ok; current=${token == _playToken}',
+        );
+      }
+    }
+
+    Future<ResolvedMedia> resolve({bool fresh = false}) => timed(
+      fresh ? 'resolveFreshSource' : 'resolveSource',
+      () => _resolver.resolveDetailed(
+        track,
+        preferred: preferredQuality,
+        token: nativeToken,
+        fresh: fresh,
+        softwareFlac:
+            !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS),
+      ),
+    );
+
     try {
       await _workspacePause;
       if (token != _playToken) return;
@@ -1394,15 +1431,7 @@ class PlayerService {
               .catchError((Object _) {}),
         );
       }
-      var resolved = await _resolver.resolveDetailed(
-        track,
-        preferred: preferredQuality,
-        token: nativeToken,
-        softwareFlac:
-            !kIsWeb &&
-            (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS),
-      );
+      var resolved = await resolve();
       if (token != _playToken) return;
       if (track.isLocal) {
         displayTrack = resolved.resolvedTrack;
@@ -1412,25 +1441,30 @@ class PlayerService {
       playbackError.value = null;
       _finishListeningSession();
       Future<void> load() {
-        final next = _sourceTail.then((_) async {
+        final next = timed('waitForPreviousLoad', () => _sourceTail).then((
+          _,
+        ) async {
           if (token != _playToken) return;
-          await handler.playTrack(
-            displayTrack,
-            resolved.source,
-            initialPosition: seekTo,
-            autoPlay: autoPlay,
-            shouldPlay: () => _desiredPlaying,
-            isCurrent: () => token == _playToken,
-            onSourceLoaded:
-                !track.isLocal &&
-                    workspace != null &&
-                    RustBridge.instance.playbackPermitProvider != null
-                ? (source) => RustBridge.instance.acknowledgePlaybackSource(
-                    track,
-                    source,
-                    token: nativeToken,
-                  )
-                : null,
+          await timed(
+            'loadSource',
+            () => handler.playTrack(
+              displayTrack,
+              resolved.source,
+              initialPosition: seekTo,
+              autoPlay: autoPlay,
+              shouldPlay: () => _desiredPlaying,
+              isCurrent: () => token == _playToken,
+              onSourceLoaded:
+                  !track.isLocal &&
+                      workspace != null &&
+                      RustBridge.instance.playbackPermitProvider != null
+                  ? (source) => RustBridge.instance.acknowledgePlaybackSource(
+                      track,
+                      source,
+                      token: nativeToken,
+                    )
+                  : null,
+            ),
           );
         });
         _sourceTail = next.catchError((Object _) {});
@@ -1442,16 +1476,7 @@ class PlayerService {
       } catch (_) {
         if (token != _playToken) return;
         if (resolved.diagnostics['cacheHit'] != true) rethrow;
-        resolved = await _resolver.resolveDetailed(
-          track,
-          preferred: preferredQuality,
-          token: nativeToken,
-          fresh: true,
-          softwareFlac:
-              !kIsWeb &&
-              (defaultTargetPlatform == TargetPlatform.android ||
-                  defaultTargetPlatform == TargetPlatform.iOS),
-        );
+        resolved = await resolve(fresh: true);
         if (token != _playToken) return;
         await load();
       }
@@ -1461,7 +1486,7 @@ class PlayerService {
         category: 'playback',
         tag: 'Player',
         detail:
-            'source=${track.isLocal ? "local" : "online"}; route=${resolved.diagnostics["providerKind"]}; requestedQuality=${resolved.diagnostics["requestedQuality"]}; quality=${resolved.quality}; decoder=${resolved.source.audioInfo["decoder"]}; elapsedMs=${started.elapsedMilliseconds}; cache=${resolved.diagnostics["cacheHit"]}',
+            'request=$nativeToken; selection=$token; source=${track.isLocal ? "local" : "online"}; route=${resolved.diagnostics["providerKind"]}; requestedQuality=${resolved.diagnostics["requestedQuality"]}; quality=${resolved.quality}; decoder=${handler.audioInfo.value["decoder"]}; elapsedMs=${started.elapsedMilliseconds}; cache=${resolved.diagnostics["cacheHit"]}; resolveMs=${resolved.diagnostics["elapsedMs"]}',
       );
       sourceLoaded = true;
       _needsSelectedSource = false;

@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## iOS 点击播放后的网络等待（2026-10-20，修复已实现，有限主机验证通过，待 Apple/真机验证）
+
+- 本次提交修复 Rust FLAC / iOS Vorbis 共用 `RemoteReader` 的额外等待：此前每次先收满最多 256 KiB 的 Range 窗口才交给解码器；现在收到非空 HTTP 数据块即返回，复用未读完的响应，保留窗口缓存上限、Range 跳转、撤销和取消检查。受益范围是经过 Rust PCM 解码的远程歌曲，不能据此声称所有音源请求均已提速。
+- 新增本地暂停传输回归：源站发送足够完整帧后，在 224 KiB 暂停，消费者必须在释放剩余数据前取得真实 PCM；旧实现 2 秒截止失败，新实现通过。完整音频逐字节一致，同时检查请求次数，避免短读变成额外请求。这是确定性的弱网等待模拟，不是真机出声测速。
+- 正式版日志增加 Rust `Resolver` 的音源调用与 `prepareSource` 阶段耗时，以及 Flutter `PlayerTiming` 的 `resolveSource` / `resolveFreshSource`、`waitForPreviousLoad`、`loadSource`。通过原生 request 编号关联，记录成功与否；新增阶段日志不写 URL、请求头、插件返回内容或错误正文。加载完成记录包含解析耗时和实际播放器解码器；`loadSource` 是播放器加载/确认与发起播放耗时，不等于硬件首次出声。
+- 已通过：Rust `cargo test -p baka-ffi playback_tests --lib` 14 项；`D:/flutter/bin/flutter.bat test test/playback_loading_test.dart test/quality_resolver_test.dart test/app_log_test.dart` 14 项；`flutter analyze --no-pub lib/services/player_service.dart` 无问题。工具：Windows、共享 Flutter 3.47.7 / Dart 3.13.5、Rust 1.99.0。`cargo test -p baka-proxy --lib --test flac_pcm --test vorbis_pcm -- --skip truncated_frames --test-threads=1` 18 项通过、2 项外部样本 ignored、1 项显式过滤；覆盖完整 PCM、Range 跳转、取消、工作区撤销和 Vorbis。
+- 未关闭的主机问题：`truncated_frames_fail_instead_of_emitting_short_successful_pcm` 在截断 FLAC 时已报告解码错误，但 HTTP 客户端可能迟迟收不到连接结束；临时增加 5 / 15 秒客户端截止且拒绝把 timeout 当成功后可复现。切回 HEAD 的原读取器，同样出现 15 秒超时，确认不是本次逐块读取新引入；最终保留原测试，组合验证显式跳过此项，不能宣称截断响应验证通过。另有一次并行组合测试的多声道 EOF，单独重跑与最终顺序组合均通过，仍保留并行运行的偶发失败记录。
+- 待验证：Apple 构建、iPhone/iPad 正式版日志落盘、真实 Wi-Fi/蜂窝弱网的点击到出声与取消/跳转，以及 Vorbis 首包提速；当前没有本轮真机/系统版本或设备证据。既有 iOS parity、免费账户签名/续签限制仍按下方记录保留。已人工审阅 diff 与文档同步并通过 `git diff --check`；verify-change 脚本被其上级 `package.json` 的 ESM 设置阻断（`require is not defined`），未宣称该脚本执行通过。
+
 ## Mobile Release publication (2026-10-19, implemented; host validation passed)
 
 - Requested delivery: ARM64 APK, x86_64 APK and unsigned IPA only, with SHA256SUMS. AAB is removed from the Android release script. Signing checks remain in place.

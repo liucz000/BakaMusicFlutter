@@ -250,10 +250,32 @@ struct Request<'a> {
     preferred: String,
     software_flac: bool,
     guard: WorkspaceRequestGuard,
+    token: Option<u64>,
+    prefetch: bool,
     started: Instant,
     timings: Vec<Value>,
 }
 impl Request<'_> {
+    fn record_timing(&mut self, timing: Value) {
+        // Only native stage names, numbers and flags enter release diagnostics.
+        // Provider metadata, media URLs, headers and errors may contain secrets.
+        baka_logging::record(
+            "INFO",
+            "playback",
+            "Resolver",
+            "Playback resolution stage finished",
+            &json!({
+                "request": self.token,
+                "prefetch": self.prefetch,
+                "stage": timing["stage"],
+                "ms": timing["ms"],
+                "ok": timing["ok"],
+            })
+            .to_string(),
+        );
+        self.timings.push(timing);
+    }
+
     async fn call(
         &mut self,
         provider: &Value,
@@ -276,7 +298,7 @@ impl Request<'_> {
         .await
         .map_err(|_| format!("{entry} timed out"))
         .and_then(|r| r.map_err(|e| e.to_string()));
-        self.timings.push(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
+        self.record_timing(json!({"stage":entry,"provider":id,"ms":started.elapsed().as_millis(),"ok":result.is_ok()}));
         result
     }
     async fn try_track(&mut self, provider: &Value, raw: &Value) -> Result<Value, String> {
@@ -391,7 +413,7 @@ impl Request<'_> {
                     } else {
                         Ok(source)
                     };
-                    self.timings.push(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
+                    self.record_timing(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
                     match prepared {
                         Ok(mut source) => {
                             // Providers can fulfill a request at a lower quality
@@ -580,6 +602,8 @@ async fn resolve_admitted(
         preferred: preferred.to_owned(),
         software_flac: input["softwareFlac"] == true,
         guard: guard.clone(),
+        token,
+        prefetch: input["prefetch"] == true,
         started: Instant::now(),
         timings: Vec::new(),
     };

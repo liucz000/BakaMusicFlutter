@@ -116,6 +116,9 @@ struct Origin {
     bytes: Arc<Vec<u8>>,
     sent: Arc<AtomicUsize>,
     ignore_range: bool,
+    pause_after: Option<usize>,
+    resume: Arc<tokio::sync::Semaphore>,
+    requests: Arc<AtomicUsize>,
 }
 struct Server {
     url: String,
@@ -144,7 +147,7 @@ async fn serve(State(origin): State<Origin>, headers: HeaderMap) -> Response {
     } else {
         (a, b)
     };
-    origin.sent.fetch_add(b - a + 1, Ordering::SeqCst);
+    origin.requests.fetch_add(1, Ordering::SeqCst);
     let mut response = Response::builder()
         .status(if origin.ignore_range { 200 } else { 206 })
         .header("content-type", "audio/mpeg") // mislabelled CDN
@@ -156,14 +159,30 @@ async fn serve(State(origin): State<Origin>, headers: HeaderMap) -> Response {
         );
     }
     response
-        .body(Body::from(origin.bytes[a..=b].to_vec()))
+        .body(Body::from_stream(async_stream::stream! {
+            let split = origin.pause_after.map_or(b + 1, |n| (a + n).min(b + 1));
+            origin.sent.fetch_add(split - a, Ordering::SeqCst);
+            yield Ok::<_, std::io::Error>(origin.bytes[a..split].to_vec());
+            if split <= b {
+                let permit = origin.resume.acquire().await.unwrap();
+                permit.forget();
+                origin.sent.fetch_add(b + 1 - split, Ordering::SeqCst);
+                yield Ok(origin.bytes[split..=b].to_vec());
+            }
+        }))
         .unwrap()
 }
 async fn server(bytes: Vec<u8>, ignore_range: bool) -> Server {
+    gated_server(bytes, ignore_range, None).await
+}
+async fn gated_server(bytes: Vec<u8>, ignore_range: bool, pause_after: Option<usize>) -> Server {
     let origin = Origin {
         bytes: Arc::new(bytes),
         sent: Arc::new(AtomicUsize::new(0)),
         ignore_range,
+        pause_after,
+        resume: Arc::new(tokio::sync::Semaphore::new(0)),
+        requests: Arc::new(AtomicUsize::new(0)),
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/opaque", listener.local_addr().unwrap());
@@ -177,6 +196,48 @@ async fn server(bytes: Vec<u8>, ignore_range: bool) -> Server {
 }
 fn source(server: &Server) -> serde_json::Value {
     json!({"url":server.url,"headers":{"x-fixture":"required"}})
+}
+
+#[tokio::test]
+async fn pcm_starts_before_slow_origin_finishes_read_window() {
+    let (flac, pcm) = fixture(16384, 8, true);
+    // Enough complete frames to decode, but less than the 256 KiB HTTP window.
+    // Hold the remaining body until the consumer has received actual PCM.
+    let origin = gated_server(flac, false, Some(224 * 1024)).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let prepared = proxy.prepare_apple_playback(source(&origin)).await.unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let mut response = client
+        .get(prepared["url"].as_str().unwrap())
+        .header("range", "bytes=44-") // Exclude the synthetic WAV header.
+        .send()
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let first = tokio::time::timeout(std::time::Duration::from_secs(2), response.chunk()).await;
+    let sent_before_pcm = origin.origin.sent.load(Ordering::SeqCst);
+    origin.origin.resume.add_permits(16); // Also release the server on assertion failure.
+    let first = first
+        .expect("decoder waited for the unread window tail")
+        .unwrap()
+        .unwrap();
+    eprintln!(
+        "first PCM: {} ms, origin sent {} bytes",
+        started.elapsed().as_millis(),
+        sent_before_pcm
+    );
+    assert!(sent_before_pcm < 256 * 1024);
+    let mut actual = first.to_vec();
+    actual.extend_from_slice(&response.bytes().await.unwrap());
+    assert_eq!(actual, pcm);
+    assert_eq!(
+        origin.origin.requests.load(Ordering::SeqCst),
+        5,
+        "one header probe and four windows; short reads must reuse the response"
+    );
 }
 
 #[tokio::test]
