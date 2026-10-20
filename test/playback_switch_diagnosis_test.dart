@@ -97,7 +97,12 @@ class _Resolver extends QualityResolver {
       while (requests.length <= index) {
         await Future<void>.delayed(const Duration(milliseconds: 1));
       }
-    })().timeout(const Duration(seconds: 3));
+    })().timeout(
+      const Duration(seconds: 3),
+      onTimeout: () => throw StateError(
+        'Resolver request $index not entered; observed ${requests.length}',
+      ),
+    );
     return requests[index];
   }
 }

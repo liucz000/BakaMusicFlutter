@@ -69,12 +69,13 @@ impl From<String> for ScriptId {
 type LogSink = Arc<Mutex<Vec<String>>>;
 
 type CallWakers = Arc<Mutex<HashMap<u64, Waker>>>;
-struct RuntimeWake(Weak<Mutex<HashMap<u64, Waker>>>);
+struct RuntimeWake(Weak<Mutex<HashMap<u64, Waker>>>, AtomicU64);
 impl Wake for RuntimeWake {
     fn wake(self: Arc<Self>) {
         self.wake_by_ref();
     }
     fn wake_by_ref(self: &Arc<Self>) {
+        self.1.fetch_add(1, Ordering::Relaxed);
         if let Some(calls) = self.0.upgrade() {
             let wakers: Vec<_> = calls
                 .lock()
@@ -273,7 +274,10 @@ impl PluginHost {
         async move {
             let work = async move {
                 let mut driver = std::pin::pin!(driver);
-                let wake = Waker::from(Arc::new(RuntimeWake(Arc::downgrade(&calls))));
+                let wake = Waker::from(Arc::new(RuntimeWake(
+                    Arc::downgrade(&calls),
+                    AtomicU64::new(0),
+                )));
                 poll_fn(|cx| {
                     let idle = {
                         let mut calls = calls.lock().unwrap_or_else(|p| p.into_inner());
@@ -575,7 +579,14 @@ impl PluginHost {
         };
         let completion_calls = registration.calls.clone();
         let completion_id = registration.id;
-        self.context.with(move |ctx| {
+        // Register before context-lock acquisition, since another caller can
+        // execute our jobs while we wait for that lock.
+        let notifier = Arc::new(RuntimeWake(
+            Arc::downgrade(&self.call_wakers),
+            AtomicU64::new(0),
+        ));
+        let invocation = async {
+            self.context.with(move |ctx| {
             let _context = crate::call_scope::EnteredContext::new(&ctx, scope_id);
             let callback = Function::new(ctx.clone(), move |ok: bool, value: String| {
                 *completed.lock().unwrap_or_else(|p| p.into_inner()) = Some((ok, value));
@@ -592,9 +603,8 @@ impl PluginHost {
                 .map_err(|e| BakaError::js(id.as_str(), e.to_string()))?;
             Ok::<_, BakaError>(())
         }).await?;
-        // No JS Value lives across an await. Cancelling an FFI call must not
-        // free a Promise from another thread outside QuickJS's runtime lock.
-        let invocation = async {
+            // No JS Value lives across an await. Cancelling an FFI call must not
+            // free a Promise from another thread outside QuickJS's runtime lock.
             loop {
                 if let Some((ok, value)) = outcome.lock().unwrap_or_else(|p| p.into_inner()).take()
                 {
@@ -607,12 +617,20 @@ impl PluginHost {
                         ))
                     };
                 }
+                let observed = notifier.1.load(Ordering::Relaxed);
                 match self.runtime.execute_pending_job().await {
                     Ok(true) | Err(_) => continue,
                     Ok(false) => {
+                        // Lock acquisition may consume a wake while another
+                        // caller completes our result or advances native I/O.
+                        // Check progress again before parking.
                         let mut waiting = true;
                         poll_fn(|_| {
-                            if std::mem::take(&mut waiting) {
+                            if outcome.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+                                || notifier.1.load(Ordering::Relaxed) != observed
+                            {
+                                Poll::Ready(())
+                            } else if std::mem::take(&mut waiting) {
                                 Poll::Pending
                             } else {
                                 Poll::Ready(())
@@ -626,7 +644,7 @@ impl PluginHost {
         let mut invocation = std::pin::pin!(invocation);
         // QuickJS's internal scheduler has one root waker. Multiplex it across
         // FFI threads, so a finished/cancelled fast call cannot strand slow I/O.
-        let wake = Waker::from(Arc::new(RuntimeWake(Arc::downgrade(&self.call_wakers))));
+        let wake = Waker::from(notifier.clone());
         poll_fn(|cx| {
             registration
                 .calls

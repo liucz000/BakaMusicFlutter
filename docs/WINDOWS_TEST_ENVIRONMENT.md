@@ -1,5 +1,20 @@
 # Windows 检查环境
 
+## 构建缓存与临时盘空间（2026-10-20）
+
+两项 document_tree 失败在 `rust/` 下执行
+`cargo clean -p baka-local-library` 并重新编译后通过。行为与源码不符时，
+先排除旧构建产物，再重建并复制根目录 DLL；不要降低断言来适配旧二进制。
+
+系统 TEMP 盘空间不足可能导致 Dart 编译或大文件标签测试失败。可在仓库
+根目录仅为当前 PowerShell 进程设置临时目录，不改系统设置：
+
+```powershell
+New-Item -ItemType Directory -Path artifacts/test-temp -Force | Out-Null
+$env:TEMP = Join-Path (Get-Location) 'artifacts/test-temp'
+$env:TMP = $env:TEMP
+```
+
 以下是排查步骤，不应把所有测试失败都归因于环境。
 
 ## Flutter 回环连接

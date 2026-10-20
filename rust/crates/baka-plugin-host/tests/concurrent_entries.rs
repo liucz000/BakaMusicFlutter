@@ -2,6 +2,44 @@ use baka_plugin_host::PluginHost;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn contended_entries_and_cancelled_waiters_do_not_lose_progress() {
+    let host = std::sync::Arc::new(PluginHost::new("contended").await.unwrap());
+    host.load_script(
+        r#"let calls=0;module.exports={
+        value:async n=>{calls++;await new Promise(r=>setTimeout(r,1));return n},
+        count:()=>calls};"#,
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for round in 0..32 {
+            let mut tasks = Vec::new();
+            for index in 0..8 {
+                let host = host.clone();
+                tasks.push(tokio::spawn(async move {
+                    let value = round * 8 + index;
+                    assert_eq!(
+                        host.call_entry("value", &[json!(value)]).await.unwrap(),
+                        value
+                    );
+                }));
+            }
+            let args = [json!(-1)];
+            let cancelled = host.call_entry("value", &args);
+            let _ = tokio::time::timeout(Duration::ZERO, cancelled).await;
+            for _ in 0..8 {
+                assert!(host.call_entry("count", &[]).await.unwrap().is_number());
+            }
+            for task in tasks {
+                task.await.unwrap();
+            }
+        }
+    })
+    .await
+    .expect("contended entry progress was stranded");
+}
+
 #[tokio::test]
 async fn fast_entry_does_not_wait_for_slow_entry_or_clobber_its_result() {
     let host = PluginHost::new("concurrency").await.unwrap();

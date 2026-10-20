@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## 验证失败项修复（2026-10-20，本机回归通过；待 Apple/真机验证）
+
+- 本提交修复 QuickJS 调用唤醒竞态：从获取 context 锁之前就登记调用并使用多消费者唤醒器；执行 pending job 等待锁期间可能已消耗唤醒，进入等待前复查结果和唤醒序号，避免有进展却继续休眠。没有提高现有超时或改变请求取消边界。新增 32 轮并发入口/查询/取消交错回归，切歌测试超时提供具体 resolver 序号诊断。
+- 两项 document_tree 失败源于旧 Cargo 构建产物：`cargo clean -p baka-local-library` 后重编译，10 项全部通过，无业务代码修改。随后遇到系统 TEMP 空间不足导致 FLAC 标签测试和 Dart 编译失败，仅为本轮进程设置 `artifacts/test-temp` 后通过；未删除用户临时文件或修改系统环境。
+- Windows / Rust 1.99.0、共享 `D:\flutter`：重建并复制根目录 DLL；`cargo test -p baka-ffi --lib -- --test-threads=4` 322 通过、0 失败、5 忽略；`cargo test -p baka-plugin-host --test concurrent_entries --test entry_cancellation` 共 7 项通过。Flutter 生命周期/切歌三文件组合连续 5 轮共 15 项通过，随后原 10 文件完整串行组合 13 项全部通过。以上关闭本轮已列出的本机失败项，仍有原有 dead_code 警告。Apple 编译、真机弱网验证、既有 parity 欠账及免费账户签名/续签限制仍待执行，不能据此声称 iOS 真机性能改善已验证。
+
+下方为修复前记录；本节结果取代之前的未关闭测试状态。
+
 ## 元数据字段保留及歌词取消修复（2026-10-20，已实现；验证仍有未关闭项，待 Apple/真机验证）
 
 - 元数据字段保护已提交 `5f0503c`；本提交完成歌词生命周期修复和临时诊断日志清理。Windows / Rust 1.99.0：`cargo test -p baka-ffi lyric_request --lib` 7 项通过，metadata_request 6 项、playback 17 项通过；新歌词 socket 关闭/重试与元数据生命周期两文件串行 2 项通过；桌面歌词、蓝牙启动、下载歌词、切歌四文件共 5 项通过。8 个改动 Dart 文件 analyze 无问题，43 个公开 C ABI 检查通过。
