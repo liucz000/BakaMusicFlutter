@@ -55,15 +55,22 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     super.dispose();
   }
 
-  Widget _workspace(WorkspaceMode mode) => NavigatorPopHandler<Object?>(
-    enabled: mode == _mode,
-    onPopWithResult: (result) {
-      if (mode == _mode) {
-        // Respect dialogs, PopScope vetoes and local tab history. A forced
-        // pop can remove the workspace base route and leave an empty Navigator.
-        _navigators[mode.index].currentState!.maybePop(result);
-      }
-    },
+  Widget _workspace(WorkspaceMode mode) => ListenableBuilder(
+    // RetainedTabView freezes the outgoing child's configuration. Subscribe
+    // inside that retained subtree so its back handler is disabled immediately,
+    // even while its Navigator and route history remain mounted offstage.
+    listenable: widget.runtime,
+    builder: (context, child) => NavigatorPopHandler<Object?>(
+      enabled: mode == widget.runtime.mode,
+      onPopWithResult: (result) {
+        if (mode == widget.runtime.mode) {
+          // Respect dialogs, PopScope vetoes and local tab history. A forced
+          // pop can remove the workspace base route and leave an empty Navigator.
+          _navigators[mode.index].currentState!.maybePop(result);
+        }
+      },
+      child: child!,
+    ),
     child: Navigator(
       key: _navigators[mode.index],
       onGenerateRoute: (settings) {

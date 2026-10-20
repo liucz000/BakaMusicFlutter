@@ -626,3 +626,12 @@ Schema v11 新增 `removed_sources(kind, grant_ref)` 持久化主动移除意图
 `commit_directory_batch` 的成功最终事务以 `source_id + seen_generation` 同步本轮音乐集合：新增／更新已识别歌曲，清理未再识别的旧歌曲及关联收藏、歌单成员和派生索引；保留已有歌曲 ID、歌单容器、其他来源和当前播放队列，不删除源文件。包含完整空目录、历史误收非音频及旧缺失记录。扫描规则保持真实音频识别、隐藏目录／.nomedia 排除。
 
 只有完整枚举、来源可用、generation／sequence 有效的最终批次可清理；部分、取消、暂停、失败、过期及权限丢失均保留旧记录。清理与最终批次／checkpoint 处于同一 SQLite immediate transaction，失败回滚，成功重复提交不重复改变结果。通用 `commit_batch` 保持缺失标记，用于非完整目录快照。Flutter 仅在扫描完成后通知收藏和歌单刷新，不承担匹配或删除策略。
+
+
+### 2026-10-21 - Android home system-back regression
+
+- Acceptance: after dismissing a dialog or returning from a secondary page/tab, Home back reaches the platform to background the task; hidden workspaces must not consume it.
+- LocalWorkspaceShell publishes NavigationNotification after tab-history updates, including history consumed by system back. LocalHistoryEntry alone does not refresh NavigatorPopHandler.
+- WorkspaceShell listens to runtime mode inside each retained subtree so frozen outgoing children immediately disable their back interceptor. Retained routes and drafts remain intact; forwarding continues to use maybePop.
+- Host validation: workspace_shell_test plus the three mandatory navigation regression suites pass; targeted Dart analysis passes. Local shell navigation/layout tests pass; the independent local settings grouping test fails its language-row BakaCard assertion without mounting either changed shell.
+- Device evidence pending: no Android device connected. The supplied ALN-AL80 log has no direct back-dispatch trace; its vendor view errors do not establish causality. Verify physical three-button back after popup dismissal, tab return and both workspace switches.

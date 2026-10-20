@@ -76,6 +76,17 @@ class _LocalWorkspaceShellState extends State<LocalWorkspaceShell> {
       _tabHistory = entry;
       _route!.addLocalHistoryEntry(entry);
     }
+    // LocalHistoryEntry changes do not emit NavigationNotification on their
+    // own. Refresh the enclosing NavigatorPopHandler after route state and
+    // popup vetoes have settled so system back can reach this tab history.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _route?.isCurrent != true) return;
+      NavigationNotification(
+        canHandlePop:
+            _route!.canPop ||
+            _route!.popDisposition == RoutePopDisposition.doNotPop,
+      ).dispatch(context);
+    });
   }
 
   @override

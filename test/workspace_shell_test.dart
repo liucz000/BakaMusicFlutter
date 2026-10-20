@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_miuix/miuix.dart';
 
+import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/services/workspace_runtime.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:baka_music/services/workspace_startup.dart';
@@ -160,6 +163,140 @@ class EditorState extends State<Editor> {
 }
 
 void main() {
+  testWidgets('home back reaches the platform after switching workspaces', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final owner = Harness();
+    await owner.mount(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+    await tester.tap(find.text('local detail'));
+    await tester.pumpAndSettle();
+    await owner.runtime.unlock(confirmed: true);
+    await owner.mode(tester, WorkspaceMode.online);
+    calls.clear();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+    expect(find.byKey(const ValueKey('online-base')), findsOneWidget);
+    // A dialog must consume one back, and the following back must reach the OS
+    // even though the hidden local Navigator still has a detail route.
+    calls.clear();
+    final dialog = showDialog<void>(
+      context: tester.element(find.byKey(const ValueKey('online-input'))),
+      useRootNavigator: false,
+      builder: (_) => const AlertDialog(content: Text('Workspace dialog')),
+    );
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await dialog;
+    expect(find.text('Workspace dialog'), findsNothing);
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+
+    // Reverse the roles: retained online details must not block local Home.
+    await tester.tap(find.text('online detail'));
+    await tester.pumpAndSettle();
+    await owner.mode(tester, WorkspaceMode.local);
+    expect(find.byKey(const ValueKey('local-detail')), findsOneWidget);
+    calls.clear();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('local-base')), findsOneWidget);
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+    await owner.finish(tester);
+  });
+
+  testWidgets('local tab history cannot intercept online home back', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    final owner = Harness();
+    await owner.mount(
+      tester,
+      wrap: (child) => MiuixSystemTheme(child: child),
+      localBuilder: (_) => LocalWorkspaceShell(
+        miniPlayer: const SizedBox.shrink(),
+        pageBuilder: (_, index, _) => Center(child: Text('local tab $index')),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('local-navigation-rail-3')));
+    await tester.pumpAndSettle();
+    final settingsDialog = showDialog<void>(
+      context: tester.element(find.text('local tab 3')),
+      useRootNavigator: false,
+      builder: (_) => const AlertDialog(content: Text('Local settings dialog')),
+    );
+    await tester.pumpAndSettle();
+    calls.clear();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await settingsDialog;
+    expect(find.text('Local settings dialog'), findsNothing);
+    expect(find.text('local tab 3'), findsOneWidget);
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), isEmpty);
+    // Manual tab selection back to Home must clear the outer back interceptor.
+    await tester.tap(find.byKey(const ValueKey('local-navigation-rail-0')));
+    await tester.pumpAndSettle();
+    calls.clear();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+    await tester.tap(find.byKey(const ValueKey('local-navigation-rail-3')));
+    await tester.pumpAndSettle();
+    await owner.runtime.unlock(confirmed: true);
+    await owner.mode(tester, WorkspaceMode.online);
+    calls.clear();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+    await owner.mode(tester, WorkspaceMode.local);
+    expect(find.text('local tab 3'), findsOneWidget);
+    calls.clear();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('local tab 0'), findsOneWidget);
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'SystemNavigator.pop'), hasLength(1));
+    await owner.finish(tester);
+  });
+
   testWidgets(
     'workspace back respects the base route veto instead of popping it',
     (tester) async {
