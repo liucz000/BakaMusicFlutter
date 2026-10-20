@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:baka_music/l10n/app_locale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -79,7 +81,7 @@ class MiniPlayerBar extends StatelessWidget {
                               child: Transform.translate(
                                 offset: Offset(offset, 0),
                                 child: Opacity(
-                                  opacity: 1 - offset.abs() / 160,
+                                  opacity: 1 - offset.abs() / 240,
                                   child: Row(
                                     children: [
                                       TrackArtwork(
@@ -225,8 +227,22 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
   double _startPosition = 0;
   double _displacement = 0;
   double _dragOrigin = 0;
-  double _direction = 1;
+  double? _pendingDirection;
+  Timer? _pendingSwipe;
   bool _reducedMotion = false;
+
+  bool get _isActive =>
+      TickerMode.valuesOf(context).enabled &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
+  void _resetMotion() {
+    _pendingSwipe?.cancel();
+    _pendingDirection = null;
+    _displacement = 0;
+    _dragOrigin = 0;
+    _motion.stop();
+    _motion.value = 0;
+  }
 
   @override
   void initState() {
@@ -238,23 +254,21 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reducedMotion = MediaQuery.disableAnimationsOf(context);
-    if (_reducedMotion) {
-      _motion.stop();
-      _motion.value = 0;
-    }
+    if (_reducedMotion || !_isActive) _resetMotion();
   }
 
   @override
   void didUpdateWidget(PlayerTrackSwipeSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.enabled) {
-      _displacement = 0;
-      _motion.stop();
-      _motion.value = 0;
+      _resetMotion();
     } else if (oldWidget.contentKey != widget.contentKey) {
-      _displacement = 0;
-      _motion.stop();
-      _motion.value = _reducedMotion ? 0 : -_direction * 64;
+      // A playback snapshot is not a swipe. In particular, covered routes may
+      // receive their latest snapshot only when they become visible again.
+      final direction = _pendingDirection;
+      final animate = direction != null && !_reducedMotion && _isActive;
+      _resetMotion();
+      _motion.value = animate ? -direction * 32 : 0;
       _settle();
     }
   }
@@ -270,8 +284,8 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
     }
     _motion.animateTo(
       0,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutQuart,
     );
   }
 
@@ -282,6 +296,7 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
 
   @override
   void dispose() {
+    _pendingSwipe?.cancel();
     _motion.dispose();
     super.dispose();
   }
@@ -294,6 +309,8 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
       onHorizontalDragStart: widget.enabled
           ? (details) {
               _motion.stop();
+              _pendingSwipe?.cancel();
+              _pendingDirection = null;
               _dragOrigin = _motion.value;
               _startPosition = details.globalPosition.dx;
               _displacement = 0;
@@ -303,10 +320,9 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
           ? (details) {
               _displacement = details.globalPosition.dx - _startPosition;
               if (!_reducedMotion) {
-                _motion.value = (_dragOrigin + _displacement * .65).clamp(
-                  -64.0,
-                  64.0,
-                );
+                final distance = _dragOrigin + _displacement * .65;
+                // Continuous resistance avoids a hard stop on longer drags.
+                _motion.value = distance / (1 + distance.abs() / 64);
               }
             }
           : null,
@@ -315,12 +331,18 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
               final displacement = _displacement;
               _displacement = 0;
               _settle();
-              if (displacement <= -48) {
-                _direction = -1;
-                widget.onPrevious();
-              } else if (displacement >= 48) {
-                _direction = 1;
-                widget.onNext();
+              if (displacement.abs() >= 48) {
+                _pendingDirection = displacement.sign;
+                // Failed/no-op requests must not animate an unrelated later
+                // selection. Keep a short window for asynchronous snapshots.
+                _pendingSwipe = Timer(const Duration(seconds: 2), () {
+                  _pendingDirection = null;
+                });
+                if (displacement < 0) {
+                  widget.onPrevious();
+                } else {
+                  widget.onNext();
+                }
               }
             }
           : null,

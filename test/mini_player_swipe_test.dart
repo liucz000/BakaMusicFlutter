@@ -207,6 +207,7 @@ void main() {
       expect(find.text('Track ${direction.toInt()}'), findsOneWidget);
       final initial = tester.getTopLeft(content).dx - origin.dx;
       expect(initial * direction, lessThan(0));
+      expect(initial.abs(), lessThanOrEqualTo(32));
       await tester.pump(const Duration(milliseconds: 80));
       final intermediate = tester.getTopLeft(content).dx - origin.dx;
       expect(intermediate.abs(), greaterThan(0));
@@ -298,6 +299,73 @@ void main() {
     expect(tester.getTopLeft(content), origin);
     expect(next, 1);
   });
+
+  testWidgets('external track changes stay still, including after a swipe', (
+    tester,
+  ) async {
+    await mount(tester, changeTrack: true);
+    final content = find.byKey(const Key('moving-content'));
+    final origin = tester.getTopLeft(content);
+    selection.value = 1;
+    await tester.pump();
+    expect(tester.getTopLeft(content), origin);
+    expect(tester.hasRunningAnimations, isFalse);
+    await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+    await tester.pumpAndSettle();
+    selection.value = 3;
+    await tester.pump();
+    expect(tester.getTopLeft(content), origin);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('unfulfilled swipe cannot animate an unrelated later selection', (
+    tester,
+  ) async {
+    await mount(tester);
+    final content = find.byKey(const Key('moving-content'));
+    final origin = tester.getTopLeft(content);
+    await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+    await tester.pump(const Duration(seconds: 3));
+    selection.value = 1;
+    await tester.pump();
+    expect(tester.getTopLeft(content), origin);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets(
+    'returning from a page without a minibar shows current track at rest',
+    (tester) async {
+      await mount(tester);
+      final content = find.byKey(const Key('moving-content'));
+      final origin = tester.getTopLeft(content);
+      // Also cover a swipe whose request has not produced a new snapshot yet.
+      await tester.drag(find.byKey(const Key('player')), const Offset(100, 0));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              const Scaffold(body: Text('Collection without minibar')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      selection.value = 1;
+      await tester.pump();
+      navigator.pop();
+      await tester.pump();
+      final translation = find
+          .ancestor(of: content, matching: find.byType(Transform))
+          .first;
+      expect(tester.widget<Transform>(translation).transform.storage[12], 0);
+      await tester.pump(const Duration(milliseconds: 80));
+      // The route itself can move during pop; the minibar's own transform must
+      // remain at rest even in the intermediate route frames.
+      expect(tester.widget<Transform>(translation).transform.storage[12], 0);
+      await tester.pumpAndSettle();
+      expect(find.text('Track 1'), findsOneWidget);
+      expect(tester.getTopLeft(content), origin);
+      expect(tester.hasRunningAnimations, isFalse);
+    },
+  );
 
   testWidgets(
     'clearing playback during a drag resets motion and skips action',
