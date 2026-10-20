@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## 插件调用取消后 HTTP 仍存活（2026-10-20，主机已复现，尚未修复）
+
+- 新确认的生命周期缺口：`call_entry_inner` 的 Rust waiter 取消后，`CallRegistration` 只移除 waker、唤醒其余调用，没有把取消信号传播给该调用创建的 JS Promise / Axios / LX HTTP。播放取源的 3 秒尝试超时、30 秒总预算及切歌 generation 都会丢弃外层 future；不能据此断言插件内部 HTTP 已取消。已有 LX 显式取消函数与工作区撤权测试不覆盖这个入口生命周期。
+- 已新增独立离线复现 `rust/crates/baka-plugin-host/examples/diagnose_cancelled_entry.rs`。在 `rust/` 执行 `cargo run -p baka-plugin-host --example diagnose_cancelled_entry`：本地服务器立即返回 HTTP 200 响应头、暂停 body，确认请求已发出后使外层 waiter 在 50 ms 超时并实际 drop；保留共享 host/driver，继续执行无网络的另一入口。Axios 与 LX 均观测到 `outerTimedOut=true`、`connectionRetainedAfterDeadline=true`（服务器在约 700 ms 仍未收到断连），Axios 也观测到 `followupDispatchedAfterDeadline=true`。此前延迟响应头的变体中，Axios/LX 都曾观测到取消后第二个请求；后续请求是否在有限窗口内出现受调度影响，false 不是已确认取消的证据。
+- 诊断每轮只在 loopback 发两个固定请求，不使用用户 URL、凭据或真实音源。额外记录 `activeCallTimeouts` 和 JS 阶段；观察窗口有限，每轮总截止 8 秒，不将这段模拟耗时当作用户真机提速或网络压力数据。本机 Windows / Rust 1.99.0 已编译并运行，最终响应体暂停场景中两路的活动入口超时计数均为 0；格式及 diff 检查通过。本次提交只交付问题定位和复现程序，没有修改生产取消策略，也没有把诊断命令退出成功写作缺陷修复通过。
+- 修复必须给每次插件入口建立独立原生 I/O 生命周期，并跨 JS await/回调继承：超时/切歌后关闭所属 socket、禁止旧调用后续请求，同时保留同 host 的歌词、详情、其他入口与独立 LX 后台任务。全局取消或关闭整个 host 会误伤并发工作，尚未采用；仅取消第一次 HTTP 也不能覆盖 await 后的重试。验收需覆盖 Axios/LX、等待响应头/响应体、跨 await 重试、另一个并发调用完成、后台任务，以及工作区撤权。
+- Apple 编译与真机连续切歌/弱网证据尚缺；原用户日志不足以将该缺口和某次超时一一对应。此问题作为未关闭网络待办保留；既有 iOS parity 与免费账户签名/续签限制不变。
+
 ## 播放/歌词重试覆盖音质凭据（2026-10-20，已修复，主机验证通过，待真机验证）
 
 - 确认首次取源失败、等待 `getMusicInfo` 后重试的路径对歌曲详情执行浅合并。详情仅返回音质大小或空字段时，原有 `qualities[quality].hash` / `source[quality].url` 会被整块覆盖，使已补齐 token 的第二次取源仍失败，可能继续降级/跨源回退。歌词元数据补全重试存在同类覆盖问题；歌词原路径还允许详情覆盖 platform。
