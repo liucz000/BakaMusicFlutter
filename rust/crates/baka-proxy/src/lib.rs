@@ -583,7 +583,21 @@ async fn discover(
     src: &Url,
     headers: &HeaderMap,
 ) -> Result<(Vec<u8>, Vec<u8>, u64, u64)> {
-    let (probe, total) = fetch(client, src, headers, 0, 256 * 1024, MAX_LAYOUT).await?;
+    // A range is an upper bound, not a minimum startup buffer. A slow origin
+    // may already have supplied ftyp/moov/mdat while the rest of this window
+    // is unrelated audio or padding. Parse the first chunk immediately; the
+    // box walker below requests exact missing headers/layouts when necessary.
+    let (mut response, total, _) = upstream(client, src, headers, 0, 256 * 1024 - 1).await?;
+    let probe = response
+        .chunk()
+        .await
+        .map_err(|_| "Layout read failed")?
+        .ok_or("Truncated layout response")?;
+    if probe.len() as u64 > MAX_LAYOUT {
+        return Err("Layout response exceeds limit".into());
+    }
+    let probe = probe.slice(..probe.len().min(256 * 1024));
+    drop(response);
     let mut offset = 0u64;
     let mut ftyp = None;
     let mut moov = None;

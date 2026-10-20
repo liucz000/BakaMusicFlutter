@@ -1,5 +1,12 @@
 # iOS 开发状态（持续更新）
 
+## CENC 文件结构探测额外缓冲（2026-10-20，已修复，主机验证通过，待真机验证）
+
+- 确认 CENC 加密媒体在 `discover` 阶段固定等满 256 KiB 初始 Range，即便 ftyp/moov/mdat 结构已到达，仍会等待后续无关音频或填充数据。此路径不同于先前修复的 FLAC/Vorbis `RemoteReader`。现在收到首个响应块即解析，沿用既有 box walker 按需补读缺失头部/布局；保留媒体大小、Range、MP4 box、密钥、工作区取消与解密检查。
+- 本地 HTTP 回归：提供完整布局所在的前 8 KiB 后永久暂停，旧代码超过 2 秒测试期限；本次提交通过，且实际解密输出与固定向量逐字节一致。覆盖 moov 在文件头/尾、首响应仅 3 字节后暂停再通过独立 Range 补读、HEAD、普通/跨边界/尾部 Range。另有既有忽略 Range 与 CENC subsample/常量 IV 用例继续通过。收益仅针对模拟条件，不是 iPhone 网络提速实测；首块碎片过小时可能增加补读请求。
+- Windows / Rust 1.99.0：`cargo test -p baka-proxy -- --test-threads=1` 39 项通过、3 项外部授权样本 ignored；`cargo test -p baka-ffi playback_tests --lib` 15 项通过（既有 video_download 测试辅助函数 dead_code 警告）。改动文件 rustfmt 与 diff 检查通过。已人工审阅源码/测试 diff；verify-change 使用此前说明的临时 CommonJS loader 执行暂存检查，不依赖其新增/删除行数统计。
+- 未进行 Apple 编译、iPhone/iPad 安装、真实 CENC CDN 弱网/切歌/拖动复测。用户原日志缺少格式/布局及分段耗时证据，不能断言其中某次慢请求由此造成。既有 iOS parity 和免费账户签名/续签限制保持待验。
+
 ## LX 探测丢失音源请求头（2026-10-20，已修复，主机验证通过，待真机验证）
 
 - 确认 LX 返回的 `headers` / `userAgent` 仅供实际播放使用，探测只拿 URL 并写死 User-Agent。要求 Authorization / Referer / 专用 UA 的有效音源因此可能被探测成 403，再刷新 URL、降级或跨源回退。本次提交统一 Rust 探测和媒体代理的请求头解析，保留媒体头优先于 `userAgent` 的规则；原生仍控制 Host / Range / 压缩及连接分帧，探测固定 `bytes=0-1`，不记录请求头或凭据。

@@ -60,7 +60,7 @@ async fn origin_get(
     Path(mode): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    origin.calls.fetch_add(1, Ordering::SeqCst);
+    let call = origin.calls.fetch_add(1, Ordering::SeqCst);
     if headers.get("x-media-token").and_then(|v| v.to_str().ok()) != Some("fixture-secret") {
         return Response::builder().status(403).body(Body::empty()).unwrap();
     }
@@ -87,9 +87,25 @@ async fn origin_get(
         );
     }
     let body = origin.bytes[a..=b].to_vec();
+    let length = body.len();
+    let prefix = if mode == "fragmented.m4a" && call == 0 {
+        Some(3)
+    } else if mode == "stalled.m4a" && length > 8192 {
+        Some(8192)
+    } else {
+        None
+    };
+    let body = if let Some(prefix) = prefix {
+        Body::from_stream(async_stream::stream! {
+            yield Ok::<_, std::io::Error>(axum::body::Bytes::copy_from_slice(&body[..prefix]));
+            std::future::pending::<()>().await;
+        })
+    } else {
+        Body::from(body)
+    };
     response
-        .header("content-length", body.len())
-        .body(Body::from(body))
+        .header("content-length", length)
+        .body(body)
         .unwrap()
 }
 
@@ -228,6 +244,35 @@ fn cenc_file(row: &Value, tail_moov: bool) -> (Vec<u8>, Vec<u8>) {
     let mut expected = bytes(&row["header"]);
     expected.extend_from_slice(&bytes(&full["out"]));
     (file, expected)
+}
+
+#[tokio::test]
+async fn cenc_discovery_finishes_before_origin_fills_the_probe_window() {
+    let proxy = MediaProxy::start().await.unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let row = &vectors()["cenc"][0];
+    for tail in [false, true] {
+        let (mut file, expected) = cenc_file(row, tail);
+        // All required boxes fit in the immediate 8 KiB prefix. The rest is
+        // unrelated padding that a slow CDN deliberately never delivers.
+        file.extend_from_slice(&(256u32 * 1024).to_be_bytes());
+        file.extend_from_slice(b"free");
+        file.resize(file.len() + 256 * 1024 - 8, 0);
+        for mode in ["stalled.m4a", "fragmented.m4a"] {
+            let server = start(file.clone()).await;
+            let mut input = source(&server, mode);
+            input["cek"] = row["cek"].clone();
+            let resolved =
+                tokio::time::timeout(std::time::Duration::from_secs(2), proxy.resolve(input))
+                    .await
+                    .expect("CENC discovery waited for unrelated media/padding")
+                    .unwrap();
+            verify(&client, resolved["url"].as_str().unwrap(), &expected).await;
+        }
+    }
 }
 
 #[tokio::test]
