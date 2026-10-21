@@ -3,6 +3,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import '../adaptive/adaptive_layout.dart';
 import '../wallpaper/theme_wallpaper.dart';
+import 'workspace_top_app_bar.dart';
 
 /// The same collapsing header, wallpaper and scroll contract in both workspaces.
 class WorkspacePageScaffold extends StatefulWidget {
@@ -62,7 +63,7 @@ class _WorkspacePageScaffoldState extends State<WorkspacePageScaffold> {
                 navigationIcon: widget.navigationIcon,
               ),
             )
-          : MiuixTopAppBar(
+          : WorkspaceTopAppBar(
               title: widget.title,
               subtitle: widget.subtitle,
               color: wallpaper

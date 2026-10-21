@@ -17,6 +17,7 @@ import 'package:baka_music/ui/adaptive/adaptive_layout.dart';
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
 import 'package:baka_music/widgets/glass_dock.dart';
 import 'package:baka_music/services/local_library_service.dart';
+import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -523,7 +524,7 @@ void main() {
             final field = tester.widget<TextField>(search);
             final restingGeometry = tester.getRect(search);
             final restingPlayer = tester.getRect(find.text('player'));
-            final header = find.byType(MiuixTopAppBar);
+            final header = find.byType(WorkspaceTopAppBar);
             expect(find.byType(MiuixSmallTopAppBar), findsNothing);
             expect(
               header,

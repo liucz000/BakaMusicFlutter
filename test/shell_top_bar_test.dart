@@ -12,6 +12,7 @@ import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
+import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -125,7 +126,7 @@ search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
   };
 
   void expectNoTopBar(WidgetTester tester, int index, {double safeTop = 0}) {
-    expect(find.byType(MiuixTopAppBar), findsNothing);
+    expect(find.byType(WorkspaceTopAppBar), findsNothing);
     expect(find.byType(MiuixSmallTopAppBar), findsNothing);
     expect(pagePadding(tester, index).top, safeTop);
     expect(tester.takeException(), isNull);
@@ -175,7 +176,7 @@ search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
         final inset = pagePadding(tester, 1).top;
         final state = tester.state(find.byType(SearchPage));
         void check() {
-          expect(find.byType(MiuixTopAppBar), findsOneWidget);
+          expect(find.byType(WorkspaceTopAppBar), findsOneWidget);
           expect(find.byType(MiuixSmallTopAppBar), findsNothing);
           expect(pagePadding(tester, 1).top, inset);
           expect(tester.getTopLeft(input).dy, closeTo(top, .01));
@@ -258,7 +259,7 @@ search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
     for (var index = 0; index < titles.length; index++) {
       await selectTab(tester, index);
       states.add(tester.state(find.byType(pageTypes[index])));
-      expect(find.byType(MiuixTopAppBar), findsOneWidget);
+      expect(find.byType(WorkspaceTopAppBar), findsOneWidget);
       expect(pagePadding(tester, index).top, greaterThan(safe.top));
     }
 
@@ -277,7 +278,7 @@ search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
       await selectTab(tester, index);
       expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
       expect(find.byTooltip(titles[index]), findsOneWidget);
-      expect(find.byType(MiuixTopAppBar), findsOneWidget);
+      expect(find.byType(WorkspaceTopAppBar), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
 
@@ -285,7 +286,7 @@ search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
     for (var index = 0; index < titles.length; index++) {
       await selectTab(tester, index);
       expect(tester.state(find.byType(pageTypes[index])), same(states[index]));
-      expect(find.byType(MiuixTopAppBar), findsOneWidget);
+      expect(find.byType(WorkspaceTopAppBar), findsOneWidget);
       expect(pagePadding(tester, index).top, greaterThan(safe.top));
       expect(tester.takeException(), isNull);
     }

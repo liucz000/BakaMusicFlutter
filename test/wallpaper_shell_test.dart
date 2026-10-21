@@ -12,6 +12,7 @@ import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
 import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:baka_music/ui/wallpaper/wallpaper_settings.dart';
+import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -151,8 +152,8 @@ void main() {
         )) {
           expect(scaffold.containerColor, Colors.transparent);
         }
-        for (final bar in tester.widgetList<MiuixTopAppBar>(
-          find.byType(MiuixTopAppBar),
+        for (final bar in tester.widgetList<WorkspaceTopAppBar>(
+          find.byType(WorkspaceTopAppBar),
         )) {
           expect(bar.color, Colors.transparent);
           expect(bar.blurred, isTrue);

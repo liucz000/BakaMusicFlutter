@@ -1,4 +1,5 @@
 import 'package:baka_music/ui/shell/workspace_page_scaffold.dart';
+import 'package:baka_music/ui/shell/workspace_top_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,19 +43,19 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byType(MiuixTopAppBar), findsOneWidget);
+        expect(find.byType(WorkspaceTopAppBar), findsOneWidget);
         await tester.drag(find.byType(ListView), const Offset(0, -350));
         await tester.pumpAndSettle();
         expect(scroll.offset, greaterThan(0));
         expect(tester.takeException(), isNull);
         tester.view.physicalSize = const Size(844, 390);
         await tester.pumpAndSettle();
-        expect(find.byType(MiuixTopAppBar), findsNothing);
+        expect(find.byType(WorkspaceTopAppBar), findsNothing);
         expect(scroll.offset, greaterThan(0));
         expect(tester.takeException(), isNull);
         tester.view.physicalSize = const Size(390, 844);
         await tester.pumpAndSettle();
-        expect(find.byType(MiuixTopAppBar), findsOneWidget);
+        expect(find.byType(WorkspaceTopAppBar), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       });
