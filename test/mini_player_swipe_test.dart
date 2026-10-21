@@ -54,32 +54,29 @@ void main() {
                       child: Row(
                         children: [
                           Expanded(
-                            child: ClipRect(
-                              child: Transform.translate(
-                                offset: Offset(offset, 0),
-                                child: MiniPlayerTrackTransition(
-                                  contentKey: selection.value,
-                                  animate:
-                                      naturalTransitions && !swipeTransition,
-                                  child: ColoredBox(
-                                    key: const Key('moving-content'),
-                                    color: Colors.blue,
-                                    child: Row(
-                                      children: [
-                                        const SizedBox(
-                                          key: Key('artwork'),
-                                          width: 48,
-                                          height: 48,
-                                        ),
-                                        Expanded(
-                                          child: Center(
-                                            child: Text(
-                                              'Track ${selection.value}',
-                                            ),
+                            child: PlayerTrackSwipeContent(
+                              offset: offset,
+                              child: MiniPlayerTrackTransition(
+                                contentKey: selection.value,
+                                animate: naturalTransitions && !swipeTransition,
+                                child: ColoredBox(
+                                  key: const Key('moving-content'),
+                                  color: Colors.blue,
+                                  child: Row(
+                                    children: [
+                                      const SizedBox(
+                                        key: Key('artwork'),
+                                        width: 48,
+                                        height: 48,
+                                      ),
+                                      Expanded(
+                                        child: Center(
+                                          child: Text(
+                                            'Track ${selection.value}',
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -225,6 +222,17 @@ void main() {
         await tester.pump();
         final first = tester.getTopLeft(content).dx;
         expect(first - origin.left, closeTo(direction * 90, .01));
+        double opacity() => tester
+            .widget<Opacity>(
+              find
+                  .descendant(
+                    of: find.byType(PlayerTrackSwipeContent),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity;
+        expect(opacity(), closeTo(1 - 90 / 160, .001));
         await gesture.moveBy(Offset(direction * 80, 0));
         await tester.pump();
         expect(
@@ -234,6 +242,7 @@ void main() {
         await gesture.moveBy(Offset(direction * 130, 0));
         await tester.pump();
         final cover = tester.getRect(artwork);
+        expect(opacity(), 0);
         if (direction < 0) {
           expect(cover.right, lessThanOrEqualTo(origin.left));
         } else {
@@ -243,6 +252,7 @@ void main() {
         await gesture.cancel();
         await tester.pumpAndSettle();
         expect(tester.getRect(content), origin);
+        expect(opacity(), 1);
         expect(previous + next, 0);
         expect(tester.takeException(), isNull);
       },
@@ -266,16 +276,26 @@ void main() {
       final initial = tester.getTopLeft(content).dx - origin.dx;
       expect(initial * direction, lessThan(0));
       expect(initial.abs(), lessThanOrEqualTo(64));
+      final fade = find
+          .descendant(
+            of: find.byType(PlayerTrackSwipeContent),
+            matching: find.byType(Opacity),
+          )
+          .first;
+      final initialOpacity = tester.widget<Opacity>(fade).opacity;
+      expect(initialOpacity, closeTo(.6, .001));
       await tester.pump(const Duration(milliseconds: 80));
       final intermediate = tester.getTopLeft(content).dx - origin.dx;
       expect(intermediate.abs(), greaterThan(0));
       expect(intermediate.abs(), lessThan(initial.abs()));
+      expect(tester.widget<Opacity>(fade).opacity, greaterThan(initialOpacity));
       expect(
         tester.getTopLeft(find.byTooltip('Playback control')),
         controlOrigin,
       );
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(content), origin);
+      expect(tester.widget<Opacity>(fade).opacity, 1);
       expect(previous + next, 1);
       expect(taps, 0);
     });

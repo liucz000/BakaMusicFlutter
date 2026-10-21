@@ -78,64 +78,62 @@ class MiniPlayerBar extends StatelessWidget {
                       child: Row(
                         children: [
                           Expanded(
-                            child: ClipRect(
-                              child: Transform.translate(
-                                offset: Offset(offset, 0),
-                                child: MiniPlayerTrackTransition(
-                                  contentKey: current == null
-                                      ? null
-                                      : (current.platform, current.id),
-                                  animate: !swipeTransition,
-                                  child: Row(
-                                    children: [
-                                      TrackArtwork(
-                                        url: current?.artwork,
-                                        size: compact ? 40 : 48,
-                                        radius: compact ? 14 : 24,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              current?.title ?? tr("播放队列"),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w600,
-                                                color: colors.onSurface,
-                                              ),
+                            child: PlayerTrackSwipeContent(
+                              offset: offset,
+                              child: MiniPlayerTrackTransition(
+                                contentKey: current == null
+                                    ? null
+                                    : (current.platform, current.id),
+                                animate: !swipeTransition,
+                                child: Row(
+                                  children: [
+                                    TrackArtwork(
+                                      url: current?.artwork,
+                                      size: compact ? 40 : 48,
+                                      radius: compact ? 14 : 24,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            current?.title ?? tr("播放队列"),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w600,
+                                              color: colors.onSurface,
                                             ),
-                                            SizedBox(height: compact ? 1 : 3),
-                                            Text(
-                                              player.continuingCurrentInLocal
-                                                  ? tr('在线音源 · 只听完当前曲')
-                                                  : current?.artists.join(
-                                                          ' / ',
-                                                        ) ??
-                                                        tr(
-                                                          localWorkspace
-                                                              ? '本地队列'
-                                                              : '在线队列',
-                                                        ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: colors
-                                                    .onSurfaceVariantSummary,
-                                              ),
+                                          ),
+                                          SizedBox(height: compact ? 1 : 3),
+                                          Text(
+                                            player.continuingCurrentInLocal
+                                                ? tr('在线音源 · 只听完当前曲')
+                                                : current?.artists.join(
+                                                        ' / ',
+                                                      ) ??
+                                                      tr(
+                                                        localWorkspace
+                                                            ? '本地队列'
+                                                            : '在线队列',
+                                                      ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colors
+                                                  .onSurfaceVariantSummary,
                                             ),
-                                            SizedBox(height: compact ? 2 : 5),
-                                            const PlaybackProgress(),
-                                          ],
-                                        ),
+                                          ),
+                                          SizedBox(height: compact ? 2 : 5),
+                                          const PlaybackProgress(),
+                                        ],
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -202,6 +200,30 @@ class MiniPlayerBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Fade only the moving content; controls and natural track handovers keep
+/// their own presentation. Clamping supports full-width drags in either direction.
+class PlayerTrackSwipeContent extends StatelessWidget {
+  const PlayerTrackSwipeContent({
+    super.key,
+    required this.offset,
+    required this.child,
+  });
+
+  final double offset;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: Transform.translate(
+      offset: Offset(offset, 0),
+      child: Opacity(
+        opacity: (1 - offset.abs() / 160).clamp(0.0, 1.0),
+        child: child,
+      ),
+    ),
+  );
 }
 
 class PlayerTrackSwipeSurface extends StatefulWidget {
