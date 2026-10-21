@@ -24,7 +24,7 @@ class _MiniPlayerTrackTransitionState extends State<MiniPlayerTrackTransition>
   late final _handover =
       AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 320),
+        duration: const Duration(milliseconds: 280),
         value: 1,
       )..addStatusListener((status) {
         if (status == AnimationStatus.completed && _outgoing != null) {
@@ -73,9 +73,14 @@ class _MiniPlayerTrackTransitionState extends State<MiniPlayerTrackTransition>
           _ready &&
           !_reducedMotion &&
           oldWidget.contentKey != null) {
-        // Retain only the most recent outgoing song during rapid changes.
-        _outgoing = oldWidget.child;
-        _handover.forward(from: 0);
+        if (_handover.isAnimating) {
+          // Do not restart with a song that has not finished entering. Resolve
+          // rapid updates to the actual selection instead of replaying a tail.
+          _finish();
+        } else {
+          _outgoing = oldWidget.child;
+          _handover.forward(from: 0);
+        }
       } else {
         _finish();
       }
@@ -94,7 +99,7 @@ class _MiniPlayerTrackTransitionState extends State<MiniPlayerTrackTransition>
     builder: (context, _) {
       final outgoing = _outgoing;
       if (outgoing == null) return widget.child;
-      final progress = Curves.easeOutCubic.transform(_handover.value);
+      final progress = Curves.easeInOutCubic.transform(_handover.value);
       return ClipRect(
         child: Stack(
           fit: StackFit.passthrough,
@@ -102,22 +107,18 @@ class _MiniPlayerTrackTransitionState extends State<MiniPlayerTrackTransition>
             Positioned.fill(
               child: IgnorePointer(
                 child: ExcludeSemantics(
-                  child: Opacity(
-                    opacity: 1 - progress,
-                    child: Transform.translate(
-                      offset: Offset(0, -4 * progress),
-                      child: outgoing,
-                    ),
+                  child: FractionalTranslation(
+                    translation: Offset(0, -progress),
+                    child: outgoing,
                   ),
                 ),
               ),
             ),
-            Opacity(
-              opacity: progress,
-              child: Transform.translate(
-                offset: Offset(0, 6 * (1 - progress)),
-                child: widget.child,
-              ),
+            // Both rows stay opaque and exactly one row-height apart. They
+            // share a moving edge, never the same pixels as in a crossfade.
+            FractionalTranslation(
+              translation: Offset(0, 1 - progress),
+              child: widget.child,
             ),
           ],
         ),

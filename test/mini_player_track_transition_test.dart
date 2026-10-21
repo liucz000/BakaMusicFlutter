@@ -43,6 +43,7 @@ void main() {
                             contentKey: track.value,
                             animate: animate.value,
                             child: SizedBox(
+                              key: ValueKey('track-content-${track.value}'),
                               height: 56,
                               child: Text('Track ${track.value}'),
                             ),
@@ -64,7 +65,7 @@ void main() {
     );
   }
 
-  testWidgets('live handover overlaps songs and keeps controls fixed', (
+  testWidgets('opaque handover keeps song bounds separate and controls fixed', (
     tester,
   ) async {
     await mount(tester);
@@ -74,14 +75,29 @@ void main() {
     await tester.pump();
     expect(find.text('Track 0'), findsOneWidget);
     expect(find.text('Track 1'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 100));
-    final incoming = tester.widget<Opacity>(
-      find
-          .ancestor(of: find.text('Track 1'), matching: find.byType(Opacity))
-          .first,
-    );
-    expect(incoming.opacity, inExclusiveRange(0, 1));
-    expect(tester.getTopLeft(control), origin);
+    final viewport = tester.getRect(find.byType(MiniPlayerTrackTransition));
+    // Inspect frame zero, both halves and the final frame. Translucent layers
+    // a few pixels apart used to paint both songs over the same text/artwork.
+    for (final step in [0, 40, 60, 40, 60, 79]) {
+      await tester.pump(Duration(milliseconds: step));
+      final outgoing = tester.getRect(
+        find.byKey(const ValueKey('track-content-0')),
+      );
+      final incoming = tester.getRect(
+        find.byKey(const ValueKey('track-content-1')),
+      );
+      expect(outgoing.bottom, closeTo(incoming.top, .001));
+      expect(outgoing.overlaps(incoming), isFalse);
+      expect(incoming.height, viewport.height);
+      expect(
+        find.descendant(
+          of: find.byType(MiniPlayerTrackTransition),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(control), origin);
+    }
     final outgoingSemantics = tester.widget<ExcludeSemantics>(
       find
           .ancestor(
@@ -143,7 +159,9 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
   });
 
-  testWidgets('rapid changes retain at most one outgoing song', (tester) async {
+  testWidgets('rapid changes resolve to latest song without replaying a tail', (
+    tester,
+  ) async {
     await mount(tester);
     track.value = 1;
     await tester.pump();
@@ -151,8 +169,9 @@ void main() {
     track.value = 2;
     await tester.pump();
     expect(find.text('Track 0'), findsNothing);
-    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track 1'), findsNothing);
     expect(find.text('Track 2'), findsOneWidget);
+    expect(tester.hasRunningAnimations, isFalse);
     await tester.pumpAndSettle();
     expect(find.text('Track 1'), findsNothing);
   });
