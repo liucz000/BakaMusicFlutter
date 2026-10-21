@@ -248,8 +248,9 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
     final largeTitleTextHeight = largeTitleSize.height;
     final smallTitleTextHeight = smallTitleSize.height;
     final smallTitleTextWidth = smallTitleSize.width;
-    // Do not rely on font-specific leading for separation between the lines.
-    const subtitleSpacing = 8.0;
+    // Keep normal headers close to their original spacing. Correct scaled
+    // measurements prevent overlap; only a small explicit gap is needed.
+    const subtitleSpacing = 2.0;
     final titleSubtitleSpacing = hasSubtitle ? subtitleSpacing : 0.0;
     final largeTitleHeight =
         largeTitleTextHeight +

@@ -76,7 +76,7 @@ void main() {
     final subtitleRect = tester.getRect(
       find.descendant(of: header, matching: find.text(subtitle)).last,
     );
-    expect(subtitleRect.top - titleRect.bottom, closeTo(8, .01));
+    expect(subtitleRect.top - titleRect.bottom, closeTo(2, .01));
     if (!collapsed) {
       // First-frame geometry must already reserve the full subtitle and gap.
       expect(

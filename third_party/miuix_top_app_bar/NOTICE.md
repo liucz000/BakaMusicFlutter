@@ -7,7 +7,9 @@ state from https://github.com/ChuxinNeko/flutter_miuix, revision
 
 The dependency has no subtitle-spacing API. This focused adaptation keeps its
 collapse animation, clipping, wallpaper blur and shared scroll behavior while
-adding an explicit 8 dp title/subtitle gap in expanded and collapsed headers.
+adding a minimal 2 dp title/subtitle gap in expanded and collapsed headers.
+The gap preserves the original compact appearance on unaffected devices; the
+scaled measurement correction handles overlap without a large global spacer.
 Text measurement uses the rendering locale, direction, inherited style and
 system text scaler, and updates when those inputs change. Text geometry is
 available on the first frame rather than waiting for an offstage measurement.
