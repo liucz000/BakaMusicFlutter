@@ -409,8 +409,9 @@ void main() {
     await tester.pumpAndSettle();
     selection.value = 2;
     await tester.pump();
-    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track 1'), findsNothing);
     expect(find.text('Track 2'), findsOneWidget);
+    expect(tester.hasRunningAnimations, isTrue);
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.getTopLeft(control), origin);
     await tester.pumpAndSettle();

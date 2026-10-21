@@ -65,51 +65,46 @@ void main() {
     );
   }
 
-  testWidgets('opaque handover keeps song bounds separate and controls fixed', (
+  testWidgets('natural change slides and fades only the current song', (
     tester,
   ) async {
     await mount(tester);
     final control = find.byType(IconButton);
     final origin = tester.getTopLeft(control);
+    final contentOrigin = tester.getTopLeft(
+      find.byKey(const ValueKey('track-content-0')),
+    );
     track.value = 1;
     await tester.pump();
-    expect(find.text('Track 0'), findsOneWidget);
+    expect(find.text('Track 0'), findsNothing);
     expect(find.text('Track 1'), findsOneWidget);
-    final viewport = tester.getRect(find.byType(MiniPlayerTrackTransition));
-    // Inspect frame zero, both halves and the final frame. Translucent layers
-    // a few pixels apart used to paint both songs over the same text/artwork.
-    for (final step in [0, 40, 60, 40, 60, 79]) {
+    final content = find.byKey(const ValueKey('track-content-1'));
+    expect(tester.getTopLeft(content), contentOrigin - const Offset(64, 0));
+    var lastOffset = -65.0;
+    var lastOpacity = .59;
+    for (final step in [0, 40, 60, 40, 60, 19]) {
       await tester.pump(Duration(milliseconds: step));
-      final outgoing = tester.getRect(
-        find.byKey(const ValueKey('track-content-0')),
-      );
-      final incoming = tester.getRect(
-        find.byKey(const ValueKey('track-content-1')),
-      );
-      expect(outgoing.bottom, closeTo(incoming.top, .001));
-      expect(outgoing.overlaps(incoming), isFalse);
-      expect(incoming.height, viewport.height);
-      expect(
-        find.descendant(
-          of: find.byType(MiniPlayerTrackTransition),
-          matching: find.byType(Opacity),
-        ),
-        findsNothing,
-      );
-      expect(tester.getTopLeft(control), origin);
-    }
-    final outgoingSemantics = tester.widget<ExcludeSemantics>(
-      find
-          .ancestor(
-            of: find.text('Track 0'),
-            matching: find.byType(ExcludeSemantics),
+      final position = tester.getTopLeft(content);
+      final opacity = tester
+          .widget<Opacity>(
+            find.ancestor(of: content, matching: find.byType(Opacity)).first,
           )
-          .first,
-    );
-    expect(outgoingSemantics.excluding, isTrue);
+          .opacity;
+      final offset = position.dx - contentOrigin.dx;
+      expect(offset, greaterThan(lastOffset));
+      expect(offset, lessThan(0));
+      expect(position.dy, contentOrigin.dy);
+      expect(opacity, greaterThan(lastOpacity));
+      expect(opacity, lessThan(1));
+      expect(find.text('Track 0'), findsNothing);
+      expect(tester.getTopLeft(control), origin);
+      lastOffset = offset;
+      lastOpacity = opacity;
+    }
     await tester.pumpAndSettle();
     expect(find.text('Track 0'), findsNothing);
     expect(find.text('Track 1'), findsOneWidget);
+    expect(tester.getTopLeft(content), contentOrigin);
     expect(tester.getTopLeft(control), origin);
   });
 
@@ -130,7 +125,8 @@ void main() {
       expect(tester.hasRunningAnimations, isFalse);
       track.value = 3;
       await tester.pump();
-      expect(find.text('Track 2'), findsOneWidget);
+      expect(find.text('Track 2'), findsNothing);
+      expect(tester.hasRunningAnimations, isTrue);
       await tester.pumpAndSettle();
     },
   );
@@ -203,7 +199,8 @@ void main() {
     await tester.pump();
     track.value = 2;
     await tester.pump();
-    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('Track 1'), findsNothing);
+    expect(tester.hasRunningAnimations, isTrue);
     reducedMotion.value = true;
     await tester.pump();
     expect(find.text('Track 1'), findsNothing);
