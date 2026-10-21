@@ -82,6 +82,89 @@ class CacheTests(unittest.TestCase):
                     self.assertRegex(action, r'@[0-9a-f]{40}$')
 
 
+class NativeLibraryCacheTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.sources = ["rust/Cargo.toml", "rust/vendor/quickjs.c",
+                        "rust/crates/plugin/runtime.js", "scripts/build-release.ps1"]
+        for name in self.sources:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+        tracked = patch.object(ci, "command", return_value="\0".join(self.sources) + "\0")
+        self.command = tracked.start()
+        self.addCleanup(tracked.stop)
+        self.toolchain = "a" * 24
+        for abi, machine in ci.NATIVE_LIBRARIES.items():
+            data = bytearray(64)
+            data[:7] = b"\x7fELF\x02\x01\x01"
+            data[18:20] = machine.to_bytes(2, "little")
+            path = self.library(abi)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+
+    def library(self, abi="arm64-v8a"):
+        return self.root / f"android/app/src/main/jniLibs/{abi}/libbaka_ffi.so"
+
+    def record(self):
+        ci.native_cache("record", self.toolchain, self.root)
+
+    def verify(self):
+        ci.native_cache("verify", self.toolchain, self.root)
+
+    def test_ui_only_changes_reuse_both_verified_libraries(self):
+        self.record()
+        (self.root / "lib").mkdir()
+        (self.root / "lib/ui.dart").write_text("new UI")
+        self.verify()
+        self.assertIn("rust", self.command.call_args.args[0])
+        self.assertIn(".github/workflows/android-release.yml", self.command.call_args.args[0])
+
+    def test_each_native_input_change_invalidates_cache(self):
+        for name in self.sources:
+            with self.subTest(name=name):
+                self.record()
+                path = self.root / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"changed")
+                with self.assertRaisesRegex(ValueError, "checksum changed"):
+                    self.verify()
+                path.write_bytes(original)
+
+    def test_added_and_deleted_sources_invalidate_cache(self):
+        self.record()
+        new = self.root / "rust/new.rs"
+        new.write_bytes(b"new source")
+        self.command.return_value = "\0".join(self.sources + ["rust/new.rs"])
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.command.return_value = "\0".join(self.sources[:-1])
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_toolchain_and_binary_changes_invalidate_cache(self):
+        self.record()
+        with self.assertRaises(ValueError):
+            ci.native_cache("verify", "b" * 24, self.root)
+        self.library().write_bytes(self.library().read_bytes() + b"corrupted")
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_missing_wrong_arch_and_truncated_libraries_are_rejected(self):
+        self.record()
+        self.library().write_bytes(self.library("x86_64").read_bytes())
+        with self.assertRaisesRegex(ValueError, "invalid arm64"):
+            self.verify()
+        self.library().write_bytes(b"\x7fELF")
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.library().unlink()
+        with self.assertRaises(OSError):
+            self.verify()
+
+
 class ReleaseTests(unittest.TestCase):
     def make_inputs(self, root):
         import hashlib

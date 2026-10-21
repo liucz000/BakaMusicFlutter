@@ -91,6 +91,57 @@ def cache_identity(platform, intel):
     output({"fingerprint": digest})
 
 
+NATIVE_LIBRARIES = {
+    "arm64-v8a": 183,
+    "x86_64": 62,
+}
+NATIVE_MANIFEST = "artifacts/android-native-cache.json"
+
+
+def native_source_identity(root=ROOT):
+    # Track complete inputs, including vendored C/JS, Cargo profiles, locks,
+    # toolchain pins and the commands which select targets/features/API levels.
+    paths = command([
+        "git", "ls-files", "-z", "--", "rust", "scripts/build-release.ps1",
+        "scripts/resolve-flutter.ps1", "scripts/ci_mobile.py",
+        ".github/workflows/android-release.yml",
+    ], cwd=root).split("\0")
+    digest = hashlib.sha256()
+    for name in sorted(filter(None, paths)):
+        data = (root / name).read_bytes()
+        digest.update(name.encode() + b"\0" + str(len(data)).encode() + b"\0" + data)
+    return digest.hexdigest()
+
+
+def native_library_manifest(toolchain, root=ROOT):
+    if not re.fullmatch(r"[0-9a-f]{24}", toolchain):
+        raise ValueError("Native cache requires the actual Android toolchain fingerprint")
+    libraries = {}
+    for abi, machine in NATIVE_LIBRARIES.items():
+        data = (root / f"android/app/src/main/jniLibs/{abi}/libbaka_ffi.so").read_bytes()
+        if (len(data) < 20 or data[:7] != b"\x7fELF\x02\x01\x01"
+                or int.from_bytes(data[18:20], "little") != machine):
+            raise ValueError(f"Native cache contains an invalid {abi} ELF library")
+        libraries[abi] = hashlib.sha256(data).hexdigest()
+    return {"schema": 1, "source": native_source_identity(root),
+            "toolchain": toolchain, "libraries": libraries}
+
+
+def native_cache(mode, toolchain=None, root=ROOT):
+    if mode == "key":
+        output({"source": native_source_identity(root)})
+        return
+    path = root / NATIVE_MANIFEST
+    expected = native_library_manifest(toolchain or "", root)
+    if mode == "verify":
+        if json.loads(path.read_text(encoding="utf-8")) != expected:
+            raise ValueError("Native cache source, toolchain or library checksum changed")
+        print("Verified both cached Android native libraries against current inputs")
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(expected, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def signing_values(environment):
     present = [bool(environment.get(key)) for key in SIGNING]
     if any(present) and not all(present):
@@ -128,6 +179,9 @@ def main():
     cache = sub.add_parser("cache")
     cache.add_argument("--platform", choices=("android", "ios"), required=True)
     cache.add_argument("--intel", action="store_true")
+    native = sub.add_parser("android-native-cache")
+    native.add_argument("mode", choices=("key", "record", "verify"))
+    native.add_argument("--toolchain")
     sub.add_parser("signing").add_argument("--clean", action="store_true")
     args = parser.parse_args()
     try:
@@ -135,6 +189,8 @@ def main():
             versions(args.always)
         elif args.action == "cache":
             cache_identity(args.platform, args.intel)
+        elif args.action == "android-native-cache":
+            native_cache(args.mode, args.toolchain)
         else:
             signing(args.clean)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

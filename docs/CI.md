@@ -51,10 +51,15 @@ Android 仓库 Secrets 可选配置以下四项，必须全部提供或全部留
 | Flutter SDK | 系统、架构、平台、完整 Flutter revision；恢复后核对 HEAD |
 | Pub 下载 | 系统、架构、Flutter revision、pubspec.lock；允许恢复同 SDK 旧下载缓存，始终 enforce-lockfile |
 | Cargo 下载及编译 | 系统、架构、Rust 实际版本、NDK/Apple SDK/clang、Cargo 清单和 lock；iOS 另隔离 Intel simulator 选项 |
+| Android 原生库 | 完整受 Git 跟踪的 Rust 源码（含 vendor/JS）、构建脚本/工作流、工具链身份；仅精确命中，复用前验证双 ABI ELF 和 SHA256 |
 | Gradle | 官方 setup-gradle 缓存；关闭配置缓存，排除本地 properties/init.d |
 | CocoaPods / SwiftPM | 系统、架构、Apple 工具链、依赖锁；只缓存下载目录 |
 
-Cargo 每次运行保存独立快照，恢复最近兼容快照，后续 App 构建失败时也保存编译进度。源码变化后 Cargo 仍检查并增量编译；所有流程仍执行构建、原生复制及平台审计。不缓存 IPA、Pods 集成工程或 DerivedData。
+Cargo 编译路径每次运行保存独立快照，恢复最近兼容快照，后续 App 构建失败时也保存编译进度。Android 新增精确原生库缓存：只改 Flutter 界面或应用版本时，可复用相同 Rust 输入的两份 `libbaka_ffi.so`，跳过 Cargo 及大体积 target 缓存的恢复/保存；Rust 输入、构建方式或工具链变化时重新编译。缓存携带源码/工具链身份和双 ABI 文件校验和，缺失、损坏、架构不符或身份不符均回退重编译；`-Clean` 强制重编译。首次未命中需先构建并填充缓存。每次仍执行 Flutter/Gradle 构建、签名、压缩及平台审计。不缓存最终 APK、IPA、Pods 集成工程或 DerivedData。
+
+2026-10-21 排查基线：GitHub Actions `39450970084` 的 Android job 约 20 分 51 秒，其中双 ABI Rust 冷编译 9 分 43 秒（Cargo 缓存未命中），Gradle assembleRelease 356.4 秒。新增缓存仅优化相同原生输入的后续构建；未测得优化后 CI 时长，不把冷构建与暖缓存构建直接当作同条件提速比例。`build-release.ps1` 输出各命令实际耗时，并将 Cargo `--timings` 报告保存在 Android 调试 artifact 中。保留 fat LTO、codegen-units、R8、混淆和双 ABI 发布配置。
+
+同日 `0.4.1+4` 的 Actions `39522787885`：Android job 13 分 39 秒，Cargo 命中已有依赖/target 快照后仍重编译 3 分 01 秒，Gradle assembleRelease 361.7 秒；iOS job 7 分 54 秒。这是新增精确原生库缓存之前的暖缓存基线，不是本次优化后的实测结果。
 
 Android 在 GitHub 托管 runner 上先清理不用的 .NET/Haskell/CodeQL、系统镜像及 Docker 镜像，并要求至少 25 GiB 可用空间，避免双 ABI 编译、Gradle 合并和缓存压缩争用磁盘。该清理仅在临时托管 runner 执行。
 

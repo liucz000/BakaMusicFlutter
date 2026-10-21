@@ -4,6 +4,7 @@ param(
     [string]$FlutterSdk,
     [switch]$Clean,
     [switch]$SkipChecks,
+    [switch]$UseCachedRustLibraries,
     [switch]$DisableDartObfuscation,
     [switch]$AllowUnsigned
 )
@@ -28,6 +29,7 @@ function Invoke-Checked {
     )
 
     Push-Location $WorkingDirectory
+    $commandTimer = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         Write-Host ("> {0} {1}" -f $Program, ($Arguments -join ' ')) -ForegroundColor DarkGray
         & $Program @Arguments
@@ -35,6 +37,8 @@ function Invoke-Checked {
             throw "$Program exited with code $LASTEXITCODE"
         }
     } finally {
+        $commandTimer.Stop()
+        Write-Host ("{0} elapsed: {1:N1}s" -f $Program, $commandTimer.Elapsed.TotalSeconds)
         Pop-Location
     }
 }
@@ -141,21 +145,38 @@ $env:AR_x86_64_linux_android = $archiver
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $env:CC_aarch64_linux_android
 $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $env:CC_x86_64_linux_android
 
-Invoke-Checked 'cargo' @(
-    'build', '-p', 'baka-ffi', '--release', '--locked',
-    '--target', 'aarch64-linux-android',
-    '--target', 'x86_64-linux-android'
-) $RustRoot
+$reuseNative = $false
+if ($UseCachedRustLibraries -and -not $Clean) {
+    # Never trust presence alone: bind both ABIs to current sources, the actual
+    # NDK/Rust/clang identity and the checksums recorded before cache upload.
+    if (-not $env:BAKA_ANDROID_NATIVE_TOOLCHAIN) {
+        throw 'Cached native reuse requires BAKA_ANDROID_NATIVE_TOOLCHAIN from CI.'
+    }
+    & python (Join-Path $PSScriptRoot 'ci_mobile.py') android-native-cache verify --toolchain $env:BAKA_ANDROID_NATIVE_TOOLCHAIN
+    $reuseNative = $LASTEXITCODE -eq 0
+    if (-not $reuseNative) { Write-Warning 'Native cache verification failed; rebuilding both Rust libraries.' }
+}
 
-$jniRoot = Join-Path $AndroidRoot 'app/src/main/jniLibs'
-foreach ($native in @(
-    @{ Target = 'aarch64-linux-android'; Abi = 'arm64-v8a' },
-    @{ Target = 'x86_64-linux-android'; Abi = 'x86_64' }
-)) {
-    $source = Join-Path $RustRoot "target/$($native.Target)/release/libbaka_ffi.so"
-    $destinationDirectory = Join-Path $jniRoot $native.Abi
-    New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
-    Copy-Item -LiteralPath $source -Destination (Join-Path $destinationDirectory 'libbaka_ffi.so') -Force
+if (-not $reuseNative) {
+    Invoke-Checked 'cargo' @(
+        'build', '-p', 'baka-ffi', '--release', '--locked',
+        '--timings',
+        '--target', 'aarch64-linux-android',
+        '--target', 'x86_64-linux-android'
+    ) $RustRoot
+
+    $jniRoot = Join-Path $AndroidRoot 'app/src/main/jniLibs'
+    foreach ($native in @(
+        @{ Target = 'aarch64-linux-android'; Abi = 'arm64-v8a' },
+        @{ Target = 'x86_64-linux-android'; Abi = 'x86_64' }
+    )) {
+        $source = Join-Path $RustRoot "target/$($native.Target)/release/libbaka_ffi.so"
+        $destinationDirectory = Join-Path $jniRoot $native.Abi
+        New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+        Copy-Item -LiteralPath $source -Destination (Join-Path $destinationDirectory 'libbaka_ffi.so') -Force
+    }
+} else {
+    Write-Host 'Reusing source- and toolchain-verified Rust libraries for both Android ABIs.'
 }
 
 $commonFlutterArguments = @(
