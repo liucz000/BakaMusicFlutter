@@ -35,6 +35,7 @@ class DesktopLyricsPlugin : FlutterPlugin, ComponentCallbacks {
     private var engine: FlutterEngine? = null
     private var overlay: MethodChannel? = null
     private var view: FlutterView? = null
+    private var window: DesktopLyricWindow? = null
     private var params: WindowManager.LayoutParams? = null
     private var config: Map<*, *> = emptyMap<Any, Any>()
     private val cached = mutableMapOf<String, Any?>()
@@ -177,6 +178,8 @@ class DesktopLyricsPlugin : FlutterPlugin, ComponentCallbacks {
             false
         }
         view = v
+        val w = DesktopLyricWindow(context, v)
+        window = w
         v.attachToFlutterEngine(e)
         params = WindowManager.LayoutParams(
             1, 1,
@@ -193,7 +196,7 @@ class DesktopLyricsPlugin : FlutterPlugin, ComponentCallbacks {
         }
         restorePosition()
         configureBounds()
-        manager.addView(v, params)
+        manager.addView(w, params)
         val loader = FlutterInjector.instance().flutterLoader()
         e.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "desktopLyricsMain"))
         e.lifecycleChannel.appIsResumed()
@@ -220,6 +223,10 @@ class DesktopLyricsPlugin : FlutterPlugin, ComponentCallbacks {
     private fun configureBounds() {
         val p = params ?: return
         val s = screen()
+        // TextureView stretches its last buffer when its layout size changes,
+        // before Flutter can rasterize the new viewport. Keep the render surface
+        // fixed across compact/expanded bounds; only the outer clip resizes.
+        window?.setSurfaceSize(s.x.coerceAtLeast(1), (s.y * .75).toInt().coerceAtLeast(1))
         val oldWidth = p.width
         val oldHeight = p.height
         val width = (config["width"] as? Number)?.toDouble()?.coerceIn(.25, 1.0) ?: .9
@@ -240,24 +247,24 @@ class DesktopLyricsPlugin : FlutterPlugin, ComponentCallbacks {
         p.alpha = if (!presented) 0f else if (locked) .8f else 1f
     }
     private fun updateBounds() {
-        val v = view ?: return
+        val v = window ?: return
         configureBounds()
         if (v.isAttachedToWindow) manager.updateViewLayout(v, params)
     }
     private fun visibility() {
         val visible = interactive && !(config["hideWhenPaused"] == true && !playing)
-        view?.visibility = if (visible) View.VISIBLE else View.GONE
+        window?.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) engine?.lifecycleChannel?.appIsResumed()
         else engine?.lifecycleChannel?.appIsPaused()
     }
     private fun hide() {
         ready = false
         presented = false
-        view?.let { v ->
-            if (v.isAttachedToWindow) manager.removeViewImmediate(v)
-            v.detachFromFlutterEngine()
+        window?.let { w ->
+            if (w.isAttachedToWindow) manager.removeViewImmediate(w)
         }
-        view = null; params = null
+        view?.detachFromFlutterEngine()
+        window = null; view = null; params = null
         overlay?.setMethodCallHandler(null); overlay = null
         engine?.destroy(); engine = null
         cached.clear()
