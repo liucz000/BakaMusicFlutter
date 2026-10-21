@@ -81,63 +81,60 @@ class MiniPlayerBar extends StatelessWidget {
                             child: ClipRect(
                               child: Transform.translate(
                                 offset: Offset(offset, 0),
-                                child: Opacity(
-                                  opacity: 1 - offset.abs() / 240,
-                                  child: MiniPlayerTrackTransition(
-                                    contentKey: current == null
-                                        ? null
-                                        : (current.platform, current.id),
-                                    animate: !swipeTransition,
-                                    child: Row(
-                                      children: [
-                                        TrackArtwork(
-                                          url: current?.artwork,
-                                          size: compact ? 40 : 48,
-                                          radius: compact ? 14 : 24,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                current?.title ?? tr("播放队列"),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 15,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: colors.onSurface,
-                                                ),
+                                child: MiniPlayerTrackTransition(
+                                  contentKey: current == null
+                                      ? null
+                                      : (current.platform, current.id),
+                                  animate: !swipeTransition,
+                                  child: Row(
+                                    children: [
+                                      TrackArtwork(
+                                        url: current?.artwork,
+                                        size: compact ? 40 : 48,
+                                        radius: compact ? 14 : 24,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              current?.title ?? tr("播放队列"),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w600,
+                                                color: colors.onSurface,
                                               ),
-                                              SizedBox(height: compact ? 1 : 3),
-                                              Text(
-                                                player.continuingCurrentInLocal
-                                                    ? tr('在线音源 · 只听完当前曲')
-                                                    : current?.artists.join(
-                                                            ' / ',
-                                                          ) ??
-                                                          tr(
-                                                            localWorkspace
-                                                                ? '本地队列'
-                                                                : '在线队列',
-                                                          ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: colors
-                                                      .onSurfaceVariantSummary,
-                                                ),
+                                            ),
+                                            SizedBox(height: compact ? 1 : 3),
+                                            Text(
+                                              player.continuingCurrentInLocal
+                                                  ? tr('在线音源 · 只听完当前曲')
+                                                  : current?.artists.join(
+                                                          ' / ',
+                                                        ) ??
+                                                        tr(
+                                                          localWorkspace
+                                                              ? '本地队列'
+                                                              : '在线队列',
+                                                        ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: colors
+                                                    .onSurfaceVariantSummary,
                                               ),
-                                              SizedBox(height: compact ? 2 : 5),
-                                              const PlaybackProgress(),
-                                            ],
-                                          ),
+                                            ),
+                                            SizedBox(height: compact ? 2 : 5),
+                                            const PlaybackProgress(),
+                                          ],
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -283,7 +280,7 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
       final animate = direction != null && !_reducedMotion && _isActive;
       _resetMotion();
       _swipeTransition = animate;
-      _motion.value = animate ? -direction * 32 : 0;
+      _motion.value = animate ? -direction * 64 : 0;
       _settle();
     }
   }
@@ -336,9 +333,13 @@ class _PlayerTrackSwipeSurfaceState extends State<PlayerTrackSwipeSurface>
           ? (details) {
               _displacement = details.globalPosition.dx - _startPosition;
               if (!_reducedMotion) {
-                final distance = _dragOrigin + _displacement * .65;
-                // Continuous resistance avoids a hard stop on longer drags.
-                _motion.value = distance / (1 + distance.abs() / 64);
+                // Follow the finger through the viewport. A bounded resistance
+                // curve prevents the artwork from ever leaving the clip.
+                final extent = context.size?.width ?? double.infinity;
+                _motion.value = (_dragOrigin + _displacement).clamp(
+                  -extent,
+                  extent,
+                );
               }
             }
           : null,
