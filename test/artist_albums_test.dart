@@ -1,9 +1,15 @@
+import 'dart:io';
+
+import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/features/collections/collection_page.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
+import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/player_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,14 +21,27 @@ void main() {
   );
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final directory = await Directory.systemTemp.createTemp(
+      'baka-artist-totals-',
+    );
+    await databaseFactory.setDatabasesPath(directory.path);
+    await LibraryService.open();
+    final db = await LibraryDb.open();
+    addTearDown(() async {
+      await db.database.close();
+      await directory.delete(recursive: true);
+    });
     final bridge = await RustBridge.ensure({});
+    PlayerService.init(BakaAudioHandler(), bridge);
     await bridge.importPlugin('artist-albums.js', '''
 module.exports={platform:'ArtistFixture',
 getArtistWorks:async(a,p,t)=>{
   if(a.id!==7 || a.singermid!=='KEEP') throw Error('lost artist metadata');
-  if(t==='music') return {isEnd:true,data:[{id:1,title:'Song'}]};
+  if(t==='music') return {isEnd:p>=2,artistItem:p===1&&!a.noSongTotal?{songCount:603,albumCount:125}:{},data:[{id:p,title:'Song'}]};
   if(t!=='album') throw Error('wrong type');
-  return {isEnd:p>=2,data:[{id:p,title:'Album '+p,albumMid:'MID'+p,artist:'Singer'}]};
+  return {isEnd:p>=2,artistItem:p===1?{songCount:603,albumCount:125}:{},data:[{id:p,title:'Album '+p,albumMid:'MID'+p,artist:'Singer'}]};
 },
 getAlbumInfo:async(a,p)=>{
   if(a.albumMid!=='MID1') throw Error('lost album metadata');
@@ -36,12 +55,20 @@ getAlbumInfo:async(a,p)=>{
     () async {
       final songs = await discovery.collection(artist, 1);
       expect(songs.$2.single.title, 'Song');
+      expect(songs.$1.artistSongCount, 603);
+      expect(songs.$1.albumCount, 125);
+      final moreSongs = await discovery.collection(songs.$1, 2);
+      expect(moreSongs.$1.artistSongCount, 603);
+      expect(moreSongs.$1.albumCount, 125);
       final first = await discovery.artistAlbums(artist, 1);
       expect(first.$2, isFalse);
+      expect(first.$3.albumCount, 125);
+      expect(first.$3.artistSongCount, 603);
       expect(first.$1.single.kind, SearchKind.album);
       expect(first.$1.single.platform, artist.platform);
       expect(first.$1.single.id, 1);
-      final second = await discovery.artistAlbums(artist, 2);
+      final second = await discovery.artistAlbums(songs.$1, 2);
+      expect(second.$3.albumCount, 125);
       expect(second.$2, isTrue);
       expect(second.$1.single.title, 'Album 2');
       expect(
@@ -50,6 +77,123 @@ getAlbumInfo:async(a,p)=>{
       );
     },
   );
+  test(
+    'artist totals stay distinct and reject ambiguous generic works counts',
+    () {
+      MusicEntity entity(Map<String, dynamic> raw) =>
+          MusicEntity(platform: 'fixture', kind: SearchKind.artist, raw: raw);
+      expect(entity({'worksNum': 45}).artistSongCount, isNull);
+      expect(entity({'albumCount': 45}).trackCount, isNull);
+      expect(entity({'songCount': '603', 'albumCount': '45'}).trackCount, 603);
+      expect(entity({'songCount': 0, 'albumCount': 0}).albumCount, 0);
+      for (final bad in [-1, 1.5, '', false, 'bad']) {
+        expect(entity({'songCount': bad}).trackCount, isNull);
+      }
+    },
+  );
+  testWidgets(
+    'real artist page preserves independent totals while paging and switching tabs',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<void> settle() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+      }
+
+      CollectionView view() =>
+          tester.widget<CollectionView>(find.byType(CollectionView));
+      await tester.pumpWidget(
+        const MaterialApp(home: CollectionPage(entity: artist)),
+      );
+      await settle();
+      expect(view().count, 603);
+      expect(view().countKnown, isTrue);
+      expect(view().itemCount, 1);
+      tester
+          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+          .onSelectionChanged!({true});
+      await settle();
+      expect(view().count, 125);
+      expect(view().itemCount, 1);
+      final loadMore = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '加载更多'))
+          .onPressed!;
+      await tester.runAsync(() async {
+        await (loadMore as dynamic)();
+      });
+      await settle();
+      expect(view().itemCount, 2);
+      expect(view().count, 125);
+      expect(find.text('已加载 2 张专辑'), findsOneWidget);
+      tester
+          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+          .onSelectionChanged!({false});
+      await settle();
+      expect(view().count, 603);
+      expect(view().itemCount, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CollectionPage(
+            entity: MusicEntity(
+              platform: artist.platform,
+              kind: artist.kind,
+              raw: {...artist.raw, 'noSongTotal': true},
+            ),
+          ),
+        ),
+      );
+      await settle();
+      expect(view().countKnown, isFalse);
+      tester
+          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+          .onSelectionChanged!({true});
+      await settle();
+      tester
+          .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+          .onSelectionChanged!({false});
+      await settle();
+      expect(
+        view().count,
+        603,
+        reason: 'album response can provide both artist totals',
+      );
+      expect(view().countKnown, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('unknown author totals are labelled as loaded counts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CollectionView(
+            title: 'Singer',
+            subtitle: '',
+            count: 3,
+            countKnown: false,
+            loadedCount: 0,
+            itemCount: 3,
+            albumMode: true,
+            itemBuilder: (_, i) => Text('Album $i'),
+            onBack: () {},
+            onRefresh: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已加载 3 张专辑'), findsOneWidget);
+    expect(find.text('3 张专辑'), findsNothing);
+  });
   testWidgets('album view uses album labels and hides song playback', (
     tester,
   ) async {

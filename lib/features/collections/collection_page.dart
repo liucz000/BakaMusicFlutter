@@ -101,6 +101,9 @@ class _CollectionPageState extends State<CollectionPage> {
   Timer? _debounce;
   bool _showAlbums = false, _albumsLoading = false, _albumsEnd = false;
   int _albumPage = 0, _albumGeneration = 0;
+  int? _albumCount;
+  int? _songCount;
+  int? get _songTotal => _songCount ?? _entity.artistSongCount;
   String? _albumError;
   final _albums = <MusicEntity>[];
   final _albumKeys = <Object?>{};
@@ -131,7 +134,7 @@ class _CollectionPageState extends State<CollectionPage> {
           generation != _albumGeneration) {
         return;
       }
-      final (items, end) = await PluginDiscovery(RustBridge.instance)
+      final (items, end, updated) = await PluginDiscovery(RustBridge.instance)
           .artistAlbums(entity, page, workspacePermit: permit);
       if (!mounted ||
           request?.current == false ||
@@ -146,6 +149,8 @@ class _CollectionPageState extends State<CollectionPage> {
         }
       }
       _albumPage++;
+      if (updated.albumCount != null) _albumCount = updated.albumCount;
+      _songCount ??= updated.artistSongCount;
       _albumsEnd = end || added == 0;
     } catch (e) {
       if (mounted &&
@@ -428,6 +433,10 @@ class _CollectionPageState extends State<CollectionPage> {
           return;
         }
         _entity = result.$1;
+        if (_entity.kind == SearchKind.artist &&
+            _entity.artistSongCount != null) {
+          _songCount = _entity.artistSongCount;
+        }
         items = result.$2;
         end = result.$3;
       }
@@ -659,8 +668,16 @@ class _CollectionPageState extends State<CollectionPage> {
         description: _entity.description,
         artwork: _entity.artwork ?? _tracks.firstOrNull?.artwork,
         count: _showAlbums
-            ? _albums.length
-            : _entity.trackCount ?? _tracks.length,
+            ? _albumCount ?? _entity.albumCount ?? _albums.length
+            : (_entity.kind == SearchKind.artist
+                      ? _songTotal
+                      : _entity.trackCount) ??
+                  _tracks.length,
+        countKnown:
+            widget.localLoader != null ||
+            _entity.kind != SearchKind.artist ||
+            (_showAlbums ? _albumCount ?? _entity.albumCount : _songTotal) !=
+                null,
         albumMode: _showAlbums,
         sectionHeader:
             _entity.kind == SearchKind.artist && widget.localLoader == null
@@ -779,7 +796,11 @@ class _CollectionPageState extends State<CollectionPage> {
                         child: Text(tr("加载更多")),
                       )
                     : Text(
-                        _albums.isEmpty
+                        (_albumCount ?? _entity.albumCount) == null ||
+                                (_albumCount ?? _entity.albumCount)! >
+                                    _albums.length
+                            ? tr('已加载 {0} 张专辑', [_albums.length])
+                            : _albums.isEmpty
                             ? tr("这里还没有专辑")
                             : tr("共 {0} 张专辑 · 已加载全部", [_albums.length]),
                         textAlign: TextAlign.center,
@@ -809,7 +830,11 @@ class _CollectionPageState extends State<CollectionPage> {
                         child: Text(tr("加载更多")),
                       )
                     : Text(
-                        _tracks.isEmpty
+                        _entity.kind == SearchKind.artist &&
+                                (_songTotal == null ||
+                                    _songTotal! > _tracks.length)
+                            ? tr('已加载 {0} 首歌曲', [_tracks.length])
+                            : _tracks.isEmpty
                             ? tr("这里还没有歌曲")
                             : tr("共 {0} 首 · 已加载全部", [_tracks.length]),
                         textAlign: TextAlign.center,
@@ -855,6 +880,7 @@ class CollectionView extends StatefulWidget {
     this.description = '',
     this.artwork,
     required this.count,
+    this.countKnown = true,
     required this.loadedCount,
     required this.itemCount,
     required this.itemBuilder,
@@ -894,6 +920,7 @@ class CollectionView extends StatefulWidget {
   final String title, subtitle, description, sort;
   final String? artwork;
   final int count, loadedCount, itemCount;
+  final bool countKnown;
   final IndexedWidgetBuilder itemBuilder;
   final VoidCallback onBack, onRefresh;
   final VoidCallback? onSearch, onPlay, onSave;
@@ -1494,7 +1521,11 @@ class _CollectionViewState extends State<CollectionView> {
     );
   }
 
-  String get _countLabel => widget.albumMode
+  String get _countLabel => !widget.countKnown
+      ? widget.albumMode
+            ? tr('已加载 {0} 张专辑', [widget.count])
+            : tr('已加载 {0} 首歌曲', [widget.count])
+      : widget.albumMode
       ? tr('{0} 张专辑', [widget.count])
       : tr('{0} 首歌曲', [widget.count]);
 

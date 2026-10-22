@@ -76,19 +76,65 @@ class MusicEntity {
 
   String get description =>
       (raw['description'] ?? raw['desc'] ?? '').toString();
-  int? get trackCount => int.tryParse(
-    (raw['worksNum'] ??
-            raw['trackCount'] ??
-            raw['musicNum'] ??
-            raw['total'] ??
-            '')
-        .toString(),
-  );
+  int? get artistSongCount => _entityCount([
+    raw['songCount'],
+    raw['musicSize'],
+    raw['trackCount'],
+    raw['musicCount'],
+    raw['song_count'],
+    raw['worksNums'],
+  ]);
+  int? get albumCount => _entityCount([
+    raw['albumCount'],
+    raw['albumSize'],
+    raw['albumNum'],
+    raw['album_count'],
+  ]);
+  int? get trackCount => kind == SearchKind.artist
+      ? artistSongCount
+      : int.tryParse(
+          (raw['worksNum'] ??
+                  raw['trackCount'] ??
+                  raw['musicNum'] ??
+                  raw['total'] ??
+                  '')
+              .toString(),
+        );
   MusicEntity merged(Map<String, dynamic> info) => MusicEntity(
     platform: platform,
     kind: kind,
     raw: {...raw, ...info, 'id': id},
   );
+}
+
+int? _entityCount(Iterable<Object?> values) {
+  for (final value in values) {
+    if (value is! num && value is! String) continue;
+    final number = num.tryParse(value.toString());
+    if (number != null &&
+        number.isFinite &&
+        number >= 0 &&
+        number == number.truncateToDouble()) {
+      return number.toInt();
+    }
+  }
+  return null;
+}
+
+MusicEntity _artistPageEntity(MusicEntity artist, Map result, String kind) {
+  final metadata = result['artistItem'];
+  var updated = metadata is Map
+      ? artist.merged(metadata.cast<String, dynamic>())
+      : artist;
+  final countKey = kind == 'album' ? 'albumCount' : 'songCount';
+  final count = _entityCount([
+    metadata is Map ? metadata[countKey] : null,
+    result[countKey],
+    result['total'],
+    result['totalCount'],
+  ]);
+  if (count != null) updated = updated.merged({countKey: count});
+  return updated;
 }
 
 class DiscoveryResult {
@@ -414,7 +460,7 @@ class PluginDiscovery {
   }
 
   /// Existing third-party contract, executed by the native Rust plugin host.
-  Future<(List<MusicEntity>, bool)> artistAlbums(
+  Future<(List<MusicEntity>, bool, MusicEntity)> artistAlbums(
     MusicEntity artist,
     int page, {
     Map<String, dynamic>? workspacePermit,
@@ -436,6 +482,7 @@ class PluginDiscovery {
           ),
       ],
       parsed.isEnd,
+      _artistPageEntity(artist, result, 'album'),
     );
   }
 
@@ -461,7 +508,9 @@ class PluginDiscovery {
     ], workspacePermit: workspacePermit);
     if (result is! Map) throw FormatException(tr("插件未返回详情数据"));
     final metadata = result['albumItem'] ?? result['sheetItem'];
-    final updated = metadata is Map
+    final updated = entity.kind == SearchKind.artist
+        ? _artistPageEntity(entity, result, 'music')
+        : metadata is Map
         ? entity.merged(metadata.cast<String, dynamic>())
         : entity;
     final decoded = await _decodeCollectionTracks(result, entity.platform);
