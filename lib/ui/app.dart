@@ -18,6 +18,7 @@ import 'shell/app_shell.dart';
 import 'appearance.dart';
 import 'adaptive/app_page_transitions.dart';
 import 'system_bars.dart';
+import 'remote_navigation.dart';
 
 class BakaApp extends StatelessWidget {
   const BakaApp({super.key, this.home});
@@ -37,8 +38,10 @@ class BakaApp extends StatelessWidget {
               supportedLocales: AppLocale.supportedLocales,
               localizationsDelegates: AppLocale.delegates,
               localeListResolutionCallback: AppLocale.resolve,
-              builder: (context, child) =>
-                  BakaSystemBars(brightness: theme.brightness, child: child!),
+              builder: (context, child) => BakaSystemBars(
+                brightness: theme.brightness,
+                child: RemoteNavigation(child: child!),
+              ),
               debugShowCheckedModeBanner: false,
               theme: ThemeData(
                 useMaterial3: true,

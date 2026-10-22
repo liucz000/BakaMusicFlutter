@@ -317,12 +317,22 @@ class _GlassNavigationBarState extends State<GlassNavigationBar>
                             child: Opacity(
                               opacity: i == widget.index ? 1 : otherOpacity,
                               child: Focus(
+                                canRequestFocus:
+                                    i == widget.index || collapse == 0,
+                                skipTraversal:
+                                    i != widget.index && collapse > 0,
                                 onKeyEvent: (_, event) {
                                   if (event is KeyDownEvent &&
                                       (event.logicalKey ==
                                               LogicalKeyboardKey.enter ||
                                           event.logicalKey ==
-                                              LogicalKeyboardKey.space)) {
+                                              LogicalKeyboardKey.space ||
+                                          event.logicalKey ==
+                                              LogicalKeyboardKey.select ||
+                                          event.logicalKey ==
+                                              LogicalKeyboardKey.gameButtonA ||
+                                          event.logicalKey ==
+                                              LogicalKeyboardKey.numpadEnter)) {
                                     _activate(i);
                                     return KeyEventResult.handled;
                                   }

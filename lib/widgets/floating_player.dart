@@ -176,25 +176,29 @@ class _DraggablePlayerAnchorState extends State<DraggablePlayerAnchor> {
                 label: widget.label,
                 child: Tooltip(
                   message: widget.label,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onTap,
-                    onPanStart: (_) => _positionRevision++,
-                    onPanEnd: (_) => _savePosition(),
-                    onPanCancel: _savePosition,
-                    onPanUpdate: (details) => setState(() {
-                      _sessionPosition = Offset(
-                        width == 0
-                            ? 0
-                            : (_sessionPosition.dx + details.delta.dx / width)
-                                  .clamp(0.0, 1.0),
-                        height == 0
-                            ? 0
-                            : (_sessionPosition.dy + details.delta.dy / height)
-                                  .clamp(0.0, 1.0),
-                      );
-                    }),
-                    child: widget.child,
+                  child: MiuixPressable(
+                    onPressed: widget.onTap,
+                    borderRadius: BorderRadius.circular(_size / 2),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanStart: (_) => _positionRevision++,
+                      onPanEnd: (_) => _savePosition(),
+                      onPanCancel: _savePosition,
+                      onPanUpdate: (details) => setState(() {
+                        _sessionPosition = Offset(
+                          width == 0
+                              ? 0
+                              : (_sessionPosition.dx + details.delta.dx / width)
+                                    .clamp(0.0, 1.0),
+                          height == 0
+                              ? 0
+                              : (_sessionPosition.dy +
+                                        details.delta.dy / height)
+                                    .clamp(0.0, 1.0),
+                        );
+                      }),
+                      child: widget.child,
+                    ),
                   ),
                 ),
               ),
