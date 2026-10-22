@@ -3,6 +3,11 @@
 Based on pub.dev audio_service 0.18.19, retaining its MIT license. The Darwin
 implementation is unchanged.
 
+- Expose a pre-Dart engine initializer for app-owned Android plugins. The host
+  installs it from Application.onCreate; it runs on every shared-engine creation
+  before executing Dart, including service-first starts and engine recreation.
+  Activity attachment remains responsible for activity/window-specific handlers.
+
 - Keep custom controls in the NotificationCompat action list as well as the
   MediaSession custom-action list. Upstream omits them from the former, so
   Android 12 and earlier cannot display all five BakaMusic controls.

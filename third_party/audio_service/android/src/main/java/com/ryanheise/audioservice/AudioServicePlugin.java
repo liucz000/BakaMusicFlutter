@@ -67,12 +67,27 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     public static String getFlutterEngineId() {
         return flutterEngineId;
     }
+    /** App-owned plugins must attach before Dart executes, including service starts/recreation. */
+    public interface FlutterEngineInitializer {
+        void initialize(FlutterEngine engine);
+    }
+    private static FlutterEngineInitializer flutterEngineInitializer;
+    public static synchronized void setFlutterEngineInitializer(
+            FlutterEngineInitializer initializer) {
+        if (FlutterEngineCache.getInstance().get(flutterEngineId) != null) {
+            throw new IllegalStateException("Set the engine initializer before creating the engine");
+        }
+        flutterEngineInitializer = initializer;
+    }
     public static synchronized FlutterEngine getFlutterEngine(Context context) {
         FlutterEngine flutterEngine = FlutterEngineCache.getInstance().get(flutterEngineId);
         if (flutterEngine == null) {
             // XXX: The constructor triggers onAttachedToEngine so this variable doesn't help us.
             // Maybe need a boolean flag to tell us we're currently loading the main flutter engine.
             flutterEngine = new FlutterEngine(context.getApplicationContext());
+            if (flutterEngineInitializer != null) {
+                flutterEngineInitializer.initialize(flutterEngine);
+            }
             String initialRoute = null;
             if (context instanceof FlutterActivity) {
                 final FlutterActivity activity = (FlutterActivity)context;

@@ -22,6 +22,15 @@ SystemUiOverlayStyle bakaSystemBarStyle(Brightness brightness) =>
         );
 
 Future<void> enableBakaEdgeToEdge() async {
+  // audio_service can execute main() before an Activity exists. Android's
+  // flutter/platform handler drops SystemChrome requests while detached and
+  // never replies; awaiting that request would permanently block bootstrap.
+  // The root observer reapplies the style when the Activity resumes.
+  if (!kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+    return;
+  }
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await BakaStatusBarVisibility.reapply();
 }
@@ -97,6 +106,9 @@ class _BakaSystemBarsState extends State<BakaSystemBars>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // A service-started engine may attach its first widget tree only after
+    // receiving resumed, so do not rely on observing the next resume event.
+    unawaited(enableBakaEdgeToEdge());
   }
 
   @override

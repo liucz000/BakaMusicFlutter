@@ -98,12 +98,6 @@ class MainActivity : AudioServiceActivity() {
                     result.success(null)
                 }
             }
-        if (!flutterEngine.plugins.has(AppIconPlugin::class.java)) {
-            flutterEngine.plugins.add(AppIconPlugin())
-        }
-        if (!flutterEngine.plugins.has(DesktopLyricsPlugin::class.java)) {
-            flutterEngine.plugins.add(DesktopLyricsPlugin())
-        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/background")
             .setMethodCallHandler { call, result ->
                 if (call.method == "finishForSleep") {
@@ -157,12 +151,6 @@ class MainActivity : AudioServiceActivity() {
                 }
                 result.success(opened)
             }
-        if (!flutterEngine.plugins.has(OriginalMusicPlugin::class.java)) {
-            flutterEngine.plugins.add(OriginalMusicPlugin())
-        }
-        if (!flutterEngine.plugins.has(DocumentTreePlugin::class.java)) {
-            flutterEngine.plugins.add(DocumentTreePlugin())
-        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler(::handleDocumentCall)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cc.baka.music/share")

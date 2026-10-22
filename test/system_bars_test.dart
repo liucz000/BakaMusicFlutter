@@ -38,7 +38,7 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    await enableBakaEdgeToEdge();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(
       const BakaSystemBars(
         brightness: Brightness.light,
@@ -57,4 +57,40 @@ void main() {
       everyElement('SystemUiMode.edgeToEdge'),
     );
   });
+
+  testWidgets(
+    'service bootstrap never sends an unreplied detached platform call',
+    (tester) async {
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      });
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+      await enableBakaEdgeToEdge();
+      expect(calls, isEmpty);
+      await tester.pumpWidget(
+        const BakaSystemBars(
+          brightness: Brightness.dark,
+          child: SizedBox.expand(),
+        ),
+      );
+      expect(calls, isEmpty);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(
+        calls.where(
+          (call) => call.method == 'SystemChrome.setEnabledSystemUIMode',
+        ),
+        hasLength(1),
+      );
+    },
+  );
 }

@@ -58,14 +58,23 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   installAppLogHooks();
   try {
-    await AppLog.instance.initialize();
-    await ExternalDocumentInbox.instance.initialize();
-    await AndroidOriginalMusicInbox.instance.initialize();
+    await StartupTrace.stage('appLog', AppLog.instance.initialize);
+    await StartupTrace.stage(
+      'externalDocumentInbox',
+      ExternalDocumentInbox.instance.initialize,
+    );
+    await StartupTrace.stage(
+      'originalMusicInbox',
+      AndroidOriginalMusicInbox.instance.initialize,
+    );
     // Restore branding before the first Flutter frame, avoiding a flash of the
     // bundled logo followed by the custom image. No plugin engine is needed.
     await Future.wait([
-      AppLocale.instance.restore(),
-      AppIconSettings.instance.restore(),
+      StartupTrace.stage('localeRestore', AppLocale.instance.restore),
+      StartupTrace.stage(
+        'startupLogoRestore',
+        AppIconSettings.instance.restore,
+      ),
     ]);
     // Configure system bars before attaching the bootstrap UI.
     await StartupTrace.stage('edgeToEdge', enableBakaEdgeToEdge);
@@ -86,6 +95,9 @@ Future<void> main() async {
       ),
     );
     StartupTrace.mark('appRunApp');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      StartupTrace.mark('appFrameBuilt');
+    });
     if (StartupTrace.enabled) {
       // Diagnostics must not extend the measured bootstrap path or fail the UI.
       try {

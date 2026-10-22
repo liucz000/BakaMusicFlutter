@@ -20,7 +20,7 @@
     <application
         android:requestLegacyExternalStorage="true"
         android:label="BakaMusic"
-        android:name="${applicationName}"
+        android:name=".BakaApplication"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
         android:usesCleartextTraffic="true">
