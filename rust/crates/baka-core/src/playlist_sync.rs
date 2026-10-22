@@ -73,8 +73,8 @@ fn track_key(track: &Value) -> Result<Key, String> {
 pub fn plan(input: &Value) -> Result<Value, String> {
     let sources = sources(input["sources"].clone())?;
     let expected: HashSet<_> = sources.iter().map(Source::key).collect();
-    let existing: Vec<Row> =
-        serde_json::from_value(input["existing"].clone()).map_err(|e| e.to_string())?;
+    // Deserialize from the request without first duplicating its JSON tree.
+    let existing: Vec<Row> = Vec::deserialize(&input["existing"]).map_err(|e| e.to_string())?;
     if existing.len() > 200_000 {
         return Err("Playlist too large".into());
     }
@@ -116,7 +116,9 @@ pub fn plan(input: &Value) -> Result<Value, String> {
         let snapshots = input["snapshots"].as_array().ok_or("Invalid snapshots")?;
         let partial = input["partial"] == true;
         let mut received = HashSet::new();
-        let mut incoming: Vec<(Key, Value, BTreeSet<String>)> = Vec::new();
+        // The request outlives planning. Keep only references to snapshot metadata;
+        // serialize it only when a row actually needs inserting or updating.
+        let mut incoming: Vec<(Key, &Value, BTreeSet<String>)> = Vec::new();
         let mut incoming_index = HashMap::new();
         for snapshot in snapshots {
             let source: Source =
@@ -131,11 +133,11 @@ pub fn plan(input: &Value) -> Result<Value, String> {
             for track in tracks {
                 let k = track_key(track)?;
                 if let Some(&i) = incoming_index.get(&k) {
-                    let entry: &mut (Key, Value, BTreeSet<String>) = &mut incoming[i];
+                    let entry: &mut (Key, &Value, BTreeSet<String>) = &mut incoming[i];
                     entry.2.insert(source_key.clone());
                 } else {
                     incoming_index.insert(k.clone(), incoming.len());
-                    incoming.push((k, track.clone(), BTreeSet::from([source_key.clone()])));
+                    incoming.push((k, track, BTreeSet::from([source_key.clone()])));
                 }
             }
         }
@@ -155,7 +157,7 @@ pub fn plan(input: &Value) -> Result<Value, String> {
             if let Some(&i) = index.get(&k) {
                 // Semantic JSON equality avoids updates caused solely by key order.
                 if serde_json::from_str::<Value>(&rows[i].track_json).map_err(|e| e.to_string())?
-                    != track
+                    != *track
                 {
                     rows[i].track_json = track.to_string();
                 }
@@ -237,6 +239,59 @@ mod tests {
         assert!(plan(&input).is_err());
         assert!(plan(&request(json!([]), json!([{"id":1}]))).is_err());
     }
+
+    #[test]
+    fn nested_metadata_preserves_first_duplicate_and_unchanged_stored_bytes() {
+        let track = json!({"platform":"p","id":1,"extra":{
+            "lyrics":[null,"line",{"time":42}],"artwork":"cover","enabled":true
+        }});
+        let mut stored = row(json!(1), 0);
+        let original = serde_json::to_string_pretty(&track).unwrap();
+        stored["track_json"] = json!(original);
+        let input = request(json!([stored.clone()]), json!([track.clone()]));
+        let before = input.clone();
+        assert_eq!(plan(&input).unwrap()["updated"], json!([]));
+        assert_eq!(input, before);
+
+        let mut changed = track.clone();
+        changed["extra"]["lyrics"][1] = json!("changed");
+        let update = plan(&request(
+            json!([stored.clone()]),
+            json!([changed.clone(), track.clone()]),
+        ))
+        .unwrap();
+        let updated = &update["updated"][0];
+        assert_eq!(
+            serde_json::from_str::<Value>(updated["track_json"].as_str().unwrap()).unwrap(),
+            changed
+        );
+        assert_eq!(updated["position"], stored["position"]);
+        let insert = plan(&request(json!([]), json!([track.clone(), changed]))).unwrap();
+        assert_eq!(insert["added"], 1);
+        assert_eq!(
+            serde_json::from_str::<Value>(insert["inserted"][0]["track_json"].as_str().unwrap())
+                .unwrap(),
+            track
+        );
+    }
+
+    #[test]
+    fn stored_rows_still_validate_types_defaults_and_duplicate_identity() {
+        for invalid in [Value::Null, json!({}), json!([{"platform":42}])] {
+            assert!(plan(&request(invalid, json!([]))).is_err());
+        }
+        let mut legacy = row(json!(1), 1);
+        legacy.as_object_mut().unwrap().remove("manual");
+        legacy.as_object_mut().unwrap().remove("source_keys");
+        assert_eq!(
+            plan(&request(json!([legacy.clone()]), json!([]))).unwrap()["total"],
+            1
+        );
+        assert!(plan(&request(json!([legacy.clone(), legacy]), json!([]))).is_err());
+        let mut corrupt = row(json!(1), 0);
+        corrupt["track_json"] = json!("invalid JSON");
+        assert!(plan(&request(json!([corrupt]), json!([{"platform":"p","id":1}]))).is_err());
+    }
     #[test]
     fn large_identical_snapshot_has_no_delta() {
         let rows: Vec<_> = (0..50_000).map(|id| row(json!(id), 0)).collect();
@@ -247,6 +302,51 @@ mod tests {
         assert_eq!(result["total"], 50_000);
         for name in ["inserted", "updated", "deleted"] {
             assert_eq!(result[name], json!([]));
+        }
+    }
+
+    #[test]
+    #[ignore = "manual host timing; no wall-clock pass threshold"]
+    fn playlist_sync_plan_measurement() {
+        use std::{hint::black_box, time::Instant};
+
+        for count in [5_000, 50_000] {
+            let tracks: Vec<_> = (0..count)
+                .map(|id| {
+                    json!({
+                        "platform":"p", "id":id, "title":format!("Track {id}"),
+                        "artists":[{"name":"Artist"}], "album":{"name":"Album"},
+                        "extra":{"qualities":["128k","320k","flac"],"duration":240}
+                    })
+                })
+                .collect();
+            let rows: Vec<_> = tracks
+                .iter()
+                .map(|track| {
+                    let mut stored = row(track["id"].clone(), 0);
+                    stored["track_json"] = json!(track.to_string());
+                    stored
+                })
+                .collect();
+            let input = request(json!(rows), json!(tracks));
+            let expected = json!({"added":0,"removed":0,"total":count,
+                "inserted":[],"updated":[],"deleted":[]});
+            for _ in 0..3 {
+                assert_eq!(plan(black_box(&input)).unwrap(), expected);
+            }
+            let mut samples = Vec::new();
+            for _ in 0..7 {
+                let start = Instant::now();
+                let result = plan(black_box(&input)).unwrap();
+                samples.push(start.elapsed());
+                assert_eq!(result, expected);
+                black_box(result);
+            }
+            samples.sort();
+            eprintln!(
+                "playlist sync {count} tracks: median {:.3} ms",
+                samples[3].as_secs_f64() * 1000.
+            );
         }
     }
     #[test]

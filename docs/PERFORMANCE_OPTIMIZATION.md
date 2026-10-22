@@ -1,5 +1,52 @@
 # 性能优化记录
 
+## 2026-10-22: reduce native playlist sync metadata copies
+
+`baka-core::playlist_sync::plan` now deserializes stored rows directly from the
+borrowed request JSON instead of cloning that entire JSON subtree first. Incoming
+tracks borrow their snapshot metadata until planning finishes, instead of cloning
+every unique track's nested JSON. Row comparison, source ownership, duplicate
+selection, positions and serialized output retain their existing behavior. No
+cache, dependency, FFI interface or database schema change is involved.
+
+Windows host, Rust 1.99.0 release: the same manual benchmark was added and run
+before modifying production code, then run again afterward. Each fixture uses
+nested metadata and an identical stored/incoming snapshot, three warmups and the
+median of seven plans. Input construction and result assertions are outside the
+timer; planning allocations and internal cleanup are included.
+
+| Tracks | Before | After (final standalone run) |
+| --- | ---: | ---: |
+| 5,000 | 24.893 ms | 13.999 ms |
+| 50,000 | 256.255 ms | 152.594 ms |
+
+These separate-process host measurements suggest about 40–44% less time in this
+specific planning fixture. Other post-change runs ranged from 14.0–16.5 ms and
+140.1–178.9 ms respectively. They do not measure plugin/network loading, SQLite
+commit time, peak memory, Flutter frame timing, startup or physical-device speed.
+No wall-clock threshold is asserted. Existing owned row copies and JSON parsing
+for semantic equality remain; this is not zero-copy synchronization.
+
+Validation:
+
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-core --lib`:
+  70 passed, 3 manual benchmarks ignored. New cases cover nested metadata,
+  unchanged stored JSON bytes, first duplicate selection, request immutability,
+  row defaults, invalid rows and malformed stored metadata.
+- `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ffi playlist_sync --lib -- --test-threads=1`:
+  6 passed, including native database commit, no-op bytes and transaction
+  revocation. Two existing dead-code warnings in `video_download.rs` remain.
+- `cargo +1.99.0 clippy --manifest-path rust/Cargo.toml -p baka-core --lib --tests -- -D warnings`:
+  passed. Targeted rustfmt and `git diff --check` passed.
+- Benchmark reproduction:
+  `cargo +1.99.0 test --release --manifest-path rust/Cargo.toml -p baka-core playlist_sync_plan_measurement --lib -- --ignored --nocapture`.
+- The verify-change/verify-quality Node scripts could not start because their
+  CommonJS files inherit the user's ESM package scope. Diff review and Rust
+  checks were performed directly; this is not a successful scanner result.
+
+No APK/Apple build, installed native library replacement or device profiling was
+performed. Application binaries need rebuilding to include this native change.
+
 ## 2026-10-19：流光背景按帧预计算旋转与漂移
 
 优先处理 `player_flowing.frag` 中只依赖时间的计算：两层旋转的 sin/cos 和漂移的 sin/cos 共 6 次，由 `FlowingArtworkPainter` 每次绘制计算一次，通过 uniforms 传入。源码中的逐像素三角函数标量求值从 15 次减为 9 次；这不是 GPU 帧耗时下降 40% 的承诺，实际收益还取决于后端编译、纹理读取和其他渲染工作。
