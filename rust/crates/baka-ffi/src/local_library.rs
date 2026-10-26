@@ -569,11 +569,14 @@ impl Owner {
                 // Recheck root and descendants without following links. This is
                 // a point-in-time check, not an open-handle/TOCTOU guarantee.
                 let mut checked = root.directory.clone();
-                check_media_path(&checked, true)?;
+                let materialized = source.grant_ref.as_deref().is_some_and(|grant| {
+                    grant.starts_with(baka_local_library::directory::IOS_DIRECTORY_GRANT_PREFIX)
+                });
+                check_media_path_policy(&checked, true, materialized)?;
                 let count = relative.components().count();
                 for (index, component) in relative.components().enumerate() {
                     checked.push(component);
-                    check_media_path(&checked, index + 1 < count)?;
+                    check_media_path_policy(&checked, index + 1 < count, materialized)?;
                 }
                 let canonical = path.canonicalize().map_err(|_| "local_library_asset_io")?;
                 if !canonical.starts_with(&root.directory) {
@@ -827,9 +830,16 @@ impl Owner {
                     json!({"examined":0,"skipped":0,"imported":0,"complete":complete,
                         "enriching":!complete,"nextSequence":next.to_string()})
                 } else {
+                    let materialized = active.scan.requires_materialization();
                     let step = active
                         .scan
-                        .step_validated(library, budget.min(8), metadata::scan_audio)
+                        .step_checked(library, budget.min(8), |observation| {
+                            if materialized {
+                                metadata::scan_audio_materialized(observation)
+                            } else {
+                                Ok(metadata::scan_audio(observation))
+                            }
+                        })
                         .map_err(|e| e.to_string())?;
                     active.enriching = step.complete;
                     json!({"examined":step.examined,"skipped":step.skipped,
@@ -1131,9 +1141,18 @@ mod tests;
 
 // No decoder probing or online fallback; the playback layer must handle errors.
 fn check_media_path(path: &Path, directory: bool) -> Result<(), String> {
-    let metadata = std::fs::symlink_metadata(path).map_err(|error| match error.kind() {
+    check_media_path_policy(path, directory, cfg!(target_os = "ios"))
+}
+fn check_media_path_policy(path: &Path, directory: bool, materialized: bool) -> Result<(), String> {
+    let metadata = if materialized {
+        baka_local_library::directory::materialized_metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    }
+    .map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => "local_library_asset_file_missing",
         std::io::ErrorKind::PermissionDenied => "local_library_asset_permission_denied",
+        std::io::ErrorKind::WouldBlock => "local_library_asset_not_downloaded",
         _ => "local_library_asset_io",
     })?;
     #[cfg(windows)]

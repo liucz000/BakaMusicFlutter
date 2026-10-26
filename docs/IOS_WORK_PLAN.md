@@ -2,6 +2,12 @@
 
 ## 2026-10-26: Files original-directory implementation
 
+Rust iOS directory scans now reject known placeholders/dataless entries and
+surface admission I/O failures instead of completing an incomplete rescan.
+Host DB/collection preservation and reappearance are tested; the Darwin helper
+type-checks for iOS ARM64. This is a protective materialized-file boundary,
+not coordinated provider downloads/reads or Apple device evidence.
+
 Persistent bookmark cleanup now follows committed source removal and complete
 startup database reconciliation. Concurrent pick/import operations defer cleanup;
 active playback/scan scopes remain with the native owner. Finer scope eviction

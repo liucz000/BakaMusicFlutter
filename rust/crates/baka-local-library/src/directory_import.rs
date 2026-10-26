@@ -14,6 +14,7 @@ pub struct DirectoryImport {
     scan: DirectoryScan,
     pending: Option<DirectoryBatch>,
     ended: bool,
+    materialized_only: bool,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct ImportStep {
@@ -33,7 +34,16 @@ impl DirectoryImport {
         if descriptor.availability != "available" {
             return Err(Error::SourceUnavailable);
         }
-        let scan = DirectoryScan::open(root).map_err(Error::DirectoryIo)?;
+        let materialized_only = descriptor
+            .grant_ref
+            .as_deref()
+            .is_some_and(|grant| grant.starts_with(crate::directory::IOS_DIRECTORY_GRANT_PREFIX));
+        let scan = if materialized_only {
+            DirectoryScan::open_materialized(root)
+        } else {
+            DirectoryScan::open(root)
+        }
+        .map_err(Error::DirectoryIo)?;
         let generation = library.start_scan(source)?;
         Ok(Self {
             source: source.to_owned(),
@@ -42,10 +52,14 @@ impl DirectoryImport {
             scan,
             pending: None,
             ended: false,
+            materialized_only,
         })
     }
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+    pub fn requires_materialization(&self) -> bool {
+        self.materialized_only
     }
     pub fn step(&mut self, library: &mut Library, budget: usize) -> Result<ImportStep> {
         self.step_validated(library, budget, |_| true)
@@ -55,6 +69,16 @@ impl DirectoryImport {
         library: &mut Library,
         budget: usize,
         mut accept: impl FnMut(&baka_core::local_library::Observation) -> bool,
+    ) -> Result<ImportStep> {
+        self.step_checked(library, budget, |observation| Ok(accept(observation)))
+    }
+    /// An unreadable/provider-backed candidate is different from invalid audio:
+    /// abort without publishing the completion that removes unseen members.
+    pub fn step_checked(
+        &mut self,
+        library: &mut Library,
+        budget: usize,
+        mut accept: impl FnMut(&baka_core::local_library::Observation) -> std::io::Result<bool>,
     ) -> Result<ImportStep> {
         if budget == 0 || budget > MAX_BATCH_SIZE {
             return Err(Error::InvalidInput);
@@ -94,7 +118,15 @@ impl DirectoryImport {
         let mut retained = Vec::new();
         let mut locations = Vec::new();
         for (observation, location) in batch.observations.iter().zip(&batch.locations) {
-            if accept(observation) {
+            let accepted = match accept(observation) {
+                Ok(accepted) => accepted,
+                Err(error) => {
+                    self.stop();
+                    library.fail(&self.source, self.generation)?;
+                    return Err(Error::DirectoryIo(error));
+                }
+            };
+            if accepted {
                 retained.push(observation.clone());
                 locations.push(location.clone());
             } else {
@@ -159,6 +191,77 @@ impl DirectoryImport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ios_placeholder_rescan_failure_preserves_existing_favorite_and_playlist() {
+        let media = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let database = storage.path().join("library.db");
+        let mut library = Library::open(&database).unwrap();
+        let source = library
+            .register_source(
+                "Files",
+                "directory",
+                &format!("{}fixture", crate::directory::IOS_DIRECTORY_GRANT_PREFIX),
+            )
+            .unwrap();
+        library
+            .set_source_availability(&source.id, 0, "available")
+            .unwrap();
+        let original = media.path().join("song.flac");
+        std::fs::write(&original, [0]).unwrap();
+        let mut first = DirectoryImport::start(&mut library, &source.id, media.path()).unwrap();
+        assert!(first.requires_materialization());
+        while !first.step(&mut library, 1).unwrap().complete {}
+        let asset = library.page(&source.id, None, 10).unwrap().remove(0);
+        library
+            .set_favorite(&asset.track_id, &asset.id, true)
+            .unwrap();
+        let playlist = library
+            .create_playlist_with_track("Keep", &asset.track_id, &asset.id)
+            .unwrap();
+        std::fs::rename(&original, media.path().join(".song.flac.icloud")).unwrap();
+        let mut second = DirectoryImport::start(&mut library, &source.id, media.path()).unwrap();
+        assert!(matches!(
+            second.step(&mut library, 1),
+            Err(Error::DirectoryIo(_))
+        ));
+        assert_eq!(library.progress(&source.id).unwrap().state, "failed");
+        assert!(second.step(&mut library, 1).is_err());
+        drop(library);
+        let library = Library::open(&database).unwrap();
+        let unchanged = library.page(&source.id, None, 10).unwrap().remove(0);
+        assert_eq!(unchanged.id, asset.id);
+        assert!(unchanged.available);
+        assert!(library.is_favorite(&asset.track_id).unwrap());
+        assert_eq!(library.playlist(&playlist.id).unwrap().track_count, 1);
+    }
+
+    #[test]
+    fn admission_io_failure_never_commits_completion_or_removes_previous_members() {
+        let (media, _storage, mut library, source) = setup();
+        std::fs::write(media.path().join("song.flac"), [0]).unwrap();
+        let mut first = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+        while !first.step(&mut library, 1).unwrap().complete {}
+        let asset = library.page(&source, None, 10).unwrap().remove(0);
+        let mut second = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+        assert!(
+            second
+                .step_checked(&mut library, 1, |_| Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Provider access revoked"
+                )))
+                .is_err()
+        );
+        assert_eq!(library.progress(&source).unwrap().state, "failed");
+        assert!(
+            library
+                .page(&source, None, 10)
+                .unwrap()
+                .iter()
+                .any(|a| a.id == asset.id && a.available)
+        );
+        assert!(second.step(&mut library, 1).is_err());
+    }
     fn setup() -> (tempfile::TempDir, tempfile::TempDir, Library, String) {
         let media = tempfile::tempdir().unwrap();
         let storage = tempfile::tempdir().unwrap();

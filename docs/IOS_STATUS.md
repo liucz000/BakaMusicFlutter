@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## iOS Files materialization boundary (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit keeps materialization/admission policy in Rust. iOS directory grants reject known .icloud entries before hidden/non-audio filtering, including placeholder subdirectories; Apple metadata flags reject SF_DATALESS before descent/admission. Original asset/ancestor resolution and iOS lyric path checks use the guard too. Ubiquitous roots remain rejected; provider coordination/hydration is not implemented.
+- Native directory admission now distinguishes invalid audio from I/O failure. Permission/read/seek errors or changed iOS observations fail the scan instead of silently skipping files and completing missing-file reconciliation. Existing tracks/favorites/playlists remain intact; prior partial batches may have added observations. Recovery uses a fresh rescan and preserves source/path identity. Existing non-iOS directory exclusion/admission behavior remains covered by regressions.
+- Windows / Rust 1.99.0: local-library tests pass (81; one manual timing test ignored), local-library FFI tests pass (58), and the native DLL builds. With that rebuilt DLL, Flutter original-directory/iOS grant/removal regressions pass (22), including real C ABI placeholder failure, retained favorite/playlist and recovery. Targeted Dart analysis has no issues; unchanged iOS C ABI inventory checks 43 symbols. Local-library Clippy is clean; FFI Clippy reports 55 warnings, none on added diff lines (not a claim that the whole crate is warning-free).
+- Installed the Rust 1.99.0 iOS ARM64 standard library and type-checked the exact production metadata helper for aarch64-apple-ios. This isolated Rust metadata compilation is NOT a full Apple app/XCFramework build, simulator run, or device/File Provider proof. Temporary artifacts and the backed-up/rebuilt Windows DLL are excluded from this commit.
+- Next: Xcode/Apple native tests and actual local/cloud-provider behavior, coordinated reads/downloads and safe scan/playback scope eviction; directory relocation and existing free-account signing/renewal limits remain open. Point-in-time checks do not close stat/open races or cover all provider placeholder schemes. The detailed boundary is in docs/design/local-music/IOS_FILES_DESIGN.md.
+
+
 ## iOS Files grant cleanup (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds persistent bookmark cleanup after committed native source deletion and full startup reconciliation. Offline/permission-required sources are retained; all database pages must succeed before pruning. Removed/abandoned references cannot be recreated by the bookmark store. No original media, queue or installed audio source is deleted or replaced.

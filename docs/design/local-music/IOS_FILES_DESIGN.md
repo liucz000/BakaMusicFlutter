@@ -53,6 +53,36 @@ An empty startup database can prune all orphan bookmarks without opening media.
 
 ## Boundaries and remaining work
 
+### Materialized-file scan boundary (2026-10-26)
+
+Rust selects a materialized-only directory policy for the iOS opaque-grant prefix.
+Known `.icloud` placeholder entries are checked before hidden/non-audio filtering;
+placeholder directories also stop descent. On Apple targets, `st_flags` is checked
+for Darwin `SF_DATALESS` before opening a candidate or descending into a directory,
+following [Apple TN3150](https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files)
+and the [Darwin stat flags](https://github.com/apple/darwin-xnu/blob/main/bsd/sys/stat.h).
+These checks are conservative and do not identify every provider placeholder.
+
+The admission callback can now report I/O failures separately from invalid audio.
+iOS permission/read/seek failures or changed observations fail the native scan,
+instead of silently skipping a candidate and committing a final missing-file
+reconciliation. Already indexed tracks, favorites and playlists remain intact;
+earlier partial batches may still have added new observations. A fresh rescan
+after files become readable retains the existing source/path identities. Other
+path adapters retain the existing candidate/exclusion behavior.
+
+Original iOS asset resolution also checks the materialized path and ancestors.
+Lyric sidecar path checks on iOS use the same guard. This reduces uncoordinated
+opens of known placeholders. It does not acquire a coordinated read lease, force
+downloads, prove provider availability, or remove filesystem races between stat
+and open. Ubiquitous iCloud roots remain rejected; full cloud/provider support
+is still pending.
+
+Host tests use real native DB scans, preserved favorites/playlists and reappearance,
+plus injected reader errors. The exact metadata-check helper type-checks for
+`aarch64-apple-ios`; the complete Apple application and real provider flags have
+not been built or exercised here.
+
 Rust continues to own enumeration, file identity/containment checks, format/tag
 parsing and playback resolution. This adapter uses the existing `directory` source
 kind with an `ios-music-directory-v1:` opaque grant reference; it does not claim the

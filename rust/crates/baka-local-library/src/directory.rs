@@ -9,6 +9,32 @@ use std::{
 };
 
 const MAX_DEPTH: usize = 64;
+pub const IOS_DIRECTORY_GRANT_PREFIX: &str = "ios-music-directory-v1:";
+
+/// The path adapter cannot coordinate downloading provider placeholders. Check
+/// before opening/descending, so a partial tree never becomes an empty rescan.
+pub fn materialized_metadata(path: &Path) -> io::Result<fs::Metadata> {
+    let metadata = fs::symlink_metadata(path)?;
+    let placeholder = path.extension().is_some_and(|ext| {
+        ext.to_str()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("icloud"))
+    });
+    #[cfg(target_vendor = "apple")]
+    let dataless = {
+        use std::os::darwin::fs::MetadataExt;
+        // Darwin SF_DATALESS: see Apple TN3150 and xnu bsd/sys/stat.h.
+        metadata.st_flags() & 0x4000_0000 != 0
+    };
+    #[cfg(not(target_vendor = "apple"))]
+    let dataless = false;
+    if placeholder || dataless {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Original files are not downloaded",
+        ));
+    }
+    Ok(metadata)
+}
 
 /// Parent evidence captured during enumeration, not parsed from an asset URI.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -36,18 +62,29 @@ pub struct DirectoryScan {
     stack: Vec<ReadDir>,
     root: PathBuf,
     terminal: bool,
+    materialized_only: bool,
 }
 impl DirectoryScan {
     /// Caller owns user selection/permission and source registration. No network
     /// path detection or sandbox enforcement is claimed by this low-level API.
     pub fn open(root: &Path) -> io::Result<Self> {
+        Self::open_with_policy(root, false)
+    }
+    pub fn open_materialized(root: &Path) -> io::Result<Self> {
+        Self::open_with_policy(root, true)
+    }
+    fn open_with_policy(root: &Path, materialized_only: bool) -> io::Result<Self> {
         if !root.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "absolute directory required",
             ));
         }
-        let metadata = fs::symlink_metadata(root)?;
+        let metadata = if materialized_only {
+            materialized_metadata(root)?
+        } else {
+            fs::symlink_metadata(root)?
+        };
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -63,6 +100,7 @@ impl DirectoryScan {
             },
             root,
             terminal: false,
+            materialized_only,
         })
     }
     pub fn cancel(&mut self) {
@@ -114,6 +152,9 @@ impl DirectoryScan {
             if kind.is_symlink() {
                 batch.skipped += 1;
                 continue;
+            }
+            if self.materialized_only {
+                materialized_metadata(&entry.path())?;
             }
             if kind.is_dir() {
                 if ignored_directory(&entry.path())? {
@@ -229,6 +270,37 @@ pub fn audio_candidate(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn materialized_scan_rejects_placeholders_before_hidden_file_filtering() {
+        for name in [".song.flac.icloud", "song.mp3.ICLOUD", "album.icloud"] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join(name), []).unwrap();
+            let mut strict = DirectoryScan::open_materialized(dir.path()).unwrap();
+            assert_eq!(
+                strict.next_batch(1).unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            assert!(strict.next_batch(1).is_err());
+            // Other platform path adapters retain their existing exclusion policy.
+            let mut ordinary = DirectoryScan::open(dir.path()).unwrap();
+            assert!(ordinary.next_batch(1).unwrap().observations.is_empty());
+            assert!(ordinary.next_batch(1).unwrap().complete);
+        }
+    }
+
+    #[test]
+    fn materialized_directory_placeholder_never_becomes_an_empty_subtree() {
+        let dir = tempfile::tempdir().unwrap();
+        let placeholder = dir.path().join("album.icloud");
+        fs::create_dir(&placeholder).unwrap();
+        assert!(DirectoryScan::open_materialized(&placeholder).is_err());
+        assert!(
+            DirectoryScan::open_materialized(dir.path())
+                .unwrap()
+                .next_batch(1)
+                .is_err()
+        );
+    }
     #[test]
     fn nomedia_and_hidden_subtrees_are_never_enumerated() {
         let dir = tempfile::tempdir().unwrap();

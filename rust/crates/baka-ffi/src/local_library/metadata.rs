@@ -29,6 +29,7 @@ pub(super) fn embedded_lyrics_file(file: io::Result<File>) -> (Vec<String>, Opti
             bytes: BYTE_BUDGET,
             ops: OP_BUDGET,
             exhausted: false,
+            io_failure: None,
         };
         let file = Probe::new(&mut reader)
             .guess_file_type()
@@ -75,6 +76,7 @@ struct Budget<R> {
     bytes: usize,
     ops: usize,
     exhausted: bool,
+    io_failure: Option<io::ErrorKind>,
 }
 impl<R> Budget<R> {
     fn operation(&mut self) -> io::Result<()> {
@@ -97,7 +99,9 @@ impl<R: Read> Read for Budget<R> {
             return Err(io::Error::other("metadata budget"));
         }
         let length = buf.len().min(self.bytes);
-        let read = self.inner.read(&mut buf[..length])?;
+        let read = self.inner.read(&mut buf[..length]).inspect_err(|error| {
+            self.io_failure = Some(error.kind());
+        })?;
         self.bytes -= read;
         Ok(read)
     }
@@ -105,7 +109,9 @@ impl<R: Read> Read for Budget<R> {
 impl<R: Seek> Seek for Budget<R> {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         self.operation()?;
-        self.inner.seek(position)
+        self.inner.seek(position).inspect_err(|error| {
+            self.io_failure = Some(error.kind());
+        })
     }
 }
 fn text(value: &str) -> Option<String> {
@@ -119,17 +125,16 @@ fn text(value: &str) -> Option<String> {
 
 /// Admission requires readable audio properties, not a suffix or a bare header.
 pub(super) fn recognizes_audio(file: io::Result<File>) -> bool {
-    let Ok(mut file) = file else {
-        return false;
-    };
-    if file.seek(SeekFrom::Start(0)).is_err() {
-        return false;
-    }
+    file.and_then(recognizes_audio_reader).unwrap_or(false)
+}
+fn recognizes_audio_reader<R: Read + Seek>(mut file: R) -> io::Result<bool> {
+    file.seek(SeekFrom::Start(0))?;
     let mut reader = Budget {
         inner: file,
         bytes: BYTE_BUDGET,
         ops: OP_BUDGET,
         exhausted: false,
+        io_failure: None,
     };
     let recognized = Probe::new(&mut reader)
         .guess_file_type()
@@ -153,10 +158,13 @@ pub(super) fn recognizes_audio(file: io::Result<File>) -> bool {
                         .is_some_and(|bitrate| bitrate > 0)
                 }
         });
-    recognized && !reader.exhausted
+    if let Some(kind) = reader.io_failure {
+        return Err(io::Error::new(kind, "Original audio read failed"));
+    }
+    Ok(recognized && !reader.exhausted)
 }
 
-fn flac_payload(reader: &mut Budget<File>) -> io::Result<bool> {
+fn flac_payload<R: Read + Seek>(reader: &mut Budget<R>) -> io::Result<bool> {
     reader.seek(SeekFrom::Start(4))?;
     for _ in 0..1024 {
         let mut block = [0; 4];
@@ -173,10 +181,22 @@ fn flac_payload(reader: &mut Budget<File>) -> io::Result<bool> {
 }
 
 pub(super) fn scan_audio(observation: &baka_core::local_library::Observation) -> bool {
+    scan_audio_checked(observation, false).unwrap_or(false)
+}
+pub(super) fn scan_audio_materialized(
+    observation: &baka_core::local_library::Observation,
+) -> io::Result<bool> {
+    scan_audio_checked(observation, true)
+}
+fn scan_audio_checked(
+    observation: &baka_core::local_library::Observation,
+    strict: bool,
+) -> io::Result<bool> {
     let path = Path::new(&observation.locator);
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
+    if strict {
+        baka_local_library::directory::materialized_metadata(path)?;
+    }
+    let file = File::open(path)?;
     let matches_metadata = |metadata: std::fs::Metadata| {
         metadata.is_file()
             && metadata.len() == observation.size
@@ -187,11 +207,21 @@ pub(super) fn scan_audio(observation: &baka_core::local_library::Observation) ->
                 .and_then(|modified| i64::try_from(modified.as_millis()).ok())
                 == observation.modified_ms
     };
-    let matches = || {
-        std::fs::symlink_metadata(path).is_ok_and(matches_metadata)
-            && file.metadata().is_ok_and(matches_metadata)
+    let matches = || -> io::Result<bool> {
+        let metadata = if strict {
+            baka_local_library::directory::materialized_metadata(path)?
+        } else {
+            std::fs::symlink_metadata(path)?
+        };
+        Ok(matches_metadata(metadata) && matches_metadata(file.metadata()?))
     };
-    matches() && recognizes_audio(file.try_clone()) && matches()
+    let before = matches()?;
+    let recognized = before && recognizes_audio_reader(file.try_clone()?)?;
+    let after = matches()?;
+    if strict && (!before || !after) {
+        return Err(io::Error::other("Original audio changed during scan"));
+    }
+    Ok(recognized && after)
 }
 
 pub(super) fn song_name(name: &str) -> bool {
@@ -225,6 +255,7 @@ pub(super) fn read_file(file: io::Result<File>, name: &Path) -> Value {
         bytes: BYTE_BUDGET,
         ops: OP_BUDGET,
         exhausted: false,
+        io_failure: None,
     };
     let parsed = Probe::new(&mut reader)
         .guess_file_type()
@@ -402,6 +433,7 @@ pub(super) fn artwork_file(file: io::Result<File>, cache: &Path) -> Option<Strin
         bytes: BYTE_BUDGET,
         ops: OP_BUDGET,
         exhausted: false,
+        io_failure: None,
     };
     let file = Probe::new(&mut reader)
         .guess_file_type()
@@ -571,6 +603,77 @@ fn quality_tier(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ios_admission_preserves_io_errors_and_changed_files_instead_of_skipping_them() {
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.flac");
+        std::fs::write(&path, include_bytes!("../../tests/tag_fixtures/tone.flac")).unwrap();
+        let metadata = std::fs::metadata(&path).unwrap();
+        let observation = baka_core::local_library::Observation {
+            locator: path.to_str().unwrap().to_owned(),
+            size: metadata.len(),
+            modified_ms: metadata
+                .modified()
+                .ok()
+                .and_then(|value| value.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|value| value.as_millis() as i64),
+        };
+        assert!(scan_audio_materialized(&observation).unwrap());
+        let mut changed = observation.clone();
+        changed.size += 1;
+        assert!(scan_audio_materialized(&changed).is_err());
+        assert!(!scan_audio(&changed));
+        let placeholder = dir.path().join(".song.flac.icloud");
+        std::fs::rename(&path, &placeholder).unwrap();
+        assert_eq!(
+            scan_audio_materialized(&observation).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        let placeholder_observation = baka_core::local_library::Observation {
+            locator: placeholder.to_str().unwrap().to_owned(),
+            ..observation
+        };
+        assert_eq!(
+            scan_audio_materialized(&placeholder_observation)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(!recognizes_audio_reader(std::io::Cursor::new(b"not audio")).unwrap());
+    }
+
+    #[test]
+    fn admission_reader_reports_provider_read_and_seek_failures() {
+        use super::*;
+        struct FailedProvider {
+            fail_read: bool,
+        }
+        impl Read for FailedProvider {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "private-provider-path",
+                ))
+            }
+        }
+        impl Seek for FailedProvider {
+            fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+                if self.fail_read {
+                    Ok(0)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "provider unavailable",
+                    ))
+                }
+            }
+        }
+        for fail_read in [true, false] {
+            let error = recognizes_audio_reader(FailedProvider { fail_read }).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        }
+    }
     #[test]
     fn quality_requires_actual_codec_and_properties() {
         use super::*;
@@ -927,6 +1030,7 @@ mod tests {
             bytes: 4,
             ops: 4,
             exhausted: false,
+            io_failure: None,
         };
         assert_eq!(budget.read(&mut [0; 8]).unwrap(), 4);
         assert!(budget.read(&mut [0]).is_err());
@@ -936,6 +1040,7 @@ mod tests {
             bytes: 4,
             ops: 1,
             exhausted: false,
+            io_failure: None,
         };
         budget.seek(SeekFrom::Start(0)).unwrap();
         assert!(budget.seek(SeekFrom::Start(0)).is_err());
