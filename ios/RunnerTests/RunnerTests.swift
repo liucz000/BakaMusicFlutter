@@ -9,6 +9,65 @@ import just_audio
 
 class RunnerTests: XCTestCase {
 
+  func testForgottenMusicBookmarkKeepsInstalledPlaybackScopeUntilOwnerCloses() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = root.appendingPathComponent("Music", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = root.appendingPathComponent("grants.json")
+    var stops = 0
+    var owner: MusicDirectoryGrants? = MusicDirectoryGrants(store: store,
+      startAccess: { _ in true }, stopAccess: { _ in stops += 1 })
+    let id = try XCTUnwrap(try XCTUnwrap(owner).select(folder)["id"] as? String)
+    try XCTUnwrap(owner).forget(id)
+    try XCTUnwrap(owner).forget(id) // Cleanup retries are idempotent.
+    XCTAssertEqual(stops, 0)
+    XCTAssertEqual(try XCTUnwrap(owner).restore(id)["availability"] as? String, "permissionRequired")
+    let reopened = MusicDirectoryGrants(store: store,
+      startAccess: { _ in XCTFail("Removed grant reopened"); return false }, stopAccess: { _ in })
+    XCTAssertEqual(try reopened.restore(id)["availability"] as? String, "permissionRequired")
+    owner = nil
+    XCTAssertEqual(stops, 1)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+  }
+
+  func testStartupMusicReconciliationPreservesOnlyDatabaseReferences() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let owner = MusicDirectoryGrants(store: root.appendingPathComponent("grants.json"),
+      startAccess: { _ in true }, stopAccess: { _ in })
+    var ids = [String]()
+    for name in ["Keep", "Orphan"] {
+      let folder = root.appendingPathComponent(name, isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      ids.append(try XCTUnwrap(try owner.select(folder)["id"] as? String))
+    }
+    try owner.retainOnly([ids[0]])
+    XCTAssertEqual(try owner.restore(ids[0])["availability"] as? String, "available")
+    XCTAssertEqual(try owner.restore(ids[1])["availability"] as? String, "permissionRequired")
+    try owner.retainOnly([])
+    XCTAssertEqual(try owner.restore(ids[0])["availability"] as? String, "permissionRequired")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Orphan").path))
+  }
+
+  func testMusicCleanupFailurePreservesInMemoryAuthorization() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = root.appendingPathComponent("Music", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = root.appendingPathComponent("grants.json")
+    let owner = MusicDirectoryGrants(store: store,
+      startAccess: { _ in true }, stopAccess: { _ in })
+    let id = try XCTUnwrap(try owner.select(folder)["id"] as? String)
+    try FileManager.default.removeItem(at: store)
+    try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+    XCTAssertThrowsError(try owner.forget(id))
+    XCTAssertEqual(try owner.restore(id)["availability"] as? String, "available")
+    XCTAssertThrowsError(try owner.retainOnly([]))
+    XCTAssertEqual(try owner.restore(id)["availability"] as? String, "available")
+  }
+
   func testMusicDirectoryScopesAreRetainedAndBalanced() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let folder = root.appendingPathComponent("Original", isDirectory: true)

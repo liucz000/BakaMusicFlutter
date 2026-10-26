@@ -250,6 +250,13 @@ abstract interface class LocalAssetAccess {
   Future<T> read<T>(String assetId, Future<T> Function() operation);
 }
 
+/// Optional platform cleanup after native source deletion has committed.
+/// Adapters defer OS cleanup failures; deletion must not be reported as failed
+/// simply because an opaque grant could not yet be forgotten.
+abstract interface class LocalSourceRemovalAccess implements LocalAssetAccess {
+  Future<void> sourceRemoved(LocalSource source);
+}
+
 /// Optional lyric-specific OS access; avoids sibling queries for artwork/tags.
 abstract interface class LocalLyricAssetAccess implements LocalAssetAccess {
   Future<Map<String, dynamic>> readLyrics(
@@ -565,10 +572,17 @@ class LocalLibraryService {
   }
 
   Future<int> removeSource(String source) async {
+    final access = assetAccess;
+    final descriptor = access is LocalSourceRemovalAccess
+        ? await this.source(source)
+        : null;
     final removed =
         await _action({'op': 'removeSource', 'source': source}) as int;
     favoritesRevision.value++;
     playlistsRevision.value++;
+    if (access is LocalSourceRemovalAccess && descriptor != null) {
+      await access.sourceRemoved(descriptor);
+    }
     return removed;
   }
 

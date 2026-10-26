@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/ios_music_directory.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -24,11 +26,26 @@ class Library extends Fake implements LocalLibraryService {
   final roots = <String, LocalSource>{'s': makeSource()};
   final bindings = <String>[];
   String? bindingError;
+  Completer<void>? pageGate;
+  Object? pageError;
+  LocalSource? extra;
+  bool failLaterPage = false;
+  List<LocalSource>? laterPage;
   @override
   Future<List<LocalSource>> sourcePage({
     String? afterId,
     int limit = 100,
-  }) async => afterId == null ? roots.values.toList() : [];
+  }) async {
+    if (afterId == null) {
+      await pageGate?.future;
+      if (pageError != null) throw pageError!;
+      return roots.values.toList();
+    }
+    if (failLaterPage) throw StateError('database_page_failure');
+    if (laterPage != null && afterId == roots.values.last.id) return laterPage!;
+    return [];
+  }
+
   @override
   Future<LocalSource> source(String id) async => roots[id]!;
   @override
@@ -46,7 +63,7 @@ class Library extends Fake implements LocalLibraryService {
     required String generation,
     required LocalSourceAvailability availability,
   }) async {
-    final old = roots[source]!;
+    final old = roots[source] ?? extra!;
     expect(generation, old.generation);
     final next = LocalSource.fromJson({
       'id': source,
@@ -80,6 +97,8 @@ class Session extends Fake implements LocalMusicSession {
   final Library library = Library();
   @override
   LocalSource? selected;
+  Completer<void>? importGate;
+  final importStarted = Completer<void>();
   final imports = <(String, String)>[];
   @override
   Future<void> selectSource(String id) async {
@@ -93,6 +112,8 @@ class Session extends Fake implements LocalMusicSession {
     required String directory,
   }) async {
     imports.add((grantRef, directory));
+    if (!importStarted.isCompleted) importStarted.complete();
+    await importGate?.future;
   }
 }
 
@@ -117,6 +138,141 @@ void main() {
   tearDown(
     () => messenger.setMockMethodCallHandler(IosMusicDirectory.channel, null),
   );
+  test('an incomplete source snapshot cannot prune native bookmarks', () async {
+    final session = Session();
+    session.library.failLaterPage = true;
+    await expectLater(
+      IosMusicDirectory(session.library).restore(session),
+      throwsStateError,
+    );
+    expect(calls, isEmpty);
+    expect(session.library.bindings, isEmpty);
+  });
+  test(
+    'post-delete database errors defer cleanup but initial restore still fails',
+    () async {
+      for (final error in [
+        RustBridgeException('database_failure'),
+        StateError('local_library_service_closed'),
+      ]) {
+        final session = Session();
+        final removed = session.library.roots.remove('s')!;
+        session.library.pageError = error;
+        final adapter = IosMusicDirectory(session.library);
+        await adapter.sourceRemoved(removed);
+        expect(calls, isEmpty);
+        await expectLater(adapter.restore(session), throwsA(same(error)));
+        expect(calls, isEmpty);
+      }
+    },
+  );
+  test(
+    'removal cannot forget a selection still awaiting registration',
+    () async {
+      final session = Session();
+      final removed = session.library.roots.remove('s')!;
+      session.importGate = Completer<void>();
+      final picking = IosMusicDirectory(session.library).chooseAndScan(session);
+      await session.importStarted.future;
+      await IosMusicDirectory(session.library).sourceRemoved(removed);
+      expect(calls.map((call) => call.method), ['pickMusicDirectory']);
+      session.importGate!.complete();
+      expect(await picking, isTrue);
+    },
+  );
+  test(
+    'a re-registered reference cannot be forgotten by old source cleanup',
+    () async {
+      final session = Session();
+      final removed = session.library.roots.remove('s')!;
+      session.library.roots['new'] = makeSource(id: 'new');
+      await IosMusicDirectory(session.library).sourceRemoved(removed);
+      expect(calls, isEmpty);
+    },
+  );
+  test(
+    'a picker overlapping the startup snapshot suppresses stale pruning',
+    () async {
+      final session = Session();
+      session.library.pageGate = Completer<void>();
+      final restoring = IosMusicDirectory(session.library).restore(session);
+      response = null;
+      expect(
+        await IosMusicDirectory(session.library).chooseAndScan(session),
+        isFalse,
+      );
+      response = {
+        'id': grant,
+        'availability': 'available',
+        'directory': '/original/Music',
+      };
+      session.library.pageGate!.complete();
+      await restoring;
+      expect(calls.map((call) => call.method), [
+        'pickMusicDirectory',
+        'restoreMusicDirectory',
+      ]);
+      expect(session.library.bindings, ['/original/Music']);
+    },
+  );
+  test('all source pages are retained including offline grants', () async {
+    final session = Session();
+    const otherGrant = '00000000-0000-0000-0000-000000000002';
+    final other = makeSource(
+      id: 't',
+      ref: '${IosMusicDirectory.prefix}$otherGrant',
+      availability: 'offline',
+    );
+    session.library.laterPage = [other];
+    messenger.setMockMethodCallHandler(IosMusicDirectory.channel, (call) async {
+      calls.add(call);
+      if (call.method == 'restoreMusicDirectory') {
+        return {'id': (call.arguments as Map)['id'], 'availability': 'offline'};
+      }
+      return null;
+    });
+    // Make the later page's source addressable by the fake mutation API.
+    // Keep it outside the first page so pagination is actually exercised.
+    session.library.extra = other;
+    await IosMusicDirectory(session.library).restore(session);
+    expect(calls.first.arguments, {
+      'ids': [grant, otherGrant],
+    });
+    expect(calls.map((call) => call.method), [
+      'retainMusicDirectories',
+      'restoreMusicDirectory',
+      'restoreMusicDirectory',
+    ]);
+    expect(session.imports, isEmpty);
+  });
+  test(
+    'cleanup failure does not prevent restoration or committed removal',
+    () async {
+      final session = Session();
+      messenger.setMockMethodCallHandler(IosMusicDirectory.channel, (
+        call,
+      ) async {
+        calls.add(call);
+        if (call.method != 'restoreMusicDirectory') {
+          throw PlatformException(code: 'busy');
+        }
+        return response;
+      });
+      final adapter = IosMusicDirectory(session.library);
+      await adapter.restore(session);
+      expect(session.library.bindings, ['/original/Music']);
+      final removed = session.library.roots.remove('s')!;
+      await adapter.sourceRemoved(removed);
+      expect(calls.last.method, 'forgetMusicDirectory');
+      expect(calls.last.arguments, {'id': grant});
+    },
+  );
+  test('other platforms never have their grants forgotten', () async {
+    final session = Session();
+    await IosMusicDirectory(session.library)
+        .sourceRemoved(makeSource(ref: 'android-local-directory-v1:/Music'));
+    expect(calls, isEmpty);
+  });
 
   test('cancelled picker leaves selection and library untouched', () async {
     final session = Session();
@@ -184,8 +340,14 @@ void main() {
       expect(session.library.bindings, ['/original/Music']);
       expect(session.imports, isEmpty);
       expect(session.selected?.id, 's');
-      expect(calls.single.method, 'restoreMusicDirectory');
-      expect(calls.single.arguments, {'id': grant});
+      expect(calls.map((call) => call.method), [
+        'retainMusicDirectories',
+        'restoreMusicDirectory',
+      ]);
+      expect(calls.first.arguments, {
+        'ids': [grant],
+      });
+      expect(calls.last.arguments, {'id': grant});
     },
   );
   test('permission loss retains index and blocks native asset reads', () async {
@@ -277,7 +439,8 @@ void main() {
         await IosMusicDirectory(session.library).read('asset', () async => 3),
         3,
       );
-      expect(calls, isEmpty);
+      expect(calls.single.method, 'retainMusicDirectories');
+      expect(calls.single.arguments, {'ids': []});
     },
   );
 }

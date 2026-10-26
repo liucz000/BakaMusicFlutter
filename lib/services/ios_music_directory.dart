@@ -6,12 +6,15 @@ import 'local_library_service.dart';
 import 'local_music_session.dart';
 
 /// OS grants stay native. Rust owns scanning, metadata and original-file reads.
-class IosMusicDirectory implements LocalAssetAccess {
+class IosMusicDirectory implements LocalSourceRemovalAccess {
   IosMusicDirectory(this.library, {this.onSourceChanged});
   static const prefix = 'ios-music-directory-v1:';
   static const channel = MethodChannel('cc.baka.music/documents');
   final LocalLibraryService library;
   final Future<void> Function(String)? onSourceChanged;
+  // Shared across the short-lived UI adapters and the application read owner.
+  static int _picksInFlight = 0;
+  static int _selectionEpoch = 0;
 
   static String? _id(LocalSource source) {
     final ref = source.grantRef;
@@ -101,22 +104,80 @@ class IosMusicDirectory implements LocalAssetAccess {
 
   /// Restore persisted sources only: no prompts, scans, queue edits or autoplay.
   Future<void> restore(LocalMusicSession session) async {
+    final selectionEpoch = _selectionEpoch;
+    // Read every page before pruning. A failed/incomplete DB read must not
+    // forget valid grants, and removed sources must never be re-registered.
+    final saved = <LocalSource>[];
     String? after, selected;
     while (true) {
       final page = await library.sourcePage(afterId: after);
       if (page.isEmpty) break;
-      for (final source in page) {
-        if (_id(source) == null) continue;
-        final directory = await _restoreSource(source, bind: true);
-        if (directory != null) selected = source.id;
-        selected ??= source.id;
-      }
+      saved.addAll(page.where((source) => _id(source) != null));
       after = page.last.id;
+    }
+    // Only the application runtime's initial open calls restore, before a
+    // picker/scan can create an as-yet unregistered grant.
+    if (_picksInFlight == 0 && selectionEpoch == _selectionEpoch) {
+      await _cleanup('retainMusicDirectories', {
+        'ids': saved.map(_id).whereType<String>().toSet().toList(),
+      });
+    }
+    for (final source in saved) {
+      final directory = await _restoreSource(source, bind: true);
+      if (directory != null) selected = source.id;
+      selected ??= source.id;
     }
     if (selected != null) await session.selectSource(selected);
   }
 
+  Future<void> _cleanup(String method, Map<String, Object?> arguments) async {
+    try {
+      await channel.invokeMethod<Object?>(method, arguments);
+    } on PlatformException {
+      // Source removal has already committed. Startup retries the complete
+      // reconciliation; never turn cleanup failure into a fake deletion failure.
+    } on MissingPluginException {
+      // An older native binary can still restore known grants.
+    }
+  }
+
+  @override
+  Future<void> sourceRemoved(LocalSource source) async {
+    final id = _id(source);
+    if (id == null || _picksInFlight != 0) return;
+    // A completed selection may already have re-registered this reference with
+    // a new source ID. Never forget that new grant on behalf of the old source.
+    final selectionEpoch = _selectionEpoch;
+    String? after;
+    try {
+      while (true) {
+        final page = await library.sourcePage(afterId: after);
+        if (page.isEmpty) break;
+        if (page.any((current) => _id(current) == id)) return;
+        after = page.last.id;
+      }
+    } on RustBridgeException {
+      return; // Deletion committed; retry reconciliation on the next open.
+    } on StateError catch (error) {
+      if (error.message != 'local_library_service_closed') rethrow;
+      return;
+    }
+    if (_picksInFlight == 0 && selectionEpoch == _selectionEpoch) {
+      await _cleanup('forgetMusicDirectory', {'id': id});
+    }
+  }
+
   Future<bool> chooseAndScan(LocalMusicSession session) async {
+    _picksInFlight++;
+    _selectionEpoch++;
+    try {
+      return await _chooseAndScan(session);
+    } finally {
+      _picksInFlight--;
+    }
+  }
+
+  Future<bool> _chooseAndScan(LocalMusicSession session) async {
     final result = await channel.invokeMapMethod<String, dynamic>(
       'pickMusicDirectory',
     );

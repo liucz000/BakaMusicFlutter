@@ -22,13 +22,34 @@ original-file → reopen-library journey. It does not close the device evidence 
   Rust scans, metadata/lyrics/artwork and later AVPlayer/AC-4 Range requests.
   Duplicate selection balances its extra scope; deinitialization closes retained
   scopes. There is a limit of 32 saved/active grants and a bounded 4 MiB store.
-  Removed database sources are not recreated from the bookmark store. Unused
-  bookmark pruning and finer playback-aware scope eviction remain pending.
+  Removed database sources are not recreated from the bookmark store. Persistent
+  bookmark pruning is implemented; finer playback-aware scope eviction remains pending.
 - Restore verifies persisted sources and rebinds Rust roots, without prompting,
   rescanning, replacing queues or autoplay. Metadata/playback resolution rechecks
   access. Permission/offline changes preserve indexed membership and invalidate
   the native generation; recovery rebinds before access. A disappearing root is
   unavailable, never an empty successful rescan.
+
+## Bookmark cleanup (2026-10-26)
+
+After native source deletion commits, an optional platform hook forgets its
+bookmark. iOS checks the remaining database references first. A full startup
+source snapshot, including offline/permission-required sources and all pages,
+also reconciles abandoned bookmarks (cancelled/failed imports, crash after DB
+deletion, or failed OS cleanup). An incomplete snapshot cannot prune anything.
+Picker/import lifetimes and a selection epoch prevent cleanup from using a stale
+snapshot or forgetting a newly selected/re-registered reference. OS errors and
+unsupported cleanup methods defer cleanup; committed database deletion remains
+successful. Database errors during the removal follow-up also defer cleanup.
+
+Native cleanup persists atomically and restores its in-memory registry on write
+failure. It removes authorization records only: no media is deleted, no queue is
+changed, and no active scope is stopped. Installed AVPlayer sources and native
+decoder responses can outlive source removal. A forgotten grant cannot be
+restored for a new read; its already-open scope closes with the native owner.
+The active-scope cap still applies when an offline grant returns. Consequently,
+this work does not claim full scope-slot reclamation during one running session.
+An empty startup database can prune all orphan bookmarks without opening media.
 
 ## Boundaries and remaining work
 

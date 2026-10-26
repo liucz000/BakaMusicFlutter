@@ -56,6 +56,23 @@ final class MusicDirectoryGrants {
 
   private func failure() -> NSError { NSError(domain: "MusicDirectoryGrants", code: 1) }
 
+  /// Called only with a complete startup snapshot, before opening the picker.
+  /// Removing a bookmark prevents future access but must not revoke a scope
+  /// already serving an installed AVPlayer source or a native Range request.
+  func retainOnly(_ ids: Set<String>) throws {
+    try load()
+    let previous = grants
+    grants = grants.filter { ids.contains($0.key) }
+    guard grants.count != previous.count else { return }
+    do { try save() } catch { grants = previous; throw error }
+  }
+
+  func forget(_ id: String) throws {
+    try load()
+    guard let previous = grants.removeValue(forKey: id) else { return }
+    do { try save() } catch { grants[id] = previous; throw error }
+  }
+
   func select(_ url: URL) throws -> [String: Any] {
     try load()
     guard url.isFileURL, startAccess(url) else { throw failure() }
@@ -89,6 +106,9 @@ final class MusicDirectoryGrants {
       return response(entry, availability: canonical.path == entry.path && readableDirectory(canonical)
         ? "available" : "offline", directory: canonical.path)
     }
+    // Forgotten grants may still own scopes for in-flight native consumers.
+    // Do not grow beyond the same process-wide cap when an offline grant returns.
+    guard active.count < limit else { return response(entry, availability: "offline") }
     var stale = false
     guard let url = try? URL(resolvingBookmarkData: entry.bookmark,
       options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale),

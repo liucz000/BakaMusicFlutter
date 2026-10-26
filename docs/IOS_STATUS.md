@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## iOS Files grant cleanup (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit adds persistent bookmark cleanup after committed native source deletion and full startup reconciliation. Offline/permission-required sources are retained; all database pages must succeed before pruning. Removed/abandoned references cannot be recreated by the bookmark store. No original media, queue or installed audio source is deleted or replaced.
+- Cleanup checks for re-registered references, in-flight picker/import operations and changes during the source snapshot. A concurrent/new selection defers cleanup instead of losing its grant. Native cleanup failures and post-delete DB errors defer cleanup to the next open; actual DB deletion failures cannot invoke grant removal. Existing Android adapters retain their original behavior.
+- Persistent bookmark deletion does not stop already-open security scopes. AVPlayer/AC-4 reads and scans may outlive source removal; scopes stay with the native owner until a proven safe consumer boundary exists. The 32-active-scope cap also applies to newly restored offline grants. This commit closes bookmark pruning, not playback-aware scope-slot eviction.
+- Windows / shared Flutter SDK: 20 iOS adapter/removal tests pass, including actual Rust C ABI deletion/tombstone ordering and failed/repeated cleanup. Android document/session regressions pass (12), and shared local-library C ABI regressions pass (5): 37 distinct Flutter tests. Targeted analysis has no issues; iOS build/shell script tests pass (35 + 16); 43 unchanged C ABI symbols check. Three new Apple XCTest cases cover persistent cleanup, scope retention, idempotence and write-failure rollback but have NOT run here. Manual diff/authorization review passes; the generic scanner recognizes zero Swift files and provides no Swift security evidence.
+- Next: Xcode/XCTest and actual removal/relaunch/background playback evidence; finer scope eviction with player/decoder quiescence, File Provider coordination/hydration and root relocation. Existing iOS/AC-4 parity and free-account signing/renewal limits remain open. Implementation is not Apple/device verification.
+
+
 ## iOS Files original-source library (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds a shared local runtime and iOS Library entry using the existing music/collection UI, Rust original-file scanner, metadata/lyrics/artwork resolver and player. Android retains its runtime; normal iOS startup stays online. Explicit local startup is now accepted on iOS without duplicating the local UI.

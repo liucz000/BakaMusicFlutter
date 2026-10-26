@@ -82,6 +82,26 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       return
     }
     switch call.method {
+    case "retainMusicDirectories":
+      guard let args = call.arguments as? [String: Any], let ids = args["ids"] as? [String],
+        ids.count <= 32, ids.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+        result(FlutterError(code: "invalid_argument", message: "Invalid directory references", details: nil))
+        return
+      }
+      musicWork(result: result) {
+        try self.musicGrants.retainOnly(Set(ids))
+        return [:]
+      }
+    case "forgetMusicDirectory":
+      guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
+        UUID(uuidString: id) != nil else {
+        result(FlutterError(code: "invalid_argument", message: "Invalid directory reference", details: nil))
+        return
+      }
+      musicWork(result: result) {
+        try self.musicGrants.forget(id)
+        return [:]
+      }
     case "restoreMusicDirectory":
       guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
         UUID(uuidString: id) != nil else {
