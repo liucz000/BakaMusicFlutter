@@ -131,3 +131,14 @@ for iOS ARM64. Apple framework linking/provider execution remain unverified.
 Coordination can still block before accessor invocation. Cloud hydration,
 provider-wait cancellation, explicit root relocation and active scope eviction
 remain open; ubiquitous roots and known residual placeholders stay rejected.
+
+## Bounded coordination waits (2026-10-26)
+
+The Rust coordinator now bounds pending waits to 30 seconds with at most 64
+registered waiters. A single idle-sleeping watchdog calls only Foundation's
+explicitly cross-thread-safe cancel API. Encoded/AC-4 HTTP receiver cancellation
+also cancels pending coordination, checked within a 100 ms polling interval.
+Entered accessors own their operation; arbitrary filesystem I/O may still block.
+State/capacity tests and production ARM64 iOS type-check/strict Clippy pass;
+Foundation execution and provider timing need Apple device verification. This
+supersedes the previous provider-wait limitation, not the cloud/migration/scope gaps.

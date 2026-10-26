@@ -176,24 +176,29 @@ pub(super) async fn stream(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let _session = session;
-        let result = baka_original_io::with_read(&path, |actual| {
-            let mut file = File::open(actual)?;
-            layout.check(&file)?;
-            file.seek(SeekFrom::Start(start))?;
-            let mut remaining = end - start + 1;
-            while remaining > 0 {
-                if sender.is_closed() {
-                    return Err(io::Error::other("Original audio request cancelled"));
+        let cancelled = sender.clone();
+        let result = baka_original_io::with_read_cancellable(
+            &path,
+            move || cancelled.is_closed(),
+            |actual| {
+                let mut file = File::open(actual)?;
+                layout.check(&file)?;
+                file.seek(SeekFrom::Start(start))?;
+                let mut remaining = end - start + 1;
+                while remaining > 0 {
+                    if sender.is_closed() {
+                        return Err(io::Error::other("Original audio request cancelled"));
+                    }
+                    let mut bytes = vec![0; remaining.min(64 * 1024) as usize];
+                    file.read_exact(&mut bytes)?;
+                    remaining -= bytes.len() as u64;
+                    sender
+                        .blocking_send(Ok::<_, io::Error>(Bytes::from(bytes)))
+                        .map_err(|_| io::Error::other("Original audio request cancelled"))?;
                 }
-                let mut bytes = vec![0; remaining.min(64 * 1024) as usize];
-                file.read_exact(&mut bytes)?;
-                remaining -= bytes.len() as u64;
-                sender
-                    .blocking_send(Ok::<_, io::Error>(Bytes::from(bytes)))
-                    .map_err(|_| io::Error::other("Original audio request cancelled"))?;
-            }
-            Ok(())
-        });
+                Ok(())
+            },
+        );
         if let Err(error) = result {
             let _ = sender.blocking_send(Err(error));
         }

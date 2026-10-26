@@ -30,13 +30,29 @@ The caller must consume file handles inside the accessor; a returned file handle
 is not a coordinated-read lease. No directory links/containment policy is
 invented here; the local library still validates roots and original identities.
 
-Provider callbacks may block while coordination or download is pending. HTTP
-body cancellation is observed by its bounded sender after the accessor starts;
-provider-wait timeout/cancellation still requires a separate integration. This
-module does not itself promise cloud hydration, root migration or scope eviction.
+A single watchdog bounds pending coordination to 30 seconds and 64 concurrent
+waits. It sleeps when idle; active waits are checked every 100 ms. HTTP encoded
+and AC-4 readers also cancel while waiting when the response receiver closes.
+Accessor entry serializes with cancellation and refuses timed-out/abandoned
+operations. Once a read starts, the caller owns cancellation; Foundation cannot
+interrupt arbitrary blocking filesystem reads. Nested same-file calls reuse the
+already-started accessor. This is not a hard deadline for kernel/provider I/O.
+
+The coordinator itself remains on the reader thread. A private `CancelOnly`
+wrapper shares only `cancel()`, which Apple explicitly permits from any thread:
+[Foundation cancel documentation](https://developer.apple.com/documentation/foundation/nsfilecoordinator/cancel()).
+Its retained object stays alive until both reader and watchdog release it. The
+watchdog repeats cancellation until completion, covering suspension before the
+Foundation call starts. The general coordinator is never declared Send/Sync.
+This module does not itself promise cloud hydration, root migration or scope eviction.
 
 ## Validation and history
 
 2026-10-26: initial native coordinator implementation. Host result/error tests and
 iOS ARM64 cargo check pass. Full Apple linking and provider/device execution are
 pending and cannot be inferred from host tests.
+
+2026-10-26: bounded provider waits and pre-accessor HTTP cancellation. Deterministic
+state-machine tests cover timeout, cancellation, accessor entry, slot exhaustion
+and reuse; host and ARM64 iOS strict Clippy pass. Real Foundation cancellation
+execution remains pending on Apple hardware.

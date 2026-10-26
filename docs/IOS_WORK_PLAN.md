@@ -1,5 +1,14 @@
 # iOS 端完整工作计划：免费账户自签发行
 
+## 2026-10-26: Provider waits
+
+Pending Foundation coordination now has a 30-second cancellation watchdog and
+64-wait bound. Local encoded/AC-4 response cancellation also interrupts pending
+coordination. Host state tests and production ARM64 iOS strict Clippy pass;
+actual Foundation/File Provider timing still needs Apple execution. Executing
+blocking filesystem reads are not forcibly cancellable. Cloud placeholder
+admission, root relocation and safe scope eviction remain next implementation work.
+
 ## 2026-10-26: Coordinated original reads
 
 Implemented Rust Foundation read coordination for directory steps, metadata,

@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## iOS provider wait cancellation (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit adds a single idle-sleeping Rust watchdog for pending Foundation coordination (30 seconds, 64 waiting operations). Encoded original and local AC-4 Range workers signal abandonment when their HTTP receiver closes. Entry refuses expired/cancelled accessors; executing reads retain their existing cooperative cancellation. Arbitrary blocking filesystem I/O cannot be forcibly interrupted.
+- Foundation coordination stays on its reader thread. A private retained cancel-only handle shares only the cancel() method explicitly documented by Apple as callable from any thread. State serialization prevents cancellation from revoking an entered accessor; repeated cancellation covers suspension between registration and the actual Foundation call. No general Send/Sync coordinator API is exposed.
+- Rust 1.99.0 / Windows: coordinator tests pass (2), proxy regressions pass (19). Coordinator strict Clippy passes on the host (including tests) and aarch64-apple-ios; production Apple Rust code type-checks. These do not verify Foundation cancellation timing, File Provider behavior, framework linking or device playback.
+- Next: cloud placeholder admission, explicit root relocation and safe security-scope lifecycle. Existing ubiquitous-root rejection, residual placeholder guard, native scope cap and signing/renewal limitations remain. Historical sections below describe earlier commits, not current capability.
+
+
 ## iOS Files coordinated original reads (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds an internal Rust Foundation coordinator. Original directory steps, metadata/tags, lyrics/artwork, local AC-4 probes/PCM and encoded original playback read within synchronous accessors. No music/PCM copy is created. Same-file nested reads reuse coordination; redirected paths fail rather than silently moving indexed identity.

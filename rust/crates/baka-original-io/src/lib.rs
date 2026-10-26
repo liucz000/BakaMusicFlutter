@@ -1,14 +1,42 @@
 //! Read-only access to originals. iOS providers coordinate the entire operation;
 //! metadata/decoding policies stay with the caller. No audio copies are made.
 use std::{io, path::Path};
+#[cfg(any(target_os = "ios", test))]
+mod wait;
 
 #[cfg(not(target_os = "ios"))]
 pub fn with_read<T>(path: &Path, operation: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
     operation(path)
 }
 
+/// Cancellation is observed while waiting for a provider and at accessor entry.
+/// Once entered, the operation must observe its own cancellation (e.g. HTTP body).
+#[cfg(not(target_os = "ios"))]
+pub fn with_read_cancellable<T>(
+    path: &Path,
+    abandoned: impl Fn() -> bool + Send + Sync + 'static,
+    operation: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<T> {
+    if abandoned() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Original read cancelled",
+        ));
+    }
+    operation(path)
+}
+
 #[cfg(target_os = "ios")]
 pub fn with_read<T>(path: &Path, operation: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+    with_read_cancellable(path, || false, operation)
+}
+
+#[cfg(target_os = "ios")]
+pub fn with_read_cancellable<T>(
+    path: &Path,
+    abandoned: impl Fn() -> bool + Send + Sync + 'static,
+    operation: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<T> {
     use block2::StackBlock;
     use objc2::{AnyThread, rc::autoreleasepool};
     use objc2_foundation::{NSFileCoordinator, NSFileCoordinatorReadingOptions, NSString, NSURL};
@@ -18,6 +46,25 @@ pub fn with_read<T>(path: &Path, operation: impl FnOnce(&Path) -> io::Result<T>)
         ptr::NonNull,
     };
 
+    // The Foundation coordinator stays on this reader thread. Only cancel(),
+    // explicitly documented by Apple as callable from any thread, crosses it.
+    // https://developer.apple.com/documentation/foundation/nsfilecoordinator/cancel()
+    struct CancelOnly(objc2::rc::Retained<NSFileCoordinator>);
+    // SAFETY: no coordinator API is exposed except the thread-safe cancel.
+    unsafe impl Send for CancelOnly {}
+    unsafe impl Sync for CancelOnly {}
+    impl CancelOnly {
+        fn cancel(&self) {
+            self.0.cancel();
+        }
+    }
+
+    if abandoned() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Original read cancelled",
+        ));
+    }
     thread_local! { static READING: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) }; }
     if READING.with(|paths| paths.borrow().iter().any(|active| active == path)) {
         return operation(path);
@@ -38,12 +85,15 @@ pub fn with_read<T>(path: &Path, operation: impl FnOnce(&Path) -> io::Result<T>)
         let url = NSURL::fileURLWithPath(&NSString::from_str(text));
         let coordinator =
             NSFileCoordinator::initWithFilePresenter(NSFileCoordinator::alloc(), None);
+        let cancel = CancelOnly(coordinator.clone());
+        let wait = wait::Wait::new(move || cancel.cancel(), abandoned)?;
         let operation = RefCell::new(Some(operation));
         let output = RefCell::new(None);
         let accessor = StackBlock::new(|coordinated: NonNull<NSURL>| {
             // Foundation invokes this synchronous, non-escaping accessor once.
             // A Rust panic must never unwind through Objective-C frames.
             let result = catch_unwind(AssertUnwindSafe(|| {
+                wait.enter()?;
                 let Some(operation) = operation.borrow_mut().take() else {
                     return Err(io::Error::other("Repeated coordinated original read"));
                 };
@@ -77,6 +127,7 @@ pub fn with_read<T>(path: &Path, operation: impl FnOnce(&Path) -> io::Result<T>)
         match result {
             Some(Ok(value)) => value,
             Some(Err(panic)) => resume_unwind(panic),
+            None if error.is_some() => Err(wait.error()),
             None => Err(io::Error::other("Original provider read unavailable")),
         }
     })
@@ -88,6 +139,12 @@ mod tests {
     #[test]
     fn original_reader_preserves_results_and_errors_without_owning_media() {
         let path = Path::new("/original/song.flac");
+        assert_eq!(
+            with_read_cancellable(path, || true, |_| Ok(()))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Interrupted
+        );
         let result = with_read(path, |actual| {
             assert_eq!(actual, path);
             Ok(7)

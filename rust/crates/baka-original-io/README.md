@@ -13,7 +13,9 @@ let length = baka_original_io::with_read(path, |actual| {
 })?;
 ```
 
-Call from a blocking/native worker. File handles must be consumed and closed
+Call from a blocking/native worker. Pending provider coordination times out after
+30 seconds. `with_read_cancellable` also accepts a thread-safe abandonment check
+for cancelled HTTP consumers. Executing I/O must observe its own cancellation. File handles must be consumed and closed
 inside the operation; returning a handle for later reads does not retain the
 coordinated accessor. Same-path nested reads reuse the existing accessor.
 Provider failures remain I/O failures; redirected paths are rejected until an

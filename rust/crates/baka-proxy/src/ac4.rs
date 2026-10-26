@@ -662,10 +662,15 @@ pub(super) async fn stream(
                     .src
                     .to_file_path()
                     .map_err(|_| io::Error::other("Invalid original file URL"))?;
-                baka_original_io::with_read(&path, |actual| {
-                    let mut reader = std::fs::File::open(actual)?;
-                    decode(&mut reader, &pending, &layout, start, end, &sender)
-                })
+                let cancelled = sender.clone();
+                baka_original_io::with_read_cancellable(
+                    &path,
+                    move || cancelled.is_closed(),
+                    |actual| {
+                        let mut reader = std::fs::File::open(actual)?;
+                        decode(&mut reader, &pending, &layout, start, end, &sender)
+                    },
+                )
             } else {
                 let mut reader = flac::RemoteReader::new(
                     shared,
