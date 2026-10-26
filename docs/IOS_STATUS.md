@@ -1,7 +1,8 @@
 # iOS 开发状态（持续更新）
 
-## 0.4.4+7 mobile build (2026-10-26, preparing push)
+## 0.4.4+7 mobile build (2026-10-26, pushed; CI queued)
 
+- Version commit e97e53a is pushed to origin/main. [Mobile release run 40302158666](https://github.com/Zencok/BakaMusicFlutter/actions/runs/40302158666) is queued for that exact commit. Version gate reports build=true/version=0.4.4+7; local mobile CI tests pass (19) and iOS script tests pass (82). No successful Apple build, packages or published release is claimed yet.
 - Version advanced from 0.4.3+6 to 0.4.4+7. The main-branch version change triggers the shared Android/iOS release workflow, including unsigned iOS IPA packaging and GitHub Release publication after both jobs succeed. No duplicate tag/manual dispatch is needed.
 - Includes the committed iOS Files coordination, provider wait cancellation, directory relocation and consumer-owned security scopes, plus prior playback fixes. Apple build/native/device acceptance remains pending until actual CI/device results exist; existing provider and free-account signing/renewal limitations remain.
 
