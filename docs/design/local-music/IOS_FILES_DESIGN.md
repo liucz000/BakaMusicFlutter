@@ -4,6 +4,25 @@ Implemented on 2026-10-26; Apple build, native XCTest and device acceptance pend
 This closes the implementation gap for the P0 authorize-folder → browse → play
 original-file → reopen-library journey. It does not close the device evidence gate.
 
+## Current access boundary (2026-10-26)
+
+The sections dated below record successive implementation stages. The current
+adapter accepts authorized readable local and ubiquitous roots. Rust Foundation
+coordination can materialize provider logical URLs, with a 30-second pending-wait
+limit and HTTP abandonment cancellation. Residual dataless/legacy `.icloud`
+entries or provider errors fail the rescan; no missing-file reconciliation runs
+for a partial failed traversal. Legacy filenames are never guessed or renamed.
+Making originals available in Files and retrying is required when a provider
+cannot expose readable logical entries. Actual provider behavior needs Apple
+verification. No universal cloud compatibility or device proof is claimed.
+
+Root relocation and playback-aware scope eviction remain implementation limits:
+moved roots stay unavailable rather than silently replacing indexed identity;
+32 saved/active scopes are retained for the native owner's lifetime. The next
+release gate is full Apple linking, native tests and the frozen device/product
+acceptance journey. Earlier statements that all ubiquitous roots are rejected
+or that provider waits have no cancellation are superseded by this boundary.
+
 ## Ownership and lifecycle
 
 - The existing Library entry and local workspace use `LocalMusicRuntime`.

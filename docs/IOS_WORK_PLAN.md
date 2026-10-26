@@ -1,5 +1,17 @@
 # iOS 端完整工作计划：免费账户自签发行
 
+## 2026-10-26: Current provider boundary
+
+Readable iCloud/ubiquitous roots now use the same security-scoped coordinated
+read path. Provider materialization is attempted on logical URLs; failures,
+remaining dataless entries or legacy `.icloud` markers fail safely without
+completing missing-file reconciliation. Universal provider compatibility is not
+claimed. Existing native XCTest/full Apple build and provider/device acceptance
+are the immediate release gates. Root relocation preserving indexed identity
+and active scope eviction remain implementation limits, not verified features.
+Do not expand the local-music frozen P0 acceptance scope into optional lifecycle
+refinements before its existing device/product acceptance matrix closes.
+
 ## 2026-10-26: Provider waits
 
 Pending Foundation coordination now has a 30-second cancellation watchdog and

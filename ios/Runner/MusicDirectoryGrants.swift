@@ -145,10 +145,11 @@ final class MusicDirectoryGrants {
   }
 
   private func readableDirectory(_ url: URL) -> Bool {
-    // The path scanner cannot coordinate hydration of iCloud placeholders yet.
-    // Reject ubiquitous roots instead of treating undownloaded audio as missing.
-    guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isUbiquitousItemKey]),
-      values.isDirectory == true, values.isUbiquitousItem != true else { return false }
+    // Rust coordinates actual directory/media reads, including provider downloads.
+    // Being ubiquitous is not itself an access failure. Residual placeholders or
+    // provider I/O failures abort a rescan before missing-file reconciliation.
+    guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey]),
+      values.isDirectory == true else { return false }
     return FileManager.default.isReadableFile(atPath: url.path)
   }
 }

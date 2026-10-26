@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## iOS coordinated provider roots (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit removes the blanket rejection of readable ubiquitous/iCloud directories. The selected security scope is still required; Rust now owns coordinated directory/media reads and may ask the provider to materialize logical URLs. Native readable-directory checks remain. No application music copy or cloud synchronization engine is added.
+- A provider error, 30-second coordination timeout, remaining SF_DATALESS or legacy .icloud marker still fails the scan before missing-file reconciliation. Indexed membership/favorites/playlists are preserved. Legacy marker filenames are not guessed/renamed into original URLs; providers must expose readable logical entries, or the user must make originals available in Files before retrying. This is a bounded provider attempt, not universal cloud-provider compatibility.
+- Windows: existing iOS adapter/removal/materialized-directory regressions pass (21); iOS script/build-contract regressions pass (81). Native source review confirms the ubiquitous flag alone no longer rejects a folder. Swift/UIKit compilation, native XCTest, iCloud/third-party provider download/cancellation and real background/relaunch playback have NOT run on this host.
+- Remaining release gate: full Apple application/XCFramework build and native/device acceptance of the accumulated local commits. Root relocation with preserved indexed identity and active-scope eviction remain explicit implementation limits (moved roots fail safely; 32 saved/active scopes remain retained until the owner closes). Free-account signing/renewal limits remain unchanged. Do not advertise universal Files or release readiness from host checks.
+
+
 ## iOS provider wait cancellation (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds a single idle-sleeping Rust watchdog for pending Foundation coordination (30 seconds, 64 waiting operations). Encoded original and local AC-4 Range workers signal abandonment when their HTTP receiver closes. Entry refuses expired/cancelled accessors; executing reads retain their existing cooperative cancellation. Arbitrary blocking filesystem I/O cannot be forcibly interrupted.
