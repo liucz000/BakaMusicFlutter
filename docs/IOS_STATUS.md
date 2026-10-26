@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## iOS Files original-source library (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit adds a shared local runtime and iOS Library entry using the existing music/collection UI, Rust original-file scanner, metadata/lyrics/artwork resolver and player. Android retains its runtime; normal iOS startup stays online. Explicit local startup is now accepted on iOS without duplicating the local UI.
+- Files folder selection uses asCopy=false. Native minimal bookmarks are protected and excluded from backup; only opaque grant references enter Dart/Rust storage. One serial worker owns bookmark I/O and application-lifetime security scopes. Duplicate picks balance extra scopes; cancellation/stale picker completion cannot publish a new selection. No music or complete PCM copies are created.
+- Restore only verifies/rebinds saved sources; it never prompts, scans or autoplays. Reads recheck authorization; permission loss/offline roots preserve indexed records and generation checks, while recovery rebinds before reading. Existing removed sources cannot be resurrected from saved bookmarks. The current path adapter rejects ubiquitous iCloud roots; it is not complete File Provider support.
+- Windows / shared Flutter SDK: 10 iOS grant-adapter tests and 19 Android/session regressions pass; three required navigation suites plus local music/workspace UI pass (64). Targeted Flutter analysis has no issues. iOS build-script/shell tests pass (35 + 16), and 43 unchanged C ABI symbols check successfully. Three Apple-native grant XCTest cases are added but have NOT run here. Manual authorization/privacy/diff review passes; the generic security scanner recognizes no Swift files and supplies no Swift security evidence.
+- Scope and remaining work are in docs/design/local-music/IOS_FILES_DESIGN.md. Pending: Xcode compilation and XCTest, actual Files/local playback, provider coordination/hydration, source relocation, bookmark pruning and playback-aware scope eviction (current limit: 32 saved/active grants), reboot/background/locked access. Other iOS parity, AC-4 device evidence and free-account signing/renewal limits remain open. Implementation is not device-verified completion.
+
+
 ## AC-4 MP4 timeline (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit extends the native Rust fallback to version-0/1 edit lists with one rate-1 media segment and an optional leading empty edit. Movie and media scales stay separate; integer sample boundaries drive WAV duration, fact/data sizes and Range output. Initial-iframe pre-roll preserves decoder history across trimmed samples.

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
-import '../../services/android_local_music_runtime.dart';
+import '../../services/local_music_runtime.dart';
 import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
@@ -32,7 +32,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
   @override
   void initState() {
     super.initState();
-    _session = AndroidLocalMusicRuntime.open();
+    _session = LocalMusicRuntime.open();
   }
 
   Future<void> _play(LocalMusicSession session, List<Track> tracks) async {
@@ -64,9 +64,8 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
             child: snapshot.hasError
                 ? MiuixTextButton(
                     tr('重试'),
-                    onPressed: () => setState(
-                      () => _session = AndroidLocalMusicRuntime.open(),
-                    ),
+                    onPressed: () =>
+                        setState(() => _session = LocalMusicRuntime.open()),
                   )
                 : Text(tr('正在打开本地曲库…')),
           );
@@ -104,9 +103,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                   child: MiuixTextButton(
                     tr('重试'),
                     onPressed: () {
-                      setState(
-                        () => _session = AndroidLocalMusicRuntime.open(),
-                      );
+                      setState(() => _session = LocalMusicRuntime.open());
                     },
                   ),
                 );
@@ -120,9 +117,9 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                 sourceLabel: '重新扫描当前目录',
                 description: '选择设备上的文件夹，直接播放原文件',
                 onChooseDirectory: () async {
-                  await AndroidLocalMusicRuntime.chooseDirectory(session);
+                  await LocalMusicRuntime.chooseDirectory(session);
                 },
-                onChooseSource: () => AndroidLocalMusicRuntime.rescan(session),
+                onChooseSource: () => LocalMusicRuntime.rescan(session),
                 onPlayQueue: (tracks) async {
                   final player = PlayerService.instance;
                   player.setLocalMediaResolver(session.resolver);

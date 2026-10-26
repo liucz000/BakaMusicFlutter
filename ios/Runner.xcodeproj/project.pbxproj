@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		BABA12002609120000000002 /* AppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000001 /* AppIconPlugin.swift */; };
 		BABA12002609120000000004 /* DocumentsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000003 /* DocumentsPlugin.swift */; };
+		BACA26002610260000000002 /* MusicDirectoryGrants.swift in Sources */ = {isa = PBXBuildFile; fileRef = BACA26002610260000000001 /* MusicDirectoryGrants.swift */; };
 		BABA12002609120000000006 /* SharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000005 /* SharePlugin.swift */; };
 		BABA12002609120000000008 /* KeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000007 /* KeychainPlugin.swift */; };
 		BABA1200260912000000000A /* BackgroundDownloadPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABA12002609120000000009 /* BackgroundDownloadPlugin.swift */; };
@@ -50,6 +51,7 @@
 /* Begin PBXFileReference section */
 		BABA12002609120000000001 /* AppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPlugin.swift; sourceTree = "<group>"; };
 		BABA12002609120000000003 /* DocumentsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentsPlugin.swift; sourceTree = "<group>"; };
+		BACA26002610260000000001 /* MusicDirectoryGrants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicDirectoryGrants.swift; sourceTree = "<group>"; };
 		BABA12002609120000000005 /* SharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePlugin.swift; sourceTree = "<group>"; };
 		BABA12002609120000000007 /* KeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainPlugin.swift; sourceTree = "<group>"; };
 		BABA12002609120000000009 /* BackgroundDownloadPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundDownloadPlugin.swift; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				BABA12002609120000000001 /* AppIconPlugin.swift */,
 				BABA12002609120000000003 /* DocumentsPlugin.swift */,
+				BACA26002610260000000001 /* MusicDirectoryGrants.swift */,
 				BABA12002609120000000005 /* SharePlugin.swift */,
 				BABA12002609120000000007 /* KeychainPlugin.swift */,
 				BABA12002609120000000009 /* BackgroundDownloadPlugin.swift */,
@@ -302,6 +305,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				BABA12002609120000000002 /* AppIconPlugin.swift in Sources */,
 				BABA12002609120000000004 /* DocumentsPlugin.swift in Sources */,
+				BACA26002610260000000002 /* MusicDirectoryGrants.swift in Sources */,
 				BABA12002609120000000006 /* SharePlugin.swift in Sources */,
 				BABA12002609120000000008 /* KeychainPlugin.swift in Sources */,
 				BABA1200260912000000000A /* BackgroundDownloadPlugin.swift in Sources */,

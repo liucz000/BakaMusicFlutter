@@ -573,7 +573,7 @@ class _LibraryPageState extends State<LibraryPage> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (Platform.isAndroid) ...[
+                if (Platform.isAndroid || Platform.isIOS) ...[
                   const SizedBox(height: 16),
                   BakaCard(
                     child: MiuixBasicComponent(

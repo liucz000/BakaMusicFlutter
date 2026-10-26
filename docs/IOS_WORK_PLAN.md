@@ -1,5 +1,9 @@
 # iOS 端完整工作计划：免费账户自签发行
 
+## 2026-10-26: Files original-directory implementation
+
+Shared local runtime, persistent native directory bookmarks and Rust original-file scanning/resolution are implemented; Apple build and device acceptance remain pending. The first path adapter rejects ubiquitous iCloud roots. Next: File Provider coordinated hydration/reads, bookmark cleanup and playback-aware eviction, root relocation, real relaunch/reboot/background playback. See [Files design](design/local-music/IOS_FILES_DESIGN.md) and the living status. Existing free-account signing/renewal limits remain open.
+
 计划制定日期：2026-09-12。制定时状态：**计划与仓库审计完成，iOS 实现尚未开始**。
 
 实时进度、验证结果、阻碍与下一步统一维护在 [iOS 开发状态](IOS_STATUS.md)；每次开展 iOS 工作时同步更新。

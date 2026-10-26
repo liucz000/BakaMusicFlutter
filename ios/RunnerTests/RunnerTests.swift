@@ -9,6 +9,55 @@ import just_audio
 
 class RunnerTests: XCTestCase {
 
+  func testMusicDirectoryScopesAreRetainedAndBalanced() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = root.appendingPathComponent("Original", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let media = folder.appendingPathComponent("sample.flac")
+    try Data([1, 2, 3]).write(to: media)
+    var starts = 0, stops = 0
+    let store = root.appendingPathComponent("grants.json")
+    var owner: MusicDirectoryGrants? = MusicDirectoryGrants(store: store,
+      startAccess: { _ in starts += 1; return true }, stopAccess: { _ in stops += 1 })
+    let first = try XCTUnwrap(owner).select(folder)
+    let id = try XCTUnwrap(first["id"] as? String)
+    XCTAssertEqual(first["availability"] as? String, "available")
+    XCTAssertNil(first["bookmark"])
+    XCTAssertEqual(try XCTUnwrap(owner).restore(id)["availability"] as? String, "available")
+    XCTAssertEqual(try XCTUnwrap(owner).select(folder)["id"] as? String, id)
+    XCTAssertEqual(starts, 2)
+    XCTAssertEqual(stops, 1) // Duplicate picker scope is released; playback scope stays.
+    XCTAssertEqual(try Data(contentsOf: media), Data([1, 2, 3]))
+    owner = nil
+    XCTAssertEqual(stops, 2)
+    let restored = MusicDirectoryGrants(store: store,
+      startAccess: { _ in true }, stopAccess: { _ in })
+    XCTAssertEqual(try restored.restore(id)["availability"] as? String, "available")
+  }
+
+  func testUnknownMusicGrantDoesNotExposeOrAcquireAPath() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let owner = MusicDirectoryGrants(store: root.appendingPathComponent("grants.json"),
+      startAccess: { _ in XCTFail("Unexpected scope acquisition"); return false }, stopAccess: { _ in })
+    let result = try owner.restore(UUID().uuidString)
+    XCTAssertEqual(result["availability"] as? String, "permissionRequired")
+    XCTAssertNil(result["directory"])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+  }
+
+  func testCorruptMusicBookmarksAreNotSilentlyReplaced() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = root.appendingPathComponent("grants.json")
+    let corrupt = Data("invalid-private-bookmark".utf8)
+    try corrupt.write(to: store)
+    let owner = MusicDirectoryGrants(store: store)
+    XCTAssertThrowsError(try owner.restore(UUID().uuidString))
+    XCTAssertEqual(try Data(contentsOf: store), corrupt)
+  }
+
   func testNativeAudioFormatObservationsKeepLossyBitDepthUnknown() throws {
     func facts(format: AudioFormatID, bits: UInt32) throws -> [AnyHashable: Any] {
       var asbd = AudioStreamBasicDescription(

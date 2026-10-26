@@ -1,0 +1,55 @@
+# iOS Files original-directory access
+
+Implemented on 2026-10-26; Apple build, native XCTest and device acceptance pending.
+This closes the implementation gap for the P0 authorize-folder → browse → play
+original-file → reopen-library journey. It does not close the device evidence gate.
+
+## Ownership and lifecycle
+
+- The existing Library entry and local workspace use `LocalMusicRuntime`.
+  Android delegates to its existing runtime. iOS opens the same Rust library,
+  resolver, favorites and shared collection pages. Ordinary iOS startup remains
+  online; explicit `BAKA_LOCAL_STARTUP` can exercise the local workspace.
+- `DocumentsPlugin` opens a folder picker with `asCopy: false` and delegates to
+  `MusicDirectoryGrants` on one utility queue. Picker cancellation/stale completion
+  cannot publish a replacement selection. Backup/plugin imports retain their
+  existing copy semantics.
+- Native minimal bookmarks follow Apple's [directory access model](https://developer.apple.com/documentation/uikit/providing-access-to-directories).
+  Bookmarks live in protected, backup-excluded Application Support storage.
+  SharedPreferences, Dart and the Rust database receive only opaque UUID references.
+  Paths are returned only after successful native authorization/verification.
+- The grant owner retains scopes for the application/library lifetime, including
+  Rust scans, metadata/lyrics/artwork and later AVPlayer/AC-4 Range requests.
+  Duplicate selection balances its extra scope; deinitialization closes retained
+  scopes. There is a limit of 32 saved/active grants and a bounded 4 MiB store.
+  Removed database sources are not recreated from the bookmark store. Unused
+  bookmark pruning and finer playback-aware scope eviction remain pending.
+- Restore verifies persisted sources and rebinds Rust roots, without prompting,
+  rescanning, replacing queues or autoplay. Metadata/playback resolution rechecks
+  access. Permission/offline changes preserve indexed membership and invalidate
+  the native generation; recovery rebinds before access. A disappearing root is
+  unavailable, never an empty successful rescan.
+
+## Boundaries and remaining work
+
+Rust continues to own enumeration, file identity/containment checks, format/tag
+parsing and playback resolution. This adapter uses the existing `directory` source
+kind with an `ios-music-directory-v1:` opaque grant reference; it does not claim the
+separate `securityScopedBookmark` source kind has a new native provider protocol.
+There are no music copies, PCM exports or Dart file enumeration.
+
+The first path adapter is intended for materialized local directories. Ubiquitous
+iCloud roots are rejected until coordinated hydration/read support exists. Other
+File Provider coordination, downloading placeholders, root relocation and
+restoring grants after reinstall/device backup are not complete. A bookmark
+resolving to a different path stays offline instead of silently retargeting
+absolute native locators. Re-selection/rescan does not promise identity migration.
+Canonical paths and Rust link checks are point-in-time checks, not open-handle
+protection against a concurrent filesystem replacement.
+
+Tests on Windows cover channel contracts, opaque references, cancellation,
+revocation/recovery, missing roots and shared navigation/UI regressions. Apple
+XCTest adds scope balancing/persistence, unknown grants and corrupt-store
+preservation. It has not run here. Acceptance still requires Xcode and real Files
+providers, reboot/relaunch, locked/background playback, source removal and scope
+release. Free-account signing/renewal limits remain in `docs/IOS_STATUS.md`.

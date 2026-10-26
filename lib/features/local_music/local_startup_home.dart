@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/workspace_upgrade_notice.dart';
 
 import '../../services/player_service.dart';
-import '../../services/android_local_music_runtime.dart';
+import '../../services/local_music_runtime.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import 'local_workspace_mini_player.dart';
 import 'android_local_music_page.dart';
@@ -35,7 +35,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
           pageBuilder: (context, index, select) => switch (index) {
             0 => LocalListenPage(
               upgradeNotice: const WorkspaceUpgradeNotice(),
-              session: AndroidLocalMusicRuntime.open(),
+              session: LocalMusicRuntime.open(),
               onOpenLibrary: () => select(1),
               onSearchLibrary: () {
                 setState(() => _searchRequest++);
@@ -52,7 +52,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                 }
               },
               onPlayQueue: (tracks) async {
-                final session = await AndroidLocalMusicRuntime.open();
+                final session = await LocalMusicRuntime.open();
                 if (!context.mounted) return;
                 final player = PlayerService.instance;
                 player.setLocalMediaResolver(session.resolver);
@@ -62,12 +62,12 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                 }
               },
               onAddDirectory: () async {
-                final session = await AndroidLocalMusicRuntime.open();
+                final session = await LocalMusicRuntime.open();
                 if (!context.mounted) return;
                 select(1);
                 await WidgetsBinding.instance.endOfFrame;
                 if (!context.mounted) return;
-                await AndroidLocalMusicRuntime.chooseDirectory(session);
+                await LocalMusicRuntime.chooseDirectory(session);
               },
             ),
             1 => AndroidLocalMusicPage(

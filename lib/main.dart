@@ -20,7 +20,7 @@ import 'services/player_service.dart';
 import 'services/workspace_service.dart';
 import 'services/workspace_application.dart';
 import 'ui/shell/workspace_home.dart';
-import 'services/android_local_music_runtime.dart';
+import 'services/local_music_runtime.dart';
 import 'services/android_original_music.dart';
 import 'services/quality_resolver.dart';
 import 'ui/app.dart';
@@ -144,8 +144,8 @@ Future<void> main() async {
 Future<void> _startup() => WorkspaceApplication.bootstrap(_startupBody);
 
 Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
-  if (_localStartup && !Platform.isAndroid) {
-    throw UnsupportedError('local_startup_android_only');
+  if (_localStartup && !Platform.isAndroid && !Platform.isIOS) {
+    throw UnsupportedError('local_startup_mobile_only');
   }
   final failures = StartupTasks();
   WorkspaceService? playbackWorkspace;
@@ -207,9 +207,9 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
     workspaceQueues: _localStartup,
     workspace: playbackWorkspace,
     persistenceKey: _localStartup ? 'player.local.state.v1' : 'player.state.v1',
-    prepareLocalPlayback: Platform.isAndroid
+    prepareLocalPlayback: (Platform.isAndroid || Platform.isIOS)
         ? () async {
-            await AndroidLocalMusicRuntime.open();
+            await LocalMusicRuntime.open();
           }
         : null,
   );
