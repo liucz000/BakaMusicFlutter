@@ -1,0 +1,4 @@
+CREATE TABLE directory_roots (
+ source_id TEXT PRIMARY KEY NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+ path TEXT NOT NULL
+);

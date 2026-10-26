@@ -33,6 +33,7 @@ mod lazy_plugin;
 #[cfg(target_os = "android")]
 mod local_alac_jni;
 mod local_library;
+mod directory_scopes;
 mod music_identity;
 use lazy_plugin::RegisteredPlugin;
 use std::collections::HashMap;

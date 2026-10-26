@@ -98,7 +98,7 @@ struct Shared {
     port: u16,
     client: Client,
     sessions: Mutex<HashMap<String, Entry>>,
-    original_leases: Mutex<HashMap<String, Vec<Arc<Session>>>>,
+    original_leases: Mutex<HashMap<String, original::Lease>>,
     flac_workers: Arc<tokio::sync::Semaphore>,
 }
 

@@ -220,6 +220,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   String? _applePlaybackLease;
+  bool _playerClosed = false;
 
   Future<void> _releaseApplePlaybackLease(String? lease) async {
     if (lease == null) return;
@@ -233,6 +234,10 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   Future<void> _installApplePlaybackLease(String? lease) async {
+    if (_playerClosed && lease != null) {
+      await _releaseApplePlaybackLease(lease);
+      return;
+    }
     final previous = _applePlaybackLease;
     _applePlaybackLease = lease;
     if (previous != lease) await _releaseApplePlaybackLease(previous);
@@ -289,7 +294,17 @@ class BakaAudioHandler extends BaseAudioHandler {
         unawaited(player.pause());
       }
     });
-    player.playerStateStream.listen(_broadcastState);
+    player.playerStateStream.listen(
+      _broadcastState,
+      onDone: () {
+        // just_audio closes this stream after disposing its native players.
+        // Outstanding preparations must never republish a lease after shutdown.
+        _playerClosed = true;
+        _sourceEpoch++;
+        _ac4Recovery = null;
+        unawaited(_installApplePlaybackLease(null));
+      },
+    );
     player.playbackEventStream.listen(
       (_) => _broadcastState(player.playerState),
     );
@@ -383,6 +398,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     bool Function()? shouldPlay,
     void Function(MediaSource)? onSourceLoaded,
   }) async {
+    if (_playerClosed) throw StateError('audio_player_closed');
     final sourceEpoch = ++_sourceEpoch;
     _ac4Recovery = null;
     _recoveringAc4 = false;
@@ -425,7 +441,7 @@ class BakaAudioHandler extends BaseAudioHandler {
       }
       final selected = await loadWithAudioCompatibility(
         source: preparedSource,
-        isCurrent: () => isCurrent?.call() ?? true,
+        isCurrent: () => !_playerClosed && (isCurrent?.call() ?? true),
         onAttempt: (attempt, reason) {
           audioInfo.value = {
             ...attempt.audioInfo,

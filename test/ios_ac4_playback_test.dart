@@ -98,6 +98,46 @@ void main() {
     expect(audio.sources.last.uri.host, 'example.test');
   });
 
+  test('native player disposal releases the original URL without waiting for proxy expiry', () async {
+    await RustBridge.ensureCore();
+    final audio = _Player();
+    final handler = BakaAudioHandler(
+      audioPlayer: audio,
+      mediaArtworkDirectory: () async => Directory.systemTemp,
+    );
+    addTearDown(audio.dispose);
+    await handler.playTrack(
+      Track(platform: 'local', id: 'closed', title: 'Song'),
+      MediaSource(
+        url: File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+            .absolute
+            .uri
+            .toString(),
+      ),
+      autoPlay: false,
+    );
+    final url = audio.sources.single.uri;
+    await audio.dispose();
+    final client = _RealHttp().createHttpClient(null)
+      ..findProxy = (_) => 'DIRECT';
+    addTearDown(client.close);
+    await (() async {
+      while (true) {
+        final response = await (await client.headUrl(url)).close();
+        await response.drain<void>();
+        if (response.statusCode == 404) return;
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    })().timeout(const Duration(seconds: 5));
+    await expectLater(
+      handler.playTrack(
+        Track(platform: 'fixture', id: 'late', title: 'Late'),
+        source(),
+      ),
+      throwsStateError,
+    );
+  });
+
   test('late AC-4 decoder error preserves position, intent and source acknowledgement', () async {
     final audio = _Player();
     final handler = BakaAudioHandler(

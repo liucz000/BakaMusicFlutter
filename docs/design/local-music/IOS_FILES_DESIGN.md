@@ -16,12 +16,70 @@ Making originals available in Files and retrying is required when a provider
 cannot expose readable logical entries. Actual provider behavior needs Apple
 verification. No universal cloud compatibility or device proof is claimed.
 
-Root relocation and playback-aware scope eviction remain implementation limits:
-moved roots stay unavailable rather than silently replacing indexed identity;
-32 saved/active scopes are retained for the native owner's lifetime. The next
-release gate is full Apple linking, native tests and the frozen device/product
-acceptance journey. Earlier statements that all ubiquitous roots are rejected
-or that provider waits have no cancellation are superseded by this boundary.
+Directory relocation and consumer-owned scope release are now implemented (see
+below). Full Apple linking, native XCTest and device/provider acceptance remain
+pending. Historical sections describing retained-for-owner scopes, a 32-saved-grant
+limit or unavailable moved roots are superseded by the current implementation.
+
+## Directory relocation and consumer scopes (2026-10-26)
+
+The native bookmark owner resolves the same opaque grant to its current physical
+root, and publishes the original security-scoped NSURL directly to Rust through
+`baka_directory_scope_register`. It closes its temporary probe scope before
+returning. No bookmark bytes or object pointers enter Dart. Swift returns the
+original saved path as `previousDirectory` for pre-v12 index bootstrap; later
+moves use the Rust database's durable `directory_roots` record. Re-selection
+compares OS-resolved bookmarks, never the historical path alone, which could
+now contain a different folder.
+
+After verifying the native grant ID/path pair and source generation, Rust binds
+the new canonical root. A single SQLite IMMEDIATE transaction rebases original
+asset locators and recorded parent paths, reindexes directory-dependent album
+candidates, records the root, advances the generation and cancels old scans/
+replays. Asset IDs, track IDs, favorites, playlist membership/order and metadata
+remain intact. Temporary unique locators inside that transaction prevent
+intermediate collisions for overlapping old/new prefixes. Processing uses
+256-row windows. SQL failure rolls back the whole database change; no music
+file is moved, copied or deleted by the application. Repeated bindings to the
+same recorded root are idempotent and avoid scanning the entire index.
+
+The Dart adapter refreshes the selected source generation and retained collection
+views after migration; bindings are cached only for the owning library object.
+Repeated access does not rebind an active scan just because a bookmark retains
+its original path. Queues continue referring to asset/track IDs and resolve the
+new original URI on the next load. Parent/folder keys remain path-derived and
+are rebased; this does not promise stable folder-route keys or uninterrupted
+seeking while an external process physically moves a currently loaded file.
+If the OS cannot resolve the original bookmark, no arbitrary folder is attached
+to the old index; normal unavailable/permission recovery remains necessary.
+
+The scope registry retains up to 256 native URL registrations without keeping
+OS access open. Tickets retain capability only; scanners, metadata operations,
+prepared/installed players and individual original/AC-4 Range workers acquire
+shared scope leases. Concurrent readers share one successful start on the exact
+NSURL. The last lease closes it immediately, including failure/cancellation.
+At most 32 scopes may be active; idle registrations consume no slots and can
+reopen later. No running reader is evicted to make room. Parent grants may serve
+ordinary descendant reads, but source binding requires its exact native ID/path.
+
+Committed bookmark removal forgets the registration and forbids reopening its
+revoked tickets. Existing player/read owners may finish using an already-open
+scope. Source replacement/abandoned preparation removes its system/fallback
+HTTP tokens and drops the player's scope pin; active response workers own their
+own pins until completion/cancellation. Proxy TTL entries hold tickets, not active
+scopes. Pause/stop keep the installed source available; engine teardown owns its
+final pin. The platform bookmark owner revokes its publications on destruction.
+
+Rust tests cover multi-move/reopen identity, overlapping prefixes and multiple
+pages, SQL/schema rollback, concurrent sharing, refreshed capabilities, nested
+grants, failed reads, slot reuse and removal while readers remain. Flutter also
+moves actual original files and exercises migration/resolution through the real
+C ABI, plus stale scan rejection and retained collection refresh. These host
+tests do not prove NSURL sandbox behavior or provider bookmark relocation.
+Native XCTest cases for relocation and balanced temporary scopes are added but
+require Apple execution. The production scope/coordinator crate type-checks
+with strict Clippy for ARM64 iOS. Free-account signing/renewal remains a separate
+release constraint.
 
 ## Ownership and lifecycle
 
@@ -161,3 +219,9 @@ Entered accessors own their operation; arbitrary filesystem I/O may still block.
 State/capacity tests and production ARM64 iOS type-check/strict Clippy pass;
 Foundation execution and provider timing need Apple device verification. This
 supersedes the previous provider-wait limitation, not the cloud/migration/scope gaps.
+
+Player disposal additionally releases the installed playback lease after
+just_audio closes its player-state stream (following native player teardown).
+Outstanding preparations cannot install another lease after that boundary.
+The native C ABI/fake-player disposal regression verifies the released URL is
+immediately unavailable without waiting for proxy TTL; this is host evidence.

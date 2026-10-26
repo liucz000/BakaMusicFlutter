@@ -11,6 +11,7 @@ const MAX_PACKET: u64 = 1024 * 1024;
 type Chunk = io::Result<Bytes>;
 #[derive(Clone)]
 pub(super) struct Pending {
+    ticket: baka_original_io::scope::Ticket,
     total: u64,
     packets: Arc<Vec<(u64, u32)>>,
     timing: Option<Timing>,
@@ -190,6 +191,11 @@ impl MediaProxy {
             return Err("Empty AC-4 track".into());
         }
         let pending = Pending {
+            ticket: src
+                .to_file_path()
+                .ok()
+                .map(|path| baka_original_io::scope::ticket(&path))
+                .unwrap_or_default(),
             total,
             packets: Arc::new(packets),
             timing,
@@ -523,6 +529,10 @@ pub(super) async fn materialize(
     let Decoder::Ac4(pending) = &session.decoder else {
         return Ok(session);
     };
+    let _scope = pending
+        .ticket
+        .acquire()
+        .map_err(|_| "Original directory unavailable")?;
     let admission = session.admission()?;
     let prepare = async {
         pending
@@ -647,6 +657,10 @@ pub(super) async fn stream(
             layout.header[start as usize..=end as usize].to_vec(),
         ));
     }
+    let scope = pending
+        .ticket
+        .acquire()
+        .map_err(|_| "Original directory unavailable")?;
     let permit = shared
         .flac_workers
         .clone()
@@ -656,6 +670,7 @@ pub(super) async fn stream(
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
+        let _scope = scope;
         let result = (|| -> io::Result<()> {
             if session.src.scheme() == "file" {
                 let path = session
@@ -1124,6 +1139,7 @@ mod tests {
             }
         }
         let pending = Pending {
+            ticket: Default::default(),
             total: 0,
             packets: Arc::new(vec![]),
             timing: None,

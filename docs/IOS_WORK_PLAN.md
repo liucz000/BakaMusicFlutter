@@ -1,5 +1,25 @@
 # iOS 端完整工作计划：免费账户自签发行
 
+## 2026-10-26: Directory relocation and scope lifecycle
+
+Implementation is complete for OS-resolved directory relocation and consumer-owned
+security-scope release. Rust schema v12 records authorized roots and atomically
+rebases locators/directory/album indexes while preserving track/asset identities,
+favorites and playlists. Stale scans are invalidated; repeated restore is
+idempotent. Native URL registration stays out of Dart; exact grant/path binding
+is checked by Rust. Idle scopes release immediately; installed player and Range
+workers retain separate pins. The store permits 256 saved grants and at most
+32 scopes active at once, without evicting running consumers.
+
+Host regression results and evidence boundaries are in IOS_STATUS.md. Full Apple
+application/XCFramework linking, native XCTest and real provider/device acceptance
+remain the next gates, including bookmark move resolution, permission revoke/
+restore, pause/seek/source removal, relaunch/reboot and background playback.
+Moves the OS cannot resolve are not guessed. Parent/folder route keys remain
+path-derived; physical moves during an active file read may still require reload.
+Existing cloud marker/provider limitations and free-account signing/renewal
+requirements remain. Older plan entries below are point-in-time records.
+
 ## 2026-10-26: Current provider boundary
 
 Readable iCloud/ubiquitous roots now use the same security-scoped coordinated

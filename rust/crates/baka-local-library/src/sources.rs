@@ -27,7 +27,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Source> {
         generation: r.get::<_, i64>(5)?.to_string(),
     })
 }
-fn read(db: &Connection, id: &str) -> Result<Source> {
+pub(super) fn read(db: &Connection, id: &str) -> Result<Source> {
     db.query_row(
         &format!("SELECT {FIELDS} FROM sources WHERE id=?1"),
         [id],

@@ -19,6 +19,7 @@ mod playlists;
 #[cfg(test)]
 mod rescan_tests;
 mod sources;
+mod relocation;
 pub use albums::{AlbumCandidateEntry, AlbumGroup};
 pub use artists::ArtistSummary;
 pub use folders::FolderSummary;
@@ -115,7 +116,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if !(1..=11).contains(&version) || app != APPLICATION_ID {
+        } else if !(1..=12).contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -157,6 +158,10 @@ impl Library {
         if version < 11 {
             tx.execute_batch(include_str!("migration_v11.sql"))?;
             tx.pragma_update(None, "user_version", 11)?;
+        }
+        if version < 12 {
+            tx.execute_batch(include_str!("migration_v12.sql"))?;
+            tx.pragma_update(None, "user_version", 12)?;
         }
         tx.commit()?;
         Ok(Self { db })

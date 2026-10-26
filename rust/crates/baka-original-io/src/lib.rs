@@ -1,11 +1,13 @@
 //! Read-only access to originals. iOS providers coordinate the entire operation;
 //! metadata/decoding policies stay with the caller. No audio copies are made.
 use std::{io, path::Path};
+pub mod scope;
 #[cfg(any(target_os = "ios", test))]
 mod wait;
 
 #[cfg(not(target_os = "ios"))]
 pub fn with_read<T>(path: &Path, operation: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+    let _scope = scope::acquire(path)?;
     operation(path)
 }
 
@@ -23,6 +25,7 @@ pub fn with_read_cancellable<T>(
             "Original read cancelled",
         ));
     }
+    let _scope = scope::acquire(path)?;
     operation(path)
 }
 
@@ -55,7 +58,7 @@ pub fn with_read_cancellable<T>(
     unsafe impl Sync for CancelOnly {}
     impl CancelOnly {
         fn cancel(&self) {
-            self.0.cancel();
+            autoreleasepool(|_| self.0.cancel());
         }
     }
 
@@ -65,6 +68,7 @@ pub fn with_read_cancellable<T>(
             "Original read cancelled",
         ));
     }
+    let _scope = scope::acquire(path)?;
     thread_local! { static READING: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) }; }
     if READING.with(|paths| paths.borrow().iter().any(|active| active == path)) {
         return operation(path);

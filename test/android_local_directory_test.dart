@@ -41,6 +41,7 @@ class Library extends Fake implements LocalLibraryService {
     required String generation,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) async {
     bindings.add(directory);
     return directory;
@@ -63,6 +64,7 @@ class Session extends Fake implements LocalMusicSession {
     required String label,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) async {
     expect(grantRef, '${AndroidLocalDirectory.prefix}$directory');
     imports.add(directory);
@@ -77,6 +79,7 @@ class MultipleLibrary extends Library {
     required String generation,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) async {
     if (source == 'a' && bindingFailure != null) {
       throw RustBridgeException(bindingFailure!);

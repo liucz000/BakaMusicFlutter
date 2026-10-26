@@ -52,7 +52,7 @@ class SourceInventoryTests(unittest.TestCase):
 
     def test_real_production_inventory_matches_rust_types_and_swift(self):
         symbols = ffi.check_sources()
-        self.assertEqual(len(symbols), 43)
+        self.assertEqual(len(symbols), 45)
         self.assertIn("baka_sleep_timer", symbols)
         self.assertIn("baka_ios_background_download_policy", symbols)
         self.assertIn("baka_wallpaper", symbols)
@@ -75,6 +75,26 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertFalse(any(s.startswith(ffi.ARCHIVED_PREFIXES) for s in symbols))
         self.assertIn("size_t count", ffi.header_text())
         self.assertIn("bool seek", ffi.header_text())
+
+    def test_native_swift_calls_are_included_in_header_link_and_export_inventory(self):
+        write(
+            self.root / "ios/Runner/Scopes.swift",
+            "func publish() { baka_directory_scope_register() }\n",
+        )
+        with self.assertRaisesRegex(ffi.IntegrationError, "no unmangled Rust"):
+            ffi.check_sources(self.root)
+        write(
+            self.root / "rust/crates/baka-ffi/src/scopes.rs",
+            '#[unsafe(no_mangle)]\npub unsafe extern "C" fn baka_directory_scope_register(url: *const c_void) -> i32 { 0 }\n',
+        )
+        self.assertEqual(
+            ffi.check_sources(self.root, generate=True),
+            ["baka_directory_scope_register", "baka_probe"],
+        )
+        self.assertIn("const void * url", ffi.header_text(self.root))
+        self.assertIn(
+            "baka_directory_scope_register", (self.root / ffi.SWIFT_TEST).read_text()
+        )
 
     def test_new_dart_symbol_without_rust_definition_fails(self):
         write(

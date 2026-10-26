@@ -9,7 +9,7 @@ import just_audio
 
 class RunnerTests: XCTestCase {
 
-  func testForgottenMusicBookmarkKeepsInstalledPlaybackScopeUntilOwnerCloses() throws {
+  func testForgottenMusicBookmarkRevokesPublicationAfterTemporaryScopeCloses() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let folder = root.appendingPathComponent("Music", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -21,7 +21,7 @@ class RunnerTests: XCTestCase {
     let id = try XCTUnwrap(try XCTUnwrap(owner).select(folder)["id"] as? String)
     try XCTUnwrap(owner).forget(id)
     try XCTUnwrap(owner).forget(id) // Cleanup retries are idempotent.
-    XCTAssertEqual(stops, 0)
+    XCTAssertEqual(stops, 1) // Selection's temporary native scope is already closed.
     XCTAssertEqual(try XCTUnwrap(owner).restore(id)["availability"] as? String, "permissionRequired")
     let reopened = MusicDirectoryGrants(store: store,
       startAccess: { _ in XCTFail("Removed grant reopened"); return false }, stopAccess: { _ in })
@@ -68,7 +68,7 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(try owner.restore(id)["availability"] as? String, "available")
   }
 
-  func testMusicDirectoryScopesAreRetainedAndBalanced() throws {
+  func testMusicDirectorySelectionAndRestoreBalanceTemporaryScopes() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let folder = root.appendingPathComponent("Original", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -85,14 +85,63 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(first["bookmark"])
     XCTAssertEqual(try XCTUnwrap(owner).restore(id)["availability"] as? String, "available")
     XCTAssertEqual(try XCTUnwrap(owner).select(folder)["id"] as? String, id)
-    XCTAssertEqual(starts, 2)
-    XCTAssertEqual(stops, 1) // Duplicate picker scope is released; playback scope stays.
+    XCTAssertEqual(starts, 3)
+    XCTAssertEqual(stops, 3) // Only Rust consumers keep long-lived scopes.
     XCTAssertEqual(try Data(contentsOf: media), Data([1, 2, 3]))
     owner = nil
-    XCTAssertEqual(stops, 2)
+    XCTAssertEqual(stops, 3)
     let restored = MusicDirectoryGrants(store: store,
       startAccess: { _ in true }, stopAccess: { _ in })
     XCTAssertEqual(try restored.restore(id)["availability"] as? String, "available")
+  }
+
+  func testMovedMusicBookmarkReturnsOriginalIdentityAndNewPhysicalRoot() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let original = root.appendingPathComponent("Original", isDirectory: true)
+    let moved = root.appendingPathComponent("Moved", isDirectory: true)
+    try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var publications = [String]()
+    let owner = MusicDirectoryGrants(store: root.appendingPathComponent("grants.json"),
+      startAccess: { _ in true }, stopAccess: { _ in },
+      publishScope: { _, path, _ in publications.append(path); return true }, forgetScope: { _ in })
+    let initial = try owner.select(original)
+    let id = try XCTUnwrap(initial["id"] as? String)
+    try FileManager.default.moveItem(at: original, to: moved)
+    let restored = try owner.restore(id)
+    XCTAssertEqual(restored["availability"] as? String, "available")
+    XCTAssertEqual(restored["directory"] as? String, moved.resolvingSymlinksInPath().path)
+    XCTAssertEqual(restored["previousDirectory"] as? String, original.resolvingSymlinksInPath().path)
+    XCTAssertEqual(try owner.select(moved)["id"] as? String, id)
+    XCTAssertEqual(publications.last, moved.resolvingSymlinksInPath().path)
+  }
+
+  func testSavedMusicGrantsDoNotConsumeActiveReaderSlotsAndCleanupFollowsPersistence() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = root.appendingPathComponent("grants.json")
+    var starts = 0, stops = 0
+    var forgotten = Set<String>()
+    let owner = MusicDirectoryGrants(store: store, startAccess: { _ in starts += 1; return true },
+      stopAccess: { _ in stops += 1 }, publishScope: { _, _, _ in true },
+      forgetScope: { forgotten.insert($0) })
+    var ids = [String]()
+    for index in 0..<40 {
+      let folder = root.appendingPathComponent("Music\(index)", isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      ids.append(try XCTUnwrap(try owner.select(folder)["id"] as? String))
+    }
+    XCTAssertEqual(starts, 40)
+    XCTAssertEqual(stops, 40)
+    try owner.forget(ids[0])
+    XCTAssertEqual(forgotten, [ids[0]])
+    try FileManager.default.removeItem(at: store)
+    try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+    XCTAssertThrowsError(try owner.forget(ids[1]))
+    XCTAssertEqual(forgotten, [ids[0]]) // Failed persistence never revokes Rust access.
+    XCTAssertEqual(try owner.restore(ids[1])["availability"] as? String, "available")
+    XCTAssertEqual(starts, stops)
   }
 
   func testUnknownMusicGrantDoesNotExposeOrAcquireAPath() throws {
@@ -187,6 +236,8 @@ class RunnerTests: XCTestCase {
     "baka_collection_order",
     "baka_desktop_lyric_clock",
     "baka_diagnostics",
+    "baka_directory_scope_forget",
+    "baka_directory_scope_register",
     "baka_download_quality_order",
     "baka_download_state_transition",
     "baka_engine_free",

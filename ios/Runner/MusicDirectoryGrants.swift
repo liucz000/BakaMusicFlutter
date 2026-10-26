@@ -1,7 +1,7 @@
 import Foundation
 
 /// Native-only bookmarks. Dart/Rust receive opaque references and verified paths.
-/// Security scopes live with the library owner, including AVPlayer/PCM reads.
+/// Rust retains resolved NSURL capabilities and opens scopes for actual consumers.
 final class MusicDirectoryGrants {
   private struct Grant: Codable {
     let id: String
@@ -12,20 +12,44 @@ final class MusicDirectoryGrants {
   private let stopAccess: (URL) -> Void
   private let store: URL
   private var grants: [String: Grant] = [:]
-  private var active: [String: URL] = [:]
+  private var published = Set<String>()
+  private let publishScope: (String, String, URL) -> Bool
+  private let forgetScope: (String) -> Void
   private var loaded = false
-  private let limit = 32
+  private let limit = 256
 
   init(store: URL = FileManager.default.urls(for: .applicationSupportDirectory,
       in: .userDomainMask)[0].appendingPathComponent("music-directory-grants.json"),
       startAccess: @escaping (URL) -> Bool = { $0.startAccessingSecurityScopedResource() },
-      stopAccess: @escaping (URL) -> Void = { $0.stopAccessingSecurityScopedResource() }) {
+      stopAccess: @escaping (URL) -> Void = { $0.stopAccessingSecurityScopedResource() },
+      publishScope: @escaping (String, String, URL) -> Bool = MusicDirectoryGrants.publish,
+      forgetScope: @escaping (String) -> Void = MusicDirectoryGrants.forgetPublished) {
     self.store = store
     self.startAccess = startAccess
     self.stopAccess = stopAccess
+    self.publishScope = publishScope
+    self.forgetScope = forgetScope
   }
 
-  deinit { for url in active.values { stopAccess(url) } }
+  deinit { for id in published { forgetScope(id) } }
+
+  private static func publish(_ id: String, _ path: String, _ url: URL) -> Bool {
+    let native = url as NSURL
+    return withExtendedLifetime(native) {
+      id.withCString { grant in path.withCString { directory in
+        baka_directory_scope_register(grant, directory, Unmanaged.passUnretained(native).toOpaque()) == 1
+      } }
+    }
+  }
+
+  private static func forgetPublished(_ id: String) {
+    id.withCString { baka_directory_scope_forget($0) }
+  }
+
+  private func publish(_ entry: Grant, _ url: URL, _ canonical: URL) throws {
+    guard publishScope(entry.id, canonical.path, url) else { throw failure() }
+    published.insert(entry.id)
+  }
 
   private func load() throws {
     if loaded { return }
@@ -57,33 +81,45 @@ final class MusicDirectoryGrants {
   private func failure() -> NSError { NSError(domain: "MusicDirectoryGrants", code: 1) }
 
   /// Called only with a complete startup snapshot, before opening the picker.
-  /// Removing a bookmark prevents future access but must not revoke a scope
-  /// already serving an installed AVPlayer source or a native Range request.
+  /// Removing a bookmark revokes future starts. Rust keeps scopes already held
+  /// by scans, installed playback and in-flight Range responses until they end.
   func retainOnly(_ ids: Set<String>) throws {
     try load()
     let previous = grants
     grants = grants.filter { ids.contains($0.key) }
     guard grants.count != previous.count else { return }
     do { try save() } catch { grants = previous; throw error }
+    for id in previous.keys where grants[id] == nil {
+      forgetScope(id)
+      published.remove(id)
+    }
   }
 
   func forget(_ id: String) throws {
     try load()
     guard let previous = grants.removeValue(forKey: id) else { return }
     do { try save() } catch { grants[id] = previous; throw error }
+    forgetScope(id)
+    published.remove(id)
   }
 
   func select(_ url: URL) throws -> [String: Any] {
     try load()
     guard url.isFileURL, startAccess(url) else { throw failure() }
-    var retained = false
-    defer { if !retained { stopAccess(url) } }
+    defer { stopAccess(url) }
     let canonical = url.resolvingSymlinksInPath().standardizedFileURL
     guard readableDirectory(canonical) else { throw failure() }
-    let existing = grants.values.first(where: { $0.path == canonical.path })
-    guard existing != nil || (grants.count < limit && active.count < limit) else { throw failure() }
+    let existing = grants.values.first(where: { entry in
+      // The original path is historical; another folder may now occupy it.
+      // Only the OS-resolved bookmark can identify an existing selection.
+      var stale = false
+      return (try? URL(resolvingBookmarkData: entry.bookmark,
+        options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale))?
+        .resolvingSymlinksInPath().standardizedFileURL.path == canonical.path
+    })
+    guard existing != nil || grants.count < limit else { throw failure() }
     let id = existing?.id ?? UUID().uuidString
-    let entry = Grant(id: id, path: canonical.path,
+    let entry = Grant(id: id, path: existing?.path ?? canonical.path,
       bookmark: try url.bookmarkData(options: .minimalBookmark,
         includingResourceValuesForKeys: nil, relativeTo: nil))
     grants[id] = entry
@@ -91,8 +127,7 @@ final class MusicDirectoryGrants {
       grants[id] = existing
       throw error
     }
-    // Do not interrupt a scope currently used by a scanner/player.
-    if active[id] == nil { active[id] = url; retained = true }
+    try publish(entry, url, canonical)
     return response(entry, availability: "available", directory: canonical.path)
   }
 
@@ -101,28 +136,15 @@ final class MusicDirectoryGrants {
     guard let entry = grants[id] else {
       return ["id": id, "availability": "permissionRequired"]
     }
-    if let url = active[id] {
-      let canonical = url.resolvingSymlinksInPath().standardizedFileURL
-      return response(entry, availability: canonical.path == entry.path && readableDirectory(canonical)
-        ? "available" : "offline", directory: canonical.path)
-    }
-    // Forgotten grants may still own scopes for in-flight native consumers.
-    // Do not grow beyond the same process-wide cap when an offline grant returns.
-    guard active.count < limit else { return response(entry, availability: "offline") }
     var stale = false
     guard let url = try? URL(resolvingBookmarkData: entry.bookmark,
       options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale),
       url.isFileURL, startAccess(url) else {
       return response(entry, availability: "permissionRequired")
     }
-    var retained = false
-    defer { if !retained { stopAccess(url) } }
+    defer { stopAccess(url) }
     let canonical = url.resolvingSymlinksInPath().standardizedFileURL
-    // Existing native asset locators are absolute: a moved root cannot
-    // silently retarget a persisted index. Explicit selection/rescan is needed.
-    guard canonical.path == entry.path, readableDirectory(canonical) else {
-      return response(entry, availability: "offline")
-    }
+    guard readableDirectory(canonical) else { return response(entry, availability: "offline") }
     if stale {
       var refreshed = entry
       refreshed.bookmark = try url.bookmarkData(options: .minimalBookmark,
@@ -130,8 +152,7 @@ final class MusicDirectoryGrants {
       grants[id] = refreshed
       do { try save() } catch { grants[id] = entry; throw error }
     }
-    active[id] = url
-    retained = true
+    try publish(entry, url, canonical)
     return response(entry, availability: "available", directory: canonical.path)
   }
 
@@ -139,6 +160,7 @@ final class MusicDirectoryGrants {
     var result: [String: Any] = ["id": entry.id, "availability": availability]
     if availability == "available", let directory {
       result["directory"] = directory
+      result["previousDirectory"] = entry.path
       result["label"] = URL(fileURLWithPath: directory).lastPathComponent
     }
     return result

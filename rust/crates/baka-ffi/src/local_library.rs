@@ -14,6 +14,19 @@ mod documents;
 mod lyrics;
 mod metadata;
 
+fn directory_scope(
+    grant: &str,
+    path: &Path,
+) -> std::io::Result<baka_original_io::scope::ScopeLease> {
+    #[cfg(target_os = "ios")]
+    if let Some(id) = grant.strip_prefix(baka_local_library::directory::IOS_DIRECTORY_GRANT_PREFIX)
+    {
+        return baka_original_io::scope::acquire_directory(id, path);
+    }
+    let _ = grant;
+    baka_original_io::scope::acquire(path)
+}
+
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
@@ -135,6 +148,8 @@ enum Command {
         handle: String,
         source: String,
         directory: String,
+        #[serde(rename = "previousDirectory")]
+        previous_directory: Option<String>,
         generation: String,
         #[serde(rename = "grantRef")]
         grant_ref: String,
@@ -555,6 +570,8 @@ impl Owner {
                 {
                     return Err("local_library_directory_binding_mismatch".into());
                 }
+                let _scope = directory_scope(&root.grant_ref, &root.directory)
+                    .map_err(|_| "local_library_source_unavailable")?;
                 let path = Path::new(&asset.observed.locator);
                 let relative = path
                     .strip_prefix(&root.directory)
@@ -643,6 +660,7 @@ impl Owner {
                 handle,
                 source,
                 directory,
+                previous_directory,
                 generation,
                 grant_ref,
             } => {
@@ -658,9 +676,6 @@ impl Owner {
                 {
                     return Err("local_library_directory_binding_mismatch".into());
                 }
-                if self.scan.as_ref().is_some_and(|scan| scan.source == source) {
-                    return Err("local_library_scan_already_open".into());
-                }
                 // Reject textual UNC/device roots before any filesystem access.
                 // Mapped drives/mounts still require the platform adapter's check.
                 if directory.starts_with("\\") || directory.starts_with("//") {
@@ -670,6 +685,8 @@ impl Owner {
                 if !path.is_absolute() {
                     return Err("local_library_invalid_directory".into());
                 }
+                let _scope = directory_scope(&grant_ref, path)
+                    .map_err(|_| "local_library_invalid_directory")?;
                 let metadata = std::fs::symlink_metadata(path)
                     .map_err(|_| "local_library_invalid_directory")?;
                 if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -678,7 +695,42 @@ impl Owner {
                 let directory = path
                     .canonicalize()
                     .map_err(|_| "local_library_invalid_directory")?;
-                let result = json!({"directory":directory});
+                let ios = grant_ref
+                    .starts_with(baka_local_library::directory::IOS_DIRECTORY_GRANT_PREFIX);
+                if !ios && previous_directory.is_some() {
+                    return Err("local_library_directory_binding_mismatch".into());
+                }
+                if self.scan.as_ref().is_some_and(|scan| scan.source == source)
+                    && (!ios
+                        || self
+                            .roots
+                            .get(&source)
+                            .is_none_or(|root| root.directory == directory))
+                {
+                    return Err("local_library_scan_already_open".into());
+                }
+                let rebound = if ios {
+                    self.library(&handle)?
+                        .bind_ios_directory(
+                            &source,
+                            generation,
+                            &grant_ref,
+                            &directory,
+                            previous_directory.as_deref().map(Path::new),
+                        )
+                        .map_err(|e| e.to_string())?
+                } else {
+                    descriptor
+                };
+                let rebound_generation = counter(&rebound.generation).map_err(|e| e.to_string())?;
+                let relocated = rebound_generation != generation;
+                let generation = rebound_generation;
+                if self.scan.as_ref().is_some_and(|scan| {
+                    scan.source == source && scan.scan.generation() != generation
+                }) {
+                    self.scan.take();
+                }
+                let result = json!({"directory":directory,"source":rebound,"relocated":relocated});
                 self.roots.insert(
                     source,
                     RootBinding {
@@ -722,6 +774,8 @@ impl Owner {
                     })
                     .map_err(|_| "local_library_handle_exhausted")?
                     .to_string();
+                let _scope = directory_scope(&binding.grant_ref, &binding.directory)
+                    .map_err(|_| "local_library_source_unavailable")?;
                 let scan = baka_local_library::directory_import::DirectoryImport::start(
                     self.library(&handle)?,
                     &source,

@@ -53,6 +53,7 @@ class BindingLibrary extends Fake implements LocalLibraryService {
     required String generation,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) async {
     expect(generation, '${this.generation}');
     bindings++;

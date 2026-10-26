@@ -12,6 +12,11 @@ use tokio::sync::mpsc;
 pub(super) struct Layout {
     size: u64,
     modified: Option<SystemTime>,
+    ticket: baka_original_io::scope::Ticket,
+}
+pub(super) struct Lease {
+    sessions: Vec<Arc<Session>>,
+    _scope: baka_original_io::scope::ScopeLease,
 }
 impl Layout {
     fn inspect(file: &File) -> io::Result<Self> {
@@ -22,6 +27,7 @@ impl Layout {
         Ok(Self {
             size: metadata.len(),
             modified: metadata.modified().ok(),
+            ticket: Default::default(),
         })
     }
     fn check(&self, file: &File) -> io::Result<()> {
@@ -35,7 +41,6 @@ impl Layout {
 
 impl MediaProxy {
     pub async fn prepare_apple_local_playback(&self, source: Value) -> Result<Value> {
-        let mut source = self.prepare_apple_playback(source).await?;
         let src = Url::parse(source["url"].as_str().ok_or("Missing original audio URL")?)
             .map_err(|_| "Invalid original audio URL")?;
         if src.scheme() != "file" {
@@ -44,12 +49,18 @@ impl MediaProxy {
         let path = src
             .to_file_path()
             .map_err(|_| "Invalid original audio URL")?;
-        let layout = tokio::task::spawn_blocking(move || {
+        let ticket = baka_original_io::scope::ticket(&path);
+        let scope = ticket
+            .acquire()
+            .map_err(|_| "Original directory unavailable")?;
+        let mut source = self.prepare_apple_playback(source).await?;
+        let mut layout = tokio::task::spawn_blocking(move || {
             baka_original_io::with_read(&path, |actual| Layout::inspect(&File::open(actual)?))
         })
         .await
         .map_err(|_| "Original audio worker failed")?
         .map_err(|_| "Original audio unavailable")?;
+        layout.ticket = ticket;
         let (mime, extension) = match src
             .path()
             .rsplit('.')
@@ -124,18 +135,39 @@ impl MediaProxy {
                     .clone(),
             );
         }
-        leases.insert(lease.clone(), retained);
+        leases.insert(
+            lease.clone(),
+            Lease {
+                sessions: retained,
+                _scope: scope,
+            },
+        );
         source["_applePlaybackLease"] = Value::String(lease);
         Ok(source)
     }
 
     /// Idempotent. In-flight HTTP bodies retain their own session until closed.
     pub fn release_apple_local_playback(&self, lease: &str) {
-        self.shared
+        // Match registration's lock order. Tokens expire immediately on release;
+        // already-running workers own their own scope/session until they finish.
+        let mut sessions = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut leases = self
+            .shared
             .original_leases
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(lease);
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(released) = leases.remove(lease) {
+            sessions.retain(|_, entry| {
+                !released
+                    .sessions
+                    .iter()
+                    .any(|session| Arc::ptr_eq(session, &entry.session))
+            });
+        }
     }
 }
 
@@ -149,6 +181,7 @@ pub(super) async fn validate(session: Arc<Session>) -> Result<()> {
         .to_file_path()
         .map_err(|_| "Invalid original file URL")?;
     tokio::task::spawn_blocking(move || {
+        let _scope = layout.ticket.acquire()?;
         baka_original_io::with_read(&path, |actual| layout.check(&File::open(actual)?))
     })
     .await
@@ -167,6 +200,10 @@ pub(super) async fn stream(
         .src
         .to_file_path()
         .map_err(|_| "Invalid original file URL")?;
+    let scope = layout
+        .ticket
+        .acquire()
+        .map_err(|_| "Original directory unavailable")?;
     let permit = shared
         .flac_workers
         .clone()
@@ -175,6 +212,7 @@ pub(super) async fn stream(
     let (sender, mut receiver) = mpsc::channel(2);
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
+        let _scope = scope;
         let _session = session;
         let cancelled = sender.clone();
         let result = baka_original_io::with_read_cancellable(
@@ -358,7 +396,7 @@ mod tests {
         assert_eq!(
             proxy.shared.original_leases.lock().unwrap()
                 [prepared["_applePlaybackLease"].as_str().unwrap()]
-            .len(),
+            .sessions.len(),
             2
         );
         proxy.release_apple_local_playback(prepared["_applePlaybackLease"].as_str().unwrap());

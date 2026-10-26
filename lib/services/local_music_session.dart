@@ -86,6 +86,7 @@ class LocalMusicSession extends ChangeNotifier {
     required String label,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) {
     if (_closing || _disposed) {
       return Future.error(StateError('local_music_session_closed'));
@@ -115,6 +116,7 @@ class LocalMusicSession extends ChangeNotifier {
           generation: source.generation,
           grantRef: grantRef,
           directory: directory,
+          previousDirectory: previousDirectory,
         );
         _checkOpen();
         // Publish only a successfully bound selection, not an invalid path.

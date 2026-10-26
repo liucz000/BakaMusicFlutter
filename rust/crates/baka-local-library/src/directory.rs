@@ -66,6 +66,7 @@ pub struct DirectoryScan {
     root: PathBuf,
     terminal: bool,
     materialized_only: bool,
+    scope: Option<baka_original_io::scope::ScopeLease>,
 }
 impl DirectoryScan {
     /// Caller owns user selection/permission and source registration. No network
@@ -90,6 +91,7 @@ impl DirectoryScan {
                 "absolute directory required",
             ));
         }
+        let scope = baka_original_io::scope::acquire(root)?;
         let metadata = if materialized_only {
             materialized_metadata(root)?
         } else {
@@ -111,10 +113,12 @@ impl DirectoryScan {
             root,
             terminal: false,
             materialized_only,
+            scope: Some(scope),
         })
     }
     pub fn cancel(&mut self) {
         self.stack.clear();
+        self.scope.take();
         self.terminal = true;
     }
 
@@ -154,6 +158,7 @@ impl DirectoryScan {
         while batch.examined < budget {
             let Some(directory) = self.stack.last_mut() else {
                 self.terminal = true;
+                self.scope.take();
                 batch.complete = true;
                 return Ok(batch);
             };

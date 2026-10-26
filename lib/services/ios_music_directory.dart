@@ -15,6 +15,10 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
   // Shared across the short-lived UI adapters and the application read owner.
   static int _picksInFlight = 0;
   static int _selectionEpoch = 0;
+  static final _boundDirectories = Expando<Map<String, String>>(
+    'ios directory bindings',
+  );
+  Map<String, String> get _bindings => _boundDirectories[library] ??= {};
 
   static String? _id(LocalSource source) {
     final ref = source.grantRef;
@@ -50,17 +54,28 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
     }
   }
 
-  Future<(LocalSourceAvailability, String?)> _probe(String id) async {
+  static String? _previous(Map<String, dynamic>? value) {
+    final path = value?['previousDirectory'];
+    if (path == null) return null;
+    if (path is! String ||
+        !p.posix.isAbsolute(path) ||
+        path.contains('\u0000') ||
+        p.posix.normalize(path) != path) {
+      throw const FormatException('invalid_music_directory_response');
+    }
+    return path;
+  }
+
+  Future<(LocalSourceAvailability, String?, String?)> _probe(String id) async {
     try {
-      return _response(
-        await channel.invokeMapMethod<String, dynamic>(
-          'restoreMusicDirectory',
-          {'id': id},
-        ),
-        id,
+      final value = await channel.invokeMapMethod<String, dynamic>(
+        'restoreMusicDirectory',
+        {'id': id},
       );
+      final (availability, directory) = _response(value, id);
+      return (availability, directory, _previous(value));
     } on PlatformException {
-      return (LocalSourceAvailability.offline, null);
+      return (LocalSourceAvailability.offline, null, null);
     }
   }
 
@@ -70,21 +85,28 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
   }) async {
     final id = _id(source);
     if (id == null) return null;
-    var (availability, directory) = await _probe(id);
+    var (availability, directory, previousDirectory) = await _probe(id);
     var updated = await library.setSourceAvailability(
       source: source.id,
       generation: source.generation,
       availability: availability,
     );
     if (availability == LocalSourceAvailability.available &&
-        (bind || updated.generation != source.generation)) {
+        (bind ||
+            updated.generation != source.generation ||
+            (previousDirectory != null &&
+                previousDirectory != directory &&
+                _bindings[id] != directory))) {
       try {
         await library.bindDirectoryImport(
           source: updated.id,
           generation: updated.generation,
           grantRef: updated.grantRef!,
           directory: directory!,
+          previousDirectory: previousDirectory,
         );
+        updated = await library.source(updated.id);
+        _bindings[id] = directory;
       } on RustBridgeException catch (error) {
         if (error.message != 'local_library_invalid_directory') rethrow;
         availability = LocalSourceAvailability.offline;
@@ -164,6 +186,7 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
     }
     if (_picksInFlight == 0 && selectionEpoch == _selectionEpoch) {
       await _cleanup('forgetMusicDirectory', {'id': id});
+      _bindings.remove(id);
     }
   }
 
@@ -197,7 +220,9 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
       label: p.posix.basename(directory!),
       grantRef: '$prefix$id',
       directory: directory,
+      previousDirectory: _previous(result),
     );
+    _bindings[id] = directory;
     return true;
   }
 

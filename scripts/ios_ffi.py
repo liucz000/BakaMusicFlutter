@@ -22,6 +22,7 @@ RUST_TYPES = {
     "()": "void",
     "bool": "bool",
     "c_char": "char",
+    "c_void": "void",
     "f64": "double",
     "i32": "int32_t",
     "i64": "int64_t",
@@ -104,6 +105,19 @@ def dart_symbols(root=ROOT):
     return sorted(symbols)
 
 
+def production_symbols(root=ROOT):
+    # Swift directly hands retained native NSURL capabilities to Rust. Include
+    # these native-only calls in header/link/export audits as well as Dart roots.
+    native = set()
+    for path in (root / "ios/Runner").rglob("*.swift"):
+        native.update(
+            re.findall(r"\b(baka_[A-Za-z0-9_]+)\s*\(", path.read_text(encoding="utf-8"))
+        )
+    symbols = sorted(set(dart_symbols(root)) | native)
+    reject_archived(symbols)
+    return symbols
+
+
 def c_type(rust_type):
     rust_type = rust_type.strip()
     for prefix, qualifier in (("*const ", "const "), ("*mut ", "")):
@@ -148,11 +162,11 @@ def rust_functions(root=ROOT):
 
 
 def header_text(root=ROOT):
-    symbols, functions = dart_symbols(root), rust_functions(root)
+    symbols, functions = production_symbols(root), rust_functions(root)
     missing = set(symbols) - functions.keys()
     if missing:
         raise IntegrationError(
-            f"Dart symbols have no unmangled Rust definition: {sorted(missing)}"
+            f"Production symbols have no unmangled Rust definition: {sorted(missing)}"
         )
     declarations = "\n".join(functions[name].declaration() for name in symbols)
     return (
@@ -186,7 +200,7 @@ typedef struct BakaEngine BakaEngine;
 
 
 def swift_symbols_text(root=ROOT):
-    lines = "\n".join(f'    "{name}",' for name in dart_symbols(root))
+    lines = "\n".join(f'    "{name}",' for name in production_symbols(root))
     return (
         f"{SYMBOLS_BEGIN}\n  private let rustSymbols = [\n{lines}\n  ]\n{SYMBOLS_END}"
     )
@@ -217,7 +231,7 @@ def check_sources(root=ROOT, *, generate=False):
         raise IntegrationError(
             "ABI inventory drift; run python scripts/ios_ffi.py generate and review the diff"
         )
-    return dart_symbols(root)
+    return production_symbols(root)
 
 
 def reject_archived(symbols):

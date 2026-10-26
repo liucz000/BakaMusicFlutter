@@ -26,6 +26,8 @@ class Library extends Fake implements LocalLibraryService {
   final roots = <String, LocalSource>{'s': makeSource()};
   final bindings = <String>[];
   String? bindingError;
+  bool relocateOnBind = false;
+  final previousRoots = <String?>[];
   Completer<void>? pageGate;
   Object? pageError;
   LocalSource? extra;
@@ -85,9 +87,17 @@ class Library extends Fake implements LocalLibraryService {
     required String generation,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) async {
     if (bindingError != null) throw RustBridgeException(bindingError!);
     bindings.add(directory);
+    previousRoots.add(previousDirectory);
+    if (relocateOnBind) {
+      roots[source] = makeSource(
+        id: source,
+        generation: (int.parse(generation) + 1).toString(),
+      );
+    }
     return directory;
   }
 }
@@ -110,6 +120,7 @@ class Session extends Fake implements LocalMusicSession {
     required String label,
     required String grantRef,
     required String directory,
+    String? previousDirectory,
   }) async {
     imports.add((grantRef, directory));
     if (!importStarted.isCompleted) importStarted.complete();
@@ -138,6 +149,36 @@ void main() {
   tearDown(
     () => messenger.setMockMethodCallHandler(IosMusicDirectory.channel, null),
   );
+  test('moved root refreshes native generation once and never rebinds an active scan on every read', () async {
+    final session = Session();
+    session.library.relocateOnBind = true;
+    response = {
+      'id': grant,
+      'availability': 'available',
+      'directory': '/moved/Music',
+      'previousDirectory': '/original/Music',
+    };
+    final changes = <String>[];
+    final adapter = IosMusicDirectory(
+      session.library,
+      onSourceChanged: (id) async => changes.add(id),
+    );
+    expect(await adapter.read('asset', () async => 'first'), 'first');
+    expect(session.library.previousRoots, ['/original/Music']);
+    expect(changes, ['s']);
+    // A different short-lived UI adapter shares bindings only with this DB owner.
+    expect(
+      await IosMusicDirectory(session.library)
+          .read('asset', () async => 'next'),
+      'next',
+    );
+    expect(session.library.bindings, ['/moved/Music']);
+    response!['directory'] = '/third/Music';
+    await adapter.read('asset', () async => true);
+    expect(session.library.bindings, ['/moved/Music', '/third/Music']);
+    expect(changes, ['s', 's']);
+  });
+
   test('an incomplete source snapshot cannot prune native bookmarks', () async {
     final session = Session();
     session.library.failLaterPage = true;
