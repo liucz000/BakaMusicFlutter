@@ -1,5 +1,15 @@
 # iOS 开发状态（持续更新）
 
+## AC-4 native playback (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit adds iOS system-first AC-4 fallback through the existing Rust loopback PCM transport. Original HTTP(S)/decrypted MP4 and local file sources try AVPlayer first; Rust decoding is initialized only when an identified AC-4 format/decoder failure selects the fallback.
+- Rust owns bounded raw/MP4 indexing, float32 decoding, speaker-mask WAV headers, HTTP Range/HEAD, seek pre-roll and cancellation. Original local files remain in place; no complete PCM file or Dart PCM copies are introduced. Native headers and workspace permits remain bound across the decoder chain.
+- Load-time and late first-frame failures retry once, retaining position and current playback intent. Pausing/interruption during replacement and stale track changes cannot autoplay or publish the old source. Darwin errors preserve network/protected/interruption causes; a failed AVQueuePlayer is recreated before loading again.
+- Windows / Rust 1.99.0 host validation: AC-4 proxy tests pass in debug and Release (5), including actual PCM equivalence, local/raw/MP4/authenticated HTTP, seek/concurrency/cancellation, lazy decoding, malformed input and workspace revocation. FLAC/Vorbis/workspace regressions pass (26; two external-fixture tests ignored). Flutter compatibility/late-fallback/iOS audio-event tests pass (11); targeted analysis has no issues. Apple build-script/CI contracts pass (55), and the unchanged C ABI inventory checks 43 symbols. Clippy reports no new AC-4 warning; the existing relay.rs collapsible-if warning remains.
+- Implemented is not device-verified: this Windows host cannot compile/link the Apple XCFramework or run AVPlayer. Next: Apple Release build, simulator/device acceptance of float PCM WAV, local/remote/CENC playback, long seek cost, lock-screen/background controls, wired/Bluetooth route changes and interruption recovery.
+- Transport limits: non-fragmented MP4 with constant timing and identity/no edits, raw sync-framed AC-4 with an initial iframe, fixed layouts up to eight channels and RIFF size limits. Seeks replay from the initial iframe to preserve exact overlap/QMF history, so long seeks cost extra CPU/network I/O. Object-coded/A-JOC and ACPL real-stream evidence remain incomplete. Existing iOS parity and free-account signing/renewal limitations remain open.
+
+
 ## 0.4.0+3 发布（2026-10-20，已推送；CI 排队中）
 
 - 版本提交 `daa0143` 已推送 origin/main；[mobile-release 39450970084](https://github.com/Zencok/BakaMusicFlutter/actions/runs/39450970084) 已进入队列。版本门禁识别 `0.4.0+3`，`test_mobile_ci.py` 14 项与 `test_ios_ci.py` 4 项通过；尚未确认 Apple 构建与 Release 产物完成。

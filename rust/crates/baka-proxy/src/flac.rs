@@ -126,6 +126,25 @@ impl MediaProxy {
     }
 
     async fn prepare_playback_inner(&self, source: Value, apple: bool) -> Result<Value> {
+        let ac4_container = source["url"]
+            .as_str()
+            .and_then(|raw| Url::parse(raw).ok())
+            .is_some_and(|url| {
+                url.scheme() == "file"
+                    || [".m4a", ".mp4", ".ac4"]
+                        .iter()
+                        .any(|ext| url.path().to_ascii_lowercase().ends_with(ext))
+            });
+        let source = if apple && ac4_container {
+            // Unsupported fallback metadata must not prevent a capable system
+            // decoder from trying the original source.
+            self.prepare_ac4(source.clone(), None).await.unwrap_or(source)
+        } else {
+            source
+        };
+        if source["compatibilitySource"]["playbackDecoder"] == "baka-ac4-rust" {
+            return Ok(source);
+        }
         let raw = source["url"].as_str().ok_or("Missing media URL")?;
         let src = Url::parse(raw).map_err(|_| "Invalid media URL")?;
         if !matches!(src.scheme(), "http" | "https") || src.host_str().is_none() {
@@ -151,6 +170,17 @@ impl MediaProxy {
             _ if !path.ends_with(".flac") => return Ok(source),
             _ => return Err("FLAC header request failed or timed out".into()),
         };
+        // Reuse the existing opaque-source probe; do not add an extra startup
+        // round trip to FLAC/Vorbis sources that are already supported here.
+        if apple
+            && (probe.get(4..8) == Some(b"ftyp")
+                || probe.get(..2).is_some_and(|h| h == [0xac, 0x40] || h == [0xac, 0x41]))
+        {
+            return Ok(self
+                .prepare_ac4(source.clone(), Some((probe, total)))
+                .await
+                .unwrap_or(source));
+        }
         if probe.get(..4) == Some(b"OggS") {
             return self
                 .prepare_vorbis(source, src, headers, total, apple)

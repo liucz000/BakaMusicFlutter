@@ -71,6 +71,65 @@ void main() {
       }
     },
   );
+  test('Darwin codec failures use only the identified AC-4 fallback', () async {
+    for (final code in [-11828, -11833, -11821]) {
+      final input = MediaSource.fromJson({
+        'url': 'https://example.test/source.mp4',
+        'compatibilitySource': {
+          'url': 'http://127.0.0.1/ac4.wav',
+          'audioInfo': {'decoder': 'baka-ac4-rust'},
+        },
+      });
+      var count = 0;
+      final selected = await loadWithAudioCompatibility(
+        source: input,
+        isCurrent: () => true,
+        onAttempt: (_, _) {},
+        load: (_) async {
+          if (++count == 1) throw PlayerException(code, 'unsupported', 0);
+        },
+      );
+      expect(selected, same(input.compatibilitySource));
+      expect(count, 2);
+      await expectLater(
+        loadWithAudioCompatibility(
+          source: source(),
+          isCurrent: () => true,
+          onAttempt: (_, _) {},
+          load: (_) async => throw PlayerException(code, 'unsupported', 0),
+        ),
+        throwsA(isA<PlayerException>()),
+      );
+    }
+  });
+  test(
+    'Darwin network, protected, interrupted and unknown errors never retry',
+    () async {
+      final input = MediaSource.fromJson({
+        'url': 'https://example.test/source.mp4',
+        'compatibilitySource': {
+          'url': 'http://127.0.0.1/ac4.wav',
+          'audioInfo': {'decoder': 'baka-ac4-rust'},
+        },
+      });
+      for (final code in [-1004, -1009, -999, -11800, -11818, -11831, -11835]) {
+        var count = 0;
+        await expectLater(
+          loadWithAudioCompatibility(
+            source: input,
+            isCurrent: () => true,
+            onAttempt: (_, _) {},
+            load: (_) async {
+              count++;
+              throw PlayerException(code, 'failure', 0);
+            },
+          ),
+          throwsA(isA<PlayerException>()),
+        );
+        expect(count, 1);
+      }
+    },
+  );
   test('stale request never retries or publishes a result', () async {
     var current = true;
     var count = 0;

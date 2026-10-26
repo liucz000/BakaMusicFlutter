@@ -165,3 +165,30 @@ cd android
 ```
 
 安装 Debug/test APK 后，可通过 `adb shell am instrument -w cc.baka.music.test/com.ryanheise.just_audio.BakaAc4Instrumentation` 复验内嵌原生帧。完整播放测试需要把专用测试 MP4 放到目标应用 cache，再加 `-e fixture /data/user/0/cc.baka.music/cache/baka-ac4-validation.mp4`；加 `-e transport http` 测试 Range origin。测试不会读取未指定的用户音乐。原始诊断、APK、设备测试样本均不纳入 Git。
+
+
+## iOS native integration (2026-10-26)
+
+### Playback ownership
+
+- Keep AVPlayer/just_audio as the player for timing, speed, volume, background audio, lock-screen controls, route changes and interruptions. Reuse the existing Rust loopback PCM transport rather than introducing a second audio session or player.
+- Apple playback preparation identifies actual AC-4 syncwords or an `ac-4` MP4 sample entry. It attaches a lazy compatibility URL while preserving the original source as the first attempt. Discovery never creates an AC-4 decoder; a platform-supported stream does not request the fallback.
+- Only identified AC-4 sources may retry on Darwin decoder/format errors (-11828, -11833, -11821). HTTP, authorization, cancellation, interruption and unknown errors do not trigger software decoding. The native plugin unwraps a concrete AVFoundation cause, with network/protected/interruption causes taking priority.
+- Both load-time and late first-frame failures permit one fallback. Preserve position and current play intent; recheck selection identity before publishing/playing. Pausing or losing an output during the replacement must not cause autoplay. A failed AVQueuePlayer instance is recreated with its source-independent settings before loading again.
+- Rust owns packet indexing, decoding and interleaved float32 PCM. A WAVEFORMATEXTENSIBLE header carries the decoder speaker mask and a fact chunk; no implicit downmix, bypass, complete PCM cache, music copy or Dart PCM transfer is introduced.
+- HTTP(S), opaque URLs and decrypted loopback MP4 sources reuse native headers and existing workspace guards. `__appleLocalPlayback` accepts file URLs only, reads the original file, and uses the existing `baka_call` ABI (no new exported C symbols). This entry is called by the shared iOS player for local files before the platform attempt.
+
+### Bounds, seeking and cancellation
+
+- Support non-fragmented MP4/M4A (`stsz`, `stsc`, `stco`/`co64`, constant `stts`) and raw sync-framed AC-4. Metadata is bounded to 32 MiB, packet count to 1,000,000, packet size to 1 MiB, PCM workers to four, and each response to two queued PCM chunks. HTTP input uses the existing bounded read window and response-drop cancellation.
+- MP4 reads the sample tables without fetching its complete media payload. Raw elementary streams require an up-front sync-header scan with a 256 KiB read window to determine exact length. PCM output is generated only on demand.
+- Every Range response starts with fresh decoder history and replays from the initial iframe before discarding pre-roll. This conservatively preserves QMF/overlap state and exact PCM for forward/backwards, unaligned and concurrent byte ranges. Long-distance seeks incur replay/network cost; checkpoint acceleration and device power measurements remain future optimizations.
+- Exact output size, Content-Length, HEAD, suffix/byte Range and 416 behavior share the existing transport contract. Dropping a response or revoking its workspace permit terminates PCM work and releases the worker slot. The native transport denies revoked sessions before lazy decoder initialization.
+
+### Validation and remaining Apple evidence
+
+- Host tests exercise real AC-4 fixture decoding against core PCM, raw and synthetic MP4 original-file input, authenticated HTTP input, exact seek ranges, concurrency/cancellation, lazy initialization, bounded malformed metadata, and workspace revocation.
+- Flutter tests exercise platform success, allowed/denied error codes, late fallback, retained position, pause intent, stale replacement and terminal fallback failure. Existing iOS route/interruption regression and Apple ABI/build-script contracts are included in validation.
+- Windows host checks do not establish Apple compilation, simulator playback or device output. Verify iOS Release/XCFramework linking and actual AVPlayer float PCM WAV acceptance on Apple hardware, then local/HTTP/CENC playback, long seeks, background/lock-screen controls, wired/Bluetooth route changes and interruptions.
+- Non-identity edit lists/trimming, variable frame timing, fragmented MP4/HLS AC-4, unknown layouts above eight channels, missing initial iframes, output layout changes and RIFF sizes above 4 GiB are not supported by this transport. Unsupported fallback discovery leaves the original source available to the system decoder. Existing object-coded/A-JOC and ACPL real-stream validation limitations still apply.
+- Apple build/device verification and existing iOS parity/free-account signing/renewal work remain open; this integration is not a claim of full AC-4/Atmos support.

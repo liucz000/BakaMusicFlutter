@@ -665,6 +665,20 @@
     }
     [self updatePosition];
     [self updateOrder];
+    // AVQueuePlayer cannot recover once its own status is failed. A format
+    // fallback needs a fresh instance; retain the source-independent settings.
+    if (_player.status == AVPlayerStatusFailed) {
+        if (_timeObserver) {
+            [_player removeTimeObserver:_timeObserver];
+            _timeObserver = nil;
+        }
+        [_player removeObserver:self forKeyPath:@"currentItem"];
+        if (@available(macOS 10.12, iOS 10.0, *)) {
+            [_player removeObserver:self forKeyPath:@"timeControlStatus"];
+        }
+        [_player removeAllItems];
+        _player = nil;
+    }
     // Set up an empty player
     if (!_player) {
         _player = [[AVQueuePlayer alloc] initWithItems:@[]];
@@ -992,7 +1006,32 @@
 }
 
 - (void)sendErrorForItem:(IndexedPlayerItem *)playerItem {
-    [self sendError:@((int)playerItem.error.code) errorMessage:playerItem.error.localizedDescription playerItem:playerItem switchToIdle:YES];
+    NSError *error = playerItem.error;
+    NSInteger code = error.code;
+    // AVFoundation can wrap a concrete decoder error in AVErrorUnknown.
+    // Preserve network/authorization/interruption failures without retrying.
+    for (NSUInteger depth = 0; error && depth < 8; depth++) {
+        if ([error.domain isEqualToString:NSURLErrorDomain]) {
+            code = error.code;
+            break;
+        }
+        if ([error.domain isEqualToString:AVFoundationErrorDomain] &&
+            (error.code == AVErrorContentIsProtected ||
+             error.code == AVErrorContentIsNotAuthorized ||
+             error.code == AVErrorApplicationIsNotAuthorized ||
+             error.code == AVErrorSessionWasInterrupted ||
+             error.code == AVErrorOperationInterrupted)) {
+            code = error.code;
+            break;
+        }
+        if ([error.domain isEqualToString:AVFoundationErrorDomain] &&
+            (error.code == AVErrorFileFormatNotRecognized ||
+             error.code == AVErrorDecoderNotFound || error.code == AVErrorDecodeFailed)) {
+            code = error.code;
+        }
+        error = error.userInfo[NSUnderlyingErrorKey];
+    }
+    [self sendError:@((int)code) errorMessage:playerItem.error.localizedDescription playerItem:playerItem switchToIdle:YES];
     [_player removeAllItems];
 }
 

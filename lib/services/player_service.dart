@@ -220,6 +220,15 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   bool _loadingSource = false;
+  int _sourceEpoch = 0;
+  bool _recoveringAc4 = false;
+  Future<bool> Function(PlayerException)? _ac4Recovery;
+
+  Future<bool> recoverDarwinAc4(PlayerException error) async {
+    if (_recoveringAc4) return true;
+    return await _ac4Recovery?.call(error) ?? false;
+  }
+
   bool _selectionPending = false;
   bool _selectionPlaying = false;
 
@@ -355,6 +364,9 @@ class BakaAudioHandler extends BaseAudioHandler {
     bool Function()? shouldPlay,
     void Function(MediaSource)? onSourceLoaded,
   }) async {
+    final sourceEpoch = ++_sourceEpoch;
+    _ac4Recovery = null;
+    _recoveringAc4 = false;
     await player.pause();
     if (isCurrent != null && !isCurrent()) return;
     final item = MediaItem(
@@ -373,8 +385,27 @@ class BakaAudioHandler extends BaseAudioHandler {
     publishMusicMediaItem(item);
     _loadingSource = true;
     try {
+      var preparedSource = source;
+      if (defaultTargetPlatform == TargetPlatform.iOS &&
+          Uri.tryParse(source.url)?.scheme == 'file') {
+        final prepared = await RustBridge.instance.callEntry(
+          '',
+          '__appleLocalPlayback',
+          [
+            {
+              'url': source.url,
+              'headers': source.headers,
+              'audioInfo': source.audioInfo,
+            },
+          ],
+        );
+        if (isCurrent != null && !isCurrent()) return;
+        preparedSource = MediaSource.fromJson(
+          (prepared as Map).cast<String, dynamic>(),
+        );
+      }
       final selected = await loadWithAudioCompatibility(
-        source: source,
+        source: preparedSource,
         isCurrent: () => isCurrent?.call() ?? true,
         onAttempt: (attempt, reason) {
           audioInfo.value = {
@@ -393,6 +424,57 @@ class BakaAudioHandler extends BaseAudioHandler {
       if (selected == null) return;
       onSourceLoaded?.call(selected);
       audioInfo.value = {...audioInfo.value, 'stage': 'ready'};
+      final fallback = selected.compatibilitySource;
+      if (defaultTargetPlatform == TargetPlatform.iOS &&
+          fallback?.audioInfo['decoder'] == 'baka-ac4-rust') {
+        // Some assets become ready before the first compressed frame is decoded.
+        // Keep the same one-shot fallback available for that late format error.
+        _ac4Recovery = (error) async {
+          if (!isDarwinAc4Failure(fallback, error.code) ||
+              sourceEpoch != _sourceEpoch ||
+              !(isCurrent?.call() ?? true)) {
+            return false;
+          }
+          _ac4Recovery = null;
+          _recoveringAc4 = true;
+          final position = player.position;
+          try {
+            await player.pause();
+            if (sourceEpoch != _sourceEpoch || !(isCurrent?.call() ?? true)) {
+              return true;
+            }
+            audioInfo.value = {
+              ...fallback!.audioInfo,
+              'stage': 'preparing',
+              'compatibilityReason': error.code,
+            };
+            await player.setAudioSource(
+              AudioSource.uri(
+                Uri.parse(fallback.url),
+                headers: fallback.headers,
+              ),
+              initialPosition: position,
+            );
+            if (sourceEpoch != _sourceEpoch || !(isCurrent?.call() ?? true)) {
+              return true;
+            }
+            onSourceLoaded?.call(fallback);
+            audioInfo.value = {...audioInfo.value, 'stage': 'ready'};
+            if ((shouldPlay?.call() ?? autoPlay) && !_videoSuspended) {
+              unawaited(player.play().catchError((Object _) {}));
+            }
+            return true;
+          } catch (_) {
+            if (sourceEpoch != _sourceEpoch || !(isCurrent?.call() ?? true)) {
+              return true;
+            }
+            audioInfo.value = {...audioInfo.value, 'stage': 'failed'};
+            return false;
+          } finally {
+            if (sourceEpoch == _sourceEpoch) _recoveringAc4 = false;
+          }
+        };
+      }
     } catch (_) {
       if (isCurrent?.call() ?? true) {
         audioInfo.value = {...audioInfo.value, 'stage': 'failed'};
@@ -445,6 +527,9 @@ class BakaAudioHandler extends BaseAudioHandler {
     }
     final stopped = onStopRequested?.call();
     if (includeVideo) await _video?.pauseForInterruption();
+    _sourceEpoch++;
+    _ac4Recovery = null;
+    _recoveringAc4 = false;
     await player.stop();
     await stopped;
     await onPersist?.call();
@@ -506,8 +591,17 @@ class PlayerService {
         );
       }
     });
-    handler.player.errorStream.listen((error) {
-      if (_pendingPlaybackToken != null || _needsSelectedSource) return;
+    handler.player.errorStream.listen((error) async {
+      if (_pendingPlaybackToken != null || _needsSelectedSource) {
+        // A ready item can reject its first frame before the selection's load
+        // future finishes. Recovery itself checks source identity/generation.
+        await handler.recoverDarwinAc4(error);
+        return;
+      }
+      final failedToken = _playToken;
+      if (await handler.recoverDarwinAc4(error) || failedToken != _playToken) {
+        return;
+      }
       if (_scheduleLiveReconnect()) return;
       if (_liveSource != null) {
         _needsSelectedSource = true;

@@ -1,6 +1,7 @@
 //! Loopback URLs expose plaintext without downloading the complete encrypted file.
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
+mod ac4;
 mod flac;
 pub mod local_alac;
 mod relay;
@@ -37,6 +38,7 @@ type Result<T> = std::result::Result<T, String>;
 
 enum Decoder {
     Relay,
+    Ac4(ac4::Pending),
     Qmc(Qmc2Decoder),
     Flac(flac::Layout),
     Vorbis(vorbis::Layout),
@@ -736,6 +738,13 @@ async fn serve(
     if matches!(session.decoder, Decoder::Relay) {
         return relay::serve(shared, session, method, headers).await;
     }
+    if session.admission().is_err() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let session = match ac4::materialize(shared.clone(), session).await {
+        Ok(session) => session,
+        Err(_) => return (StatusCode::BAD_GATEWAY, "AC-4 source unavailable").into_response(),
+    };
     let range = headers.get("range");
     let parsed = if range.is_some_and(|v| v.to_str().is_err()) {
         None
@@ -764,6 +773,8 @@ async fn serve(
         }
         let body = if let Decoder::Flac(layout) = &session.decoder {
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
+        } else if let Decoder::Ac4(pending) = &session.decoder {
+            ac4::stream(shared.clone(), session.clone(), pending.clone(), start, end).await
         } else if let Decoder::Vorbis(layout) = &session.decoder {
             vorbis::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else {
@@ -849,7 +860,7 @@ fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
         Decoder::Relay => return Err("Relay audio uses its original HTTP response".into()),
-        Decoder::Flac(_) | Decoder::Vorbis(_) => {
+        Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => {
             return Err("Decoded audio uses the PCM worker".into());
         }
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
@@ -897,7 +908,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Flac(_) | Decoder::Vorbis(_) => unreachable!("Decoded audio uses the PCM worker"),
+                Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => unreachable!("Decoded audio uses the PCM worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

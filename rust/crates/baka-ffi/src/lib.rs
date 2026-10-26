@@ -1113,6 +1113,26 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
+    if entry == "__appleLocalPlayback" {
+        if !platform.is_empty()
+            || args.len() != 1
+            || args[0]["url"]
+                .as_str()
+                .and_then(|raw| reqwest::Url::parse(raw).ok())
+                .is_none_or(|url| url.scheme() != "file")
+        {
+            return Err("apple_local_playback_invalid_source".into());
+        }
+        let source = engine.rt.block_on(async {
+            let proxy = engine
+                .media_proxy
+                .get_or_try_init(baka_proxy::MediaProxy::start)
+                .await?;
+            proxy.prepare_apple_playback(args[0].clone()).await
+        })?;
+        return to_c_string(source.to_string());
+    }
+
     if entry == "__localLibrary" {
         if !platform.is_empty() || args.len() != 1 {
             return Err("local_library_invalid_envelope".into());
