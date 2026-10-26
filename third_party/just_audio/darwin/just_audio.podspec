@@ -13,6 +13,7 @@ A flutter plugin for playing audio.
   s.author           = { 'Your Company' => 'email@example.com' }
   s.source           = { :path => '.' }
   s.source_files = 'just_audio/Sources/just_audio/**/*.{h,m}'
+  s.frameworks = 'AVFoundation', 'CoreMedia', 'AudioToolbox'
   s.public_header_files = 'just_audio/Sources/just_audio/include/**/*.h'
   s.ios.dependency 'Flutter'
   s.osx.dependency 'FlutterMacOS'

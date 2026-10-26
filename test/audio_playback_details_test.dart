@@ -248,4 +248,96 @@ void main() {
       source.dispose();
     },
   );
+  testWidgets(
+    'iOS uses session output separately from source and decoder identity',
+    (tester) async {
+      final source = ValueNotifier<Map<String, dynamic>>({'stage': 'ready'});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AudioPlaybackDetails(
+                source: source,
+                inspect: () async => {
+                  'platform': 'ios',
+                  'backend': 'AVPlayer',
+                  'outputScope': 'audio-session',
+                  'itemReady': true,
+                  'inputMime': 'audio/alac',
+                  'inputChannels': 6,
+                  'inputSampleRate': 96000,
+                  'inputBits': 24,
+                  'sessionOutputChannels': 2,
+                  'sessionOutputSampleRate': 48000,
+                  'outputPortTypes': ['BluetoothA2DPOutput'],
+                  'outputVerified': false,
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('ALAC'), findsOneWidget);
+      expect(find.text('96 kHz'), findsOneWidget);
+      expect(find.text('48 kHz'), findsOneWidget);
+      expect(find.text('24 bit'), findsOneWidget);
+      expect(find.text('系统输出声道'), findsOneWidget);
+      expect(find.text('蓝牙音频'), findsOneWidget);
+      expect(find.text('PCM 16 bit'), findsNothing);
+      await tester.ensureVisible(find.text('技术信息'));
+      await tester.tap(find.text('技术信息'));
+      await tester.pumpAndSettle();
+      expect(find.text('AVPlayer'), findsOneWidget);
+      expect(find.text('系统解码器'), findsNothing);
+      expect(find.text('输出信息来自系统音频会话，不代表当前音轨的独立声道输出。'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      source.dispose();
+    },
+  );
+  testWidgets(
+    'AC-4 intermediate float PCM never becomes encoded source bit depth',
+    (tester) async {
+      final source = ValueNotifier<Map<String, dynamic>>({
+        'stage': 'ready',
+        'codec': 'ac4',
+        'decoder': 'baka-ac4-rust',
+        'pcmBits': 32,
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AudioPlaybackDetails(
+                source: source,
+                inspect: () async => {
+                  'backend': 'AVPlayer',
+                  'outputScope': 'audio-session',
+                  'itemReady': true,
+                  'inputMime': 'audio/raw',
+                  'inputChannels': 2,
+                  'inputSampleRate': 51200,
+                  'inputBits': 32,
+                  'sessionOutputChannels': 2,
+                  'sessionOutputSampleRate': 48000,
+                  'outputPortTypes': ['Speaker'],
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('AC4'), findsOneWidget);
+      expect(find.text('PCM'), findsNothing);
+      expect(find.text('32 bit'), findsNothing);
+      expect(find.text('51.2 kHz'), findsNothing);
+      await tester.ensureVisible(find.text('技术信息'));
+      await tester.tap(find.text('技术信息'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 声道 · 32 bit'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      source.dispose();
+    },
+  );
 }

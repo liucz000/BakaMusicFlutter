@@ -37,3 +37,11 @@ when upgrading upstream; verify initialization/release callbacks and source rese
 - Surface a concrete AVFoundation codec/format error from its underlying NSError chain. Network, protected-content, authorization and interruption errors take priority and cannot select the Rust fallback.
 - Recreate AVQueuePlayer on a subsequent load if its own status is failed; detach observers/time observation before releasing it and restore existing volume, speed, external-playback and stall policy through the normal load path.
 - Rust supplies a lazy seekable float PCM WAV only after the app sees an AC-4 format failure. The original AVPlayer remains first choice; no C decoder, separate PCM engine or additional audio-session owner is added. See `docs/AC4_INTEGRATION_REVIEW.md` for transport limits and Apple verification status.
+
+
+### Apple playback observations
+
+- Darwin exposes the shared `audioDiagnostics` channel. Native observations read only enabled current-item audio tracks, asynchronously load format descriptions and invalidate results on source/reset/disposal. Already loaded descriptions refresh for in-place streaming changes; ambiguous formats remain unknown.
+- AVPlayer backend identity is separate from an actual decoder name. iOS reports AVAudioSession output channels/rate and port types with `outputScope=audio-session`; it does not synthesize Android AudioTrack fields, output bit depth, hardware decoder identity or spatial-output proof.
+- Failure observations contain bounded NSError domain/code chains and file/loopback/remote classification. URLs, paths, headers, descriptions, port names and device IDs are excluded. Reset clears errors; failure source kind survives removal of the failed queue item for immediate diagnostics.
+- CocoaPods links AVFoundation/CoreMedia/AudioToolbox for the format-description APIs. Apple XCTest cases live in RunnerTests; host Flutter tests cannot establish native execution or physical output.

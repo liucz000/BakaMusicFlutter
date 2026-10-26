@@ -39,6 +39,14 @@
             [_players setValue:player forKey:playerId];
             result(nil);
         }
+    } else if ([@"audioDiagnostics" isEqualToString:call.method]) {
+        if (![call.arguments isKindOfClass:[NSDictionary class]]) {
+            result(@{});
+            return;
+        }
+        id playerId = ((NSDictionary *)call.arguments)[@"id"];
+        result([playerId isKindOfClass:[NSString class]]
+            ? ([_players[playerId] audioDiagnostics] ?: @{}) : @{});
     } else if ([@"disposePlayer" isEqualToString:call.method]) {
         NSDictionary *request = (NSDictionary *)call.arguments;
         NSString *playerId = request[@"id"];

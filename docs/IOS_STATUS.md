@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## Native playback parity (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit adds native Darwin playback observations and an up-to-date gap matrix in `docs/IOS_ANDROID_PARITY.md`. Enabled item-track format descriptions load asynchronously; source changes/reset/disposal reject stale metadata. Ambiguous sample formats remain unknown.
+- The shared details sheet distinguishes encoded source facts, Rust intermediate PCM, and iOS audio-session output. AVPlayer is identified as a backend, not a verified decoder name. Session rate/channels/port categories do not claim bit-perfect output or actual spatialization. AC-4 float32 PCM no longer fills encoded source bit depth.
+- Playback failures can record native player/item state, file/remote/loopback source kind and bounded NSError domain/code chains. Native observations exclude URLs, paths, headers, NSError descriptions, device names and IDs. Logging is generation-checked and cannot replace playback errors/retries or poll continuously.
+- Windows host checks: playback-details/quality/compatibility/AC-4 regressions pass (32); localization/details/iOS-route/late-AC-4 checks pass (33); targeted Flutter analysis has no issues. iOS ABI inventory checks 43 unchanged symbols; Apple build-script tests pass (35). Two Apple-native XCTest cases cover format facts and error privacy/reset but have NOT run on this Windows host.
+- Next: Xcode build and XCTest, actual route/output and failure logs on Apple hardware. Then AC-4 timeline/container/long-seek expansion and iOS Files original-source library integration. URLSession background download recovery and real background/interruption journeys still need Apple evidence. Existing iOS parity and free-account signing/renewal limitations remain open.
+
+
 ## AC-4 native playback (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds iOS system-first AC-4 fallback through the existing Rust loopback PCM transport. Original HTTP(S)/decrypted MP4 and local file sources try AVPlayer first; Rust decoding is initialized only when an identified AC-4 format/decoder failure selects the fallback.

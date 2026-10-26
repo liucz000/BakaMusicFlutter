@@ -3,9 +3,58 @@ import UIKit
 import XCTest
 import Darwin
 import AVFAudio
+import CoreMedia
+import just_audio
 @testable import Runner
 
 class RunnerTests: XCTestCase {
+
+  func testNativeAudioFormatObservationsKeepLossyBitDepthUnknown() throws {
+    func facts(format: AudioFormatID, bits: UInt32) throws -> [AnyHashable: Any] {
+      var asbd = AudioStreamBasicDescription(
+        mSampleRate: 48000, mFormatID: format,
+        mFormatFlags: format == kAudioFormatLinearPCM
+          ? kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked : 0,
+        mBytesPerPacket: format == kAudioFormatLinearPCM ? 8 : 0,
+        mFramesPerPacket: format == kAudioFormatLinearPCM ? 1 : 1024,
+        mBytesPerFrame: format == kAudioFormatLinearPCM ? 8 : 0,
+        mChannelsPerFrame: 2, mBitsPerChannel: bits, mReserved: 0)
+      var description: CMAudioFormatDescription?
+      XCTAssertEqual(CMAudioFormatDescriptionCreate(
+        allocator: kCFAllocatorDefault, asbd: &asbd, layoutSize: 0, layout: nil,
+        magicCookieSize: 0, magicCookie: nil, extensions: nil,
+        formatDescriptionOut: &description), noErr)
+      return BakaAudioDiagnostics.formatFacts([try XCTUnwrap(description)])
+    }
+    let pcm = try facts(format: kAudioFormatLinearPCM, bits: 32)
+    XCTAssertEqual(pcm["inputMime"] as? String, "audio/raw")
+    XCTAssertEqual((pcm["inputBits"] as? NSNumber)?.intValue, 32)
+    XCTAssertEqual(pcm["inputPcmEncoding"] as? String, "float")
+    let aac = try facts(format: kAudioFormatMPEG4AAC, bits: 0)
+    XCTAssertEqual(aac["inputMime"] as? String, "audio/mp4a-latm")
+    XCTAssertNil(aac["inputBits"])
+    XCTAssertNil(aac["inputPcmEncoding"])
+    XCTAssertTrue(BakaAudioDiagnostics.formatFacts([]).isEmpty)
+  }
+
+  func testNativeAudioFailureObservationsExcludeCredentialsAndReset() throws {
+    let observer = BakaAudioDiagnostics()
+    let error = NSError(domain: NSURLErrorDomain, code: -1004,
+      userInfo: [NSLocalizedDescriptionKey: "private-token https://secret.invalid/song",
+        NSURLErrorFailingURLStringErrorKey: "https://secret.invalid/song?token=private-token",
+        NSUnderlyingErrorKey: NSError(domain: "fixture", code: 7)])
+    observer.recordError(error)
+    let snapshot = observer.snapshot(nil)
+    let text = String(data: try JSONSerialization.data(withJSONObject: snapshot), encoding: .utf8)!
+    XCTAssertTrue(text.contains("-1004"))
+    XCTAssertFalse(text.contains("private-token"))
+    XCTAssertFalse(text.contains("secret.invalid"))
+    XCTAssertNil(snapshot["decoder"])
+    XCTAssertNil(snapshot["sinkEncoding"])
+    XCTAssertEqual((snapshot["outputVerified"] as? NSNumber)?.boolValue, false)
+    observer.reset()
+    XCTAssertNil(observer.snapshot(nil)["failure"])
+  }
 
   func testAudioRouteOutputSnapshots() {
     let externalOutputs: [AVAudioSession.Port] = [.headphones, .bluetoothA2DP, .bluetoothHFP, .airPlay, .usbAudio, .HDMI]

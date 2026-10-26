@@ -115,14 +115,21 @@ class AudioPlayer {
 
   String? _id;
 
-  /// Android renderer observations, distinct from hardware/spatial capability.
-  /// Empty on other platforms or before the native player exists.
+  /// Native playback observations, distinct from hardware/spatial proof.
+  /// Android reports its sink; Apple reports source facts and audio-session output.
+  /// Empty on unsupported platforms or before the native player exists.
   Future<Map<String, dynamic>> audioDiagnostics() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || _id == null) return {};
+    if (kIsWeb || _disposed || _id == null ||
+        !const {TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS}
+            .contains(defaultTargetPlatform)) return {};
     try {
       return (await const MethodChannel('com.ryanheise.just_audio.methods')
           .invokeMapMethod<String, dynamic>('audioDiagnostics', {'id': _id})) ?? {};
-    } on PlatformException { return {}; } on MissingPluginException { return {}; }
+    } on PlatformException {
+      return {};
+    } on MissingPluginException {
+      return {};
+    }
   }
 
   final _proxy = _ProxyHttpServer();

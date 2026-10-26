@@ -8,6 +8,7 @@
 #import "./include/just_audio/LoopingAudioSource.h"
 #import "./include/just_audio/ClippingAudioSource.h"
 #import <AVFoundation/AVFoundation.h>
+#import "./include/just_audio/BakaAudioDiagnostics.h"
 #import <stdlib.h>
 #include <TargetConditionals.h>
 
@@ -23,6 +24,7 @@
     BetterEventChannel *_dataEventChannel;
     NSString *_playerId;
     AVQueuePlayer *_player;
+    BakaAudioDiagnostics *_diagnostics;
     AudioSource *_audioSource;
     NSMutableArray<IndexedAudioSource *> *_indexedAudioSources;
     NSArray<NSNumber *> *_order;
@@ -75,6 +77,7 @@
     _loopMode = lmLoopOff;
     _shuffleModeEnabled = NO;
     _player = nil;
+    _diagnostics = [[BakaAudioDiagnostics alloc] init];
     _audioSource = nil;
     _indexedAudioSources = nil;
     _order = nil;
@@ -188,6 +191,10 @@
         FlutterError *flutterError = [FlutterError errorWithCode:@"error" message:@"Error in handleMethodCall" details:nil];
         result(flutterError);
     }
+}
+
+- (NSDictionary *)audioDiagnostics {
+    return [_diagnostics snapshot:_player];
 }
 
 - (AVQueuePlayer *)player {
@@ -604,6 +611,7 @@
 }
 
 - (void)load:(NSDictionary *)source initialPosition:(CMTime)initialPosition initialIndex:(NSNumber *)initialIndex result:(FlutterResult)result {
+    [_diagnostics reset];
     if (_playing) {
         [_player pause];
     }
@@ -1006,6 +1014,9 @@
 }
 
 - (void)sendErrorForItem:(IndexedPlayerItem *)playerItem {
+    // Preserve only the source kind before a failed item leaves the queue.
+    [_diagnostics snapshot:_player];
+    [_diagnostics recordError:playerItem.error];
     NSError *error = playerItem.error;
     NSInteger code = error.code;
     // AVFoundation can wrap a concrete decoder error in AVErrorUnknown.
@@ -1381,6 +1392,7 @@
 }
 
 - (void)dispose:(BOOL)calledFromDealloc {
+    [_diagnostics reset];
     if (!_player) return;
     if (_processingState != psIdle) {
         [_player pause];

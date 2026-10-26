@@ -121,12 +121,16 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     final native = canInspect ? _native : const <String, dynamic>{};
     final converted =
         source['pcmChannels'] != null ||
+        source['decoder'] == 'baka-ac4-rust' ||
         source['decoder'] == 'rust-flac-pcm' ||
         source['decoder'] == 'rust-vorbis-pcm';
     final info = Map<String, dynamic>.of(source);
     if (!converted) {
       if ('${info['codec'] ?? ''}'.trim().isEmpty) {
         info['codec'] = _codec(native['inputMime']);
+        if ('${info['codec'] ?? ''}'.isEmpty) {
+          info['codec'] = native['inputCodec'];
+        }
       }
       for (final (key, value) in [
         ('sourceChannels', native['inputChannels']),
@@ -143,7 +147,21 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     final colors = theme.colorScheme;
     final codec = '${info['codec'] ?? ''}'.toUpperCase();
     final compatible = info['processing'] == 'unknown-layout-equal-mix';
-    final ready = native['trackInitialized'] == true;
+    if (converted &&
+        native['inputMime'] == 'audio/raw' &&
+        _number(info['pcmChannels']) <= 0) {
+      info['pcmChannels'] = native['inputChannels'];
+    }
+    final sessionOutput = native['outputScope'] == 'audio-session';
+    final ready = sessionOutput
+        ? native['itemReady'] == true
+        : native['trackInitialized'] == true;
+    final outputChannels = sessionOutput
+        ? native['sessionOutputChannels']
+        : native['sinkChannels'];
+    final outputRate = sessionOutput
+        ? native['sessionOutputSampleRate']
+        : native['sinkSampleRate'];
     String channels(Object? value) =>
         _number(value) > 0 ? tr('{0} 声道', [value]) : tr('暂未获取');
     String rate(Object? value) => _number(value) > 0
@@ -198,14 +216,17 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
           _section(tr('当前播放'), [
             _row(tr('播放方式'), compatible ? tr('兼容播放') : tr('标准播放')),
             _row(
-              tr('系统接收声道'),
-              ready ? channels(native['sinkChannels']) : tr('暂未获取'),
+              tr(sessionOutput ? '系统输出声道' : '系统接收声道'),
+              ready ? channels(outputChannels) : tr('暂未获取'),
             ),
-            _row(
-              tr('采样率'),
-              ready ? rate(native['sinkSampleRate']) : tr('暂未获取'),
-            ),
-            if (ready) _row(tr('音频精度'), _encoding(native['sinkEncoding'])),
+            _row(tr('采样率'), ready ? rate(outputRate) : tr('暂未获取')),
+            if (ready && !sessionOutput)
+              _row(tr('音频精度'), _encoding(native['sinkEncoding'])),
+            if (sessionOutput &&
+                ready &&
+                native['outputPortTypes'] is List &&
+                (native['outputPortTypes'] as List).isNotEmpty)
+              _row(tr('输出设备'), _ports(native['outputPortTypes'] as List)),
           ]),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -237,6 +258,8 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                 ),
                 if (native['decoder'] != null)
                   _row(tr('系统解码器'), '${native['decoder']}'),
+                if (native['backend'] != null)
+                  _row(tr('播放引擎'), '${native['backend']}'),
                 if (native['inputMime'] != null)
                   _row(tr('输入格式'), '${native['inputMime']}'),
                 if (_number(info['pcmChannels']) > 0)
@@ -253,6 +276,7 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                   }),
                 ),
                 _row(tr('空间音效'), tr('实际输出尚未确认')),
+                if (sessionOutput) _note(tr('输出信息来自系统音频会话，不代表当前音轨的独立声道输出。')),
                 if (native['spatializerAvailable'] != null)
                   _row(
                     tr('系统空间音效开关'),
@@ -340,6 +364,9 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     'audio/vorbis' => 'VORBIS',
     'audio/opus' => 'OPUS',
     'audio/alac' => 'ALAC',
+    'audio/ac4' => 'AC-4',
+    'audio/ac3' => 'AC-3',
+    'audio/eac3' => 'E-AC-3',
     String value when value.startsWith('audio/') => value.substring(6),
     _ => '',
   };
@@ -352,4 +379,22 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     22 => 'PCM 32 bit',
     _ => tr('暂未获取'),
   };
+
+  String _ports(List ports) => ports
+      .map(
+        (port) => tr(switch (port) {
+          'Speaker' => '内置扬声器',
+          'Receiver' => '听筒',
+          'Headphones' => '有线耳机',
+          'BluetoothA2DPOutput' || 'BluetoothHFP' || 'BluetoothLE' => '蓝牙音频',
+          'AirPlay' => 'AirPlay',
+          'USBAudio' => 'USB 音频',
+          'HDMIOutput' => 'HDMI 音频',
+          'CarAudio' => '车载音频',
+          'LineOut' => '线路输出',
+          _ => '其他音频输出',
+        }),
+      )
+      .toSet()
+      .join(' · ');
 }

@@ -1202,5 +1202,19 @@
   "复制": "Copy",
   "暂无匹配日志，可尝试调整筛选。": "No matching logs. Try changing the filters.",
   "清空全部异常记录？此操作无法撤销。": "Clear all error reports? This cannot be undone.",
-  "清空全部运行和异常记录？此操作无法撤销。": "Clear all activity and error records? This cannot be undone."
+  "清空全部运行和异常记录？此操作无法撤销。": "Clear all activity and error records? This cannot be undone.",
+  "系统输出声道": "Output channels",
+  "输出设备": "Audio output",
+  "播放引擎": "Playback engine",
+  "输出信息来自系统音频会话，不代表当前音轨的独立声道输出。": "Output details describe the system audio session, not independently verified channels for this track.",
+  "内置扬声器": "Built-in speaker",
+  "听筒": "Earpiece",
+  "有线耳机": "Wired headphones",
+  "蓝牙音频": "Bluetooth audio",
+  "USB 音频": "USB audio",
+  "HDMI 音频": "HDMI audio",
+  "车载音频": "Car audio",
+  "线路输出": "Line output",
+  "其他音频输出": "Other audio output",
+  "AirPlay": "AirPlay"
 }

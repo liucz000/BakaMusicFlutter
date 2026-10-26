@@ -602,6 +602,7 @@ class PlayerService {
       if (await handler.recoverDarwinAc4(error) || failedToken != _playToken) {
         return;
       }
+      unawaited(_recordNativeAudioFailure(failedToken));
       if (_scheduleLiveReconnect()) return;
       if (_liveSource != null) {
         _needsSelectedSource = true;
@@ -743,6 +744,25 @@ class PlayerService {
     },
   );
   int _routeRevision = 0;
+
+  Future<void> _recordNativeAudioFailure(int token) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      final native = await handler.player.audioDiagnostics();
+      if (token != _playToken || native.isEmpty || native['failure'] == null) {
+        return;
+      }
+      AppLog.instance.record(
+        'Native audio playback failed',
+        level: 'ERROR',
+        category: 'playback',
+        tag: 'NativeAudio',
+        detail: jsonEncode(native),
+      );
+    } catch (_) {
+      // Observations must never replace the actual playback error or retry.
+    }
+  }
 
   void _onAudioSessionError(Object error) {
     playbackError.value = error.toString();
@@ -1638,6 +1658,7 @@ class PlayerService {
       await _persist();
     } catch (error) {
       if (token != _playToken) return;
+      unawaited(_recordNativeAudioFailure(token));
       if (!reconnectLive) _setDesiredPlaying(false);
       playbackError.value = error.toString();
       // Keep the selected track visible on failure or timeout.

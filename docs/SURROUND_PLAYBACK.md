@@ -171,3 +171,12 @@ fallback; that branch is covered by host loader tests and explicit PCM mix tests
   navigation regression suites), including narrow/landscape light/dark layouts
   at 1.8 text scale. Targeted static analysis passed. This UI revision has not yet
   been installed or visually verified on a device.
+
+
+## Apple observation parity (2026-10-26)
+
+Darwin now exposes the shared playback observation channel: enabled current audio-track ASBD facts, AVPlayer/item state, sanitized failure codes, source kind and (iOS) current audio-session output rate/channels/port categories. Track-format loading is asynchronous and stale/reset results cannot replace a newer source. Multiple/ambiguous sample formats remain unknown. AAC/AC-4 decoded sample precision is never treated as encoded source bit depth.
+
+The quality sheet distinguishes `outputScope=audio-session` from Android AudioTrack sink observations. AVPlayer is shown as the playback backend, not a verified decoder implementation. Session output does not establish physical speaker placement, per-track discrete channel delivery, hardware decoding, bit-perfect output or actual spatialization. Port categories exclude names/UIDs. The AC-4 Rust PCM path retains its source codec and exposes intermediate PCM without inventing encoded source precision.
+
+Host Flutter regression and localization checks cover the shared details sheet, including source-vs-session rate/channel differences and the AC-4 intermediate-PCM boundary. Apple native format/privacy/reset XCTest cases are included but await Xcode execution. See `IOS_ANDROID_PARITY.md` and `IOS_STATUS.md` for current implementation gaps and device verification.
