@@ -13,7 +13,7 @@ type Chunk = io::Result<Bytes>;
 pub(super) struct Pending {
     total: u64,
     packets: Arc<Vec<(u64, u32)>>,
-    timing: Option<(u64, u32)>,
+    timing: Option<Timing>,
     layout: Arc<OnceCell<Layout>>,
 }
 #[derive(Clone)]
@@ -22,8 +22,72 @@ struct Layout {
     mask: u64,
     channels: usize,
     samples: usize,
+    timeline: Timeline,
     header: Vec<u8>,
     total: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Timing {
+    ticks: u64,
+    scale: u32,
+    edit: Option<Edit>,
+}
+#[derive(Clone, Copy)]
+struct Edit {
+    movie_scale: u32,
+    gap: u64,
+    duration: u64,
+    media_start: u64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Timeline {
+    gap: u64,
+    start: u64,
+    length: u64,
+}
+
+fn sample_time(ticks: u64, scale: u32, rate: u32) -> Result<u64> {
+    if scale == 0 {
+        return Err(invalid());
+    }
+    // Round boundaries once, using integers even for version-1 edit durations.
+    let value = (u128::from(ticks) * u128::from(rate) + u128::from(scale) / 2) / u128::from(scale);
+    u64::try_from(value).map_err(|_| invalid())
+}
+
+fn timeline(timing: Option<Timing>, samples: u64, rate: u32) -> Result<Timeline> {
+    let mut result = Timeline {
+        gap: 0,
+        start: 0,
+        length: samples,
+    };
+    let Some(timing) = timing else {
+        return Ok(result);
+    };
+    let expected = u128::from(samples) * u128::from(timing.scale);
+    let actual = u128::from(timing.ticks) * u128::from(rate);
+    if expected.abs_diff(actual) > u128::from(rate) {
+        return Err("Variable AC-4 frame timing unsupported".into());
+    }
+    if let Some(edit) = timing.edit {
+        result.gap = sample_time(edit.gap, edit.movie_scale, rate)?;
+        result.start = sample_time(edit.media_start, timing.scale, rate)?;
+        let end = edit.gap.checked_add(edit.duration).ok_or_else(invalid)?;
+        result.length = sample_time(end, edit.movie_scale, rate)? - result.gap;
+        let available = samples.checked_sub(result.start).ok_or_else(invalid)?;
+        // A movie-timescale duration may round past the final decoded sample.
+        // Bound that tolerance to one movie tick; never invent trailing audio.
+        let tolerance = u64::from(rate).div_ceil(u64::from(edit.movie_scale));
+        if result.length > available.saturating_add(tolerance) {
+            return Err("AC-4 edit exceeds media duration".into());
+        }
+        result.length = result.length.min(available);
+        if result.length == 0 {
+            return Err("Empty AC-4 media edit".into());
+        }
+    }
+    Ok(result)
 }
 
 impl MediaProxy {
@@ -278,7 +342,68 @@ fn entries(data: &[u8], width: usize) -> Result<usize> {
     }
     Ok(count)
 }
-type TrackIndex = (Vec<(u64, u32)>, Option<(u64, u32)>);
+fn edits(trak: &[u8], root: &[u8]) -> Result<Option<Edit>> {
+    let boxes = children(trak)?;
+    let Some((_, edts)) = boxes.iter().find(|(kind, _)| *kind == b"edts") else {
+        return Ok(None);
+    };
+    let data = child(edts, b"elst")?;
+    let version = *data.first().ok_or_else(invalid)?;
+    let width = match version {
+        0 => 12,
+        1 => 20,
+        _ => return Err(invalid()),
+    };
+    let count = entries(data, width)?;
+    if !(1..=2).contains(&count) {
+        return Err("AC-4 edit sequence unsupported".into());
+    }
+    let mvhd = child(root, b"mvhd")?;
+    let scale_offset = match mvhd.first() {
+        Some(0) => 12,
+        Some(1) => 20,
+        _ => return Err(invalid()),
+    };
+    let movie_scale = u32_at(mvhd, scale_offset)?;
+    if movie_scale == 0 {
+        return Err(invalid());
+    }
+    let mut gap = 0;
+    for i in 0..count {
+        let offset = 8 + i * width;
+        let (duration, media_time, rate) = if version == 0 {
+            (
+                u64::from(u32_at(data, offset)?),
+                i64::from(u32_at(data, offset + 4)? as i32),
+                u32_at(data, offset + 8)?,
+            )
+        } else {
+            (
+                u64::from_be_bytes(data[offset..offset + 8].try_into().unwrap()),
+                i64::from_be_bytes(data[offset + 8..offset + 16].try_into().unwrap()),
+                u32_at(data, offset + 16)?,
+            )
+        };
+        if duration == 0 || rate != 0x10000 {
+            return Err(invalid());
+        }
+        if count == 2 && i == 0 && media_time == -1 {
+            gap = duration;
+        } else if i == count - 1 && media_time >= 0 {
+            return Ok(Some(Edit {
+                movie_scale,
+                gap,
+                duration,
+                media_start: media_time as u64,
+            }));
+        } else {
+            return Err("AC-4 edit sequence unsupported".into());
+        }
+    }
+    Err(invalid())
+}
+
+type TrackIndex = (Vec<(u64, u32)>, Option<Timing>);
 fn track(moov: &[u8], total: u64) -> Result<Option<TrackIndex>> {
     let root = child(moov, b"moov")?;
     for (kind, trak) in children(root)? {
@@ -295,38 +420,7 @@ fn track(moov: &[u8], total: u64) -> Result<Option<TrackIndex>> {
         if u32_at(stsd, 4)? != 1 || stsd.get(12..16) != Some(b"ac-4") {
             continue;
         }
-        // Only identity edits are safe without an explicit gapless timeline.
-        let edit_duration = if let Ok(edts) = child(trak, b"edts") {
-            let edit = child(edts, b"elst")?;
-            let version = edit.first().copied().ok_or_else(invalid)?;
-            if u32_at(edit, 4)? != 1 {
-                return Err("AC-4 MP4 non-identity edits unsupported".into());
-            }
-            let (duration, media_time, rate) = match version {
-                0 if edit.len() == 20 => (
-                    u64::from(u32_at(edit, 8)?),
-                    u64::from(u32_at(edit, 12)?),
-                    u32_at(edit, 16)?,
-                ),
-                1 if edit.len() == 28 => (
-                    u64::from_be_bytes(edit[8..16].try_into().unwrap()),
-                    u64::from_be_bytes(edit[16..24].try_into().unwrap()),
-                    u32_at(edit, 24)?,
-                ),
-                _ => return Err(invalid()),
-            };
-            if media_time != 0 || rate != 0x10000 {
-                return Err("AC-4 MP4 non-identity edits unsupported".into());
-            }
-            let mvhd = child(root, b"mvhd")?;
-            let scale = u32_at(mvhd, if mvhd.first() == Some(&1) { 20 } else { 12 })?;
-            if scale == 0 {
-                return Err(invalid());
-            }
-            Some((duration, scale))
-        } else {
-            None
-        };
+        let edit = edits(trak, root)?;
         let stsz = child(stbl, b"stsz")?;
         let fixed = u32_at(stsz, 4)?;
         let count = u32_at(stsz, 8)? as usize;
@@ -419,14 +513,7 @@ fn track(moov: &[u8], total: u64) -> Result<Option<TrackIndex>> {
         if scale == 0 {
             return Err(invalid());
         }
-        if let Some((duration, movie_scale)) = edit_duration {
-            let a = u128::from(duration) * u128::from(scale);
-            let b = u128::from(ticks) * u128::from(movie_scale);
-            if a.abs_diff(b) > u128::from(scale) {
-                return Err("AC-4 MP4 trimming edits unsupported".into());
-            }
-        }
-        return Ok(Some((packets, Some((ticks, scale)))));
+        return Ok(Some((packets, Some(Timing { ticks, scale, edit }))));
     }
     Ok(None)
 }
@@ -482,15 +569,12 @@ pub(super) async fn materialize(
                     let samples = count
                         .checked_mul(frame.nb_samples as u64)
                         .ok_or("PCM length overflow")?;
-                    if let Some((ticks, scale)) = timing {
-                        // Allow one tick of container rounding, never guessed duration.
-                        let expected = u128::from(samples) * u128::from(scale);
-                        let actual = u128::from(ticks) * u128::from(frame.sample_rate);
-                        if expected.abs_diff(actual) > u128::from(frame.sample_rate) {
-                            return Err("Variable AC-4 frame timing unsupported".into());
-                        }
-                    }
-                    let bytes = samples
+                    let timeline = timeline(timing, samples, frame.sample_rate)?;
+                    let output_samples = timeline
+                        .gap
+                        .checked_add(timeline.length)
+                        .ok_or("PCM length overflow")?;
+                    let bytes = output_samples
                         .checked_mul(channels as u64 * 4)
                         .filter(|n| *n <= u64::from(u32::MAX) - 72)
                         .ok_or("AC-4 PCM exceeds RIFF limit")?;
@@ -514,7 +598,7 @@ pub(super) async fn materialize(
                     ]);
                     h.extend_from_slice(b"fact");
                     h.extend_from_slice(&4u32.to_le_bytes());
-                    h.extend_from_slice(&(samples as u32).to_le_bytes());
+                    h.extend_from_slice(&(output_samples as u32).to_le_bytes());
                     h.extend_from_slice(b"data");
                     h.extend_from_slice(&(bytes as u32).to_le_bytes());
                     Ok(Layout {
@@ -522,6 +606,7 @@ pub(super) async fn materialize(
                         mask: frame.channel_mask,
                         channels,
                         samples: frame.nb_samples,
+                        timeline,
                         total: h.len() as u64 + bytes,
                         header: h,
                     })
@@ -619,12 +704,25 @@ fn decode(
     if start < h {
         send(layout.header[start as usize..(end + 1).min(h) as usize].to_vec())?;
     }
+    let align = layout.channels as u64 * 4;
+    let silence_end = h + layout.timeline.gap * align;
+    let mut position = start.max(h);
+    // Large empty edits are generated in bounded chunks, without reading media.
+    while position < silence_end && position <= end {
+        let count = (silence_end.min(end + 1) - position).min(64 * 1024);
+        send(vec![0; count as usize])?;
+        position += count;
+    }
+    if position > end {
+        return Ok(());
+    }
     let mut decoder = Ac4Decoder::new().map_err(io::Error::other)?;
     let mut pcm = Vec::new();
     let mut packet = Vec::new();
-    let mut position = h;
-    // Replaying from the initial iframe preserves every QMF/overlap history.
-    // Each Range owns fresh state, so backwards/concurrent seeks cannot bleed.
+    let mut source_sample = 0;
+    let media_end = layout.timeline.start + layout.timeline.length;
+    // Replaying from the initial iframe preserves every QMF/overlap history,
+    // including samples removed by an edit. Each Range owns fresh state.
     for &(offset, size) in pending.packets.iter() {
         if sender.is_closed() {
             return Err(io::Error::other("AC-4 request cancelled"));
@@ -642,27 +740,37 @@ fn decode(
         {
             return Err(io::Error::other("AC-4 output layout changed"));
         }
-        let next = position + (layout.channels * layout.samples * 4) as u64;
-        if next > start {
-            let mut bytes = Vec::with_capacity((next - position) as usize);
-            for sample in 0..layout.samples {
-                for channel in &pcm {
-                    let value = channel[sample];
-                    if !value.is_finite() {
-                        return Err(io::Error::other("Non-finite AC-4 output"));
+        let next = source_sample + layout.samples as u64;
+        let first = source_sample.max(layout.timeline.start);
+        let last = next.min(media_end);
+        if last > first {
+            let output_start = silence_end + (first - layout.timeline.start) * align;
+            let output_end = silence_end + (last - layout.timeline.start) * align;
+            if output_end > start && output_start <= end {
+                let mut bytes = Vec::with_capacity((output_end - output_start) as usize);
+                for sample in (first - source_sample) as usize..(last - source_sample) as usize {
+                    for channel in &pcm {
+                        let value = channel[sample];
+                        if !value.is_finite() {
+                            return Err(io::Error::other("Non-finite AC-4 output"));
+                        }
+                        bytes.extend_from_slice(&value.to_le_bytes());
                     }
-                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                let a = start.saturating_sub(output_start) as usize;
+                let b = (end + 1).min(output_end).saturating_sub(output_start) as usize;
+                if b > a {
+                    send(bytes[a..b].to_vec())?;
                 }
             }
-            let a = start.saturating_sub(position) as usize;
-            let b = (end + 1).min(next).saturating_sub(position) as usize;
-            if b > a {
-                send(bytes[a..b].to_vec())?;
+            position = output_end;
+            if position > end {
+                return Ok(());
             }
         }
-        position = next;
-        if position > end {
-            return Ok(());
+        source_sample = next;
+        if source_sample >= media_end {
+            break;
         }
     }
     if position <= end {
@@ -758,6 +866,9 @@ mod tests {
         values.iter().flat_map(|n| n.to_be_bytes()).collect()
     }
     fn mp4() -> Vec<u8> {
+        mp4_with_edits(None, 0)
+    }
+    fn mp4_with_edits(edit: Option<Vec<u8>>, movie_scale: u32) -> Vec<u8> {
         let (rate, n, _) = reference();
         let count = packets().len() as u32;
         let ftyp = bx(b"ftyp", b"isom\0\0\0\0isom".to_vec());
@@ -793,7 +904,32 @@ mod tests {
             ]
             .concat(),
         );
-        [ftyp, mdat, bx(b"moov", bx(b"trak", mdia))].concat()
+        let (movie, track) = match edit {
+            Some(edit) => (
+                bx(b"mvhd", words(&[0, 0, 0, movie_scale])),
+                [bx(b"edts", bx(b"elst", edit)), mdia].concat(),
+            ),
+            None => (Vec::new(), mdia),
+        };
+        [
+            ftyp,
+            mdat,
+            bx(b"moov", [movie, bx(b"trak", track)].concat()),
+        ]
+        .concat()
+    }
+    fn edit_list(version: u8, edits: &[(u64, i64, u32)]) -> Vec<u8> {
+        let mut out = words(&[u32::from(version) << 24, edits.len() as u32]);
+        for &(duration, media, rate) in edits {
+            if version == 0 {
+                out.extend(words(&[duration as u32, media as u32, rate]));
+            } else {
+                out.extend_from_slice(&duration.to_be_bytes());
+                out.extend_from_slice(&media.to_be_bytes());
+                out.extend_from_slice(&rate.to_be_bytes());
+            }
+        }
+        out
     }
     fn client() -> Client {
         baka_plugin_host::http_client_builder()
@@ -803,6 +939,15 @@ mod tests {
             .unwrap()
     }
     async fn exercise(proxy: &MediaProxy, source: Value) {
+        let (_, _, expected) = reference();
+        exercise_pcm(proxy, source, &expected, &[]).await;
+    }
+    async fn exercise_pcm(
+        proxy: &MediaProxy,
+        source: Value,
+        expected: &[u8],
+        boundaries: &[usize],
+    ) {
         let original = source["url"].clone();
         let prepared = proxy.prepare_apple_playback(source).await.unwrap();
         assert_eq!(prepared["url"], original);
@@ -831,11 +976,19 @@ mod tests {
             .parse::<usize>()
             .unwrap();
         let wave = client.get(url).send().await.unwrap().bytes().await.unwrap();
-        let (_, _, expected) = reference();
         assert_eq!(wave.len(), total);
         assert_eq!(&wave[..4], b"RIFF");
         assert_eq!(&wave[72..76], b"data");
-        assert_eq!(&wave[80..], expected.as_slice());
+        assert_eq!(&wave[80..], expected);
+        assert_eq!(
+            u32::from_le_bytes(wave[76..80].try_into().unwrap()) as usize,
+            expected.len()
+        );
+        let channels = u16::from_le_bytes(wave[22..24].try_into().unwrap()) as usize;
+        assert_eq!(
+            u32::from_le_bytes(wave[68..72].try_into().unwrap()) as usize,
+            expected.len() / (channels * 4)
+        );
         // Byte-accurate forward, backwards, sub-sample, header, cross-boundary
         // and EOF reads must reproduce the same continuous decode history.
         for (start, end) in [
@@ -845,7 +998,10 @@ mod tests {
             (81, 510),
             (total - 17, total - 1),
             (7, 19),
-        ] {
+        ]
+        .into_iter()
+        .chain(boundaries.iter().map(|&b| (b.saturating_sub(5), b + 9)))
+        {
             let response = client
                 .get(url)
                 .header("range", format!("bytes={start}-{end}"))
@@ -910,9 +1066,160 @@ mod tests {
         });
     }
     #[test]
+    fn mp4_edits_preserve_trimmed_pcm_and_range_timeline() {
+        run(async {
+            let proxy = MediaProxy::start().await.unwrap();
+            let (rate, n, reference) = reference();
+            let samples = n * packets().len();
+            let align = reference.len() / samples;
+            for (version, scale, gap, start, duration) in [
+                (0, rate, 0, n as u64 / 2 + 7, n as u64 * 4 + 11),
+                (1, rate, n as u64 + 13, n as u64 + 7, n as u64 * 4 + 9),
+                (0, 1001, 1, 7, 100),
+            ] {
+                let mut entries = Vec::new();
+                if gap != 0 {
+                    entries.push((gap, -1, 0x10000));
+                }
+                entries.push((duration, start as i64, 0x10000));
+                let bytes = mp4_with_edits(Some(edit_list(version, &entries)), scale);
+                let original = Original::new(&bytes, "m4a");
+                let rounded = |ticks: u64| {
+                    ((u128::from(ticks) * u128::from(rate) + u128::from(scale) / 2)
+                        / u128::from(scale)) as usize
+                };
+                let silence = rounded(gap);
+                let length = rounded(gap + duration) - silence;
+                let mut expected = vec![0; silence * align];
+                expected.extend_from_slice(
+                    &reference[start as usize * align..(start as usize + length) * align],
+                );
+                exercise_pcm(
+                    &proxy,
+                    json!({"url":original.url()}),
+                    &expected,
+                    &[80 + silence * align],
+                )
+                .await;
+                assert_eq!(std::fs::read(&original.0).unwrap(), bytes);
+            }
+        });
+    }
+    #[test]
+    fn empty_edit_range_never_reads_or_decodes_media() {
+        struct Unavailable;
+        impl Read for Unavailable {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("silence read original media")
+            }
+        }
+        impl Seek for Unavailable {
+            fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+                panic!("silence sought original media")
+            }
+        }
+        let pending = Pending {
+            total: 0,
+            packets: Arc::new(vec![]),
+            timing: None,
+            layout: Arc::new(OnceCell::new()),
+        };
+        let layout = Layout {
+            rate: 48000,
+            mask: 3,
+            channels: 2,
+            samples: 2048,
+            timeline: Timeline {
+                gap: 48000,
+                start: 0,
+                length: 2048,
+            },
+            header: vec![0; 80],
+            total: 400464,
+        };
+        let (sender, mut receiver) = mpsc::channel(2);
+        decode(&mut Unavailable, &pending, &layout, 81, 100080, &sender).unwrap();
+        drop(sender);
+        let mut bytes = Vec::new();
+        while let Some(chunk) = receiver.blocking_recv() {
+            bytes.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(bytes, vec![0; 100000]);
+    }
+
+    #[test]
+    fn malformed_and_unrepresentable_edits_are_rejected() {
+        run(async {
+            let (rate, n, _) = reference();
+            for entries in [
+                vec![],
+                vec![(100, -1, 0x10000)],
+                vec![(100, -2, 0x10000)],
+                vec![(100, 0, 0)],
+                vec![(0, 0, 0x10000)],
+                vec![(10, 0, 0x10000), (10, 0, 0x10000)],
+                vec![(10, -1, 0x10000), (10, 0, 0x10000), (10, 0, 0x10000)],
+            ] {
+                for version in [0, 1] {
+                    let bytes = mp4_with_edits(Some(edit_list(version, &entries)), rate);
+                    let moov = children(&bytes)
+                        .unwrap()
+                        .into_iter()
+                        .find(|(k, _)| *k == b"moov")
+                        .unwrap();
+                    assert!(track(&bx(b"moov", moov.1.to_vec()), bytes.len() as u64).is_err());
+                }
+            }
+            let base = Timing {
+                ticks: n as u64 * packets().len() as u64,
+                scale: rate,
+                edit: None,
+            };
+            let samples = base.ticks;
+            let edit = |gap, duration, media_start| {
+                Some(Timing {
+                    edit: Some(Edit {
+                        movie_scale: rate,
+                        gap,
+                        duration,
+                        media_start,
+                    }),
+                    ..base
+                })
+            };
+            assert!(timeline(edit(0, samples, 10), samples, rate).is_err());
+            assert!(timeline(edit(0, 1, samples + 1), samples, rate).is_err());
+            assert!(timeline(edit(u64::MAX, 10, 0), samples, rate).is_err());
+            assert!(sample_time(u64::MAX, 1, rate).is_err());
+            assert_eq!(
+                timeline(edit(0, samples + 1, 0), samples, rate)
+                    .unwrap()
+                    .length,
+                samples
+            );
+        });
+    }
+
+    #[test]
     fn remote_mp4_retains_headers_and_streams_pcm() {
         run(async {
-            let data = Arc::new(mp4());
+            let (rate, n, pcm) = reference();
+            let align = pcm.len() / (n * packets().len());
+            let gap = n + 3;
+            let start = n / 2 + 1;
+            let length = n * 4;
+            let data = Arc::new(mp4_with_edits(
+                Some(edit_list(
+                    1,
+                    &[
+                        (gap as u64, -1, 0x10000),
+                        (length as u64, start as i64, 0x10000),
+                    ],
+                )),
+                rate,
+            ));
+            let mut expected = vec![0; gap * align];
+            expected.extend_from_slice(&pcm[start * align..(start + length) * align]);
             let reads = Arc::new(AtomicUsize::new(0));
             async fn origin(
                 State((data, reads)): State<(Arc<Vec<u8>>, Arc<AtomicUsize>)>,
@@ -964,7 +1271,7 @@ mod tests {
                 .unwrap();
             });
             let proxy = MediaProxy::start().await.unwrap();
-            exercise(&proxy,json!({"url":format!("http://{addr}/track"),"headers":{"x-test-key":"native-only"}})).await;
+            exercise_pcm(&proxy,json!({"url":format!("http://{addr}/track"),"headers":{"x-test-key":"native-only"}}), &expected, &[80 + gap * align]).await;
             task.abort();
         });
     }

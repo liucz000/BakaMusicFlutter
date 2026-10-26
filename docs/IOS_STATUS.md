@@ -1,5 +1,13 @@
 # iOS 开发状态（持续更新）
 
+## AC-4 MP4 timeline (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit extends the native Rust fallback to version-0/1 edit lists with one rate-1 media segment and an optional leading empty edit. Movie and media scales stay separate; integer sample boundaries drive WAV duration, fact/data sizes and Range output. Initial-iframe pre-roll preserves decoder history across trimmed samples.
+- Leading silence is generated in bounded chunks and silence-only ranges do not read/decode media. Original local files remain untouched; authenticated HTTP headers and system-first/lazy-fallback selection are preserved. Repeated/multiple media segments, non-unit rates, variable frame timing and fragmented MP4 remain unsupported; long seeks still replay from the initial iframe.
+- Windows / Rust 1.99.0: all 15 proxy library tests pass, including eight AC-4 tests; the eight AC-4 tests also pass in Release. Coverage includes actual cropped PCM, fractional movie-scale boundaries, header/gap/audio/EOF reads, backwards/concurrent Range, authenticated remote edits, bounded silence and invalid/overflowing edits. FLAC/Vorbis/workspace integration regressions pass (26; two external-fixture tests ignored). `cargo check -p baka-ffi --locked` passes. Staged diff/document review passes. Clippy has no new warning; the pre-existing relay.rs collapsible-if warning remains.
+- The earlier identity-only MP4 limit below is superseded by this commit. Apple compilation, AVPlayer WAV acceptance and real playback/seek remain unverified on this Windows host. Next: Apple build/XCTest/device playback, long-seek cost and iOS Files original-source runtime. Other iOS parity work and free-account signing/renewal limitations remain open.
+
+
 ## Native playback parity (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds native Darwin playback observations and an up-to-date gap matrix in `docs/IOS_ANDROID_PARITY.md`. Enabled item-track format descriptions load asynchronously; source changes/reset/disposal reject stale metadata. Ambiguous sample formats remain unknown.

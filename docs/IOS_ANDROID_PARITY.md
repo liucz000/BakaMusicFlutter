@@ -5,7 +5,7 @@
 
 | 能力 | Android | iOS 当前状态 | 接下来要补齐 |
 | --- | --- | --- | --- |
-| AC-4 解码 | Media3 解封装、JNI Rust 解码、AudioSink 输出；已有部分设备证据 | 系统优先，失败后 Rust 流式 PCM；主机回归通过，Apple 构建/播放待验 | 原生 WAV 接收验证、长 seek、编辑列表、可变时间线、分片容器支持 |
+| AC-4 解码 | Media3 解封装、JNI Rust 解码、AudioSink 输出；已有部分设备证据 | 系统优先，失败后 Rust 流式 PCM；支持单段裁剪及前置空编辑，Apple 构建/播放待验 | 原生 WAV 接收验证、长 seek、多段/变速编辑、可变时间线、分片容器支持 |
 | AC-4 seek | Media3 负责定位与解码器重置 | 每个 Range 从初始 iframe 重建历史，保证 PCM 一致但远距离 seek 成本较高 | 在保留预滚和 QMF/重叠状态正确性的前提下增加定位与检查点 |
 | 原生播放详情 | 当前解码器、输入格式、AudioTrack 接收格式和部分能力信息 | 本次接入启用音轨的格式描述、AVPlayer 状态、错误链和 AVAudioSession 路由 | Apple 编译/测试，真实扬声器、耳机、USB、蓝牙和 AirPlay 路由验证 |
 | 本地音乐来源 | `AndroidLocalMusicRuntime` 接入系统原文件、目录及文档提供者 | 已有共享 Rust 库和文件播放能力，但 Android 的来源运行时不能在 iOS 启动 | 接入 iOS Files 授权、原路径身份与访问恢复，再复用共享音乐库和详情页 |
@@ -15,6 +15,8 @@
 | 跨应用桌面歌词、通知面板 | 使用 Android 悬浮窗/服务和通知动作 | 使用 iOS 锁屏/Now Playing；不提供 Android 式跨应用悬浮层 | 保持平台对应体验，不把 Android 系统特性照搬到 iOS |
 
 ## 本次继续适配
+
+- Rust MP4 时间线支持版本 0/1 的单个正常速率媒体编辑，以及可选的前置空编辑。按电影/媒体各自时间尺度换算采样点，WAV 时长与 Range 均使用同一条裁剪后时间线；空段流式生成静音，不写完整 PCM 文件。多段拼接、变速及分片容器仍未支持。
 
 - 补齐 Darwin `audioDiagnostics` 原生桥接。读取的是当前启用音轨的格式描述；异步加载，切歌、重新加载和销毁会使旧结果失效。多个格式或音轨不明确时保持未知。
 - 区分原始音轨信息、Rust 中间 PCM 和系统音频会话输出。AVPlayer 不是公开可确认的实际解码器名称，AVAudioSession 的输出声道/采样率也不是逐音轨 sink 或空间化证明。

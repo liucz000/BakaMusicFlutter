@@ -180,3 +180,27 @@ Darwin now exposes the shared playback observation channel: enabled current audi
 The quality sheet distinguishes `outputScope=audio-session` from Android AudioTrack sink observations. AVPlayer is shown as the playback backend, not a verified decoder implementation. Session output does not establish physical speaker placement, per-track discrete channel delivery, hardware decoding, bit-perfect output or actual spatialization. Port categories exclude names/UIDs. The AC-4 Rust PCM path retains its source codec and exposes intermediate PCM without inventing encoded source precision.
 
 Host Flutter regression and localization checks cover the shared details sheet, including source-vs-session rate/channel differences and the AC-4 intermediate-PCM boundary. Apple native format/privacy/reset XCTest cases are included but await Xcode execution. See `IOS_ANDROID_PARITY.md` and `IOS_STATUS.md` for current implementation gaps and device verification.
+
+
+## Apple AC-4 MP4 edit timeline (2026-10-26)
+
+The native fallback now accepts one rate-1 media edit, optionally preceded by one
+empty edit, in version-0 or version-1 `elst`. Segment durations use the movie
+scale; media start uses the audio media scale, following Apple's
+[edit-list model](https://developer.apple.com/documentation/quicktime-file-format/edit_list_atom).
+Rust rounds cumulative movie boundaries and the media start to the nearest PCM
+sample with integer arithmetic. The WAV length/fact/data fields and all Range
+responses use that edited timeline. Movie-scale rounding at the final media
+boundary may be clamped by at most one movie tick; it never creates trailing audio.
+
+Leading empty edits stream bounded zero-filled chunks. Trimmed media retains
+initial-iframe pre-roll for QMF/overlap history; independent requests reproduce
+the same PCM as slicing a continuous decode. Original files and native HTTP
+headers remain in place. Discovery still performs no decode and AVPlayer still
+tries the original source first.
+
+Multi-segment/repeated edits, non-unit rates, variable frame timing, fragmented
+MP4 and improved long-distance seek remain unsupported. Windows host checks cover
+actual trimmed PCM, edited authenticated HTTP playback, forward/backward and
+concurrent byte ranges, header/empty/audio/EOF boundaries and invalid/overflowing
+edits. This does not establish Apple WAV acceptance or device playback.
