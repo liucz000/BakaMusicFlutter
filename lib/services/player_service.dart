@@ -219,6 +219,25 @@ class BakaAudioHandler extends BaseAudioHandler {
     );
   }
 
+  String? _applePlaybackLease;
+
+  Future<void> _releaseApplePlaybackLease(String? lease) async {
+    if (lease == null) return;
+    try {
+      await RustBridge.instance.callEntry('', '__releaseAppleLocalPlayback', [
+        lease,
+      ]);
+    } catch (_) {
+      // Engine shutdown owns any remaining leases. Cleanup cannot fail playback.
+    }
+  }
+
+  Future<void> _installApplePlaybackLease(String? lease) async {
+    final previous = _applePlaybackLease;
+    _applePlaybackLease = lease;
+    if (previous != lease) await _releaseApplePlaybackLease(previous);
+  }
+
   bool _loadingSource = false;
   int _sourceEpoch = 0;
   bool _recoveringAc4 = false;
@@ -384,6 +403,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     metadataTrack.value = null;
     publishMusicMediaItem(item);
     _loadingSource = true;
+    String? preparedLease;
     try {
       var preparedSource = source;
       if (defaultTargetPlatform == TargetPlatform.iOS &&
@@ -399,10 +419,9 @@ class BakaAudioHandler extends BaseAudioHandler {
             },
           ],
         );
+        preparedLease = (prepared as Map)['_applePlaybackLease'] as String?;
         if (isCurrent != null && !isCurrent()) return;
-        preparedSource = MediaSource.fromJson(
-          (prepared as Map).cast<String, dynamic>(),
-        );
+        preparedSource = MediaSource.fromJson(prepared.cast<String, dynamic>());
       }
       final selected = await loadWithAudioCompatibility(
         source: preparedSource,
@@ -419,6 +438,7 @@ class BakaAudioHandler extends BaseAudioHandler {
             AudioSource.uri(Uri.parse(attempt.url), headers: attempt.headers),
             initialPosition: initialPosition,
           );
+          await _installApplePlaybackLease(preparedLease);
         },
       );
       if (selected == null) return;
@@ -481,6 +501,9 @@ class BakaAudioHandler extends BaseAudioHandler {
       }
       rethrow;
     } finally {
+      if (preparedLease != _applePlaybackLease) {
+        await _releaseApplePlaybackLease(preparedLease);
+      }
       _loadingSource = false;
     }
     if (isCurrent != null && !isCurrent()) return;

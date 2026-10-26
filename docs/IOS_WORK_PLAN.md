@@ -1,5 +1,19 @@
 # iOS 端完整工作计划：免费账户自签发行
 
+## 2026-10-26: Coordinated original reads
+
+Implemented Rust Foundation read coordination for directory steps, metadata,
+artwork/lyrics, encoded original playback ranges and local AC-4 decoding. iOS
+system playback receives original encoded bytes over loopback; it still attempts
+the system decoder before the retained lazy Rust AC-4 fallback. Installed source
+leases survive proxy expiry and release after replacement. No audio file copy.
+
+Host regressions and the coordinator crate's ARM64 iOS type-check are verified;
+full Apple linking, native tests and device behavior remain pending. The existing
+ubiquitous-root rejection, placeholder guard and 32 active scope cap remain.
+Provider-wait cancellation, explicit root relocation and safe scope eviction need
+separate implementation; cloud providers must not be advertised as complete.
+
 ## 2026-10-26: Files original-directory implementation
 
 Rust iOS directory scans now reject known placeholders/dataless entries and

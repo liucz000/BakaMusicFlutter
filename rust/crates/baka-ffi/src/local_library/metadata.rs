@@ -17,7 +17,8 @@ const BYTE_BUDGET: usize = 8 * 1024 * 1024;
 const OP_BUDGET: usize = 16_384;
 /// One bounded tag read supplies both lyrics and artist context for vocal rules.
 pub(super) fn embedded_lyrics(path: &Path) -> (Vec<String>, Option<String>) {
-    embedded_lyrics_file(File::open(path))
+    baka_original_io::with_read(path, |actual| Ok(embedded_lyrics_file(File::open(actual))))
+        .unwrap_or_default()
 }
 
 pub(super) fn embedded_lyrics_file(file: io::Result<File>) -> (Vec<String>, Option<String>) {
@@ -186,7 +187,9 @@ pub(super) fn scan_audio(observation: &baka_core::local_library::Observation) ->
 pub(super) fn scan_audio_materialized(
     observation: &baka_core::local_library::Observation,
 ) -> io::Result<bool> {
-    scan_audio_checked(observation, true)
+    baka_original_io::with_read(Path::new(&observation.locator), |_| {
+        scan_audio_checked(observation, true)
+    })
 }
 fn scan_audio_checked(
     observation: &baka_core::local_library::Observation,
@@ -232,7 +235,8 @@ pub(super) fn song_name(name: &str) -> bool {
 }
 
 pub(super) fn read(path: &Path) -> Value {
-    read_file(File::open(path), path)
+    baka_original_io::with_read(path, |actual| Ok(read_file(File::open(actual), actual)))
+        .unwrap_or_else(|error| read_file(Err(error), path))
 }
 
 /// Names supply display fallback, never filesystem authorization.
@@ -343,7 +347,15 @@ pub(super) fn read_file(file: io::Result<File>, name: &Path) -> Value {
 /// Read embedded art only after the caller has validated the source/root.
 /// Artwork is best effort: malformed tags or cache failures never block playback.
 pub(super) fn artwork(path: &Path, cache: &Path) -> Option<String> {
-    artwork_file_cached(File::open(path), cache, &path.to_string_lossy())
+    baka_original_io::with_read(path, |actual| {
+        Ok(artwork_file_cached(
+            File::open(actual),
+            cache,
+            &actual.to_string_lossy(),
+        ))
+    })
+    .ok()
+    .flatten()
 }
 
 pub(super) fn artwork_file_cached(

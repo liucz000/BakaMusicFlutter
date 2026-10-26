@@ -11,9 +11,12 @@ use std::{
 const MAX_DEPTH: usize = 64;
 pub const IOS_DIRECTORY_GRANT_PREFIX: &str = "ios-music-directory-v1:";
 
-/// The path adapter cannot coordinate downloading provider placeholders. Check
-/// before opening/descending, so a partial tree never becomes an empty rescan.
+/// Coordinate the read, then reject any remaining known placeholder before
+/// opening/descending, so a partial tree never becomes an empty rescan.
 pub fn materialized_metadata(path: &Path) -> io::Result<fs::Metadata> {
+    baka_original_io::with_read(path, materialized_metadata_uncoordinated)
+}
+fn materialized_metadata_uncoordinated(path: &Path) -> io::Result<fs::Metadata> {
     let metadata = fs::symlink_metadata(path)?;
     let placeholder = path.extension().is_some_and(|ext| {
         ext.to_str()
@@ -74,6 +77,13 @@ impl DirectoryScan {
         Self::open_with_policy(root, true)
     }
     fn open_with_policy(root: &Path, materialized_only: bool) -> io::Result<Self> {
+        if materialized_only {
+            baka_original_io::with_read(root, |root| Self::open_uncoordinated(root, true))
+        } else {
+            Self::open_uncoordinated(root, false)
+        }
+    }
+    fn open_uncoordinated(root: &Path, materialized_only: bool) -> io::Result<Self> {
         if !root.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -122,7 +132,12 @@ impl DirectoryScan {
                 "invalid enumeration budget",
             ));
         }
-        let result = self.next_inner(budget);
+        let result = if self.materialized_only {
+            let root = self.root.clone();
+            baka_original_io::with_read(&root, |_| self.next_inner(budget))
+        } else {
+            self.next_inner(budget)
+        };
         if result.is_err() {
             self.cancel();
         }

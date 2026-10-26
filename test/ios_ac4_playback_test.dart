@@ -3,9 +3,12 @@ import 'dart:io';
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
+
+class _RealHttp extends HttpOverrides {}
 
 class _Player extends AudioPlayer {
   final sources = <UriAudioSource>[];
@@ -51,6 +54,49 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
   tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  test('local original is served encoded and replaced by the next installed source', () async {
+    await RustBridge.ensureCore();
+    final audio = _Player();
+    final handler = BakaAudioHandler(
+      audioPlayer: audio,
+      mediaArtworkDirectory: () async => Directory.systemTemp,
+    );
+    addTearDown(audio.dispose);
+    final original = File('rust/crates/baka-ffi/tests/tag_fixtures/tone.flac')
+        .absolute;
+    final loaded = <MediaSource>[];
+    await handler.playTrack(
+      Track(platform: 'local', id: 'original', title: 'Song'),
+      MediaSource(
+        url: original.uri.toString(),
+        audioInfo: const {'codec': 'flac'},
+      ),
+      autoPlay: false,
+      onSourceLoaded: loaded.add,
+    );
+    final uri = audio.sources.single.uri;
+    expect(uri.scheme, 'http');
+    expect(uri.host, '127.0.0.1');
+    expect(loaded.single.audioInfo['codec'], 'flac');
+    final client = _RealHttp().createHttpClient(null)
+      ..findProxy = (_) => 'DIRECT';
+    addTearDown(client.close);
+    final request = await client.getUrl(uri);
+    request.headers.set('Range', 'bytes=0-3');
+    final response = await request.close();
+    expect(response.statusCode, 206);
+    expect(
+      await response.fold<List<int>>([], (all, bytes) => all..addAll(bytes)),
+      [0x66, 0x4c, 0x61, 0x43],
+    );
+    await handler.playTrack(
+      Track(platform: 'fixture', id: 'next', title: 'Next'),
+      MediaSource(url: 'https://example.test/next.mp3'),
+      autoPlay: false,
+    );
+    expect(audio.sources.last.uri.host, 'example.test');
+  });
 
   test('late AC-4 decoder error preserves position, intent and source acknowledgement', () async {
     final audio = _Player();

@@ -1,0 +1,12 @@
+[package]
+name = "baka-original-io"
+description = "Coordinated read-only access to original local media."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileCoordinator", "NSFilePresenter", "NSURL", "NSString", "NSError", "block2"] }

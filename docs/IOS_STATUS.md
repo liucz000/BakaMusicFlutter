@@ -1,5 +1,14 @@
 # iOS 开发状态（持续更新）
 
+## iOS Files coordinated original reads (2026-10-26, implemented; awaiting Apple verification)
+
+- This commit adds an internal Rust Foundation coordinator. Original directory steps, metadata/tags, lyrics/artwork, local AC-4 probes/PCM and encoded original playback read within synchronous accessors. No music/PCM copy is created. Same-file nested reads reuse coordination; redirected paths fail rather than silently moving indexed identity.
+- iOS local system playback receives unchanged encoded bytes over bounded loopback Range responses, with registered size/mtime checks and cancellation after the accessor starts. The system decoder is still first; Rust AC-4 remains lazy. Prepared/installed source leases retain both candidates across the proxy TTL and release abandoned preparations or replaced sources. Pause/stop retain the installed source; engine teardown releases final ownership. Host cancellation tests verify worker slots return.
+- Windows / Rust 1.99.0: local-library tests pass (81, one manual test ignored), FFI local-library tests pass (58), proxy tests pass (19), coordinator test passes (1), native DLL builds; targeted Flutter tests pass (12), including an actual C ABI original-file Range and source replacement. Targeted Dart analysis has no issues. The production coordinator crate and Objective-C bindings type-check for aarch64-apple-ios. This is not full Apple linking, XCTest, simulator or real provider/device proof.
+- Module structure validation passes; its generic scanner misses inline Rust tests and English documentation headings, manually reviewed. Strict proxy Clippy remains blocked by an unchanged relay.rs collapsible-if warning (and dependency warnings without --no-deps); no new original-reader warning was emitted. Apple application/device verification remains pending.
+- Next: provider-wait cancellation/cloud hydration, explicit directory relocation and proven safe scope eviction. Existing ubiquitous-root rejection, residual placeholder failure, 32 active/saved-grant cap and free-account signing/renewal limits remain visible. File length/mtime checks do not claim atomic content identity.
+
+
 ## iOS Files materialization boundary (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit keeps materialization/admission policy in Rust. iOS directory grants reject known .icloud entries before hidden/non-audio filtering, including placeholder subdirectories; Apple metadata flags reject SF_DATALESS before descent/admission. Original asset/ancestor resolution and iOS lyric path checks use the guard too. Ubiquitous roots remain rejected; provider coordination/hydration is not implemented.

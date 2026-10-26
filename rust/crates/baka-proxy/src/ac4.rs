@@ -231,20 +231,18 @@ async fn read_source(
     }
     let path = src.to_file_path().map_err(|_| "Invalid local audio URL")?;
     tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(path).map_err(|_| "Original audio file unavailable")?;
-        let total = file
-            .metadata()
-            .map_err(|_| "Cannot inspect original audio")?
-            .len();
-        if total == 0 || total > MAX_MEDIA || offset >= total {
-            return Err("Invalid original audio bounds".into());
-        }
-        file.seek(SeekFrom::Start(offset))
-            .map_err(|_| "Cannot seek original audio")?;
-        let mut bytes = vec![0; count.min(total - offset) as usize];
-        file.read_exact(&mut bytes)
-            .map_err(|_| "Cannot read original audio")?;
-        Ok((bytes, total))
+        baka_original_io::with_read(&path, |actual| {
+            let mut file = std::fs::File::open(actual)?;
+            let total = file.metadata()?.len();
+            if total == 0 || total > MAX_MEDIA || offset >= total {
+                return Err(io::Error::other("Invalid original audio bounds"));
+            }
+            file.seek(SeekFrom::Start(offset))?;
+            let mut bytes = vec![0; count.min(total - offset) as usize];
+            file.read_exact(&mut bytes)?;
+            Ok((bytes, total))
+        })
+        .map_err(|_| "Original audio unavailable".to_owned())
     })
     .await
     .map_err(|_| "Original audio reader failed")?
@@ -659,23 +657,25 @@ pub(super) async fn stream(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let result = (|| -> io::Result<()> {
-            let mut reader: Box<dyn ReadSeek> = if session.src.scheme() == "file" {
-                Box::new(std::fs::File::open(
-                    session
-                        .src
-                        .to_file_path()
-                        .map_err(|_| io::Error::other("Invalid original file URL"))?,
-                )?)
+            if session.src.scheme() == "file" {
+                let path = session
+                    .src
+                    .to_file_path()
+                    .map_err(|_| io::Error::other("Invalid original file URL"))?;
+                baka_original_io::with_read(&path, |actual| {
+                    let mut reader = std::fs::File::open(actual)?;
+                    decode(&mut reader, &pending, &layout, start, end, &sender)
+                })
             } else {
-                Box::new(flac::RemoteReader::new(
+                let mut reader = flac::RemoteReader::new(
                     shared,
                     session,
                     runtime,
                     sender.clone(),
                     pending.total,
-                ))
-            };
-            decode(&mut *reader, &pending, &layout, start, end, &sender)
+                );
+                decode(&mut reader, &pending, &layout, start, end, &sender)
+            }
         })();
         if let Err(error) = result {
             let _ = sender.blocking_send(Err(error));

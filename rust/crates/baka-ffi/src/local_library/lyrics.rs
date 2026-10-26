@@ -171,6 +171,11 @@ impl Candidate {
 }
 
 fn sidecar(path: &Path, root: &Path) -> Option<String> {
+    baka_original_io::with_read(path, |actual| Ok(sidecar_uncoordinated(actual, root)))
+        .ok()
+        .flatten()
+}
+fn sidecar_uncoordinated(path: &Path, root: &Path) -> Option<String> {
     super::check_media_path(path, false).ok()?;
     let canonical = path.canonicalize().ok()?;
     if !canonical.starts_with(root) {

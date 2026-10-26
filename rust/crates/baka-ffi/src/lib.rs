@@ -1113,6 +1113,16 @@ unsafe fn call_impl(
         return to_c_string(result.to_string());
     }
 
+    if entry == "__releaseAppleLocalPlayback" {
+        if !platform.is_empty() || args.len() != 1 || !args[0].is_string() {
+            return Err("apple_local_playback_invalid_lease".into());
+        }
+        if let Some(proxy) = engine.media_proxy.get() {
+            proxy.release_apple_local_playback(args[0].as_str().unwrap());
+        }
+        return to_c_string("null".into());
+    }
+
     if entry == "__appleLocalPlayback" {
         if !platform.is_empty()
             || args.len() != 1
@@ -1128,7 +1138,7 @@ unsafe fn call_impl(
                 .media_proxy
                 .get_or_try_init(baka_proxy::MediaProxy::start)
                 .await?;
-            proxy.prepare_apple_playback(args[0].clone()).await
+            proxy.prepare_apple_local_playback(args[0].clone()).await
         })?;
         return to_c_string(source.to_string());
     }

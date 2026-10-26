@@ -1,0 +1,24 @@
+# baka-original-io
+
+Internal read-only original-file access for BakaMusic.
+
+`with_read(path, operation)` runs the complete operation inside a synchronous
+Foundation `NSFileCoordinator` read accessor on iOS. Other targets preserve the
+ordinary filesystem operation. It does not copy audio, parse formats, grant
+permission, or create an application media cache.
+
+```rust
+let length = baka_original_io::with_read(path, |actual| {
+    Ok(std::fs::metadata(actual)?.len())
+})?;
+```
+
+Call from a blocking/native worker. File handles must be consumed and closed
+inside the operation; returning a handle for later reads does not retain the
+coordinated accessor. Same-path nested reads reuse the existing accessor.
+Provider failures remain I/O failures; redirected paths are rejected until an
+explicit source migration has reconciled identity. See [DESIGN.md](DESIGN.md).
+
+Validation: host tests verify the transparent operation/error contract. The iOS
+implementation type-checks for ARM64; Foundation/provider behavior still requires
+Apple application builds and real device tests.

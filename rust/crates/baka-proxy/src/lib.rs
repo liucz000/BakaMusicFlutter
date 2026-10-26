@@ -4,6 +4,7 @@
 mod ac4;
 mod flac;
 pub mod local_alac;
+mod original;
 mod relay;
 mod transport;
 mod vorbis;
@@ -37,6 +38,7 @@ const MAX_SESSIONS: usize = 1024;
 type Result<T> = std::result::Result<T, String>;
 
 enum Decoder {
+    Original(original::Layout),
     Relay,
     Ac4(ac4::Pending),
     Qmc(Qmc2Decoder),
@@ -96,6 +98,7 @@ struct Shared {
     port: u16,
     client: Client,
     sessions: Mutex<HashMap<String, Entry>>,
+    original_leases: Mutex<HashMap<String, Vec<Arc<Session>>>>,
     flac_workers: Arc<tokio::sync::Semaphore>,
 }
 
@@ -140,6 +143,7 @@ impl MediaProxy {
             port,
             client,
             sessions: Mutex::new(HashMap::new()),
+            original_leases: Mutex::new(HashMap::new()),
             flac_workers: Arc::new(tokio::sync::Semaphore::new(4)),
         });
         let router = Router::new()
@@ -741,6 +745,9 @@ async fn serve(
     if session.admission().is_err() {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if original::validate(session.clone()).await.is_err() {
+        return (StatusCode::BAD_GATEWAY, "Original audio unavailable").into_response();
+    }
     let session = match ac4::materialize(shared.clone(), session).await {
         Ok(session) => session,
         Err(_) => return (StatusCode::BAD_GATEWAY, "AC-4 source unavailable").into_response(),
@@ -771,7 +778,9 @@ async fn serve(
         if method == Method::HEAD {
             return Ok(Body::empty());
         }
-        let body = if let Decoder::Flac(layout) = &session.decoder {
+        let body = if let Decoder::Original(layout) = &session.decoder {
+            original::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
+        } else if let Decoder::Flac(layout) = &session.decoder {
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Ac4(pending) = &session.decoder {
             ac4::stream(shared.clone(), session.clone(), pending.clone(), start, end).await
@@ -860,7 +869,7 @@ fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
         Decoder::Relay => return Err("Relay audio uses its original HTTP response".into()),
-        Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => {
+        Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => {
             return Err("Decoded audio uses the PCM worker".into());
         }
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
@@ -908,7 +917,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => unreachable!("Decoded audio uses the PCM worker"),
+                Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => unreachable!("Local audio uses its native worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

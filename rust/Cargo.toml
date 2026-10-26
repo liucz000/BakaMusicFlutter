@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/baka-original-io",
     "crates/baka-core",
     "crates/baka-logging",
     "crates/baka-local-library",
@@ -31,6 +32,7 @@ rust-version = "1.99"
 publish = false
 
 [workspace.dependencies]
+baka-original-io = { path = "crates/baka-original-io" }
 baka-ac4-core = { path = "crates/baka-ac4-core" }
 baka-logging = { path = "crates/baka-logging" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }

@@ -104,3 +104,30 @@ XCTest adds scope balancing/persistence, unknown grants and corrupt-store
 preservation. It has not run here. Acceptance still requires Xcode and real Files
 providers, reboot/relaunch, locked/background playback, source removal and scope
 release. Free-account signing/renewal limits remain in `docs/IOS_STATUS.md`.
+
+## Coordinated original reads (2026-10-26)
+
+`baka-original-io` calls Foundation directly from Rust. Each synchronous read
+accessor encloses the actual enumeration/metadata/tag/lyrics/artwork operation,
+local AC-4 probe/decode, or encoded HTTP Range response. File handles do not
+escape an accessor. Nested exact-path reads reuse it. Provider redirects fail
+until explicit root migration; authorization remains with the bookmark owner.
+
+On iOS, local system playback now uses a private loopback URL serving unchanged
+encoded original bytes. Every later seek reopens under coordination and checks
+registered length/mtime. Bounded producers release on body cancellation. This
+transport introduces no stored audio/PCM cache and does not force decoding.
+The system decoder remains first; the existing lazy AC-4 PCM candidate is kept.
+The installed player source pins both candidates beyond the 30-minute proxy TTL.
+A successful replacement releases old pins; abandoned preparation releases its
+pins too. Stop/pause keep the source usable; engine teardown owns final cleanup.
+There are at most 64 simultaneous prepared/installed original-source leases.
+
+Host tests cover exact ranges, changed originals, cancelled readers, retained
+system/fallback candidates across TTL and explicit replacement release. Dart
+runs through the actual Rust C ABI to install an encoded original and replace
+it; the fake player is not AVPlayer/device evidence. The coordinator crate checks
+for iOS ARM64. Apple framework linking/provider execution remain unverified.
+Coordination can still block before accessor invocation. Cloud hydration,
+provider-wait cancellation, explicit root relocation and active scope eviction
+remain open; ubiquitous roots and known residual placeholders stay rejected.
