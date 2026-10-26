@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## 0.4.4+7 mobile build (2026-10-26, preparing push)
+
+- Version advanced from 0.4.3+6 to 0.4.4+7. The main-branch version change triggers the shared Android/iOS release workflow, including unsigned iOS IPA packaging and GitHub Release publication after both jobs succeed. No duplicate tag/manual dispatch is needed.
+- Includes the committed iOS Files coordination, provider wait cancellation, directory relocation and consumer-owned security scopes, plus prior playback fixes. Apple build/native/device acceptance remains pending until actual CI/device results exist; existing provider and free-account signing/renewal limitations remain.
+
+
 ## iOS directory relocation and scope ownership (2026-10-26, implemented; awaiting Apple verification)
 
 - This commit adds local-library schema v12 and durable authorized directory roots. OS-resolved bookmark relocation rebases asset locators and parent paths in one Rust transaction, reindexes directory-dependent albums and invalidates old scan generations/replays. Track/asset IDs, favorites, playlists/order and metadata remain intact. Repeated binding is idempotent; multi-page/overlapping paths and SQL/schema failures are covered. No original file is moved, copied or deleted by the app. Existing v11 roots bootstrap from the native bookmark's original path.
