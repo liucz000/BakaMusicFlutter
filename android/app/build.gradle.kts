@@ -51,7 +51,8 @@ android {
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        testInstrumentationRunner = "cc.baka.music.OriginalSourceRecoveryInstrumentation"
+        testInstrumentationRunner = providers.gradleProperty("bakaInstrumentationRunner")
+            .getOrElse("cc.baka.music.OriginalSourceRecoveryInstrumentation")
 
     }
 
@@ -138,6 +139,9 @@ val verifyPluginRuntime by tasks.registering {
             check(symbols.contains("[plugin-kind:auto]") && symbols.contains("baka_restore_plugins")) {
                 "Stale plugin runtime: $library. Run scripts/build-plugin-android.ps1 before packaging."
             }
+            check(listOf("nativeCreate", "nativeDecode", "nativeRelease").all { method ->
+                symbols.contains("Java_com_ryanheise_just_1audio_BakaAc4Decoder_$method")
+            }) { "AC-4 decoder missing from $library. Rebuild Rust Android libraries before packaging." }
             check(listOf("baka_platforms", "baka_reload_plugins", "baka_lyric_scene_create")
                 .none(symbols::contains)) {
                 "Retired or archived FFI packaged in $library. Rebuild with default Cargo features."
@@ -228,4 +232,6 @@ tasks.matching { it.name == "packageRelease" }.configureEach {
 // Pure JVM checks for SAF provider metadata normalization.
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation(project(":just_audio"))
+    androidTestImplementation("androidx.media3:media3-exoplayer:1.11.1")
 }

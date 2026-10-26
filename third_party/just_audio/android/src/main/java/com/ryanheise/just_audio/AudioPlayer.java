@@ -108,6 +108,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private final BakaAudioDiagnostics diagnostics = new BakaAudioDiagnostics();
     Map<String, Object> audioDiagnostics() { return diagnostics.snapshot(context, player); }
     private ExoPlayer player;
+    private final BakaAc4Policy ac4Policy = new BakaAc4Policy();
+    private int ac4RendererIndex = -1;
+    private int[] platformAudioRendererIndexes = new int[0];
     private Integer audioSessionId;
     private Integer errorCode;
     private String errorMessage;
@@ -400,6 +403,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
 
     @Override
     public void onPlayerError(PlaybackException error) {
+        if (retryAc4WithSoftware(error)) return;
         if (error instanceof ExoPlaybackException) {
             final ExoPlaybackException exoError = (ExoPlaybackException)error;
             switch (exoError.type) {
@@ -423,6 +427,41 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         } else {
             Log.e(TAG, "default PlaybackException: " + error.getMessage());
             sendError(error.errorCode, error.getMessage(), mapOf("index", currentIndex));
+        }
+    }
+
+    private boolean retryAc4WithSoftware(PlaybackException error) {
+        if (player == null || player.getPlayerError() != error || !(error instanceof ExoPlaybackException)) return false;
+        ExoPlaybackException failure = (ExoPlaybackException) error;
+        if (failure.type != ExoPlaybackException.TYPE_RENDERER || failure.rendererIndex == ac4RendererIndex
+            || failure.rendererFormat == null || ac4RendererIndex < 0) return false;
+        androidx.media3.common.Format format = failure.rendererFormat;
+        if (!(player.getTrackSelector() instanceof androidx.media3.exoplayer.trackselection.DefaultTrackSelector)) return false;
+        if (!ac4Policy.retry(format.sampleMimeType, format.drmInitData != null, error.errorCode)) return false;
+        androidx.media3.exoplayer.trackselection.DefaultTrackSelector selector =
+            (androidx.media3.exoplayer.trackselection.DefaultTrackSelector) player.getTrackSelector();
+        androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder parameters = selector.buildUponParameters();
+        for (int index : platformAudioRendererIndexes) parameters.setRendererDisabled(index, true);
+        selector.setParameters(parameters);
+        // Preserve the source, position and playWhenReady. No URL resolution,
+        // network retry, queue replacement or autoplay is introduced here.
+        player.prepare();
+        return true;
+    }
+
+    @Override
+    public void onMediaItemTransition(MediaItem item, int reason) {
+        resetAc4Selection();
+    }
+
+    private void resetAc4Selection() {
+        ac4Policy.reset();
+        if (player != null && player.getTrackSelector() instanceof androidx.media3.exoplayer.trackselection.DefaultTrackSelector) {
+            androidx.media3.exoplayer.trackselection.DefaultTrackSelector selector =
+                (androidx.media3.exoplayer.trackselection.DefaultTrackSelector) player.getTrackSelector();
+            androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder parameters = selector.buildUponParameters();
+            for (int index : platformAudioRendererIndexes) parameters.setRendererDisabled(index, false);
+            selector.setParameters(parameters);
         }
     }
 
@@ -753,6 +792,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     }
 
     private void load(final List<MediaSource> mediaSources, ShuffleOrder shuffleOrder, final long initialPosition, final Integer initialIndex, final Result result) {
+        resetAc4Selection();
         diagnostics.reset();
         currentIndex = initialIndex != null ? initialIndex : 0;
         switch (processingState) {
@@ -783,8 +823,17 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
                 Renderer[] defaultRenderers = new DefaultRenderersFactory(context)
                     .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
-                Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 1);
-                allRenderers[defaultRenderers.length] = new ObserverRenderer();
+                java.util.ArrayList<Integer> audioIndexes = new java.util.ArrayList<>();
+                for (int i = 0; i < defaultRenderers.length; i++) {
+                    if (defaultRenderers[i].getTrackType() == C.TRACK_TYPE_AUDIO) audioIndexes.add(i);
+                }
+                platformAudioRendererIndexes = audioIndexes.stream().mapToInt(Integer::intValue).toArray();
+                Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 2);
+                ac4RendererIndex = defaultRenderers.length;
+                allRenderers[ac4RendererIndex] = new BakaAc4AudioRenderer(context, eventHandler, audioListener,
+                    new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(true).build(), ac4Policy);
+                allRenderers[defaultRenderers.length + 1] = new ObserverRenderer();
                 return allRenderers;
             };
             ExoPlayer.Builder builder = new ExoPlayer.Builder(context, renderersFactory);

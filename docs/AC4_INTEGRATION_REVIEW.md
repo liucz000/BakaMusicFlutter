@@ -2,12 +2,16 @@
 
 日期：2026-10-26。关联：[原实施计划](AC4_RUST_DECODER_PLAN.md)。
 
+> 当前进度：第二轮优化已在上游提交为 `62b19a7`，核心已直接导入本项目。
+> Android 已实现 Media3 原生 renderer + JNI 路径，并在不支持系统 AC-4 的真机上验证本地播放与 seek。
+> 实际落地选择及验证见文末“第二轮优化与 Android 集成”；前面的代理设计保留为最初选型记录。
+
 ## 决策边界
 
 用户要求：**系统支持 AC-4 时直接播放；不支持时才启用应用内 Rust 解码。**
 直接集成指源码和构建集成，不代表所有 AC-4 都经过 Rust。Flutter 继续负责现有播放界面和交互，Rust 负责解密、解复用、解码、时间轴和 PCM 输出；平台能力查询按本项目原生平台通道实现。不另建解码设置页、播放器或 Dart PCM 数据通道。
 
-本次完成核心热点检查、FFT 工作区复用优化和接入方案设计，**尚未实现应用接入，也没有移动设备验证**。原计划中的历史 SNR/性能属于既有记录，不能当作本次重测结果。
+第一轮完成核心热点检查、FFT 工作区复用优化和接入方案设计，当时尚未实现应用接入。原计划中的历史 SNR/性能属于既有记录，不能当作本次重测结果。第二轮实施状态单独记录在文末。
 
 ## 实际仓库与代码证据
 
@@ -40,7 +44,7 @@
 4. **冷启动与内存**：decoder 创建时预计算多尺寸变换；本次把 FFT scratch 分配移到构造时。移动设备应同时测初始化耗时、常驻内存、首次出声、seek 和耗电，不能仅用桌面实时倍数决定是否上线。
 5. **精度默认值**：保留完整 QMF 路径。`set_qmf_bypass(true)` 是改变输出的路径，不能在自动回退中偷偷启用。
 
-## 推荐：源码内置 + 现有 Rust PCM 代理
+## 初始候选：源码内置 + 现有 Rust PCM 代理
 
 ### 源码维护
 
@@ -102,7 +106,7 @@ Android 原生查询应使用实际 `audio/ac4` 格式参数，通过 `MediaCode
 
 本轮不修改 iOS 实现，也不宣称 iOS 能力或设备验证。后续若开展 iOS 接入，先依项目要求读取并更新 `IOS_STATUS.md` 和 `IOS_WORK_PLAN.md`。
 
-## 本次验证
+## 第一轮验证
 
 - 独立仓库原先没有提交历史；已将验证过的原实现保存为 `63c65b7`，本轮优化单独提交为 `bb6675c`，可直接比较两者差异。未推送。
 - `cargo test --release`：18 个核心单测、decoder fuzz、demuxer fuzz 和新增 2 个分配测试全部通过；fuzz 使用默认每阶段 20,000 次。
@@ -113,4 +117,51 @@ Android 原生查询应使用实际 `audio/ac4` 格式参数，通过 `MediaCode
 - 相同 release 配置、完整音乐样本、4 组交替 old/new，每次 5 轮，取每次 min 后再取中位数：`0.649s → 0.565s`，耗时约减少 **12.9%**。原始 min 对依次为 `0.643/0.562`、`0.655/0.546`、`0.661/0.576`、`0.597/0.568` 秒。仅属 Windows 主机测量，不能推定移动设备收益。
 - 本机工具链：rustc/cargo 1.93.1，Intel Core i9-13900HX，独立仓库默认 release profile；未添加 `target-cpu=native`。
 - `verify-quality` 扫描 9 个 Rust 文件：无 error，2 个既有文件长度 warning（decoder 和静态表）。脚本原始启动受宿主 Node ESM 配置影响；将脚本和共享库复制到临时 CommonJS 包后运行，未修改技能文件。
-- 应用接入、系统能力查询、回退旅程和 Android/iOS 设备验证仍待实施。
+- 第一轮结束时应用接入和设备验证待实施；下面记录第二轮进展。
+
+## 第二轮优化与 Android 集成（2026-10-26）
+
+### 先优化，后导入
+
+上游 `62b19a7`：VLC、KBD 窗和量化表通过 `OnceLock` 延迟共享；每个 decoder 继续独占全部跨帧状态和 FFT scratch。一个本地 FFT planner 复用各 IMDCT 尺寸规划，去掉 40 次占位变换构造；长 VLC 码表从逐位全表扫描改为二叉树查找，同时保留非法码字的消费位数。基准命令修复 0/非法轮数、吞解码错误以及多轮 peak 错误。
+
+Windows i9-13900HX、rustc/cargo 1.93.1：三组进程中的热创建中位数分别为 `2823/187`、`2617/191`、`2738/188` 微秒；取中位数为 `2738 → 188 µs`，约减少 93%。冷创建中位数 `3340 → 2436 µs`。持续解码速度测量有波动，不宣称本轮有稳定的额外吞吐收益。
+
+完整 5852 帧音乐、p83/ATSC3 片段以及重复 p83 的 3500 帧输入，优化前后均无解码错误且 f32 输出逐位一致。上游 `cargo test --release`（19 核心单测、2 CLI 单测、2 鲁棒性测试、2 分配测试）和严格 clippy 通过。长 VLC 新增 1..24 位、负符号、非法前缀和 10,000 随机输入的参考差分测试，包含消费位数。
+
+### 最终采用 Android 原生 renderer
+
+检查现有 vendored just_audio 后，其 Media3 factory 已有原生 renderer 接缝。最终保留“普通 workspace crate 直接导入”，Android 播放接入改选原生 `DecoderAudioRenderer`，暂不新增 AC-4 PCM HTTP 代理：让现有后端继续管理 MP4/raw 解复用、时间戳、seek、原文件 FD、HTTP Range、AudioSink 和媒体会话。核心不依赖 Flutter；Dart UI 与播放控制无需新增逐帧调用。
+
+- `rust/crates/baka-ac4-core/` 纳入主仓库，`UPSTREAM.json` 锁定完整上游 commit 和 17 个导入文件的 SHA-256，应用补丁为空；许可证保留。`scripts/sync-ac4-core.py --check` 验证导入；同步会拒绝覆盖已修改导入文件或导入未提交的上游核心。构建不依赖旁边的独立仓库。
+- `BakaAc4AudioRenderer` 排在原系统 renderers 后。按实际 Media3 `Format` 查询平台 codec 支持；支持或 unknown 都先走平台。能力查询不创建 Rust decoder。平台已有 passthrough 路径仍保留优先级。
+- 明确不支持或确认 AC-4 codec 失败后选中 Rust。`BakaAc4Policy` 每来源最多允许一次 codec 回退；排除网络、权限、source、取消、DRM 和 AudioTrack/sink 错误。回退保留原来源、位置和 playWhenReady；新 load 或队列条目切换恢复平台优先，不持久化设备黑名单。
+- Media3 `SimpleDecoder` 提供两个输入、两个输出缓冲及工作线程。JNI 使用 direct ByteBuffer；Rust 接收最大 1 MiB 压缩帧，输出最大 `2048 × 12 × 4` 字节的交错 f32，检查范围、容量、指针不重叠、有限值和流内 layout 一致性。不静默双声道下混，不启用 QMF bypass。
+- flush 后重建 Rust 可变状态；等待 iframe 的包标记为无输出，保留输入时间戳。release 先等待解码线程结束，再释放 native handle。PCM 不经过 Dart，不落完整 WAV。应用自身来源读取/解密策略继续生效；测试代码的独立样本副本不是产品音乐导入行为。
+- 构建检查同时要求 ARM64/x86_64 库包含 AC-4 JNI 三个符号；R8 保留对应 native 方法名称。iOS、Windows/macOS 的播放后端没有新增软件回退，不将 Android 集成描述为全平台完成。
+
+### 集成验证与剩余证据
+
+- 主项目 `cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ac4-core --release`：通过；导入源码校验通过。
+- `cargo +1.99.0 test -p baka-ffi ac4_decoder --lib`：通过；验证核心 PCM 到交错字节完全一致、重置隔离和缓冲边界。Debug 上游解析存在大栈临时变量，测试按上游惯例使用 64 MiB 专用线程栈；Android 打包采用 release 优化 native 库。真机测试另外覆盖实际 Android 线程，不能将 Debug 测试配置当作设备保证。
+- `cargo +1.99.0 check -p baka-ffi --target aarch64-linux-android`、两个 Android ABI 的 release native 构建通过。应用工具链 1.99 的 clippy 存在仓库既有告警；`--no-deps` 检查通过，新建 `ac4_decoder.rs`/`ac4_jni.rs` 无告警。未将全仓严格 clippy 描述为通过。
+- `:just_audio:testDebugUnitTest` 通过，包含 3 个能力/错误路由测试、1 个 fake bridge 生命周期/时间戳/flush 测试和既有 diagnostics 测试。
+- Debug 应用及独立 Android test APK 构建通过。专用 instrumentation 只操作明确的测试样本，不启动 Flutter、不修改用户队列/授权。通过 `-PbakaInstrumentationRunner=com.ryanheise.just_audio.BakaAc4Instrumentation` 选择；默认原有 SAF recovery runner 保留。
+- Android 17/API 37 ARM64 真机：系统能力 `platformSupported=false`；7 个 A-SPX 帧成功 JNI 解码，实际 51200 Hz/2ch，flush 后 PCM 一致。本地完整音乐由 `baka-ac4-rust` 播放，AudioTrack 初始化与推进事件均观测到；前跳 120s 后约 121.2s、后跳 1s 并恢复后约 1.6s，无解码错误。这是专用 Media3 后端测试，不等同于完整 Flutter 页面、用户听感或扬声器布局证明。
+- `verify-module` 通过；`verify-quality` 无 error，保留 decoder/静态表的既有长度 warning；Java 安全扫描通过。技能扫描器不支持 Rust，Rust JNI 的地址/容量/重叠/生命周期由人工审查、编译和边界测试检查，不能把“扫描 0 文件”当作通过。
+
+- 同一真机 HTTP Range origin 测试通过：`transport=http`、`playbackDecoder=baka-ac4-rust`、AudioTrack 初始化与推进均为 true；120s 前跳后约 120.9s、1s 后跳恢复后约 1.6s。测试 origin 为独立 instrumentation 的有界 loopback server；不是生产代理或完整互联网/CENC 链路的设备证明。
+- `D:/flutter/bin/flutter.bat build apk --release --target-platform android-arm64 --split-per-abi` 成功，产出 `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`（21,966,909 bytes），R8 已运行。R8 mapping 核对 JNI 类和 native 方法名；设备测试宿主为 Debug APK、内置库为 Rust Release，不将其表述为完整 R8 APK 的端到端设备验证。
+
+仍需另一台实际支持系统 AC-4 的设备证明直放路径；当前主机路由测试覆盖“支持时不选择 Rust”，不能代替该设备证据。object coding 不支持、ACPL 成功路径真实样本缺失、多声道/复杂 seek 的更多真实内容、后台通知与完整 Flutter 听歌旅程、长期功耗/内存和其他平台软件回退继续保持待验证。本轮不更改 iOS 状态文档里的既有未提交工作。
+
+复验方式（先运行 `scripts/build-plugin-android.ps1`，默认 Rust 1.99.0，可配置 `-RustToolchain`/`-Ndk`）：
+
+```powershell
+python scripts/sync-ac4-core.py --check
+cd android
+./gradlew.bat :just_audio:testDebugUnitTest --no-parallel
+./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest '-PbakaInstrumentationRunner=com.ryanheise.just_audio.BakaAc4Instrumentation' --no-parallel
+```
+
+安装 Debug/test APK 后，可通过 `adb shell am instrument -w cc.baka.music.test/com.ryanheise.just_audio.BakaAc4Instrumentation` 复验内嵌原生帧。完整播放测试需要把专用测试 MP4 放到目标应用 cache，再加 `-e fixture /data/user/0/cc.baka.music/cache/baka-ac4-validation.mp4`；加 `-e transport http` 测试 Range origin。测试不会读取未指定的用户音乐。原始诊断、APK、设备测试样本均不纳入 Git。

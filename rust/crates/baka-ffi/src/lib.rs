@@ -25,6 +25,10 @@
 //! provider URLs, or requestMusicUrl handlers are injected.
 
 use std::cell::RefCell;
+#[cfg(any(target_os = "android", test))]
+mod ac4_decoder;
+#[cfg(target_os = "android")]
+mod ac4_jni;
 mod lazy_plugin;
 #[cfg(target_os = "android")]
 mod local_alac_jni;

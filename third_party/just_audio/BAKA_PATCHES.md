@@ -16,7 +16,17 @@ Upstream trailing whitespace normalized. Examples/tests omitted; Android, Dart a
   never confirmation of this track's spatial rendering. Device enumeration is
   explicitly available devices, not a routed-device claim.
 - No URIs, credentials or device addresses are returned or logged.
+- Android AC-4: a bounded Media3 `SimpleDecoder`/audio renderer invokes the
+  application's Rust core through direct JNI buffers. Platform codecs and
+  passthrough keep precedence. No Rust decoder is created by capability queries.
+  Unsupported formats use Rust; a confirmed platform AC-4 decoder error permits
+  one per-source retry while retaining position and play intent. Network/source,
+  permission, cancellation and AudioTrack failures do not trigger the retry.
+  New loads and queue-item transitions restore platform selection. Native state
+  is recreated after a decoder flush and released after its decode thread joins.
+  Media3 retains demuxing, timestamp/seek, original FD/HTTP input and AudioSink
+  ownership. The Rust decoder does not support object-coded AC-4 profiles.
 
 The app reads diagnostics while the quality sheet is visible. No background
-polling or playback policy is added to this dependency. Preserve these patches
+polling is added to this dependency. Preserve these patches
 when upgrading upstream; verify initialization/release callbacks and source reset.

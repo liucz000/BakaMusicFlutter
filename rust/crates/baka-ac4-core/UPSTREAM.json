@@ -1,0 +1,24 @@
+{
+  "repository": "https://github.com/Zencok/baka-ac4",
+  "commit": "62b19a7bda9953f46a1e7f7ec8d467c4f904136f",
+  "patches": [],
+  "files": {
+    "LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "examples/startup_bench.rs": "afafecfc21b49dd81f1a03607defdc0df72b9bf2feb5f77edf7b640c4897d5d3",
+    "src/bitreader.rs": "6f427ea48f01e3b3904c67fb26c55fef804ed5cd6a4ff5a1496edb7c7e120a43",
+    "src/decoder.rs": "f99862374e9d987d6af211c8593a119a543e10dab5751a303d0a88855c37d595",
+    "src/error.rs": "2710228e9ce437799cb9c3e00aaa06a98e63b6ad03aea7a9be0a1c42d286b87b",
+    "src/imdct.rs": "08080b622e83559b8f2ca48be4cf632ab142a596443f5643181b860cccf4744e",
+    "src/kbd.rs": "f6ff1b42788fd7b3394bea365a835a36442a1bd8dc76a1969242abd7e5807ba4",
+    "src/lib.rs": "c453923c92c1309e95d2e0ca3829eba9613a609f311a462bf8ca47d31f25d9a7",
+    "src/qmf.rs": "0a61b7b3592f8f2136ce2c5477ed9e0c29a6015075836352144759fe79171f31",
+    "src/tables.rs": "1113a23387daa7d9e3c193961ab15728e865e49d5d4fd08f6e225b03437f7b1c",
+    "src/vlc.rs": "db44ed5c9f2502ae56772a0e051ef83da49cc08cf8e3c443dea499ff27f6a921",
+    "tests/fixtures/atsc3_iframe_plus5.ac4": "c559e4281bb8e788f1fc2f1842e4e68f9709830ee3732eab46daef525cd03e7e",
+    "tests/fixtures/htys_iframe_plus5.ac4": "da2f3900eabd2ba76f62d3277cd7d9d05628e06209423656ab07e2030ac4f318",
+    "tests/fixtures/mp4_probe.mp4": "ed329372f57e80a5115dea5e11296642c58ffc1fd00627fdcc4683f2d39ba4aa",
+    "tests/fixtures/p83_iframe_plus5.ac4": "c2ae2090fa849968ba0cdd512f4d4e3b84612b8cd736b6f4efc80d08abd9201d",
+    "tests/fuzz_robustness.rs": "655bb380ab76c1b29ad0ce064de20c2d5736bf8468b91f30166cf6b6dc9d66ef",
+    "tests/transform_allocations.rs": "acd22e93832be354be80c0b9128f10de564d41a8e89682c7a51957876b71454b"
+  }
+}
