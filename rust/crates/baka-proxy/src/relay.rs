@@ -197,7 +197,12 @@ pub(super) async fn serve(
     })
 }
 
-fn rewrite_playlist(shared: &Shared, session: &Session, base: &Url, text: &str) -> Result<String> {
+fn rewrite_playlist(
+    shared: &Shared,
+    session: &Arc<Session>,
+    base: &Url,
+    text: &str,
+) -> Result<String> {
     if !text.trim_start_matches('\u{feff}').starts_with("#EXTM3U") {
         return Err("Invalid HLS playlist".into());
     }
@@ -242,9 +247,15 @@ fn rewrite_playlist(shared: &Shared, session: &Session, base: &Url, text: &str) 
             mime: "application/octet-stream",
             policy: Mutex::new(Some(policy.clone())),
         });
-        let source = policy
-            .guard
-            .publish(|| register(shared, serde_json::json!({}), child, extension))?;
+        let source = policy.guard.publish(|| {
+            register(
+                shared,
+                serde_json::json!({}),
+                child,
+                extension,
+                Some(session.clone()),
+            )
+        })?;
         let value = source["url"].as_str().unwrap().to_owned();
         links.insert(raw.to_owned(), value.clone());
         Ok(value)
@@ -273,4 +284,87 @@ fn rewrite_playlist(shared: &Shared, session: &Session, base: &Url, text: &str) 
         return Err("Rewritten HLS exceeds limit".into());
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use baka_core::workspace::NetworkCapability;
+    use baka_plugin_host::workspace_transport::WorkspaceTransport;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn live_playlist_ancestors_survive_ttl_but_orphans_are_reclaimed() {
+        let gate = WorkspaceTransport::default();
+        let command = |value| gate.command(json!({"version":1,"command":value})).unwrap();
+        command(json!({"op":"restore","preferences":null}));
+        let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+        command(json!({"op":"commit","revision":revision,
+            "transition":{"type":"unlock","confirmed":true}}));
+        let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+        command(json!({"op":"commit","revision":revision,
+            "transition":{"type":"switch","mode":"online"}}));
+        let guard = gate.admit(NetworkCapability::Stream).unwrap().guard();
+        let proxy = MediaProxy::start().await.unwrap();
+        let source = proxy
+            .protect_playback(json!({"url":"https://example.test/master.m3u8"}), &guard)
+            .unwrap();
+        let token = |url: &str| {
+            Url::parse(url)
+                .unwrap()
+                .path()
+                .trim_start_matches("/stream/")
+                .split('.')
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        let root_token = token(source["url"].as_str().unwrap());
+        let root = proxy.shared.sessions.lock().unwrap()[&root_token]
+            .session
+            .clone();
+        let child = rewrite_playlist(
+            &proxy.shared,
+            &root,
+            &root.src,
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000\nlive.m3u8\n",
+        )
+        .unwrap();
+        let child_token = token(child.lines().find(|line| !line.starts_with('#')).unwrap());
+        drop(root);
+        {
+            let mut sessions = proxy.shared.sessions.lock().unwrap();
+            // Simulate a master loaded more than 30 minutes ago; its live
+            // variant remains in use. No wall-clock sleep is necessary.
+            sessions.get_mut(&root_token).unwrap().touched =
+                Instant::now() - TTL - Duration::from_secs(1);
+        }
+        proxy
+            .protect_playback(json!({"url":"https://example.test/other.mp3"}), &guard)
+            .unwrap();
+        assert!(
+            proxy
+                .shared
+                .sessions
+                .lock()
+                .unwrap()
+                .contains_key(&root_token)
+        );
+        {
+            let mut sessions = proxy.shared.sessions.lock().unwrap();
+            sessions.remove(&child_token);
+        }
+        proxy
+            .protect_playback(json!({"url":"https://example.test/next.mp3"}), &guard)
+            .unwrap();
+        assert!(
+            !proxy
+                .shared
+                .sessions
+                .lock()
+                .unwrap()
+                .contains_key(&root_token)
+        );
+        assert!(proxy.shared.sessions.lock().unwrap().len() <= MAX_SESSIONS);
+    }
 }

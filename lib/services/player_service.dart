@@ -508,6 +508,11 @@ class PlayerService {
     });
     handler.player.errorStream.listen((error) {
       if (_pendingPlaybackToken != null || _needsSelectedSource) return;
+      if (_scheduleLiveReconnect()) return;
+      if (_liveSource != null) {
+        _needsSelectedSource = true;
+        _setDesiredPlaying(false);
+      }
       playbackError.value = error.message ?? error.toString();
       if (workspace != null && _selectedTrack?.isLocal == false) {
         unawaited(stop().catchError(_onAudioSessionError));
@@ -684,16 +689,24 @@ class PlayerService {
   int? _pendingPlaybackToken;
   bool _desiredPlaying = false;
   bool _needsSelectedSource = true;
+  MediaSource? _liveSource;
+  Timer? _liveReconnectTimer;
+  int _liveReconnectAttempts = 0;
+  Duration _liveStablePosition = Duration.zero;
   final _playingChanges = StreamController<bool>.broadcast();
 
   void _setDesiredPlaying(bool value) {
+    if (!value) {
+      _liveReconnectTimer?.cancel();
+      _liveReconnectTimer = null;
+    }
     _desiredPlaying = value;
     _publishPlaybackIntent();
   }
 
   void _publishPlaybackIntent() {
     handler.setSelectionState(
-      pending: _pendingPlaybackToken != null,
+      pending: _pendingPlaybackToken != null || _liveReconnectTimer != null,
       playing: _desiredPlaying,
     );
     _playingChanges.add(isPlaying);
@@ -1340,8 +1353,15 @@ class PlayerService {
     Duration? seekTo,
     bool autoPlay = true,
     String? preferredQuality,
+    bool reconnectLive = false,
   }) async {
     if (SleepTimerService.instance.busy) return;
+    _liveReconnectTimer?.cancel();
+    _liveReconnectTimer = null;
+    if (!reconnectLive) {
+      _liveSource = null;
+      _liveReconnectAttempts = 0;
+    }
     if (autoPlay) unawaited(BackgroundPlayback.requestNotificationPermission());
     final token = ++_playToken;
     _pendingPlaybackToken = token;
@@ -1383,7 +1403,8 @@ class PlayerService {
         track,
         preferred: preferredQuality,
         token: nativeToken,
-        fresh: fresh,
+        fresh: fresh || reconnectLive,
+        fallback: !reconnectLive,
         softwareFlac:
             !kIsWeb &&
             (defaultTargetPlatform == TargetPlatform.android ||
@@ -1489,6 +1510,8 @@ class PlayerService {
             'request=$nativeToken; selection=$token; source=${track.isLocal ? "local" : "online"}; route=${resolved.diagnostics["providerKind"]}; requestedQuality=${resolved.diagnostics["requestedQuality"]}; quality=${resolved.quality}; decoder=${handler.audioInfo.value["decoder"]}; elapsedMs=${started.elapsedMilliseconds}; cache=${resolved.diagnostics["cacheHit"]}; resolveMs=${resolved.diagnostics["elapsedMs"]}',
       );
       sourceLoaded = true;
+      _liveSource = resolved.source.isLive ? resolved.source : null;
+      _liveStablePosition = handler.player.position;
       _needsSelectedSource = false;
       handler.updateTrackMetadata(displayTrack);
       if (kDebugMode) {
@@ -1521,7 +1544,7 @@ class PlayerService {
       await _persist();
     } catch (error) {
       if (token != _playToken) return;
-      _setDesiredPlaying(false);
+      if (!reconnectLive) _setDesiredPlaying(false);
       playbackError.value = error.toString();
       // Keep the selected track visible on failure or timeout.
     } finally {
@@ -1529,6 +1552,9 @@ class PlayerService {
       if (_pendingPlaybackToken == token) {
         _pendingPlaybackToken = null;
         _publishPlaybackIntent();
+      }
+      if (token == _playToken && reconnectLive && _needsSelectedSource) {
+        if (!_scheduleLiveReconnect()) _setDesiredPlaying(false);
       }
     }
   }
@@ -1543,7 +1569,45 @@ class PlayerService {
     if (_videoActive || _pendingPlaybackToken != null || _needsSelectedSource) {
       return;
     }
+    if (_liveSource?.isLive == true) {
+      if (!_scheduleLiveReconnect()) {
+        _needsSelectedSource = true;
+        _setDesiredPlaying(false);
+      }
+      return;
+    }
     unawaited(next(auto: true));
+  }
+
+  // Platform events stay in Dart; fresh URL resolution/permits stay in Rust.
+  bool _scheduleLiveReconnect() {
+    if (_liveSource?.reconnect != true ||
+        !_desiredPlaying ||
+        _videoActive ||
+        !_remotePlaybackAllowed ||
+        SleepTimerService.instance.busy) {
+      return false;
+    }
+    if (_liveReconnectTimer != null) return true;
+    if (_liveReconnectAttempts >= 3) return false;
+    final token = _playToken;
+    final delay = Duration(
+      milliseconds: 1500 * (1 << _liveReconnectAttempts++),
+    );
+    _needsSelectedSource = true;
+    _liveReconnectTimer = Timer(delay, () {
+      _liveReconnectTimer = null;
+      if (token != _playToken ||
+          !_desiredPlaying ||
+          _videoActive ||
+          !_remotePlaybackAllowed ||
+          SleepTimerService.instance.busy) {
+        return;
+      }
+      unawaited(_playCurrent(reconnectLive: true));
+    });
+    _publishPlaybackIntent();
+    return true;
   }
 
   Future<void> _repeatCurrentTrack() async {
@@ -1574,6 +1638,14 @@ class PlayerService {
   }
 
   void _onStatsPosition(Duration position) {
+    if (_liveSource != null &&
+        !_needsSelectedSource &&
+        _pendingPlaybackToken == null &&
+        handler.player.playing &&
+        position - _liveStablePosition >= const Duration(seconds: 30)) {
+      _liveReconnectAttempts = 0;
+      _liveStablePosition = position;
+    }
     final nativeToken = _nativePlayToken;
     if (nativeToken != null && _remotePlaybackAllowed) {
       RustBridge.instance.playbackProgress(
@@ -1818,7 +1890,8 @@ class PlayerService {
   }
 
   // ---- UI 读数 ----
-  bool get isPlaying => _pendingPlaybackToken != null
+  bool get isPlaying =>
+      _pendingPlaybackToken != null || _liveReconnectTimer != null
       ? _desiredPlaying
       : !_needsSelectedSource && handler.player.playing;
   Stream<bool> get playingStream => _playingChanges.stream;

@@ -44,6 +44,52 @@ fn online() -> WorkspaceTransport {
 fn guard(gate: &WorkspaceTransport) -> WorkspaceRequestGuard {
     gate.admit(NetworkCapability::Stream).unwrap().guard()
 }
+
+// Live masters load once while their variants reload indefinitely.
+#[tokio::test]
+async fn live_hls_master_survives_more_than_the_session_limit_of_segments() {
+    let gate = online();
+    let proxy = MediaProxy::start().await.unwrap();
+    let origin = server(vec![1, 2, 3, 4]).await;
+    let protected = proxy
+        .protect_playback(source(&origin, "master.m3u8"), &guard(&gate))
+        .unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let master_url = protected["url"].as_str().unwrap();
+    let master = client
+        .get(master_url)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let variant = master.lines().find(|line| !line.starts_with('#')).unwrap();
+    // Each reload creates three children (key, init and segment).
+    for _ in 0..350 {
+        let response = client.get(variant).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.text().await.unwrap().contains("#EXTM3U"));
+    }
+    assert_eq!(
+        client.get(master_url).send().await.unwrap().status(),
+        StatusCode::OK
+    );
+    switch(&gate, "local");
+    assert_eq!(
+        client.get(master_url).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        client.get(variant).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
 #[derive(Clone)]
 struct Origin {
     calls: Arc<AtomicUsize>,

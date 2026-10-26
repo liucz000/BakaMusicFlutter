@@ -163,11 +163,15 @@ class MediaSource {
     this.headers = const {},
     this.audioInfo = const {},
     this.compatibilitySource,
+    this.isLive = false,
+    this.reconnect = true,
   });
 
   final String url;
   final Map<String, dynamic> audioInfo;
   final MediaSource? compatibilitySource;
+  final bool isLive;
+  final bool reconnect;
 
   /// 播放该地址所需的请求头（bilibili 缺 Referer 直接 403）。
   final Map<String, String> headers;
@@ -185,6 +189,8 @@ class MediaSource {
     final fallback = json['compatibilitySource'];
     return MediaSource(
       url: json['url'].toString(),
+      isLive: json['isLive'] == true || json['is_live'] == true,
+      reconnect: json['reconnect'] != false,
       headers: headers,
       audioInfo: info is Map
           ? Map<String, dynamic>.unmodifiable(info.cast<String, dynamic>())

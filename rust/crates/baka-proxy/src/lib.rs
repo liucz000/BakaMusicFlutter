@@ -85,6 +85,9 @@ impl Session {
 struct Entry {
     session: Arc<Session>,
     touched: Instant,
+    // HLS children keep their playlist's URL alive through TTL/capacity sweeps.
+    // Ownership only points toward ancestors, so the bounded map has no cycles.
+    _parent: Option<Arc<Session>>,
 }
 
 struct Shared {
@@ -427,7 +430,7 @@ impl MediaProxy {
     }
 
     fn register(&self, source: Value, session: Arc<Session>, extension: &str) -> Result<Value> {
-        register(&self.shared, source, session, extension)
+        register(&self.shared, source, session, extension, None)
     }
 }
 
@@ -436,6 +439,7 @@ fn register(
     mut source: Value,
     session: Arc<Session>,
     extension: &str,
+    parent: Option<Arc<Session>>,
 ) -> Result<Value> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| "Cannot create stream token")?;
@@ -457,6 +461,7 @@ fn register(
             Entry {
                 session,
                 touched: Instant::now(),
+                _parent: parent,
             },
         );
     }
