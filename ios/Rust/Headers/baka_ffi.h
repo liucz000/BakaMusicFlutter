@@ -46,6 +46,7 @@ void baka_lyric_masks(const double * input, size_t count, double time, double * 
 double baka_lyric_motion(double elapsed, double duration, int32_t kind);
 bool baka_lyric_non_dynamic(const int32_t * counts, size_t count);
 int64_t baka_lyric_offset_position(int64_t position_us, int64_t offset_ms, bool seek);
+double baka_lyric_scroll_motion(double time, double start, double target, double velocity, double acceleration, double stiffness, int32_t kind);
 double baka_lyric_secondary_alpha(double primary_alpha, double base_alpha, bool romanization);
 double baka_lyric_spring(double time, double start, double target, double velocity, int32_t kind);
 double baka_lyric_subline_motion(double time, double start, double target, int32_t kind);

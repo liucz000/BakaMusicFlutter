@@ -319,6 +319,79 @@ void main() {
     scroll.dispose();
   });
 
+  testWidgets('layout corrections keep row motion moving without a new delay', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    final target = ValueNotifier<LyricScrollTarget?>(null);
+    final spring = AnimationController.unbounded(vsync: tester);
+    spring.addListener(() => scroll.jumpTo(spring.value));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SingleChildScrollView(
+          controller: scroll,
+          child: Column(
+            children: [
+              LyricScrollMotion(
+                scroll: scroll,
+                target: target,
+                index: 4,
+                enabled: true,
+                child: const SizedBox(height: 100),
+              ),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      ),
+    );
+    void follow(double offset, {int anchor = 1}) => retargetLyricScroll(
+      scroll: scroll,
+      spring: spring,
+      target: target,
+      offset: offset,
+      anchor: anchor,
+      animate: true,
+    );
+    follow(200);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    for (var correction = 1; correction <= 4; correction++) {
+      final oldCurve = target.value!.trajectory!;
+      final elapsed = spring.lastElapsedDuration!.inMicroseconds / 1000000;
+      final position = spring.value;
+      final speed = spring.velocity;
+      final acceleration = oldCurve.ddx(elapsed);
+      final rowBefore =
+          scroll.offset - _translationOf(tester, _rowTransforms());
+      follow(200.0 + correction * 5);
+      final newCurve = target.value!.trajectory!;
+      expect(newCurve.x(0), closeTo(position, .001));
+      expect(newCurve.dx(0), closeTo(speed, .001));
+      expect(newCurve.ddx(0), closeTo(acceleration, .001));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final rowAfter = scroll.offset - _translationOf(tester, _rowTransforms());
+      expect(rowAfter, greaterThan(rowBefore));
+    }
+    final rowBefore = scroll.offset - _translationOf(tester, _rowTransforms());
+    follow(260, anchor: 2);
+    await tester.pump();
+    final rowAtRetarget =
+        scroll.offset - _translationOf(tester, _rowTransforms());
+    expect(rowAtRetarget, closeTo(rowBefore, .001));
+    await tester.pump(const Duration(milliseconds: 16));
+    final rowAfter = scroll.offset - _translationOf(tester, _rowTransforms());
+    expect(rowAfter, greaterThan(rowBefore));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, closeTo(260, .001));
+    expect(_translationOf(tester, _rowTransforms()), closeTo(0, .001));
+    await tester.pumpWidget(const SizedBox());
+    spring.dispose();
+    target.dispose();
+    scroll.dispose();
+  });
+
   test(
     'auto-follow uses frame layout and measurements do not force-settle',
     () {

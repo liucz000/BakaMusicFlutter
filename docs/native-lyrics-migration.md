@@ -1,5 +1,28 @@
 # Native lyric migration
 
+## Continuous auto-follow trajectory (2026-10-29)
+
+The user's motion feedback supersedes the PC scroll-spring presentation below.
+Auto-follow now uses a Rust quintic trajectory with gentle rest-to-rest departure
+and arrival, and continuous position, velocity and acceleration on retargets.
+Flutter retains the list, typography, per-row paint transforms and gestures.
+The bounded duration depends on displacement and the existing native tempo hint;
+near-target corrections shorten their horizon while retaining derivatives.
+The previous native spring remains available for other lyric motion.
+
+The row follow wave is 18 ms per subsequent group, capped at 72 ms and reduced
+for large displacements. Moving rows and same-anchor geometry corrections never
+restart that delay. This fixes repeated layout corrections freezing a delayed
+row, instead of merely changing when the overall scroll starts. Interludes and
+the prior release/scroll overlap remain; incoming lyric activation still follows
+vocal time. Reduced motion and hidden-page reflow keep their snap paths.
+
+The additive `baka_lyric_scroll_motion` ABI evaluates position, velocity,
+acceleration and duration without allocations. Apple C declarations, Swift
+symbol-retention inventory and the source inventory test are synchronized.
+Host verification and remaining device gates are recorded in IOS_STATUS.md.
+No subjective device smoothness or frame-time result is inferred from unit tests.
+
 ## Overlapping release and auto-follow (2026-10-29)
 
 Rust's grouped follow timeline now advances the scroll anchor to the upcoming

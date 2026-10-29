@@ -1413,3 +1413,9 @@ Implementation history below; the final status and validation results are record
 - 待验证：在 Apple 主机重建包含新 ABI 的 XCFramework，验证 Release 静态链接、
   真机异常保留和 Files 导出；本次 Windows 检查不是 Apple/设备证据。
   其他 parity 与免费账户签名/续签限制继续按本文件原有记录保留。
+
+## Shared lyric scroll trajectory (2026-10-29, implemented; Apple verification pending)
+
+- Implemented in this commit: shared auto-follow uses a Rust C2-continuous quintic trajectory with bounded, distance-aware duration. Retargets preserve velocity and acceleration; short, bounded per-row delays are not restarted by geometry corrections. Flutter retains typography, layout, gestures and composition. The additive scroll-motion ABI, C declarations, Swift retention references and source inventory tests are synchronized (46 production symbols).
+- Windows / Rust 1.99.0 host checks: 24 Rust numerical/follow tests, 104 Flutter tests across ten lyric/player suites and all 36 iOS build-script tests pass; targeted Dart analysis, rustfmt and ABI inventory checks pass. Flutter uses D:/flutter (3.47.7, Dart 3.13.5). The Flutter run excludes the three separately reproduced local-home failures documented in native-lyrics-migration.md. Position/speed/acceleration continuity, finite exact endpoints, normal no-overshoot motion, repeated layout corrections, rapid anchor changes, 60/120 Hz paint-only updates, hidden-page restore and reduced motion are host checks, not device proof.
+- Apple linking, simulator/device animation and frame-time validation remain pending. Existing parity work and free-account signing/renewal limitations remain open. Android ARM64/x86_64 Release libraries were rebuilt with Rust 1.99.0 and NDK 29.0.14206865; llvm-nm confirms the new scroll-motion export in both copied libraries. No new APK install or device proof is claimed.

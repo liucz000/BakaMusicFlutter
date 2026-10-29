@@ -27,17 +27,30 @@ void retargetLyricScroll({
   final start = followOffset ?? scroll.offset;
   final distance = (start - offset).abs();
   if (animate && distance < .5 && !spring.isAnimating) return;
+  final trajectory = animate
+      ? NativeLyricScrollSimulation(
+          start,
+          offset,
+          spring.isAnimating ? spring.velocity : 0,
+          acceleration: spring.isAnimating
+              ? previous?.trajectory?.ddx(
+                      (spring.lastElapsedDuration?.inMicroseconds ?? 0) /
+                          1000000,
+                    ) ??
+                    0
+              : 0,
+          parameters: parameters,
+        )
+      : null;
   target.value = LyricScrollTarget(
     offset,
     anchor,
     animate,
     parameters: parameters,
+    trajectory: trajectory,
   );
   if (animate) {
-    final velocity = spring.isAnimating ? spring.velocity : 0.0;
-    spring.animateWith(
-      NativeLyricSpring(start, offset, velocity, parameters: parameters),
-    );
+    spring.animateWith(trajectory!);
   } else {
     spring.stop();
     if (onSettled != null) {
@@ -54,14 +67,16 @@ class LyricScrollTarget {
     this.anchor,
     this.animate, {
     this.parameters = const NativeLyricSpringParameters(),
+    this.trajectory,
   });
   final double offset;
   final int anchor;
   final bool animate;
   final NativeLyricSpringParameters parameters;
+  final NativeLyricScrollSimulation? trajectory;
 }
 
-/// Layout stays in the list; only the painted row follows its own spring.
+/// Layout stays in the list; only the painted row follows its own trajectory.
 /// Manual scrolling cancels the offset so gestures and hit testing stay aligned.
 class LyricScrollMotion extends StatefulWidget {
   const LyricScrollMotion({
@@ -87,6 +102,8 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
     vsync: this,
   );
   bool _following = false;
+  int? _anchor;
+  NativeLyricScrollSimulation? _trajectory;
   late Listenable _translationChanges = Listenable.merge([
     _motion,
     widget.scroll,
@@ -124,20 +141,35 @@ class _LyricScrollMotionState extends State<LyricScrollMotion>
     }
     final start = _following ? _motion.value : widget.scroll.offset;
     final velocity = _motion.isAnimating ? _motion.velocity : 0.0;
+    final acceleration = _motion.isAnimating
+        ? _trajectory?.ddx(
+                (_motion.lastElapsedDuration?.inMicroseconds ?? 0) / 1000000,
+              ) ??
+              0.0
+        : 0.0;
+    // Choreograph the first departure only. Reapplying the row delay to layout
+    // corrections or a moving row repeatedly brakes the visible text.
+    final delay =
+        _anchor != target.anchor &&
+            velocity.abs() < .25 &&
+            acceleration.abs() < .25
+        ? NativeLyricMath.motion(
+            (widget.index - target.anchor).toDouble(),
+            (start - target.offset).abs(),
+            3,
+          )
+        : 0.0;
+    _anchor = target.anchor;
     _following = true;
-    _motion.animateWith(
-      NativeLyricSpring(
-        start,
-        target.offset,
-        velocity,
-        parameters: target.parameters,
-        delay: NativeLyricMath.motion(
-          (widget.index - target.anchor).toDouble(),
-          1,
-          3,
-        ),
-      ),
+    _trajectory = NativeLyricScrollSimulation(
+      start,
+      target.offset,
+      velocity,
+      acceleration: acceleration,
+      parameters: target.parameters,
+      delay: delay,
     );
+    _motion.animateWith(_trajectory!);
   }
 
   @override
