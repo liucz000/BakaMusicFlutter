@@ -2121,10 +2121,8 @@ pub extern "C" fn baka_lyric_motion(elapsed: f64, duration: f64, kind: i32) -> f
     }
     let t = (elapsed / duration.max(1.)).clamp(0., 1.);
     match kind {
-        // Row distance in elapsed, scroll displacement in duration. Keep the
-        // follow wave short, and flatten it for long seeks to avoid stretching
-        // neighboring rows across the viewport.
-        3 => 0.018 * elapsed.clamp(0., 4.) * (120. / duration.max(120.)),
+        // Successive visible lines: 50 ms, with a 1.05 falloff after anchor.
+        3 => 0.05 * (1. - (1. / 1.05_f64).powf(elapsed.clamp(0., 20.))) / (1. - 1. / 1.05),
         2 => {
             if t >= 1. {
                 0.
@@ -2252,15 +2250,6 @@ pub extern "C" fn baka_lyric_spring(
 #[cfg(test)]
 mod lyric_motion_tests {
     use super::*;
-    #[test]
-    fn scroll_stagger_is_short_and_bounded_for_distant_rows() {
-        assert_eq!(baka_lyric_motion(-1., 1., 3), 0.);
-        assert_eq!(baka_lyric_motion(0., 1., 3), 0.);
-        assert_eq!(baka_lyric_motion(1., 1., 3), 0.018);
-        assert_eq!(baka_lyric_motion(4., 1., 3), 0.072);
-        assert_eq!(baka_lyric_motion(200., 1., 3), 0.072);
-        assert!(baka_lyric_motion(20., 4000., 3) < 0.003);
-    }
     #[test]
     fn release_matches_desktop_exponential_and_has_finite_endpoints() {
         assert_eq!(baka_lyric_motion(0., 1000., 2), 1.);

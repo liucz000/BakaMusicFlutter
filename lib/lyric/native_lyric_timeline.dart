@@ -10,11 +10,6 @@ import '../rust/native_library.dart';
 /// Only bounded, allocation-free Rust functions run on the UI isolate.
 /// Plugin requests and parsing continue to run in background isolates.
 class NativeLyricMath {
-  static final scrollMotion = _lib
-      .lookupFunction<
-        Double Function(Double, Double, Double, Double, Double, Double, Int32),
-        double Function(double, double, double, double, double, double, int)
-      >('baka_lyric_scroll_motion', isLeaf: true);
   static final secondaryAlpha = _lib
       .lookupFunction<
         Double Function(Double, Double, Bool),
@@ -288,41 +283,6 @@ class NativeLyricSpring extends Simulation {
   @override
   bool isDone(double time) =>
       time >= delay && (x(time) - target).abs() < .25 && dx(time).abs() < .25;
-}
-
-/// Auto-follow only: finite motion with continuous position, speed and
-/// acceleration across interruptions. Rust owns the duration and curve math.
-class NativeLyricScrollSimulation extends Simulation {
-  NativeLyricScrollSimulation(
-    this.start,
-    this.target,
-    this.velocity, {
-    this.acceleration = 0,
-    this.delay = 0,
-    this.parameters = const NativeLyricSpringParameters(),
-  });
-
-  final double start, target, velocity, acceleration, delay;
-  final NativeLyricSpringParameters parameters;
-  late final double duration = _evaluate(0, 3);
-
-  double _evaluate(double time, int kind) => NativeLyricMath.scrollMotion(
-    time,
-    start,
-    target,
-    velocity,
-    acceleration,
-    parameters.stiffness,
-    kind,
-  );
-
-  @override
-  double x(double time) => time < delay ? start : _evaluate(time - delay, 0);
-  @override
-  double dx(double time) => time < delay ? 0 : _evaluate(time - delay, 1);
-  double ddx(double time) => time < delay ? 0 : _evaluate(time - delay, 2);
-  @override
-  bool isDone(double time) => time >= delay + duration;
 }
 
 class NativeLyricScaleSpring extends Simulation {
