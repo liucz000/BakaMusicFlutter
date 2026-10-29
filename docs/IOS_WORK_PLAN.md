@@ -1,5 +1,14 @@
 # iOS 端完整工作计划：免费账户自签发行
 
+## 2026-10-29: Picker completion and failure diagnostics
+
+Request-owned completion now protects accepted selections from dismissal and old
+controller callbacks. Allowlisted native/Dart stage diagnostics distinguish picker,
+grant and scan failures without private paths. The next gate is the added native
+XCTest and a self-signed build repeating the recorded local-folder journey, followed
+by provider folders, cancellation/retry and relaunch. Host checks do not establish
+the user-reported root cause or close device acceptance; see IOS_STATUS.md.
+
 ## 2026-10-26: Directory relocation and scope lifecycle
 
 Implementation is complete for OS-resolved directory relocation and consumer-owned

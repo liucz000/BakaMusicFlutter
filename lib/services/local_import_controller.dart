@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/app_log.dart';
 import 'local_library_service.dart';
 
 enum LocalImportPhase {
@@ -69,6 +70,15 @@ class LocalImportController extends ChangeNotifier {
   }
 
   void _publish(LocalImportPhase next, [Object? failure]) {
+    if (next != _phase || next == LocalImportPhase.error) {
+      AppLog.instance.record(
+        'scan_${next.name}',
+        level: failure == null ? 'INFO' : 'ERROR',
+        category: 'local',
+        tag: 'LocalImport',
+        detail: 'examined=$_examined imported=$_imported skipped=$_skipped',
+      );
+    }
     _phase = next;
     _error = failure;
     if (!_disposed) notifyListeners();

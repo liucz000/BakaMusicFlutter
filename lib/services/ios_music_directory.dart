@@ -1,13 +1,110 @@
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/app_log.dart';
 import '../rust/bridge.dart';
 import 'local_library_service.dart';
 import 'local_music_session.dart';
 
 /// OS grants stay native. Rust owns scanning, metadata and original-file reads.
 class IosMusicDirectory implements LocalSourceRemovalAccess {
-  IosMusicDirectory(this.library, {this.onSourceChanged});
+  IosMusicDirectory(this.library, {this.onSourceChanged, AppLog? log})
+    : _log = log ?? AppLog.instance;
+  final AppLog _log;
+  static final _requestLogs = <int, AppLog>{};
+  static const _nativeStages = {
+    'presented',
+    'selected',
+    'duplicate_selection',
+    'invalid_selection',
+    'grant_started',
+    'grant_step',
+    'grant_ready',
+    'grant_failed',
+    'cancelled',
+    'dismissed',
+    'cancel_ignored',
+    'dismiss_ignored',
+  };
+  static const _grantStages = {
+    'load',
+    'scope',
+    'directory',
+    'bookmark',
+    'persist',
+    'publish',
+  };
+
+  static Future<void> _nativeEvent(MethodCall call) async {
+    if (call.method != 'musicDirectoryEvent') return;
+    final data = call.arguments;
+    if (data is! Map) return;
+    final request = data['request'];
+    final stage = data['stage'];
+    final log = request is int ? _requestLogs[request] : null;
+    if (log == null || !_nativeStages.contains(stage)) return;
+    final count = data['count'];
+    final step = data['step'];
+    log.record(
+      'native $stage',
+      category: 'local',
+      tag: 'IosMusicDirectory',
+      detail:
+          'request=$request${count is int && count >= 0 && count <= 256 ? ' count=$count' : ''}'
+          '${_grantStages.contains(step) ? ' grantStage=$step' : ''}',
+    );
+  }
+
+  void _trace(int request, String stage, [Object? error]) {
+    final fields = <String>['request=$request'];
+    if (error is PlatformException) {
+      const codes = {
+        'busy',
+        'document_presenter',
+        'music_directory_selection',
+        'music_directory_access',
+      };
+      fields.add(
+        'code=${codes.contains(error.code) ? error.code : 'platform_error'}',
+      );
+      final details = error.details;
+      if (details is Map) {
+        if (_grantStages.contains(details['stage'])) {
+          fields.add('grantStage=${details['stage']}');
+        }
+        const domains = {
+          'NSCocoaErrorDomain',
+          'NSPOSIXErrorDomain',
+          'NSURLErrorDomain',
+          'MusicDirectoryGrants',
+          'other',
+        };
+        if (domains.contains(details['nativeDomain'])) {
+          fields.add('nativeDomain=${details['nativeDomain']}');
+        }
+        if (details['nativeCode'] is int) {
+          fields.add('nativeCode=${details['nativeCode']}');
+        }
+      }
+    } else if (error != null) {
+      fields.add(
+        'kind=${error is RustBridgeException
+            ? 'rust'
+            : error is FormatException
+            ? 'response'
+            : 'operation'}',
+      );
+    }
+    // Error strings, provider messages and paths must never enter diagnostics.
+    _log.record(
+      stage,
+      level: error == null ? 'INFO' : 'ERROR',
+      category: 'local',
+      tag: 'IosMusicDirectory',
+      detail: fields.join(' '),
+    );
+  }
+
   static const prefix = 'ios-music-directory-v1:';
   static const channel = MethodChannel('cc.baka.music/documents');
   final LocalLibraryService library;
@@ -192,38 +289,57 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
 
   Future<bool> chooseAndScan(LocalMusicSession session) async {
     _picksInFlight++;
-    _selectionEpoch++;
+    final request = ++_selectionEpoch;
+    _requestLogs[request] = _log;
+    channel.setMethodCallHandler(_nativeEvent);
+    _trace(request, 'picker_requested');
     try {
-      return await _chooseAndScan(session);
+      return await _chooseAndScan(session, request);
     } finally {
+      _requestLogs.remove(request);
       _picksInFlight--;
     }
   }
 
-  Future<bool> _chooseAndScan(LocalMusicSession session) async {
-    final result = await channel.invokeMapMethod<String, dynamic>(
-      'pickMusicDirectory',
-    );
-    if (result == null) return false;
-    final id = result['id'];
-    if (id is! String ||
-        !RegExp(
-          r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-        ).hasMatch(id)) {
-      throw const FormatException('invalid_music_directory_response');
+  Future<bool> _chooseAndScan(LocalMusicSession session, int request) async {
+    var stage = 'picker';
+    try {
+      final result = await channel.invokeMapMethod<String, dynamic>(
+        'pickMusicDirectory',
+        {'request': request},
+      );
+      if (result == null) {
+        _trace(request, 'picker_cancelled');
+        return false;
+      }
+      stage = 'response';
+      _trace(request, 'picker_result');
+      final id = result['id'];
+      if (id is! String ||
+          !RegExp(
+            r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+          ).hasMatch(id)) {
+        throw const FormatException('invalid_music_directory_response');
+      }
+      final (availability, directory) = _response(result, id);
+      if (availability != LocalSourceAvailability.available) {
+        throw StateError('local_directory_unavailable');
+      }
+      stage = 'bind_scan';
+      _trace(request, 'bind_scan_started');
+      await session.importDirectory(
+        label: p.posix.basename(directory!),
+        grantRef: '$prefix$id',
+        directory: directory,
+        previousDirectory: _previous(result),
+      );
+      _bindings[id] = directory;
+      _trace(request, 'scan_started');
+      return true;
+    } catch (error) {
+      _trace(request, '${stage}_failed', error);
+      rethrow;
     }
-    final (availability, directory) = _response(result, id);
-    if (availability != LocalSourceAvailability.available) {
-      throw StateError('local_directory_unavailable');
-    }
-    await session.importDirectory(
-      label: p.posix.basename(directory!),
-      grantRef: '$prefix$id',
-      directory: directory,
-      previousDirectory: _previous(result),
-    );
-    _bindings[id] = directory;
-    return true;
   }
 
   Future<void> rescan(LocalMusicSession session) async {

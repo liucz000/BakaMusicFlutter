@@ -9,6 +9,92 @@ import just_audio
 
 class RunnerTests: XCTestCase {
 
+  func testSelectedDirectorySurvivesDismissalAndCancellationUntilGrantCompletes() {
+    let request = DocumentPickerRequest()
+    let picker = NSObject()
+    var results = [Any?]()
+    XCTAssertTrue(request.begin(picker) { results.append($0) })
+    XCTAssertTrue(request.select(picker))
+    // Both delegate paths must preserve accepted asynchronous grant work.
+    XCTAssertFalse(request.cancel(picker))
+    XCTAssertFalse(request.cancel(picker))
+    XCTAssertFalse(request.select(picker))
+    XCTAssertTrue(request.isPending)
+    XCTAssertTrue(request.isProcessing)
+    XCTAssertTrue(results.isEmpty)
+    XCTAssertFalse(request.begin(NSObject()) { _ in XCTFail("Busy request replaced") })
+    XCTAssertTrue(request.complete(picker, value: ["id": "grant"]))
+    XCTAssertEqual(results.count, 1)
+    XCTAssertEqual((results[0] as? [String: String])?["id"], "grant")
+    XCTAssertFalse(request.isPending)
+    XCTAssertFalse(request.complete(picker, value: nil))
+    XCTAssertEqual(results.count, 1)
+  }
+
+  func testCancelledPickerAndLateCallbacksCannotCancelOrCompleteItsReplacement() {
+    let request = DocumentPickerRequest()
+    let old = NSObject(), replacement = NSObject()
+    var cancelled = 0, completed = 0
+    XCTAssertTrue(request.begin(old) { value in
+      XCTAssertNil(value)
+      cancelled += 1
+    })
+    XCTAssertTrue(request.cancel(old))
+    XCTAssertEqual(cancelled, 1)
+    XCTAssertTrue(request.begin(replacement) { value in
+      XCTAssertEqual(value as? String, "new-directory")
+      completed += 1
+    })
+    XCTAssertFalse(request.select(old))
+    XCTAssertFalse(request.cancel(old))
+    XCTAssertFalse(request.complete(old, value: "old-directory"))
+    XCTAssertTrue(request.matches(replacement))
+    XCTAssertTrue(request.select(replacement))
+    XCTAssertTrue(request.complete(replacement, value: "new-directory"))
+    XCTAssertEqual(completed, 1)
+  }
+
+  func testDirectoryGrantFailureIsDeliveredOnceAfterDismissal() {
+    let request = DocumentPickerRequest()
+    let picker = NSObject()
+    let failure = FlutterError(code: "music_directory_access", message: "Unavailable", details: nil)
+    var delivered: FlutterError?
+    var count = 0
+    request.begin(picker) { value in delivered = value as? FlutterError; count += 1 }
+    XCTAssertTrue(request.select(picker))
+    XCTAssertFalse(request.cancel(picker))
+    XCTAssertTrue(request.complete(picker, value: failure))
+    XCTAssertTrue(delivered === failure)
+    XCTAssertFalse(request.cancel(picker))
+    XCTAssertFalse(request.complete(picker, value: failure))
+    XCTAssertEqual(count, 1)
+  }
+
+  func testPickerCompletionCanBeginAnotherRequestWithoutOldCleanupClearingIt() {
+    let request = DocumentPickerRequest()
+    let old = NSObject(), next = NSObject()
+    request.begin(old) { _ in
+      XCTAssertTrue(request.begin(next) { _ in })
+    }
+    XCTAssertTrue(request.select(old))
+    XCTAssertTrue(request.complete(old, value: "selected"))
+    XCTAssertTrue(request.matches(next))
+    XCTAssertFalse(request.cancel(old))
+    XCTAssertTrue(request.cancel(next))
+  }
+
+  func testMusicDirectoryGrantDiagnosticsIdentifyStageWithoutProviderMessages() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var stages = [String]()
+    let owner = MusicDirectoryGrants(store: root.appendingPathComponent("grants.json"),
+      startAccess: { _ in false }, stopAccess: { _ in XCTFail("No scope acquired") })
+    XCTAssertThrowsError(try owner.select(root, onStage: { stages.append($0) }))
+    XCTAssertEqual(stages, ["load", "scope"])
+  }
+
+
   func testForgottenMusicBookmarkRevokesPublicationAfterTemporaryScopeCloses() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let folder = root.appendingPathComponent("Music", isDirectory: true)

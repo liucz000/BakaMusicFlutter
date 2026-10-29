@@ -3,6 +3,51 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
+/// Main-thread request ownership. UIKit dismissal is not cancellation once a
+/// selection has been accepted and its asynchronous work owns the result.
+final class DocumentPickerRequest {
+  private var controller: AnyObject?
+  private var result: ((Any?) -> Void)?
+  private(set) var isProcessing = false
+  var isPending: Bool { result != nil }
+
+  @discardableResult
+  func begin(_ controller: AnyObject, result: @escaping (Any?) -> Void) -> Bool {
+    guard !isPending else { return false }
+    self.controller = controller
+    self.result = result
+    isProcessing = false
+    return true
+  }
+
+  func matches(_ controller: AnyObject) -> Bool {
+    isPending && self.controller === controller
+  }
+
+  func select(_ controller: AnyObject) -> Bool {
+    guard matches(controller), !isProcessing else { return false }
+    isProcessing = true
+    return true
+  }
+
+  @discardableResult
+  func cancel(_ controller: AnyObject) -> Bool {
+    guard matches(controller), !isProcessing else { return false }
+    return complete(controller, value: nil)
+  }
+
+  @discardableResult
+  func complete(_ controller: AnyObject, value: Any?) -> Bool {
+    guard matches(controller) else { return false }
+    let callback = result
+    self.controller = nil
+    result = nil
+    isProcessing = false
+    callback?(value)
+    return true
+  }
+}
+
 /// Bridges the user-facing Files picker. File parsing and validation stay in
 /// Dart/Rust; this class owns only URL access and temporary export files.
 final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
@@ -19,8 +64,9 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
   private let musicGrants = MusicDirectoryGrants()
   private let musicQueue = DispatchQueue(label: "cc.baka.music.directory-grants", qos: .utility)
   private let registrar: FlutterPluginRegistrar
-  private var musicSelection: UUID?
-  private var pendingResult: FlutterResult?
+  private let pickerRequest = DocumentPickerRequest()
+  private var musicRequest: Int?
+  private var diagnostics: (([String: Any]) -> Void)?
   private var operation: Operation?
   private var exportURL: URL?
   private var eventSink: FlutterEventSink?
@@ -38,6 +84,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       binaryMessenger: registrar.messenger()
     )
     registrar.addMethodCallDelegate(instance, channel: channel)
+    instance.diagnostics = { channel.invokeMethod("musicDirectoryEvent", arguments: $0) }
     let events = FlutterEventChannel(
       name: "cc.baka.music/documents/events",
       binaryMessenger: registrar.messenger()
@@ -77,7 +124,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    guard pendingResult == nil else {
+    guard !pickerRequest.isPending else {
       result(FlutterError(code: "busy", message: "另一个文件选择器仍在显示", details: nil))
       return
     }
@@ -110,6 +157,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       }
       musicWork(result: result) { try self.musicGrants.restore(id) }
     case "pickMusicDirectory":
+      musicRequest = (call.arguments as? [String: Any])?["request"] as? Int
       beginImport(types: [.folder], multiple: false, operation: .musicDirectory, result: result)
     case "downloadStorageInfo":
       let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -175,13 +223,8 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       let url = folder.appendingPathComponent(fileName)
       try data.write(to: url, options: .atomic)
       exportURL = url
-      pendingResult = result
-      operation = .export
       let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-      picker.delegate = self
-      picker.modalPresentationStyle = .formSheet
-      picker.presentationController?.delegate = self
-      presenter.present(picker, animated: true)
+      present(picker, from: presenter, operation: .export, result: result)
     } catch {
       result(FlutterError(code: "document_io", message: error.localizedDescription, details: nil))
     }
@@ -189,17 +232,13 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
 
   private func beginImport(types: [UTType], multiple: Bool, operation: Operation, result: @escaping FlutterResult) {
     guard let presenter = presenter() else {
+      musicRequest = nil
       result(FlutterError(code: "document_presenter", message: "Try again", details: nil))
       return
     }
-    pendingResult = result
-    self.operation = operation
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: operation != .musicDirectory)
     picker.allowsMultipleSelection = multiple
-    picker.delegate = self
-    picker.modalPresentationStyle = .formSheet
-    picker.presentationController?.delegate = self
-    presenter.present(picker, animated: true)
+    present(picker, from: presenter, operation: operation, result: result)
   }
 
   private func beginExportFile(sourceURL: URL, fileName: String, result: @escaping FlutterResult) {
@@ -214,13 +253,8 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       try? FileManager.default.removeItem(at: url)
       try FileManager.default.copyItem(at: sourceURL, to: url)
       exportURL = url
-      pendingResult = result
-      operation = .export
       let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-      picker.delegate = self
-      picker.modalPresentationStyle = .formSheet
-      picker.presentationController?.delegate = self
-      presenter.present(picker, animated: true)
+      present(picker, from: presenter, operation: .export, result: result)
     } catch {
       result(FlutterError(code: "document_io", message: error.localizedDescription, details: nil))
     }
@@ -242,38 +276,97 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
     return candidate
   }
 
+  private func present(_ picker: UIDocumentPickerViewController, from presenter: UIViewController,
+      operation: Operation, result: @escaping FlutterResult) {
+    self.operation = operation
+    if operation != .musicDirectory { musicRequest = nil }
+    pickerRequest.begin(picker) { [weak self] value in
+      self?.operation = nil
+      self?.musicRequest = nil
+      if let url = self?.exportURL { try? FileManager.default.removeItem(at: url) }
+      self?.exportURL = nil
+      result(value)
+    }
+    picker.delegate = self
+    picker.modalPresentationStyle = .formSheet
+    picker.presentationController?.delegate = self
+    presenter.present(picker, animated: true)
+    // Presentation can create the presentation controller lazily.
+    picker.presentationController?.delegate = self
+    trace("presented")
+  }
+
+  private func trace(_ stage: String, request: Int? = nil, fields: [String: Any] = [:]) {
+    guard let id = request ?? musicRequest else { return }
+    var event = fields
+    event["request"] = id
+    event["stage"] = stage
+    diagnostics?(event)
+  }
+
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard pickerRequest.matches(controller) else { return }
+    guard pickerRequest.select(controller) else { trace("duplicate_selection"); return }
+    trace("selected", fields: ["count": urls.count])
     switch operation {
     case .export:
-      finish(urls.isEmpty ? "cancelled" : "saved")
+      pickerRequest.complete(controller, value: urls.isEmpty ? "cancelled" : "saved")
     case .backup:
-      guard let url = urls.first else {
-        finish(nil)
+      pickerRequest.complete(controller, value: urls.first.flatMap(readBackup))
+    case .plugins:
+      pickerRequest.complete(controller, value: readPlugins(urls))
+    case .musicDirectory:
+      guard urls.count == 1, let url = urls.first else {
+        trace("invalid_selection")
+        pickerRequest.complete(controller, value: FlutterError(code: "music_directory_selection",
+          message: "No directory was returned. Please select a folder again.", details: nil))
         return
       }
-      finish(readBackup(url))
-    case .plugins:
-      finish(readPlugins(urls))
-    case .musicDirectory:
-      guard let url = urls.first, pendingResult != nil else { finish(nil); return }
-      // Retain the busy state until the scope/bookmark transaction completes.
-      let token = UUID()
-      musicSelection = token
-      musicWork(result: { value in
-        guard self.musicSelection == token else { return }
-        self.finish(value)
-      }) { try self.musicGrants.select(url) }
+      selectMusicDirectory(url, controller: controller)
     case .none:
-      finish(nil)
+      pickerRequest.complete(controller, value: nil)
+    }
+  }
+
+  private func selectMusicDirectory(_ url: URL, controller: UIDocumentPickerViewController) {
+    let request = musicRequest
+    trace("grant_started")
+    musicQueue.async {
+      var stage = "load"
+      let value: Any
+      do {
+        value = try self.musicGrants.select(url, onStage: { step in
+          stage = step
+          DispatchQueue.main.async {
+            self.trace("grant_step", request: request, fields: ["step": step])
+          }
+        })
+      } catch {
+        let native = error as NSError
+        // Never forward localizedDescription/userInfo: providers include paths.
+        let domain = [NSCocoaErrorDomain, NSPOSIXErrorDomain, NSURLErrorDomain,
+          "MusicDirectoryGrants"].contains(native.domain) ? native.domain : "other"
+        value = FlutterError(code: "music_directory_access", message: "Directory access unavailable",
+          details: ["stage": stage, "nativeDomain": domain, "nativeCode": native.code])
+      }
+      DispatchQueue.main.async {
+        self.trace(value is FlutterError ? "grant_failed" : "grant_ready", request: request)
+        self.pickerRequest.complete(controller, value: value)
+      }
     }
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    finish(nil)
+    guard pickerRequest.matches(controller) else { return }
+    trace(pickerRequest.isProcessing ? "cancel_ignored" : "cancelled")
+    pickerRequest.cancel(controller)
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-    finish(nil)
+    let controller = presentationController.presentedViewController
+    guard pickerRequest.matches(controller) else { return }
+    trace(pickerRequest.isProcessing ? "dismiss_ignored" : "dismissed")
+    pickerRequest.cancel(controller)
   }
 
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
@@ -358,16 +451,6 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       if data.count > limit { throw NSError(domain: "DocumentsPlugin", code: 2, userInfo: [NSLocalizedDescriptionKey: "文件超过大小限制"]) }
     }
     return data
-  }
-
-  private func finish(_ value: Any?) {
-    let result = pendingResult
-    pendingResult = nil
-    musicSelection = nil
-    operation = nil
-    if let url = exportURL { try? FileManager.default.removeItem(at: url) }
-    exportURL = nil
-    result?(value)
   }
 
   private func presenter() -> UIViewController? {

@@ -4,6 +4,36 @@ Implemented on 2026-10-26; Apple build, native XCTest and device acceptance pend
 This closes the implementation gap for the P0 authorize-folder → browse → play
 original-file → reopen-library journey. It does not close the device evidence gate.
 
+## Picker completion ownership (2026-10-29)
+
+The system picker owns folder navigation; Swift owns each pending picker result.
+`DocumentPickerRequest` retains the presenting controller identity and transitions
+from waiting to processing on the first selection callback. Dismissal/cancellation
+can finish only a waiting request. Once selected, the grant worker completes the
+same request exactly once, including errors. Old controllers and duplicate
+selection callbacks cannot complete a replacement request. Bookmarks/scopes and
+Rust directory admission retain their existing policies; no music copy is added.
+An empty or multiple-URL music selection is an explicit error rather than a silent
+cancellation. Genuine cancellation still leaves the library unchanged.
+
+Dart supplies a session-local request counter and receives allowlisted native
+stages over the documents MethodChannel. `IosMusicDirectory` exportable logs
+identify presentation, selection, cancellation/dismissal, grant stages, response
+validation and bind/scan start. `LocalImport` logs phase transitions and counts,
+including completion/failure after the picker operation has returned. Neither
+channel logs URLs, filenames, paths, bookmarks, provider messages nor raw error
+strings. Native grant errors expose only stage, allowlisted domain and numeric code.
+
+Added native XCTest covers selected-then-dismissed/cancelled, duplicate callbacks,
+late callbacks from an old controller, grant failure and reentrant completion.
+Windows cannot execute these UIKit/Runner tests. Flutter and host checks are
+recorded in IOS_STATUS.md; the recorded user's callback ordering and successful
+self-signed device import remain unverified. On the device, test a downloaded local
+folder first, then provider folders, cancellation, retry and relaunch. A log ending
+at presented without selected points to the picker/provider boundary; grant_failed
+or bind_scan_failed points to the indicated native/app stage. Do not claim the
+recorded failure is fixed until the same journey adds a browsable/playable source.
+
 ## Current access boundary (2026-10-26)
 
 The sections dated below record successive implementation stages. The current

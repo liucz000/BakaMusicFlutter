@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:baka_music/core/app_log.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/ios_music_directory.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -108,6 +109,7 @@ class Session extends Fake implements LocalMusicSession {
   @override
   LocalSource? selected;
   Completer<void>? importGate;
+  Object? importError;
   final importStarted = Completer<void>();
   final imports = <(String, String)>[];
   @override
@@ -125,6 +127,7 @@ class Session extends Fake implements LocalMusicSession {
     imports.add((grantRef, directory));
     if (!importStarted.isCompleted) importStarted.complete();
     await importGate?.future;
+    if (importError != null) throw importError!;
   }
 }
 
@@ -149,6 +152,154 @@ void main() {
   tearDown(
     () => messenger.setMockMethodCallHandler(IosMusicDirectory.channel, null),
   );
+  test(
+    'picker diagnostics track native selection and bind without private data',
+    () async {
+      final entries = <dynamic>[];
+      final log = AppLog(
+        command: (command) async {
+          if (command['op'] == 'append') {
+            entries.addAll(command['entries'] as List);
+          }
+          return {};
+        },
+      );
+      final session = Session();
+      var request = 0;
+      Future<void> nativeEvent(Map<String, Object?> data) async {
+        await messenger.handlePlatformMessage(
+          IosMusicDirectory.channel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('musicDirectoryEvent', data),
+          ),
+          (_) {},
+        );
+      }
+
+      messenger.setMockMethodCallHandler(IosMusicDirectory.channel, (
+        call,
+      ) async {
+        request = (call.arguments as Map)['request'] as int;
+        await nativeEvent({
+          'request': request,
+          'stage': 'selected',
+          'count': 1,
+          'path': '/private/user-secret/song.flac',
+          'bookmark': 'private-bookmark',
+        });
+        await nativeEvent({
+          'request': request,
+          'stage': '/private/user-secret',
+        });
+        await nativeEvent({'request': request, 'stage': 'dismiss_ignored'});
+        return response;
+      });
+      expect(
+        await IosMusicDirectory(
+          session.library,
+          log: log,
+        ).chooseAndScan(session),
+        isTrue,
+      );
+      // A callback from an already-finished request cannot pollute the next journey.
+      await nativeEvent({'request': request, 'stage': 'cancelled'});
+      await log.flush();
+      expect(entries.map((e) => e['message']), [
+        'picker_requested',
+        'native selected',
+        'native dismiss_ignored',
+        'picker_result',
+        'bind_scan_started',
+        'scan_started',
+      ]);
+      expect(entries.toString(), isNot(contains('user-secret')));
+      expect(entries.toString(), isNot(contains('private-bookmark')));
+      expect(entries.toString(), isNot(contains('/original/Music')));
+      expect(session.imports, hasLength(1));
+    },
+  );
+
+  test(
+    'grant failures keep safe stage/code, surface the error and allow retry',
+    () async {
+      final entries = <dynamic>[];
+      final log = AppLog(
+        command: (command) async {
+          if (command['op'] == 'append') {
+            entries.addAll(command['entries'] as List);
+          }
+          return {};
+        },
+      );
+      final session = Session();
+      messenger.setMockMethodCallHandler(IosMusicDirectory.channel, (_) async {
+        throw PlatformException(
+          code: 'music_directory_access',
+          message: '/private/user-secret',
+          details: {
+            'stage': 'scope',
+            'nativeDomain': 'NSCocoaErrorDomain',
+            'nativeCode': 257,
+            'path': '/private/user-secret',
+          },
+        );
+      });
+      final adapter = IosMusicDirectory(session.library, log: log);
+      await expectLater(
+        adapter.chooseAndScan(session),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(session.imports, isEmpty);
+      messenger.setMockMethodCallHandler(
+        IosMusicDirectory.channel,
+        (_) async => response,
+      );
+      expect(await adapter.chooseAndScan(session), isTrue);
+      await log.flush();
+      final failure = entries.firstWhere((e) => e['level'] == 'ERROR');
+      expect(failure['message'], 'picker_failed');
+      expect(failure['detail'], contains('grantStage=scope'));
+      expect(failure['detail'], contains('nativeCode=257'));
+      expect(entries.toString(), isNot(contains('user-secret')));
+    },
+  );
+
+  test(
+    'cancel, malformed selection and scan failure have distinct safe outcomes',
+    () async {
+      final entries = <dynamic>[];
+      final log = AppLog(
+        command: (command) async {
+          if (command['op'] == 'append') {
+            entries.addAll(command['entries'] as List);
+          }
+          return {};
+        },
+      );
+      final session = Session();
+      final adapter = IosMusicDirectory(session.library, log: log);
+      final valid = response;
+      response = null;
+      expect(await adapter.chooseAndScan(session), isFalse);
+      response = {'id': 'invalid-private-id'};
+      await expectLater(adapter.chooseAndScan(session), throwsFormatException);
+      response = valid;
+      session.importError = StateError('/private/secret-source');
+      await expectLater(adapter.chooseAndScan(session), throwsStateError);
+      await log.flush();
+      expect(
+        entries.map((e) => e['message']),
+        containsAllInOrder([
+          'picker_cancelled',
+          'response_failed',
+          'bind_scan_failed',
+        ]),
+      );
+      expect(entries.toString(), isNot(contains('secret-source')));
+      expect(entries.toString(), isNot(contains('private-id')));
+    },
+  );
+
   test('moved root refreshes native generation once and never rebinds an active scan on every read', () async {
     final session = Session();
     session.library.relocateOnBind = true;

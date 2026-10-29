@@ -103,11 +103,14 @@ final class MusicDirectoryGrants {
     published.remove(id)
   }
 
-  func select(_ url: URL) throws -> [String: Any] {
+  func select(_ url: URL, onStage: (String) -> Void = { _ in }) throws -> [String: Any] {
+    onStage("load")
     try load()
+    onStage("scope")
     guard url.isFileURL, startAccess(url) else { throw failure() }
     defer { stopAccess(url) }
     let canonical = url.resolvingSymlinksInPath().standardizedFileURL
+    onStage("directory")
     guard readableDirectory(canonical) else { throw failure() }
     let existing = grants.values.first(where: { entry in
       // The original path is historical; another folder may now occupy it.
@@ -119,14 +122,17 @@ final class MusicDirectoryGrants {
     })
     guard existing != nil || grants.count < limit else { throw failure() }
     let id = existing?.id ?? UUID().uuidString
+    onStage("bookmark")
     let entry = Grant(id: id, path: existing?.path ?? canonical.path,
       bookmark: try url.bookmarkData(options: .minimalBookmark,
         includingResourceValuesForKeys: nil, relativeTo: nil))
     grants[id] = entry
+    onStage("persist")
     do { try save() } catch {
       grants[id] = existing
       throw error
     }
+    onStage("publish")
     try publish(entry, url, canonical)
     return response(entry, availability: "available", directory: canonical.path)
   }
