@@ -1,5 +1,11 @@
 # iOS 开发状态（持续更新）
 
+## iOS open-in-place declaration (2026-10-29, implemented; device result pending)
+
+- User clarifies that no permission prompt appeared and interaction continued in file browsing. That does not establish the final cancellation gesture. Folder authorization normally accompanies the selected security-scoped URL; a separate permission sheet is not required for a successful selection. The supplied log still has no accepted selection callback, so dc22c89 has not been shown to resolve this incident.
+- This commit sets LSSupportsOpeningDocumentsInPlace=true to declare the original-document access that the asCopy=false music-folder picker already uses. Apple defines the key as whether an app may open originals from a file provider (https://developer.apple.com/documentation/bundleresources/information-property-list/lssupportsopeningdocumentsinplace). This corrects a missing manifest declaration, not a proven diagnosis that the missing key caused this device's Open failure. It introduces no music copy, iCloud entitlement, file-sharing exposure or alternative presentation style; those changes would confound the next comparison.
+- Validation: all 82 iOS host script/package checks pass and git diff --check passes. The existing shell contract continues to reject UIFileSharingEnabled. No extra implementation-mirroring test was added for a single Boolean declaration. The next test IPA must be inspected for the declaration and tried with a fully downloaded local subfolder; success requires selected -> grant_ready -> scan_started followed by actual browsing/playback. Apple build and device results for this declaration remain pending, along with native XCTest, provider parity and free-account signing/renewal gates.
+
 ## Instrumented picker device log (2026-10-29, selection callback absent; incident unresolved)
 
 - Inspected all 29/29 entries in the newly supplied diagnostics export. Header reports BakaMusic 0.4.4+7, release, iOS Version 26.7.2 (23H128). New native/Dart picker diagnostics are present, but the header has no source commit or signing-tool identity, so the exact installed IPA is not independently identified. No raw logs, user paths or device identifiers are stored in the repository.

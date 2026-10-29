@@ -6,6 +6,12 @@ original-file → reopen-library journey. It does not close the device evidence 
 
 ## Picker completion ownership (2026-10-29)
 
+The app declares `LSSupportsOpeningDocumentsInPlace=true` for the original-document
+access used by `asCopy=false`. This does not expose Documents through file sharing
+or add an iCloud container. Its effect on the reported pre-selection failure still
+requires comparison on the signed device; the missing declaration is not an
+established root cause.
+
 The system picker owns folder navigation; Swift owns each pending picker result.
 `DocumentPickerRequest` retains the presenting controller identity and transitions
 from waiting to processing on the first selection callback. Dismissal/cancellation
