@@ -35,6 +35,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
   List<LyricLine> _lines = [];
   List<int> _visible = [];
   NativeLyricInterlude? _interlude;
+  NativeLyricInterlude? _interludeHandoff;
   List<Set<int>> _groups = [];
   Object? _layoutSignature;
   double? _lyricHeight;
@@ -84,6 +85,7 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
             _status = m['status'] as String? ?? '';
             _visible = [];
             _interlude = null;
+            _interludeHandoff = null;
           });
           _tick();
           _measure();
@@ -142,7 +144,23 @@ class _DesktopLyricOverlayState extends State<DesktopLyricOverlay>
     final interlude = state.active.isEmpty
         ? _waitingTimeline.at(_position.value).interlude
         : null;
+    if (interlude != null) {
+      _interludeHandoff = interlude;
+    } else if (state.active.isNotEmpty) {
+      _interludeHandoff = null;
+    }
     final indices = state.active.toList()..sort();
+    // The native waiting interval ends before the next vocal starts. Preview
+    // its target during that handoff instead of repainting the previous anchor.
+    final handoff = _interludeHandoff;
+    if (indices.isEmpty &&
+        interlude == null &&
+        handoff != null &&
+        _position.value.inMicroseconds / 1000000 >= handoff.start &&
+        _position.value < _lines[handoff.nextLine].startTime) {
+      indices.addAll(_timeline.at(_lines[handoff.nextLine].startTime).active);
+      indices.sort();
+    }
     // Keep concurrent main/duet/BG voices, rather than overwriting the lead.
     final next = indices.isNotEmpty
         ? indices

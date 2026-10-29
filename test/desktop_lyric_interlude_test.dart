@@ -126,6 +126,9 @@ void main() {
       expect(tester.widget<LyricInterludeDots>(dots).interval.nextLine, 2);
       await _snapshot(tester, 13760);
       expect(dots, findsNothing);
+      expect(_lyric('First'), findsNothing);
+      expect(_lyric('Background'), findsNothing);
+      expect(_lyric('Second'), findsOneWidget);
       await _snapshot(tester, 14000);
       expect(dots, findsNothing);
       expect(_lyric('Second'), findsOneWidget);
@@ -146,6 +149,43 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('waiting hands off to the next voices on every exit frame', (
+    tester,
+  ) async {
+    await mount(tester);
+    await _send(tester, 'document', {
+      'lines': [
+        {'time': 0.0, 'duration': 1.0, 'lrc': 'A'},
+        {'time': 8.0, 'duration': 1.0, 'lrc': 'B'},
+        {'time': 8.0, 'duration': 1.0, 'lrc': 'B backing', 'isBG': true},
+      ],
+    });
+    await _snapshot(tester, 500);
+    expect(_lyric('A'), findsOneWidget);
+    await _snapshot(tester, 2000);
+    expect(find.byType(LyricInterludeDots), findsOneWidget);
+    for (var position = 7700; position <= 8050; position += 10) {
+      await _snapshot(tester, position.toDouble());
+      expect(_lyric('A'), findsNothing, reason: 'position=$position');
+      if (position < 7730) {
+        expect(find.byType(LyricInterludeDots), findsOneWidget);
+      } else {
+        expect(find.byType(LyricInterludeDots), findsNothing);
+        expect(_lyric('B'), findsOneWidget);
+        expect(_lyric('B backing'), findsOneWidget);
+      }
+    }
+    // Re-entering the gap and seeking back must not retain the preview.
+    await _snapshot(tester, 2000);
+    expect(find.byType(LyricInterludeDots), findsOneWidget);
+    await _snapshot(tester, 7800);
+    expect(_lyric('B'), findsOneWidget);
+    await _snapshot(tester, 500);
+    expect(_lyric('A'), findsOneWidget);
+    expect(_lyric('B'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'paused waiting freezes and normal snapshots retain the native phase',
