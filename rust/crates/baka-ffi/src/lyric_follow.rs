@@ -127,17 +127,6 @@ impl Follow {
             });
         let interlude = interval.is_some();
         self.interval = interval;
-        // Release ink and scroll towards the upcoming vocal in the same frame.
-        // Waiting for that vocal to become hot makes gaps look like a serial
-        // fade-then-scroll. Long interludes retain their existing waiting anchor
-        // until the native interval exits; membership stays tied to vocal time.
-        if !interlude && self.buffered.iter().all(|active| !active) {
-            self.anchor = self
-                .groups
-                .iter()
-                .position(|group| group.start >= time)
-                .unwrap_or(self.groups.len() - 1);
-        }
         if seek || previous_anchor != self.anchor || interlude != self.interlude {
             if seek || interlude {
                 self.stiffness = 90.;
@@ -697,48 +686,12 @@ mod tests {
         let mut state = timeline(&[[1., 2., 0., 1.], [3., 4., 0., 3.]]);
         assert_eq!(frame(&mut state, 0., false).0, 0);
         assert_eq!(frame(&mut state, 1., false).1, [3, 0]);
-        assert_eq!(frame(&mut state, 2., false).0, 1);
+        assert_eq!(frame(&mut state, 2., false).0, 0);
         assert_eq!(frame(&mut state, 2.5, true).0, 1);
         assert_eq!(frame(&mut state, 2.5, true).1, [0, 0]);
         assert_eq!(frame(&mut state, 3., false).0, 1);
         assert_eq!(frame(&mut state, 1., false).0, 0);
         assert_eq!(frame(&mut state, 20., false).0, 1);
-    }
-    #[test]
-    fn release_scrolls_during_the_gap_without_activating_the_next_vocal() {
-        for gap in [0.1, 0.5, 1., 3.9] {
-            let next = 1. + gap;
-            let mut state = timeline(&[[0., 1., 0., 0.], [next, next + 1., 0., next]]);
-            frame(&mut state, 0.9, false);
-            let release = frame(&mut state, 1., false);
-            assert_eq!(release.0, 1, "gap={gap}");
-            assert_eq!(release.1, [0, 0]);
-            assert!(release.2[1] > 90.);
-            assert!(state.interval.is_none());
-            assert_eq!(frame(&mut state, next - 0.001, false).1, [0, 0]);
-            assert_eq!(frame(&mut state, next, false).1, [0, 3]);
-            assert_eq!(frame(&mut state, next + 1., false).0, 1);
-            assert_eq!(frame(&mut state, 0.5, false).0, 0);
-        }
-    }
-    #[test]
-    fn waiting_exit_scrolls_before_the_next_vocal_but_not_during_the_wait() {
-        let mut state = timeline(&[[0., 1., 0., 0.], [8., 9., 0., 8.]]);
-        frame(&mut state, 0.9, false);
-        assert_eq!(frame(&mut state, 1., false).0, 0);
-        assert!(state.interval.is_some());
-        for time in [2., 3., 4., 5., 6., 7., 7.72] {
-            assert_eq!(frame(&mut state, time, false).0, 0);
-            assert!(state.interval.is_some());
-        }
-        let exit = frame(&mut state, 7.74, false);
-        assert_eq!(exit.0, 1);
-        assert_eq!(exit.1, [0, 0]);
-        assert!(state.interval.is_none());
-        assert_eq!(frame(&mut state, 7.99, false).0, 1);
-        assert_eq!(frame(&mut state, 8., false).1, [0, 3]);
-        assert!(frame(&mut state, 2., true).1.iter().all(|flag| *flag == 0));
-        assert!(state.interval.is_some());
     }
     #[test]
     fn background_members_do_not_create_scroll_anchors_or_shorten_plain_main_lines() {

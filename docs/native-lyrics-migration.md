@@ -1,40 +1,5 @@
 # Native lyric migration
 
-## Overlapping release and auto-follow (2026-10-29)
-
-Rust's grouped follow timeline now advances the scroll anchor to the upcoming
-main group as soon as the previous vocal buffer releases during an ordinary
-gap. Previously, release ink began at the previous line's end while the scroll
-anchor remained there until the next vocal started, making the two animations
-appear serial. Flutter's existing release and velocity-preserving scroll
-springs now run together; upcoming rows are not marked hot or buffered early.
-Overlapping voices retain their buffer policy, and the final row stays anchored.
-
-Long interludes keep the waiting anchor while the native interval is present.
-At its exit, auto-follow advances immediately, overlapping the retained 250 ms
-waiting-presence fade instead of waiting for the next vocal. Explicit seeks,
-hidden-page restoration and reduced-motion snapping retain their existing paths.
-Desktop overlay vocal selection still uses its independent timeline.
-
-Host validation: all 18 Rust `lyric_follow` tests pass, including short-gap
-release, long-wait exit, overlap, seek and tempo cases. The Windows debug DLL
-was rebuilt for Flutter tests. Actual PlayerPage widget tests verify that scroll
-offset has advanced 100 ms into the outgoing opacity fade while the next row
-is still inactive, and that reduced motion snaps both effects. This is host
-test evidence; no new Android or Apple device/frame-time proof is claimed.
-
-`cargo test -p baka-ffi lyric_follow --lib`, `rustfmt --check --edition 2024
-rust/crates/baka-ffi/src/lyric_follow.rs` (from the repository root for rustfmt)
-and `dart analyze test/player_landscape_test.dart` pass. The six Flutter suites
-player_landscape, lyric_group_timeline, lyric_group_effect, lyric_scroll_timing,
-lyric_interlude_dots and desktop_lyric_interlude pass 86 tests with
-`--name "^(?!local listen)"`. The unrestricted run reports three local-home
-assertion failures (missing empty-home title, populated-home greeting and artist
-placeholder); `--plain-name "local listen"` reproduces all three independently
-of the new tests. Both runs reach teardown without completing and were stopped.
-Those homepage expectations remain unresolved and are excluded only from the
-reported passing run, not changed or marked skipped in source.
-
 ## App typography hierarchy with a shared release (2026-10-09)
 
 The accepted mobile presentation overrides PC's equal .618/.3 secondary alpha

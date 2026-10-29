@@ -10,7 +10,6 @@ import 'package:baka_music/features/local_music/local_listen_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/lyric/lyric_scroll_motion.dart';
 import 'package:baka_music/lyric/lyric_interlude_dots.dart';
-import 'package:baka_music/lyric/lyric_group_effect.dart';
 import 'package:baka_music/lyric/lyric_browse_scroll_controller.dart';
 import 'package:baka_music/player/now_playing_layout.dart';
 import 'package:baka_music/player/mini_lyric_preview.dart';
@@ -1394,84 +1393,6 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         },
       );
     }
-  }
-
-  for (final reduced in [false, true]) {
-    testWidgets('lyric release overlaps scroll reduced=$reduced', (
-      tester,
-    ) async {
-      addTearDown(tester.view.reset);
-      PlayerService.instance.currentTrack.value = Track(
-        platform: track.platform,
-        id: 101,
-        title: 'Release handoff fixture',
-        raw: {'lyric': '[0,1000]A(0,1000)\n[3000,1000]B(3000,1000)'},
-      );
-      addTearDown(() => PlayerService.instance.currentTrack.value = track);
-      await mount(tester, const Size(844, 390), animations: !reduced);
-      final pager = find.byWidgetPredicate(
-        (widget) =>
-            widget is PageView &&
-            widget.scrollDirection == Axis.horizontal &&
-            widget.key != const PageStorageKey('landscape-artwork-pages'),
-      );
-      tester.widget<PageView>(pager).controller!.jumpToPage(1);
-      await tester.pump();
-      final tiles = find.byType(LyricLineTile);
-      await waitFor(tester, tiles);
-      final clock = tester.widget<LyricLineTile>(tiles.first).clock;
-      final positions = StreamController<Duration>(sync: true);
-      final playing = StreamController<bool>(sync: true);
-      addTearDown(() async {
-        await positions.close();
-        await playing.close();
-      });
-      clock.bind(
-        positionStream: positions.stream,
-        playingStream: playing.stream,
-        initialPosition: const Duration(milliseconds: 900),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      final list = find.byWidgetPredicate(
-        (widget) =>
-            widget is ListView &&
-            widget.controller is LyricBrowseScrollController,
-      );
-      final scroll = tester.widget<ListView>(list).controller!;
-      final before = scroll.offset;
-      final a = find.byWidgetPredicate(
-        (widget) => widget is LyricLineTile && widget.line.text == 'A',
-      );
-      final b = find.byWidgetPredicate(
-        (widget) => widget is LyricLineTile && widget.line.text == 'B',
-      );
-      final effect = find.ancestor(
-        of: a,
-        matching: find.byType(LyricGroupEffect),
-      );
-      double alpha() => tester
-          .widget<Opacity>(
-            find.descendant(of: effect, matching: find.byType(Opacity)).first,
-          )
-          .opacity;
-      final activeAlpha = alpha();
-      positions.add(const Duration(seconds: 1));
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(scroll.offset, greaterThan(before));
-      expect(tester.widget<LyricLineTile>(a).isActive, isFalse);
-      expect(tester.widget<LyricLineTile>(b).isActive, isFalse);
-      if (reduced) {
-        expect(alpha(), closeTo(.2, .001));
-      } else {
-        expect(alpha(), inExclusiveRange(.2, activeAlpha));
-      }
-      expect(find.byType(LyricInterludeDots), findsNothing);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-    });
   }
 
   testWidgets('real hidden lyrics catch up before swipe and split-mode paint', (
