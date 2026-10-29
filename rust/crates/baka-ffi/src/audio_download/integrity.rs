@@ -17,6 +17,28 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, Str
         .transpose()
 }
 pub fn plan(status: u16, headers: &HeaderMap, existing: u64) -> Result<Plan, String> {
+    // A previous finalize failure can leave a complete partial. The error body
+    // describes the range failure, not media, and must never be appended.
+    if status == 416 && existing > 0 {
+        let range = header(headers, "content-range")?.unwrap_or("");
+        if range
+            .trim()
+            .strip_prefix("bytes */")
+            .and_then(|n| n.parse::<u64>().ok())
+            == Some(existing)
+        {
+            return Ok(Plan {
+                start: existing,
+                body: Some(0),
+                total: Some(existing),
+            });
+        }
+    }
+    if !matches!(status, 200 | 206) {
+        return Err(invalid(&format!(
+            "unexpected response status: HTTP {status}"
+        )));
+    }
     if let Some(content_type) = header(headers, "content-type")? {
         let kind = content_type
             .split(';')
@@ -61,9 +83,6 @@ pub fn plan(status: u16, headers: &HeaderMap, existing: u64) -> Result<Plan, Str
             body: length,
             total: length,
         });
-    }
-    if status != 206 {
-        return Err(invalid("unexpected response status"));
     }
     let range =
         header(headers, "content-range")?.ok_or_else(|| invalid("missing content range"))?;

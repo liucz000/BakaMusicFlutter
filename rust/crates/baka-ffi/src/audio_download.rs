@@ -246,10 +246,13 @@ async fn transfer(
             .map_err(|_| "audio partial open failed".into())
     })?;
     let mut received = 0u64;
-    while let Some(chunk) = wait(job, response.chunk())
-        .await?
-        .map_err(|_| "audio body failed")?
-    {
+    while response.status().as_u16() != 416 {
+        let Some(chunk) = wait(job, response.chunk())
+            .await?
+            .map_err(|_| "audio body failed")?
+        else {
+            break;
+        };
         check(job)?;
         job.guard.publish(|| {
             file.write_all(&chunk)
@@ -296,18 +299,52 @@ async fn transfer(
             } else {
                 corrected.with_file_name(format!("{stem} ({index}).{ext}"))
             };
-            let mut temporary =
-                tempfile::TempPath::try_from_path(part).map_err(|_| "audio finalize failed")?;
-            temporary.disable_cleanup(true); // Never erase a resumable partial on collision or I/O failure.
-            match temporary.persist_noclobber(&path) {
+            match persist_audio(part, &path) {
                 Ok(()) => {
                     *result = Some(Ok(path.to_string_lossy().into_owned()));
                     return Ok(());
                 }
-                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(_) => return Err("audio finalize failed".into()),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("audio finalize failed: {e}")),
             }
         }
         Err("audio filename collision limit".into())
     })
+}
+
+fn persist_audio(part: &Path, path: &Path) -> std::io::Result<()> {
+    let mut temporary = tempfile::TempPath::try_from_path(part)?;
+    temporary.disable_cleanup(true); // Keep resumable bytes on collision or I/O failure.
+    persist_audio_with(part, path, || {
+        temporary.persist_noclobber(path).map_err(|e| e.error)
+    })
+}
+
+fn persist_audio_with(
+    part: &Path,
+    path: &Path,
+    persist: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match persist() {
+        Ok(()) => return Ok(()),
+        // Android shared-storage FUSE can reject no-replace rename and links.
+        // Exclusive creation preserves collision safety without either operation.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::Unsupported
+            ) => {}
+        Err(e) => return Err(e),
+    }
+    let mut input = File::open(part)?;
+    let mut output = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let copied = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
+    drop(output);
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    // Publication succeeded; a cleanup failure must not trigger a duplicate retry.
+    let _ = std::fs::remove_file(part);
+    Ok(())
 }

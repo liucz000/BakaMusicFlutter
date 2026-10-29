@@ -19,3 +19,37 @@
 ## 变更历史
 
 2026-10-04，切片 137：将实际受管理音频 runner 接入原生任务下载，保留历史断点、校验和格式纠正行为；相关验证记录同步到本地音乐 IMPLEMENTATION.md。
+
+## Android shared-storage finalize compatibility (2026-10-29)
+
+User logs from 0.4.4+2007 contain SELinux `avc: denied { link }` on
+FUSE immediately before `audio finalize failed`. Later attempts fail status
+validation; the old message omits the HTTP code, so 416 is a plausible retry
+path rather than a confirmed status from this device.
+
+Publication first uses tempfile no-clobber persistence. PermissionDenied or
+Unsupported errors fall back to exclusive target creation and native copying
+of the already-validated download. This is online download publication, not
+local source importing. Existing names are never overwritten. Sync completes
+before reporting success or removing the partial. Copy/sync errors remove the
+new target and retain the partial. Cleanup failure after successful publication
+must not report failure and cause duplicate downloads. The fallback runs under
+the original task publication guard. Unlike rename, fallback copying is not
+atomic against process termination: interruption can leave an incomplete target;
+the retained partial can be retried under a collision-suffixed name.
+
+HTTP 416 is accepted only for a nonempty partial whose exact size matches
+`Content-Range: bytes */N`. Its error body and MIME type are not media and are
+not consumed. Final size and media signature checks still run before publication.
+Other rejected statuses now include the numeric HTTP code without logging source
+URLs or credentials. Signature detection remains format recognition, not a full
+decoder integrity check.
+
+Validation: `cargo test -p baka-ffi --lib` passed 329 tests (5 ignored).
+The audio suite covers permission-denied fallback, collisions, failed target
+creation, valid/invalid complete partials, 416 error-body exclusion and HTTP 403
+diagnostics. `cargo check -p baka-ffi --target aarch64-linux-android` passed with
+NDK 29 target CC/AR configured as in the build script. The verify-security
+scanner does not recognize Rust (0 files); manual review checked exclusive
+creation, partial retention, error cleanup and publication-guard boundaries.
+Android shared-storage/device verification is still pending.

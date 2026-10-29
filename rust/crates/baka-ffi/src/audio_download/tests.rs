@@ -129,3 +129,105 @@ fn task_transfer_resumes_redirects_and_publishes_without_clobbering() {
         stop.send(()).unwrap();server.await.unwrap();
     });
 }
+
+#[test]
+fn link_denied_fallback_preserves_existing_files_and_resumable_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let part = directory.path().join("song.part");
+    let path = directory.path().join("song.flac");
+    let denied = || Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    std::fs::write(&part, b"fLaCpayload").unwrap();
+    std::fs::write(&path, b"original").unwrap();
+    assert_eq!(
+        persist_audio_with(&part, &path, denied).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    assert_eq!(std::fs::read(&part).unwrap(), b"fLaCpayload");
+    let unavailable = directory.path().join("missing/song.flac");
+    assert!(persist_audio_with(&part, &unavailable, denied).is_err());
+    assert_eq!(std::fs::read(&part).unwrap(), b"fLaCpayload");
+    let published = directory.path().join("song (1).flac");
+    persist_audio_with(&part, &published, denied).unwrap();
+    assert_eq!(std::fs::read(published).unwrap(), b"fLaCpayload");
+    assert!(!part.exists());
+}
+
+#[test]
+fn response_status_is_actionable_and_416_requires_an_exact_nonempty_partial() {
+    let mut headers = HeaderMap::new();
+    headers.insert("content-type", HeaderValue::from_static("text/html"));
+    headers.insert("content-range", HeaderValue::from_static("bytes */1000"));
+    let plan = integrity::plan(416, &headers, 1000).unwrap();
+    integrity::complete(&plan, 0, 1000).unwrap();
+    assert!(integrity::complete(&plan, 1, 1001).is_err());
+    assert!(integrity::plan(416, &headers, 999).is_err());
+    assert!(integrity::plan(416, &headers, 0).is_err());
+    headers.remove("content-range");
+    assert!(integrity::plan(416, &headers, 1000).is_err());
+    assert_eq!(
+        integrity::plan(403, &headers, 0).err().unwrap(),
+        "audio_download_integrity: unexpected response status: HTTP 403"
+    );
+}
+
+#[test]
+fn complete_partial_is_published_on_416_without_consuming_the_error_body() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let (_gate, mut owner, lease) = setup();
+        let guard = owner.claim_transfer(&lease).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("song.mp3");
+        let part =
+            integrity::part_path(&destination, guard.current_download().unwrap().identity().0)
+                .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app =
+            axum::Router::new().fallback(axum::routing::get(|headers: HeaderMap| async move {
+                assert_eq!(headers["range"], "bytes=11-");
+                axum::response::Response::builder()
+                    .status(416)
+                    .header("content-range", "bytes */11")
+                    .header("content-type", "text/html")
+                    .body(axum::body::Body::from("<html>range error</html>"))
+                    .unwrap()
+            }));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        // Valid media is recovered; a matching byte count alone cannot publish HTML.
+        for (bytes, expected) in [
+            (b"fLaCpayload".as_slice(), "completed"),
+            (b"<html>error", "failed"),
+        ] {
+            std::fs::write(&part, bytes).unwrap();
+            assert_eq!(std::fs::metadata(&part).unwrap().len(), 11);
+            let started = command(
+                &rt,
+                &json!({"operation":"start", "taskLease":lease,
+                "source":{"url":format!("http://{address}/audio")}, "destination":destination}),
+                Some(&guard),
+            )
+            .unwrap();
+            let result = outcome(&rt, &lease, &started["id"]).await;
+            assert_eq!(result["state"], expected, "{result}");
+            if expected == "completed" {
+                assert_eq!(
+                    std::fs::read(result["filePath"].as_str().unwrap()).unwrap(),
+                    bytes
+                );
+                assert!(!part.exists());
+            } else {
+                assert!(
+                    result["error"]
+                        .as_str()
+                        .unwrap()
+                        .contains("unrecognized media signature")
+                );
+            }
+        }
+        server.abort();
+    });
+}
