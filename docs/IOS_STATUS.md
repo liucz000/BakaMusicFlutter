@@ -1,5 +1,17 @@
 # iOS 开发状态（持续更新）
 
+## 0.4.5+8 mobile release preparation (2026-10-30; CI pending)
+
+- This commit sets the requested 0.4.5 release version with build number 8.
+  Pushing the version change to main will trigger the existing Android ARM32 /
+  ARM64 and iOS unsigned IPA workflow; successful dual-platform builds publish
+  v0.4.5+8. No Apple build or published artifact is claimed at preparation time.
+- Includes the music-folder management redesign, 25 compatible pub upgrades,
+  Library overview scroll restoration and repaired playback regression fixtures.
+  Host validation and remaining dependency constraints are recorded in
+  DEPENDENCY_UPGRADE.md. Existing iOS provider/device acceptance and free-account
+  signing/renewal limitations remain open.
+
 ## Pulled revision regression repair (2026-10-30; host and Apple build verified; device gates pending)
 
 - Commit 43fe93b repairs the host validation harness for pulled revisions bb26cd0,
