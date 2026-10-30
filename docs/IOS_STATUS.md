@@ -1,13 +1,16 @@
 # iOS 开发状态（持续更新）
 
-## 0.4.5+8 mobile build (2026-10-30; pushed, CI results pending)
+## 0.4.5+8 mobile build (2026-10-30; Apple build passed, artifact quota blocks upload)
 
 - Version commit 2486eb0 is pushed to origin/main as 0.4.5+8.
   [Mobile release run 41013267313](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41013267313)
-  was triggered for that exact commit; the version job passed and both platform
-  build jobs started. The existing workflow builds Android ARM32 /
-  ARM64 and iOS unsigned IPA, then publishes v0.4.5+8 after both platforms succeed.
-  No successful Apple build or published artifact is claimed yet.
+  was triggered for that exact commit. iOS host checks, Rust slices, unsigned
+  device Release build, IPA audit and packaging passed. Uploading the IPA and
+  diagnostics failed with "Artifact storage quota has been hit"; the runner
+  reports usage is recalculated every 6-12 hours. Android was still building
+  when inspected. No downloadable 0.4.5 artifact or published release is claimed.
+  Next: free artifact storage or increase the account quota, then rerun failed
+  jobs after GitHub refreshes usage. Existing device/signing gates remain open.
 - Includes the music-folder management redesign, 25 compatible pub upgrades,
   Library overview scroll restoration and repaired playback regression fixtures.
   Host validation and remaining dependency constraints are recorded in
