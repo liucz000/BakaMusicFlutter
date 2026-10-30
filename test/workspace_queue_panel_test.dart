@@ -250,6 +250,25 @@ void main() {
 
   Future<void> viewOnline(WidgetTester tester) async {
     expect(find.byType(AlphabeticRail), findsNothing);
+    // Opening locates the playing row, which can scroll this header away.
+    // Return to the selector as a listener would before inspecting a draft.
+    final scroll = tester
+        .widget<CustomScrollView>(
+          find
+              .descendant(
+                of: find.byType(PlayerQueuePage),
+                matching: find.byType(CustomScrollView),
+              )
+              .first,
+        )
+        .controller!;
+    if (scroll.offset > 0) {
+      await tester.drag(
+        find.byKey(const PageStorageKey('queue-scroll')),
+        Offset(0, scroll.offset + 100),
+      );
+      await tester.pumpAndSettle();
+    }
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('workspace-queue-tabs')),
@@ -262,8 +281,11 @@ void main() {
 
   void widgetCase(String name, Future<void> Function(WidgetTester) body) =>
       testWidgets(name, (tester) async {
+        addTearDown(() async {
+          activeLanguage = 'zh-Hans';
+          await tester.binding.setSurfaceSize(null);
+        });
         await tester.runAsync(() => body(tester));
-        await tester.binding.setSurfaceSize(null);
       });
 
   widgetCase(

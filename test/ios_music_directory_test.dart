@@ -112,6 +112,7 @@ class Session extends Fake implements LocalMusicSession {
   Object? importError;
   final importStarted = Completer<void>();
   final imports = <(String, String)>[];
+  final previousDirectories = <String?>[];
   @override
   Future<void> selectSource(String id) async {
     selected = library.roots[id];
@@ -125,6 +126,7 @@ class Session extends Fake implements LocalMusicSession {
     String? previousDirectory,
   }) async {
     imports.add((grantRef, directory));
+    previousDirectories.add(previousDirectory);
     if (!importStarted.isCompleted) importStarted.complete();
     await importGate?.future;
     if (importError != null) throw importError!;
@@ -152,6 +154,116 @@ void main() {
   tearDown(
     () => messenger.setMockMethodCallHandler(IosMusicDirectory.channel, null),
   );
+  test(
+    'copy picker cancellation leaves the existing library untouched',
+    () async {
+      final session = Session();
+      response = null;
+      expect(
+        await IosMusicDirectory(session.library).chooseCopies(session),
+        isFalse,
+      );
+      expect(calls.single.method, 'pickMusicCopies');
+      expect(session.imports, isEmpty);
+      expect(session.library.bindings, isEmpty);
+      expect(
+        session.library.roots['s']!.grantRef,
+        '${IosMusicDirectory.prefix}$grant',
+      );
+    },
+  );
+
+  test(
+    'copied music imports through the session and carries container relocation',
+    () async {
+      final session = Session();
+      response = {
+        'directory': '/new-container/ImportedMusic',
+        'previousDirectory': '/old-container/ImportedMusic',
+      };
+      expect(
+        await IosMusicDirectory(session.library).chooseCopies(session),
+        isTrue,
+      );
+      expect(session.imports, [
+        (IosMusicDirectory.copiesRef, '/new-container/ImportedMusic'),
+      ]);
+      expect(session.previousDirectories, ['/old-container/ImportedMusic']);
+      expect(calls.map((call) => call.method), ['pickMusicCopies']);
+    },
+  );
+
+  test(
+    'copy and scan failures remain visible and do not replace original grants',
+    () async {
+      final session = Session();
+      messenger.setMockMethodCallHandler(IosMusicDirectory.channel, (_) async {
+        throw PlatformException(code: 'music_copy_failed');
+      });
+      await expectLater(
+        IosMusicDirectory(session.library).chooseCopies(session),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(session.imports, isEmpty);
+      messenger.setMockMethodCallHandler(
+        IosMusicDirectory.channel,
+        (_) async => {'directory': '/app/ImportedMusic'},
+      );
+      session.importError = StateError('scan_failed');
+      await expectLater(
+        IosMusicDirectory(session.library).chooseCopies(session),
+        throwsStateError,
+      );
+      expect(
+        session.library.roots['s']!.grantRef,
+        '${IosMusicDirectory.prefix}$grant',
+      );
+    },
+  );
+
+  test('malformed copy locations never start a scan', () async {
+    final session = Session();
+    for (final directory in [null, 12, 'relative/Music', '/app/\u0000Music']) {
+      response = {'directory': directory};
+      await expectLater(
+        IosMusicDirectory(session.library).chooseCopies(session),
+        throwsFormatException,
+      );
+    }
+    response = {
+      'directory': '/app/ImportedMusic',
+      'previousDirectory': 'relative',
+    };
+    await expectLater(
+      IosMusicDirectory(session.library).chooseCopies(session),
+      throwsFormatException,
+    );
+    expect(session.imports, isEmpty);
+  });
+
+  test('copied source restores without external grants and removal sends no native delete', () async {
+    final session = Session();
+    final copies = makeSource(ref: IosMusicDirectory.copiesRef);
+    session.library.roots['s'] = copies;
+    response = {'directory': '/app/ImportedMusic'};
+    final access = IosMusicDirectory(session.library);
+    await access.restore(session);
+    expect(session.selected!.grantRef, IosMusicDirectory.copiesRef);
+    expect(session.library.bindings, ['/app/ImportedMusic']);
+    expect(calls.map((call) => call.method), [
+      'retainMusicDirectories',
+      'musicCopiesDirectory',
+    ]);
+    expect(calls.first.arguments, {'ids': []});
+    calls.clear();
+    await access.sourceRemoved(copies);
+    expect(
+      calls,
+      isEmpty,
+      reason: 'removal must not ask native code to delete copies',
+    );
+  });
+
   test(
     'picker diagnostics track native selection and bind without private data',
     () async {

@@ -13,6 +13,7 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/local_music_session.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_display_region.dart';
 import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
@@ -93,12 +94,12 @@ void main() {
   });
   tearDown(() => activeLanguage = 'zh-Hans');
 
-  Future<void> queue(WidgetTester tester, int count) async {
+  Future<void> queue(WidgetTester tester, int count, {int index = 0}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       'player.state.v1',
       jsonEncode({
-        'index': 0,
+        'index': index,
         'queue': List.generate(
           count,
           (i) => {
@@ -187,8 +188,18 @@ void main() {
   }
 
   queueWidgetTest(
-    'production local home starts silently and opens local queue without library initialization',
+    'production local home shares its library session and opens local queue without autoplay',
     (tester) async {
+      final storage = await Directory.systemTemp.createTemp('baka-home-queue-');
+      final session = await LocalMusicSession.open(
+        bridge: RustBridge.instance,
+        directory: storage.path,
+      );
+      addTearDown(() async {
+        await session.close();
+        session.dispose();
+        await storage.delete(recursive: true);
+      });
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         'player.state.v1',
@@ -211,7 +222,11 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(
-        const MiuixSystemTheme(child: MaterialApp(home: LocalStartupHome())),
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: LocalStartupHome(session: Future.value(session)),
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.byType(AndroidLocalMusicPage), findsNothing);
@@ -493,6 +508,76 @@ void main() {
   AutoScrollController controller(WidgetTester tester) =>
       tester.widget<CustomScrollView>(scroll).controller!
           as AutoScrollController;
+
+  for (final config in [
+    (const Size(390, 844), Brightness.light),
+    (const Size(844, 390), Brightness.dark),
+  ]) {
+    queueWidgetTest(
+      'first visible queue frame locates a distant current row and later edits preserve browsing $config',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        await queue(tester, 120, index: 97);
+        tester.view.physicalSize = config.$1;
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(
+          MiuixTheme(
+            data: MiuixThemeData.of(config.$2),
+            child: MaterialApp(
+              theme: ThemeData(brightness: config.$2),
+              home: const PlayerQueuePage(),
+            ),
+          ),
+        );
+        var revealed = false;
+        for (var frame = 0; frame < 100; frame++) {
+          final visibility = tester.widget<Visibility>(
+            find.ancestor(of: scroll, matching: find.byType(Visibility)).first,
+          );
+          if (visibility.visible) {
+            expect(
+              find.text('Queue 97').hitTestable(),
+              findsOneWidget,
+              reason:
+                  'the first painted list must already show the current row',
+            );
+            revealed = true;
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 2));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(
+          revealed,
+          isTrue,
+          reason: 'positioning must finish and reveal the queue',
+        );
+        await tester.pumpAndSettle();
+        controller(tester).jumpTo(0);
+        await tester.pumpAndSettle();
+        await PlayerService.instance.reorder(97, 96);
+        await tester.pumpAndSettle();
+        expect(controller(tester).offset, 0);
+        expect(find.text('Queue 0').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  queueWidgetTest(
+    'closing while initial queue positioning is pending is safe',
+    (tester) async {
+      await queue(tester, 120, index: 97);
+      await tester.pumpWidget(
+        const MiuixSystemTheme(child: MaterialApp(home: PlayerQueuePage())),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   (int, double) anchor(WidgetTester tester) {
     final top = tester.getTopLeft(scroll).dy;
     for (final entry in controller(tester).tagMap.entries) {

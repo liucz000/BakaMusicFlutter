@@ -1,5 +1,46 @@
 # iOS 开发状态（持续更新）
 
+## Pulled revision regression repair (2026-10-30; host verified, Apple build running)
+
+- This commit repairs the host validation harness for pulled revisions bb26cd0,
+  661f7d7, 499a62b, a650d03, b680853 and 01df016. LocalStartupHome accepts an
+  application-owned listening session, so its production home/queue return
+  journey runs against a real Rust library on Windows without invoking mobile
+  authorization. Default mobile runtime selection is unchanged.
+- Queue tests scroll back to the draft selector after automatic current-row
+  positioning; teardown restores language/surface state on failure. Shell
+  tests await SQLite query completion rather than relying only on fixed delays.
+  Added first-visible-frame coverage for a distant current row in portrait/light
+  and landscape/dark, preserving user browsing after reorder, and disposal while
+  initial positioning is pending. This verifies bb26cd0 and 661f7d7 on the host.
+- Copy-import adapter coverage now checks cancellation, container relocation,
+  platform/scan errors, malformed paths, restoration without external grants
+  and source removal without a native delete request. These tests exercise the
+  Dart/native protocol; they do not prove native filesystem copy rollback.
+- Windows / D:/flutter 3.47.7, Dart 3.13.5, Rust 1.99.0:
+  flutter test --no-pub over 17 affected regression files: 165 passed, including
+  playback loading, queue, cached header geometry and all three mandatory
+  navigation suites. The expanded run initially exposed a SQLite wait race;
+  after the harness repair the complete 17-file run passed. Logs are ignored:
+  build/pull-repaired-regressions.log. flutter analyze --no-pub lib test passes
+  with no issues; changed Dart files pass format checks. Whole-repository
+  analysis still reports eight info-level hints in unchanged third_party/just_audio.
+- cargo test -p baka-local-library --lib: 87 passed, 1 manual benchmark ignored;
+  cargo test -p baka-ffi --lib: 329 passed, 5 ignored. The two unchanged
+  video_download test-helper dead-code warnings remain. Python iOS host checks:
+  82 passed. git diff --check passes. These results supersede the failed host
+  verification recorded below; the newly added copied-music relocation test passes.
+- Dispatched [iOS build 41006286555](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41006286555)
+  for exact upstream revision 01df016fc463983dbdda91c0615523bda7347088.
+  Host contracts/locked dependencies/Dart checks passed; Rust slices and unsigned
+  device Release are building. This run does not contain this commit's local
+  harness changes. No push or Release publication was performed.
+- Swift/Xcode build outcome is pending. Native XCTest and signed-device copy
+  import, cancel, storage-full rollback, scanning/playback, lock-screen and
+  relaunch still require Apple/device execution. Provider parity and free-account
+  signing/renewal limitations remain open; host success is not device completion.
+
+
 ## Pulled revision host verification (2026-10-30; Apple/device gates pending)
 
 - Verified pulled revision 01df016 on Windows with shared D:/flutter, Flutter

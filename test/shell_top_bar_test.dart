@@ -64,9 +64,12 @@ search:async(q)=>({isEnd:true,data:[{id:q,title:'Result '+q}]})};
   Future<void> settle(WidgetTester tester) async {
     // Tab mounting schedules database work across several frame callbacks.
     for (var i = 0; i < 12; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+      await tester.runAsync(() async {
+        // Drain real SQLite work instead of assuming a fixed wall-clock delay
+        // is enough under concurrent native builds and widget test files.
+        await (await LibraryDb.open()).database.rawQuery('SELECT 1');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      });
       await tester.pump();
     }
     await tester.pumpAndSettle();

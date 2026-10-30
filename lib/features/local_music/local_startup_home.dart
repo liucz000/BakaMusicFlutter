@@ -4,6 +4,7 @@ import '../../widgets/workspace_upgrade_notice.dart';
 
 import '../../services/player_service.dart';
 import '../../services/local_music_runtime.dart';
+import '../../services/local_music_session.dart';
 import '../../ui/wallpaper/theme_wallpaper.dart';
 import 'local_workspace_mini_player.dart';
 import 'android_local_music_page.dart';
@@ -11,15 +12,21 @@ import 'local_workspace_shell.dart';
 import 'local_listen_page.dart';
 import 'local_settings_page.dart';
 
-/// Android local preview shell, sharing the application-lifetime player.
+/// Local workspace, sharing the application-lifetime player and library session.
 class LocalStartupHome extends StatefulWidget {
-  const LocalStartupHome({super.key});
+  const LocalStartupHome({super.key, this.session});
+
+  /// An application-owned session; otherwise use the shared mobile runtime.
+  /// The caller retains ownership when this page is disposed.
+  final Future<LocalMusicSession>? session;
   @override
   State<LocalStartupHome> createState() => _LocalStartupHomeState();
 }
 
 class _LocalStartupHomeState extends State<LocalStartupHome> {
   int _searchRequest = 0;
+  Future<LocalMusicSession> get _session =>
+      widget.session ?? LocalMusicRuntime.open();
   @override
   Widget build(BuildContext context) {
     final player = PlayerService.instance;
@@ -35,7 +42,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
           pageBuilder: (context, index, select) => switch (index) {
             0 => LocalListenPage(
               upgradeNotice: const WorkspaceUpgradeNotice(),
-              session: LocalMusicRuntime.open(),
+              session: _session,
               onOpenLibrary: () => select(1),
               onSearchLibrary: () {
                 setState(() => _searchRequest++);
@@ -52,7 +59,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                 }
               },
               onPlayQueue: (tracks) async {
-                final session = await LocalMusicRuntime.open();
+                final session = await _session;
                 if (!context.mounted) return;
                 final player = PlayerService.instance;
                 player.setLocalMediaResolver(session.resolver);
@@ -62,7 +69,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                 }
               },
               onAddDirectory: () async {
-                final session = await LocalMusicRuntime.open();
+                final session = await _session;
                 if (!context.mounted) return;
                 select(1);
                 await WidgetsBinding.instance.endOfFrame;
