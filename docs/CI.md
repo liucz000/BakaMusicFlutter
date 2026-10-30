@@ -20,7 +20,7 @@ Release 附件固定为下列文件，`VERSION` 包含 build number（例如 `0.
 
 ```text
 BakaMusic-VERSION-arm64-v8a-release.apk
-BakaMusic-VERSION-x86_64-release.apk
+BakaMusic-VERSION-armeabi-v7a-release.apk
 BakaMusic-VERSION-unsigned.ipa
 SHA256SUMS
 ```
@@ -74,3 +74,9 @@ actionlint -shellcheck=
 ```
 
 Windows 使用共享 `D:\flutter`；云端使用核对 revision 的固定 SDK。Android/Linux 由 build-release.ps1 明确配置 NDK Rust linker，不依赖被忽略的本机 Cargo 配置。
+
+## Android 发布架构（2026-10-30）
+
+GitHub Actions 仅构建 ARM32（`armeabi-v7a`）与 ARM64（`arm64-v8a`）拆分 APK；不再提供 x86/x86_64。Rust 目标、NDK 编译器、原生库缓存及 ELF32/ELF64 校验、Flutter 打包和 Release 附件白名单同步使用这两个 ARM ABI。x86_64 仅保留显式本地模拟器开发入口。
+
+本次本地验证：`python -m unittest discover -s scripts -p test_mobile_ci.py -q`（21 项通过）；工作流 YAML 解析、发布 PowerShell 语法检查通过；Rust 1.99.0 / NDK 29.0.14206865 下 `cargo +1.99.0 check --manifest-path rust/Cargo.toml -p baka-ffi --locked --target armv7-linux-androideabi` 通过（含重新生成的 QuickJS 绑定）。未触发远端 Actions，未执行完整 APK 打包或 ARM32 设备运行验证。

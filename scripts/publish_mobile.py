@@ -16,7 +16,7 @@ def prepare_assets(source, destination, version):
     expected = {
         "android": {
             f"BakaMusic-{version}-arm64-v8a-release.apk",
-            f"BakaMusic-{version}-x86_64-release.apk",
+            f"BakaMusic-{version}-armeabi-v7a-release.apk",
         },
         "ios": {f"BakaMusic-{version}-unsigned.ipa"},
     }
@@ -89,7 +89,7 @@ def publish(assets, version, *, run=subprocess.run):
                 f"BakaMusic {version}",
                 "--generate-notes",
                 "--notes",
-                "Android: arm64-v8a / x86_64 APK. Check signing status in the build artifact name.\n"
+                "Android: armeabi-v7a / arm64-v8a APK. Check signing status in the build artifact name.\n"
                 "iOS: unsigned IPA; sign with your own Apple account before installation.\n"
                 "Verify downloads against SHA256SUMS. See docs/IOS_SELF_SIGNING.md.",
             ],

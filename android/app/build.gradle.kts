@@ -109,10 +109,9 @@ android {
         jniLibs {
             // Distribution APKs favour download size over direct mmap of .so.
             useLegacyPackaging = true
-            // The Rust bridge is intentionally built for the two 64-bit ABIs.
-            // Drop transitive plugin binaries for unsupported 32-bit ABIs so a
-            // package never advertises an ABI on which libbaka_ffi is missing.
-            excludes += setOf("lib/armeabi-v7a/**", "lib/x86/**")
+            // ARM32 is supported by the release Rust bridge. Keep x86 excluded;
+            // x86_64 remains available for explicit local emulator builds.
+            excludes += setOf("lib/x86/**")
         }
     }
 }

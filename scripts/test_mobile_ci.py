@@ -99,7 +99,7 @@ class NativeLibraryCacheTests(unittest.TestCase):
         self.toolchain = "a" * 24
         for abi, machine in ci.NATIVE_LIBRARIES.items():
             data = bytearray(64)
-            data[:7] = b"\x7fELF\x02\x01\x01"
+            data[:7] = b"\x7fELF" + bytes((1 if abi == "armeabi-v7a" else 2, 1, 1))
             data[18:20] = machine.to_bytes(2, "little")
             path = self.library(abi)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -152,9 +152,21 @@ class NativeLibraryCacheTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    def test_wrong_elf_class_is_rejected_for_each_arm_abi(self):
+        for abi in ci.NATIVE_LIBRARIES:
+            with self.subTest(abi=abi):
+                path = self.library(abi)
+                original = path.read_bytes()
+                data = bytearray(original)
+                data[4] = 2 if data[4] == 1 else 1
+                path.write_bytes(data)
+                with self.assertRaisesRegex(ValueError, "invalid " + abi):
+                    self.record()
+                path.write_bytes(original)
+
     def test_missing_wrong_arch_and_truncated_libraries_are_rejected(self):
         self.record()
-        self.library().write_bytes(self.library("x86_64").read_bytes())
+        self.library().write_bytes(self.library("armeabi-v7a").read_bytes())
         with self.assertRaisesRegex(ValueError, "invalid arm64"):
             self.verify()
         self.library().write_bytes(b"\x7fELF")
@@ -169,7 +181,7 @@ class ReleaseTests(unittest.TestCase):
     def make_inputs(self, root):
         import hashlib
         for platform, suffixes in {
-            'android': ['arm64-v8a-release.apk', 'x86_64-release.apk'],
+            'android': ['arm64-v8a-release.apk', 'armeabi-v7a-release.apk'],
             'ios': ['unsigned.ipa'],
         }.items():
             folder = root / platform / 'nested'
@@ -211,6 +223,17 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.prepare_assets(root / 'input', root / 'assets', '1.2.3+4')
                 self.assertFalse((root / 'assets').exists())
+
+    def test_old_x86_release_package_is_rejected(self):
+        import publish_mobile as release
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_inputs(root / 'input')
+            apk = next((root / 'input/android').rglob('*armeabi-v7a-release.apk'))
+            apk.rename(apk.with_name(apk.name.replace('armeabi-v7a', 'x86_64')))
+            with self.assertRaisesRegex(ValueError, "Unexpected android package set"):
+                release.prepare_assets(root / 'input', root / 'assets', '1.2.3+4')
+            self.assertFalse((root / 'assets').exists())
 
     def test_release_draft_upload_publish_order_and_prerelease(self):
         import publish_mobile as release

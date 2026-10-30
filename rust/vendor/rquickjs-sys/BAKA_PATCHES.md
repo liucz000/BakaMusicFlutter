@@ -37,3 +37,21 @@ warm builds rebuild the engine when this extension changes.
 Host tests cover delayed/settled/shared promises, timers, concurrent subscribers,
 HTTP header/body cancellation, background work and shutdown. Apple compilation
 and actual-device verification remain separate release gates.
+
+## Android ARM32 release target (2026-10-30)
+
+`armv7-linux-androideabi.rs` is regenerated from the vendored QuickJS
+headers with bindgen 0.72.1 and Android NDK 29.0.14206865, targeting
+`armv7a-linux-androideabi24` with the NDK sysroot. QuickJS uses 32-bit NaN
+boxing on this target; the 64-bit Android bindings cannot be reused. The
+upstream ARMv7 Linux bindings also have an outdated `JS_NewArrayBuffer`
+signature, so copying them is insufficient. The release script builds ARMv7
+API 24 alongside ARM64, replacing x86_64 release packages.
+
+To regenerate, use an isolated copy of this crate with `--features
+update-bindings --target armv7-linux-androideabi`, the NDK CC/AR and
+`LIBCLANG_PATH`, and `BINDGEN_EXTRA_CLANG_ARGS` containing
+`--target=armv7a-linux-androideabi24 --sysroot=<NDK>/toolchains/llvm/prebuilt/<host>/sysroot`
+and `-resource-dir=<NDK>/toolchains/llvm/prebuilt/<host>/lib/clang/21`.
+Copy back only the generated target binding; CI uses this bundled binding
+and does not require bindgen at build time.

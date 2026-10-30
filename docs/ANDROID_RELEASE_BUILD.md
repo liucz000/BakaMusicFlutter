@@ -50,12 +50,11 @@ R8 裁剪的 arm64 APK。连续 10 次冷启动完成，`appRunApp` 为 332–42
 | Android | R8 代码裁剪/优化/混淆、资源裁剪、优化版 ProGuard 默认规则 |
 | APK 压缩 | SO/DEX 使用压缩打包；release APK 全条目 DEFLATE level 9，保留必要 STORE 例外 |
 | Rust | `opt-level=3`、fat LTO、单 codegen unit、`panic=abort`、关闭增量编译 |
-| Native | 仅交付 `arm64-v8a` 与 `x86_64`，APK 按 ABI 拆分，保留独立符号文件 |
+| Native | 仅交付 `armeabi-v7a` 与 `arm64-v8a`，APK 按 ABI 拆分，保留独立符号文件 |
 | 构建 | Gradle 并行执行、构建缓存、文件系统监听 |
 | 归档 | 双 ABI APK、Dart/R8/Rust/native 符号、构建清单、SHA-256 校验清单 |
 
-`armeabi-v7a` 和 `x86` 不在发布 ABI 中，因为应用依赖的 `libbaka_ffi.so` 只构建
-64 位版本。构建脚本会同时生成两个完整 ABI 的 Rust 库，避免产物声明了某个 ABI、
+`x86` 和 `x86_64` 不在发布 ABI 中；正式发布仅构建 ARM32 与 ARM64 的 `libbaka_ffi.so`。构建脚本会同时生成两个完整 ABI 的 Rust 库，避免产物声明了某个 ABI、
 运行时却缺少 Rust FFI 的情况。
 
 ## 全包压缩
@@ -118,7 +117,7 @@ CI 可直接设置以下变量：
 
 ## 一键构建
 
-生成 arm64-v8a 与 x86_64 两个独立 APK（不生成 AAB）：
+生成 armeabi-v7a 与 arm64-v8a 两个独立 APK（不生成 AAB）：
 
 ```powershell
 pwsh ./scripts/build-release.ps1
@@ -153,7 +152,7 @@ pwsh ./scripts/build-release.ps1 -SkipChecks -AllowUnsigned
 artifacts/release/VERSION-TIMESTAMP/
 ├─ packages/
 │  ├─ BakaMusic-VERSION-arm64-v8a-release.apk
-│  ├─ BakaMusic-VERSION-x86_64-release.apk
+│  ├─ BakaMusic-VERSION-armeabi-v7a-release.apk
 │  └─ SHA256SUMS
 ├─ dart-symbols/              # flutter symbolize 使用
 ├─ symbols/
@@ -173,7 +172,7 @@ artifacts/release/VERSION-TIMESTAMP/
 1. 更新 `pubspec.yaml` 中的 `version` 和 build number；
 2. 确认 `build-manifest.json` 中 `signed = true`、`r8Minified = true`、`resourcesShrunk = true`；
 3. 对 `packages/` 执行 `apksigner verify --verbose --print-certs`；
-4. 在 arm64 真机和 x86_64 模拟器分别做启动、播放、后台通知、插件和歌词回归；
+4. 在 ARM32 和 ARM64 设备分别做启动、播放、后台通知、插件和歌词回归；
 5. 保留该版本的 `SHA256SUMS` 及全部符号目录。
 
 ## 兼容性说明

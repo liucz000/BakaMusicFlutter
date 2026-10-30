@@ -140,10 +140,10 @@ $api = 24
 $env:ANDROID_NDK_HOME = $ndkRoot
 $env:CC_aarch64_linux_android = Join-Path $toolchain "aarch64-linux-android$api-clang$commandSuffix"
 $env:AR_aarch64_linux_android = $archiver
-$env:CC_x86_64_linux_android = Join-Path $toolchain "x86_64-linux-android$api-clang$commandSuffix"
-$env:AR_x86_64_linux_android = $archiver
+$env:CC_armv7_linux_androideabi = Join-Path $toolchain "armv7a-linux-androideabi$api-clang$commandSuffix"
+$env:AR_armv7_linux_androideabi = $archiver
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $env:CC_aarch64_linux_android
-$env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $env:CC_x86_64_linux_android
+$env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER = $env:CC_armv7_linux_androideabi
 
 $reuseNative = $false
 if ($UseCachedRustLibraries -and -not $Clean) {
@@ -162,13 +162,13 @@ if (-not $reuseNative) {
         'build', '-p', 'baka-ffi', '--release', '--locked',
         '--timings',
         '--target', 'aarch64-linux-android',
-        '--target', 'x86_64-linux-android'
+        '--target', 'armv7-linux-androideabi'
     ) $RustRoot
 
     $jniRoot = Join-Path $AndroidRoot 'app/src/main/jniLibs'
     foreach ($native in @(
         @{ Target = 'aarch64-linux-android'; Abi = 'arm64-v8a' },
-        @{ Target = 'x86_64-linux-android'; Abi = 'x86_64' }
+        @{ Target = 'armv7-linux-androideabi'; Abi = 'armeabi-v7a' }
     )) {
         $source = Join-Path $RustRoot "target/$($native.Target)/release/libbaka_ffi.so"
         $destinationDirectory = Join-Path $jniRoot $native.Abi
@@ -181,7 +181,7 @@ if (-not $reuseNative) {
 
 $commonFlutterArguments = @(
     '--release', '--no-pub',
-    '--target-platform', 'android-arm64,android-x64',
+    '--target-platform', 'android-arm,android-arm64',
     '--tree-shake-icons'
 )
 if (-not $DisableDartObfuscation) {
@@ -194,7 +194,7 @@ $packageDirectory = Join-Path $releaseRoot 'packages'
 $metadataDirectory = Join-Path $releaseRoot 'symbols'
 New-Item -ItemType Directory -Path $packageDirectory, $metadataDirectory -Force | Out-Null
 
-foreach ($abi in @('arm64-v8a', 'x86_64')) {
+foreach ($abi in @('arm64-v8a', 'armeabi-v7a')) {
     $source = Join-Path $ProjectRoot "build/app/outputs/flutter-apk/app-$abi-release.apk"
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release APK: $source" }
     Copy-Item -LiteralPath $source -Destination (Join-Path $packageDirectory "BakaMusic-$version-$abi-release.apk") -Force
@@ -230,7 +230,7 @@ if ($LASTEXITCODE -ne 0) { $gitRevision = 'uncommitted' }
     resourcesShrunk = $true
     apkCompression = 'deflate-9-except-resource-table-and-art-profiles'
     ndk = $ndkRoot
-    abis = @('arm64-v8a', 'x86_64')
+    abis = @('arm64-v8a', 'armeabi-v7a')
     packages = @($packages.Name)
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $releaseRoot 'build-manifest.json') -Encoding utf8NoBOM
 

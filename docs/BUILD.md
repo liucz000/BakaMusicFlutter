@@ -7,8 +7,8 @@
 | 平台 | 架构 | 当前状态 | 可交付产物 |
 | --- | --- | --- | --- |
 | Android | ARM64 (`arm64-v8a`) | 已接通并验证 | 对应 ABI 的独立 APK |
-| Android | x86_64 (`x86_64`) | 已接通并验证，主要用于模拟器 | 对应 ABI 的独立 APK |
-| Android | ARMv7 (`armeabi-v7a`) | 不支持，缺少 Rust FFI `.so` | 无 |
+| Android | x86_64 (`x86_64`) | 仅保留本地模拟器开发，不再作为 GitHub Release 产物 | 本地开发 APK |
+| Android | ARMv7 (`armeabi-v7a`) | 发布脚本构建对应 Rust FFI；设备验证单独进行 | 对应 ABI 的独立 APK |
 | Android | x86 (`x86`) | 不支持，缺少 Rust FFI `.so` | 无 |
 | Windows | x64 | Rust FFI 可编译，但仓库未提交 `windows/` 工程 | 需完成平台接入后才能生成 EXE 目录 |
 | Windows | ARM64 | 未接入 | 无 |
@@ -197,11 +197,11 @@ build/app/outputs/flutter-apk/app-x86_64-release.apk
 
 - 真机通常安装 `app-arm64-v8a-release.apk`
 - x86_64 Android 模拟器安装 `app-x86_64-release.apk`
-- 不要加入 `android-arm`，项目当前没有 `armeabi-v7a/libbaka_ffi.so`
+- ARM32 发布使用 `scripts/build-release.ps1`，它会构建 `armeabi-v7a/libbaka_ffi.so`；上述双 64 位命令仅用于本地开发。
 
 ### 4.6 规范 Release 产物
 
-使用 `pwsh ./scripts/build-release.ps1` 生成 ARM64 / x86_64 APK，不再生成 AAB。
+使用 `pwsh ./scripts/build-release.ps1` 生成 ARM32 / ARM64 APK（`armeabi-v7a` / `arm64-v8a`），不再生成 x86_64 APK 或 AAB。
 命名、归档目录和签名说明见 [Android Release 构建](ANDROID_RELEASE_BUILD.md)，
 三种移动包的自动发布规则见 [CI](CI.md)。
 

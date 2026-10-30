@@ -15,10 +15,11 @@ members = [
 
 # rquickjs-sys ships pre-generated QuickJS bindings only for the usual
 # targets; Android is not among them, and its bindgen fallback would generate
-# against host headers (wrong type layout). The vendored copy adds the two
-# android binding files, byte-identical to the musl ones (the QuickJS C API
-# surface has no libc-flavor-dependent content -- verified by diffing the
-# shipped gnu/musl pairs). Keep the vendor dir in sync when bumping rquickjs.
+# against host headers (wrong type layout). The vendored copy adds Android
+# ARM64/x86_64 LP64 bindings and ARMv7 EABI 32-bit NaN-boxing bindings
+# (LP64 from upstream Linux, ARMv7 regenerated with the Android NDK).
+# See vendor/rquickjs-sys/BAKA_PATCHES.md.
+# Keep the vendor dir in sync when bumping rquickjs.
 # iOS instead generates bindings using cc's actual Apple target/SDK flags;
 # see vendor/rquickjs-sys/build.rs and the plugin host's target dependency.
 [patch.crates-io]

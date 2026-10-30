@@ -85,7 +85,7 @@ def cache_identity(platform, intel):
         identity.update({
             "ndk": (ndk / "source.properties").read_text(),
             "clang": command([str(ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/clang"), "--version"]),
-            "api": 24, "targets": ["arm64-v8a", "x86_64"],
+            "api": 24, "targets": ["arm64-v8a", "armeabi-v7a"],
         })
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
     output({"fingerprint": digest})
@@ -93,7 +93,7 @@ def cache_identity(platform, intel):
 
 NATIVE_LIBRARIES = {
     "arm64-v8a": 183,
-    "x86_64": 62,
+    "armeabi-v7a": 40,
 }
 NATIVE_MANIFEST = "artifacts/android-native-cache.json"
 
@@ -119,7 +119,8 @@ def native_library_manifest(toolchain, root=ROOT):
     libraries = {}
     for abi, machine in NATIVE_LIBRARIES.items():
         data = (root / f"android/app/src/main/jniLibs/{abi}/libbaka_ffi.so").read_bytes()
-        if (len(data) < 20 or data[:7] != b"\x7fELF\x02\x01\x01"
+        elf_class = 1 if abi == "armeabi-v7a" else 2
+        if (len(data) < 20 or data[:7] != b"\x7fELF" + bytes((elf_class, 1, 1))
                 or int.from_bytes(data[18:20], "little") != machine):
             raise ValueError(f"Native cache contains an invalid {abi} ELF library")
         libraries[abi] = hashlib.sha256(data).hexdigest()
