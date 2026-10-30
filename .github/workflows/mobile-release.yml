@@ -42,19 +42,43 @@ jobs:
         id: version
         run: python3 scripts/ci_mobile.py version
   android:
-    needs: version
+    needs: [version, prepare-release]
     if: needs.version.outputs.build == 'true' && (inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'android')
     uses: ./.github/workflows/android-release.yml
+    permissions:
+      contents: write
     secrets: inherit
   ios:
-    needs: version
+    needs: [version, prepare-release]
     if: needs.version.outputs.build == 'true' && (inputs.platform == '' || inputs.platform == 'all' || inputs.platform == 'ios')
     uses: ./.github/workflows/ios-unsigned.yml
+    permissions:
+      contents: write
     with:
       include_intel_simulator: ${{ inputs.include_intel_simulator || false }}
 
+  prepare-release:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Create isolated draft Release for this workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/publish_mobile.py prepare
+
   release:
-    needs: [version, android, ios]
+    needs: [version, prepare-release, android, ios]
     if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -71,20 +95,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
-      - name: Download Android packages from this run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          artifact-ids: ${{ needs.android.outputs.artifact_id }}
-          path: artifacts/publish/input/android
-          merge-multiple: true
-      - name: Download iOS package from this run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          artifact-ids: ${{ needs.ios.outputs.artifact_id }}
-          path: artifacts/publish/input/ios
-          merge-multiple: true
-      - name: Verify packages and publish GitHub Release
+      - name: Verify this run's packages and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python3 scripts/publish_mobile.py
+        run: python3 scripts/publish_mobile.py finalize

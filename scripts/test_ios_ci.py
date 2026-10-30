@@ -14,23 +14,24 @@ class IosCiTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-    def test_manual_read_only_workflow_without_signing_secrets_or_publish(self):
+    def test_manual_draft_upload_without_apple_signing_secrets_or_publication(self):
         self.assertIn("  workflow_dispatch:", self.workflow)
         self.assertNotRegex(
             self.workflow,
             r"(?m)^  (?:push|pull_request|pull_request_target|release|schedule):",
         )
-        self.assertIn("permissions:\n  contents: read", self.workflow)
+        self.assertIn("permissions:\n  contents: write", self.workflow)
         self.assertIn("persist-credentials: false", self.workflow)
         for forbidden in (
             "secrets.",
-            "contents: write",
             "security import",
             "-exportArchive",
             "gh release",
             "macos-latest",
         ):
             self.assertNotIn(forbidden, self.workflow)
+        self.assertIn("publish_mobile.py upload --platform ios", self.workflow)
+        self.assertNotIn("publish_mobile.py finalize", self.workflow)
 
     def test_actions_and_flutter_are_immutable_and_runner_is_macos(self):
         actions = re.findall(r"uses:\s*(\S+)", self.workflow)
@@ -69,20 +70,20 @@ class IosCiTests(unittest.TestCase):
                 "flutter test --no-pub",
                 "bash scripts/build-ios.sh",
                 "bash scripts/package-ios-unsigned.sh",
-                "name: Upload unsigned IPA and checksum",
+                "name: Upload unsigned IPA directly to the draft GitHub Release",
             )
         ]
         self.assertEqual(positions, sorted(positions))
         self.assertIn("flutter analyze --no-pub lib test", self.workflow)
-        upload = self.workflow.split("name: Upload unsigned IPA and checksum", 1)[
+        upload = self.workflow.split("name: Upload unsigned IPA directly", 1)[
             1
         ].split("name: Save Cargo progress", 1)[0]
         self.assertNotIn("always()", upload)
-        self.assertIn("if-no-files-found: error", upload)
-        self.assertIn("compression-level: 0", upload)
-        self.assertIn(
-            "if: always()", self.workflow.split("name: Keep build diagnostics", 1)[1]
-        )
+        self.assertNotIn("continue-on-error", upload)
+        self.assertIn("publish_mobile.py upload --platform ios", upload)
+        diagnostics = self.workflow.split("name: Keep private build diagnostics", 1)[1]
+        self.assertIn("if: always()", diagnostics)
+        self.assertIn("continue-on-error: true", diagnostics)
 
     def test_diagnostics_keep_actual_versions_and_locks_not_entire_checkout(self):
         for text in (

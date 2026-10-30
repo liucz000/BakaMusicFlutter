@@ -3,13 +3,9 @@ name: Android release packages
 on:
   workflow_dispatch:
   workflow_call:
-    outputs:
-      artifact_id:
-        description: Exact package artifact from the successful build job
-        value: ${{ jobs.build.outputs.artifact_id }}
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -17,8 +13,6 @@ concurrency:
 
 jobs:
   build:
-    outputs:
-      artifact_id: ${{ steps.packages.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     defaults:
@@ -141,17 +135,14 @@ jobs:
             android/app/src/main/jniLibs/armeabi-v7a/libbaka_ffi.so
             artifacts/android-native-cache.json
           key: ${{ steps.native-libraries.outputs.cache-primary-key }}
-      - name: Upload packages and checksums
-        id: packages
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: android-${{ steps.version.outputs.version }}-signed-${{ steps.signing.outputs.signed }}-${{ github.run_number }}-${{ github.run_attempt }}
-          path: |
-            artifacts/release/**/packages/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-      - name: Upload private debugging symbols
+      - name: Upload packages directly to the draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANDROID_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: python3 scripts/publish_mobile.py upload --platform android
+      - name: Upload private debugging symbols (optional)
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: android-symbols-${{ steps.version.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}

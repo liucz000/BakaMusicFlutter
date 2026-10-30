@@ -1,5 +1,27 @@
 # iOS 开发状态（持续更新）
 
+## Direct Release handoff (2026-10-30; implemented locally, remote verification pending)
+
+- Reran failed jobs in mobile run 41013267313, attempt 3, for source 2486eb0.
+  Android ARM32/ARM64 APK compilation and iOS unsigned device Release build,
+  IPA audit and packaging passed again. Both package uploads and iOS diagnostics
+  failed because GitHub still reported Artifact storage quota exhaustion.
+  The run completed with failure at 14:56 UTC; no 0.4.5+8 download is claimed.
+- Replacing mandatory Actions Artifact package storage with an isolated draft
+  GitHub Release for each workflow run. Package checksums, source/run identity,
+  retry isolation and the combined-publication gate have host regression coverage.
+  Failed-job retries may reuse the same run's already successful platform output;
+  a final Release is still published only after both platforms succeed.
+  Private symbols/diagnostics remain optional Actions artifacts; quota failure
+  must not block installer delivery or publish diagnostics as Release assets.
+- Local validation: mobile CI Python tests 27 passed; all iOS script/package
+  tests 82 passed; actionlint 1.7.7 passes. The new handoff round-trip and rejection
+  paths are simulated; no remote upload recovery is claimed. See docs/CI.md for
+  handoff identity, checksum and private-diagnostics boundaries in this commit.
+- Remote validation awaits a user-requested push and a new workflow run.
+  Existing native XCTest/provider/device parity gates and free-account signing/
+  renewal limitations remain open. This change provides no device proof.
+
 ## 0.4.5+8 mobile build (2026-10-30; Apple build passed, artifact quota blocks upload)
 
 - Version commit 2486eb0 is pushed to origin/main as 0.4.5+8.

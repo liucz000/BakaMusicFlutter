@@ -1,5 +1,52 @@
 # Android / iOS 版本构建
 
+## 2026-10-30: Direct GitHub Release package storage
+
+This section supersedes the older mandatory Actions Artifact handoff below.
+Installer packages now bypass Actions Artifact storage quotas. No external
+storage account or additional upload secret is required; draft creation and
+package uploads use the repository GITHUB_TOKEN with contents: write only on
+jobs that need it. The version-check job remains read-only.
+
+The combined workflow creates an unpublished `ci-mobile-RUN_ID` Release targeting
+the exact source SHA. Android and iOS verify their exact expected package sets
+and SHA-256 checksums before uploading to that draft. Platform checksum files
+have distinct names (`android-SHA256SUMS`, `ios-SHA256SUMS`), preventing concurrent
+uploads from overwriting each other. Small allowlisted `android-build.json` and
+`ios-build.json` receipts record version, source SHA, workflow run/attempt and
+Android signing status. They contain no signing material or device identifiers.
+
+After BOTH platform jobs succeed, the final job downloads this run's packages,
+validates receipt identities and every package checksum again, and publishes the
+normal versioned Release. Final assets are the two APKs, unsigned IPA, combined
+`SHA256SUMS` and the two build receipts. The final upload does not use Actions
+artifacts. After successful publication the temporary draft is deleted. Existing
+version/tag/source-commit protections and prerelease detection remain in effect.
+
+A failed-jobs rerun can reuse a successful platform from an earlier attempt of
+the SAME workflow run and source SHA. Receipts from another run, SHA, version or
+future attempt are rejected. A failed platform/upload prevents final publication.
+Standalone and single-platform manual builds leave their installer downloads in
+the run-specific draft, visible to repository collaborators; they do not publish
+an incomplete mobile Release. Failed/cancelled runs retain drafts for inspection;
+maintainers may delete these unpublished drafts after collecting needed packages.
+
+Private Android symbols and iOS build diagnostics remain optional Actions
+artifacts for 14 days. Their upload steps use continue-on-error, so quota failure
+produces a warning and diagnostics may be unavailable, but installer delivery
+continues. Private diagnostics are never attached to public Releases.
+
+Local verification: `test_mobile_ci.py` (27 tests), all `test_ios_*.py` (82 tests),
+and actionlint 1.7.7 pass. New handoff tests simulate upload/download, checksum
+corruption, missing platforms, wrong source/run/version, future attempts,
+successful-platform reuse after a failed-jobs rerun, draft creation races and
+private-file exclusion. This is host evidence; the new remote handoff still
+requires a push and a new workflow run. Rerunning the old run alone uses its old
+workflow revision and cannot activate these changes. Its hosted runner files
+are not recoverable after the job ends, so installer packages must be rebuilt.
+
+## Earlier CI implementation notes
+
 入口为 `.github/workflows/mobile-release.yml`，Android 和 iOS 子工作流也支持独立手动运行。
 
 - 推送到 `main` 且 `pubspec.yaml` 的 `version` 相对 push 前实际变化时，自动构建两个平台。只修改依赖而不改版本会跳过构建。

@@ -2,10 +2,6 @@ name: iOS unsigned IPA
 
 on:
   workflow_call:
-    outputs:
-      artifact_id:
-        description: Exact IPA artifact from the successful build job
-        value: ${{ jobs.build.outputs.artifact_id }}
     inputs:
       include_intel_simulator:
         type: boolean
@@ -18,7 +14,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ios-unsigned-${{ github.ref }}
@@ -26,8 +22,6 @@ concurrency:
 
 jobs:
   build:
-    outputs:
-      artifact_id: ${{ steps.packages.outputs.artifact-id }}
     name: Device Release for user signing
     runs-on: macos-15
     timeout-minutes: 120
@@ -140,23 +134,17 @@ jobs:
           bash scripts/package-ios-unsigned.sh 2>&1 | tee build/ios-ci/package.log
           {
             echo '## Unsigned IPA prepared for user testing'
-            echo 'Download the ios-unsigned artifact and extract its outer ZIP.'
-            echo 'Verify the IPA using SHA256SUMS, then sign it on your own computer.'
+            echo 'Download the IPA from the final Release or the current build draft Release.'
+            echo 'Verify with SHA256SUMS (or ios-SHA256SUMS on the draft), then sign locally.'
             echo 'Apple build success is separate from simulator/device/signing verification.'
             echo 'See docs/IOS_SELF_SIGNING.md for testing and renewal notes.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload unsigned IPA and checksum
-        id: packages
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ios-unsigned-${{ steps.version.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
-          path: |
-            build/ios-unsigned/*.ipa
-            build/ios-unsigned/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
+      - name: Upload unsigned IPA directly to the draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/publish_mobile.py upload --platform ios
 
       - name: Save Cargo progress even after a later build failure
         if: always() && !cancelled() && steps.cargo.outcome == 'success'
@@ -168,9 +156,9 @@ jobs:
             ~/.cargo/git/checkouts
             build/ios-rust/cargo
           key: ${{ steps.cargo.outputs.cache-primary-key }}
-
-      - name: Keep build diagnostics and resolved lockfiles
+      - name: Keep private build diagnostics and resolved lockfiles (optional)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-build-diagnostics-${{ github.run_number }}-${{ github.run_attempt }}
