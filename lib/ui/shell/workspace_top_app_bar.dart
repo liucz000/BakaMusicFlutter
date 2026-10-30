@@ -114,6 +114,7 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _textMeasurements.clear();
     _measured = false;
   }
 
@@ -130,9 +131,16 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
     }
   }
 
+  final _textMeasurements =
+      <(String, TextStyle, TextScaler, TextDirection, Locale?), Size>{};
+
+  bool _measureScheduled = false;
+
   void _scheduleMeasure() {
-    if (_measured) return;
+    if (_measured || _measureScheduled) return;
+    _measureScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
       if (!mounted) return;
       void measure(GlobalKey k, Size? current, ValueSetter<Size> setter) {
         final ctx = k.currentContext;
@@ -218,11 +226,14 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
         .copyWith(inherit: false);
 
     // Resolve the same styles before Material can introduce different defaults.
-    // Measurements follow the actual nonlinear system scaler on every rebuild.
+    // Cache by all shaping inputs, including the nonlinear system scaler.
     final textScaler = MediaQuery.textScalerOf(context);
     final textDirection = Directionality.of(context);
     final locale = Localizations.maybeLocaleOf(context);
     Size measureText(String text, TextStyle style) {
+      final key = (text, style, textScaler, textDirection, locale);
+      final cached = _textMeasurements[key];
+      if (cached != null) return cached;
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
         textScaler: textScaler,
@@ -232,6 +243,9 @@ class _WorkspaceTopAppBarState extends State<WorkspaceTopAppBar>
       )..layout();
       final size = painter.size;
       painter.dispose();
+      // Bound memory when titles, themes or accessibility settings change.
+      if (_textMeasurements.length >= 6) _textMeasurements.clear();
+      _textMeasurements[key] = size;
       return size;
     }
 
