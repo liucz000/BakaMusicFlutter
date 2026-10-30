@@ -1,8 +1,8 @@
 # iOS 开发状态（持续更新）
 
-## Pulled revision regression repair (2026-10-30; host verified, Apple build running)
+## Pulled revision regression repair (2026-10-30; host and Apple build verified; device gates pending)
 
-- This commit repairs the host validation harness for pulled revisions bb26cd0,
+- Commit 43fe93b repairs the host validation harness for pulled revisions bb26cd0,
   661f7d7, 499a62b, a650d03, b680853 and 01df016. LocalStartupHome accepts an
   application-owned listening session, so its production home/queue return
   journey runs against a real Rust library on Windows without invoking mobile
@@ -30,12 +30,23 @@
   video_download test-helper dead-code warnings remain. Python iOS host checks:
   82 passed. git diff --check passes. These results supersede the failed host
   verification recorded below; the newly added copied-music relocation test passes.
-- Dispatched [iOS build 41006286555](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41006286555)
-  for exact upstream revision 01df016fc463983dbdda91c0615523bda7347088.
-  Host contracts/locked dependencies/Dart checks passed; Rust slices and unsigned
-  device Release are building. This run does not contain this commit's local
-  harness changes. No push or Release publication was performed.
-- Swift/Xcode build outcome is pending. Native XCTest and signed-device copy
+- [iOS build 41006286555](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41006286555)
+  succeeded for exact upstream revision 01df016fc463983dbdda91c0615523bda7347088.
+  Xcode 26.3 (17C529), iPhoneOS/simulator SDK 26.2, Rust 1.99.0 and Flutter
+  3.47.7 compiled ARM64 device/simulator Rust release slices, linked the device
+  application, audited/packaged and uploaded unsigned IPA 0.4.4+7. The runner's
+  host contracts, locked dependencies and Dart checks also passed. This is Apple
+  build/link evidence for the imported commits, not execution of local repair
+  commit 43fe93b's harness changes. No push or Release publication was performed.
+- Downloaded artifact 12956405358 and independently checked ZIP integrity,
+  SHA256SUMS/manifest agreement, exact clean source revision, version 0.4.4+7,
+  ARM64 executable, compiled copy-import error marker and packaged Info.plist:
+  LSSupportsOpeningDocumentsInPlace=true; UIFileSharingEnabled absent/false.
+  Manifest confirms rendererEnabled=false, requiresUserSigning=true and
+  deviceTested=false. IPA SHA-256:
+  b8de7861fd80b0e84bf18c664601e4a763d24188146efcd66638273a5c9e9a7d.
+  Ignored local audit: build/pull-ios-ipa-audit.json.
+- Native XCTest and signed-device copy
   import, cancel, storage-full rollback, scanning/playback, lock-screen and
   relaunch still require Apple/device execution. Provider parity and free-account
   signing/renewal limitations remain open; host success is not device completion.
