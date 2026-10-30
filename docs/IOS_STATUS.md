@@ -1,10 +1,11 @@
 # iOS 开发状态（持续更新）
 
-## 0.4.5+8 mobile build (2026-10-30; pushed, CI queued)
+## 0.4.5+8 mobile build (2026-10-30; pushed, CI results pending)
 
 - Version commit 2486eb0 is pushed to origin/main as 0.4.5+8.
   [Mobile release run 41013267313](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41013267313)
-  is queued for that exact commit. The existing workflow builds Android ARM32 /
+  was triggered for that exact commit; the version job passed and both platform
+  build jobs started. The existing workflow builds Android ARM32 /
   ARM64 and iOS unsigned IPA, then publishes v0.4.5+8 after both platforms succeed.
   No successful Apple build or published artifact is claimed yet.
 - Includes the music-folder management redesign, 25 compatible pub upgrades,
