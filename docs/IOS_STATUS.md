@@ -19,6 +19,12 @@
 - Release preparation: mobile CI host tests 21 passed; version gate reports
   build=true/version=0.4.5+8; flutter analyze --no-pub lib test found no issues.
 
+- Artifact recovery: after explicit user authorization, deleted all 42 old
+  repository Actions artifacts (1,769,222,993 bytes); API confirmed zero remaining.
+  Existing GitHub Releases remain present. Android also failed at artifact upload
+  with the same quota error. Reran failed jobs in run 41013267313, attempt 2;
+  queued successfully. Upload recovery awaits GitHub quota refresh and CI results.
+
 ## Pulled revision regression repair (2026-10-30; host and Apple build verified; device gates pending)
 
 - Commit 43fe93b repairs the host validation harness for pulled revisions bb26cd0,
