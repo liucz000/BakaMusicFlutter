@@ -60,6 +60,28 @@ class ControlledAudioPlayer extends AudioPlayer {
   }
 }
 
+class StalledLoadAudioPlayer extends ControlledAudioPlayer {
+  var loads = 0;
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    // Simulate a native load whose reply arrives even after stop.
+  }
+
+  @override
+  Future<Duration?> setAudioSource(
+    AudioSource audioSource, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+  }) async {
+    loads++;
+    if (loads == 1) return loaded.future;
+    return const Duration(minutes: 3);
+  }
+}
+
 class DurationAudioPlayer extends ControlledAudioPlayer {
   final durations = StreamController<Duration?>.broadcast(sync: true);
 
@@ -87,6 +109,33 @@ void main() {
     url: 'https://example.test/audio',
     headers: {'Referer': 'https://example.test'},
   );
+
+  test('timed out source releases loading and cannot start after retry', () async {
+    final player = StalledLoadAudioPlayer();
+    final handler = BakaAudioHandler(
+      audioPlayer: player,
+      sourceLoadTimeout: const Duration(milliseconds: 10),
+    );
+    try {
+      await expectLater(
+        handler.playTrack(track, source),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(player.stops, 1);
+      expect(player.plays, 0);
+      expect(handler.audioInfo.value['stage'], 'failed');
+      await handler.playTrack(track, source);
+      expect(player.plays, 1);
+      expect(handler.metadataTrack.value, track);
+      player.loaded.complete(const Duration(minutes: 3));
+      await Future<void>.delayed(Duration.zero);
+      expect(player.plays, 1);
+      expect(handler.audioInfo.value['stage'], 'ready');
+    } finally {
+      await handler.closeMediaArtwork();
+      await player.dispose();
+    }
+  });
 
   test(
     'load carries initial position and returns after issuing play',

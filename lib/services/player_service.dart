@@ -77,6 +77,8 @@ class QueueInsertionResult {
 /// 并把系统控制键（通知栏上一首/下一首、耳机线控）转给 [PlayerService]。
 class BakaAudioHandler extends BaseAudioHandler {
   final AudioPlayer player;
+  final Duration sourceLoadTimeout;
+  static const _controlTimeout = Duration(seconds: 5);
 
   /// 由 PlayerService 注入；系统控制键最终驱动队列。
   void Function()? onSkipNext;
@@ -263,7 +265,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   }
 
   Future<void> cancelPendingLoad() async {
-    if (_loadingSource) await player.stop();
+    if (_loadingSource) await player.stop().timeout(_controlTimeout);
   }
 
   void setVideoSuspended(bool value) {
@@ -287,7 +289,11 @@ class BakaAudioHandler extends BaseAudioHandler {
     _broadcastState(player.playerState);
   }
 
-  BakaAudioHandler({AudioPlayer? audioPlayer, this.mediaArtworkDirectory})
+  BakaAudioHandler({
+    AudioPlayer? audioPlayer,
+    this.mediaArtworkDirectory,
+    this.sourceLoadTimeout = const Duration(seconds: 30),
+  })
     : player = audioPlayer ?? MixingAudioPlayer() {
     player.playingStream.listen((playing) {
       if (_videoSuspended && playing) {
@@ -402,7 +408,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     final sourceEpoch = ++_sourceEpoch;
     _ac4Recovery = null;
     _recoveringAc4 = false;
-    await player.pause();
+    await player.pause().timeout(_controlTimeout);
     if (isCurrent != null && !isCurrent()) return;
     final item = MediaItem(
       id: source.url,
@@ -441,7 +447,10 @@ class BakaAudioHandler extends BaseAudioHandler {
       }
       final selected = await loadWithAudioCompatibility(
         source: preparedSource,
-        isCurrent: () => !_playerClosed && (isCurrent?.call() ?? true),
+        isCurrent: () =>
+            !_playerClosed &&
+            sourceEpoch == _sourceEpoch &&
+            (isCurrent?.call() ?? true),
         onAttempt: (attempt, reason) {
           audioInfo.value = {
             ...attempt.audioInfo,
@@ -450,10 +459,28 @@ class BakaAudioHandler extends BaseAudioHandler {
           };
         },
         load: (attempt) async {
-          await player.setAudioSource(
-            AudioSource.uri(Uri.parse(attempt.url), headers: attempt.headers),
-            initialPosition: initialPosition,
-          );
+          try {
+            await player.setAudioSource(
+              AudioSource.uri(Uri.parse(attempt.url), headers: attempt.headers),
+              initialPosition: initialPosition,
+            ).timeout(sourceLoadTimeout);
+          } on TimeoutException {
+            // Future.timeout does not cancel native work. Invalidate this
+            // source before releasing the native player and the serial tail.
+            if (sourceEpoch == _sourceEpoch) {
+              _sourceEpoch++;
+              try {
+                await player.stop().timeout(_controlTimeout);
+              } catch (_) {
+                // Preserve the load timeout; a stuck stop must not hold the
+                // queue forever either. A later selection can try again.
+              }
+            }
+            rethrow;
+          }
+          if (sourceEpoch != _sourceEpoch || !(isCurrent?.call() ?? true)) {
+            return;
+          }
           await _installApplePlaybackLease(preparedLease);
         },
       );
@@ -984,7 +1011,7 @@ class PlayerService {
   }
 
   Future<void> _silenceForSelection() => Future.wait<void>([
-    handler.player.pause(), // Issued before any provider/network work.
+    handler.player.pause().timeout(BakaAudioHandler._controlTimeout),
     handler.cancelPendingLoad(),
   ]);
   bool _videoActive = false;
