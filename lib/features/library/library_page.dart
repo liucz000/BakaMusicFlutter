@@ -56,6 +56,7 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   final _playlistTitleController = TextEditingController();
+  final _overviewScroll = ScrollController();
 
   List<Track> _favorites = const [];
   Set<(String, Object?)> _favoriteKeys = {};
@@ -113,6 +114,7 @@ class _LibraryPageState extends State<LibraryPage> {
     widget.tabNotifier.removeListener(_onTabChanged);
     PlayerService.instance.currentTrack.removeListener(_onCurrentTrackChanged);
     _playlistTitleController.dispose();
+    _overviewScroll.dispose();
     super.dispose();
   }
 
@@ -560,8 +562,9 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _overview(BuildContext context) {
     final theme = MiuixTheme.of(context);
-    // BISECT: bypass PullToRefresh
     return ListView.builder(
+      key: const PageStorageKey('library-overview'),
+      controller: _overviewScroll,
       padding: widget.padding.copyWith(
         left: 16,
         right: 16,
