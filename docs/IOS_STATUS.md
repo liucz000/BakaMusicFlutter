@@ -1,5 +1,29 @@
 # iOS 开发状态（持续更新）
 
+## Pulled revision host verification (2026-10-30; Apple/device gates pending)
+
+- Verified pulled revision 01df016 on Windows with shared D:/flutter, Flutter
+  3.47.7 / Dart 3.13.5. No iOS implementation change in this commit.
+- cargo test -p baka-local-library --lib: 87 passed, 1 manual benchmark ignored;
+  cargo build -p baka-ffi succeeded; cargo test -p baka-ffi --lib local_library:
+  58 passed, with two existing video_download test-helper dead-code warnings.
+  Flutter tests used the freshly rebuilt Windows DLL.
+- Python iOS host checks: 82 passed. Targeted Flutter analysis of the eight
+  changed Dart source/test files passed. Full flutter analyze returned eight
+  info-level findings in unchanged third_party/just_audio/lib/just_audio.dart.
+- Thirteen Flutter regression files, including the three required navigation
+  suites: 125 passed, 3 failed. queue_panel_test local-home case raises
+  local_music_mobile_only; workspace_queue_panel_test narrow large-text selector
+  misses hit testing, and its saved-online-queue case cannot find the tap target.
+  Whether these failures predate 01df016 has not been established. This is not
+  an all-green verification. Host log: build/pull-verification-tests.log (ignored).
+- Native Swift/Xcode build, XCTest, signed-device copy import, cancellation,
+  storage-full rollback, scanning/playback, lock-screen and relaunch remain
+  unverified here. Existing provider parity and free-account signing/renewal
+  limitations remain open. Next: resolve the three host regressions and execute
+  the pending Apple/device acceptance gates.
+
+
 ## Optional copy import (2026-10-30; implemented, Apple/device verification pending)
 
 - Added iOS-only Copy music into app in Music > More and Manage music directories.
