@@ -1,5 +1,6 @@
 // Track quality is request-scoped; global settings remain unchanged.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:baka_music/data/db/library_db.dart';
@@ -7,6 +8,7 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/playback_state_persistence.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/services/workspace_service.dart';
 import 'package:flutter/services.dart';
@@ -192,10 +194,17 @@ void main() {
     expect(audio.plays, 1);
     expect(service.position, const Duration(seconds: 42));
     expect(resolver.requests, hasLength(1));
-    final saved = (await SharedPreferences.getInstance()).getString(
-      'player.state.v1',
-    )!;
-    expect(saved, contains('42000'));
+    final prefs = await SharedPreferences.getInstance();
+    final saved = jsonDecode(
+      prefs.getString(PlaybackStatePersistence.prefsKey)!,
+    ) as Map<String, dynamic>;
+    final progress = jsonDecode(
+      prefs.getString(PlaybackStatePersistence.progressPrefsKey)!,
+    ) as Map<String, dynamic>;
+    // The queue checkpoint is reused while only progress changes. Its paired
+    // sidecar must contain the position and match this queue's checkpoint.
+    expect(progress['checkpointId'], saved['checkpointId']);
+    expect(progress['positionMs'], 42000);
     await policy.switchMode(WorkspaceMode.online);
     expect(audio.plays, 1); // Reentry is silent.
     starting = handler.play();

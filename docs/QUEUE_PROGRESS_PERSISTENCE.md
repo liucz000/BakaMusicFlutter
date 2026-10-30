@@ -1,5 +1,20 @@
 # Queue progress persistence (2026-10-19)
 
+## Workspace regression assertion update (2026-10-30)
+
+The workspace playback lifecycle regression still expected the full queue
+checkpoint to contain every new position. It now decodes the progress sidecar,
+checks its checkpoint ID against the saved queue, and verifies the 42-second
+position. Existing checks still verify silent online reentry, resume at that
+position, cancellation of stale resolution/load, and uninterrupted local playback.
+Production persistence and the storage format are unchanged.
+
+`flutter test --no-pub --concurrency=1 test/workspace_player_lifecycle_test.dart
+test/queue_progress_persistence_test.dart test/playback_state_persistence_test.dart
+test/playback_restore_test.dart test/workspace_queue_drafts_test.dart` passed all
+8 tests. Targeted static analysis and formatting passed. These are host results;
+device restart and platform storage verification remain separate.
+
 The two-second playback checkpoint previously serialized the complete queue
 through synchronous Rust FFI, even when only the position changed. This work
 removes that repeated queue traversal from the UI isolate. It addresses playback
