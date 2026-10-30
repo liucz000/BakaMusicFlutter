@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:baka_music/features/local_music/local_source_management_page.dart';
+import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
 import 'package:flutter/material.dart';
@@ -21,12 +22,19 @@ class Library extends Fake implements LocalLibraryService {
   final entries = [source('A'), source('B', availability: 'offline')];
   int missing = 2;
   Completer<int>? pending;
+  Completer<List<LocalSource>>? pendingSources;
+  bool failSources = false;
 
   @override
   Future<List<LocalSource>> sourcePage({
     String? afterId,
     int limit = 100,
-  }) async => List.of(entries);
+  }) async {
+    if (pendingSources != null) return pendingSources!.future;
+    if (failSources) throw StateError('private/path');
+    return List.of(entries);
+  }
+
   @override
   Future<int> missingCount(String source) =>
       pending?.future ?? Future.value(missing);
@@ -61,6 +69,8 @@ Widget host(
   Session session, {
   Brightness brightness = Brightness.light,
   double scale = 1,
+  Future<void> Function()? onChooseDirectory,
+  Future<void> Function(String)? onSelect,
 }) => MiuixSystemTheme(
   child: MaterialApp(
     theme: ThemeData(brightness: brightness),
@@ -71,14 +81,21 @@ Widget host(
     ),
     home: LocalSourceManagementPage(
       session: session,
-      onChooseDirectory: () async {},
-      onSelect: (_) async {},
+      onChooseDirectory: onChooseDirectory ?? () async {},
+      onSelect: onSelect ?? (_) async {},
     ),
   ),
 );
 
 Future<void> menu(WidgetTester tester, String label, {String id = 'A'}) async {
   final target = find.byTooltip('管理 音乐 $id');
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      target,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
@@ -88,6 +105,83 @@ Future<void> menu(WidgetTester tester, String label, {String id = 'A'}) async {
 }
 
 void main() {
+  testWidgets('empty folders guide adding and lock repeated picker requests', (
+    tester,
+  ) async {
+    final session = Session()..library.entries.clear();
+    addTearDown(session.dispose);
+    final pending = Completer<void>();
+    var requests = 0;
+    await tester.pumpWidget(
+      host(
+        session,
+        onChooseDirectory: () {
+          requests++;
+          return pending.future;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('还没有添加目录'), findsOneWidget);
+    expect(find.text('添加一个音乐目录，就能在这里浏览和播放。'), findsOneWidget);
+    await tester.tap(find.text('添加音乐目录'));
+    await tester.pump();
+    await tester.tap(find.text('添加音乐目录'));
+    await tester.pump();
+    expect(requests, 1);
+    expect(find.text('正在处理…'), findsOneWidget);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('正在处理…'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'folder loading and error retry keep private diagnostics hidden',
+    (tester) async {
+      final session = Session();
+      addTearDown(session.dispose);
+      final pending = Completer<List<LocalSource>>();
+      session.library.pendingSources = pending;
+      await tester.pumpWidget(host(session));
+      await tester.pump();
+      expect(find.text('正在读取来源…'), findsOneWidget);
+      pending.completeError(StateError('private/path'));
+      await tester.pumpAndSettle();
+      expect(find.text('来源读取失败，请重试。'), findsOneWidget);
+      expect(find.textContaining('private/path'), findsNothing);
+      session.library.pendingSources = null;
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('音乐 A'), findsOneWidget);
+      expect(find.text('来源读取失败，请重试。'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
+    testWidgets('directory cards select by identity in $language', (
+      tester,
+    ) async {
+      activeLanguage = language;
+      addTearDown(() => activeLanguage = 'zh-Hans');
+      final session = Session();
+      addTearDown(session.dispose);
+      final selections = <String>[];
+      await tester.pumpWidget(
+        host(session, onSelect: (id) async => selections.add(id)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(tr('已添加的目录')), findsOneWidget);
+      expect(find.text(tr('当前来源')), findsOneWidget);
+      await tester.tap(find.text('音乐 A'));
+      await tester.tap(find.text('音乐 B'));
+      await tester.pumpAndSettle();
+      expect(selections, ['B']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'removal requires confirmation, leaves originals and refreshes rows',
     (tester) async {
@@ -183,7 +277,9 @@ void main() {
       ) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.platformBrightnessTestValue = brightness;
         addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
         final session = Session();
         addTearDown(session.dispose);
         await tester.pumpWidget(

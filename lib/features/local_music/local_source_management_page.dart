@@ -29,6 +29,7 @@ class LocalSourceManagementPage extends StatefulWidget {
 
 class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
   bool _busy = false;
+  bool _confirming = false;
   String? _feedback;
 
   Future<void> _run(Future<void> Function() action) async {
@@ -46,63 +47,66 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
     }
   }
 
-  Future<void> _manage(
-    LocalSource source, {
-    required bool remove,
-  }) => _run(() async {
-    final count = remove
-        ? null
-        : await widget.session.library.missingCount(source.id);
-    if (!mounted) return;
-    if (count == 0) {
-      setState(() => _feedback = tr('没有需要清理的缺失歌曲。若文件已移动，请先重新扫描目录。'));
-      return;
-    }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr(remove ? '移除目录？' : '清理缺失歌曲？')),
-        content: Text(
-          remove
-              ? tr(
-                  '将从曲库移除“{0}”及其中的歌曲记录。相关收藏和歌单条目也会移除，歌单本身保留。不会删除原文件；以后可重新添加目录。',
-                  [source.label],
-                )
-              : tr(
-                  '将清理“{0}”中 {1} 首已确认缺失的歌曲，以及对应的收藏和歌单条目。不会删除原文件；权限不足或离线的目录不会被清理。',
-                  [source.label, count],
+  Future<void> _manage(LocalSource source, {required bool remove}) =>
+      _run(() async {
+        final count = remove
+            ? null
+            : await widget.session.library.missingCount(source.id);
+        if (!mounted) return;
+        if (count == 0) {
+          setState(() => _feedback = tr('没有需要清理的缺失歌曲。若文件已移动，请先重新扫描目录。'));
+          return;
+        }
+        setState(() => _confirming = true);
+        final confirmed =
+            await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: Text(tr(remove ? '移除目录？' : '清理缺失歌曲？')),
+                content: Text(
+                  remove
+                      ? tr(
+                          '将从曲库移除“{0}”及其中的歌曲记录。相关收藏和歌单条目也会移除，歌单本身保留。不会删除原文件；以后可重新添加目录。',
+                          [source.label],
+                        )
+                      : tr(
+                          '将清理“{0}”中 {1} 首已确认缺失的歌曲，以及对应的收藏和歌单条目。不会删除原文件；权限不足或离线的目录不会被清理。',
+                          [source.label, count],
+                        ),
                 ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr('取消')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr(remove ? '移除目录' : '确认清理')),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) return;
-    final removed = await widget.session.manageSource(
-      source.id,
-      remove: remove,
-    );
-    if (!mounted) return;
-    setState(
-      () => _feedback = remove
-          ? tr('已移除目录，原文件未被删除。')
-          : tr('已清理 {0} 首缺失歌曲，原文件未被删除。', [removed]),
-    );
-  });
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(tr('取消')),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(tr(remove ? '移除目录' : '确认清理')),
+                  ),
+                ],
+              ),
+            ).whenComplete(() {
+              if (mounted) setState(() => _confirming = false);
+            });
+        if (!mounted || confirmed != true) return;
+        final removed = await widget.session.manageSource(
+          source.id,
+          remove: remove,
+        );
+        if (!mounted) return;
+        setState(
+          () => _feedback = remove
+              ? tr('已移除目录，原文件未被删除。')
+              : tr('已清理 {0} 首缺失歌曲，原文件未被删除。', [removed]),
+        );
+      });
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.session,
     builder: (context, _) {
       final disabled = _busy || widget.session.busy;
+      final theme = MiuixTheme.of(context);
       return Material(
         type: MaterialType.transparency,
         child: MiuixScaffold(
@@ -118,35 +122,103 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
           content: (padding) => AdaptivePageBody(
             padding: padding,
             builder: (context, insets) => ListView(
-              padding: insets + const EdgeInsets.all(20),
+              padding: insets + const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 BakaCard(
-                  child: MiuixArrowPreference(
-                    title: tr('添加音乐目录'),
-                    summary: tr('选择设备上的文件夹，直接播放原文件'),
-                    onClick: disabled
-                        ? null
-                        : () => _run(widget.onChooseDirectory),
+                  insideMargin: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.library_music_outlined,
+                        size: 32,
+                        color: theme.colors.primary,
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        tr('音乐所在的地方'),
+                        style: theme.textStyles.title2.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        tr('选择设备上的文件夹，直接播放原文件'),
+                        style: theme.textStyles.body2.copyWith(
+                          color: theme.colors.onSurfaceVariantSummary,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      MiuixButton(
+                        minHeight: 48,
+                        colors: MiuixButtonDefaults.buttonColorsPrimary(
+                          context,
+                        ),
+                        onPressed: disabled
+                            ? null
+                            : () => _run(widget.onChooseDirectory),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.create_new_folder_outlined,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(child: Text(tr('添加音乐目录'))),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (LocalMusicRuntime.supportsCopyImport) ...[
                   const SizedBox(height: 12),
                   BakaCard(
+                    insideMargin: EdgeInsets.zero,
                     child: MiuixArrowPreference(
                       title: tr('复制导入音乐'),
                       summary: tr('选择音乐文件并复制到应用内，占用额外空间；原文件保持不变'),
-                      onClick: disabled ? null : () => _run(
-                        () => LocalMusicRuntime.importCopies(widget.session),
-                      ),
+                      onClick: disabled
+                          ? null
+                          : () => _run(
+                              () => LocalMusicRuntime.importCopies(
+                                widget.session,
+                              ),
+                            ),
                     ),
                   ),
                 ],
                 const SizedBox(height: 24),
-                if (_busy) Text(tr('正在处理…')),
-                if (_feedback != null)
+                if ((_busy && !_confirming) || _feedback != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
-                    child: Semantics(liveRegion: true, child: Text(_feedback!)),
+                    child: BakaCard(
+                      insideMargin: const EdgeInsets.all(16),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Row(
+                          children: [
+                            if (_busy)
+                              SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: theme.colors.primary,
+                                ),
+                              )
+                            else
+                              Icon(
+                                Icons.info_outline_rounded,
+                                size: 20,
+                                color: theme.colors.primary,
+                              ),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(_feedback ?? tr('正在处理…'))),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 LocalSourceBrowser(
                   initiallyExpanded: true,
