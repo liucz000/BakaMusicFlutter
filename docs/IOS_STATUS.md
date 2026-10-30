@@ -1,16 +1,19 @@
 # iOS 开发状态（持续更新）
 
-## 0.4.5+8 mobile release preparation (2026-10-30; CI pending)
+## 0.4.5+8 mobile build (2026-10-30; pushed, CI queued)
 
-- This commit sets the requested 0.4.5 release version with build number 8.
-  Pushing the version change to main will trigger the existing Android ARM32 /
-  ARM64 and iOS unsigned IPA workflow; successful dual-platform builds publish
-  v0.4.5+8. No Apple build or published artifact is claimed at preparation time.
+- Version commit 2486eb0 is pushed to origin/main as 0.4.5+8.
+  [Mobile release run 41013267313](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41013267313)
+  is queued for that exact commit. The existing workflow builds Android ARM32 /
+  ARM64 and iOS unsigned IPA, then publishes v0.4.5+8 after both platforms succeed.
+  No successful Apple build or published artifact is claimed yet.
 - Includes the music-folder management redesign, 25 compatible pub upgrades,
   Library overview scroll restoration and repaired playback regression fixtures.
   Host validation and remaining dependency constraints are recorded in
   DEPENDENCY_UPGRADE.md. Existing iOS provider/device acceptance and free-account
   signing/renewal limitations remain open.
+- Release preparation: mobile CI host tests 21 passed; version gate reports
+  build=true/version=0.4.5+8; flutter analyze --no-pub lib test found no issues.
 
 ## Pulled revision regression repair (2026-10-30; host and Apple build verified; device gates pending)
 
