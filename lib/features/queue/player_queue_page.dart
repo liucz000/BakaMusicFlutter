@@ -55,6 +55,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   final _snackbar = MiuixSnackbarHostState();
   (Size, double, EdgeInsets)? _lastViewport;
   int _layoutRevision = 0;
+  bool _initialTrackLocated = false;
   (int, double, PlayerQueueSnapshot)? _pendingAnchor;
 
   @override
@@ -226,6 +227,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     PlayerQueueSnapshot snapshot,
   ) => LayoutBuilder(
     builder: (context, bounds) {
+      _locateInitialTrack(snapshot);
       _preserveAnchor(
         bounds.biggest,
         MediaQuery.textScalerOf(context).scale(20),
@@ -581,6 +583,33 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
     final offset = box.localToGlobal(Offset.zero);
     return offset.isFinite ? offset & box.size : null;
+  }
+
+  void _locateInitialTrack(PlayerQueueSnapshot snapshot) {
+    if (_initialTrackLocated ||
+        !_isActive(snapshot) ||
+        snapshot.currentIndex < 0 ||
+        snapshot.currentIndex >= snapshot.tracks.length) {
+      return;
+    }
+    // Once per opening: later playback updates must not interrupt browsing.
+    _initialTrackLocated = true;
+    final view = _view;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scroll.hasClients ||
+          _view != view ||
+          !identical(PlayerService.instance.queueNotifier.value, snapshot)) {
+        return;
+      }
+      unawaited(
+        _scroll.scrollToIndex(
+          snapshot.currentIndex,
+          preferPosition: AutoScrollPosition.middle,
+          duration: const Duration(milliseconds: 40),
+        ),
+      );
+    });
   }
 
   /// Resizing changes summary/row heights, so retain a mounted row and its
