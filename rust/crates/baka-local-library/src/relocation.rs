@@ -43,7 +43,8 @@ impl Library {
         let descriptor = sources::read(&tx, source)?;
         if descriptor.kind != "directory"
             || descriptor.grant_ref.as_deref() != Some(grant)
-            || !grant.starts_with(directory::IOS_DIRECTORY_GRANT_PREFIX)
+            || !(grant.starts_with(directory::IOS_DIRECTORY_GRANT_PREFIX)
+                || grant == directory::IOS_COPIED_MUSIC_GRANT)
         {
             return Err(Error::InvalidInput);
         }
@@ -137,6 +138,24 @@ impl Library {
 mod tests {
     use super::*;
     const GRANT: &str = "ios-music-directory-v1:00000000-0000-0000-0000-000000000001";
+    #[test]
+    fn copied_music_can_rebind_after_container_path_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path().join("copies.sqlite")).unwrap();
+        let grant = directory::IOS_COPIED_MUSIC_GRANT;
+        let source = library.register_source("Imported Music", "directory", grant).unwrap();
+        let source = library.set_source_availability(&source.id, 0, "available").unwrap();
+        let old = dir.path().join("old/ImportedMusic");
+        let new = dir.path().join("new/ImportedMusic");
+        let source = library.bind_ios_directory(&source.id,
+            source.generation.parse().unwrap(), grant, &old, None).unwrap();
+        let rebound = library.bind_ios_directory(&source.id,
+            source.generation.parse().unwrap(), grant, &new, None).unwrap();
+        assert_eq!(source.id, rebound.id);
+        assert!(library.bind_ios_directory(&source.id,
+            rebound.generation.parse().unwrap(), "unrelated-grant", &old, None).is_err());
+    }
+
     fn seeded() -> (tempfile::TempDir, Library, Source, PathBuf, Asset, Playlist) {
         let dir = tempfile::tempdir().unwrap();
         let mut library = Library::open(dir.path().join("db.sqlite")).unwrap();

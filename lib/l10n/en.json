@@ -1216,5 +1216,7 @@
   "车载音频": "Car audio",
   "线路输出": "Line output",
   "其他音频输出": "Other audio output",
-  "AirPlay": "AirPlay"
+  "AirPlay": "AirPlay",
+  "复制导入音乐": "Copy music into app",
+  "选择音乐文件并复制到应用内，占用额外空间；原文件保持不变": "Select music files to copy into the app. Uses additional storage; originals stay unchanged."
 }

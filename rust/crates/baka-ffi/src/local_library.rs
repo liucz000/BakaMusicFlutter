@@ -696,7 +696,8 @@ impl Owner {
                     .canonicalize()
                     .map_err(|_| "local_library_invalid_directory")?;
                 let ios = grant_ref
-                    .starts_with(baka_local_library::directory::IOS_DIRECTORY_GRANT_PREFIX);
+                    .starts_with(baka_local_library::directory::IOS_DIRECTORY_GRANT_PREFIX)
+                    || grant_ref == baka_local_library::directory::IOS_COPIED_MUSIC_GRANT;
                 if !ios && previous_directory.is_some() {
                     return Err("local_library_directory_binding_mismatch".into());
                 }

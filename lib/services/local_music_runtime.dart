@@ -52,6 +52,13 @@ class LocalMusicRuntime {
       ? IosMusicDirectory(session.library).chooseAndScan(session)
       : AndroidLocalMusicRuntime.chooseDirectory(session);
 
+  static bool get supportsCopyImport => Platform.isIOS;
+
+  static Future<void> importCopies(LocalMusicSession session) async {
+    if (!Platform.isIOS) throw UnsupportedError('ios_music_copy_only');
+    await IosMusicDirectory(session.library).chooseCopies(session);
+  }
+
   static Future<void> rescan(LocalMusicSession session) => Platform.isIOS
       ? IosMusicDirectory(
           session.library,

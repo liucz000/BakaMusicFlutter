@@ -9,6 +9,7 @@ use std::{
 };
 
 const MAX_DEPTH: usize = 64;
+pub const IOS_COPIED_MUSIC_GRANT: &str = "ios-music-copies-v1";
 pub const IOS_DIRECTORY_GRANT_PREFIX: &str = "ios-music-directory-v1:";
 
 /// Coordinate the read, then reject any remaining known placeholder before

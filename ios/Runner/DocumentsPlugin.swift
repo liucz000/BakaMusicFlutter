@@ -59,6 +59,7 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
     case backup
     case plugins
     case musicDirectory
+    case musicCopy
   }
 
   private let musicGrants = MusicDirectoryGrants()
@@ -156,6 +157,10 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
         return
       }
       musicWork(result: result) { try self.musicGrants.restore(id) }
+    case "pickMusicCopies":
+      beginImport(types: [.audio], multiple: true, operation: .musicCopy, result: result)
+    case "musicCopiesDirectory":
+      musicWork(result: result) { try self.musicCopiesDirectory() }
     case "pickMusicDirectory":
       musicRequest = (call.arguments as? [String: Any])?["request"] as? Int
       beginImport(types: [.folder], multiple: false, operation: .musicDirectory, result: result)
@@ -315,6 +320,23 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
       pickerRequest.complete(controller, value: urls.first.flatMap(readBackup))
     case .plugins:
       pickerRequest.complete(controller, value: readPlugins(urls))
+    case .musicCopy:
+      guard !urls.isEmpty else {
+        pickerRequest.complete(controller, value: nil)
+        return
+      }
+      musicQueue.async {
+        let value: Any
+        do {
+          value = try self.copyMusicFiles(urls)
+        } catch {
+          value = FlutterError(code: "music_copy_failed",
+            message: "Unable to copy music. Check available storage and try again.", details: nil)
+        }
+        DispatchQueue.main.async {
+          self.pickerRequest.complete(controller, value: value)
+        }
+      }
     case .musicDirectory:
       guard urls.count == 1, let url = urls.first else {
         trace("invalid_selection")
@@ -326,6 +348,58 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
     case .none:
       pickerRequest.complete(controller, value: nil)
     }
+  }
+
+  private func musicCopiesDirectory() throws -> [String: Any] {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory,
+      in: .userDomainMask)[0]
+    let root = support.appendingPathComponent("ImportedMusic", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let key = "musicCopies.previousDirectory.v1"
+    let previous = UserDefaults.standard.string(forKey: key)
+    // Bootstrap old indexes; Rust subsequently persists the authoritative root.
+    var result: [String: Any] = ["directory": root.path]
+    if let previous { result["previousDirectory"] = previous }
+    if previous == nil { UserDefaults.standard.set(root.path, forKey: key) }
+    return result
+  }
+
+  private func copyMusicFiles(_ urls: [URL]) throws -> [String: Any] {
+    let info = try musicCopiesDirectory()
+    let root = URL(fileURLWithPath: info["directory"] as! String, isDirectory: true)
+    let batch = UUID().uuidString
+    // Stage outside the scanned root; publish the whole batch by rename only
+    // after every coordinated copy succeeds. Never modify selected originals.
+    let staging = root.deletingLastPathComponent()
+      .appendingPathComponent("MusicImport-" + batch, isDirectory: true)
+    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: staging) }
+    for (index, url) in urls.enumerated() {
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      let destination = staging.appendingPathComponent(String(index), isDirectory: true)
+      try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+      var coordinationError: NSError?
+      var copyError: Error?
+      NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+        do {
+          let values = try readable.resourceValues(forKeys: [.isRegularFileKey])
+          guard values.isRegularFile == true else {
+            throw NSError(domain: "MusicCopy", code: 1)
+          }
+          let target = destination.appendingPathComponent(readable.lastPathComponent)
+          try FileManager.default.copyItem(at: readable, to: target)
+          try FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: target.path)
+        } catch { copyError = error }
+      }
+      if let error = coordinationError { throw error }
+      if let error = copyError { throw error }
+    }
+    try FileManager.default.moveItem(at: staging,
+      to: root.appendingPathComponent(batch, isDirectory: true))
+    return info
   }
 
   private func selectMusicDirectory(_ url: URL, controller: UIDocumentPickerViewController) {

@@ -106,6 +106,31 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
   }
 
   static const prefix = 'ios-music-directory-v1:';
+  static const copiesRef = 'ios-music-copies-v1';
+
+  static bool _isCopies(LocalSource source) => source.grantRef == copiesRef;
+
+  Future<bool> chooseCopies(LocalMusicSession session) async {
+    final result = await channel.invokeMapMethod<String, dynamic>('pickMusicCopies');
+    if (result == null) return false;
+    final directory = _copiesPath(result);
+    await session.importDirectory(
+      label: '导入的音乐',
+      grantRef: copiesRef,
+      directory: directory,
+      previousDirectory: _previous(result),
+    );
+    return true;
+  }
+
+  static String _copiesPath(Map<String, dynamic>? value) {
+    final path = value?['directory'];
+    if (path is! String || !p.posix.isAbsolute(path) || path.contains('\u0000')) {
+      throw const FormatException('invalid_music_copies_directory');
+    }
+    return path;
+  }
+
   static const channel = MethodChannel('cc.baka.music/documents');
   final LocalLibraryService library;
   final Future<void> Function(String)? onSourceChanged;
@@ -180,6 +205,25 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
     LocalSource source, {
     required bool bind,
   }) async {
+    if (_isCopies(source)) {
+      final value = await channel.invokeMapMethod<String, dynamic>('musicCopiesDirectory');
+      final directory = _copiesPath(value);
+      if (bind || _bindings[copiesRef] != directory) {
+        await library.bindDirectoryImport(
+          source: source.id,
+          generation: source.generation,
+          grantRef: copiesRef,
+          directory: directory,
+          previousDirectory: _previous(value),
+        );
+        _bindings[copiesRef] = directory;
+        final updated = await library.source(source.id);
+        if (updated.generation != source.generation) {
+          await onSourceChanged?.call(source.id);
+        }
+      }
+      return directory;
+    }
     final id = _id(source);
     if (id == null) return null;
     var (availability, directory, previousDirectory) = await _probe(id);
@@ -231,7 +275,7 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
     while (true) {
       final page = await library.sourcePage(afterId: after);
       if (page.isEmpty) break;
-      saved.addAll(page.where((source) => _id(source) != null));
+      saved.addAll(page.where((source) => _id(source) != null || _isCopies(source)));
       after = page.last.id;
     }
     // Only the application runtime's initial open calls restore, before a
@@ -262,6 +306,10 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
 
   @override
   Future<void> sourceRemoved(LocalSource source) async {
+    if (_isCopies(source)) {
+      _bindings.remove(copiesRef);
+      return; // Removing the library entry does not delete imported files.
+    }
     final id = _id(source);
     if (id == null || _picksInFlight != 0) return;
     // A completed selection may already have re-registered this reference with
@@ -344,7 +392,7 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
 
   Future<void> rescan(LocalMusicSession session) async {
     final source = session.selected;
-    if (source == null || _id(source) == null) {
+    if (source == null || (_id(source) == null && !_isCopies(source))) {
       throw StateError('local_directory_unsupported_source');
     }
     final directory = await _restoreSource(source, bind: false);
@@ -360,7 +408,7 @@ class IosMusicDirectory implements LocalSourceRemovalAccess {
   Future<T> read<T>(String assetId, Future<T> Function() operation) async {
     final asset = await library.asset(assetId);
     final source = await library.source(asset.sourceId);
-    if (_id(source) != null &&
+    if ((_id(source) != null || _isCopies(source)) &&
         await _restoreSource(source, bind: false) == null) {
       throw StateError('local_directory_unavailable');
     }

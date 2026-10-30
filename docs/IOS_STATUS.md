@@ -1,5 +1,30 @@
 # iOS 开发状态（持续更新）
 
+## Optional copy import (2026-10-30; implemented, Apple/device verification pending)
+
+- Added iOS-only Copy music into app in Music > More and Manage music directories.
+  Directory authorization remains available. The UI explains additional storage.
+  The native picker selects multiple audio files with asCopy=true. Coordinated
+  copies run on the existing utility queue, stage outside the scan root and
+  publish each batch by rename. Copy failures remove the staged batch; originals
+  are never modified. Same-name files use separate subdirectories, without overwrite.
+- Application Support/ImportedMusic stores persistent copies with file protection
+  allowing access after first unlock. The existing Rust scanner/index/player is
+  reused; a distinct source reference restores bindings without external grants.
+  Rust directory relocation now accepts this exact reference, retaining identities
+  when the app container path changes. Added a relocation regression test.
+- Cancel changes nothing. Repeated selections currently create additional copies
+  (no content-hash deduplication). Removing a source removes library records only,
+  not copied bytes. Scan failure after a successful copy preserves files for rescan.
+  Audio-only selection does not import external lyric sidecars or album folders.
+- Validation: 82 Python iOS host checks passed; git diff --check passed. No Flutter,
+  Dart, Cargo, Swift or Xcode tools are installed here; new Rust test, Flutter
+  analysis and native build were not run. Requires signed-device file multi-select,
+  cancel, storage-full rollback, scan/play, lock-screen and relaunch validation.
+  Force termination during copying can leave an unindexed staging directory;
+  progress/cancel during the copy and interrupted-staging cleanup remain follow-ups.
+
+
 
 ## Directory authorization review (2026-10-30; diagnosis still pending)
 

@@ -7,6 +7,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_music_session.dart';
+import '../../services/local_music_runtime.dart';
 import '../../services/local_library_service.dart';
 import '../../widgets/baka_card.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -158,6 +159,8 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     tr(widget.importLabel),
                     icon: Icons.add_rounded,
                   ),
+                  if (LocalMusicRuntime.supportsCopyImport)
+                    BakaMenuItem('copy', tr('复制导入音乐'), icon: Icons.file_copy_outlined),
                   BakaMenuItem(
                     'scan',
                     tr(widget.sourceLabel),
@@ -173,6 +176,23 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 onSelected: (value) {
                   if (value == 'add') {
                     _run(widget.onChooseDirectory);
+                  } else if (value == 'copy') {
+                    _run(() async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: Text(tr('复制导入音乐')),
+                          content: Text(tr('选择音乐文件并复制到应用内，占用额外空间；原文件保持不变')),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('取消'))),
+                            TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('继续'))),
+                          ],
+                        ),
+                      );
+                      if (confirmed == true && mounted) {
+                        await LocalMusicRuntime.importCopies(session);
+                      }
+                    });
                   } else if (value == 'scan') {
                     _run(widget.onChooseSource);
                   } else {

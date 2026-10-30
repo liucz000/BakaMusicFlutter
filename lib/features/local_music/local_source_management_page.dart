@@ -4,6 +4,7 @@ import 'package:flutter_miuix/miuix.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../services/local_music_session.dart';
+import '../../services/local_music_runtime.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
 import '../../widgets/baka_card.dart';
 import 'local_source_browser.dart';
@@ -128,6 +129,18 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
                         : () => _run(widget.onChooseDirectory),
                   ),
                 ),
+                if (LocalMusicRuntime.supportsCopyImport) ...[
+                  const SizedBox(height: 12),
+                  BakaCard(
+                    child: MiuixArrowPreference(
+                      title: tr('复制导入音乐'),
+                      summary: tr('选择音乐文件并复制到应用内，占用额外空间；原文件保持不变'),
+                      onClick: disabled ? null : () => _run(
+                        () => LocalMusicRuntime.importCopies(widget.session),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 if (_busy) Text(tr('正在处理…')),
                 if (_feedback != null)
