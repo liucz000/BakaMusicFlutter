@@ -41,7 +41,12 @@ and actionlint 1.7.7 pass. New handoff tests simulate upload/download, checksum
 corruption, missing platforms, wrong source/run/version, future attempts,
 successful-platform reuse after a failed-jobs rerun, draft creation races and
 private-file exclusion. This is host evidence; the new remote handoff still
-requires a push and a new workflow run. Rerunning the old run alone uses its old
+requires remote execution. Commit 34a5941 was pushed and combined run
+[41080458991](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41080458991)
+was dispatched, but GitHub blocked the version job before any runner steps:
+recent account payments failed or the spending limit needs to be increased.
+Resolve the account Billing & plans block before retrying; no new package upload
+has been verified. Rerunning the original 41013267313 alone uses its old
 workflow revision and cannot activate these changes. Its hosted runner files
 are not recoverable after the job ends, so installer packages must be rebuilt.
 

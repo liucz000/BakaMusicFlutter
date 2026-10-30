@@ -18,7 +18,17 @@
   tests 82 passed; actionlint 1.7.7 passes. The new handoff round-trip and rejection
   paths are simulated; no remote upload recovery is claimed. See docs/CI.md for
   handoff identity, checksum and private-diagnostics boundaries in this commit.
-- Remote validation awaits a user-requested push and a new workflow run.
+- Commit 34a5941 was pushed after user authorization. Dispatched the combined
+  workflow with platform=all and Intel simulator disabled. Run
+  [41080458991](https://github.com/Zencok/BakaMusicFlutter/actions/runs/41080458991)
+  targets exact source 34a594174cc474cf77dd9d5597f900b172208020 and failed before
+  the version job started (no runner steps). GitHub's check annotation says:
+  "The job was not started because recent account payments have failed or your
+  spending limit needs to be increased. Please check the 'Billing & plans'
+  section in your settings". All build/publish jobs were skipped. This is an
+  account billing/startup block, separate from the earlier artifact upload quota;
+  the direct Release handoff still lacks remote execution evidence. Next: resolve
+  the account billing/spending block, then rerun this combined workflow.
   Existing native XCTest/provider/device parity gates and free-account signing/
   renewal limitations remain open. This change provides no device proof.
 
