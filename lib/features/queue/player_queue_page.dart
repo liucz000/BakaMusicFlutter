@@ -56,6 +56,7 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
   (Size, double, EdgeInsets)? _lastViewport;
   int _layoutRevision = 0;
   bool _initialTrackLocated = false;
+  bool _preparingInitialPosition = false;
   (int, double, PlayerQueueSnapshot)? _pendingAnchor;
 
   @override
@@ -242,7 +243,13 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
           }
           return false;
         },
-        child: _queueViewport(context, padding, snapshot),
+        child: Visibility(
+          visible: !_preparingInitialPosition,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: _queueViewport(context, padding, snapshot),
+        ),
       );
     },
   );
@@ -592,24 +599,32 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
         snapshot.currentIndex >= snapshot.tracks.length) {
       return;
     }
-    // Once per opening: later playback updates must not interrupt browsing.
+    // Lay out the lazy list without painting it until the target is ready.
+    // The first visible list frame must already show the playing entry.
     _initialTrackLocated = true;
+    _preparingInitialPosition = true;
     final view = _view;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !_scroll.hasClients ||
-          _view != view ||
-          !identical(PlayerService.instance.queueNotifier.value, snapshot)) {
-        return;
-      }
-      unawaited(
-        _scroll.scrollToIndex(
-          snapshot.currentIndex,
-          preferPosition: AutoScrollPosition.middle,
-          duration: const Duration(milliseconds: 40),
-        ),
-      );
+      unawaited(_prepareInitialPosition(view));
     });
+  }
+
+  Future<void> _prepareInitialPosition(WorkspaceMode? view) async {
+    try {
+      if (!mounted || !_scroll.hasClients || _view != view) return;
+      final snapshot = PlayerService.instance.queueNotifier.value;
+      final index = snapshot.currentIndex;
+      if (index < 0 || index >= snapshot.tracks.length) return;
+      await _scroll.scrollToIndex(
+        index,
+        preferPosition: AutoScrollPosition.middle,
+        duration: const Duration(milliseconds: 1),
+      );
+      // Wait for the final scroll offset to be laid out before revealing rows.
+      await WidgetsBinding.instance.endOfFrame;
+    } finally {
+      if (mounted) setState(() => _preparingInitialPosition = false);
+    }
   }
 
   /// Resizing changes summary/row heights, so retain a mounted row and its
