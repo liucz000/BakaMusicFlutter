@@ -1,5 +1,24 @@
 # iOS 开发状态（持续更新）
 
+
+## Directory authorization review (2026-10-30; diagnosis still pending)
+
+- Rechecked DocumentsPlugin's folder picker (`asCopy=false`), selection delegate,
+  MusicDirectoryGrants security-scoped access, and current remote Info.plist.
+  The open-in-place declaration is present in source; the user's installed IPA
+  has not been inspected in this review.
+- Apple's directory-access contract supports recursive original-file access and
+  persisted bookmarks. Choosing the directory grants access; absence of a
+  separate permission dialog does not establish failure. Copy import is an
+  optional product path, not an iOS requirement or a demonstrated fix here.
+- The existing diagnostic summary records presentation followed by cancellation,
+  with no accepted selection. No new device logs were supplied in this turn.
+  Distinguish a local downloaded subfolder from iCloud/third-party providers,
+  and pair Open interaction with selected/grant/scan events in the same build.
+- Source/documentation review only; no picker behavior change, Apple build,
+  device verification, or confirmed root cause. Official reference:
+  https://developer.apple.com/documentation/uikit/providing-access-to-directories
+
 ## iOS open-in-place declaration (2026-10-29, implemented; device result pending)
 
 - User clarifies that no permission prompt appeared and interaction continued in file browsing. That does not establish the final cancellation gesture. Folder authorization normally accompanies the selected security-scoped URL; a separate permission sheet is not required for a successful selection. The supplied log still has no accepted selection callback, so dc22c89 has not been shown to resolve this incident.
