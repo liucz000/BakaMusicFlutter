@@ -1,5 +1,12 @@
 # 横屏播放页与沉浸封面
 
+## 回归测试契约修正（2026-10-30）
+
+- 本地首页测试数据源同步到跨来源的 `allMetadataPage` / `collectionIndex` 接口；空库只验证添加入口，有曲库时验证浏览、搜索及次级添加入口。首页测试使用独立会话 fixture，避免共享原生会话的异步读取残留到套件清理阶段；原生目录与来源生命周期仍由对应集成测试覆盖。
+- 本地专辑/艺术家跳转继续走真实原生索引与共享 CollectionView。等待原生读取时同时推进测试帧；持续播放的歌词时钟不应要求 `pumpAndSettle` 全局空闲。队列菜单先等待按钮可命中及转场完成，再触发歌曲操作，保留歌单成员身份、原队列与不自动播放的断言。
+- 歌词点击 seek 的源码接线检查保留非锁存活动行时间线约束，同时接受桌面歌词为前奏/间奏圆点使用独立 follow 时间线。未修改歌词解析、时间计算或生产播放器行为。
+- `flutter test --no-pub --concurrency=1 test/library_workspace_test.dart test/local_track_actions_test.dart test/lyric_line_seek_wiring_test.dart test/player_landscape_test.dart` 共 71 项通过，修复首轮发现的 7 项失败，套件清理正常结束。相关 Dart 文件静态分析无问题；均为主机证据，不扩展 Android / Apple 设备验收结论。
+
 ## 播放页展开与收起（2026-10-17）
 
 - 本地与在线入口统一使用 `PlayerPageRoute`，从屏幕底部展开；整页随下拉移动，不仅标题栏能触发。超过页面高度 22% 或下拉速度超过 700 dp/s 时收起，未达到门槛、快速上滑反悔或触摸取消时回弹。竖屏与横屏均保留左上角收起按钮。

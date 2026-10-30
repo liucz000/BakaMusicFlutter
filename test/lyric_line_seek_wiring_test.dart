@@ -40,7 +40,17 @@ void main() {
     ]) {
       final consumer = File(path).readAsStringSync();
       expect(consumer, contains('NativeLyricTimeline()'));
-      expect(consumer, isNot(contains('NativeLyricFollowTimeline()')));
+      // The desktop overlay also uses a follow timeline for intro/interlude
+      // dots. Its active lyric lines still come from the non-latching timeline.
+      expect(consumer, contains('final _timeline = NativeLyricTimeline();'));
+      if (path.endsWith('bluetooth_lyric_service.dart')) {
+        expect(consumer, isNot(contains('NativeLyricFollowTimeline()')));
+      } else {
+        expect(
+          consumer,
+          contains('final _waitingTimeline = NativeLyricFollowTimeline();'),
+        );
+      }
     }
     expect(source, isNot(contains('_manualTargetLine')));
     expect(source, isNot(contains('_manualTargetTime')));

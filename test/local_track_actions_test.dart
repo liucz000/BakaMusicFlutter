@@ -152,7 +152,9 @@ void main() {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
-      await tester.pump();
+      // Route gestures stay blocked until the transition has advanced in the
+      // test clock, even after the native data and destination widgets exist.
+      await tester.pump(const Duration(milliseconds: 16));
     }
     expect(finder, findsWidgets);
     await tester.pump(const Duration(milliseconds: 600));
@@ -475,7 +477,9 @@ void main() {
       );
       final left = find.byKey(const PageStorageKey('landscape-artwork-pages'));
       await tester.drag(left, const Offset(-290, 0));
-      await tester.pumpAndSettle();
+      // Lyrics can keep a playback ticker alive, while native collection
+      // reads need real async time. Wait for the usable destination instead
+      // of requiring every player animation to become idle.
       await waitFor(
         tester,
         find.byWidgetPredicate(
@@ -491,7 +495,7 @@ void main() {
       ]) {
         final entry = find.byKey(ValueKey(key));
         await tester.ensureVisible(entry);
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 600));
         await tester.tap(entry);
         await waitFor(tester, find.byType(CollectionView));
         await waitFor(
@@ -512,7 +516,7 @@ void main() {
           expect(page.artist, 'Fixture artist');
         }
         Navigator.of(tester.element(find.byType(LocalTrackList))).pop();
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 600));
         expect(find.byType(LandscapeSongDetails), findsOneWidget);
         expect(player.currentTrack.value, same(tagged));
         expect([
@@ -581,11 +585,11 @@ void main() {
           ),
         );
         await tester.runAsync(() => tester.tap(find.text('Open playback')));
-        await waitFor(tester, find.byTooltip('歌曲选项'));
+        await waitFor(tester, find.byTooltip('歌曲选项').hitTestable());
         expect(find.byTooltip('歌曲评论'), findsNothing);
         expect(find.byTooltip('播放音质'), findsNothing);
         if (!fromQueue) expect(find.byTooltip('文件音质'), findsOneWidget);
-        await tester.runAsync(() => tester.tap(find.byTooltip('歌曲选项').last));
+        await tap(tester, '歌曲选项');
         await waitFor(tester, find.text('加入歌单'));
         for (final label in ['下载', '搜索歌词', '搜索封面', '分享歌曲']) {
           expect(find.text(label), findsNothing);
@@ -616,7 +620,7 @@ void main() {
           song.raw['assetId'],
         );
         if (fromQueue) {
-          await tester.runAsync(() => tester.tap(find.byTooltip('歌曲选项').last));
+          await tap(tester, '歌曲选项');
           await waitFor(tester, find.text('从列表移除'));
           await tap(tester, '从列表移除');
           await waitFor(tester, find.text('已完成'));

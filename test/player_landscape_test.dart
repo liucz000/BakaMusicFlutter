@@ -70,6 +70,8 @@ class _PlayingAudioPlayer extends ControlledAudioPlayer {
 }
 
 class _HomeLibrary extends Fake implements LocalLibraryService {
+  _HomeLibrary({this.empty = false});
+  final bool empty;
   bool offline = false;
   Completer<LocalSource>? pending;
   LocalSource get selected => LocalSource.fromJson({
@@ -84,6 +86,20 @@ class _HomeLibrary extends Fake implements LocalLibraryService {
   Future<LocalSource> source(String id) async => pending?.future ?? selected;
   @override
   Future<String?> resolveArtwork(String assetId) async => null;
+  @override
+  Future<List<LocalMetadataEntry>> allMetadataPage({
+    String? query,
+    String? afterId,
+    int limit = 50,
+  }) async => empty
+      ? const []
+      : metadataPage('home-source', afterId: afterId, limit: limit);
+  @override
+  Future<List<LocalCollectionSummary>> collectionIndex(
+    String kind, {
+    String? source,
+    int limit = 50000,
+  }) async => const [];
   @override
   Future<List<LocalMetadataEntry>> metadataPage(
     String source, {
@@ -124,8 +140,6 @@ class _HomeSession extends ChangeNotifier implements LocalMusicSession {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _PlayingAudioPlayer audio;
-  late LocalMusicSession localHomeSession;
-  late Directory localHomeDirectory;
   final track = Track(
     platform: 'Player landscape fixture',
     id: 1,
@@ -167,13 +181,6 @@ void main() {
     await databaseFactory.setDatabasesPath(directory.path);
     await LibraryService.open();
     final bridge = await RustBridge.ensure({});
-    localHomeDirectory = await Directory.systemTemp.createTemp(
-      'baka-player-local-home-',
-    );
-    localHomeSession = await LocalMusicSession.open(
-      bridge: bridge,
-      directory: localHomeDirectory.path,
-    );
     await bridge.importPlugin('player-landscape-fixture.js', r'''
 module.exports={platform:'Player landscape fixture',
 getAlbumInfo:async(a)=>{
@@ -196,9 +203,6 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
   });
 
   tearDownAll(() async {
-    await localHomeSession.close();
-    localHomeSession.dispose();
-    await localHomeDirectory.delete(recursive: true);
     await audio.dispose();
     await (await LibraryDb.open()).database.close();
   });
@@ -293,6 +297,18 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await file.parent.create(recursive: true);
       await file.writeAsBytes(bytes!.buffer.asUint8List());
     });
+  }
+
+  Future<void> waitForHome(WidgetTester tester, Finder content) async {
+    final deadline = Stopwatch()..start();
+    while (content.evaluate().isEmpty &&
+        deadline.elapsed < const Duration(seconds: 5)) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(content, findsOneWidget);
   }
 
   Future<void> showDetails(WidgetTester tester) async {
@@ -743,11 +759,13 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
   );
 
   testWidgets(
-    'local listen empty home imports a folder and searches the library',
+    'local listen empty home imports a folder without empty search actions',
     (tester) async {
       addTearDown(tester.view.reset);
       var additions = 0;
       var opens = 0, searches = 0;
+      final session = _HomeSession(_HomeLibrary(empty: true));
+      addTearDown(session.dispose);
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(
@@ -756,7 +774,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
             home: RepaintBoundary(
               key: const ValueKey('player-qa'),
               child: LocalListenPage(
-                session: Future.value(localHomeSession),
+                session: Future.value(session),
                 onOpenLibrary: () => opens++,
                 onSearchLibrary: () => searches++,
                 onPlay: (_, _) async {},
@@ -767,7 +785,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('让音乐住进来'), findsOneWidget);
+      await waitForHome(tester, find.text('让音乐住进来'));
       expect(find.text('添加音乐目录'), findsOneWidget);
       expect(find.text('浏览曲库'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -775,8 +793,8 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       await tester.tap(find.text('添加音乐目录'));
       await tester.pumpAndSettle();
       expect(additions, 1);
-      await tester.tap(find.byTooltip('搜索本地曲库'));
-      expect(searches, 1);
+      expect(find.text('搜索本地曲库'), findsNothing);
+      expect(searches, 0);
       expect(opens, 0);
       await tester.pumpWidget(const SizedBox());
     },
@@ -790,7 +808,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       tester.view.devicePixelRatio = 1;
       final session = _HomeSession(_HomeLibrary());
       addTearDown(session.dispose);
-      var opens = 0;
+      var opens = 0, searches = 0;
       var plays = 0;
       var additions = 0;
       await tester.pumpWidget(
@@ -799,7 +817,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
             home: LocalListenPage(
               session: Future.value(session),
               onOpenLibrary: () => opens++,
-              onSearchLibrary: () {},
+              onSearchLibrary: () => searches++,
               onPlay: (_, _) async => plays++,
               onAddDirectory: () async => additions++,
             ),
@@ -807,9 +825,9 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('随时，听点喜欢的。'), findsOneWidget);
+      await waitForHome(tester, find.text('随时，听点喜欢的。'));
       expect(find.text('浏览曲库'), findsOneWidget);
-      expect(find.text('添加音乐目录'), findsNothing);
+      expect(find.text('添加音乐目录'), findsOneWidget);
       expect(find.text('Home song'), findsOneWidget);
       expect(opens, 0);
       expect(plays, 0);
@@ -818,6 +836,8 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       expect(opens, 1);
       expect(plays, 0);
       expect(additions, 0);
+      await tester.tap(find.text('搜索本地曲库'));
+      expect(searches, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
