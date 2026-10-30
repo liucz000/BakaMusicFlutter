@@ -1,4 +1,57 @@
-# 依赖升级与兼容边界（2026-10-11）
+# 依赖升级与兼容边界
+
+## 2026-10-30：pub 兼容版本升级
+
+使用共享 Flutter 3.47.7 / Dart 3.13.5 重新核对 pub.dev 和解析结果，升级 25 个可兼容的直接及传递依赖。直接约束同步提高至 analyzer `^14.7.0`、cached_network_image `^4.0.6`、sqflite `^2.4.5`、sqflite_common_ffi `^2.4.5`；完整解析版本与校验值提交在 pubspec.lock。Miuix 固定 SHA、两个带应用补丁的音频插件和 Flutter/Rust 工具链保持原版本。
+
+| 包 | 升级前 | 升级后 |
+| --- | --- | --- |
+| _fe_analyzer_shared | 109.0.0 | 111.0.0 |
+| analyzer | 14.5.0 | 14.7.0 |
+| cached_network_image | 4.0.4 | 4.0.6 |
+| cached_network_image_web | 2.0.3 | 2.0.4 |
+| crypto | 3.0.7 | 3.0.8 |
+| cupertino_ui | 1.1.3 | 1.1.5 |
+| file_selector_macos | 0.9.5+1 | 0.9.5+2 |
+| flutter_cache_manager | 3.4.5 | 3.4.6 |
+| image_picker_ios | 0.8.13+12 | 0.8.13+14 |
+| jni（Dart 包） | 1.1.0 | 1.1.1 |
+| material_ui | 1.7.0 | 1.9.0 |
+| octo_image | 2.1.2 | 2.1.3 |
+| permission_handler_android | 14.1.0 | 14.1.1 |
+| permission_handler_apple | 9.6.2 | 9.6.4 |
+| posix | 6.5.2 | 6.5.4 |
+| shared_preferences_android | 2.5.0 | 2.5.4 |
+| shared_preferences_foundation | 2.6.0 | 2.6.1 |
+| sqflite | 2.4.4+2 | 2.4.5 |
+| sqflite_android | 2.4.4+1 | 2.4.5 |
+| sqflite_common_ffi | 2.4.4 | 2.4.5 |
+| sqflite_platform_interface | 2.4.2 | 2.4.3 |
+| sqlite3 | 3.7.1 | 3.8.0 |
+| vector_math | 2.4.3 | 2.4.4 |
+| video_player_avfoundation | 2.12.1 | 2.12.3 |
+| web | 1.1.1 | 1.1.2 |
+
+已核对的变更包括 [analyzer 的分析行为修复](https://pub.dev/packages/analyzer/changelog)、[cached_network_image 的异步图片刷新及资源释放修复](https://pub.dev/packages/cached_network_image/changelog)、[sqflite 的 Android 事务回滚状态修复](https://pub.dev/packages/sqflite/changelog)。运行兼容性以本轮检查为准，发布说明不代替设备验证。
+
+仍保留的 5 项及实际约束：
+
+- `cupertino_icons 1.0.9`、`dynamic_color 1.9.0`：固定 Miuix 的 pubspec 分别依赖 `^1.0.8`、`^1.9.0`，不能直接解析到 2.x。
+- `cross_file 0.3.5+5`：file_selector_platform_interface 2.7.0 依赖 `^0.3.0`，image_picker_platform_interface 2.11.2 依赖 `^0.3.1+1`。[0.4.0 还改动了 XFile 构造、path、name 和 saveTo 接口](https://pub.dev/packages/cross_file/changelog)，需等待上游适配或另行迁移完整选择链。
+- `material_color_utilities 0.13.0`、`test_api 0.7.12`：Flutter 3.47.7 的 flutter / flutter_test 精确锁定，不能单独升级至 0.13.1 / 0.7.15。
+
+不使用 dependency_overrides 或修改第三方约束来消除提示。`pub outdated --json` 复核仅剩上述 5 项，且 current 与 resolvable 一致，没有遗漏可解析的升级。
+
+本轮验证与修复：
+
+- `flutter pub get --enforce-lockfile` 成功。`flutter analyze --no-pub --no-fatal-infos` 无错误/警告，保留未修改的 third_party/just_audio 中 8 条风格提示。
+- `flutter build apk --debug --no-pub --target-platform android-arm64` 成功，Gradle 95.8 秒；仅作为升级后 Android 插件编译证据，未安装设备。Apple 构建、系统授权器及设备播放未验证。
+- 首轮全量检查发现 7 项失败。ac4e23b 加原锁文件的独立工作区复现音乐库滚动视口查找失败，以及本地歌曲操作的 2 项失败。音乐库滚动状态修复见 `40001fa`；首页 fixture 与现有跨来源接口、菜单转场等待及歌词时间线断言修正见 `b813a5e`。4 个相关测试文件合计 71 项通过，保留真实原生集合身份、队列和不自动播放的断言。
+- 首轮播放器套件清理在共享原生首页会话上未结束，已停止该次运行；改用独立首页 fixture 后定向套件正常退出。重新执行完整回归（`flutter test --no-pub --concurrency=1 --reporter expanded`）正常结束，12 分 40 秒，2,136 项通过、9 项跳过、1 项失败；包含三个要求的导航转场回归文件。
+- 最后一项为 workspace_player_lifecycle_test 的旧持久化断言：最新进度已按既有设计写入 `player.progress.v1`，完整队列 checkpoint 中的位置只是兼容回退值。`b05d8fe` 改为验证进度记录的 checkpoint ID 和 42000 ms；工作区生命周期、真实持久化重试、恢复与工作区草稿共 8 项定向回归全部通过，相关静态分析无问题。该修改只涉及测试断言，生产代码未再改变，未重新重复整套 12 分钟测试，不将该次全量记录改写为零失败。本轮总计修复 8 项测试失败。
+- 日志位于忽略目录 `artifacts/dependency-upgrade/`：`flutter-test-final.log` 为完整运行，`fixed-regressions-2.log` 为首批 71 项修复复测，`workspace-lifecycle-fixed.log` 为最后 8 项定向验证。没有新增设备验收结论。
+
+## 2026-10-11：原生与工具链升级范围
 
 本轮检查项目直接/传递 pub 与 Cargo 依赖、两个保留补丁的音频插件、AndroidX、Gradle/AGP/Kotlin 和项目工具链。仅使用稳定发布，不使用 dependency_overrides、强制 Gradle resolutionStrategy 或删除原文件播放补丁来制造“全部最新”的结果。**全部已检查，但并非所有组件已迁移到最新大版本。**
 
@@ -46,7 +99,7 @@
 - 验证：`flutter upgrade` 完成，默认命令与 `scripts/resolve-flutter.ps1` 选中同一共享安装；`flutter pub get --enforce-lockfile` 成功，生成的 package_config.flutterRoot 已切换到共享安装，依赖锁文件未改变；`flutter test --no-pub test/flutter_build_sdk_test.dart` 6 项通过。升级后的 doctor 仅提示部分 Android SDK 许可尚未接受，本次未代替用户接受许可，也未重新打包应用。
 - 用户追加要求删除临时目录；确认无程序从该目录运行后，递归删除命令仍被执行策略拒绝，目录尚在。SDK 统一已经完成，不将目录清理未完成表述为已删除。
 
-## pub 直接依赖快照
+## pub 直接依赖快照（2026-10-11 历史记录）
 
 
 SDK/path/git 依赖另见上文与 pubspec.yaml；完整传递依赖以 pubspec.lock 为准，未列出的传递项亦执行 pub outdated --show-all 检查。
