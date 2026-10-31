@@ -1,5 +1,5 @@
 import '../l10n/strings.dart';
-// BakaMusic - 音质三级兜底（策略抄 MusicFree，见 docs/PLAN.md §M2）：
+// BakaMusic - 音质三级兜底：
 //
 //   1. 智能选优：从用户偏好音质起播
 //   2. 有序降级：按音质阶梯向下逐档重试（全部失败才进第三级）

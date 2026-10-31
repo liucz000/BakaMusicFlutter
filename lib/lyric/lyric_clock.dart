@@ -1,8 +1,7 @@
-// LyricClock —— 唯一时间源（PORTING §5 关键约定：整页共享一个
-// ValueNotifier<Duration>，行内所有词监听同一个；退化成每词一个 notifier
-// 就是 CyreneMusic 卡拉OK面板重绘驱动坏掉的开端）。
+// LyricClock 是共享时间源：整页共用一个 ValueNotifier<Duration>，
+// 所有歌词行与词监听同一时钟。
 //
-// 外推语义（PORTING §2.2，上游调过的数值不要重猜）：
+// 外推与同步语义：
 //   播放器 position 约 200ms 才更新一次，逐字填充靠外推补帧；
 //   同步暂缺时最多外推 500ms 后冻结；只有新的播放器采样负责校正/seek。
 

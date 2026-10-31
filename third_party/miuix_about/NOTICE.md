@@ -1,6 +1,6 @@
 # Miuix about-page attribution
 
-Source: local `D:/Github/Android/miuix`, commit
+Source: compose-miuix-ui upstream, commit
 `63529058dc5cbbb450707547090544f33f1a66ef`.
 
 Copyright 2025-2026, compose-miuix-ui contributors. Apache-2.0;

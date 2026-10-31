@@ -41,4 +41,5 @@ features/settings/log_page.dart owns the shared viewer.
 ## Validation
 
 From rust/: cargo test -p baka-logging.
-See [DESIGN.md](DESIGN.md) and [integration evidence](../../../docs/LOGGING.md).
+Host tests exercise storage and redaction; device log collection requires
+separate platform validation.

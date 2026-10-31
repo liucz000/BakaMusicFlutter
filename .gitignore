@@ -74,3 +74,11 @@ app.*.map.json
 .env.*
 !.env.example
 Thumbs.db
+
+# Private project notes and local helper entry points
+/docs/
+/AGENTS.md
+/.ccg/
+/一键构建ARM64.bat
+/rust/crates/*/DESIGN.md
+/rust/crates/baka-ffi/src/audio_download/DESIGN.md

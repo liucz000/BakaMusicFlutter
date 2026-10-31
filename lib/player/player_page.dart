@@ -4,8 +4,7 @@ import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 // 歌词管线：Rust getLyric → 原生解析结果 → LyricViewport（真滚动，
 // 约 8 行窗口的第 4 行锚点）→ 每行 KaraokeFill（ShaderMask 填充 + 重绘阈值节流）。
 // 时间源：LyricClock 单 notifier，整页共享。
-// 进度条：preview-then-seek（拖动本地预览，松手才 seek——CyreneMusic 三套
-// slider 都没做的统一组件）。
+// 进度条：拖动时本地预览，松手后提交 seek。
 // 歌词点按直接跳转；拖动浏览后 5 秒无操作自动回弹。
 
 import 'package:baka_music/l10n/app_locale.dart';

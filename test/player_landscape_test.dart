@@ -1077,7 +1077,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       final player = PlayerService.instance;
       final previous = player.currentTrack.value;
       addTearDown(() => player.currentTrack.value = previous);
-      final artwork = File('docs/design/immersive-player/cover.jpg')
+      final artwork = File('assets/branding/logo.png')
           .absolute
           .uri
           .toString();

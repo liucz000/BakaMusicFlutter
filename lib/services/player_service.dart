@@ -5,7 +5,6 @@
 // - Rust owns queue order, repeat/shuffle, source resolution and listening time.
 // - Dart mirrors native snapshots and forwards platform player events/commands.
 // - auto-advance 用 just_audio 可靠的 ProcessingState.completed 语义，
-//   不用 MusicFree 往队列塞假轨的 hack。
 // - 队列/模式/进度经 SharedPreferences 持久化，重启恢复（默认不自动出声）。
 
 import 'package:baka_music/l10n/app_locale.dart';

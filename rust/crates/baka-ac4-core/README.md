@@ -24,5 +24,5 @@ Debug parsing has large temporary stack frames; upstream debug robustness
 tests use a dedicated 64 MiB thread stack. Production Android native libraries
 must use the optimized release build.
 
-Application integration is documented in [DESIGN.md](DESIGN.md) and
-[the integration review](../../../docs/AC4_INTEGRATION_REVIEW.md).
+See the repository's root README for application platform status. A decoder
+unit test does not establish playback support on a particular device.

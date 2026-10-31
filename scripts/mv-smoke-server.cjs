@@ -1,4 +1,4 @@
-// Local, deterministic device fixture. Generate the MP4 files per docs/MV.md.
+// Local device fixture; place test MP4 files in artifacts/mv-fixture.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');

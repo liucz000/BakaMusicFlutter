@@ -1,7 +1,7 @@
 //! CENC（cenc-aes-ctr）流式解密：AES-128 + MP4 box 解析 +
 //! enca→mp4a 明文头重写 + 样本表 / 逐样本 IV 提取 + AES-CTR 解密。
 //!
-//! 逐字节移植自 `D:/Github/Music/BakaMusic/native/ence/src/*.{cpp,h}`，
+//! 逐字节移植自 BakaMusic `native/ence/src/*.{cpp,h}`，
 //! 黄金向量见 `tests/vectors.json[].cenc`。
 
 // ---------------------------------------------------------------------------

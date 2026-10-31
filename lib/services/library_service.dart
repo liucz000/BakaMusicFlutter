@@ -209,7 +209,7 @@ class LibraryService {
   bool isSyncingPlaylist(String id) =>
       _syncing[id]?.scope == RustBridge.instance.playlistSyncScope;
 
-  /// 喜欢歌单的固定 id（与 MusicFree 的「我喜欢」对齐）。
+  /// 喜欢歌单的固定 id。
   static const favoritePlaylistId = 'favorite';
 
   static Future<LibraryService> open() async {
@@ -799,7 +799,7 @@ class LibraryService {
     });
   }
 
-  // MusicFree SortedMusicList.add: prepend the batch in source order, leaving
+  // Prepend the batch in source order, leaving
   // existing songs in place. Allocate positions inside the write transaction;
   // negative positions also work with existing libraries without reversing them.
   Future<int> _prependPlaylistRows(

@@ -1,0 +1,33 @@
+# Third-party notices
+
+The root [LICENSE](LICENSE) applies only to project-owned material. Dependencies,
+adaptations and derived sources retain their upstream licenses. A root-level
+notice does not replace component-level terms, source headers or copyright
+notices. This index is not a complete dependency license inventory.
+
+| Component / material | License notice | Location |
+| --- | --- | --- |
+| BakaMusic-derived lyric and compatibility sources | GNU AGPL v3; retain upstream notices | [BakaMusic license](third_party/licenses/BakaMusic-AGPL-3.0.txt), [embedded copy](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-BakaMusic) |
+| Apple Music-like Lyrics parser | Upstream license | [LICENSE-AMLL](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-AMLL) |
+| xmldom used by the lyric compatibility bundle | Upstream license | [LICENSE-xmldom](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-xmldom) |
+| baka-ac4 decoder | GPL-3.0-or-later | [LICENSE](rust/crates/baka-ac4-core/LICENSE), [pinned import](rust/crates/baka-ac4-core/UPSTREAM.json) |
+| compose-miuix-ui adaptations | Apache-2.0 | [LICENSE](third_party/miuix_about/LICENSE), [adaptation notice](third_party/miuix_about/NOTICE.md), [retained license](third_party/licenses/compose-miuix-LICENSE.txt) |
+| flutter_miuix top app bar adaptation | Apache-2.0 | [LICENSE](third_party/miuix_top_app_bar/LICENSE), [adaptation notice](third_party/miuix_top_app_bar/NOTICE.md) |
+| audio_service local fork | Upstream license | [LICENSE](third_party/audio_service/LICENSE), [patch notes](third_party/audio_service/BAKA_PATCHES.md) |
+| just_audio local fork | Upstream license | [LICENSE](third_party/just_audio/LICENSE), [patch notes](third_party/just_audio/BAKA_PATCHES.md) |
+| QuickJS / rquickjs-sys vendored runtime | Upstream license and source notices | [QuickJS LICENSE](rust/vendor/rquickjs-sys/quickjs/LICENSE), [patch notes](rust/vendor/rquickjs-sys/BAKA_PATCHES.md) |
+| Symphonia FLAC local fork | Upstream license | [LICENSE](rust/vendor/symphonia-bundle-flac/LICENSE), [patch notes](rust/vendor/symphonia-bundle-flac/BAKA_PATCHES.md) |
+| OpenCC data | Upstream license | [OpenCC-LICENSE](rust/crates/baka-core/data/OpenCC-LICENSE) |
+
+The previously misnamed BakaMusic license file contains the GNU **Affero**
+General Public License, version 3. Its contents are retained verbatim under
+`third_party/licenses/BakaMusic-AGPL-3.0.txt`.
+
+Additional Dart and Rust dependencies are recorded in `pubspec.lock` and
+`rust/Cargo.lock`; consult each dependency's distributed license. Plugin scripts
+and imported reference fixtures may also carry separate upstream notices.
+Preserve them when exercising permissions granted by their respective licenses.
+
+The project-owned source-available terms do not authorize relicensing covered
+upstream code. Distribution of a combined application must satisfy the licenses
+of the components it includes, including applicable copyleft requirements.

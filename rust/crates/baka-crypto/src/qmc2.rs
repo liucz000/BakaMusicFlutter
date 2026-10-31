@@ -1,7 +1,7 @@
 //! QMC2 解密：ekey V1/V2 → QQ-TEA 解出原始密钥，再按密钥长度选择
 //! MapL（keyLen ≤ 300）或 RC4（keyLen > 300）流模式解密文件字节。
 //!
-//! 逐字节移植自 `D:/Github/Music/BakaMusic/native/qmc2/src/*.{cpp,h}`，
+//! 逐字节移植自 BakaMusic `native/qmc2/src/*.{cpp,h}`，
 //! 黄金向量见 `tests/vectors.json[].qmc2`。
 
 // ---------------------------------------------------------------------------

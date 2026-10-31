@@ -64,7 +64,7 @@ def ensure_release(version, *, run=subprocess.run):
                 "--notes",
                 "Android: armeabi-v7a / arm64-v8a APK. Signing status is recorded in android-build.json.\n"
                 "iOS: unsigned IPA; sign with your own Apple account before installation.\n"
-                "Verify downloads against SHA256SUMS. See docs/IOS_SELF_SIGNING.md.",
+                "Verify downloads against SHA256SUMS. See README.md#ios-installation in the source repository.",
             ],
             check=True,
         )

@@ -20,7 +20,7 @@ for cancelled HTTP consumers. Executing I/O must observe its own cancellation. F
 inside the operation; returning a handle for later reads does not retain the
 coordinated accessor. Same-path nested reads reuse the existing accessor.
 Provider failures remain I/O failures; redirected paths are rejected until an
-explicit source migration has reconciled identity. See [DESIGN.md](DESIGN.md).
+explicit source migration has reconciled identity.
 
 Validation: host tests verify the transparent operation/error contract. The iOS
 implementation type-checks for ARM64; Foundation/provider behavior still requires

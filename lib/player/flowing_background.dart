@@ -1,8 +1,8 @@
 // Flowing 动态背景 —— CyreneMusic `dynamic_bg_processor` 六步管线的
-// isolate 化移植（PORTING §8）。
+// isolate 化移植。
 //
 // 关键差异：dart:ui 的 PictureRecorder/picture.toImage 不能离开主 isolate，
-// 且 GPU 回读（toByteData）是 CyreneMusic 自己注释承认的卡顿源。这里整条
+// 避免 GPU 回读（toByteData）阻塞主线程；
 // 管线在 worker isolate 里用 `image` 包做纯像素运算：
 //   1. 降采样到 150 宽 + 大模糊（sigma 90 → 3×box blur 近似）
 //   2. 网格扭曲（6×6 网格、强度 1.5，逆向映射采样）
@@ -11,7 +11,7 @@
 // 产物是 RGBA 像素 buffer，主 isolate 一次 decodeImageFromPixels 成 ui.Image。
 //
 // 帧率实测：FlowingFpsProbe（debug 徽标）用 FrameTiming 统计滚动帧率，
-// 回答 PLAN §4 的「Flowing 在 Android 的性能」风险项。
+// 用于检查 Android 滚动性能。
 
 import 'dart:async';
 

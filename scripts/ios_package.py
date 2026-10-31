@@ -366,7 +366,7 @@ def package(*, app=DEFAULT_APP, output=DEFAULT_OUTPUT, root=ROOT, run=command_ou
             "No Apple account, certificate, or provisioning profile is required in CI.\n"
             "Back up data before updates; prefer the same signing identity and Bundle ID.\n"
             "Free-account signing needs renewal. This package is not device-test evidence.\n"
-            "See docs/IOS_SELF_SIGNING.md for installation and test reporting.\n",
+            "See README.md#ios-installation in the source repository for installation guidance.\n",
             encoding="utf-8",
         )
         publish(staged, output, root=root)

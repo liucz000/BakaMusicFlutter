@@ -36,7 +36,7 @@ when upgrading upstream; verify initialization/release callbacks and source rese
 
 - Surface a concrete AVFoundation codec/format error from its underlying NSError chain. Network, protected-content, authorization and interruption errors take priority and cannot select the Rust fallback.
 - Recreate AVQueuePlayer on a subsequent load if its own status is failed; detach observers/time observation before releasing it and restore existing volume, speed, external-playback and stall policy through the normal load path.
-- Rust supplies a lazy seekable float PCM WAV only after the app sees an AC-4 format failure. The original AVPlayer remains first choice; no C decoder, separate PCM engine or additional audio-session owner is added. See `docs/AC4_INTEGRATION_REVIEW.md` for transport limits and Apple verification status.
+- Rust supplies a lazy seekable float PCM WAV only after the app sees an AC-4 format failure. The original AVPlayer remains first choice; no C decoder, separate PCM engine or additional audio-session owner is added. Apple device validation remains incomplete; see the root README for platform status.
 
 
 ### Apple playback observations
