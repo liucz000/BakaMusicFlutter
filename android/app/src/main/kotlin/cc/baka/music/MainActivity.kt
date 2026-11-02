@@ -38,6 +38,7 @@ class MainActivity : AudioServiceActivity() {
     private var statusBarBehavior: Int? = null
     private var pendingPayload: ByteArray? = null
     private var pendingSourceFile: File? = null
+    private var pendingExportName: String? = null
 
     // Use the window's texture composition path for Android containers where
     // a separate SurfaceView can remain black after returning from Home.
@@ -257,11 +258,13 @@ class MainActivity : AudioServiceActivity() {
                     type = call.argument<String>("mimeType") ?: "application/json"
                     putExtra(Intent.EXTRA_TITLE, fileName)
                 }
+                pendingExportName = fileName
                 try {
                     startActivityForResult(intent, REQUEST_SAVE_BACKUP)
                 } catch (error: Exception) {
                     pendingPayload = null
                     pendingSourceFile = null
+                    pendingExportName = null
                     pendingResult = null
                     result.error("document_io", error.message, null)
                 }
@@ -332,6 +335,7 @@ class MainActivity : AudioServiceActivity() {
         if (resultCode != Activity.RESULT_OK || uri == null) {
             pendingPayload = null
             pendingSourceFile = null
+            pendingExportName = null
             result.success(null)
             return
         }
@@ -344,8 +348,10 @@ class MainActivity : AudioServiceActivity() {
             } else if (requestCode == REQUEST_SAVE_BACKUP) {
                 val source = pendingSourceFile
                 val payload = pendingPayload ?: byteArrayOf()
+                val fileName = pendingExportName ?: "export"
                 pendingPayload = null
                 pendingSourceFile = null
+                pendingExportName = null
                 // Video exports stream on a worker rather than copying hundreds
                 // of MB through a platform message or blocking the main thread.
                 Thread {
@@ -354,7 +360,8 @@ class MainActivity : AudioServiceActivity() {
                             if (source != null) source.inputStream().use { it.copyTo(output) }
                             else output.write(payload)
                         }
-                        runOnUiThread { result.success(uri.toString()) }
+                        val location = exportDisplayLocation(uri, fileName)
+                        runOnUiThread { result.success(location) }
                     } catch (error: Exception) {
                         runOnUiThread { result.error("document_io", error.message, null) }
                     }
@@ -398,19 +405,7 @@ class MainActivity : AudioServiceActivity() {
         }
         val parts = DocumentsContract.getTreeDocumentId(uri).split(":", limit = 2)
         require(parts.size == 2) { "目录标识无效，请重新选择" }
-        val root = if (parts[0].equals("primary", ignoreCase = true)) {
-            Environment.getExternalStorageDirectory()
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val manager = getSystemService(STORAGE_SERVICE) as StorageManager
-            manager.storageVolumes.firstOrNull {
-                it.uuid.equals(parts[0], ignoreCase = true)
-            }?.directory
-        } else {
-            getExternalFilesDirs(null).filterNotNull().mapNotNull { dir ->
-                val path = dir.absolutePath.substringBefore("/Android/data/")
-                File(path).takeIf { it.name.equals(parts[0], ignoreCase = true) }
-            }.firstOrNull()
-        }
+        val root = localVolumeRoot(parts[0])
         requireNotNull(root) { "所选存储卷尚未挂载" }
         val base = root.canonicalFile
         val selected = File(base, parts[1]).canonicalFile
@@ -421,7 +416,43 @@ class MainActivity : AudioServiceActivity() {
         return selected.absolutePath
     }
 
-    private fun displayName(uri: Uri): String {
+    private fun localVolumeRoot(volume: String): File? =
+        if (volume.equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val manager = getSystemService(STORAGE_SERVICE) as StorageManager
+            manager.storageVolumes.firstOrNull {
+                it.uuid.equals(volume, ignoreCase = true)
+            }?.directory
+        } else {
+            getExternalFilesDirs(null).filterNotNull().mapNotNull { dir ->
+                val path = dir.absolutePath.substringBefore("/Android/data/")
+                File(path).takeIf { it.name.equals(volume, ignoreCase = true) }
+            }.firstOrNull()
+        }
+
+    // Save results are presentation labels, not URIs for future file access.
+    private fun exportDisplayLocation(uri: Uri, fallbackName: String): String {
+        try {
+            if (uri.authority == "com.android.externalstorage.documents") {
+                // getDocumentId already decodes percent escapes, including Unicode.
+                val parts = DocumentsContract.getDocumentId(uri).split(":", limit = 2)
+                if (parts.size == 2) {
+                    val root = localVolumeRoot(parts[0])
+                    val base = root?.canonicalFile
+                    if (base != null) {
+                        val file = File(base, parts[1]).canonicalFile
+                        if (file.path.startsWith(base.path + File.separator)) return file.path
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // A label lookup must not turn a successful write into a failure.
+        }
+        return try { displayName(uri, fallbackName) } catch (_: Exception) { fallbackName }
+    }
+
+    private fun displayName(uri: Uri, fallbackName: String = "backup.json"): String {
         var cursor: Cursor? = null
         return try {
             cursor = contentResolver.query(
@@ -431,8 +462,9 @@ class MainActivity : AudioServiceActivity() {
                 null,
                 null,
             )
-            if (cursor != null && cursor.moveToFirst()) cursor.getString(0)
-            else "backup.json"
+            if (cursor != null && cursor.moveToFirst())
+                cursor.getString(0)?.takeIf { it.isNotBlank() } ?: fallbackName
+            else fallbackName
         } finally {
             cursor?.close()
         }

@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+/// Save results describe the destination for user feedback. On Android they
+/// contain a local path or provider display name, never a reusable content URI.
 class BackupFileService {
   BackupFileService._();
 
