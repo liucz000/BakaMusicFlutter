@@ -413,7 +413,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   @override
   Future<void> setRating(Rating rating, [Map<String, dynamic>? extras]) async {
     AppLog.instance.record(
-      '收到系统评分命令',
+      'System rating command received',
       category: 'playback',
       tag: 'MediaFavorite',
       detail:
@@ -432,6 +432,17 @@ class BakaAudioHandler extends BaseAudioHandler {
     String name, [
     Map<String, dynamic>? extras,
   ]) async {
+    if (name == '_bakaMediaDiagnostic') {
+      final message = extras?['message'];
+      if (message is String) {
+        AppLog.instance.record(
+          message,
+          category: 'platform',
+          tag: 'BakaMediaSession',
+        );
+      }
+      return null;
+    }
     if (_videoSuspended) return null;
     if (name == lyricsNotificationAction) {
       await onToggleDesktopLyrics?.call();
@@ -439,7 +450,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     }
     if (name == favoriteNotificationAction) {
       AppLog.instance.record(
-        '收到系统收藏切换命令',
+        'System favorite toggle received',
         category: 'playback',
         tag: 'MediaFavorite',
       );
@@ -650,6 +661,12 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> pause() async {
+    AppLog.instance.record(
+      'Pause command received',
+      category: 'playback',
+      tag: 'MediaTransport',
+      detail: 'video=$_videoSuspended; playing=${player.playing}',
+    );
     if (_videoSuspended && _video != null) {
       await _video!.pauseForInterruption();
       return;
@@ -868,7 +885,7 @@ class PlayerService {
       if (revision == _favoriteRevision) handler.setFavorite(favorite);
     } catch (error) {
       AppLog.instance.record(
-        '读取系统收藏状态失败',
+        'System favorite state read failed',
         category: 'playback',
         tag: 'MediaFavorite',
         level: 'WARN',
@@ -880,7 +897,7 @@ class PlayerService {
   Future<void> _toggleNotificationFavorite([bool? desired]) async {
     final track = currentTrack.value;
     AppLog.instance.record(
-      '处理系统收藏请求',
+      'System favorite request',
       category: 'playback',
       tag: 'MediaFavorite',
       detail:
@@ -895,14 +912,14 @@ class PlayerService {
       }
       await _refreshNotificationFavorite();
       AppLog.instance.record(
-        '系统收藏请求已完成',
+        'System favorite request completed',
         category: 'playback',
         tag: 'MediaFavorite',
         detail: 'favorite=${await library.isFavorite(track)}',
       );
     } catch (error) {
       AppLog.instance.record(
-        '系统收藏请求失败',
+        'System favorite request failed',
         category: 'playback',
         tag: 'MediaFavorite',
         level: 'ERROR',

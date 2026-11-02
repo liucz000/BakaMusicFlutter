@@ -142,3 +142,30 @@ and ordinary notification favorite, then export a fresh log after reproduction.
 Validation: 20 Android service/notification/ownership tests and 12 Flutter
 rating/notification/MV tests passed, including a connected controller reading
 the semantic heart icon. Targeted Dart analysis and diff checks passed.
+
+## Active media-button broadcasts and reliable diagnostics (2026-11-02)
+
+A subsequent device report confirmed ordinary notification favorite writes,
+but reported notification pause and island favorite failures. Media3 1.11.1's
+MediaButtonReceiver intentionally drops non-play broadcasts on API 26+ because
+its fallback is for restarting an absent service. Our custom notification uses
+these broadcasts even while the service is running. Route valid initial key
+down events directly to the existing service callback in that case. The absent
+service path retains Media3's restart restrictions; pause must not launch a
+foreground service. Receiver-level tests now cover pause/play/skip/stop, key-up
+and repeat suppression, rather than only calling the final callback.
+
+The supplied export contained Dart MediaFavorite events but no native protocol
+events. Logcat availability or parsing is not established by that export.
+Native protocol diagnostics therefore use the existing handler channel's
+reserved _bakaMediaDiagnostic action and the normal AppLog recorder, including
+readiness queuing. This internal action is never advertised to controllers and
+does not trigger playback/favorites. Diagnostic messages use English with the
+existing severity/category/tag/detail format; user-facing errors stay localized.
+Command logs identify the notification receiver versus a controller package.
+Logcat is a fallback when the bridge is absent/unavailable, avoiding duplicate
+events on devices where logcat capture also works.
+The island failure remains unverified pending a fresh reproduction with these
+native events present; do not infer island success from notification writes.
+Host validation: 24 Android service/receiver/diagnostic tests and 15 Flutter
+notification/rating/MV/logging tests passed. Targeted Dart analysis passed.

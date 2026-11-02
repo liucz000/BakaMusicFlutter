@@ -934,7 +934,7 @@ public class AudioService extends MediaLibraryService {
         }
 
         public void onCustomAction(String action, Bundle extras) {
-            android.util.Log.i("BakaMediaSession", "dispatch custom=" + action + "; handler=" + (listener != null));
+            AudioServicePlugin.logMediaEvent("dispatch custom=" + action + "; handler=" + (listener != null));
             if (listener == null) return;
             if (CUSTOM_ACTION_STOP.equals(action)) {
                 listener.onStop();
@@ -948,7 +948,7 @@ public class AudioService extends MediaLibraryService {
         }
 
         public void onSetRating(RatingCompat rating, Bundle extras) {
-            android.util.Log.i("BakaMediaSession", "dispatch rating; handler=" + (listener != null));
+            AudioServicePlugin.logMediaEvent("dispatch rating; handler=" + (listener != null));
             if (listener == null) return;
             listener.onSetRating(rating, extras);
         }
@@ -1006,7 +1006,7 @@ public class AudioService extends MediaLibraryService {
             if (favorite) buttons.add(0, button); else buttons.add(button);
         }
         mediaSession.setMediaButtonPreferences(buttons);
-        android.util.Log.i("BakaMediaSession", "button preferences v2; count=" + buttons.size()
+        AudioServicePlugin.logMediaEvent("button preferences v2; count=" + buttons.size()
                 + "; firstIcon=" + (buttons.isEmpty() ? 0 : buttons.get(0).icon));
         for (MediaSession.ControllerInfo controller : mediaSession.getConnectedControllers()) {
             mediaSession.setAvailableCommands(controller, availableSessionCommands(), MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS);

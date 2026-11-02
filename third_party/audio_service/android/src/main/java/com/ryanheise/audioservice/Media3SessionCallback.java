@@ -33,10 +33,10 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
             MediaSession session, MediaSession.ControllerInfo controller) {
         // Only this application's controller and the OS may issue transport commands.
         if (controller.getUid() != service.getApplicationInfo().uid && !controller.isTrusted()) {
-            android.util.Log.i("BakaMediaSession", "controller rejected: " + controller.getPackageName());
+            AudioServicePlugin.logMediaEvent("controller rejected: " + controller.getPackageName());
             return Futures.immediateFuture(MediaSession.ConnectionResult.reject());
         }
-        android.util.Log.i("BakaMediaSession", "controller accepted: " + controller.getPackageName()
+        AudioServicePlugin.logMediaEvent("controller accepted: " + controller.getPackageName()
                 + "; trusted=" + controller.isTrusted());
         return Futures.immediateFuture(new MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(service.availableSessionCommands())
@@ -55,7 +55,8 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
         for (MediaControl control : service.controls) {
             if (control.customAction != null && control.customAction.name.equals(command.customAction)) advertised = true;
         }
-        android.util.Log.i("BakaMediaSession", "custom command=" + command.customAction
+        AudioServicePlugin.logMediaEvent("custom command=" + command.customAction
+                + "; controller=" + (controller == null ? "unknown" : controller.getPackageName())
                 + "; advertised=" + advertised);
         if (!advertised) return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
         service.mediaSessionCallback.onCustomAction(command.customAction, args);
@@ -65,7 +66,8 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     @Override
     public ListenableFuture<SessionResult> onSetRating(MediaSession session,
             MediaSession.ControllerInfo controller, Rating rating) {
-        android.util.Log.i("BakaMediaSession", "rating received; heart=" + (rating instanceof HeartRating)
+        AudioServicePlugin.logMediaEvent("rating received; heart=" + (rating instanceof HeartRating)
+                + "; controller=" + (controller == null ? "unknown" : controller.getPackageName())
                 + "; rated=" + rating.isRated());
         if (!(rating instanceof HeartRating) || !rating.isRated()) {
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
@@ -78,7 +80,7 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     public ListenableFuture<SessionResult> onSetRating(MediaSession session,
             MediaSession.ControllerInfo controller, String mediaId, Rating rating) {
         if (!mediaId.equals(service.sessionPlayer.getCurrentMediaItem() == null ? "" : service.sessionPlayer.getCurrentMediaItem().mediaId)) {
-            android.util.Log.i("BakaMediaSession", "rating rejected: stale media ID");
+            AudioServicePlugin.logMediaEvent("rating rejected: stale media ID");
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE));
         }
         return onSetRating(session, controller, rating);

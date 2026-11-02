@@ -173,6 +173,46 @@ public class Media3SessionTest {
         }
     }
 
+    @Test public void activeNotificationReceiverDeliversPauseAndSkipWithoutStartingService() {
+        MediaButtonReceiver receiver = new MediaButtonReceiver();
+        org.robolectric.shadows.ShadowApplication application =
+                Shadows.shadowOf((android.app.Application) service.getApplication());
+        // Initial playback itself starts the foreground service.
+        while (application.getNextStartedService() != null) {}
+        for (long action : new long[] { PlaybackStateCompat.ACTION_PAUSE,
+                PlaybackStateCompat.ACTION_PLAY, PlaybackStateCompat.ACTION_SKIP_TO_NEXT,
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS, PlaybackStateCompat.ACTION_STOP }) {
+            android.app.PendingIntent pending = service.buildMediaButtonPendingIntent(action);
+            receiver.onReceive(service, Shadows.shadowOf(pending).getSavedIntent());
+        }
+        assertEquals(Arrays.asList("onPause", "onPlay", "onClick[next]", "onClick[previous]", "onStop"), calls);
+        assertNull(application.getNextStartedService());
+    }
+
+    @Test public void activeNotificationReceiverIgnoresKeyUpRepeatAndMalformedEvents() {
+        MediaButtonReceiver receiver = new MediaButtonReceiver();
+        for (android.view.KeyEvent key : new android.view.KeyEvent[] {
+                new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE),
+                new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 1) }) {
+            receiver.onReceive(service, new Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, key));
+        }
+        receiver.onReceive(service, new Intent(Intent.ACTION_MEDIA_BUTTON));
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test public void dormantReceiverDoesNotRestartServiceForPause() {
+        org.robolectric.shadows.ShadowApplication application =
+                Shadows.shadowOf((android.app.Application) service.getApplication());
+        while (application.getNextStartedService() != null) {}
+        AudioService.instance = null;
+        try {
+            new MediaButtonReceiver().onReceive(service, Shadows.shadowOf(
+                    service.buildMediaButtonPendingIntent(PlaybackStateCompat.ACTION_PAUSE)).getSavedIntent());
+            assertTrue(calls.isEmpty());
+            assertNull(application.getNextStartedService());
+        } finally { AudioService.instance = service; }
+    }
+
     @Test public void unavailableSeekIsNotAdvertised() {
         service.setState(new ArrayList<>(), 0, new int[] {}, AudioProcessingState.ready,
                 false, 0, 0, 1, SystemClock.elapsedRealtime(), null, null, 0, 0, false, null);

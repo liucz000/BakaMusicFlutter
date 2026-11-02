@@ -135,6 +135,21 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         if (audioHandlerInterface != null) AudioService.init(audioHandlerInterface);
     }
 
+    /** Persist protocol diagnostics through the handler even when OEM logcat access is restricted. */
+    static void logMediaEvent(String message) {
+        AudioHandlerInterface bridge = audioHandlerInterface;
+        if (bridge != null) {
+            try {
+                bridge.invokeMethod("customAction", mapOf("name", "_bakaMediaDiagnostic",
+                        "extras", mapOf("message", message)));
+                return;
+            } catch (RuntimeException error) {
+                Log.w("BakaMediaSession", "Diagnostic bridge unavailable", error);
+            }
+        }
+        Log.i("BakaMediaSession", message);
+    }
+
     public static synchronized void disposeFlutterEngine() {
         for (ClientInterface clientInterface : clientInterfaces) {
             if (clientInterface.activity != null) {
