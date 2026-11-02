@@ -224,7 +224,7 @@ void main() {
         Track(platform: 'test', id: 1, title: 'Updated'),
       );
       expect(handler.mediaItem.value?.title, 'Updated');
-      expect(handler.mediaItem.value?.id, source.url);
+      expect(handler.mediaItem.value?.id, BakaAudioHandler.systemMediaId(track));
       expect((player.source as UriAudioSource).uri.toString(), source.url);
       expect(player.plays, 1);
       expect(player.stops, 0);

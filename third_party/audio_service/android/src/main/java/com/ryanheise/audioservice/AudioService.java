@@ -695,6 +695,16 @@ public class AudioService extends MediaLibraryService {
     synchronized void setQueue(List<MediaSessionCompat.QueueItem> queue) {
         AudioService.queue = queue;
         sessionPlayer.updateQueue(queue);
+        mediaSession.notifyChildrenChanged(OriginOsMediaAdapter.CURRENT_LIST, queue.size(), null);
+    }
+
+    MediaItem originQueueItem(int index) {
+        MediaItem item = sessionPlayer.getMediaItemAt(index);
+        if (index >= queue.size()) return item;
+        MediaDescriptionCompat description = queue.get(index).getDescription();
+        // Bluetooth lyric titles belong to live metadata, not the song list.
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon()
+                .setTitle(description.getTitle()).setArtist(description.getSubtitle()).build()).build();
     }
 
     void playMediaItem(MediaDescriptionCompat description) {
@@ -733,6 +743,13 @@ public class AudioService extends MediaLibraryService {
         this.mediaMetadata = metadata;
         artBitmap = metadata.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART);
         sessionPlayer.updateMetadata(metadata);
+        Bundle lyric = new Bundle();
+        lyric.putString("vivomusicmix.meida.extra.key.action", "vivomusicmix.extra.lrc_change");
+        lyric.putString("vivomusicmix.extra.key.meidia_id", metadata.getDescription().getMediaId());
+        String text = metadata.getString(OriginOsMediaAdapter.LYRIC);
+        // Keep the session binder transaction bounded. Never send partial LRC.
+        lyric.putString("vivomusicmix.extra.key.lyric", text != null && text.length() <= 64000 ? text : "");
+        mediaSession.setSessionExtras(lyric);
         Bundle capabilities = sessionPlayer.getMediaMetadata().extras;
         AudioServicePlugin.logMediaEvent("metadata capabilities; originSupport="
                 + (capabilities == null ? 0 : capabilities.getLong(OriginOsMediaAdapter.SUPPORT_EVENT)));
@@ -1023,6 +1040,7 @@ public class AudioService extends MediaLibraryService {
 
     SessionCommands availableSessionCommands() {
         SessionCommands.Builder commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon();
+        commands.add(new SessionCommand(OriginOsMediaAdapter.PLAY_MODE, Bundle.EMPTY));
         for (MediaControl control : controls) {
             if (control.customAction != null) commands.add(new SessionCommand(control.customAction.name, Bundle.EMPTY));
         }

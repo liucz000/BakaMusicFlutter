@@ -323,8 +323,9 @@ fn select(
             lyric_native::attach_secondary(&mut chosen.lines, translation, romanization, artist);
     }
     let download = lyric_native::export::format(&chosen.lines, &chosen.raw, &Default::default());
+    let system = lyric_native::export::system_lrc(&chosen.lines);
     json!({"rawLrc":chosen.raw,"translation":translation,"romanization":romanization,
-        "parsedLines":chosen.lines,"downloadLrc":download,"source":source})
+        "parsedLines":chosen.lines,"downloadLrc":download,"systemLrc":system,"source":source})
 }
 
 /// A document grant covers this media only; never infer neighboring sidecars.
@@ -441,6 +442,9 @@ mod tests {
         assert_eq!(line["translation"], "天空");
         assert_eq!(line["romanization"], "so ra");
         assert_eq!(line["words"][0]["endTime"], 1.8);
+        let system = result["systemLrc"].as_str().unwrap();
+        assert!(!system.is_empty());
+        assert!(!system.contains('<'));
         assert_eq!(line["romanizationWords"][1]["endTime"], 3.0);
         for (suffix, text) in files {
             assert_eq!(

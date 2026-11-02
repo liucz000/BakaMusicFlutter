@@ -213,6 +213,7 @@ fn install_misc(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                     serde_json::to_string(&serde_json::json!({
                         "parsedLines": lines,
                         "downloadLrc": download_lrc,
+                        "systemLrc": crate::lyric_native::export::system_lrc(&lines),
                     }))
                     .map_err(|e| e.to_string())
                 })

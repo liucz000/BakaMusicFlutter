@@ -26,6 +26,8 @@ final class SessionPlayer extends SimpleBasePlayer {
     private List<MediaSessionCompat.QueueItem> queue = new ArrayList<>();
     private long queueIndex;
     private long actions;
+    private int repeatMode;
+    private boolean shuffle;
     private List<MediaSessionCompat.QueueItem> queueSource;
 
     SessionPlayer(AudioService.MediaSessionCallback commands) {
@@ -38,7 +40,7 @@ final class SessionPlayer extends SimpleBasePlayer {
                 COMMAND_PLAY_PAUSE, COMMAND_PREPARE, COMMAND_STOP, COMMAND_RELEASE,
                 COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE, COMMAND_GET_METADATA,
                 COMMAND_SET_SPEED_AND_PITCH, COMMAND_SET_REPEAT_MODE,
-                COMMAND_SET_SHUFFLE_MODE, COMMAND_GET_DEVICE_VOLUME).build();
+                COMMAND_SET_SHUFFLE_MODE, COMMAND_GET_DEVICE_VOLUME, COMMAND_SET_MEDIA_ITEM).build();
     }
 
     @Override protected State getState() { return state; }
@@ -48,9 +50,12 @@ final class SessionPlayer extends SimpleBasePlayer {
             long position, long bufferedPosition, float speed, long updateTime,
             int repeatMode, int shuffleMode, String error) {
         boolean timelineChanged = this.metadata != metadata || queueSource != queue
+                || this.repeatMode != repeatMode || this.shuffle != (shuffleMode != 0)
                 || (queueIndex != null && this.queueIndex != queueIndex)
                 || ((this.actions ^ actions) & PlaybackStateCompat.ACTION_SEEK_TO) != 0;
         this.metadata = metadata;
+        this.repeatMode = repeatMode;
+        this.shuffle = shuffleMode != 0;
         if (queueSource != queue) {
             this.queue = new ArrayList<>(queue);
             queueSource = queue;
@@ -95,13 +100,20 @@ final class SessionPlayer extends SimpleBasePlayer {
     private State.Builder timeline(State.Builder builder) {
         List<MediaItemData> items = new ArrayList<>();
         if (metadata == null) return builder.setPlaylist(items).setCurrentMediaItemIndex(C.INDEX_UNSET).setPlaybackState(STATE_IDLE);
+        boolean music = metadata.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING) != null;
         int current = 0;
-        for (int i = 0; i < queue.size(); i++) if (queue.get(i).getQueueId() == queueIndex) current = i;
-        int count = Math.max(1, queue.size());
+        if (music) for (int i = 0; i < queue.size(); i++) if (queue.get(i).getQueueId() == queueIndex) current = i;
+        int count = music ? Math.max(1, queue.size()) : 1;
         for (int i = 0; i < count; i++) {
-            MediaMetadataCompat entry = i == current ? metadata : AudioService.getMediaMetadata(queue.get(i).getDescription().getMediaId());
+            boolean installed = !music || queue.isEmpty() || (i == current
+                    && metadata.getDescription().getMediaId().equals(queue.get(i).getDescription().getMediaId()));
+            MediaMetadataCompat entry = installed ? metadata : AudioService.getMediaMetadata(queue.get(i).getDescription().getMediaId());
             if (entry == null) entry = metadata;
             MediaItem item = AudioService.toMedia3(entry);
+            android.os.Bundle extras = new android.os.Bundle(item.mediaMetadata.extras);
+            extras.putLong(OriginOsMediaAdapter.LOOP_MODE,
+                    OriginOsMediaAdapter.loopMode(repeatMode, shuffle));
+            item = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build();
             long duration = entry.containsKey(MediaMetadataCompat.METADATA_KEY_DURATION)
                     ? entry.getLong(MediaMetadataCompat.METADATA_KEY_DURATION) * 1000 : C.TIME_UNSET;
             items.add(new MediaItemData.Builder("queue:" + i + ":" + item.mediaId)
@@ -121,6 +133,19 @@ final class SessionPlayer extends SimpleBasePlayer {
 
     @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean playing) {
         if (playing) commands.onPlay(); else commands.onPause();
+        return Futures.immediateVoidFuture();
+    }
+
+    @Override protected ListenableFuture<?> handleSetMediaItems(List<MediaItem> items, int startIndex, long position) {
+        if (!items.isEmpty()) {
+            String id = items.get(startIndex == C.INDEX_UNSET ? 0 : startIndex).mediaId;
+            for (MediaSessionCompat.QueueItem item : queue) {
+                if (id.equals(item.getDescription().getMediaId())) {
+                    commands.onSkipToQueueItem(item.getQueueId());
+                    break;
+                }
+            }
+        }
         return Futures.immediateVoidFuture();
     }
     @Override protected ListenableFuture<?> handlePrepare() { commands.onPrepare(); return Futures.immediateVoidFuture(); }

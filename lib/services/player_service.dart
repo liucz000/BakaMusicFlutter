@@ -91,8 +91,65 @@ class BakaAudioHandler extends BaseAudioHandler {
   Future<void> Function(bool favorite)? onSetFavorite;
   Future<void> Function(AudioServiceRepeatMode mode)? onSetRepeatMode;
   Future<void> Function(AudioServiceShuffleMode mode)? onSetShuffleMode;
+  Future<void> Function(int mode)? onSetOriginMode;
+  Future<void> Function(int index)? onSkipToIndex;
   Future<void> Function()? onToggleDesktopLyrics;
   bool _favorite = false;
+  String? _originLyric;
+  List<Track>? _systemQueueSource;
+
+  static String systemMediaId(Track track) =>
+      'baka:${Uri.encodeComponent(track.platform)}:${Uri.encodeComponent(track.id.toString())}';
+
+  void publishSystemQueue(List<Track> tracks, int index) {
+    if (!identical(_systemQueueSource, tracks)) {
+      _systemQueueSource = tracks;
+      queue.add([
+        for (final track in tracks)
+          MediaItem(
+            id: systemMediaId(track),
+            title: track.title,
+            artist: track.artists.join(', '),
+            album: track.album,
+            duration: track.durationMs == null
+                ? null
+                : Duration(milliseconds: track.durationMs!),
+            artUri: _artworkUri(track),
+          ),
+      ]);
+    }
+    playbackState.add(
+      playbackState.value.copyWith(queueIndex: index < 0 ? null : index),
+    );
+  }
+
+  void setOriginLyric(String? lyric) {
+    if (_videoSuspended) return;
+    _originLyric = lyric;
+    final item = mediaItem.value;
+    if (item != null) {
+      mediaItem.add(
+        item.copyWith(
+          extras: {...?item.extras, '_bakaOriginLyric': lyric ?? ''},
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    if (_videoSuspended || index < 0 || index >= queue.value.length) return;
+    await onSkipToIndex?.call(index);
+  }
+
+  @override
+  Future<void> playFromMediaId(
+    String mediaId, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    final index = queue.value.indexWhere((item) => item.id == mediaId);
+    if (index >= 0) await skipToQueueItem(index);
+  }
 
   /// Identity of the source actually installed in the system media session.
   final metadataTrack = ValueNotifier<Track?>(null);
@@ -151,7 +208,10 @@ class BakaAudioHandler extends BaseAudioHandler {
 
   // Keep late music metadata separate while the video owns the media session.
   void publishMusicMediaItem(MediaItem item) => _musicArtwork.update(
-    item.copyWith(rating: Rating.newHeartRating(_favorite)),
+    item.copyWith(
+      rating: Rating.newHeartRating(_favorite),
+      extras: {...?item.extras, '_bakaOriginLyric': _originLyric ?? ''},
+    ),
   );
 
   /// Application owner shutdown, after native policy revocation. Ordinary pause
@@ -444,6 +504,13 @@ class BakaAudioHandler extends BaseAudioHandler {
       return null;
     }
     if (_videoSuspended) return null;
+    if (name == 'vivomusicmix.media.action.PLAY_MODE') {
+      final mode = extras?['vivomusicmix.media.metadata.LOOP_MODE'];
+      if (mode is int && mode >= 1 && mode <= 3) {
+        await onSetOriginMode?.call(mode);
+      }
+      return null;
+    }
     if (name == lyricsNotificationAction) {
       await onToggleDesktopLyrics?.call();
       return {'available': onToggleDesktopLyrics != null};
@@ -492,7 +559,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     await player.pause().timeout(_controlTimeout);
     if (isCurrent != null && !isCurrent()) return;
     final item = MediaItem(
-      id: source.url,
+      id: systemMediaId(track),
       title: track.title,
       artist: track.artists.join(', '),
       album: track.album ?? track.platform,
@@ -503,6 +570,7 @@ class BakaAudioHandler extends BaseAudioHandler {
           : Duration(milliseconds: track.durationMs!),
     );
     _bluetoothLyric = null;
+    _originLyric = null;
     metadataTrack.value = null;
     publishMusicMediaItem(item);
     _loadingSource = true;
@@ -858,6 +926,9 @@ class PlayerService {
         'enabled': mode == AudioServiceShuffleMode.all,
       }),
     );
+    handler.onSetOriginMode = (mode) =>
+        _applyQueueAction(_queueCommand('originMode', {'mode': mode}));
+    handler.onSkipToIndex = playAt;
     currentTrack.addListener(_refreshNotificationFavorite);
     currentTrack.addListener(() {
       final track = currentTrack.value;
@@ -2085,6 +2156,7 @@ class PlayerService {
   }
 
   void _publishQueue() {
+    handler.publishSystemQueue(_queue, _queueIndex);
     queueNotifier.value = PlayerQueueSnapshot(
       tracks: _queue,
       currentIndex: _queueIndex,

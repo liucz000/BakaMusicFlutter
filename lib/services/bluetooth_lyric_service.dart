@@ -80,6 +80,7 @@ class BluetoothLyricService {
   Future<void>? _initialization;
   Future<void> _writes = Future.value();
   Timer? _timer;
+  int _loadGeneration = 0;
   late BluetoothLyricPublisher _publisher;
   PlayerService get _player => PlayerService.instance;
 
@@ -120,8 +121,11 @@ class BluetoothLyricService {
     _timer?.cancel();
     _publisher.reset();
     _player.handler.setBluetoothLyric(null);
-    if (!enabled.value) return;
+    if (!enabled.value && defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
     _load();
+    if (!enabled.value) return;
     // audio_service owns background playback. No overlay/Bluetooth scan or
     // second media session; publish only when the line actually changes.
     _timer = Timer.periodic(
@@ -140,18 +144,28 @@ class BluetoothLyricService {
   }
 
   void _load() async {
+    final generation = ++_loadGeneration;
     _publisher.reset();
     _player.handler.setBluetoothLyric(null);
-    if (!enabled.value || !_matchingSource) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _player.handler.setOriginLyric(null);
+    }
+    if (!_matchingSource ||
+        (!enabled.value && defaultTargetPlatform != TargetPlatform.android)) {
+      return;
+    }
     final track = _player.currentTrack.value!;
-    await _publisher.load(
-      () async =>
-          (await RustBridge.instance.getLyric(
-            track,
-            playbackToken: _player.lyricPlaybackToken,
-          )).parsedLines ??
-          const [],
-    );
+    await _publisher.load(() async {
+      final lyric = await RustBridge.instance.getLyric(
+        track,
+        playbackToken: _player.lyricPlaybackToken,
+      );
+      if (generation != _loadGeneration || !_matchingSource) return const [];
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        _player.handler.setOriginLyric(lyric.systemLrc);
+      }
+      return lyric.parsedLines ?? const [];
+    });
     _snapshot();
   }
 

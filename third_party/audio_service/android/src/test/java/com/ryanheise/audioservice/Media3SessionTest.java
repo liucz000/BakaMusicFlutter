@@ -115,7 +115,7 @@ public class Media3SessionTest {
             assertEquals("Song", controller.getMediaMetadata().title.toString());
             assertFalse(((HeartRating) controller.getMediaMetadata().userRating).isHeart());
             assertFalse(((HeartRating) controller.getMediaMetadata().overallRating).isHeart());
-            assertEquals(70L, controller.getMediaMetadata().extras.getLong(OriginOsMediaAdapter.SUPPORT_EVENT));
+            assertEquals(479L, controller.getMediaMetadata().extras.getLong(OriginOsMediaAdapter.SUPPORT_EVENT));
             assertEquals(androidx.media3.session.CommandButton.ICON_HEART_UNFILLED,
                     controller.getMediaButtonPreferences().get(0).icon);
             controller.setRating(new HeartRating(true));
@@ -262,7 +262,7 @@ public class Media3SessionTest {
             androidx.media3.session.legacy.MediaMetadataCompat legacy =
                     (androidx.media3.session.legacy.MediaMetadataCompat) conversion.invoke(null, item.mediaMetadata,
                             item.mediaId, null, 120000L, null);
-            assertEquals(70L, legacy.getLong(OriginOsMediaAdapter.SUPPORT_EVENT));
+            assertEquals(479L, legacy.getLong(OriginOsMediaAdapter.SUPPORT_EVENT));
             assertEquals(favorite, legacy.getRating("android.media.metadata.USER_RATING").hasHeart());
             assertEquals(favorite, legacy.getRating("android.media.metadata.RATING").hasHeart());
         }
@@ -277,5 +277,74 @@ public class Media3SessionTest {
                 false, 0, 0, 1, SystemClock.elapsedRealtime(), null, null, 0, 0, false, null);
         assertFalse(session.getPlayer().isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM));
         assertFalse(session.getPlayer().isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT));
+    }
+
+    @Test public void originModesRoundTripAndRejectInvalidTargets() throws Exception {
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        Bundle args = new Bundle();
+        args.putInt(OriginOsMediaAdapter.LOOP_MODE, 3);
+        assertEquals(SessionResult.RESULT_SUCCESS, callback.onCustomCommand(session, null,
+                new SessionCommand(OriginOsMediaAdapter.PLAY_MODE, Bundle.EMPTY), args).get().resultCode);
+        assertTrue(calls.get(0).startsWith("onCustomAction[" + OriginOsMediaAdapter.PLAY_MODE));
+        args.putInt(OriginOsMediaAdapter.LOOP_MODE, 4);
+        assertEquals(SessionResult.RESULT_ERROR_BAD_VALUE, callback.onCustomCommand(session, null,
+                new SessionCommand(OriginOsMediaAdapter.PLAY_MODE, Bundle.EMPTY), args).get().resultCode);
+        for (int[] modes : new int[][] {{2, 0, 1}, {1, 0, 2}, {2, 1, 3}, {0, 0, 1}}) {
+            service.setState(service.controls, 0, new int[] {}, AudioProcessingState.ready, true,
+                    0, 0, 1, SystemClock.elapsedRealtime(), null, null, modes[0], modes[1], false, null);
+            assertEquals(modes[2], session.getPlayer().getMediaMetadata().extras.getLong(OriginOsMediaAdapter.LOOP_MODE));
+        }
+    }
+
+    @Test public void originQueueUsesOemPagesAndStableSelectionWithoutReplacingQueue() throws Exception {
+        List<android.support.v4.media.session.MediaSessionCompat.QueueItem> queue = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            android.support.v4.media.MediaMetadataCompat entry = service.createMediaMetadata("q" + i,
+                    "Song " + i, null, null, null, 120000L, null, true, null, null, null,
+                    RatingCompat.newHeartRating(false), null);
+            queue.add(new android.support.v4.media.session.MediaSessionCompat.QueueItem(entry.getDescription(), i));
+        }
+        service.setQueue(queue);
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        Bundle extras = new Bundle(); extras.putInt(OriginOsMediaAdapter.PAGE, 0);
+        MediaLibraryService.LibraryParams params = new MediaLibraryService.LibraryParams.Builder().setExtras(extras).build();
+        List<androidx.media3.common.MediaItem> page = callback.onGetChildren(session, null,
+                OriginOsMediaAdapter.CURRENT_LIST, 0, Integer.MAX_VALUE, params).get().value;
+        assertEquals(50, page.size());
+        assertEquals("q0", page.get(0).mediaId);
+        assertEquals("Song 0", page.get(0).mediaMetadata.title.toString());
+        assertTrue(page.get(49).mediaMetadata.extras.getBoolean(OriginOsMediaAdapter.HAS_MORE));
+        assertEquals(1, page.get(49).mediaMetadata.extras.getInt(OriginOsMediaAdapter.PAGE));
+        java.lang.reflect.Method conversion = Class.forName("androidx.media3.session.LegacyConversions")
+                .getDeclaredMethod("convertToBrowserItem", androidx.media3.common.MediaItem.class, android.graphics.Bitmap.class);
+        conversion.setAccessible(true);
+        androidx.media3.session.legacy.MediaBrowserCompat.MediaItem legacy =
+                (androidx.media3.session.legacy.MediaBrowserCompat.MediaItem) conversion.invoke(null, page.get(49), null);
+        assertTrue(legacy.isPlayable());
+        assertTrue(legacy.getDescription().getExtras().getBoolean(OriginOsMediaAdapter.HAS_MORE));
+        assertEquals(1, legacy.getDescription().getExtras().getInt(OriginOsMediaAdapter.PAGE));
+        extras.putInt(OriginOsMediaAdapter.PAGE, 1);
+        params = new MediaLibraryService.LibraryParams.Builder().setExtras(extras).build();
+        page = callback.onGetChildren(session, null, OriginOsMediaAdapter.CURRENT_LIST, 0, Integer.MAX_VALUE, params).get().value;
+        assertEquals(1, page.size()); assertEquals("q50", page.get(0).mediaId);
+        assertFalse(page.get(0).mediaMetadata.extras.getBoolean(OriginOsMediaAdapter.HAS_MORE));
+        List<androidx.media3.common.MediaItem> resolved = callback.onAddMediaItems(session, null, page).get();
+        service.sessionPlayer.handleSetMediaItems(resolved, 0, 0);
+        assertTrue(calls.contains("onSkipToQueueItem[50]"));
+        assertEquals(51, session.getPlayer().getMediaItemCount());
+    }
+
+    @Test public void originLyricsUseSessionExtrasAndClearOnTrackChange() {
+        service.setMetadata(service.createMediaMetadata("song", "Song", null, null, null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false),
+                java.util.Collections.singletonMap(OriginOsMediaAdapter.LYRIC, "[00:01.000]Hello")));
+        Bundle extras = session.getSessionExtras();
+        assertEquals("vivomusicmix.extra.lrc_change", extras.getString("vivomusicmix.meida.extra.key.action"));
+        assertEquals("song", extras.getString("vivomusicmix.extra.key.meidia_id"));
+        assertEquals("[00:01.000]Hello", extras.getString("vivomusicmix.extra.key.lyric"));
+        service.setMetadata(service.createMediaMetadata("next", "Next", null, null, null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), null));
+        assertEquals("", session.getSessionExtras().getString("vivomusicmix.extra.key.lyric"));
+        assertEquals("next", session.getSessionExtras().getString("vivomusicmix.extra.key.meidia_id"));
     }
 }

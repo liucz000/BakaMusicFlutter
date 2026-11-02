@@ -351,6 +351,19 @@ impl Queue {
                 self.index = None;
                 action = "stop";
             }
+            "originMode" => {
+                let (repeat, shuffle) = match input["mode"].as_u64() {
+                    Some(1) => (2, false),
+                    Some(2) => (1, false),
+                    Some(3) => (2, true),
+                    _ => return Err("invalid OriginOS mode target".into()),
+                };
+                if self.shuffle != shuffle {
+                    self.shuffle = shuffle;
+                    self.rebuild()?;
+                }
+                self.repeat = repeat;
+            }
             "shuffle" => {
                 let enabled = match input.get("enabled") {
                     None => !self.shuffle,
@@ -411,7 +424,7 @@ impl Queue {
         let name = input["command"].as_str();
         let small = matches!(
             name,
-            Some("play" | "next" | "ended" | "previous" | "shuffle" | "repeat")
+            Some("play" | "next" | "ended" | "previous" | "shuffle" | "repeat" | "originMode")
         ) || (input["compact"] == true
             && matches!(name, Some("lyricOffset" | "lyricSource")));
         // Covers are already materialized in retained tracks. Navigation and
@@ -445,6 +458,27 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origin_modes_set_repeat_and_shuffle_together_without_changing_selection() {
+        let mut q = queue();
+        let selected = q.index;
+        for (mode, repeat, shuffle) in [(3, 2, true), (2, 1, false), (1, 2, false)] {
+            q.command(&json!({"command":"originMode","mode":mode}))
+                .unwrap();
+            assert_eq!((q.repeat, q.shuffle, q.index), (repeat, shuffle, selected));
+            let order = q.order.clone();
+            q.command(&json!({"command":"originMode","mode":mode}))
+                .unwrap();
+            assert!(Arc::ptr_eq(&order, &q.order));
+        }
+        let before = q.snapshot("none", true);
+        assert!(
+            q.command(&json!({"command":"originMode","mode":9}))
+                .is_err()
+        );
+        assert_eq!(before, q.snapshot("none", true));
+    }
 
     #[test]
     fn system_mode_targets_are_idempotent_and_validate_before_mutation() {

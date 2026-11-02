@@ -67,6 +67,7 @@ void main() {
       if (pending != null) return pending.future;
       return LyricText(
         rawLrc: '',
+        systemLrc: '[00:01.000]System lyric',
         parsedLines: [
           LyricLine(startTime: const Duration(seconds: 1), text: '本地歌词'),
         ],
@@ -101,6 +102,10 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       expect(handler.mediaItem.value!.title, '本地歌词');
       expect(lyricRequests, 1);
+      expect(
+        handler.mediaItem.value!.extras!['_bakaOriginLyric'],
+        '[00:01.000]System lyric',
+      );
       expect(pluginRequests, 0);
       final originalSource = audio.source;
       await service.setEnabled(false);
@@ -114,7 +119,7 @@ void main() {
       pending = Completer<LyricText>();
       await service.setEnabled(true);
       await Future<void>.delayed(Duration.zero);
-      expect(lyricRequests, 2);
+      expect(lyricRequests, 3);
       await service.setEnabled(false);
       pending.complete(
         LyricText(

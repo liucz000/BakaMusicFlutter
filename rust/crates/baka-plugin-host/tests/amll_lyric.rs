@@ -31,6 +31,10 @@ async fn qrc_literal_quotes_survive_plugin_parse_and_download() {
     assert_eq!(lines[2]["time"], 180.0);
     assert_eq!(lines[2]["words"][0]["endTime"], 181.0);
     let output = result["downloadLrc"].as_str().unwrap();
+    let system = result["systemLrc"].as_str().unwrap();
+    assert!(system.contains("[00:22.01]the \"LITE\""));
+    assert!(!system.contains('<'));
+    assert!(!system.contains("next\n[00:27.380]next"));
     let roundtrip: Vec<_> = baka_plugin_host::lyric_native::parse_core(output)
         .unwrap()
         .into_iter()
@@ -160,10 +164,11 @@ async fn encrypted_lyrics_export_after_native_decryption_and_parsing() {
             assert!(output.contains('<'), "{result}");
         }
     }
-    assert!(host
-        .call_entry("getLyric", &[serde_json::json!({"rawLrc": "0".repeat(32)})])
-        .await
-        .is_err());
+    assert!(
+        host.call_entry("getLyric", &[serde_json::json!({"rawLrc": "0".repeat(32)})])
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

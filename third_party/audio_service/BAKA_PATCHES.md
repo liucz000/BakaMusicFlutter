@@ -292,3 +292,62 @@ system-rendered notifications. Preserve the semantic heart icons, Origin
 Player service discovery, support_event metadata and rating handler; the
 island owns its own fixed favorite position. The regression now checks both
 favorite states retain lyrics/favorite preference order and heart semantics.
+
+## Origin Player modes, queue and lyrics (2026-11-02)
+
+Continued targeted analysis of Origin Player 17.0.9.1 and Qishui 21.4.0,
+cross-checking the mode-request and lyric-extras paths in DEX disassembly:
+
+- CooperateController.N sends vivomusicmix.media.action.PLAY_MODE with an
+  integer vivomusicmix.media.metadata.LOOP_MODE: 1=list, 2=single, 3=shuffle.
+  The adapter validates this command and forwards one target to Rust's
+  originMode queue command. Rust updates repeat/shuffle together; repeated
+  targets do not reshuffle or change the current selection. Media3 metadata
+  publishes the authoritative loop mode so the OEM button follows app changes.
+- Current-list browsing uses vivomusicmix_current_list with the OEM's
+  vivomusicmix_key_media_page, not just Android's standard paging fields.
+  Return bounded 50-item pages from the full installed queue, attaching
+  vivomusicmix_key_has_more and the next page number to item extras. The same
+  fields survive Media3's actual legacy-browser conversion in the host test.
+  Dart now publishes Rust queue snapshots and selected index to audio_service,
+  with stable platform/track IDs instead of source URLs. Queue selection maps
+  back to the existing playAt operation without installing a second queue.
+  Browser labels retain song titles even when Bluetooth lyrics replace the
+  live title. Unknown/stale IDs and video-owned sessions cannot select music.
+- Lyrics use session extras, matching Qishui.sendLyric and b0$b.c:
+  vivomusicmix.meida.extra.key.action=vivomusicmix.extra.lrc_change,
+  vivomusicmix.extra.key.meidia_id and vivomusicmix.extra.key.lyric.
+  Both misspellings are part of the observed wire protocol. Rust serializes
+  repaired/decrypted native original lines as systemLrc for online and local
+  lyrics. It emits hundredths: the OEM parser multiplies fractional integers
+  <=99 by ten, misreading three-digit values such as .013. No word tags or
+  duplicate translation/romanization rows are sent to the OEM line display.
+  The shared lyric loader publishes whole lyrics independently of the
+  Bluetooth title preference, checks source/generation, clears on song changes
+  and leaves MV metadata alone. Oversize lyrics (>64000 UTF-16 code units)
+  are cleared rather than partially sent over Binder. A bounded delayed extras
+  replay handles an OEM controller connecting after lyrics are already loaded.
+
+Music advertises the implemented time/play, lyrics (8), seek (16), mode (128),
+current-list (256) and favorite (64) capabilities, mask 479. Favorite/local
+library list tabs, cast, and secondary lyric languages are not advertised as
+implemented. Notification custom-button order remains lyrics first/favorite
+last. Source LRC offsets already applied by native parsing are preserved;
+separate user lyric-adjustment offsets are not yet exported to this OEM view.
+
+Host protocol and bridge tests cover targets, page boundaries, legacy item
+extras, queue selection, MV isolation and stale lyric completion. Device
+verification is pending: cycle all three modes from both surfaces, browse a
+queue longer than one page and select a song, check online/local lyric display,
+seek and rapid track changes with Bluetooth-title lyrics enabled and disabled.
+
+Validation: 30 Android service tests and 32 targeted Flutter tests passed;
+targeted Dart analysis found no issues. Rust queue tests (19), lyric boundary
+tests (5 passed/1 ignored), the hundredths serializer test and local sidecar
+test passed. An over-broad host test invocation exhausted linker memory;
+rerunning the relevant lib/integration targets separately succeeded. Both
+Android native ABIs and the release APK built successfully; the APK signature
+and both packaged native-library identities were verified against the stripped
+build output; the arm64 library also contains the systemLrc marker. Automated
+Java quality/security scans passed (two existing file-length warnings). These
+are host/build results, not OriginOS device verification.

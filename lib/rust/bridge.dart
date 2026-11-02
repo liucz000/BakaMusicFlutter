@@ -1758,6 +1758,7 @@ class RustBridge {
         translation: json['translation']?.toString(),
         romanization: json['romanization']?.toString(),
         downloadLrc: json['downloadLrc'] as String?,
+        systemLrc: json['systemLrc'] as String?,
         parsedLines: (json['parsedLines'] as List?)
             ?.map(
               (line) =>
@@ -1988,11 +1989,15 @@ class LyricText {
     this.romanization,
     this.parsedLines,
     this.downloadLrc,
+    this.systemLrc,
   });
 
   /// Rust-decoded, repaired and serialized enhanced LRC for sidecar and tags.
   /// Null means the native library predates the download serialization contract.
   final String? downloadLrc;
+
+  /// Plain original-line LRC serialized from the repaired native model.
+  final String? systemLrc;
   final String? romanization;
   final List<LyricLine>? parsedLines;
   final String rawLrc;

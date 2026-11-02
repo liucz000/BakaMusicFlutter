@@ -2,6 +2,32 @@
 //! Input is the decoded, repaired native model, never plugin ciphertext.
 use super::{Line, Word};
 
+/// Plain original-line LRC for system players, without word tags or duplicate
+/// secondary-language timestamps. The repaired native model is the authority.
+pub fn system_lrc(lines: &[Line]) -> String {
+    // Origin Player treats any fractional integer <= 99 as hundredths, even
+    // when the source has three digits (".013" becomes 130 ms). Emit exactly
+    // two digits, rounding before splitting so minute carries stay valid.
+    lines
+        .iter()
+        .map(|line| {
+            let cs = if line.time.is_finite() {
+                (line.time.max(0.) * 100.).round() as u64
+            } else {
+                0
+            };
+            format!(
+                "[{:02}:{:02}.{:02}]{}",
+                cs / 6000,
+                cs / 100 % 60,
+                cs % 100,
+                line.lrc
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Original,
@@ -127,6 +153,12 @@ pub fn format(lines: &[Line], raw: &str, options: &Options) -> String {
 mod tests {
     use super::*;
     use crate::lyric_native::{parse, parse_core};
+
+    #[test]
+    fn system_lrc_uses_hundredths_and_carries_to_next_minute() {
+        let lines = parse_core("[00:01.013]<00:01.013>A<00:02.000>\n[00:59.999]B").unwrap();
+        assert_eq!(system_lrc(&lines), "[00:01.01]A\n[01:00.00]B");
+    }
 
     #[test]
     fn untimed_qrc_tail_is_not_lost() {

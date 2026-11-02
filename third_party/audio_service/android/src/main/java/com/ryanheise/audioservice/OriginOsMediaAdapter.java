@@ -12,9 +12,15 @@ final class OriginOsMediaAdapter {
     static final String ROOT = "VIVO_MUSIC_MIX_ROOT";
     static final String CURRENT_LIST = "vivomusicmix_current_list";
     static final String SUPPORT_EVENT = "vivomusicmix.media.metadata.support_event";
-    // Qishui's base mask for a present item. Do not advertise its optional queue/lyrics features.
+    static final String LOOP_MODE = "vivomusicmix.media.metadata.LOOP_MODE";
+    static final String PLAY_MODE = "vivomusicmix.media.action.PLAY_MODE";
+    static final String LYRIC = "_bakaOriginLyric";
+    static final String PAGE = "vivomusicmix_key_media_page";
+    static final String HAS_MORE = "vivomusicmix_key_has_more";
+    // Optional flags verified against Origin Player 17.0.9.1.
     static final long BASE_EVENTS = 2L | 4L;
     static final long FAVORITE_EVENT = 64L;
+    static final long MUSIC_EVENTS = 1L | 8L | 16L | 128L | 256L;
 
     private OriginOsMediaAdapter() {}
 
@@ -22,8 +28,12 @@ final class OriginOsMediaAdapter {
 
     static Bundle metadataExtras(boolean supportsFavorite) {
         Bundle extras = new Bundle();
-        extras.putLong(SUPPORT_EVENT, BASE_EVENTS | (supportsFavorite ? FAVORITE_EVENT : 0));
+        extras.putLong(SUPPORT_EVENT, BASE_EVENTS | (supportsFavorite ? FAVORITE_EVENT | MUSIC_EVENTS : 0));
         return extras;
+    }
+
+    static int loopMode(int repeatMode, boolean shuffle) {
+        return repeatMode == 1 ? 2 : shuffle ? 3 : 1;
     }
 
     static boolean isSystemController(Context context, MediaSession.ControllerInfo controller) {

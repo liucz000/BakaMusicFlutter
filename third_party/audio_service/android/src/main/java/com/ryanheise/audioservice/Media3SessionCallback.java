@@ -28,6 +28,16 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     private final AudioService service;
 
     Media3SessionCallback(AudioService service) { this.service = service; }
+
+    @Override
+    public void onPostConnect(MediaSession session, MediaSession.ControllerInfo controller) {
+        if (!OriginOsMediaAdapter.PACKAGE.equals(controller.getPackageName())) return;
+        // Origin Player listens for onExtrasChanged but doesn't read the initial
+        // extras in onConnected. Replay once after its callback is registered.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (AudioService.instance == service) session.setSessionExtras(session.getSessionExtras());
+        }, 1000);
+    }
     @Override
     public ListenableFuture<MediaSession.ConnectionResult> onConnectAsync(
             MediaSession session, MediaSession.ControllerInfo controller) {
@@ -53,6 +63,15 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     public ListenableFuture<SessionResult> onCustomCommand(MediaSession session,
             MediaSession.ControllerInfo controller, SessionCommand command, Bundle args) {
         boolean advertised = false;
+        if (OriginOsMediaAdapter.PLAY_MODE.equals(command.customAction)) {
+            int mode = args.getInt(OriginOsMediaAdapter.LOOP_MODE, 0);
+            if (mode < 1 || mode > 3 || !(session.getPlayer().getMediaMetadata().userRating instanceof HeartRating)) {
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE));
+            }
+            AudioServicePlugin.logMediaEvent("OriginOS mode target=" + mode);
+            service.mediaSessionCallback.onCustomAction(command.customAction, args);
+            return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+        }
         for (MediaControl control : service.controls) {
             if (control.customAction != null && control.customAction.name.equals(command.customAction)) advertised = true;
         }
@@ -117,6 +136,25 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
         return future;
     }
 
+    @Override
+    public ListenableFuture<List<MediaItem>> onAddMediaItems(MediaSession session,
+            MediaSession.ControllerInfo controller, List<MediaItem> requested) {
+        List<MediaItem> resolved = new ArrayList<>();
+        if (!(session.getPlayer().getMediaMetadata().userRating instanceof HeartRating)) {
+            return Futures.immediateFailedFuture(new IllegalArgumentException("Music queue unavailable"));
+        }
+        for (MediaItem item : requested) {
+            for (int i = 0; i < session.getPlayer().getMediaItemCount(); i++) {
+                MediaItem candidate = session.getPlayer().getMediaItemAt(i);
+                if (candidate.mediaId.equals(item.mediaId)) { resolved.add(candidate); break; }
+            }
+        }
+        if (resolved.size() != requested.size() || requested.isEmpty()) {
+            return Futures.immediateFailedFuture(new IllegalArgumentException("Stale queue media ID"));
+        }
+        return Futures.immediateFuture(resolved);
+    }
+
     private MediaItem rootItem(String id) {
         return new MediaItem.Builder().setMediaId(id).setMediaMetadata(new MediaMetadata.Builder()
                 .setIsBrowsable(true).setIsPlayable(false).build()).build();
@@ -154,14 +192,27 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params));
         }
         if (OriginOsMediaAdapter.isCurrentList(parentId)) {
+            if (!(session.getPlayer().getMediaMetadata().userRating instanceof HeartRating)) {
+                return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params));
+            }
             if (page < 0 || pageSize <= 0) return Futures.immediateFuture(LibraryResult.ofError(SessionResult.RESULT_ERROR_BAD_VALUE));
             List<MediaItem> items = new ArrayList<>();
             // Export the installed session timeline, leaving queue ordering to Rust.
             androidx.media3.common.Player player = session.getPlayer();
-            long start = Math.max(0, player.getCurrentMediaItemIndex()) + (long) page * pageSize;
-            for (long i = start; i < player.getMediaItemCount() && i - start < pageSize; i++) {
-                items.add(player.getMediaItemAt((int) i));
+            boolean originPaging = params != null && params.extras.containsKey(OriginOsMediaAdapter.PAGE);
+            int requestedPage = originPaging ? params.extras.getInt(OriginOsMediaAdapter.PAGE) : page;
+            int size = originPaging ? 50 : Math.min(pageSize, 100);
+            if (requestedPage < 0) return Futures.immediateFuture(LibraryResult.ofError(SessionResult.RESULT_ERROR_BAD_VALUE));
+            long start = (long) requestedPage * size;
+            for (long i = start; i < player.getMediaItemCount() && i - start < size; i++) {
+                MediaItem item = service.originQueueItem((int) i);
+                Bundle extras = item.mediaMetadata.extras == null ? new Bundle() : new Bundle(item.mediaMetadata.extras);
+                extras.putBoolean(OriginOsMediaAdapter.HAS_MORE, start + size < player.getMediaItemCount());
+                extras.putInt(OriginOsMediaAdapter.PAGE, requestedPage + 1);
+                items.add(item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon()
+                        .setIsBrowsable(false).setIsPlayable(true).setExtras(extras).build()).build());
             }
+            AudioServicePlugin.logMediaEvent("OriginOS queue page=" + requestedPage + "; count=" + items.size());
             return Futures.immediateFuture(LibraryResult.ofItemList(items, params));
         }
         return children(parentId, null, page, pageSize, params);
