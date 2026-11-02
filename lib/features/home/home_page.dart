@@ -45,6 +45,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _generation = 0;
   int _dailyGeneration = 0;
   DailyRecommendations? _daily;
+  String? _dailyPlatform;
+  int? _dailyCatalogRevision;
   bool _dailyLoading = false;
   Timer? _dailyTimer;
   bool _restored = false;
@@ -263,6 +265,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (request == null || !request.current) return;
     final operation = request, platform = _platform;
     final generation = ++_dailyGeneration;
+    final catalogRevision = _bridge.catalogRevision.value;
+    final sameAccount =
+        _dailyPlatform == platform && _dailyCatalogRevision == catalogRevision;
+    var retry = false;
     _dailyTimer?.cancel();
     if (!_discovery.supports(platform, 'getDailyRecommendations')) {
       if (mounted) {
@@ -274,7 +280,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     setState(() {
-      _daily = null;
+      if (!sameAccount) _daily = null;
+      _dailyPlatform = platform;
+      _dailyCatalogRevision = catalogRevision;
       _dailyLoading = true;
     });
     try {
@@ -288,19 +296,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mounted || !operation.current || generation != _dailyGeneration) {
         return;
       }
-      setState(() => _daily = result);
+      retry = result.state == 'updating' || result.state == 'error';
+      setState(() {
+        if (!retry || _daily?.state != 'ready') _daily = result;
+      });
     } catch (_) {
       if (mounted && operation.current && generation == _dailyGeneration) {
-        setState(() => _daily = const DailyRecommendations(state: 'error'));
+        retry = true;
+        if (_daily?.state != 'ready') {
+          setState(() => _daily = const DailyRecommendations(state: 'error'));
+        }
       }
     } finally {
       if (mounted && operation.current && generation == _dailyGeneration) {
         setState(() => _dailyLoading = false);
         final refreshAt = _daily?.refreshAt;
-        final retry = _daily?.state == 'updating' || _daily?.state == 'error';
         if (refreshAt != null || retry) {
           final remaining = refreshAt?.difference(DateTime.now());
-          final delay = remaining != null && remaining > Duration.zero
+          final delay = !retry && remaining != null && remaining > Duration.zero
               ? remaining
               : const Duration(minutes: 1);
           _dailyTimer = Timer(delay + const Duration(seconds: 1), () {

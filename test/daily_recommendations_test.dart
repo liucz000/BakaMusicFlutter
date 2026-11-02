@@ -17,6 +17,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     bridge = await RustBridge.ensure({});
     await bridge.importPlugin('daily-fixture.js', r'''
+let stableCalls=0;
 module.exports={platform:'Daily fixture',
  search:async()=>({data:[]}),
  userVariables:[{key:'account',name:'Account'},{key:'mode',name:'Mode'}],
@@ -26,6 +27,12 @@ module.exports={platform:'Daily fixture',
   if(!vars.account)return {...meta,state:'unconfigured'};
   if(vars.mode==='expired')return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()-1000,sheetItem:{id:'expired'}};
   const account=vars.account;
+  if(account==='Stable'){
+    stableCalls++;
+    if(stableCalls>1)await new Promise(resolve=>setTimeout(resolve,350));
+    if(stableCalls===3)throw new Error('temporary network failure');
+    if(stableCalls===4)return {...meta,state:'updating'};
+  }
   if(vars.mode==='slow')await new Promise(resolve=>setTimeout(resolve,350));
   return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()+3600000,
     sheetItem:{id:'provider-daily',title:account+' discoveries',description:account+' daily description',
@@ -147,4 +154,40 @@ module.exports={platform:'Daily fixture',
     await tester.pumpWidget(const SizedBox());
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'refresh keeps the daily hero during loading and transient failures',
+    (tester) async {
+      await tester.runAsync(() => variables({'account': 'Stable'}));
+      await tester.pumpWidget(view());
+      await settle(tester);
+      for (var attempt = 0; attempt < 4; attempt++) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(find.text('Stable discoveries'), findsOneWidget);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+        expect(find.text('Stable discoveries'), findsOneWidget);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 400)),
+        );
+        await settle(tester);
+        expect(find.text('Stable discoveries'), findsOneWidget);
+        final hero = tester.widget<DiscoveryHero>(find.byType(DiscoveryHero));
+        expect(hero.entity!.artwork, 'https://fixture.example/Stable.jpg');
+      }
+      await tester.runAsync(() => variables({}));
+      await settle(tester);
+      expect(find.text('Stable discoveries'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
