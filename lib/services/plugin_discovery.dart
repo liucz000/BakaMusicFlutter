@@ -224,9 +224,114 @@ class RecommendationSession {
       );
 }
 
+class DailyRecommendations {
+  const DailyRecommendations({
+    required this.state,
+    this.date,
+    this.title,
+    this.accountName,
+    this.connectUrl,
+    this.refreshAt,
+    this.sheet,
+    this.tracks = const [],
+  });
+  final String state;
+  final String? date, title, accountName, connectUrl;
+  final DateTime? refreshAt;
+  final MusicEntity? sheet;
+  final List<Track> tracks;
+}
+
 class PluginDiscovery {
   PluginDiscovery(this.bridge);
   final RustBridge bridge;
+  Future<DailyRecommendations> dailyRecommendations(
+    String platform, {
+    Map<String, dynamic>? workspacePermit,
+  }) async {
+    if (!supports(platform, 'getDailyRecommendations')) {
+      return const DailyRecommendations(state: 'unsupported');
+    }
+    final raw = await bridge.callEntry(
+      platform,
+      'getDailyRecommendations',
+      [],
+      workspacePermit: workspacePermit,
+    );
+    if (raw is! Map) {
+      throw const FormatException('Invalid daily recommendations');
+    }
+    final state = raw['state'];
+    final title = raw['title'] is String ? raw['title'] as String : null;
+    final accountName = raw['accountName'] is String
+        ? raw['accountName'] as String
+        : null;
+    final connectUrl = raw['connectUrl'] is String
+        ? raw['connectUrl'] as String
+        : null;
+    if (state != 'ready') {
+      return DailyRecommendations(
+        title: title,
+        accountName: accountName,
+        connectUrl: connectUrl,
+        state: switch (state) {
+          'unconfigured' ||
+          'login_required' ||
+          'blocked' ||
+          'updating' => state as String,
+          _ => 'error',
+        },
+      );
+    }
+    final date = raw['date'];
+    final refresh = raw['refreshAt'];
+    final sheet = raw['sheetItem'];
+    final songs = raw['musicList'];
+    if (sheet is! Map ||
+        songs is! List ||
+        songs.isEmpty ||
+        refresh is! num ||
+        !refresh.isFinite ||
+        refresh.abs() > 8640000000000000) {
+      throw const FormatException('Incomplete daily recommendations');
+    }
+    if (refresh <= DateTime.now().millisecondsSinceEpoch) {
+      return DailyRecommendations(
+        state: 'updating',
+        title: title,
+        accountName: accountName,
+        connectUrl: connectUrl,
+      );
+    }
+    final tracks = songs
+        .whereType<Map>()
+        .map(
+          (song) =>
+              Track.fromJson(song.cast<String, dynamic>(), platform: platform),
+        )
+        .toList();
+    if (tracks.length != songs.length) {
+      throw const FormatException('Invalid daily tracks');
+    }
+    return DailyRecommendations(
+      state: 'ready',
+      title: title,
+      accountName: accountName,
+      connectUrl: connectUrl,
+      date: date is String ? date : null,
+      refreshAt: DateTime.fromMillisecondsSinceEpoch(
+        refresh.toInt(),
+        isUtc: true,
+      ),
+      sheet: MusicEntity(
+        platform: platform,
+        kind: SearchKind.sheet,
+        raw: sheet.cast<String, dynamic>(),
+      ),
+      tracks: tracks,
+    );
+  }
+
   static final _sessions = Expando<Map<String, RecommendationSession>>();
   Map<String, RecommendationSession> get _tagSessions =>
       _sessions[bridge] ??= {};

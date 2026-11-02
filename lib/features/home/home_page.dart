@@ -1,6 +1,7 @@
 import 'home_intro_section.dart';
 import 'discovery_browse_page.dart';
 import 'discovery_widgets.dart';
+import 'daily_recommendations_section.dart';
 
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
@@ -15,6 +16,7 @@ import '../../widgets/baka_menu.dart';
 
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
+import '../../services/player_service.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
@@ -28,7 +30,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final _sheetScroll = ScrollController();
   double? _cardExtent;
   int _carouselRevision = 0;
@@ -43,12 +45,17 @@ class _HomePageState extends State<HomePage> {
   String? _sheetError, _chartError;
   bool _loading = false;
   int _generation = 0;
+  int _dailyGeneration = 0;
+  DailyRecommendations? _daily;
+  bool _dailyLoading = false;
+  Timer? _dailyTimer;
   bool _restored = false;
   String? _preferredPluginId;
   late final WorkspacePageRequests _requests;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _requests = WorkspacePageRequests(
       bridge: _bridge,
       runtime: WorkspaceApplication.current?.runtime,
@@ -61,6 +68,9 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _generation++;
+    _dailyGeneration++;
+    _dailyTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _requests.dispose();
     _sheetScroll.dispose();
     _bridge.catalogRevision.removeListener(_pluginsChanged);
@@ -69,10 +79,14 @@ class _HomePageState extends State<HomePage> {
 
   void _workspaceChanged(bool active) {
     _generation++;
+    _dailyGeneration++;
+    _dailyTimer?.cancel();
     if (!mounted) return;
     setState(() {
       _loading = false;
       _categoryLoading = false;
+      _daily = null;
+      _dailyLoading = false;
     });
     if (active) {
       if (_restored) {
@@ -149,6 +163,7 @@ class _HomePageState extends State<HomePage> {
       _chartError = null;
     });
     if (platform.isEmpty) return;
+    unawaited(_loadDaily(request: operation));
     Future<void> section(bool charts) async {
       try {
         final permit = await operation.permit();
@@ -234,6 +249,86 @@ class _HomePageState extends State<HomePage> {
   void _open(MusicEntity entity) => Navigator.of(context).push(
     AdaptivePageRoute<void>(builder: (_) => CollectionPage(entity: entity)),
   );
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _requests.active &&
+        _restored &&
+        !_dailyLoading) {
+      unawaited(_loadDaily());
+    }
+  }
+
+  Future<void> _loadDaily({WorkspacePageRequest? request}) async {
+    request ??= _requests.capture();
+    if (request == null || !request.current) return;
+    final operation = request, platform = _platform;
+    final generation = ++_dailyGeneration;
+    _dailyTimer?.cancel();
+    if (!_discovery.supports(platform, 'getDailyRecommendations')) {
+      if (mounted) {
+        setState(() {
+          _daily = null;
+          _dailyLoading = false;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _daily = null;
+      _dailyLoading = true;
+    });
+    try {
+      final permit = await operation.permit();
+      if (!mounted || !operation.current || generation != _dailyGeneration) {
+        return;
+      }
+      final result = await _discovery
+          .dailyRecommendations(platform, workspacePermit: permit)
+          .timeout(const Duration(seconds: 45));
+      if (!mounted || !operation.current || generation != _dailyGeneration) {
+        return;
+      }
+      setState(() => _daily = result);
+    } catch (_) {
+      if (mounted && operation.current && generation == _dailyGeneration) {
+        setState(() => _daily = const DailyRecommendations(state: 'error'));
+      }
+    } finally {
+      if (mounted && operation.current && generation == _dailyGeneration) {
+        setState(() => _dailyLoading = false);
+        final refreshAt = _daily?.refreshAt;
+        final retry = _daily?.state == 'updating' || _daily?.state == 'error';
+        if (refreshAt != null || retry) {
+          final remaining = refreshAt?.difference(DateTime.now());
+          final delay = remaining != null && remaining > Duration.zero
+              ? remaining
+              : const Duration(minutes: 1);
+          _dailyTimer = Timer(delay + const Duration(seconds: 1), () {
+            if (mounted && _requests.active) unawaited(_loadDaily());
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> _playDaily() async {
+    final daily = _daily;
+    if (daily == null || daily.tracks.isEmpty) return;
+    if (daily.refreshAt?.isAfter(DateTime.now()) != true) {
+      await _loadDaily();
+      return;
+    }
+    try {
+      await PlayerService.instance.playQueue(daily.tracks);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(tr('播放暂时未能开始，请重试'))));
+      }
+    }
+  }
 
   Future<void> _selectTag(
     Map<String, dynamic> tag, {
@@ -516,6 +611,18 @@ class _HomePageState extends State<HomePage> {
           ] else ...[
             if (_loading || _categoryLoading)
               const LinearProgressIndicator(minHeight: 2),
+            if (_discovery.supports(_platform, 'getDailyRecommendations'))
+              DailyRecommendationsSection(
+                daily: _daily,
+                loading: _dailyLoading,
+                compact: compact,
+                onRetry: _loadDaily,
+                onPlay: _playDaily,
+                onOpen: () {
+                  final sheet = _daily?.sheet;
+                  if (sheet != null) _open(sheet);
+                },
+              ),
             if (!compact &&
                 (_sheets.isNotEmpty ||
                     ((_loading || _categoryLoading) &&

@@ -4,6 +4,8 @@
 
 # BakaMusic
 
+Online discovery supports plugin-owned daily picks. QQ plugin 1.3.0 obtains a user ID from LyraMesh `/connect` (original domain or `https://mc.vsaa.cn/`). The client contains no provider-specific API, fixed track count or timezone rules. See [the daily recommendations contract](docs/plugin-daily-recommendations.md).
+
 ### Your library. Your lyrics. Your listening space.
 
 A music player built with Flutter and Rust, bringing local collections,

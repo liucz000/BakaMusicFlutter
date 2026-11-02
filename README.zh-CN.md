@@ -4,6 +4,8 @@
 
 # BakaMusic
 
+在线发现页支持插件每日推荐。QQ 插件 1.3.0 通过 LyraMesh 原域名 `/connect` 或 `https://mc.vsaa.cn/` 扫码获取用户 ID。平台请求、连接变量、条数与刷新边界由插件负责，客户端仅展示。详见[通用插件协议](docs/plugin-daily-recommendations.md)。
+
 ### 收藏音乐，也收藏属于自己的聆听方式。
 
 以 Flutter 构建界面，以 Rust 驱动核心。

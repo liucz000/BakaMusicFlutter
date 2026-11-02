@@ -1,0 +1,143 @@
+import 'package:baka_music/features/home/home_page.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:baka_music/services/plugin_discovery.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late RustBridge bridge;
+  const platform = 'Daily fixture';
+  late String id;
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    bridge = await RustBridge.ensure({});
+    await bridge.importPlugin('daily-fixture.js', r'''
+module.exports={platform:'Daily fixture',
+ search:async()=>({data:[]}),
+ userVariables:[{key:'account',name:'Account'},{key:'mode',name:'Mode'}],
+ getDailyRecommendations:async()=>{
+  const vars=env.getUserVariables();
+  const meta={title:'Seven discoveries',accountName:'Fixture service',connectUrl:'https://fixture.example/connect'};
+  if(!vars.account)return {...meta,state:'unconfigured'};
+  if(vars.mode==='expired')return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()-1000,sheetItem:{id:'expired'},musicList:[{id:1,title:'Old'}]};
+  const account=vars.account;
+  if(vars.mode==='slow')await new Promise(resolve=>setTimeout(resolve,350));
+  return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()+3600000,
+    sheetItem:{id:'provider-daily',title:account+' discoveries',_providerDaily:true},
+    musicList:Array.from({length:7},(_,i)=>({id:account+'-'+i,title:account+' song '+i,artist:'Fixture artist'})),isEnd:true};
+ },
+ getMusicSheetInfo:async(sheet,page)=>({isEnd:true,sheetItem:sheet,musicList:page===1&&sheet._providerDaily?[{id:'detail',title:'Full daily detail'}]:[]}),
+ getRecommendSheetsByTag:async()=>({isEnd:true,data:[{id:'curated',title:'Curated fixture'}]})
+};
+''');
+    id = bridge.pluginFor(platform)!.id;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('home.platform.v1', id);
+  });
+
+  Future<void> variables(Map<String, String> values) =>
+      bridge.setPluginVariables(id, values);
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Widget view() => const MiuixSystemTheme(
+    child: MaterialApp(
+      home: Scaffold(body: HomePage(padding: EdgeInsets.zero)),
+    ),
+  );
+
+  test('plugin owns title, count, calendar and collection identity', () async {
+    await variables({'account': 'First'});
+    final discovery = PluginDiscovery(bridge);
+    final result = await discovery.dailyRecommendations(platform);
+    expect(result.title, 'Seven discoveries');
+    expect(result.date, 'provider calendar');
+    expect(result.tracks.length, 7);
+    expect(result.connectUrl, 'https://fixture.example/connect');
+    expect(result.sheet!.raw['_providerDaily'], isTrue);
+    expect(result.sheet!.raw.containsKey('_dailyRecommendation'), isFalse);
+    final detail = await discovery.collection(result.sheet!, 1);
+    expect(detail.$2.single.title, 'Full daily detail');
+    expect(detail.$3, isTrue);
+    await variables({'account': 'Second'});
+    final changed = await discovery.dailyRecommendations(platform);
+    expect(changed.tracks.first.title, 'Second song 0');
+    await variables({'account': 'Second', 'mode': 'expired'});
+    expect((await discovery.dailyRecommendations(platform)).state, 'updating');
+    await variables({});
+    expect(
+      (await discovery.dailyRecommendations(platform)).state,
+      'unconfigured',
+    );
+  });
+
+  testWidgets(
+    'daily picks precede curated content and variable changes clear the previous account',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() => variables({'account': 'First'}));
+      await tester.pumpWidget(view());
+      await settle(tester);
+      expect(find.text('Seven discoveries'), findsOneWidget);
+      expect(find.text('First song 0'), findsOneWidget);
+      expect(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('home-daily-recommendations')),
+            )
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('home-recommendation-shelf')),
+              )
+              .dy,
+        ),
+      );
+      expect(find.byKey(const ValueKey('daily-play-all')), findsOneWidget);
+      await tester.runAsync(() => variables({'account': 'Second'}));
+      await settle(tester);
+      expect(find.text('First song 0'), findsNothing);
+      expect(find.text('Second song 0'), findsOneWidget);
+      await tester.runAsync(() => variables({}));
+      await settle(tester);
+      expect(find.text('Second song 0'), findsNothing);
+      expect(find.text('连接Fixture service'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('late daily response cannot overwrite changed plugin variables', (
+    tester,
+  ) async {
+    await tester.runAsync(() => variables({'account': 'Old', 'mode': 'slow'}));
+    await tester.pumpWidget(view());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    await tester.runAsync(() => variables({'account': 'New'}));
+    await settle(tester);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await settle(tester);
+    expect(find.text('Old song 0'), findsNothing);
+    expect(find.text('New song 0'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+}
