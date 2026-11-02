@@ -145,6 +145,16 @@ public class Media3SessionTest {
         assertFalse(service.new MediaSessionCallback().onMediaButtonEvent(new Intent(Intent.ACTION_MEDIA_BUTTON)));
     }
 
+    @Test public void queueModeCommandsForwardAndSnapshotsPublishTheirActualValues() {
+        session.getPlayer().setRepeatMode(Player.REPEAT_MODE_ONE);
+        session.getPlayer().setShuffleModeEnabled(true);
+        assertEquals(Arrays.asList("onSetRepeatMode[1]", "onSetShuffleMode[1]"), calls);
+        service.setState(new ArrayList<>(), 0, new int[] {}, AudioProcessingState.ready,
+                true, 0, 0, 1, SystemClock.elapsedRealtime(), null, null, 2, 1, false, null);
+        assertEquals(Player.REPEAT_MODE_ALL, session.getPlayer().getRepeatMode());
+        assertTrue(session.getPlayer().getShuffleModeEnabled());
+    }
+
     @Test public void unavailableSeekIsNotAdvertised() {
         service.setState(new ArrayList<>(), 0, new int[] {}, AudioProcessingState.ready,
                 false, 0, 0, 1, SystemClock.elapsedRealtime(), null, null, 0, 0, false, null);

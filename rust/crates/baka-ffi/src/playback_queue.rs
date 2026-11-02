@@ -352,14 +352,27 @@ impl Queue {
                 action = "stop";
             }
             "shuffle" => {
-                self.shuffle = !self.shuffle;
-                self.rebuild()?;
+                let enabled = match input.get("enabled") {
+                    None => !self.shuffle,
+                    Some(Value::Bool(enabled)) => *enabled,
+                    _ => return Err("invalid shuffle target".into()),
+                };
+                if self.shuffle != enabled {
+                    self.shuffle = enabled;
+                    self.rebuild()?;
+                }
             }
             "repeat" => {
-                self.repeat = match self.repeat {
-                    0 => 2,
-                    2 => 1,
-                    _ => 0,
+                self.repeat = match input.get("mode") {
+                    None => match self.repeat {
+                        0 => 2,
+                        2 => 1,
+                        _ => 0,
+                    },
+                    Some(Value::String(mode)) if mode == "off" => 0,
+                    Some(Value::String(mode)) if mode == "one" => 1,
+                    Some(Value::String(mode)) if mode == "all" => 2,
+                    _ => return Err("invalid repeat target".into()),
                 };
             }
             "next" | "ended" => {
@@ -432,6 +445,44 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_mode_targets_are_idempotent_and_validate_before_mutation() {
+        let mut q = queue();
+        q.command(&json!({"command":"shuffle","enabled":true}))
+            .unwrap();
+        let order = q.order.clone();
+        q.command(&json!({"command":"shuffle","enabled":true}))
+            .unwrap();
+        assert!(Arc::ptr_eq(&q.order, &order));
+        assert!(q.shuffle);
+        for mode in ["one", "all", "off"] {
+            for _ in 0..2 {
+                let state = q.command(&json!({"command":"repeat","mode":mode})).unwrap();
+                assert_eq!(state["loopMode"], mode);
+            }
+        }
+        assert!(
+            q.command(&json!({"command":"repeat","mode":"invalid"}))
+                .is_err()
+        );
+        assert_eq!(q.repeat, 0);
+        assert!(
+            q.command(&json!({"command":"shuffle","enabled":"false"}))
+                .is_err()
+        );
+        assert!(q.shuffle);
+        q.command(&json!({"command":"shuffle","enabled":false}))
+            .unwrap();
+        assert!(!q.shuffle);
+        // Existing UI toggle/cycle contracts are retained.
+        q.command(&json!({"command":"shuffle"})).unwrap();
+        assert!(q.shuffle);
+        assert_eq!(
+            q.command(&json!({"command":"repeat"})).unwrap()["loopMode"],
+            "all"
+        );
+    }
 
     #[test]
     fn navigation_and_preferences_retain_shared_song_and_order_buffers() {

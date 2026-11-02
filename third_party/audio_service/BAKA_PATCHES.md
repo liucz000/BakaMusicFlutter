@@ -85,3 +85,24 @@ loading; this does not make background playback independent of the Flutter
 engine. Registry tests cover early adoption, teardown, explicit disposal and
 new decoder ownership after disposal. Host Android validation: 18 audio_service
 tests and 6 just_audio decoder/policy/diagnostic tests passed.
+
+## Authoritative queue mode commands (2026-11-02)
+
+Standard repeat/shuffle commands now reach the same Rust queue as application
+controls. Rust accepts explicit validated targets as well as the existing UI
+toggle/cycle commands. Repeated shuffle-enable requests preserve the shuffled
+order. Every native queue snapshot publishes its repeat/shuffle values back
+through the handler to Media3; MV playback ignores music-mode commands.
+
+Host validation: 19 audio_service tests, 6 just_audio tests, 34 targeted Flutter
+tests and 18 Rust queue tests passed. Targeted Dart analysis passed. Rebuild
+both Android Rust ABIs with scripts/build-plugin-android.ps1 before packaging:
+Flutter alone packages the existing prebuilt native libraries.
+
+The resulting ownership boundaries are Flutter for UI, Rust for queue/source
+policy, Dart for command and asynchronous loading orchestration, and Android
+Media3 for system session and service-owned ExoPlayer resources. Compat DTO
+removal, further separation of the large legacy bridge files, and playback
+independent of the Flutter engine remain future work. Host tests do not prove
+OriginOS island behavior; device checks must cover heart add/remove, repeated
+taps, track changes, screen-off, task removal, pause/resume and headset control.

@@ -75,4 +75,34 @@ void main() {
     );
     expect(handler.mediaItem.value!.rating!.hasHeart(), isTrue);
   });
+
+  test(
+    'system queue modes use targets and publish authoritative snapshots',
+    () async {
+      final repeats = <AudioServiceRepeatMode>[];
+      final shuffles = <AudioServiceShuffleMode>[];
+      handler.onSetRepeatMode = (mode) async => repeats.add(mode);
+      handler.onSetShuffleMode = (mode) async => shuffles.add(mode);
+      await handler.setRepeatMode(AudioServiceRepeatMode.one);
+      await handler.setRepeatMode(AudioServiceRepeatMode.one);
+      await handler.setShuffleMode(AudioServiceShuffleMode.all);
+      expect(repeats, [AudioServiceRepeatMode.one, AudioServiceRepeatMode.one]);
+      expect(shuffles, [AudioServiceShuffleMode.all]);
+      handler.publishQueueModes(repeat: BakaLoopMode.one, shuffle: true);
+      handler.refreshLocalizedControls();
+      expect(
+        handler.playbackState.value.repeatMode,
+        AudioServiceRepeatMode.one,
+      );
+      expect(
+        handler.playbackState.value.shuffleMode,
+        AudioServiceShuffleMode.all,
+      );
+      await handler.setRepeatMode(AudioServiceRepeatMode.group);
+      handler.setVideoSuspended(true);
+      await handler.setShuffleMode(AudioServiceShuffleMode.none);
+      expect(repeats, hasLength(2));
+      expect(shuffles, hasLength(1));
+    },
+  );
 }

@@ -89,6 +89,8 @@ class BakaAudioHandler extends BaseAudioHandler {
   Future<void> Function()? onStopRequested;
   Future<void> Function()? onToggleFavorite;
   Future<void> Function(bool favorite)? onSetFavorite;
+  Future<void> Function(AudioServiceRepeatMode mode)? onSetRepeatMode;
+  Future<void> Function(AudioServiceShuffleMode mode)? onSetShuffleMode;
   Future<void> Function()? onToggleDesktopLyrics;
   bool _favorite = false;
 
@@ -304,8 +306,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     AudioPlayer? audioPlayer,
     this.mediaArtworkDirectory,
     this.sourceLoadTimeout = const Duration(seconds: 30),
-  })
-    : player = audioPlayer ?? MixingAudioPlayer() {
+  }) : player = audioPlayer ?? MixingAudioPlayer() {
     player.playingStream.listen((playing) {
       if (_videoSuspended && playing) {
         unawaited(player.pause());
@@ -373,6 +374,39 @@ class BakaAudioHandler extends BaseAudioHandler {
         speed: player.speed,
       ),
     );
+  }
+
+  void publishQueueModes({
+    required BakaLoopMode repeat,
+    required bool shuffle,
+  }) {
+    final repeatMode = switch (repeat) {
+      BakaLoopMode.off => AudioServiceRepeatMode.none,
+      BakaLoopMode.one => AudioServiceRepeatMode.one,
+      BakaLoopMode.all => AudioServiceRepeatMode.all,
+    };
+    final shuffleMode = shuffle
+        ? AudioServiceShuffleMode.all
+        : AudioServiceShuffleMode.none;
+    final state = playbackState.value;
+    if (state.repeatMode == repeatMode && state.shuffleMode == shuffleMode) {
+      return;
+    }
+    playbackState.add(
+      state.copyWith(repeatMode: repeatMode, shuffleMode: shuffleMode),
+    );
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    if (_videoSuspended || repeatMode == AudioServiceRepeatMode.group) return;
+    await onSetRepeatMode?.call(repeatMode);
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    if (_videoSuspended || shuffleMode == AudioServiceShuffleMode.group) return;
+    await onSetShuffleMode?.call(shuffleMode);
   }
 
   // OEM media surfaces can send a standard heart rating instead of our custom action.
@@ -484,10 +518,15 @@ class BakaAudioHandler extends BaseAudioHandler {
         },
         load: (attempt) async {
           try {
-            await player.setAudioSource(
-              AudioSource.uri(Uri.parse(attempt.url), headers: attempt.headers),
-              initialPosition: initialPosition,
-            ).timeout(sourceLoadTimeout);
+            await player
+                .setAudioSource(
+                  AudioSource.uri(
+                    Uri.parse(attempt.url),
+                    headers: attempt.headers,
+                  ),
+                  initialPosition: initialPosition,
+                )
+                .timeout(sourceLoadTimeout);
           } on TimeoutException {
             // Future.timeout does not cancel native work. Invalidate this
             // source before releasing the native player and the serial tail.
@@ -776,6 +815,20 @@ class PlayerService {
     handler.player.playingStream.listen((_) => _playingChanges.add(isPlaying));
     handler.onToggleFavorite = _toggleNotificationFavorite;
     handler.onSetFavorite = (value) => _toggleNotificationFavorite(value);
+    handler.onSetRepeatMode = (mode) => _applyQueueAction(
+      _queueCommand('repeat', {
+        'mode': switch (mode) {
+          AudioServiceRepeatMode.one => 'one',
+          AudioServiceRepeatMode.all => 'all',
+          _ => 'off',
+        },
+      }),
+    );
+    handler.onSetShuffleMode = (mode) => _applyQueueAction(
+      _queueCommand('shuffle', {
+        'enabled': mode == AudioServiceShuffleMode.all,
+      }),
+    );
     currentTrack.addListener(_refreshNotificationFavorite);
     currentTrack.addListener(() {
       final track = currentTrack.value;
@@ -1950,6 +2003,7 @@ class PlayerService {
     lyricOffsetMs.value = state['lyricOffsetMs'] as int? ?? 0;
     _shuffle = state['shuffle'] as bool;
     _loopMode = BakaLoopMode.values.byName(state['loopMode'] as String);
+    handler.publishQueueModes(repeat: _loopMode, shuffle: _shuffle);
     shuffleNotifier.value = _shuffle;
     loopModeNotifier.value = _loopMode;
     _publishQueue();
