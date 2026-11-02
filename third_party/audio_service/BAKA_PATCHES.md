@@ -214,3 +214,18 @@ tests passed, including platform conversion, live controller metadata, browser
 paging and spoofed-controller rejection. These static/host observations identify
 missing protocol pieces, but do not prove the OriginOS 7 device UI is fixed;
 the supplied reference was not executed on a vivo device in this workspace.
+
+Qishui 21.4.0 comparison: extracted the installed com.luna.music base APK via
+ADB, versionCode 100214030, MD5 2b4ed73742fdcf0bd6fefe10221259da,
+SHA-256 7c20fde8e28f1787aeb2c982796951672b819dc68e641c497fe459568ba2b578.
+Targeted ddc queries and DEX disassembly confirmed the same favorite bit (64),
+support_event key, matching USER_RATING/RATING heart metadata, browser root and
+rating callback contract as 21.3.0. The extraction device is not the affected
+vivo phone, so this is package analysis rather than OriginOS runtime proof.
+
+The latest report clarifies that Baka's island favorite is grey/disabled, while
+Qishui's works. The supplied export confirms originSupport=70 in the app's
+session metadata view, with no rating callback. This does not establish which
+fields/capabilities the OEM actually read, nor prove a whitelist restriction.
+Compare media_session dumps on the affected phone with Baka grey and Qishui
+enabled before changing additional capability bits or transport mappings.
