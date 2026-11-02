@@ -273,3 +273,12 @@ were checked for the discovery action on the single exported AudioService
 alongside the standard browser/session actions. No affected-device result is
 claimed. After upgrading, restart the phone to refresh Origin Player's service
 discovery, then verify island favorite/unfavorite and notification transport.
+
+Device follow-up (2026-11-02): the user reports that island favorites work
+after restarting the affected phone with the discovery-action fix installed.
+This closes the reported disabled favorite-button issue. Evidence is the
+user's device report, not an on-device test performed in this workspace;
+individual transport and unfavorite checks were not separately reported.
+The intermediate failure before restarting does not establish an additional
+vendor whitelist requirement. Retain the restart instruction for upgrades so
+Origin Player refreshes service discovery before evaluating this fix.
