@@ -106,3 +106,8 @@ removal, further separation of the large legacy bridge files, and playback
 independent of the Flutter engine remain future work. Host tests do not prove
 OriginOS island behavior; device checks must cover heart add/remove, repeated
 taps, track changes, screen-off, task removal, pause/resume and headset control.
+
+The Android compilation classpath explicitly includes J2ObjC annotations 3.1
+as compileOnly. This resolves javac's missing ReflectionSupport.Level.FULL
+warning from the Media3/Guava future API without packaging annotation classes
+or suppressing compiler diagnostics.
