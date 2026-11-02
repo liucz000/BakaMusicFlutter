@@ -32,7 +32,8 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     public ListenableFuture<MediaSession.ConnectionResult> onConnectAsync(
             MediaSession session, MediaSession.ControllerInfo controller) {
         // Only this application's controller and the OS may issue transport commands.
-        if (controller.getUid() != service.getApplicationInfo().uid && !controller.isTrusted()) {
+        if (controller.getUid() != service.getApplicationInfo().uid && !controller.isTrusted()
+                && !OriginOsMediaAdapter.isSystemController(service, controller)) {
             AudioServicePlugin.logMediaEvent("controller rejected: " + controller.getPackageName());
             return Futures.immediateFuture(MediaSession.ConnectionResult.reject());
         }
@@ -89,7 +90,10 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     @Override
     public ListenableFuture<LibraryResult<MediaItem>> onGetLibraryRoot(MediaLibrarySession session,
             MediaSession.ControllerInfo browser, LibraryParams params) {
-        return Futures.immediateFuture(LibraryResult.ofItem(rootItem(params != null && params.isRecent ? "recent" : "root"),
+        String root = browser != null && OriginOsMediaAdapter.PACKAGE.equals(browser.getPackageName())
+                ? OriginOsMediaAdapter.ROOT : params != null && params.isRecent ? "recent" : "root";
+        AudioServicePlugin.logMediaEvent("browser root=" + root);
+        return Futures.immediateFuture(LibraryResult.ofItem(rootItem(root),
                 new LibraryParams.Builder().setExtras(service.getConfig().getBrowsableRootExtras() == null
                         ? Bundle.EMPTY : service.getConfig().getBrowsableRootExtras()).build()));
     }
@@ -97,7 +101,8 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     @Override
     public ListenableFuture<LibraryResult<MediaItem>> onGetItem(MediaLibrarySession session,
             MediaSession.ControllerInfo browser, String mediaId) {
-        if ("root".equals(mediaId) || "recent".equals(mediaId)) {
+        if ("root".equals(mediaId) || "recent".equals(mediaId) || OriginOsMediaAdapter.ROOT.equals(mediaId)
+                || OriginOsMediaAdapter.isCurrentList(mediaId)) {
             return Futures.immediateFuture(LibraryResult.ofItem(rootItem(mediaId), null));
         }
         SettableFuture<LibraryResult<MediaItem>> future = SettableFuture.create();
@@ -145,6 +150,20 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
     @Override
     public ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> onGetChildren(MediaLibrarySession session,
             MediaSession.ControllerInfo browser, String parentId, int page, int pageSize, LibraryParams params) {
+        if (OriginOsMediaAdapter.ROOT.equals(parentId)) {
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params));
+        }
+        if (OriginOsMediaAdapter.isCurrentList(parentId)) {
+            if (page < 0 || pageSize <= 0) return Futures.immediateFuture(LibraryResult.ofError(SessionResult.RESULT_ERROR_BAD_VALUE));
+            List<MediaItem> items = new ArrayList<>();
+            // Export the installed session timeline, leaving queue ordering to Rust.
+            androidx.media3.common.Player player = session.getPlayer();
+            long start = Math.max(0, player.getCurrentMediaItemIndex()) + (long) page * pageSize;
+            for (long i = start; i < player.getMediaItemCount() && i - start < pageSize; i++) {
+                items.add(player.getMediaItemAt((int) i));
+            }
+            return Futures.immediateFuture(LibraryResult.ofItemList(items, params));
+        }
         return children(parentId, null, page, pageSize, params);
     }
 

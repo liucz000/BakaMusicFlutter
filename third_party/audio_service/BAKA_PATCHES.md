@@ -169,3 +169,48 @@ The island failure remains unverified pending a fresh reproduction with these
 native events present; do not infer island success from notification writes.
 Host validation: 24 Android service/receiver/diagnostic tests and 15 Flutter
 notification/rating/MV/logging tests passed. Targeted Dart analysis passed.
+
+## OriginOS protocol compared with Qishui 21.3.0 (2026-11-02)
+
+Reference: user-supplied qishui-21-3-0.apk, package com.luna.music,
+version 21.3.0 / 100213030, MD5 36e153073c58927b7008134b1ccff19c.
+ddc 0.1.29 and droidasc 0.1.2.post2 were used for targeted class/reference
+queries; critical constants and call sites were cross-checked in DEX disassembly.
+No third-party implementation source or APK is included in this repository.
+
+Observed static protocol:
+
+- classes7: VivoOriginRemoteControl.update writes a LONG named
+  vivomusicmix.media.metadata.support_event. VIVOSupportUtil.b includes the
+  MediaSupportEvent.a() result when the current playable supports favorites;
+  classes8 MediaSupportEvent.a() returns field h, initialized to 0x40 (64).
+  The same eligibility predicate is used by VivoRemoteControlListener's rating
+  path. The sample's base mask for a present playable is 2 | 4.
+- classes7: CoreRemoteControl.maybeAddCollectView writes matching heart values
+  to both android.media.metadata.USER_RATING and android.media.metadata.RATING.
+  CoreRemoteControlListener.onSetRating reads hasHeart and passes a target state
+  to its favorite operation. vivomusicmix.media.action.FAVORITE is used in error
+  reporting; the observed favorite request handler is onSetRating, not a new
+  favorite custom-action alias.
+- PlayerService.onGetRoot returns VIVO_MUSIC_MIX_ROOT to
+  com.vivo.musicwidgetmix. Its onLoadChildren lambda recognizes IDs containing
+  vivomusicmix_current_list and returns the current item followed by queued items.
+
+Baka publishes the base mask plus favorite bit (70) for heart-capable music,
+preserves both rating fields, and omits the favorite bit for MV metadata without
+a heart rating. The wire adapter uses Media3 metadata extras; a host regression
+invokes Media3 1.11.1's actual legacy conversion to verify the LONG and both
+ratings survive to platform metadata. Browser roots/current-list results now
+follow the observed protocol, using only the installed session timeline. Rust
+continues to own queue ordering. The caller exception requires the exact vivo
+package, a verified package/UID pair and a system installation; a user-installed
+lookalike or mismatched UID remains rejected. The manifest queries only that
+specific package for this check.
+
+Loop-mode/lyrics/session-error fields also exist in the reference but are not
+advertised as implemented by this change. The optional capability bits are not
+copied wholesale. Host validation: 27 Android tests and 14 targeted Flutter
+tests passed, including platform conversion, live controller metadata, browser
+paging and spoofed-controller rejection. These static/host observations identify
+missing protocol pieces, but do not prove the OriginOS 7 device UI is fixed;
+the supplied reference was not executed on a vivo device in this workspace.

@@ -114,6 +114,8 @@ public class Media3SessionTest {
         try {
             assertEquals("Song", controller.getMediaMetadata().title.toString());
             assertFalse(((HeartRating) controller.getMediaMetadata().userRating).isHeart());
+            assertFalse(((HeartRating) controller.getMediaMetadata().overallRating).isHeart());
+            assertEquals(70L, controller.getMediaMetadata().extras.getLong(OriginOsMediaAdapter.SUPPORT_EVENT));
             assertEquals(androidx.media3.session.CommandButton.ICON_HEART_UNFILLED,
                     controller.getMediaButtonPreferences().get(0).icon);
             controller.setRating(new HeartRating(true));
@@ -211,6 +213,61 @@ public class Media3SessionTest {
             assertTrue(calls.isEmpty());
             assertNull(application.getNextStartedService());
         } finally { AudioService.instance = service; }
+    }
+
+    @Test public void originSystemBrowserRequiresVerifiedUidAndSystemInstallation() throws Exception {
+        int uid = service.getApplicationInfo().uid + 100;
+        android.content.pm.PackageInfo info = new android.content.pm.PackageInfo();
+        info.packageName = OriginOsMediaAdapter.PACKAGE;
+        info.applicationInfo = new android.content.pm.ApplicationInfo();
+        info.applicationInfo.packageName = info.packageName;
+        info.applicationInfo.uid = uid;
+        Shadows.shadowOf(service.getPackageManager()).installPackage(info);
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        MediaSession.ControllerInfo caller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                info.packageName, 10, uid, 1, 1, false, Bundle.EMPTY, true);
+        assertFalse(callback.onConnectAsync(session, caller).get().isAccepted);
+        info.applicationInfo.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM;
+        Shadows.shadowOf(service.getPackageManager()).installPackage(info);
+        assertTrue(callback.onConnectAsync(session, caller).get().isAccepted);
+        assertFalse(callback.onConnectAsync(session, MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                info.packageName, 10, uid + 1, 1, 1, false, Bundle.EMPTY, true)).get().isAccepted);
+        assertFalse(callback.onConnectAsync(session, MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                info.packageName, 10, uid, 1, 1, false, Bundle.EMPTY, false)).get().isAccepted);
+    }
+
+    @Test public void originBrowserReceivesItsProtocolRootAndInstalledCurrentItem() throws Exception {
+        MediaSession.ControllerInfo caller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                OriginOsMediaAdapter.PACKAGE, 10, service.getApplicationInfo().uid + 100,
+                1, 1, true, Bundle.EMPTY, true);
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        assertEquals(OriginOsMediaAdapter.ROOT, callback.onGetLibraryRoot(session, caller, null).get().value.mediaId);
+        assertTrue(callback.onGetItem(session, caller, OriginOsMediaAdapter.ROOT).get().value.mediaMetadata.isBrowsable);
+        assertTrue(callback.onGetChildren(session, caller, OriginOsMediaAdapter.ROOT, 0, 10, null).get().value.isEmpty());
+        assertEquals("song", callback.onGetChildren(session, caller, OriginOsMediaAdapter.CURRENT_LIST, 0, 10, null).get().value.get(0).mediaId);
+        assertTrue(callback.onGetChildren(session, caller, OriginOsMediaAdapter.CURRENT_LIST, 1, 10, null).get().value.isEmpty());
+    }
+
+    @Test public void platformConversionRetainsOriginMaskAndBothHeartRatingFields() throws Exception {
+        java.lang.reflect.Method conversion = Class.forName("androidx.media3.session.LegacyConversions")
+                .getDeclaredMethod("convertToMediaMetadataCompat", androidx.media3.common.MediaMetadata.class,
+                        String.class, android.net.Uri.class, long.class, android.graphics.Bitmap.class);
+        conversion.setAccessible(true);
+        for (boolean favorite : new boolean[] {false, true}) {
+            androidx.media3.common.MediaItem item = AudioService.toMedia3(service.createMediaMetadata(
+                    "song", "Song", null, null, null, 120000L, null, true, null, null, null,
+                    RatingCompat.newHeartRating(favorite), null));
+            androidx.media3.session.legacy.MediaMetadataCompat legacy =
+                    (androidx.media3.session.legacy.MediaMetadataCompat) conversion.invoke(null, item.mediaMetadata,
+                            item.mediaId, null, 120000L, null);
+            assertEquals(70L, legacy.getLong(OriginOsMediaAdapter.SUPPORT_EVENT));
+            assertEquals(favorite, legacy.getRating("android.media.metadata.USER_RATING").hasHeart());
+            assertEquals(favorite, legacy.getRating("android.media.metadata.RATING").hasHeart());
+        }
+        androidx.media3.common.MediaItem video = AudioService.toMedia3(service.createMediaMetadata(
+                "video", "Video", null, null, null, 120000L, null, true, null, null, null, null, null));
+        assertEquals(0L, video.mediaMetadata.extras.getLong(OriginOsMediaAdapter.SUPPORT_EVENT)
+                & OriginOsMediaAdapter.FAVORITE_EVENT);
     }
 
     @Test public void unavailableSeekIsNotAdvertised() {

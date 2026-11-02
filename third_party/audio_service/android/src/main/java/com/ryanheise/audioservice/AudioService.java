@@ -733,6 +733,9 @@ public class AudioService extends MediaLibraryService {
         this.mediaMetadata = metadata;
         artBitmap = metadata.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART);
         sessionPlayer.updateMetadata(metadata);
+        Bundle capabilities = sessionPlayer.getMediaMetadata().extras;
+        AudioServicePlugin.logMediaEvent("metadata capabilities; originSupport="
+                + (capabilities == null ? 0 : capabilities.getLong(OriginOsMediaAdapter.SUPPORT_EVENT)));
         updateNotification();
     }
 
@@ -980,9 +983,15 @@ public class AudioService extends MediaLibraryService {
         if (cachedArt != null) art = Uri.fromFile(new java.io.File(cachedArt)).toString();
         if (art != null) builder.setArtworkUri(Uri.parse(art));
         RatingCompat rating = metadata.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING);
-        if (rating != null && rating.getRatingStyle() == RatingCompat.RATING_HEART) {
+        boolean supportsFavorite = rating != null && rating.getRatingStyle() == RatingCompat.RATING_HEART;
+        if (supportsFavorite) {
             builder.setUserRating(rating.isRated() ? new HeartRating(rating.hasHeart()) : new HeartRating());
         }
+        RatingCompat overall = metadata.getRating(MediaMetadataCompat.METADATA_KEY_RATING);
+        if (overall != null && overall.getRatingStyle() == RatingCompat.RATING_HEART) {
+            builder.setOverallRating(overall.isRated() ? new HeartRating(overall.hasHeart()) : new HeartRating());
+        }
+        builder.setExtras(OriginOsMediaAdapter.metadataExtras(supportsFavorite));
         return new MediaItem.Builder()
                 .setMediaId(metadata.getString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID))
                 .setMediaMetadata(builder.build()).build();
