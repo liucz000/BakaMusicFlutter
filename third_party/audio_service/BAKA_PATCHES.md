@@ -1,5 +1,7 @@
 # Local Android notification fixes
 
+中文架构、协议与排障指南：[BakaMusic · 原子随身听适配指南](ORIGINOS_INTEGRATION.md)。
+
 Based on pub.dev audio_service 0.18.19, retaining its MIT license. The Darwin
 implementation is unchanged.
 
