@@ -64,6 +64,11 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
+            <!-- Origin Player discovers this action before selecting its rating-capable
+                 MediaBrowser controller. Metadata alone cannot enable that path. -->
+            <intent-filter>
+                <action android:name="com.vivo.musicwidgetmix.support.service" />
+            </intent-filter>
         </service>
         <receiver
             android:name="com.ryanheise.audioservice.MediaButtonReceiver"

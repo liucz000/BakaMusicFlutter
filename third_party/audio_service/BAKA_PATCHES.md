@@ -229,3 +229,47 @@ session metadata view, with no rating callback. This does not establish which
 fields/capabilities the OEM actually read, nor prove a whitelist restriction.
 Compare media_session dumps on the affected phone with Baka grey and Qishui
 enabled before changing additional capability bits or transport mappings.
+
+## Origin Player service discovery (2026-11-02)
+
+User-supplied system references: Origin Player com.vivo.musicwidgetmix
+17.0.9.1 / 17091, MD5 6abf4d71318f7366318f427bfa956c0a; System UI kits
+com.vivo.systemuiplugin 17.0.7.52 / 170070052, MD5
+33ccf6edd8a5a80d6cd7d12ad5f7ecfa. Targeted ddc 0.1.29 queries and raw
+DEX disassembly establish a discovery prerequisite missed by the earlier
+Qishui comparison:
+
+- MainApplication.s0 queries services with the action
+  com.vivo.musicwidgetmix.support.service and collects their packages in v0.
+  This method does not check a registration token or vendor signature.
+- controller.d3.a selects CooperateController (b0) for packages in v0.
+  Other unknown packages use MediaSessionController (z2), whose e0 publishes
+  support masks 7 or 23 depending on seek support. Neither includes bit 64;
+  its inherited c3.L favorite handler is a no-op. Thus publishing a heart
+  rating and support_event=70 cannot enable favorites on that generic path.
+- b0.n0 resolves the exported service through the same discovery action;
+  k0 connects with MediaBrowserCompat. b0.l0/p0 read support_event and RATING;
+  b0.L sends a heart rating through the controller's setRating path.
+  n7.k1.s0 derives the favorite capability from (supportEvent & 64) == 64.
+- Qishui 21.4.0 declares this action on its exported PlayerService. Baka's
+  existing AudioService declared only the standard browser/session actions.
+
+The application manifest now declares the discovery action on that same
+exported AudioService. No new service, favorite alias, registration token,
+system permission or business-state implementation is introduced. Existing
+Media3 browser, capability metadata and rating dispatch remain the adapter.
+
+The System UI sample contains an empty VivoMusicWidgetManager class and
+throw-null bodies in its event-listener methods in DEX itself. Its presence
+confirms the event interface, but those bodies cannot establish the island's
+complete UI logic. The discovery/controller findings above come from the
+readable Origin Player sample. Static evidence explains the disabled-button
+symptom; actual island favorite/unfavorite still requires tester verification.
+
+Validation: 27 Android service/receiver/diagnostic tests passed (Gradle
+testDebugUnitTest up-to-date); processReleaseMainManifest and the release APK
+build passed. Both the merged manifest and the final APK's decoded manifest
+were checked for the discovery action on the single exported AudioService
+alongside the standard browser/session actions. No affected-device result is
+claimed. After upgrading, restart the phone to refresh Origin Player's service
+discovery, then verify island favorite/unfavorite and notification transport.
