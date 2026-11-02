@@ -285,10 +285,13 @@ class DiscoveryHero extends StatelessWidget {
     required this.entity,
     required this.tag,
     required this.onTap,
+    this.title,
+    this.description,
   });
   final MusicEntity? entity;
   final String tag;
   final VoidCallback? onTap;
+  final String? title, description;
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +327,7 @@ class DiscoveryHero extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            entity?.title ?? tr('正在寻找好音乐…'),
+                            title ?? entity?.title ?? tr('正在寻找好音乐…'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -333,6 +336,18 @@ class DiscoveryHero extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 8),
+                          if (description?.isNotEmpty == true) ...[
+                            Text(
+                              description!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.onSurfaceVariantSummary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                           Text(
                             tr('探索这张歌单 →'),
                             style: TextStyle(
@@ -364,7 +379,9 @@ class DiscoveryHero extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          tr('循着心情\n发现好音乐'),
+                          title ?? tr('循着心情\n发现好音乐'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 25,
                             fontWeight: FontWeight.w800,
@@ -374,7 +391,7 @@ class DiscoveryHero extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          entity?.title ?? tr('正在寻找好音乐…'),
+                          description ?? entity?.title ?? tr('正在寻找好音乐…'),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

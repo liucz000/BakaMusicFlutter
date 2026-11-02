@@ -606,8 +606,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ? _daily!.sheet
                     : _sheets.firstOrNull,
                 tag: _daily?.state == 'ready'
-                    ? tr('每日三十首')
+                    ? _daily!.title ?? ''
                     : discoveryTagTitle(_session?.selected),
+                title: _daily?.state == 'ready' ? _daily!.sheet?.title : null,
+                description: _daily?.state == 'ready'
+                    ? _daily!.sheet?.description
+                    : null,
                 onTap: _daily?.state == 'ready'
                     ? () => _open(_daily!.sheet!)
                     : _sheets.isEmpty
