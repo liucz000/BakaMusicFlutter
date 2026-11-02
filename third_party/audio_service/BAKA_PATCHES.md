@@ -282,3 +282,13 @@ individual transport and unfavorite checks were not separately reported.
 The intermediate failure before restarting does not establish an additional
 vendor whitelist requirement. Retain the restart instruction for upgrades so
 Origin Player refreshes service discovery before evaluating this fix.
+
+## Restore notification control order (2026-11-02)
+
+After the user confirmed the Origin Player fix, restore media button
+preferences to the application-supplied order: desktop lyrics first and
+favorite last. The earlier favorite-first workaround changed the order on
+system-rendered notifications. Preserve the semantic heart icons, Origin
+Player service discovery, support_event metadata and rating handler; the
+island owns its own fixed favorite position. The regression now checks both
+favorite states retain lyrics/favorite preference order and heart semantics.

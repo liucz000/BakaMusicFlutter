@@ -159,7 +159,7 @@ public class Media3SessionTest {
         assertTrue(session.getPlayer().getShuffleModeEnabled());
     }
 
-    @Test public void favoritePreferenceHasHeartSemanticsAndPrecedesAuxiliaryControls() {
+    @Test public void mediaPreferencesPreserveLyricsThenFavoriteOrderAndHeartSemantics() {
         for (boolean favorite : new boolean[] {false, true}) {
             service.setState(Arrays.asList(
                     new MediaControl("drawable/icon", "Lyrics", 0, new CustomMediaAction("desktopLyrics", null)),
@@ -167,7 +167,9 @@ public class Media3SessionTest {
                             "Favorite", 0, new CustomMediaAction("toggleFavorite", null))),
                     0, new int[] {}, AudioProcessingState.ready, true, 0, 0, 1,
                     SystemClock.elapsedRealtime(), null, null, 0, 0, false, null);
-            androidx.media3.session.CommandButton button = session.getMediaButtonPreferences().get(0);
+            assertEquals(2, session.getMediaButtonPreferences().size());
+            assertEquals("desktopLyrics", session.getMediaButtonPreferences().get(0).sessionCommand.customAction);
+            androidx.media3.session.CommandButton button = session.getMediaButtonPreferences().get(1);
             assertEquals("toggleFavorite", button.sessionCommand.customAction);
             assertEquals(favorite ? androidx.media3.session.CommandButton.ICON_HEART_FILLED
                     : androidx.media3.session.CommandButton.ICON_HEART_UNFILLED, button.icon);

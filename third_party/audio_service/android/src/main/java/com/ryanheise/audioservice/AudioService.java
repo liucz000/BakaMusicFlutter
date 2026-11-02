@@ -1010,9 +1010,8 @@ public class AudioService extends MediaLibraryService {
                     .setDisplayName(control.label).setCustomIconResId(getResourceId(control.icon))
                     .setSessionCommand(new SessionCommand(control.customAction.name, Bundle.EMPTY))
                     .build();
-            // Small system surfaces may expose only the first custom command.
-            // Notification actions retain their independent five-button order.
-            if (favorite) buttons.add(0, button); else buttons.add(button);
+            // Preserve the application's control order on system media surfaces.
+            buttons.add(button);
         }
         mediaSession.setMediaButtonPreferences(buttons);
         AudioServicePlugin.logMediaEvent("button preferences v2; count=" + buttons.size()
