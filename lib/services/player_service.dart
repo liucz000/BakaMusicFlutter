@@ -88,6 +88,7 @@ class BakaAudioHandler extends BaseAudioHandler {
   void Function()? onPauseRequested;
   Future<void> Function()? onStopRequested;
   Future<void> Function()? onToggleFavorite;
+  Future<void> Function(bool favorite)? onSetFavorite;
   Future<void> Function()? onToggleDesktopLyrics;
   bool _favorite = false;
 
@@ -147,7 +148,9 @@ class BakaAudioHandler extends BaseAudioHandler {
   );
 
   // Keep late music metadata separate while the video owns the media session.
-  void publishMusicMediaItem(MediaItem item) => _musicArtwork.update(item);
+  void publishMusicMediaItem(MediaItem item) => _musicArtwork.update(
+    item.copyWith(rating: Rating.newHeartRating(_favorite)),
+  );
 
   /// Application owner shutdown, after native policy revocation. Ordinary pause
   /// or stop keeps the bounded artifacts for the next notification update.
@@ -285,6 +288,15 @@ class BakaAudioHandler extends BaseAudioHandler {
   void setFavorite(bool value) {
     if (_favorite == value) return;
     _favorite = value;
+    final item = _videoSuspended ? _musicMediaItem : mediaItem.value;
+    if (item != null) {
+      final updated = item.copyWith(rating: Rating.newHeartRating(value));
+      if (_videoSuspended) {
+        _musicMediaItem = updated;
+      } else {
+        mediaItem.add(updated);
+      }
+    }
     _broadcastState(player.playerState);
   }
 
@@ -343,7 +355,9 @@ class BakaAudioHandler extends BaseAudioHandler {
         androidCompactActionIndices: _videoSuspended
             ? const []
             : const [1, 2, 3],
-        systemActions: _videoSuspended ? const {} : const {MediaAction.seek},
+        systemActions: _videoSuspended
+            ? const {}
+            : const {MediaAction.seek, MediaAction.setRating},
         processingState: _selectionPending
             ? AudioProcessingState.loading
             : switch (state.processingState) {
@@ -359,6 +373,17 @@ class BakaAudioHandler extends BaseAudioHandler {
         speed: player.speed,
       ),
     );
+  }
+
+  // OEM media surfaces can send a standard heart rating instead of our custom action.
+  @override
+  Future<void> setRating(Rating rating, [Map<String, dynamic>? extras]) async {
+    if (_videoSuspended ||
+        !rating.isRated() ||
+        rating.getRatingStyle() != RatingStyle.heart) {
+      return;
+    }
+    await onSetFavorite?.call(rating.hasHeart());
   }
 
   @override
@@ -750,6 +775,7 @@ class PlayerService {
     };
     handler.player.playingStream.listen((_) => _playingChanges.add(isPlaying));
     handler.onToggleFavorite = _toggleNotificationFavorite;
+    handler.onSetFavorite = (value) => _toggleNotificationFavorite(value);
     currentTrack.addListener(_refreshNotificationFavorite);
     currentTrack.addListener(() {
       final track = currentTrack.value;
@@ -780,12 +806,16 @@ class PlayerService {
     }
   }
 
-  Future<void> _toggleNotificationFavorite() async {
+  Future<void> _toggleNotificationFavorite([bool? desired]) async {
     final track = currentTrack.value;
     if (track == null || _favoriteBusy) return;
     _favoriteBusy = true;
     try {
-      await LibraryService.instance.toggleFavorite(track);
+      final library = LibraryService.instance;
+      if (desired == null || await library.isFavorite(track) != desired) {
+        await library.toggleFavorite(track);
+      }
+      await _refreshNotificationFavorite();
     } catch (error) {
       playbackError.value = tr("收藏失败：{0}", [error]);
     } finally {

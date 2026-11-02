@@ -2,6 +2,9 @@ package com.ryanheise.audioservice;
 
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.os.Bundle;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.RatingCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.view.KeyEvent;
 
@@ -62,6 +65,22 @@ public class MediaNotificationTransportTest {
             .invoke(null, event.getKeyCode());
         assertTrue("Framework rejects notification key " + event.getKeyCode(), accepted);
         assertTrue(callback.onMediaButtonEvent(intent));
+    }
+
+    @Test
+    public void heartRatingMetadataAndBothCallbackFormsAreAvailable() {
+        for (boolean favorite : new boolean[] { false, true }) {
+            RatingCompat rating = RatingCompat.newHeartRating(favorite);
+            MediaMetadataCompat metadata = service.createMediaMetadata(
+                "song", "Song", null, null, null, null, null, true,
+                null, null, null, rating, null);
+            assertEquals(favorite, metadata.getRating(
+                MediaMetadataCompat.METADATA_KEY_USER_RATING).hasHeart());
+            callback.onSetRating(rating);
+            callback.onSetRating(rating, new Bundle());
+        }
+        assertEquals(4, commands.size());
+        for (String command : commands) assertTrue(command.startsWith("onSetRating["));
     }
 
     @Test

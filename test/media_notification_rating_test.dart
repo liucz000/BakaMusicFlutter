@@ -1,0 +1,78 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:baka_music/services/player_service.dart';
+import 'package:baka_music/services/media_notification.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ControlledAudioPlayer audio;
+  late BakaAudioHandler handler;
+  setUp(() {
+    audio = ControlledAudioPlayer();
+    audio.loaded.complete(null);
+    handler = BakaAudioHandler(audioPlayer: audio);
+    handler.publishMusicMediaItem(const MediaItem(id: 'song', title: 'Song'));
+  });
+  tearDown(() async {
+    await handler.closeMediaArtwork();
+    await audio.dispose();
+  });
+
+  test(
+    'heart commands set a target state and preserve custom toggle',
+    () async {
+      final requested = <bool>[];
+      handler.onSetFavorite = (value) async {
+        requested.add(value);
+        handler.setFavorite(value);
+      };
+      var toggles = 0;
+      handler.onToggleFavorite = () async {
+        toggles++;
+      };
+      handler.refreshLocalizedControls();
+      expect(
+        handler.playbackState.value.systemActions,
+        contains(MediaAction.setRating),
+      );
+      await handler.setRating(const Rating.newHeartRating(true));
+      await handler.setRating(const Rating.newHeartRating(true));
+      expect(handler.mediaItem.value!.rating!.hasHeart(), isTrue);
+      await handler.setRating(const Rating.newHeartRating(false));
+      expect(requested, [true, true, false]);
+      expect(handler.mediaItem.value!.rating!.hasHeart(), isFalse);
+      await handler.customAction(favoriteNotificationAction);
+      expect(toggles, 1);
+    },
+  );
+
+  test(
+    'unsupported, unrated and video ratings do not change favorites',
+    () async {
+      final requested = <bool>[];
+      handler.onSetFavorite = (value) async {
+        requested.add(value);
+      };
+      await handler.setRating(const Rating.newUnratedRating(RatingStyle.heart));
+      await handler.setRating(const Rating.newThumbRating(true));
+      handler.setVideoSuspended(true);
+      handler.setFavorite(true);
+      await handler.setRating(const Rating.newHeartRating(false));
+      expect(requested, isEmpty);
+      handler.setVideoSuspended(false);
+      expect(handler.mediaItem.value!.rating!.hasHeart(), isTrue);
+    },
+  );
+
+  test('new metadata and later edits keep the published favorite state', () {
+    handler.setFavorite(true);
+    handler.publishMusicMediaItem(const MediaItem(id: 'next', title: 'Next'));
+    expect(handler.mediaItem.value!.rating!.hasHeart(), isTrue);
+    handler.publishMusicMediaItem(
+      handler.mediaItem.value!.copyWith(title: 'Lyric'),
+    );
+    expect(handler.mediaItem.value!.rating!.hasHeart(), isTrue);
+  });
+}
