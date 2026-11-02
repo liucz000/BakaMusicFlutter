@@ -257,6 +257,68 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('video override follows playback, foreground and route disposal', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final settings = PlayerScreenAwakeSettings();
+    await settings.initialize();
+    final playing = ValueNotifier(false);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigator, home: const SizedBox()),
+    );
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<bool>(
+          valueListenable: playing,
+          builder: (_, enabled, _) => PlayerScreenAwake(
+            settings: settings,
+            enabled: enabled,
+            child: const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    playing.value = true;
+    await tester.pump();
+    expect(requests.last, isTrue);
+    expect(settings.value, isFalse);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(requests.last, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(requests.last, isTrue);
+
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+    );
+    await tester.pumpAndSettle();
+    expect(requests.last, isFalse);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(requests.last, isTrue);
+
+    // A paused/finished video releases even if music-page always-on is enabled.
+    await settings.setEnabled(true);
+    playing.value = false;
+    await tester.pump();
+    expect(requests.last, isFalse);
+    playing.value = true;
+    await tester.pump();
+    expect(requests.last, isTrue);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(requests.last, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    playing.dispose();
+    settings.dispose();
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('disabled player never keeps screen on', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     final settings = PlayerScreenAwakeSettings();

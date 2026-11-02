@@ -14,6 +14,7 @@ import 'package:video_player/video_player.dart';
 import '../../data/model/models.dart';
 import '../../data/model/music_video.dart';
 import '../../rust/bridge.dart';
+import '../../player/player_screen_awake.dart';
 import '../../ui/system_bars.dart';
 import '../../services/mv_playback_controller.dart';
 import '../../services/player_service.dart';
@@ -343,84 +344,94 @@ class _MvPlayerPageState extends State<MvPlayerPage>
               final player = _playback.player;
               final value = player?.value;
               final buffered = value?.buffered;
-              return MvPlayerSurface(
-                video: Center(
-                  child: player != null && value!.isInitialized
-                      ? AspectRatio(
-                          aspectRatio: value.aspectRatio,
-                          child: VideoPlayer(player),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                title: widget.track.title,
-                artist: widget.track.artists.join(' / '),
-                visible:
-                    _controls ||
-                    _playback.busy ||
-                    _playback.error != null ||
-                    (value?.isCompleted ?? false),
-                playing: value?.isPlaying ?? false,
-                loading: _playback.busy || (value?.isBuffering ?? false),
-                changingSource: _playback.busy,
-                ready: player != null && (value?.isInitialized ?? false),
-                fullscreen: _fullscreen,
-                muted: _playback.volume == 0,
-                position: Duration(
-                  milliseconds:
-                      _dragPosition?.round() ??
-                      value?.position.inMilliseconds ??
-                      0,
-                ),
-                duration: value?.duration ?? Duration.zero,
-                buffered: buffered != null && buffered.isNotEmpty
-                    ? buffered.last.end
-                    : Duration.zero,
-                speed: _playback.speed,
-                quality: _playback.source?.qualityLabel,
-                onDownload: _playback.source == null ? null : _download,
-                downloadState: switch (_downloadTask?.state) {
-                  DownloadTaskState.queued => MvDownloadState.queued,
-                  DownloadTaskState.downloading => MvDownloadState.downloading,
-                  DownloadTaskState.completed => MvDownloadState.completed,
-                  DownloadTaskState.failed ||
-                  DownloadTaskState.cancelled => MvDownloadState.failed,
-                  _ => MvDownloadState.idle,
-                },
-                downloadProgress: (_downloadTask?.totalBytes ?? 0) > 0
-                    ? _downloadTask!.progress
-                    : null,
-                error: _startError ?? _playback.error,
-                onBack: _back,
-                onToggleControls: () {
-                  if (_controls) {
-                    _hideTimer?.cancel();
-                    setState(() => _controls = false);
-                  } else {
+              return PlayerScreenAwake(
+                enabled:
+                    !_closing &&
+                    (value?.isPlaying ?? false) &&
+                    !(value?.isCompleted ?? false) &&
+                    !(value?.hasError ?? false),
+                child: MvPlayerSurface(
+                  video: Center(
+                    child: player != null && value!.isInitialized
+                        ? AspectRatio(
+                            aspectRatio: value.aspectRatio,
+                            child: VideoPlayer(player),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  title: widget.track.title,
+                  artist: widget.track.artists.join(' / '),
+                  visible:
+                      _controls ||
+                      _playback.busy ||
+                      _playback.error != null ||
+                      (value?.isCompleted ?? false),
+                  playing: value?.isPlaying ?? false,
+                  loading: _playback.busy || (value?.isBuffering ?? false),
+                  changingSource: _playback.busy,
+                  ready: player != null && (value?.isInitialized ?? false),
+                  fullscreen: _fullscreen,
+                  muted: _playback.volume == 0,
+                  position: Duration(
+                    milliseconds:
+                        _dragPosition?.round() ??
+                        value?.position.inMilliseconds ??
+                        0,
+                  ),
+                  duration: value?.duration ?? Duration.zero,
+                  buffered: buffered != null && buffered.isNotEmpty
+                      ? buffered.last.end
+                      : Duration.zero,
+                  speed: _playback.speed,
+                  quality: _playback.source?.qualityLabel,
+                  onDownload: _playback.source == null ? null : _download,
+                  downloadState: switch (_downloadTask?.state) {
+                    DownloadTaskState.queued => MvDownloadState.queued,
+                    DownloadTaskState.downloading =>
+                      MvDownloadState.downloading,
+                    DownloadTaskState.completed => MvDownloadState.completed,
+                    DownloadTaskState.failed ||
+                    DownloadTaskState.cancelled => MvDownloadState.failed,
+                    _ => MvDownloadState.idle,
+                  },
+                  downloadProgress: (_downloadTask?.totalBytes ?? 0) > 0
+                      ? _downloadTask!.progress
+                      : null,
+                  error: _startError ?? _playback.error,
+                  onBack: _back,
+                  onToggleControls: () {
+                    if (_controls) {
+                      _hideTimer?.cancel();
+                      setState(() => _controls = false);
+                    } else {
+                      _revealControls();
+                    }
+                  },
+                  onTogglePlay: () {
+                    unawaited(_playback.toggle());
                     _revealControls();
-                  }
-                },
-                onTogglePlay: () {
-                  unawaited(_playback.toggle());
-                  _revealControls();
-                },
-                onVolume: _chooseVolume,
-                onFullscreen: () => _setFullscreen(!_fullscreen),
-                onSpeed: _chooseSpeed,
-                onQuality: _playback.source == null ? null : _chooseQuality,
-                onRetry: _startError != null
-                    ? null
-                    : () => _playback.load(
-                        quality:
-                            _playback.failedQuality ??
-                            _playback.source?.quality,
-                      ),
-                onSeekStart: () => _hideTimer?.cancel(),
-                onSeek: (v) => setState(() => _dragPosition = v),
-                onSeekEnd: (v) {
-                  unawaited(_playback.seek(Duration(milliseconds: v.round())));
-                  setState(() => _dragPosition = null);
-                  _revealControls();
-                },
+                  },
+                  onVolume: _chooseVolume,
+                  onFullscreen: () => _setFullscreen(!_fullscreen),
+                  onSpeed: _chooseSpeed,
+                  onQuality: _playback.source == null ? null : _chooseQuality,
+                  onRetry: _startError != null
+                      ? null
+                      : () => _playback.load(
+                          quality:
+                              _playback.failedQuality ??
+                              _playback.source?.quality,
+                        ),
+                  onSeekStart: () => _hideTimer?.cancel(),
+                  onSeek: (v) => setState(() => _dragPosition = v),
+                  onSeekEnd: (v) {
+                    unawaited(
+                      _playback.seek(Duration(milliseconds: v.round())),
+                    );
+                    setState(() => _dragPosition = null);
+                    _revealControls();
+                  },
+                ),
               );
             },
           ),

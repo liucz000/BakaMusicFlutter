@@ -56,9 +56,17 @@ class PlayerScreenAwakeSettings extends ValueNotifier<bool> {
 }
 
 class PlayerScreenAwake extends StatefulWidget {
-  const PlayerScreenAwake({super.key, required this.child, this.settings});
+  const PlayerScreenAwake({
+    super.key,
+    required this.child,
+    this.settings,
+    this.enabled,
+  });
   final Widget child;
   final PlayerScreenAwakeSettings? settings;
+
+  /// Overrides the music-page preference for active video playback.
+  final bool? enabled;
 
   @override
   State<PlayerScreenAwake> createState() => _PlayerScreenAwakeState();
@@ -97,12 +105,13 @@ class _PlayerScreenAwakeState extends State<PlayerScreenAwake>
   @override
   void didUpdateWidget(PlayerScreenAwake oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.settings == widget.settings) return;
-    (oldWidget.settings ?? PlayerScreenAwakeSettings.instance).removeListener(
-      _sync,
-    );
-    _settings.addListener(_sync);
-    unawaited(_initialize());
+    if (oldWidget.settings != widget.settings) {
+      (oldWidget.settings ?? PlayerScreenAwakeSettings.instance).removeListener(
+        _sync,
+      );
+      _settings.addListener(_sync);
+      unawaited(_initialize());
+    }
     _sync();
   }
 
@@ -119,7 +128,8 @@ class _PlayerScreenAwakeState extends State<PlayerScreenAwake>
     _sync();
   }
 
-  void _sync() => _request(_current && _foreground && _settings.value);
+  void _sync() =>
+      _request(_current && _foreground && (widget.enabled ?? _settings.value));
 
   void _request(bool enabled) {
     if (!PlayerScreenAwakeSettings.supported) return;
