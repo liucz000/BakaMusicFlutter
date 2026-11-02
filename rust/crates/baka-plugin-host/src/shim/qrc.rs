@@ -142,6 +142,14 @@ static KEYS: LazyLock<[[[u8; 6]; 16]; 3]> = LazyLock::new(|| {
     ]
 });
 
+// QQ can put literal quotes inside LyricContent (e.g. NEON, 733159779).
+// Only a quote followed by the rest of the opening tag closes the content.
+// Accept following attributes too, without consuming another lyric element.
+static ATTRIBUTE_TAIL: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"^(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*\s*=\s*(?:"[^"]*"|'[^']*'))*\s*/?>"#)
+        .unwrap()
+});
+
 /// Hex ciphertext detection is deliberately narrow; ordinary LRC passes through.
 pub fn decode(raw: &str) -> Result<String, String> {
     let input = raw.trim();
@@ -173,10 +181,13 @@ pub fn decode(raw: &str) -> Result<String, String> {
     if let Some((_, rest)) = text.split_once("LyricContent=") {
         let rest = rest.trim_start();
         if let Some(quote @ ('\'' | '"')) = rest.chars().next() {
-            if let Some(end) = rest[1..].find(quote) {
-                return Ok(
-                    html_escape::decode_html_entities(&rest[1..1 + end]).replace("\r\n", "\n")
-                );
+            if let Some(end) = rest[1..].char_indices().find_map(|(index, ch)| {
+                (ch == quote && ATTRIBUTE_TAIL.is_match(&rest[1 + index + ch.len_utf8()..]))
+                    .then_some(index)
+            }) {
+                return Ok(html_escape::decode_html_entities(&rest[1..1 + end])
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n"));
             }
         }
     }
@@ -186,6 +197,26 @@ pub fn decode(raw: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn qrc_literal_quotes_do_not_close_lyric_content() {
+        let content = "[22013,3111]the(25124,200) \"LITE\"(25324,500)\r\n[27380,1655]next(27380,1655) untimed &amp; tail";
+        for quote in ['\'', '"'] {
+            for tail in ["/>", " />", " LyricType=\"1\" Other='value'>"] {
+                let xml = format!(
+                    "<?xml version=\"1.0\"?><QrcInfos><Lyric_1 LyricType=\"1\" LyricContent={quote}{content}{quote}{tail}</QrcInfos>"
+                );
+                assert_eq!(
+                    decode(&xml).unwrap(),
+                    content.replace("\r\n", "\n").replace("&amp;", "&")
+                );
+            }
+        }
+        let xml = "<?xml?><Lyric_1 LyricContent='[1000,1000]it's(1000,500) 'quoted'(1500,500)\r[2000,1000]end(2000,1000)'/><Other Value=\"ignored\"/>";
+        assert_eq!(
+            decode(xml).unwrap(),
+            "[1000,1000]it's(1000,500) 'quoted'(1500,500)\n[2000,1000]end(2000,1000)"
+        );
+    }
     #[test]
     fn desktop_des_golden_vectors() {
         let vectors: serde_json::Value =
