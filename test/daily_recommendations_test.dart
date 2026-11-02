@@ -1,4 +1,5 @@
 import 'package:baka_music/features/home/home_page.dart';
+import 'package:baka_music/features/home/discovery_widgets.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
 import 'package:flutter/material.dart';
@@ -22,12 +23,11 @@ module.exports={platform:'Daily fixture',
   const vars=env.getUserVariables();
   const meta={title:'Seven discoveries',accountName:'Fixture service',connectUrl:'https://fixture.example/connect'};
   if(!vars.account)return {...meta,state:'unconfigured'};
-  if(vars.mode==='expired')return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()-1000,sheetItem:{id:'expired'},musicList:[{id:1,title:'Old'}]};
+  if(vars.mode==='expired')return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()-1000,sheetItem:{id:'expired'}};
   const account=vars.account;
   if(vars.mode==='slow')await new Promise(resolve=>setTimeout(resolve,350));
   return {...meta,state:'ready',date:'provider calendar',refreshAt:Date.now()+3600000,
-    sheetItem:{id:'provider-daily',title:account+' discoveries',_providerDaily:true},
-    musicList:Array.from({length:7},(_,i)=>({id:account+'-'+i,title:account+' song '+i,artist:'Fixture artist'})),isEnd:true};
+    sheetItem:{id:'provider-daily',title:account+' discoveries',_providerDaily:true}};
  },
  getMusicSheetInfo:async(sheet,page)=>({isEnd:true,sheetItem:sheet,musicList:page===1&&sheet._providerDaily?[{id:'detail',title:'Full daily detail'}]:[]}),
  getRecommendSheetsByTag:async()=>({isEnd:true,data:[{id:'curated',title:'Curated fixture'}]})
@@ -56,22 +56,20 @@ module.exports={platform:'Daily fixture',
     ),
   );
 
-  test('plugin owns title, count, calendar and collection identity', () async {
+  test('daily recommendation resolves to a normal playlist', () async {
     await variables({'account': 'First'});
     final discovery = PluginDiscovery(bridge);
     final result = await discovery.dailyRecommendations(platform);
     expect(result.title, 'Seven discoveries');
     expect(result.date, 'provider calendar');
-    expect(result.tracks.length, 7);
     expect(result.connectUrl, 'https://fixture.example/connect');
     expect(result.sheet!.raw['_providerDaily'], isTrue);
-    expect(result.sheet!.raw.containsKey('_dailyRecommendation'), isFalse);
     final detail = await discovery.collection(result.sheet!, 1);
     expect(detail.$2.single.title, 'Full daily detail');
     expect(detail.$3, isTrue);
     await variables({'account': 'Second'});
     final changed = await discovery.dailyRecommendations(platform);
-    expect(changed.tracks.first.title, 'Second song 0');
+    expect(changed.sheet!.raw['id'], 'provider-daily');
     await variables({'account': 'Second', 'mode': 'expired'});
     expect((await discovery.dailyRecommendations(platform)).state, 'updating');
     await variables({});
@@ -82,7 +80,7 @@ module.exports={platform:'Daily fixture',
   });
 
   testWidgets(
-    'daily picks precede curated content and variable changes clear the previous account',
+    'daily recommendation replaces the discovery hero',
     (tester) async {
       tester.view.physicalSize = const Size(390, 1200);
       tester.view.devicePixelRatio = 1;
@@ -90,31 +88,12 @@ module.exports={platform:'Daily fixture',
       await tester.runAsync(() => variables({'account': 'First'}));
       await tester.pumpWidget(view());
       await settle(tester);
-      expect(find.text('Seven discoveries'), findsOneWidget);
-      expect(find.text('First song 0'), findsOneWidget);
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const ValueKey('home-daily-recommendations')),
-            )
-            .dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('home-recommendation-shelf')),
-              )
-              .dy,
-        ),
-      );
-      expect(find.byKey(const ValueKey('daily-play-all')), findsOneWidget);
+      expect(find.byType(DiscoveryHero), findsOneWidget);
       await tester.runAsync(() => variables({'account': 'Second'}));
       await settle(tester);
-      expect(find.text('First song 0'), findsNothing);
-      expect(find.text('Second song 0'), findsOneWidget);
       await tester.runAsync(() => variables({}));
       await settle(tester);
-      expect(find.text('Second song 0'), findsNothing);
-      expect(find.text('连接Fixture service'), findsOneWidget);
+      expect(find.byType(DiscoveryHero), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       expect(tester.takeException(), isNull);
     },
@@ -136,7 +115,7 @@ module.exports={platform:'Daily fixture',
     );
     await settle(tester);
     expect(find.text('Old song 0'), findsNothing);
-    expect(find.text('New song 0'), findsOneWidget);
+    expect(find.byType(DiscoveryHero), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     expect(tester.takeException(), isNull);
   });

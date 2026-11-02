@@ -1,7 +1,6 @@
 import 'home_intro_section.dart';
 import 'discovery_browse_page.dart';
 import 'discovery_widgets.dart';
-import 'daily_recommendations_section.dart';
 
 import 'package:baka_music/ui/adaptive/adaptive_page_route.dart';
 import 'package:baka_music/l10n/app_locale.dart';
@@ -16,7 +15,6 @@ import '../../widgets/baka_menu.dart';
 
 import '../../rust/bridge.dart';
 import '../../services/plugin_discovery.dart';
-import '../../services/player_service.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_page_requests.dart';
 import '../../ui/adaptive/adaptive_layout.dart';
@@ -313,23 +311,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _playDaily() async {
-    final daily = _daily;
-    if (daily == null || daily.tracks.isEmpty) return;
-    if (daily.refreshAt?.isAfter(DateTime.now()) != true) {
-      await _loadDaily();
-      return;
-    }
-    try {
-      await PlayerService.instance.playQueue(daily.tracks);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(tr('播放暂时未能开始，请重试'))));
-      }
-    }
-  }
-
   Future<void> _selectTag(
     Map<String, dynamic> tag, {
     bool force = false,
@@ -611,30 +592,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ] else ...[
             if (_loading || _categoryLoading)
               const LinearProgressIndicator(minHeight: 2),
-            if (_discovery.supports(_platform, 'getDailyRecommendations'))
-              DailyRecommendationsSection(
-                daily: _daily,
-                loading: _dailyLoading,
-                compact: compact,
-                onRetry: _loadDaily,
-                onPlay: _playDaily,
-                onOpen: () {
-                  final sheet = _daily?.sheet;
-                  if (sheet != null) _open(sheet);
-                },
-              ),
-            if (!compact &&
-                (_sheets.isNotEmpty ||
-                    ((_loading || _categoryLoading) &&
-                        _discovery.supports(
-                          _platform,
-                          'getRecommendSheetsByTag',
-                        )))) ...[
+            if (_daily?.state == 'ready' ||
+                (!compact &&
+                    (_sheets.isNotEmpty ||
+                        ((_loading || _categoryLoading) &&
+                            _discovery.supports(
+                              _platform,
+                              'getRecommendSheetsByTag',
+                            ))))) ...[
               const SizedBox(height: 14),
               DiscoveryHero(
-                entity: _sheets.firstOrNull,
-                tag: discoveryTagTitle(_session?.selected),
-                onTap: _sheets.isEmpty ? null : () => _open(_sheets.first),
+                entity: _daily?.state == 'ready'
+                    ? _daily!.sheet
+                    : _sheets.firstOrNull,
+                tag: _daily?.state == 'ready'
+                    ? tr('每日三十首')
+                    : discoveryTagTitle(_session?.selected),
+                onTap: _daily?.state == 'ready'
+                    ? () => _open(_daily!.sheet!)
+                    : _sheets.isEmpty
+                    ? null
+                    : () => _open(_sheets.first),
               ),
             ],
             _heading(

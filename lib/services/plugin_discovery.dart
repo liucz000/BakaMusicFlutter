@@ -233,13 +233,11 @@ class DailyRecommendations {
     this.connectUrl,
     this.refreshAt,
     this.sheet,
-    this.tracks = const [],
   });
   final String state;
   final String? date, title, accountName, connectUrl;
   final DateTime? refreshAt;
   final MusicEntity? sheet;
-  final List<Track> tracks;
 }
 
 class PluginDiscovery {
@@ -286,10 +284,7 @@ class PluginDiscovery {
     final date = raw['date'];
     final refresh = raw['refreshAt'];
     final sheet = raw['sheetItem'];
-    final songs = raw['musicList'];
     if (sheet is! Map ||
-        songs is! List ||
-        songs.isEmpty ||
         refresh is! num ||
         !refresh.isFinite ||
         refresh.abs() > 8640000000000000) {
@@ -302,16 +297,6 @@ class PluginDiscovery {
         accountName: accountName,
         connectUrl: connectUrl,
       );
-    }
-    final tracks = songs
-        .whereType<Map>()
-        .map(
-          (song) =>
-              Track.fromJson(song.cast<String, dynamic>(), platform: platform),
-        )
-        .toList();
-    if (tracks.length != songs.length) {
-      throw const FormatException('Invalid daily tracks');
     }
     return DailyRecommendations(
       state: 'ready',
@@ -328,7 +313,6 @@ class PluginDiscovery {
         kind: SearchKind.sheet,
         raw: sheet.cast<String, dynamic>(),
       ),
-      tracks: tracks,
     );
   }
 
