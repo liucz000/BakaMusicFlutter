@@ -114,6 +114,8 @@ public class Media3SessionTest {
         try {
             assertEquals("Song", controller.getMediaMetadata().title.toString());
             assertFalse(((HeartRating) controller.getMediaMetadata().userRating).isHeart());
+            assertEquals(androidx.media3.session.CommandButton.ICON_HEART_UNFILLED,
+                    controller.getMediaButtonPreferences().get(0).icon);
             controller.setRating(new HeartRating(true));
             controller.sendCustomCommand(new SessionCommand("toggleFavorite", Bundle.EMPTY), Bundle.EMPTY);
             for (int i = 0; i < 200 && calls.size() < 2; i++) {
@@ -153,6 +155,22 @@ public class Media3SessionTest {
                 true, 0, 0, 1, SystemClock.elapsedRealtime(), null, null, 2, 1, false, null);
         assertEquals(Player.REPEAT_MODE_ALL, session.getPlayer().getRepeatMode());
         assertTrue(session.getPlayer().getShuffleModeEnabled());
+    }
+
+    @Test public void favoritePreferenceHasHeartSemanticsAndPrecedesAuxiliaryControls() {
+        for (boolean favorite : new boolean[] {false, true}) {
+            service.setState(Arrays.asList(
+                    new MediaControl("drawable/icon", "Lyrics", 0, new CustomMediaAction("desktopLyrics", null)),
+                    new MediaControl(favorite ? "drawable/ic_media_favorite" : "drawable/ic_media_favorite_outline",
+                            "Favorite", 0, new CustomMediaAction("toggleFavorite", null))),
+                    0, new int[] {}, AudioProcessingState.ready, true, 0, 0, 1,
+                    SystemClock.elapsedRealtime(), null, null, 0, 0, false, null);
+            androidx.media3.session.CommandButton button = session.getMediaButtonPreferences().get(0);
+            assertEquals("toggleFavorite", button.sessionCommand.customAction);
+            assertEquals(favorite ? androidx.media3.session.CommandButton.ICON_HEART_FILLED
+                    : androidx.media3.session.CommandButton.ICON_HEART_UNFILLED, button.icon);
+            assertEquals("desktopLyrics", service.controls.get(0).customAction.name);
+        }
     }
 
     @Test public void unavailableSeekIsNotAdvertised() {

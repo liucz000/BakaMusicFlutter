@@ -934,6 +934,7 @@ public class AudioService extends MediaLibraryService {
         }
 
         public void onCustomAction(String action, Bundle extras) {
+            android.util.Log.i("BakaMediaSession", "dispatch custom=" + action + "; handler=" + (listener != null));
             if (listener == null) return;
             if (CUSTOM_ACTION_STOP.equals(action)) {
                 listener.onStop();
@@ -947,6 +948,7 @@ public class AudioService extends MediaLibraryService {
         }
 
         public void onSetRating(RatingCompat rating, Bundle extras) {
+            android.util.Log.i("BakaMediaSession", "dispatch rating; handler=" + (listener != null));
             if (listener == null) return;
             listener.onSetRating(rating, extras);
         }
@@ -990,12 +992,22 @@ public class AudioService extends MediaLibraryService {
         List<CommandButton> buttons = new ArrayList<>();
         for (MediaControl control : controls) {
             if (control.customAction == null) continue;
-            buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            boolean favorite = "toggleFavorite".equals(control.customAction.name);
+            int icon = favorite
+                    ? (control.icon.endsWith("/ic_media_favorite")
+                        ? CommandButton.ICON_HEART_FILLED : CommandButton.ICON_HEART_UNFILLED)
+                    : CommandButton.ICON_UNDEFINED;
+            CommandButton button = new CommandButton.Builder(icon)
                     .setDisplayName(control.label).setCustomIconResId(getResourceId(control.icon))
                     .setSessionCommand(new SessionCommand(control.customAction.name, Bundle.EMPTY))
-                    .build());
+                    .build();
+            // Small system surfaces may expose only the first custom command.
+            // Notification actions retain their independent five-button order.
+            if (favorite) buttons.add(0, button); else buttons.add(button);
         }
         mediaSession.setMediaButtonPreferences(buttons);
+        android.util.Log.i("BakaMediaSession", "button preferences v2; count=" + buttons.size()
+                + "; firstIcon=" + (buttons.isEmpty() ? 0 : buttons.get(0).icon));
         for (MediaSession.ControllerInfo controller : mediaSession.getConnectedControllers()) {
             mediaSession.setAvailableCommands(controller, availableSessionCommands(), MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS);
         }

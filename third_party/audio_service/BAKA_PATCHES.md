@@ -111,3 +111,34 @@ The Android compilation classpath explicitly includes J2ObjC annotations 3.1
 as compileOnly. This resolves javac's missing ReflectionSupport.Level.FULL
 warning from the Media3/Guava future API without packaging annotation classes
 or suppressing compiler diagnostics.
+
+## System favorite button semantics and diagnostics (2026-11-02)
+
+The supplied OriginOS 7 device log showed local playback and lifecycle events,
+but contained no media command diagnostics. It cannot establish whether the
+island sent a command or whether favorite persistence failed. Standard heart
+rating support alone has therefore not been confirmed as an OriginOS fix.
+The user confirmed that both the application and ordinary notification can
+favorite the same song; only the island fails. This narrows the reproduction
+to the system surface rather than a general local-library write failure.
+
+Favorite CommandButtons now publish Media3 ICON_HEART_FILLED/UNFILLED instead
+of ICON_UNDEFINED, and precede desktop lyrics in media button preferences.
+The five native notification actions keep their existing order. Media3 1.11.1
+MediaSessionLegacyStub also exports a defined semantic icon through
+EXTRAS_KEY_COMMAND_BUTTON_ICON_COMPAT in the platform custom action extras.
+This improves identification by system controllers without inventing a vivo
+private command or accepting unadvertised actions. Reference:
+https://developer.android.com/media/media3/session/control-playback
+
+Exported diagnostics now include BakaMediaSession connection/command/dispatch
+events and MediaFavorite Dart request, completion state and failures. No song
+titles, source URLs or file paths are added to these media command messages.
+The button-preferences v2 marker distinguishes this adapter in device logs.
+Host regression tests check both semantic heart states, favorite priority and
+unchanged notification ordering. Actual OriginOS behavior still needs device
+verification: play a song, tap island favorite, compare with the application
+and ordinary notification favorite, then export a fresh log after reproduction.
+Validation: 20 Android service/notification/ownership tests and 12 Flutter
+rating/notification/MV tests passed, including a connected controller reading
+the semantic heart icon. Targeted Dart analysis and diff checks passed.

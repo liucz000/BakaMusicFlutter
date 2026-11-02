@@ -10,6 +10,8 @@ public class MediaButtonReceiver extends androidx.media3.session.MediaButtonRece
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent != null && ACTION_NOTIFICATION_CUSTOM.equals(intent.getAction())) {
+            android.util.Log.i("BakaMediaSession", "notification command="
+                    + intent.getStringExtra("customAction") + "; service=" + (AudioService.instance != null));
             if (AudioService.instance != null) {
                 AudioService.instance.handleCustomNotificationAction(intent.getStringExtra("customAction"));
             }

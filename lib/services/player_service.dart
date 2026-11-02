@@ -412,6 +412,13 @@ class BakaAudioHandler extends BaseAudioHandler {
   // OEM media surfaces can send a standard heart rating instead of our custom action.
   @override
   Future<void> setRating(Rating rating, [Map<String, dynamic>? extras]) async {
+    AppLog.instance.record(
+      '收到系统评分命令',
+      category: 'playback',
+      tag: 'MediaFavorite',
+      detail:
+          'style=${rating.getRatingStyle()}; rated=${rating.isRated()}; video=$_videoSuspended',
+    );
     if (_videoSuspended ||
         !rating.isRated() ||
         rating.getRatingStyle() != RatingStyle.heart) {
@@ -431,6 +438,11 @@ class BakaAudioHandler extends BaseAudioHandler {
       return {'available': onToggleDesktopLyrics != null};
     }
     if (name == favoriteNotificationAction) {
+      AppLog.instance.record(
+        '收到系统收藏切换命令',
+        category: 'playback',
+        tag: 'MediaFavorite',
+      );
       await onToggleFavorite?.call();
       return null;
     }
@@ -854,13 +866,26 @@ class PlayerService {
     try {
       final favorite = await LibraryService.instance.isFavorite(track);
       if (revision == _favoriteRevision) handler.setFavorite(favorite);
-    } catch (_) {
-      // A database error must not interrupt playback or media controls.
+    } catch (error) {
+      AppLog.instance.record(
+        '读取系统收藏状态失败',
+        category: 'playback',
+        tag: 'MediaFavorite',
+        level: 'WARN',
+        error: error,
+      );
     }
   }
 
   Future<void> _toggleNotificationFavorite([bool? desired]) async {
     final track = currentTrack.value;
+    AppLog.instance.record(
+      '处理系统收藏请求',
+      category: 'playback',
+      tag: 'MediaFavorite',
+      detail:
+          'track=${track != null}; local=${track?.isLocal}; busy=$_favoriteBusy; target=$desired',
+    );
     if (track == null || _favoriteBusy) return;
     _favoriteBusy = true;
     try {
@@ -869,7 +894,20 @@ class PlayerService {
         await library.toggleFavorite(track);
       }
       await _refreshNotificationFavorite();
+      AppLog.instance.record(
+        '系统收藏请求已完成',
+        category: 'playback',
+        tag: 'MediaFavorite',
+        detail: 'favorite=${await library.isFavorite(track)}',
+      );
     } catch (error) {
+      AppLog.instance.record(
+        '系统收藏请求失败',
+        category: 'playback',
+        tag: 'MediaFavorite',
+        level: 'ERROR',
+        error: error,
+      );
       playbackError.value = tr("收藏失败：{0}", [error]);
     } finally {
       _favoriteBusy = false;
