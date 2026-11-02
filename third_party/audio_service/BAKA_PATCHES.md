@@ -68,3 +68,20 @@ checks reported only long existing service/plugin files and formatting advice.
 Physical OriginOS 7 / Android 17 verification remains pending. This commit
 completes the system-session migration stage, not actual decoder lifecycle
 ownership or the entire architecture roadmap.
+
+## Service-owned decoder lifetime (2026-11-02)
+
+PlaybackEngineRegistry creates and tracks just_audio's physical Media3 ExoPlayer
+through main-thread leases. AudioService adopts players configured before its
+initial bind and releases its engines on destruction. Explicit player disposal
+closes the same lease, so the decoder is released once. Bridge listeners and
+pending seek/play replies are detached before release; Dart channels can later
+create a fresh engine. Task removal and pause retain the service and decoder.
+
+The dependency is one-way from just_audio to audio_service. Existing renderers,
+AC4 policy, effects and diagnostics still configure the original ExoPlayer
+builder. Rust remains the queue authority and Dart still orchestrates source
+loading; this does not make background playback independent of the Flutter
+engine. Registry tests cover early adoption, teardown, explicit disposal and
+new decoder ownership after disposal. Host Android validation: 18 audio_service
+tests and 6 just_audio decoder/policy/diagnostic tests passed.

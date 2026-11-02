@@ -45,3 +45,12 @@ when upgrading upstream; verify initialization/release callbacks and source rese
 - AVPlayer backend identity is separate from an actual decoder name. iOS reports AVAudioSession output channels/rate and port types with `outputScope=audio-session`; it does not synthesize Android AudioTrack fields, output bit depth, hardware decoder identity or spatial-output proof.
 - Failure observations contain bounded NSError domain/code chains and file/loopback/remote classification. URLs, paths, headers, descriptions, port names and device IDs are excluded. Reset clears errors; failure source kind survives removal of the failed queue item for immediate diagnostics.
 - CocoaPods links AVFoundation/CoreMedia/AudioToolbox for the format-description APIs. Apple XCTest cases live in RunnerTests; host Flutter tests cannot establish native execution or physical output.
+# Service-owned engine lifetime (2026-11-02)
+
+Android now depends on the vendored audio_service PlaybackEngineRegistry.
+ExoPlayer creation uses a service-owned lease, preserving the existing builder
+and all decoder customizations. Service teardown detaches pending operations,
+effects and listeners before release; ordinary dispose closes the same lease.
+The Dart bridge can create a new player on a later load. Keep this one-way
+dependency when updating either plugin. Queue and source policy remain in the
+application's Rust/Dart layers.

@@ -279,6 +279,7 @@ public class AudioService extends MediaLibraryService {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        PlaybackEngineRegistry.attach(this);
         repeatMode = 0;
         shuffleMode = 0;
         notificationCreated = false;
@@ -338,6 +339,7 @@ public class AudioService extends MediaLibraryService {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        PlaybackEngineRegistry.detach(this);
         if (listener != null) {
             listener.onDestroy();
             listener = null;

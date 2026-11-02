@@ -53,6 +53,7 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.Util;
 import io.flutter.Log;
+import com.ryanheise.audioservice.PlaybackEngineRegistry;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.EventChannel.EventSink;
@@ -108,6 +109,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private final BakaAudioDiagnostics diagnostics = new BakaAudioDiagnostics();
     Map<String, Object> audioDiagnostics() { return diagnostics.snapshot(context, player); }
     private ExoPlayer player;
+    private PlaybackEngineRegistry.Lease<ExoPlayer> engineLease;
     private final BakaAc4Policy ac4Policy = new BakaAc4Policy();
     private int ac4RendererIndex = -1;
     private int[] platformAudioRendererIndexes = new int[0];
@@ -844,7 +846,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             if (livePlaybackSpeedControl != null) {
                 builder.setLivePlaybackSpeedControl(livePlaybackSpeedControl);
             }
-            player = builder.build();
+            engineLease = PlaybackEngineRegistry.create(builder::build, this::detachServiceEngine);
+            player = engineLease.getPlayer();
             player.setTrackSelectionParameters(
                 player.getTrackSelectionParameters()
                     .buildUpon()
@@ -1100,10 +1103,10 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         }
     }
 
-    public void dispose() {
-        if (processingState == ProcessingState.loading) {
-            abortExistingConnection(true);
-        }
+    /** Keep the Dart channel usable after service teardown; a later load can create a new engine. */
+    private void detachServiceEngine() {
+        if (processingState == ProcessingState.loading) abortExistingConnection(true);
+        abortSeek();
         if (playResult != null) {
             playResult.success(new HashMap<String, Object>());
             playResult = null;
@@ -1111,11 +1114,18 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         mediaSources.clear();
         clearAudioEffects();
         if (player != null) {
-            player.release();
-            player = null;
-            processingState = ProcessingState.idle;
-            broadcastImmediatePlaybackEvent();
+            player.removeListener(this);
+            player.removeAnalyticsListener(diagnostics);
         }
+        player = null;
+        engineLease = null;
+        processingState = ProcessingState.idle;
+        broadcastImmediatePlaybackEvent();
+    }
+
+    public void dispose() {
+        if (engineLease != null) engineLease.close();
+        else detachServiceEngine();
         eventChannel.endOfStream();
         dataEventChannel.endOfStream();
     }

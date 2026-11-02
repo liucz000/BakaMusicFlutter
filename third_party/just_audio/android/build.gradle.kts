@@ -72,6 +72,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":audio_service"))
     testImplementation("junit:junit:4.13.2")
     val exoplayerVersion = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$exoplayerVersion")
