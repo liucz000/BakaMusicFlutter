@@ -72,7 +72,8 @@ android {
 }
 
 dependencies {
-    implementation("androidx.media:media:1.8.0")
+    implementation("androidx.media:media:1.8.0") // Transitional Dart/browser DTO boundary.
+    implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.core:core:1.19.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")

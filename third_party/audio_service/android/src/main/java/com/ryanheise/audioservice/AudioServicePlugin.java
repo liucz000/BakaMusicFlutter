@@ -18,12 +18,14 @@ import androidx.core.app.NotificationCompat;
 
 import android.support.v4.media.MediaBrowserCompat;
 
-import androidx.media.MediaBrowserServiceCompat;
+import androidx.media3.session.MediaBrowser;
+import androidx.media3.session.SessionToken;
+import androidx.core.content.ContextCompat;
+import com.google.common.util.concurrent.ListenableFuture;
 
 import android.support.v4.media.MediaDescriptionCompat;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.RatingCompat;
-import android.support.v4.media.session.MediaControllerCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 
@@ -58,6 +60,7 @@ import android.util.Log;
 /**
  * AudioservicePlugin
  */
+@SuppressWarnings("deprecation")
 public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     private static String flutterEngineId = "audio_service_engine";
     /** Must be called BEFORE any FlutterEngine is created. e.g. in Application class. */
@@ -128,6 +131,10 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         return flutterEngine;
     }
 
+    static void restoreServiceListener() {
+        if (audioHandlerInterface != null) AudioService.init(audioHandlerInterface);
+    }
+
     public static synchronized void disposeFlutterEngine() {
         for (ClientInterface clientInterface : clientInterfaces) {
             if (clientInterface.activity != null) {
@@ -163,57 +170,8 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         return audioHandlerInterface;
     }
 
-    private static MediaBrowserCompat mediaBrowser;
-    private static MediaControllerCompat mediaController;
-    private static final MediaControllerCompat.Callback controllerCallback = new MediaControllerCompat.Callback() {
-//        @Override
-//        public void onMetadataChanged(MediaMetadataCompat metadata) {
-//            Map<String, Object> map = new HashMap<>();
-//            map.put("mediaItem", mediaMetadata2raw(metadata));
-//            invokeClientMethod("onMediaItemChanged", map);
-//        }
-//
-//        @Override
-//        public void onPlaybackStateChanged(PlaybackStateCompat state) {
-//            // On the native side, we represent the update time relative to the boot time.
-//            // On the flutter side, we represent the update time relative to the epoch.
-//            long updateTimeSinceBoot = state.getLastPositionUpdateTime();
-//            long updateTimeSinceEpoch = bootTime + updateTimeSinceBoot;
-//            Map<String, Object> stateMap = new HashMap<>();
-//            stateMap.put("processingState", AudioService.instance.getProcessingState().ordinal());
-//            stateMap.put("playing", AudioService.instance.isPlaying());
-//            stateMap.put("controls", new ArrayList<>());
-//            long actionBits = state.getActions();
-//            List<Object> systemActions = new ArrayList<>();
-//            for (int actionIndex = 0; actionIndex < 64; actionIndex++) {
-//                if ((actionBits & (1 << actionIndex)) != 0) {
-//                    systemActions.add(actionIndex);
-//                }
-//            }
-//            stateMap.put("systemActions", systemActions);
-//            stateMap.put("updatePosition", state.getPosition());
-//            stateMap.put("bufferedPosition", state.getBufferedPosition());
-//            stateMap.put("speed", state.getPlaybackSpeed());
-//            stateMap.put("updateTime", updateTimeSinceEpoch);
-//            stateMap.put("repeatMode", AudioService.instance.getRepeatMode());
-//            stateMap.put("shuffleMode", AudioService.instance.getShuffleMode());
-//            Map<String, Object> map = new HashMap<>();
-//            map.put("state", stateMap);
-//            invokeClientMethod("onPlaybackStateChanged", map);
-//        }
-//
-//        @Override
-//        public void onQueueChanged(List<MediaSessionCompat.QueueItem> queue) {
-//            Map<String, Object> map = new HashMap<>();
-//            map.put("queue", queue2raw(queue));
-//            invokeClientMethod("onQueueChanged", map);
-//        }
-    };
-//    private static void invokeClientMethod(String method, Object arg) {
-//        for (ClientInterface clientInterface : clientInterfaces) {
-//            clientInterface.channel.invokeMethod(method, arg);
-//        }
-//    }
+    private static MediaBrowser mediaBrowser;
+    private static ListenableFuture<MediaBrowser> browserConnection;
 
     //
     // INSTANCE FIELDS AND METHODS
@@ -224,55 +182,6 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     private ActivityPluginBinding activityPluginBinding;
     private NewIntentListener newIntentListener;
     private ClientInterface clientInterface;
-    private final MediaBrowserCompat.ConnectionCallback connectionCallback = new MediaBrowserCompat.ConnectionCallback() {
-        @Override
-        public void onConnected() {
-            if (applicationContext == null) return; 
-            try {
-                MediaSessionCompat.Token token = mediaBrowser.getSessionToken();
-                mediaController = new MediaControllerCompat(applicationContext, token);
-                Activity activity = mainClientInterface != null ? mainClientInterface.activity : null;
-                if (activity != null) {
-                    MediaControllerCompat.setMediaController(activity, mediaController);
-                }
-                mediaController.registerCallback(controllerCallback);
-                // PlaybackStateCompat state = mediaController.getPlaybackState();
-                // controllerCallback.onPlaybackStateChanged(state);
-                // MediaMetadataCompat metadata = mediaController.getMetadata();
-                // controllerCallback.onQueueChanged(mediaController.getQueue());
-                // controllerCallback.onMetadataChanged(metadata);
-                if (configureResult != null) {
-                    configureResult.success(mapOf());
-                    configureResult = null;
-                }
-            } catch (Exception e) {
-                System.out.println("onConnected error: " + e.getMessage());
-                e.printStackTrace();
-                if (configureResult != null) {
-                    configureResult.error("onConnected error: " + e.getMessage(), null, null);
-                } else {
-                    clientInterface.setServiceConnectionFailed(true);
-                }
-            }
-        }
-
-        @Override
-        public void onConnectionSuspended() {
-            // TODO: Handle this
-            System.out.println("### UNHANDLED: onConnectionSuspended");
-        }
-
-        @Override
-        public void onConnectionFailed() {
-            if (configureResult != null) {
-                configureResult.error("Unable to bind to AudioService. Please ensure you have declared a <service> element as described in the README.", null, null);
-            } else {
-                clientInterface.setServiceConnectionFailed(true);
-            }
-        }
-    };
-
-
     //
     // FlutterPlugin callbacks
     //
@@ -330,9 +239,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         clientInterface.setWrongEngineDetected(flutterPluginBinding.getBinaryMessenger() != sharedEngine.getDartExecutor());
         mainClientInterface = clientInterface;
         registerOnNewIntentListener();
-        if (mediaController != null) {
-            MediaControllerCompat.setMediaController(mainClientInterface.activity, mediaController);
-        }
+        attachActivityController();
         if (mediaBrowser == null) {
             connect();
         }
@@ -378,29 +285,54 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         }
     }
 
-    private void connect() {
-        if (mediaBrowser == null) {
-            mediaBrowser = new MediaBrowserCompat(applicationContext,
-                    new ComponentName(applicationContext, AudioService.class),
-                    connectionCallback,
-                    null);
-            mediaBrowser.connect();
+    private void attachActivityController() {
+        Activity activity = mainClientInterface == null ? null : mainClientInterface.activity;
+        AudioService service = AudioService.instance;
+        if (activity != null && service != null && mediaBrowser != null) {
+            activity.setMediaController(new android.media.session.MediaController(activity,
+                    service.onGetSession(null).getPlatformToken()));
         }
     }
 
-    private void disconnect() {
-        Activity activity = mainClientInterface != null ? mainClientInterface.activity : null;
-        if (activity != null) {
-            // Since the activity enters paused state, we set the intent with ACTION_MAIN.
-            activity.setIntent(new Intent(Intent.ACTION_MAIN));
-        }
+    private void connect() {
+        if (mediaBrowser != null || browserConnection != null || applicationContext == null) return;
+        final Context context = applicationContext;
+        ListenableFuture<MediaBrowser> pending = new MediaBrowser.Builder(context,
+                new SessionToken(context, new ComponentName(context, AudioService.class))).buildAsync();
+        browserConnection = pending;
+        pending.addListener(() -> {
+            if (browserConnection != pending) return;
+            browserConnection = null;
+            try {
+                mediaBrowser = pending.get();
+                attachActivityController();
+                if (configureResult != null) {
+                    configureResult.success(mapOf());
+                    configureResult = null;
+                }
+            } catch (Exception error) {
+                if (configureResult != null) {
+                    configureResult.error("SERVICE_CONNECTION_FAILED", error.getMessage(), null);
+                    configureResult = null;
+                } else if (clientInterface != null) {
+                    clientInterface.setServiceConnectionFailed(true);
+                }
+            }
+        }, ContextCompat.getMainExecutor(context));
+    }
 
-        if (mediaController != null) {
-            mediaController.unregisterCallback(controllerCallback);
-            mediaController = null;
+    private void disconnect() {
+        Activity activity = mainClientInterface == null ? null : mainClientInterface.activity;
+        if (activity != null) {
+            activity.setIntent(new Intent(Intent.ACTION_MAIN));
+            activity.setMediaController(null);
+        }
+        if (browserConnection != null) {
+            MediaBrowser.releaseFuture(browserConnection);
+            browserConnection = null;
         }
         if (mediaBrowser != null) {
-            mediaBrowser.disconnect();
+            mediaBrowser.release();
             mediaBrowser = null;
         }
     }
@@ -515,7 +447,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                         }
                         audioHandlerInterface.invokePendingMethods();
                     }
-                    if (mediaController != null) {
+                    if (mediaBrowser != null) {
                         result.success(mapOf());
                     } else {
                         configureResult = result;
@@ -534,6 +466,8 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         public BinaryMessenger messenger;
         public MethodChannel channel;
         private AudioTrack silenceAudioTrack;
+        private final java.util.concurrent.ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
+        private long metadataRevision;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private List<MethodInvocation> methodInvocationQueue = new LinkedList<MethodInvocation>();
 
@@ -558,7 +492,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         }
 
         @Override
-        public void onLoadChildren(final String parentMediaId, final MediaBrowserServiceCompat.Result<List<MediaBrowserCompat.MediaItem>> result, Bundle options) {
+        public void onLoadChildren(final String parentMediaId, final AudioService.BridgeResult<List<MediaBrowserCompat.MediaItem>> result, Bundle options) {
             if (audioHandlerInterface != null) {
                 Map<String, Object> args = new HashMap<>();
                 args.put("parentMediaId", parentMediaId);
@@ -590,7 +524,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         }
 
         @Override
-        public void onLoadItem(String itemId, final MediaBrowserServiceCompat.Result<MediaBrowserCompat.MediaItem> result) {
+        public void onLoadItem(String itemId, final AudioService.BridgeResult<MediaBrowserCompat.MediaItem> result) {
             if (audioHandlerInterface != null) {
                 Map<String, Object> args = new HashMap<>();
                 args.put("mediaId", itemId);
@@ -623,7 +557,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         }
 
         @Override
-        public void onSearch(String query, Bundle extras, final MediaBrowserServiceCompat.Result<List<MediaBrowserCompat.MediaItem>> result) {
+        public void onSearch(String query, Bundle extras, final AudioService.BridgeResult<List<MediaBrowserCompat.MediaItem>> result) {
             if (audioHandlerInterface != null) {
                 Map<String, Object> args = new HashMap<>();
                 args.put("query", query);
@@ -841,6 +775,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
 
         @Override
         public void onDestroy() {
+            metadataRevision++;
             disposeFlutterEngine();
         }
 
@@ -850,33 +785,26 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                 Map<?, ?> args = (Map<?, ?>)call.arguments;
                 switch (call.method) {
                 case "setMediaItem": {
-                    Executors.newSingleThreadExecutor().execute(() -> {
+                    final AudioService service = AudioService.instance;
+                    final long revision = ++metadataRevision;
+                    final Map<?, ?> rawMediaItem = (Map<?, ?>)args.get("mediaItem");
+                    metadataExecutor.execute(() -> {
                         try {
-                            Map<?, ?> rawMediaItem = (Map<?, ?>)args.get("mediaItem");
-                            MediaMetadataCompat mediaMetadata = createMediaMetadata(rawMediaItem);
-                            AudioService.instance.setMetadata(mediaMetadata);
-                            handler.post(() -> result.success(null));
-                        } catch (Exception e) {
+                            MediaMetadataCompat metadata = service.prepareMetadata(createMediaMetadata(rawMediaItem, service));
                             handler.post(() -> {
-                                result.error("UNEXPECTED_ERROR", "Unexpected error", Log.getStackTraceString(e));
+                                if (AudioService.instance == service && revision == metadataRevision) service.setMetadata(metadata);
+                                result.success(null);
                             });
+                        } catch (Exception e) {
+                            handler.post(() -> result.error("UNEXPECTED_ERROR", "Metadata preparation failed", Log.getStackTraceString(e)));
                         }
                     });
                     break;
                 }
                 case "setQueue": {
-                    Executors.newSingleThreadExecutor().execute(() -> {
-                        try {
-                            @SuppressWarnings("unchecked") List<Map<?, ?>> rawQueue = (List<Map<?, ?>>) args.get("queue");
-                            List<MediaSessionCompat.QueueItem> queue = raw2queue(rawQueue);
-                            AudioService.instance.setQueue(queue);
-                            handler.post(() -> result.success(null));
-                        } catch (Exception e) {
-                            handler.post(() -> {
-                                result.error("UNEXPECTED_ERROR", "Unexpected error", Log.getStackTraceString(e));
-                            });
-                        }
-                    });
+                    @SuppressWarnings("unchecked") List<Map<?, ?>> rawQueue = (List<Map<?, ?>>)args.get("queue");
+                    AudioService.instance.setQueue(raw2queue(rawQueue));
+                    result.success(null);
                     break;
                 }
                 case "setState": {
@@ -906,7 +834,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                     for (Map<?, ?> rawControl : rawControls) {
                         String resource = (String)rawControl.get("androidIcon");
                         String label = (String)rawControl.get("label");
-                        long actionCode = 1 << ((Integer)rawControl.get("action"));
+                        long actionCode = 1L << ((Integer)rawControl.get("action"));
                         actionBits |= actionCode;
                         Map<?, ?> customActionMap = (Map<?, ?>)rawControl.get("customAction");
                         CustomMediaAction customAction = null;
@@ -918,7 +846,7 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
                         actions.add(new MediaControl(resource, label, actionCode, customAction));
                     }
                     for (Integer rawSystemAction : rawSystemActions) {
-                        long actionCode = 1 << rawSystemAction;
+                        long actionCode = 1L << rawSystemAction;
                         actionBits |= actionCode;
                     }
                     int[] compactActionIndices = null;
@@ -1031,6 +959,8 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
         }
 
         private void destroy() {
+            metadataRevision++;
+            metadataExecutor.shutdown();
             if (silenceAudioTrack != null)
                 silenceAudioTrack.release();
         }
@@ -1144,8 +1074,12 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
     }
 
     private static MediaMetadataCompat createMediaMetadata(Map<?, ?> rawMediaItem) {
+        return createMediaMetadata(rawMediaItem, AudioService.instance);
+    }
+
+    private static MediaMetadataCompat createMediaMetadata(Map<?, ?> rawMediaItem, AudioService service) {
        //noinspection unchecked
-       return AudioService.instance.createMediaMetadata(
+       return service.createMediaMetadata(
                 (String)rawMediaItem.get("id"),
                 (String)rawMediaItem.get("title"),
                 (String)rawMediaItem.get("album"),

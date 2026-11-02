@@ -36,3 +36,35 @@ transport regression tests. These exercise PendingIntent key eligibility and
 session callbacks on the host; they are not physical-device verification.
 The test JVM exports `jdk.internal.access` for API 36 shared-memory setup on
 JDK 21; this setting and the Robolectric dependencies do not affect production.
+
+## Media3 system integration (2026-11-02)
+
+The Android backend now publishes a Media3 MediaLibrarySession from a
+MediaLibraryService. The Flutter client binds through a Media3 MediaBrowser.
+SessionPlayer adapts the existing Dart playback snapshots and routes commands
+back to the application handler. It does not implement independent queue or
+source-resolution policies. The media-button receiver and notification style
+also use Media3 1.11.1, aligned with the vendored just_audio decoder modules.
+
+Keep the custom notification/foreground policy and current handler contract
+while moving each ownership boundary separately. Remaining Compat metadata,
+rating, queue and browser classes are temporary serialization DTOs only.
+Metadata preparation is serialized; stale artwork results cannot update the
+newest metadata or a recreated service, and Player updates run on the main
+thread. Service recreation reattaches the cached engine's handler.
+
+`Media3SessionTest` tests a connected Media3 controller, transport forwarding,
+user-heart metadata, both rating forms, stale IDs, advertised custom commands,
+capability removal, trusted-controller policy, browser roots, task removal and
+explicit stop. Retain `MediaNotificationTransportTest` for notification intent
+and headset behavior. See docs/background-playback.md for migration limits and
+the remaining device checks. Actual engine ownership and Dart orchestration
+have not yet been fully migrated.
+
+Host validation: 16 Android tests (9 Media3 service/controller tests and 7
+notification transport tests), 33 targeted Flutter playback tests, and the
+shared-SDK debug APK build passed. Change/security checks passed; quality
+checks reported only long existing service/plugin files and formatting advice.
+Physical OriginOS 7 / Android 17 verification remains pending. This commit
+completes the system-session migration stage, not actual decoder lifecycle
+ownership or the entire architecture roadmap.

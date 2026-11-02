@@ -21,7 +21,6 @@ import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaDescriptionCompat;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.RatingCompat;
-import android.support.v4.media.session.MediaControllerCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.LruCache;
@@ -32,10 +31,17 @@ import androidx.annotation.RequiresApi;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.app.NotificationCompat;
-import androidx.media.MediaBrowserServiceCompat;
-import androidx.media.VolumeProviderCompat;
-import androidx.media.app.NotificationCompat.MediaStyle;
-import androidx.media.utils.MediaConstants;
+import androidx.media3.session.MediaLibraryService;
+import androidx.media3.session.MediaSession;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionCommands;
+import androidx.media3.session.CommandButton;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.HeartRating;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
+import androidx.media3.session.MediaStyleNotificationHelper.MediaStyle;
 
 import java.io.FileDescriptor;
 import java.io.FileNotFoundException;
@@ -48,7 +54,10 @@ import java.util.Map;
 
 import io.flutter.embedding.engine.FlutterEngine;
 
-public class AudioService extends MediaBrowserServiceCompat {
+// Compat types below are DTOs at the existing Dart bridge boundary only.
+// The published session, service and Player are Media3.
+@SuppressWarnings("deprecation")
+public class AudioService extends MediaLibraryService {
     public static final String CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED";
     public static final String CONTENT_STYLE_PLAYABLE_HINT = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT";
     public static final String CONTENT_STYLE_BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT";
@@ -70,38 +79,11 @@ public class AudioService extends MediaBrowserServiceCompat {
     public static final int KEYCODE_BYPASS_PLAY = KeyEvent.KEYCODE_MUTE;
     public static final int KEYCODE_BYPASS_PAUSE = KeyEvent.KEYCODE_MEDIA_RECORD;
     public static final int MAX_COMPACT_ACTIONS = 3;
-    private static final long AUTO_ENABLED_ACTIONS = PlaybackStateCompat.ACTION_STOP
-            | PlaybackStateCompat.ACTION_PAUSE
-            | PlaybackStateCompat.ACTION_PLAY
-            | PlaybackStateCompat.ACTION_REWIND
-            // Auto-enabling these is bad for Android Auto since it forces the
-            // previous/next buttons to always show.
-            //| PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-            //| PlaybackStateCompat.ACTION_SKIP_TO_NEXT
-            | PlaybackStateCompat.ACTION_FAST_FORWARD
-            | PlaybackStateCompat.ACTION_SET_RATING
-            // "seek" is the exception because it's the only action that
-            // affects the appearance of the media notification, so we leave it
-            // up to the plugin user whether to enable it (via systemActions).
-            //| PlaybackStateCompat.ACTION_SEEK_TO
-            | PlaybackStateCompat.ACTION_PLAY_PAUSE
-            | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
-            | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
-            | PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM
-            | PlaybackStateCompat.ACTION_PLAY_FROM_URI
-            | PlaybackStateCompat.ACTION_PREPARE
-            | PlaybackStateCompat.ACTION_PREPARE_FROM_MEDIA_ID
-            | PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH
-            | PlaybackStateCompat.ACTION_PREPARE_FROM_URI
-            | PlaybackStateCompat.ACTION_SET_REPEAT_MODE
-            | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
-            | PlaybackStateCompat.ACTION_SET_CAPTIONING_ENABLED;
-
     static AudioService instance;
     private static PendingIntent contentIntent;
-    private static ServiceListener listener;
+    static ServiceListener listener;
     private static List<MediaSessionCompat.QueueItem> queue = new ArrayList<>();
-    private static final Map<String, MediaMetadataCompat> mediaMetadataCache = new HashMap<>();
+    private static final Map<String, MediaMetadataCompat> mediaMetadataCache = java.util.Collections.synchronizedMap(new HashMap<>());
 
     public static void init(ServiceListener listener) {
         AudioService.listener = listener;
@@ -259,9 +241,10 @@ public class AudioService extends MediaBrowserServiceCompat {
     private FlutterEngine flutterEngine;
     private AudioServiceConfig config;
     private PowerManager.WakeLock wakeLock;
-    private MediaSessionCompat mediaSession;
-    private MediaSessionCallback mediaSessionCallback;
-    private List<MediaControl> controls = new ArrayList<>();
+    private MediaLibrarySession mediaSession;
+    SessionPlayer sessionPlayer;
+    MediaSessionCallback mediaSessionCallback;
+    List<MediaControl> controls = new ArrayList<>();
     private List<NotificationCompat.Action> nativeActions = new ArrayList<>();
     private List<PlaybackStateCompat.CustomAction> customActions = new ArrayList<>();
     private int[] compactActionIndices;
@@ -275,7 +258,6 @@ public class AudioService extends MediaBrowserServiceCompat {
     private int shuffleMode;
     private boolean notificationCreated;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private VolumeProviderCompat volumeProvider;
 
     public AudioProcessingState getProcessingState() {
         return processingState;
@@ -302,17 +284,12 @@ public class AudioService extends MediaBrowserServiceCompat {
         notificationCreated = false;
         playing = false;
         processingState = AudioProcessingState.idle;
-        mediaSession = new MediaSessionCompat(this, "media-session");
-
+        mediaSessionCallback = new MediaSessionCallback();
+        sessionPlayer = new SessionPlayer(mediaSessionCallback);
+        mediaSession = new MediaLibrarySession.Builder(this, sessionPlayer,
+                new Media3SessionCallback(this)).build();
+        addSession(mediaSession);
         configure(new AudioServiceConfig(getApplicationContext()));
-
-        mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_QUEUE_COMMANDS);
-        PlaybackStateCompat.Builder stateBuilder = new PlaybackStateCompat.Builder()
-                .setActions(AUTO_ENABLED_ACTIONS);
-        mediaSession.setPlaybackState(stateBuilder.build());
-        mediaSession.setCallback(mediaSessionCallback = new MediaSessionCallback());
-        setSessionToken(mediaSession.getSessionToken());
-        mediaSession.setQueue(queue);
 
         PowerManager pm = (PowerManager)getSystemService(Context.POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, AudioService.class.getName());
@@ -334,17 +311,26 @@ public class AudioService extends MediaBrowserServiceCompat {
             }
         };
 
+        initializeFlutterEngine();
+    }
+
+    protected void initializeFlutterEngine() {
         flutterEngine = AudioServicePlugin.getFlutterEngine(this);
-        System.out.println("flutterEngine warmed up");
+        AudioServicePlugin.restoreServiceListener();
     }
 
     @Override
     public int onStartCommand(final Intent intent, int flags, int startId) {
-        MediaButtonReceiver.handleIntent(mediaSession, intent);
+        if (intent != null && Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) {
+            mediaSessionCallback.onMediaButtonEvent(intent);
+        }
         return START_NOT_STICKY;
     }
 
     public void stop() {
+        ServiceCompat.stopForeground(this, STOP_FOREGROUND_REMOVE);
+        notificationCreated = false;
+        releaseWakeLock();
         deactivateMediaSession();
         stopSelf();
     }
@@ -399,9 +385,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         } else {
             contentIntent = null;
         }
-        if (!config.androidResumeOnClick) {
-            mediaSession.setMediaButtonReceiver(null);
-        }
+        if (contentIntent != null) mediaSession.setSessionActivity(contentIntent);
     }
 
     int getResourceId(String resource) {
@@ -500,7 +484,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         if (!controls.equals(this.controls)) {
             notificationChanged = true;
         }
-        this.controls = controls;
+        this.controls = new ArrayList<>(controls);
         this.nativeActions.clear();
         this.customActions.clear();
         for (MediaControl control : controls) {
@@ -527,34 +511,10 @@ public class AudioService extends MediaBrowserServiceCompat {
         this.repeatMode = repeatMode;
         this.shuffleMode = shuffleMode;
 
-        PlaybackStateCompat.Builder stateBuilder = new PlaybackStateCompat.Builder()
-                .setActions(AUTO_ENABLED_ACTIONS | actionBits)
-                .setState(getPlaybackState(), position, speed, updateTime)
-                .setBufferedPosition(bufferedPosition);
-
-        for (PlaybackStateCompat.CustomAction action : this.customActions) {
-            stateBuilder.addCustomAction(action);
-        }
-
-        if (queueIndex != null)
-            stateBuilder.setActiveQueueItemId(queueIndex);
-        if (errorCode != null && errorMessage != null)
-            stateBuilder.setErrorMessage(errorCode, errorMessage);
-        else if (errorMessage != null)
-            stateBuilder.setErrorMessage(-987654, errorMessage);
-
-        if (mediaMetadata != null) {
-            // Update the progress bar in the browse view as content is playing as explained
-            // here: https://developer.android.com/training/cars/media#browse-progress-bar
-            Bundle extras = new Bundle();
-            extras.putString(MediaConstants.PLAYBACK_STATE_EXTRAS_KEY_MEDIA_ID, mediaMetadata.getDescription().getMediaId());
-            stateBuilder.setExtras(extras);
-        }
-
-        mediaSession.setPlaybackState(stateBuilder.build());
-        mediaSession.setRepeatMode(repeatMode);
-        mediaSession.setShuffleMode(shuffleMode);
-        mediaSession.setCaptioningEnabled(captioningEnabled);
+        sessionPlayer.update(mediaMetadata, queue, queueIndex, actionBits, processingState,
+                playing, position, bufferedPosition, speed, updateTime, repeatMode, shuffleMode,
+                errorMessage);
+        if (notificationChanged) updateSessionCommands();
 
         if (!wasPlaying && playing) {
             enterPlayingState();
@@ -571,43 +531,7 @@ public class AudioService extends MediaBrowserServiceCompat {
     }
 
     public void setPlaybackInfo(int playbackType, Integer volumeControlType, Integer maxVolume, Integer volume) {
-        if (playbackType == MediaControllerCompat.PlaybackInfo.PLAYBACK_TYPE_LOCAL) {
-            // We have to wait 'til media2 before we can use AudioAttributes.
-            mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
-            volumeProvider = null;
-        } else if (playbackType == MediaControllerCompat.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
-            if (volumeProvider == null || volumeControlType != volumeProvider.getVolumeControl() || maxVolume != volumeProvider.getMaxVolume()) {
-                volumeProvider = new VolumeProviderCompat(volumeControlType, maxVolume, volume) {
-                    @Override
-                    public void onSetVolumeTo(int volumeIndex) {
-                        if (listener == null) return;
-                        listener.onSetVolumeTo(volumeIndex);
-                    }
-                    @Override
-                    public void onAdjustVolume(int direction) {
-                        if (listener == null) return;
-                        listener.onAdjustVolume(direction);
-                    }
-                };
-            } else {
-                volumeProvider.setCurrentVolume(volume);
-            }
-            mediaSession.setPlaybackToRemote(volumeProvider);
-        } else {
-            // silently ignore
-        }
-    }
-
-    public int getPlaybackState() {
-        switch (processingState) {
-        case idle: return PlaybackStateCompat.STATE_NONE;
-        case loading: return PlaybackStateCompat.STATE_CONNECTING;
-        case buffering: return PlaybackStateCompat.STATE_BUFFERING;
-        case ready: return playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
-        case completed: return playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
-        case error: return PlaybackStateCompat.STATE_ERROR;
-        default: return PlaybackStateCompat.STATE_NONE;
-        }
+        sessionPlayer.updateDevice(playbackType, volumeControlType, maxVolume, volume);
     }
 
     private Notification buildNotification() {
@@ -635,15 +559,14 @@ public class AudioService extends MediaBrowserServiceCompat {
             }
         }
         if (config.androidNotificationClickStartsActivity)
-            builder.setContentIntent(mediaSession.getController().getSessionActivity());
+            builder.setContentIntent(contentIntent);
         // TODO: Look at setColorized
         if (config.notificationColor != -1)
             builder.setColor(config.notificationColor);
         for (NotificationCompat.Action action : nativeActions) {
             builder.addAction(action);
         }
-        final MediaStyle style = new MediaStyle()
-            .setMediaSession(mediaSession.getSessionToken());
+        final MediaStyle style = new MediaStyle(mediaSession);
         if (Build.VERSION.SDK_INT < 33) {
             style.setShowActionsInCompactView(compactActionIndices);
         }
@@ -690,8 +613,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         if (name == null || mediaSession == null) return;
         for (PlaybackStateCompat.CustomAction action : customActions) {
             if (name.equals(action.getAction())) {
-                mediaSession.getController().getTransportControls()
-                    .sendCustomAction(name, action.getExtras());
+                mediaSessionCallback.onCustomAction(name, action.getExtras());
                 return;
             }
         }
@@ -712,18 +634,16 @@ public class AudioService extends MediaBrowserServiceCompat {
     }
 
     private void updateNotification() {
-        if (notificationCreated) {
+        if (notificationCreated && mediaSession != null) {
             getNotificationManager().notify(NOTIFICATION_ID, buildNotification());
         }
     }
 
     private void enterPlayingState() {
         ContextCompat.startForegroundService(this, new Intent(AudioService.this, AudioService.class));
-        if (!mediaSession.isActive())
-            mediaSession.setActive(true);
 
         acquireWakeLock();
-        mediaSession.setSessionActivity(contentIntent);
+        if (contentIntent != null) mediaSession.setSessionActivity(contentIntent);
         internalStartForeground();
     }
 
@@ -753,23 +673,16 @@ public class AudioService extends MediaBrowserServiceCompat {
             wakeLock.release();
     }
 
-    private void activateMediaSession() {
-        if (!mediaSession.isActive())
-            mediaSession.setActive(true);
-    }
-
     private void deactivateMediaSession() {
-        if (mediaSession.isActive()) {
-            mediaSession.setActive(false);
-        }
-        // Force cancellation of the notification
         getNotificationManager().cancel(NOTIFICATION_ID);
     }
 
     private void releaseMediaSession() {
         if (mediaSession == null) return;
         deactivateMediaSession();
+        removeSession(mediaSession);
         mediaSession.release();
+        sessionPlayer.release();
         mediaSession = null;
     }
 
@@ -779,7 +692,7 @@ public class AudioService extends MediaBrowserServiceCompat {
      */
     synchronized void setQueue(List<MediaSessionCompat.QueueItem> queue) {
         AudioService.queue = queue;
-        mediaSession.setQueue(queue);
+        sessionPlayer.updateQueue(queue);
     }
 
     void playMediaItem(MediaDescriptionCompat description) {
@@ -798,81 +711,44 @@ public class AudioService extends MediaBrowserServiceCompat {
      *  - https://developer.android.com/guide/topics/media-apps/working-with-a-media-session#album_artwork
      *  - https://9to5google.com/2020/08/02/android-11-lockscreen-art/
      */
-    synchronized void setMetadata(MediaMetadataCompat mediaMetadata) {
-        String artCacheFilePath = mediaMetadata.getString("artCacheFile");
+    MediaMetadataCompat prepareMetadata(MediaMetadataCompat metadata) {
+        String artCacheFilePath = metadata.getString("artCacheFile");
+        Bitmap bitmap = null;
         if (artCacheFilePath != null) {
-            // Load local files and network images, cached in files
-            artBitmap = loadArtBitmap(artCacheFilePath, null);
-            mediaMetadata = putArtToMetadata(mediaMetadata);
+            bitmap = loadArtBitmap(artCacheFilePath, null);
         } else {
-            // Load content:// URIs
-            String artUri = mediaMetadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI);
+            String artUri = metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI);
             if (artUri != null && artUri.startsWith("content:")) {
-                String loadThumbnailUri = mediaMetadata.getString("loadThumbnailUri");
-                artBitmap = loadArtBitmap(artUri, loadThumbnailUri);
-                mediaMetadata = putArtToMetadata(mediaMetadata);
-            } else {
-                artBitmap = null;
+                bitmap = loadArtBitmap(artUri, metadata.getString("loadThumbnailUri"));
             }
         }
-        this.mediaMetadata = mediaMetadata;
-        RatingCompat userRating = mediaMetadata.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING);
-        mediaSession.setRatingType(userRating == null
-                ? RatingCompat.RATING_NONE : userRating.getRatingStyle());
-        mediaSession.setMetadata(mediaMetadata);
-        handler.removeCallbacksAndMessages(null);
-        handler.post(this::updateNotification);
+        return new MediaMetadataCompat.Builder(metadata)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, bitmap).build();
     }
 
-    private MediaMetadataCompat putArtToMetadata(MediaMetadataCompat mediaMetadata) {
-        return new MediaMetadataCompat.Builder(mediaMetadata)
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artBitmap)
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, artBitmap)
-                .build();
+    void setMetadata(MediaMetadataCompat metadata) {
+        this.mediaMetadata = metadata;
+        artBitmap = metadata.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART);
+        sessionPlayer.updateMetadata(metadata);
+        updateNotification();
     }
 
     @Override
-    public BrowserRoot onGetRoot(String clientPackageName, int clientUid, Bundle rootHints) {
-        Boolean isRecentRequest = rootHints == null ? null : (Boolean)rootHints.getBoolean(BrowserRoot.EXTRA_RECENT);
-        if (isRecentRequest == null) isRecentRequest = false;
-        Bundle extras = config.getBrowsableRootExtras();
-        return new BrowserRoot(isRecentRequest ? RECENT_ROOT_ID : BROWSABLE_ROOT_ID, extras);
-        // The response must be given synchronously, and we can't get a
-        // synchronous response from the Dart layer. For now, we hardcode
-        // the root to "root". This may improve in media2.
-        //return listener.onGetRoot(clientPackageName, clientUid, rootHints);
+    public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controller) {
+        return mediaSession;
     }
 
+    // Preserve the existing pause/foreground policy while migrating lifecycle ownership.
+    // This is the only notification owner; Media3 must not post a second notification.
     @Override
-    public void onLoadChildren(final String parentMediaId, final Result<List<MediaBrowserCompat.MediaItem>> result) {
-        onLoadChildren(parentMediaId, result, null);
+    public ListenableFuture<Void> onUpdateNotificationAsync(MediaSession session, boolean startInForegroundRequired) {
+        updateNotification();
+        return Futures.immediateVoidFuture();
     }
 
-    @Override
-    public void onLoadChildren(final String parentMediaId, final Result<List<MediaBrowserCompat.MediaItem>> result, Bundle options) {
-        if (listener == null) {
-            result.sendResult(new ArrayList<>());
-            return;
-        }
-        listener.onLoadChildren(parentMediaId, result, options);
-    }
-
-    @Override
-    public void onLoadItem(String itemId, Result<MediaBrowserCompat.MediaItem> result) {
-        if (listener == null) {
-            result.sendResult(null);
-            return;
-        }
-        listener.onLoadItem(itemId, result);
-    }
-
-    @Override
-    public void onSearch(String query, Bundle extras, Result<List<MediaBrowserCompat.MediaItem>> result) {
-        if (listener == null) {
-            result.sendResult(new ArrayList<>());
-            return;
-        }
-        listener.onSearch(query, extras, result);
+    public void notifyChildrenChanged(String parentId, Bundle options) {
+        mediaSession.notifyChildrenChanged(parentId, Integer.MAX_VALUE, null);
     }
 
     @Override
@@ -880,90 +756,71 @@ public class AudioService extends MediaBrowserServiceCompat {
         if (listener != null) {
             listener.onTaskRemoved();
         }
-        super.onTaskRemoved(rootIntent);
+        // Removing the UI task must not stop an active or paused listening session.
     }
 
-    public class MediaSessionCallback extends MediaSessionCompat.Callback {
-        @Override
+    public class MediaSessionCallback {
         public void onAddQueueItem(MediaDescriptionCompat description) {
             if (listener == null) return;
             listener.onAddQueueItem(getMediaMetadata(description.getMediaId()));
         }
 
-        @Override
         public void onAddQueueItem(MediaDescriptionCompat description, int index) {
             if (listener == null) return;
             listener.onAddQueueItemAt(getMediaMetadata(description.getMediaId()), index);
         }
 
-        @Override
         public void onRemoveQueueItem(MediaDescriptionCompat description) {
             if (listener == null) return;
             listener.onRemoveQueueItem(getMediaMetadata(description.getMediaId()));
         }
 
-        @Override
         public void onPrepare() {
             if (listener == null) return;
-            if (!mediaSession.isActive())
-                mediaSession.setActive(true);
             listener.onPrepare();
         }
 
-        @Override
         public void onPrepareFromMediaId(String mediaId, Bundle extras) {
             if (listener == null) return;
-            if (!mediaSession.isActive())
-                mediaSession.setActive(true);
             listener.onPrepareFromMediaId(mediaId, extras);
         }
 
-        @Override
         public void onPrepareFromSearch(String query, Bundle extras) {
             if (listener == null) return;
-            if (!mediaSession.isActive())
-                mediaSession.setActive(true);
             listener.onPrepareFromSearch(query, extras);
         }
 
-        @Override
         public void onPrepareFromUri(Uri uri, Bundle extras) {
             if (listener == null) return;
-            if (!mediaSession.isActive())
-                mediaSession.setActive(true);
             listener.onPrepareFromUri(uri, extras);
         }
 
-        @Override
         public void onPlay() {
             if (listener == null) return;
             listener.onPlay();
         }
 
-        @Override
         public void onPlayFromMediaId(final String mediaId, final Bundle extras) {
             if (listener == null) return;
             listener.onPlayFromMediaId(mediaId, extras);
         }
 
-        @Override
         public void onPlayFromSearch(final String query, final Bundle extras) {
             if (listener == null) return;
             listener.onPlayFromSearch(query, extras);
         }
 
-        @Override
         public void onPlayFromUri(final Uri uri, final Bundle extras) {
             if (listener == null) return;
             listener.onPlayFromUri(uri, extras);
         }
 
-        @Override
         public boolean onMediaButtonEvent(Intent mediaButtonEvent) {
             if (listener == null) return false;
             // TODO: use typesafe version once SDK 33 is released.
             @SuppressWarnings("deprecation")
-            final KeyEvent event = (KeyEvent)mediaButtonEvent.getExtras().getParcelable(Intent.EXTRA_KEY_EVENT);
+            final KeyEvent event = mediaButtonEvent == null ? null : mediaButtonEvent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+            if (event == null) return false;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 switch (event.getKeyCode()) {
                 case KEYCODE_BYPASS_PLAY:
@@ -1009,85 +866,71 @@ public class AudioService extends MediaBrowserServiceCompat {
             }
         }
 
-        @Override
         public void onPause() {
             if (listener == null) return;
             listener.onPause();
         }
 
-        @Override
         public void onStop() {
             if (listener == null) return;
             listener.onStop();
         }
 
-        @Override
         public void onSkipToNext() {
             if (listener == null) return;
             listener.onSkipToNext();
         }
 
-        @Override
         public void onSkipToPrevious() {
             if (listener == null) return;
             listener.onSkipToPrevious();
         }
 
-        @Override
         public void onFastForward() {
             if (listener == null) return;
             listener.onFastForward();
         }
 
-        @Override
         public void onRewind() {
             if (listener == null) return;
             listener.onRewind();
         }
 
-        @Override
         public void onSkipToQueueItem(long id) {
             if (listener == null) return;
             listener.onSkipToQueueItem(id);
         }
 
-        @Override
         public void onSeekTo(long pos) {
             if (listener == null) return;
             listener.onSeekTo(pos);
         }
 
-        @Override
         public void onSetRating(RatingCompat rating) {
             if (listener == null) return;
             listener.onSetRating(rating);
         }
 
-        @Override
         public void onSetPlaybackSpeed(float speed) {
             if (listener == null) return;
             listener.onSetPlaybackSpeed(speed);
         }
 
-        @Override
         public void onSetCaptioningEnabled(boolean enabled) {
             if (listener == null) return;
             listener.onSetCaptioningEnabled(enabled);
         }
 
-        @Override
         public void onSetRepeatMode(int repeatMode) {
             if (listener == null) return;
             listener.onSetRepeatMode(repeatMode);
         }
 
-        @Override
         public void onSetShuffleMode(int shuffleMode) {
             if (listener == null) return;
             listener.onSetShuffleMode(shuffleMode);
         }
 
-        @Override
         public void onCustomAction(String action, Bundle extras) {
             if (listener == null) return;
             if (CUSTOM_ACTION_STOP.equals(action)) {
@@ -1101,7 +944,6 @@ public class AudioService extends MediaBrowserServiceCompat {
             }
         }
 
-        @Override
         public void onSetRating(RatingCompat rating, Bundle extras) {
             if (listener == null) return;
             listener.onSetRating(rating, extras);
@@ -1117,11 +959,59 @@ public class AudioService extends MediaBrowserServiceCompat {
         }
     }
 
+    public static abstract class BridgeResult<T> {
+        public abstract void sendResult(T value);
+        public abstract void sendError(Bundle error);
+        public void detach() {}
+    }
+
+    static MediaItem toMedia3(MediaMetadataCompat metadata) {
+        MediaMetadata.Builder builder = new MediaMetadata.Builder()
+                .setTitle(metadata.getString(MediaMetadataCompat.METADATA_KEY_TITLE))
+                .setArtist(metadata.getString(MediaMetadataCompat.METADATA_KEY_ARTIST))
+                .setAlbumTitle(metadata.getString(MediaMetadataCompat.METADATA_KEY_ALBUM))
+                .setIsPlayable(true).setIsBrowsable(false);
+        String art = metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI);
+        String cachedArt = metadata.getString("artCacheFile");
+        if (cachedArt != null) art = Uri.fromFile(new java.io.File(cachedArt)).toString();
+        if (art != null) builder.setArtworkUri(Uri.parse(art));
+        RatingCompat rating = metadata.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING);
+        if (rating != null && rating.getRatingStyle() == RatingCompat.RATING_HEART) {
+            builder.setUserRating(rating.isRated() ? new HeartRating(rating.hasHeart()) : new HeartRating());
+        }
+        return new MediaItem.Builder()
+                .setMediaId(metadata.getString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID))
+                .setMediaMetadata(builder.build()).build();
+    }
+
+    private void updateSessionCommands() {
+        List<CommandButton> buttons = new ArrayList<>();
+        for (MediaControl control : controls) {
+            if (control.customAction == null) continue;
+            buttons.add(new CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setDisplayName(control.label).setCustomIconResId(getResourceId(control.icon))
+                    .setSessionCommand(new SessionCommand(control.customAction.name, Bundle.EMPTY))
+                    .build());
+        }
+        mediaSession.setMediaButtonPreferences(buttons);
+        for (MediaSession.ControllerInfo controller : mediaSession.getConnectedControllers()) {
+            mediaSession.setAvailableCommands(controller, availableSessionCommands(), MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS);
+        }
+    }
+
+    SessionCommands availableSessionCommands() {
+        SessionCommands.Builder commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon();
+        for (MediaControl control : controls) {
+            if (control.customAction != null) commands.add(new SessionCommand(control.customAction.name, Bundle.EMPTY));
+        }
+        return commands.build();
+    }
+
     public interface ServiceListener {
         //BrowserRoot onGetRoot(String clientPackageName, int clientUid, Bundle rootHints);
-        void onLoadChildren(String parentMediaId, Result<List<MediaBrowserCompat.MediaItem>> result, Bundle options);
-        void onLoadItem(String itemId, Result<MediaBrowserCompat.MediaItem> result);
-        void onSearch(String query, Bundle extras, Result<List<MediaBrowserCompat.MediaItem>> result);
+        void onLoadChildren(String parentMediaId, BridgeResult<List<MediaBrowserCompat.MediaItem>> result, Bundle options);
+        void onLoadItem(String itemId, BridgeResult<MediaBrowserCompat.MediaItem> result);
+        void onSearch(String query, Bundle extras, BridgeResult<List<MediaBrowserCompat.MediaItem>> result);
         void onClick(MediaButton mediaButton);
         void onPrepare();
         void onPrepareFromMediaId(String mediaId, Bundle extras);

@@ -1,0 +1,154 @@
+package com.ryanheise.audioservice;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.RatingCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
+import androidx.media3.common.Player;
+import androidx.media3.common.HeartRating;
+import androidx.media3.session.MediaLibraryService;
+import androidx.media3.session.MediaSession;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionResult;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
+import org.robolectric.android.controller.ServiceController;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 36, manifest = Config.NONE)
+@SuppressWarnings("deprecation")
+public class Media3SessionTest {
+    public static class TestService extends AudioService {
+        @Override protected void initializeFlutterEngine() {}
+        @Override int getResourceId(String name) { return android.R.drawable.ic_media_play; }
+    }
+    private ServiceController<TestService> lifecycle;
+    private TestService service;
+    private MediaLibraryService.MediaLibrarySession session;
+    private final List<String> calls = new ArrayList<>();
+    @Before public void setUp() {
+        lifecycle = Robolectric.buildService(TestService.class).create();
+        service = lifecycle.get();
+        session = service.onGetSession(null);
+        AudioService.init((AudioService.ServiceListener) Proxy.newProxyInstance(
+                AudioService.ServiceListener.class.getClassLoader(),
+                new Class<?>[] { AudioService.ServiceListener.class }, (proxy, method, args) -> {
+                    calls.add(method.getName() + (args == null ? "" : Arrays.toString(args)));
+                    return null;
+                }));
+        service.setMetadata(service.createMediaMetadata("song", "Song", null, "Singer", null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), null));
+        publish(true);
+    }
+    private void publish(boolean playing) {
+        service.setState(Arrays.asList(new MediaControl("drawable/icon", "Favorite", 0,
+                new CustomMediaAction("toggleFavorite", null))),
+                PlaybackStateCompat.ACTION_SEEK_TO | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS, new int[] {},
+                AudioProcessingState.ready, playing, 1000, 5000, 1, SystemClock.elapsedRealtime(),
+                null, null, 0, 0, false, null);
+    }
+    @After public void tearDown() {
+        AudioService.init(null);
+        lifecycle.destroy();
+    }
+    @Test public void servicePublishesOnlyMedia3SessionAndForwardsTransport() {
+        assertTrue(service instanceof MediaLibraryService);
+        assertEquals("song", session.getPlayer().getCurrentMediaItem().mediaId);
+        assertEquals(120000, session.getPlayer().getDuration());
+        assertEquals(Player.STATE_READY, session.getPlayer().getPlaybackState());
+        session.getPlayer().pause();
+        session.getPlayer().play();
+        session.getPlayer().seekTo(2300);
+        session.getPlayer().seekToNextMediaItem();
+        session.getPlayer().seekToPreviousMediaItem();
+        assertEquals(Arrays.asList("onPause", "onPlay", "onSeekTo[2300]", "onSkipToNext", "onSkipToPrevious"), calls);
+    }
+    @Test public void heartMetadataAndBothMedia3RatingFormsUseSameBusinessAction() throws Exception {
+        assertFalse(((HeartRating) session.getPlayer().getMediaMetadata().userRating).isHeart());
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        assertEquals(SessionResult.RESULT_SUCCESS, callback.onSetRating(session, null, new HeartRating(true)).get().resultCode);
+        assertEquals(SessionResult.RESULT_SUCCESS, callback.onSetRating(session, null, "song", new HeartRating(false)).get().resultCode);
+        assertEquals(SessionResult.RESULT_ERROR_BAD_VALUE, callback.onSetRating(session, null, "stale", new HeartRating(true)).get().resultCode);
+        assertEquals(2, calls.size());
+        assertTrue(calls.get(0).startsWith("onSetRating["));
+    }
+    @Test public void customCommandsAreLimitedToCurrentAdvertisedControls() throws Exception {
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        assertEquals(SessionResult.RESULT_ERROR_NOT_SUPPORTED, callback.onCustomCommand(session, null,
+                new SessionCommand("unknown", Bundle.EMPTY), Bundle.EMPTY).get().resultCode);
+        assertEquals(SessionResult.RESULT_SUCCESS, callback.onCustomCommand(session, null,
+                new SessionCommand("toggleFavorite", Bundle.EMPTY), Bundle.EMPTY).get().resultCode);
+        assertEquals(1, calls.size());
+        service.handleCustomNotificationAction("unknown");
+        assertEquals(1, calls.size());
+    }
+    @Test public void removingActivityTaskAndPauseKeepServiceSession() {
+        service.onTaskRemoved(new Intent());
+        publish(false);
+        assertSame(session, service.onGetSession(null));
+        assertFalse(Shadows.shadowOf(service).isStoppedBySelf());
+    }
+    @Test public void media3ControllerSeesRatingAndDispatchesCustomCommands() throws Exception {
+        com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController> pending =
+                new androidx.media3.session.MediaController.Builder(service, session.getToken()).buildAsync();
+        for (int i = 0; i < 200 && !pending.isDone(); i++) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            Thread.sleep(5);
+        }
+        assertTrue("controller must connect", pending.isDone());
+        androidx.media3.session.MediaController controller = pending.get();
+        try {
+            assertEquals("Song", controller.getMediaMetadata().title.toString());
+            assertFalse(((HeartRating) controller.getMediaMetadata().userRating).isHeart());
+            controller.setRating(new HeartRating(true));
+            controller.sendCustomCommand(new SessionCommand("toggleFavorite", Bundle.EMPTY), Bundle.EMPTY);
+            for (int i = 0; i < 200 && calls.size() < 2; i++) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                Thread.sleep(5);
+            }
+            assertEquals(2, calls.size());
+            assertTrue(calls.get(0).startsWith("onSetRating["));
+            assertTrue(calls.get(1).startsWith("onCustomAction[toggleFavorite"));
+        } finally { controller.release(); }
+    }
+
+    @Test public void untrustedForeignControllerCannotConnect() throws Exception {
+        MediaSession.ControllerInfo foreign = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                "foreign.app", 10, service.getApplicationInfo().uid + 1, 1, 1, false, Bundle.EMPTY, true);
+        assertFalse(new Media3SessionCallback(service).onConnectAsync(session, foreign).get().isAccepted);
+    }
+
+    @Test public void recentBrowserRootAndRootSubscriptionKeepTheirContract() throws Exception {
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        MediaLibraryService.LibraryParams params = new MediaLibraryService.LibraryParams.Builder().setRecent(true).build();
+        assertEquals("recent", callback.onGetLibraryRoot(session, null, params).get().value.mediaId);
+        assertTrue(callback.onGetItem(session, null, "root").get().value.mediaMetadata.isBrowsable);
+    }
+
+    @Test public void stopRemovesForegroundOwnershipAndMalformedMediaIntentIsIgnored() {
+        service.stop();
+        assertTrue(Shadows.shadowOf(service).isStoppedBySelf());
+        assertFalse(service.new MediaSessionCallback().onMediaButtonEvent(new Intent(Intent.ACTION_MEDIA_BUTTON)));
+    }
+
+    @Test public void unavailableSeekIsNotAdvertised() {
+        service.setState(new ArrayList<>(), 0, new int[] {}, AudioProcessingState.ready,
+                false, 0, 0, 1, SystemClock.elapsedRealtime(), null, null, 0, 0, false, null);
+        assertFalse(session.getPlayer().isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM));
+        assertFalse(session.getPlayer().isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT));
+    }
+}
