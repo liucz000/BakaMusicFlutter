@@ -361,9 +361,10 @@ updates. Before accepting a verified Origin Player system controller, normalize
 the Media3 player's music title for its first snapshot and subsequent metadata.
 17.0.9.5 caches the first title per media ID, so a controller connecting after
 title lyrics begin otherwise retains a lyric as the song name until track change.
-This selects the shared native session's presentation for the service lifetime,
-not separate titles per controller: Bluetooth clients on that session also read
-the real title. Xiaomi/generic sessions keep title lyrics without a Bluetooth
+This initially selected the shared native session's presentation for the service
+lifetime, so Bluetooth clients also read the real title. That permanent policy
+is superseded by the bounded snapshot fix below. Xiaomi/generic sessions keep
+title lyrics without a Bluetooth
 connection requirement. Video metadata is unaffected.
 
 Android lyric preference changes now control title publication only, preserving
@@ -420,3 +421,24 @@ Validation: 5 local playback, shared lyric startup and Origin handler tests
 passed after refreshing the stale October host FFI DLL from current Rust;
 the old DLL did not expose the newer local systemLrc field. No Rust source
 change was needed. OriginOS device display remains awaiting verification.
+
+## Restore Bluetooth titles after the Origin connection snapshot (2026-11-05)
+
+The permanent original-title override introduced for first-song initialization
+also suppressed lyrics on Bluetooth car displays sharing the same Android
+session. Limit that override to the accepted OEM connection's one-second initial
+snapshot window. The existing bounded replay task ends the snapshot, rebuilds
+the current metadata using its retained dynamic title and then replays full LRC.
+No Bluetooth connection check or extra media session is introduced. Lyrics-off
+metadata still contains the real song name; videos remain independent.
+
+The OEM sample ignores subsequent same-ID island title changes, allowing its
+initial song name to remain while AVRCP receives dynamic titles again. This
+window is a timing guard, not an OEM read acknowledgement. Device verification
+must cover slow cold starts, car display lyrics and local-track island lyrics.
+The regression verifies both initial real-title conversion and post-window
+dynamic TITLE conversion through Media3's actual legacy conversion, with full
+LRC retained and subsequent tracks/videos still working. All 33 Android service
+tests passed. The updated test fails under the previous permanent override:
+it expects the current lyric after initialization but still reads the original
+song title.

@@ -38,10 +38,16 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
         // so a track change cannot replay the previous song's lyrics.
         lyricReplay = () -> {
             if (AudioService.instance != service) return;
+            // The initial OEM snapshot uses the original title. Afterwards the
+            // shared platform title must resume lyrics for Bluetooth/lock screens.
+            // Replay LRC after restoring metadata, since OEM music-info updates
+            // can reset its separate lyric view.
+            service.sessionPlayer.finishOriginTitleSnapshot();
             Bundle extras = session.getSessionExtras();
             session.setSessionExtras(extras);
             String text = extras.getString("vivomusicmix.extra.key.lyric", "");
-            AudioServicePlugin.logMediaEvent("OriginOS lyric replay; chars=" + text.length());
+            AudioServicePlugin.logMediaEvent("OriginOS lyric replay; chars=" + text.length()
+                    + "; titleSnapshot=false");
         };
         lyricReplayHandler.postDelayed(lyricReplay, 1000);
         AudioServicePlugin.logMediaEvent("OriginOS lyric replay scheduled; delayMs=1000");
@@ -60,7 +66,7 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
         if (OriginOsMediaAdapter.isSystemController(service, controller)) {
             // Normalize before accepting the first connection: Origin Player
             // caches the first title for a media ID and ignores later changes.
-            service.sessionPlayer.useOriginTitles();
+            service.sessionPlayer.beginOriginTitleSnapshot();
             scheduleLyricReplay(session);
         }
         return Futures.immediateFuture(new MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)

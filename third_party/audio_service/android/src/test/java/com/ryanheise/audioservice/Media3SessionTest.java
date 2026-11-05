@@ -254,8 +254,8 @@ public class Media3SessionTest {
         service.setMetadata(service.createMediaMetadata("first", "First line", null, "Artist", null,
                 120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), extras));
         // Xiaomi/generic lock screens still use title lyrics, with no Bluetooth
-        // device requirement. Only a verified OEM system connection selects
-        // the native two-line presentation for this session.
+        // device requirement. A verified OEM system connection temporarily
+        // selects the real title for the initial snapshot only.
         assertEquals("First line", session.getPlayer().getMediaMetadata().title.toString());
         Media3SessionCallback callback = new Media3SessionCallback(service);
         MediaSession.ControllerInfo spoof = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
@@ -283,10 +283,16 @@ public class Media3SessionTest {
                 120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), extras));
         assertEquals("Original song", session.getPlayer().getMediaMetadata().title.toString());
         assertEquals("[00:01.00]First line", session.getSessionExtras().getString("vivomusicmix.extra.key.lyric"));
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+        assertEquals("Second line", session.getPlayer().getMediaMetadata().title.toString());
+        legacy = (androidx.media3.session.legacy.MediaMetadataCompat) conversion.invoke(null,
+                session.getPlayer().getMediaMetadata(), "first", null, 120000L, null);
+        assertEquals("Second line", legacy.getString("android.media.metadata.TITLE"));
+        assertEquals("[00:01.00]First line", session.getSessionExtras().getString("vivomusicmix.extra.key.lyric"));
         extras.put("_bakaOriginalTitle", "Next song");
         service.setMetadata(service.createMediaMetadata("next", "Next lyric", null, "Artist", null,
                 120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), extras));
-        assertEquals("Next song", session.getPlayer().getMediaMetadata().title.toString());
+        assertEquals("Next lyric", session.getPlayer().getMediaMetadata().title.toString());
         service.setMetadata(service.createMediaMetadata("video", "Video title", null, null, null,
                 120000L, null, true, null, null, null, null, extras));
         assertEquals("Video title", session.getPlayer().getMediaMetadata().title.toString());
