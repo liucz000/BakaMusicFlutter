@@ -163,7 +163,14 @@ class BakaAudioHandler extends BaseAudioHandler {
     final track = metadataTrack.value;
     if (item == null || track == null) return;
     final title = line == null || line.isEmpty ? track.title : line;
-    if (item.title != title) mediaItem.add(item.copyWith(title: title));
+    if (item.title != title) {
+      mediaItem.add(
+        item.copyWith(
+          title: title,
+          extras: {...?item.extras, '_bakaOriginalTitle': track.title},
+        ),
+      );
+    }
   }
 
   DesktopLyricsNotificationState _lyricsState =
@@ -533,6 +540,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     publishMusicMediaItem(
       item.copyWith(
         title: _bluetoothLyric ?? track.title,
+        extras: {...?item.extras, '_bakaOriginalTitle': track.title},
         artist: track.artists.join(', '),
         album: track.album ?? track.platform,
         artUri: _artworkUri(track),
@@ -560,6 +568,7 @@ class BakaAudioHandler extends BaseAudioHandler {
     if (isCurrent != null && !isCurrent()) return;
     final item = MediaItem(
       id: systemMediaId(track),
+      extras: {'_bakaOriginalTitle': track.title},
       title: track.title,
       artist: track.artists.join(', '),
       album: track.album ?? track.platform,

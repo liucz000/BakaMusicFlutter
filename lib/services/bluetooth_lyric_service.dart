@@ -64,6 +64,8 @@ class BluetoothLyricPublisher {
     publish(next);
   }
 
+  void clearPublishedLine() => _emit(null);
+
   void dispose() => reset();
 }
 
@@ -100,6 +102,7 @@ class BluetoothLyricService {
     // A malformed device preference must not prevent offline startup.
     enabled.value = _prefs!.get(preferenceKey) != false;
     _apply();
+    if (defaultTargetPlatform == TargetPlatform.android) _load();
   }
 
   Future<void> setEnabled(bool value) {
@@ -119,13 +122,13 @@ class BluetoothLyricService {
 
   void _apply() {
     _timer?.cancel();
-    _publisher.reset();
-    _player.handler.setBluetoothLyric(null);
-    if (!enabled.value && defaultTargetPlatform != TargetPlatform.android) {
-      return;
-    }
-    _load();
+    _publisher.clearPublishedLine();
+    // Preserve the existing on-demand loader on platforms without OEM lyrics.
+    if (defaultTargetPlatform != TargetPlatform.android) _load();
     if (!enabled.value) return;
+    // Preference changes only affect title publication. Do not invalidate the
+    // whole lyric load or clear the OEM's independently displayed second line.
+    _snapshot();
     // audio_service owns background playback. No overlay/Bluetooth scan or
     // second media session; publish only when the line actually changes.
     _timer = Timer.periodic(

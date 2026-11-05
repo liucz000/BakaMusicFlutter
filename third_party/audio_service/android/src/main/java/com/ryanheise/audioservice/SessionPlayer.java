@@ -26,6 +26,7 @@ final class SessionPlayer extends SimpleBasePlayer {
     private List<MediaSessionCompat.QueueItem> queue = new ArrayList<>();
     private long queueIndex;
     private long actions;
+    private boolean originTitles;
     private int repeatMode;
     private boolean shuffle;
     private List<MediaSessionCompat.QueueItem> queueSource;
@@ -90,6 +91,13 @@ final class SessionPlayer extends SimpleBasePlayer {
         invalidateState();
     }
 
+    void useOriginTitles() {
+        if (originTitles) return;
+        originTitles = true;
+        state = timeline(state.buildUpon()).build();
+        invalidateState();
+    }
+
     void updateQueue(List<MediaSessionCompat.QueueItem> queue) {
         queueSource = queue;
         this.queue = new ArrayList<>(queue);
@@ -110,6 +118,11 @@ final class SessionPlayer extends SimpleBasePlayer {
             MediaMetadataCompat entry = installed ? metadata : AudioService.getMediaMetadata(queue.get(i).getDescription().getMediaId());
             if (entry == null) entry = metadata;
             MediaItem item = AudioService.toMedia3(entry);
+            String originalTitle = entry.getString("_bakaOriginalTitle");
+            if (originTitles && music && originalTitle != null && !originalTitle.isEmpty()) {
+                item = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon()
+                        .setTitle(originalTitle).build()).build();
+            }
             android.os.Bundle extras = new android.os.Bundle(item.mediaMetadata.extras);
             extras.putLong(OriginOsMediaAdapter.LOOP_MODE,
                     OriginOsMediaAdapter.loopMode(repeatMode, shuffle));

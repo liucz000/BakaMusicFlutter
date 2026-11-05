@@ -353,3 +353,27 @@ and both packaged native-library identities were verified against the stripped
 build output; the arm64 library also contains the systemLrc marker. Automated
 Java quality/security scans passed (two existing file-length warnings). These
 are host/build results, not OriginOS device verification.
+
+## Origin Player first-track title initialization (2026-11-05)
+
+Keep the original music title in `_bakaOriginalTitle` through Dart lyric-title
+updates. Before accepting a verified Origin Player system controller, normalize
+the Media3 player's music title for its first snapshot and subsequent metadata.
+17.0.9.5 caches the first title per media ID, so a controller connecting after
+title lyrics begin otherwise retains a lyric as the song name until track change.
+This selects the shared native session's presentation for the service lifetime,
+not separate titles per controller: Bluetooth clients on that session also read
+the real title. Xiaomi/generic sessions keep title lyrics without a Bluetooth
+connection requirement. Video metadata is unaffected.
+
+Android lyric preference changes now control title publication only, preserving
+cached/in-flight OEM full lyrics instead of clearing and reloading the second
+line. Source changes retain generation checks. Other platforms retain their
+existing on-demand loader. Regressions cover late connection, actual Media3
+legacy metadata conversion, title updates, next track, video isolation and
+preference changes during a lyric refresh. OriginOS device verification is pending.
+
+Validation: 31 Android service tests and 28 targeted Flutter tests passed;
+targeted Dart analysis reported no issues. The release APK built and passed
+apksigner verification. The initial host run could not write temporary files
+because C: was full; rerunning with task-local temporary storage on D: passed.

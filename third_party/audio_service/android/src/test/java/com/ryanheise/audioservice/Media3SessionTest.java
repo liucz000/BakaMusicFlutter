@@ -238,6 +238,51 @@ public class Media3SessionTest {
                 info.packageName, 10, uid, 1, 1, false, Bundle.EMPTY, false)).get().isAccepted);
     }
 
+    @Test public void originLateConnectionReadsOriginalFirstTitleAndRetainsLyrics() throws Exception {
+        java.util.Map<String, Object> extras = new java.util.HashMap<>();
+        extras.put("_bakaOriginalTitle", "Original song");
+        extras.put(OriginOsMediaAdapter.LYRIC, "[00:01.00]First line");
+        service.setMetadata(service.createMediaMetadata("first", "First line", null, "Artist", null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), extras));
+        // Xiaomi/generic lock screens still use title lyrics, with no Bluetooth
+        // device requirement. Only a verified OEM system connection selects
+        // the native two-line presentation for this session.
+        assertEquals("First line", session.getPlayer().getMediaMetadata().title.toString());
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        MediaSession.ControllerInfo spoof = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                OriginOsMediaAdapter.PACKAGE, 10, 12345, 1, 1, true, Bundle.EMPTY, true);
+        callback.onConnectAsync(session, spoof).get();
+        assertEquals("First line", session.getPlayer().getMediaMetadata().title.toString());
+        android.content.pm.PackageInfo pkg = new android.content.pm.PackageInfo();
+        pkg.packageName = OriginOsMediaAdapter.PACKAGE;
+        pkg.applicationInfo = new android.content.pm.ApplicationInfo();
+        pkg.applicationInfo.packageName = pkg.packageName;
+        pkg.applicationInfo.uid = 12345;
+        pkg.applicationInfo.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM;
+        Shadows.shadowOf(service.getPackageManager()).installPackage(pkg);
+        assertTrue(callback.onConnectAsync(session, spoof).get().isAccepted);
+        assertEquals("Original song", session.getPlayer().getMediaMetadata().title.toString());
+        java.lang.reflect.Method conversion = Class.forName("androidx.media3.session.LegacyConversions")
+                .getDeclaredMethod("convertToMediaMetadataCompat", androidx.media3.common.MediaMetadata.class,
+                        String.class, android.net.Uri.class, long.class, android.graphics.Bitmap.class);
+        conversion.setAccessible(true);
+        androidx.media3.session.legacy.MediaMetadataCompat legacy =
+                (androidx.media3.session.legacy.MediaMetadataCompat) conversion.invoke(null,
+                        session.getPlayer().getMediaMetadata(), "first", null, 120000L, null);
+        assertEquals("Original song", legacy.getString("android.media.metadata.TITLE"));
+        service.setMetadata(service.createMediaMetadata("first", "Second line", null, "Artist", null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), extras));
+        assertEquals("Original song", session.getPlayer().getMediaMetadata().title.toString());
+        assertEquals("[00:01.00]First line", session.getSessionExtras().getString("vivomusicmix.extra.key.lyric"));
+        extras.put("_bakaOriginalTitle", "Next song");
+        service.setMetadata(service.createMediaMetadata("next", "Next lyric", null, "Artist", null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), extras));
+        assertEquals("Next song", session.getPlayer().getMediaMetadata().title.toString());
+        service.setMetadata(service.createMediaMetadata("video", "Video title", null, null, null,
+                120000L, null, true, null, null, null, null, extras));
+        assertEquals("Video title", session.getPlayer().getMediaMetadata().title.toString());
+    }
+
     @Test public void originBrowserReceivesItsProtocolRootAndInstalledCurrentItem() throws Exception {
         MediaSession.ControllerInfo caller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
                 OriginOsMediaAdapter.PACKAGE, 10, service.getApplicationInfo().uid + 100,

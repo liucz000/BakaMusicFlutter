@@ -49,6 +49,11 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
         }
         AudioServicePlugin.logMediaEvent("controller accepted: " + controller.getPackageName()
                 + "; trusted=" + controller.isTrusted());
+        if (OriginOsMediaAdapter.isSystemController(service, controller)) {
+            // Normalize before accepting the first connection: Origin Player
+            // caches the first title for a media ID and ignores later changes.
+            service.sessionPlayer.useOriginTitles();
+        }
         return Futures.immediateFuture(new MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(service.availableSessionCommands())
                 .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS).build());

@@ -111,6 +111,11 @@ void main() {
       await service.setEnabled(false);
       expect(handler.mediaItem.value!.title, '原歌名');
       expect(
+        handler.mediaItem.value!.extras!['_bakaOriginLyric'],
+        '[00:01.000]System lyric',
+      );
+      expect(lyricRequests, 1);
+      expect(
         (await SharedPreferences.getInstance()).getBool(
           BluetoothLyricService.preferenceKey,
         ),
@@ -119,11 +124,17 @@ void main() {
       pending = Completer<LyricText>();
       await service.setEnabled(true);
       await Future<void>.delayed(Duration.zero);
-      expect(lyricRequests, 3);
+      expect(lyricRequests, 1);
+      expect(handler.mediaItem.value!.title, '本地歌词');
+      // A source refresh can complete while title lyrics are disabled.
+      player.lyricSourceRevision.value++;
+      await Future<void>.delayed(Duration.zero);
+      expect(lyricRequests, 2);
       await service.setEnabled(false);
       pending.complete(
         LyricText(
           rawLrc: '',
+          systemLrc: '[00:01.00]Refreshed system lyric',
           parsedLines: [
             LyricLine(startTime: const Duration(seconds: 1), text: '迟到旧歌词'),
           ],
@@ -131,6 +142,10 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 250));
       expect(handler.mediaItem.value!.title, '原歌名');
+      expect(
+        handler.mediaItem.value!.extras!['_bakaOriginLyric'],
+        '[00:01.00]Refreshed system lyric',
+      );
       expect(audio.source, same(originalSource));
       expect(audio.plays, 0);
       expect(audio.seeks, 0);
