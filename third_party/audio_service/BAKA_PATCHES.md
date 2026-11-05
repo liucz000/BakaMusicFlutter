@@ -407,3 +407,16 @@ and passed signature verification; ZIP inspection confirms arm64-v8a is its
 only packaged native ABI. Plain target-platform selection alone left other
 ABIs' dependency libraries in the universal package, so that output is not
 the manual-test deliverable.
+
+## Local lyric adapter preserves system LRC (2026-11-05)
+
+LocalMediaResolver reconstructed LyricText without the systemLrc field already
+returned by Rust. App lyrics used parsedLines successfully, but every local
+track's OEM full-lyric payload was empty. Preserve systemLrc through this thin
+adapter. The regression reads an actual sidecar through the native local
+library and RustBridge, rather than mocking a prepopulated LyricText result.
+
+Validation: 5 local playback, shared lyric startup and Origin handler tests
+passed after refreshing the stale October host FFI DLL from current Rust;
+the old DLL did not expose the newer local systemLrc field. No Rust source
+change was needed. OriginOS device display remains awaiting verification.

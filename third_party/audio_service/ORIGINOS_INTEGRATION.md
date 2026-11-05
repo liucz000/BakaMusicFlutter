@@ -412,6 +412,12 @@ metadata capabilities; originSupport=479; originLyricChars=1234
 
 字符数仅表示准备发布的全文长度，不记录歌词正文，也不代表接收端确认。主机测试观察 Media3 经 legacy 兼容层对 Android `MediaSession.setExtras` 的实际调用，覆盖不调用 `onPostConnect` 的晚连接、重复连接合并和切歌后使用最新歌词。Robolectric 的系统控制器不会真实分发远端回调，不能把该主机测试写成 OEM 真机送达证明。
 
+### 8.6 本地歌曲的全文歌词转接（2026-11-05）
+
+Rust 本地歌词解析已经返回 `systemLrc`，但 `LocalMediaResolver.resolveLyrics` 重新组装 `LyricText` 时曾漏传此字段。结果是应用内 `parsedLines` 正常，系统全文却为空，影响所有本地歌词而非仅首曲。现在本地适配器同时传递原文、解析行和 Rust 生成的系统 LRC；不在 Dart 重解析或拼接歌词。
+
+回归使用真实本地库、侧挂 LRC 和 Rust FFI，经 `RustBridge.getLyric` 与实际本地适配器检查 `systemLrc`，避免仅模拟返回已填好字段的 `LyricText` 而漏过这层错误。开启或关闭蓝牙标题歌词均不改变独立全文协议。应用内无歌词的歌曲不会因此获得额外歌词。
+
 <a id="notification"></a>
 
 ## 9. 普通通知栏与原子岛的位置关系

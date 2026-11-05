@@ -322,6 +322,7 @@ void main() {
       final localLyric = await bridge.getLyric(tracks.first);
       expect(localLyric.rawLrc, '[00:02.00]Local lyric');
       expect(localLyric.parsedLines, hasLength(1));
+      expect(localLyric.systemLrc, contains('[00:02.00]Local lyric'));
       await lyricFile.writeAsString('[00:03.00]Changed lyric');
       expect(
         (await bridge.getLyric(tracks.first)).rawLrc,
