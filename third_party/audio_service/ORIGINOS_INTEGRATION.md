@@ -394,6 +394,24 @@ Rust 因此固定输出百分之一秒：
 
 主机回归覆盖晚连接前后的标题、Media3 到系统兼容 metadata 的实际转换、同曲逐句更新、切歌、MV 隔离，以及开关切换和关闭期间全文请求完成。OriginOS 真机仍需验证冷启动首曲、切歌和开关切换，主机回归不等于设备验证。
 
+### 8.5 首曲全文歌词的晚连接补发（2026-11-05）
+
+标题初始化修复后，首曲仍可能没有第二行歌词。用户新日志中，首曲歌词请求先成功，随后才出现 OEM 浏览器连接。仅有 `Lyrics resolved` 不能证明全文已经送达系统端。
+
+检查 Media3 1.11.1 源码发现：`MediaSessionServiceLegacyStub.onGetRoot` 调用连接回调并登记旧版浏览器，但没有调用 `onPostConnect`；只有后续旧版传输命令创建控制器等路径才会调用它。原先把延迟补发放在 `onPostConnect`，无法覆盖“只连接浏览器、尚未发出传输命令”的首曲场景。17.0.9.5 的 `b0$a.a` 注册回调后读取曲目信息，却不读取初始歌词 extras；`b0$b.c` 的 DEX 仍通过 `onExtrasChanged` 接收全文。静态路径与日志时序一致，真机原因仍需复测闭环。
+
+现在从通过系统包身份校验的连接入口安排一次约 1 秒后的补发，不依赖 `onPostConnect`。重复连接合并为一个待执行任务；任务执行时读取**当时最新的**会话 extras，不捕获旧曲歌词；服务已销毁或重建时跳过。原先真实标题与独立全文歌词的分工保持不变，不恢复逐句修改 OEM 标题的旁路。
+
+英文诊断保持 `platform/BakaMediaSession` 原有格式：
+
+```text
+OriginOS lyric replay scheduled; delayMs=1000
+OriginOS lyric replay; chars=1234
+metadata capabilities; originSupport=479; originLyricChars=1234
+```
+
+字符数仅表示准备发布的全文长度，不记录歌词正文，也不代表接收端确认。主机测试观察 Media3 经 legacy 兼容层对 Android `MediaSession.setExtras` 的实际调用，覆盖不调用 `onPostConnect` 的晚连接、重复连接合并和切歌后使用最新歌词。Robolectric 的系统控制器不会真实分发远端回调，不能把该主机测试写成 OEM 真机送达证明。
+
 <a id="notification"></a>
 
 ## 9. 普通通知栏与原子岛的位置关系

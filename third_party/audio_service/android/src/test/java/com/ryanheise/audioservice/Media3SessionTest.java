@@ -28,9 +28,17 @@ import org.robolectric.android.controller.ServiceController;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 36, manifest = Config.NONE)
+@Config(sdk = 36, manifest = Config.NONE, shadows = Media3SessionTest.RecordingMediaSession.class)
 @SuppressWarnings("deprecation")
 public class Media3SessionTest {
+    @org.robolectric.annotation.Implements(android.media.session.MediaSession.class)
+    public static class RecordingMediaSession extends org.robolectric.shadows.ShadowMediaSession {
+        static final List<Bundle> extrasWrites = new ArrayList<>();
+        // Robolectric's MediaController shadow doesn't deliver system callbacks.
+        // Observe the real Media3 -> legacy -> framework write instead.
+        @org.robolectric.annotation.Implementation
+        protected void setExtras(Bundle extras) { extrasWrites.add(new Bundle(extras)); }
+    }
     public static class TestService extends AudioService {
         @Override protected void initializeFlutterEngine() {}
         @Override int getResourceId(String name) { return android.R.drawable.ic_media_play; }
@@ -40,6 +48,7 @@ public class Media3SessionTest {
     private MediaLibraryService.MediaLibrarySession session;
     private final List<String> calls = new ArrayList<>();
     @Before public void setUp() {
+        RecordingMediaSession.extrasWrites.clear();
         lifecycle = Robolectric.buildService(TestService.class).create();
         service = lifecycle.get();
         session = service.onGetSession(null);
@@ -391,5 +400,56 @@ public class Media3SessionTest {
                 120000L, null, true, null, null, null, RatingCompat.newHeartRating(false), null));
         assertEquals("", session.getSessionExtras().getString("vivomusicmix.extra.key.lyric"));
         assertEquals("next", session.getSessionExtras().getString("vivomusicmix.extra.key.meidia_id"));
+    }
+
+    private MediaSession.ControllerInfo installedOriginController() {
+        android.content.pm.PackageInfo pkg = new android.content.pm.PackageInfo();
+        pkg.packageName = OriginOsMediaAdapter.PACKAGE;
+        pkg.applicationInfo = new android.content.pm.ApplicationInfo();
+        pkg.applicationInfo.packageName = pkg.packageName;
+        pkg.applicationInfo.uid = 12345;
+        pkg.applicationInfo.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM;
+        Shadows.shadowOf(service.getPackageManager()).installPackage(pkg);
+        return MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                pkg.packageName, 10, 12345, 1, 1, true, Bundle.EMPTY, true);
+    }
+
+    @Test public void lateLegacyBrowserReplaysLyricsToPlatformWithoutPostConnect() throws Exception {
+        service.setMetadata(service.createMediaMetadata("song", "Song", null, null, null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false),
+                java.util.Collections.singletonMap(OriginOsMediaAdapter.LYRIC, "[00:01.00]First line")));
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        assertTrue(callback.onConnectAsync(session, installedOriginController()).get().isAccepted);
+        // Start observing after acceptance: the OEM doesn't read initial extras,
+        // and Media3's legacy browser path never invokes onPostConnect.
+        List<Bundle> received = RecordingMediaSession.extrasWrites;
+        received.clear();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(999));
+        assertTrue(received.isEmpty());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1));
+        assertEquals(1, received.size());
+        assertEquals("song", received.get(0).getString("vivomusicmix.extra.key.meidia_id"));
+        assertEquals("[00:01.00]First line", received.get(0).getString("vivomusicmix.extra.key.lyric"));
+    }
+
+    @Test public void connectionReplayCoalescesAndReadsCurrentLyricsInsteadOfCapturedSong() throws Exception {
+        Media3SessionCallback callback = new Media3SessionCallback(service);
+        MediaSession.ControllerInfo origin = installedOriginController();
+        callback.onConnectAsync(session, origin).get();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
+        callback.onConnectAsync(session, origin).get();
+        service.setMetadata(service.createMediaMetadata("next", "Next", null, null, null,
+                120000L, null, true, null, null, null, RatingCompat.newHeartRating(false),
+                java.util.Collections.singletonMap(OriginOsMediaAdapter.LYRIC, "[00:01.00]New lyrics")));
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        List<Bundle> received = RecordingMediaSession.extrasWrites;
+        received.clear();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
+        assertTrue(received.isEmpty());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
+        assertEquals(1, received.size());
+        assertEquals("next", received.get(0).getString("vivomusicmix.extra.key.meidia_id"));
+        assertEquals("[00:01.00]New lyrics", received.get(0).getString("vivomusicmix.extra.key.lyric"));
     }
 }

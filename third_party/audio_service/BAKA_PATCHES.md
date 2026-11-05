@@ -377,3 +377,33 @@ Validation: 31 Android service tests and 28 targeted Flutter tests passed;
 targeted Dart analysis reported no issues. The release APK built and passed
 apksigner verification. The initial host run could not write temporary files
 because C: was full; rerunning with task-local temporary storage on D: passed.
+
+## Origin Player legacy-browser lyric replay (2026-11-05)
+
+Media3 1.11.1's MediaSessionServiceLegacyStub.onGetRoot accepts a legacy browser
+without invoking onPostConnect. The previous replay hook therefore missed a
+late browser-only connection when the first song's full lyrics were published
+before Origin Player registered its callback. The OEM callback does not read
+initial session extras; its DEX consumes subsequent onExtrasChanged events.
+
+Schedule the bounded one-second replay from the verified system controller's
+accepted connection instead. Coalesce reconnects and read the current extras
+when executing, so neither a next song nor a video transition resurrects
+captured music lyrics. Ignore a service that has been destroyed or replaced.
+Retain the real-title fix and independent full-lyric lifecycle. English event
+diagnostics record scheduling, replay and payload length without lyric content.
+
+Regression tests observe actual Media3-to-framework setExtras writes. This
+avoids the former gap of asserting only Media3's in-memory extras; Robolectric
+still does not prove remote OEM callbacks or on-device lyric display.
+
+Validation: all 33 Android service tests passed. The added browser-only replay
+test fails against the previous callback implementation (expected one framework
+extras write, observed zero), then passes with this fix. Device verification
+of cold-start first-song lyrics remains pending.
+
+The release test APK built with `--target-platform android-arm64 --split-per-abi`
+and passed signature verification; ZIP inspection confirms arm64-v8a is its
+only packaged native ABI. Plain target-platform selection alone left other
+ABIs' dependency libraries in the universal package, so that output is not
+the manual-test deliverable.

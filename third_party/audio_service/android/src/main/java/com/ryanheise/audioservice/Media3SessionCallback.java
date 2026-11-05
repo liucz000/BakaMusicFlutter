@@ -26,17 +26,25 @@ import java.util.List;
 @SuppressWarnings("deprecation")
 final class Media3SessionCallback implements MediaLibrarySession.Callback {
     private final AudioService service;
+    private final android.os.Handler lyricReplayHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable lyricReplay;
 
     Media3SessionCallback(AudioService service) { this.service = service; }
 
-    @Override
-    public void onPostConnect(MediaSession session, MediaSession.ControllerInfo controller) {
-        if (!OriginOsMediaAdapter.PACKAGE.equals(controller.getPackageName())) return;
-        // Origin Player listens for onExtrasChanged but doesn't read the initial
-        // extras in onConnected. Replay once after its callback is registered.
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            if (AudioService.instance == service) session.setSessionExtras(session.getSessionExtras());
-        }, 1000);
+    private void scheduleLyricReplay(MediaSession session) {
+        if (lyricReplay != null) lyricReplayHandler.removeCallbacks(lyricReplay);
+        // Legacy MediaBrowser connections do not call onPostConnect. Schedule
+        // from the accepted connection, then read CURRENT extras at execution
+        // so a track change cannot replay the previous song's lyrics.
+        lyricReplay = () -> {
+            if (AudioService.instance != service) return;
+            Bundle extras = session.getSessionExtras();
+            session.setSessionExtras(extras);
+            String text = extras.getString("vivomusicmix.extra.key.lyric", "");
+            AudioServicePlugin.logMediaEvent("OriginOS lyric replay; chars=" + text.length());
+        };
+        lyricReplayHandler.postDelayed(lyricReplay, 1000);
+        AudioServicePlugin.logMediaEvent("OriginOS lyric replay scheduled; delayMs=1000");
     }
     @Override
     public ListenableFuture<MediaSession.ConnectionResult> onConnectAsync(
@@ -53,6 +61,7 @@ final class Media3SessionCallback implements MediaLibrarySession.Callback {
             // Normalize before accepting the first connection: Origin Player
             // caches the first title for a media ID and ignores later changes.
             service.sessionPlayer.useOriginTitles();
+            scheduleLyricReplay(session);
         }
         return Futures.immediateFuture(new MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(service.availableSessionCommands())

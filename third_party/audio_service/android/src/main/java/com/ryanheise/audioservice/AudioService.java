@@ -752,7 +752,8 @@ public class AudioService extends MediaLibraryService {
         mediaSession.setSessionExtras(lyric);
         Bundle capabilities = sessionPlayer.getMediaMetadata().extras;
         AudioServicePlugin.logMediaEvent("metadata capabilities; originSupport="
-                + (capabilities == null ? 0 : capabilities.getLong(OriginOsMediaAdapter.SUPPORT_EVENT)));
+                + (capabilities == null ? 0 : capabilities.getLong(OriginOsMediaAdapter.SUPPORT_EVENT))
+                + "; originLyricChars=" + lyric.getString("vivomusicmix.extra.key.lyric", "").length());
         updateNotification();
     }
 
