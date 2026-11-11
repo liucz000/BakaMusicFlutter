@@ -27,6 +27,10 @@ class Track {
   final Object? id;
 
   final String title;
+  String get lyricSearchKeyword => [
+    artists.join(' / '),
+    title,
+  ].map((part) => part.trim()).where((part) => part.isNotEmpty).join(' - ');
   final List<String> artists;
   final String? album;
   final int? durationMs;

@@ -8,6 +8,13 @@ Online discovery supports plugin-owned daily picks. QQ plugin 1.3.0 obtains a us
 
 ### Your library. Your lyrics. Your listening space.
 
+Lyric search defaults to `artist - title`, preserving spaces in both fields.
+Plugins declaring lyric search may accept `search(query, page, 'lyric', context)`;
+the optional context contains `title`, `artist`, and known `durationMs` in milliseconds.
+Only same-platform searches include `musicItem` with `id`, `hash`, `kg_song_id`
+and `album_audio_id`. Cross-platform searches receive text and duration only;
+legacy music-search providers retain their three-argument contract.
+
 A music player built with Flutter and Rust, bringing local collections,
 expressive lyrics and optional plugin-powered discovery into one experience.
 

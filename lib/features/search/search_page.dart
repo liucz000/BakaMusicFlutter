@@ -37,6 +37,7 @@ class SearchPage extends StatefulWidget {
     this.initialQuery,
     this.selectCover = false,
     this.selectLyric = false,
+    this.lyricTarget,
     this.navigationAction,
   });
   final EdgeInsets padding;
@@ -44,6 +45,7 @@ class SearchPage extends StatefulWidget {
   final String? initialQuery;
   final bool selectCover;
   final bool selectLyric;
+  final Track? lyricTarget;
   final Widget? navigationAction;
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -141,10 +143,13 @@ class _SearchPageState extends State<SearchPage> {
       _kind = SearchKind.music;
     }
     _pluginsChanged(request: request);
-    if (widget.initialQuery != null) {
-      _query.text = widget.initialQuery!;
+    final initialQuery =
+        widget.initialQuery ??
+        (widget.selectLyric ? widget.lyricTarget?.lyricSearchKeyword : null);
+    if (initialQuery != null) {
+      _query.text = initialQuery;
       _searchActive = true;
-      await _search(word: widget.initialQuery, request: request);
+      await _search(word: initialQuery, request: request);
     }
   }
 
@@ -339,6 +344,7 @@ class _SearchPageState extends State<SearchPage> {
         kind,
         _page + 1,
         forLyrics: widget.selectLyric,
+        lyricTarget: widget.lyricTarget,
         workspacePermit: permit,
       );
       if (!mounted || !request.current || gen != _generation) return;

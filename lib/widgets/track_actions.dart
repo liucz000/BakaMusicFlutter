@@ -534,10 +534,12 @@ class _TrackSearchPageState extends State<_TrackSearchPage> {
       content: (padding) => SearchPage(
         padding: padding,
         snackbarHost: _snackbar,
-        initialQuery: '${widget.track.title} ${widget.track.artists.join(' ')}'
-            .trim(),
+        initialQuery: widget.selectCover
+            ? '${widget.track.title} ${widget.track.artists.join(' ')}'.trim()
+            : widget.track.lyricSearchKeyword,
         selectCover: widget.selectCover,
         selectLyric: !widget.selectCover,
+        lyricTarget: widget.selectCover ? null : widget.track,
       ),
     );
   }

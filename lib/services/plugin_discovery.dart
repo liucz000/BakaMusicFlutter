@@ -455,6 +455,7 @@ class PluginDiscovery {
     SearchKind kind,
     int page, {
     bool forLyrics = false,
+    Track? lyricTarget,
     Map<String, dynamic>? workspacePermit,
   }) async => DiscoveryResult.parse(
     await bridge.callEntry(platform, 'search', [
@@ -475,6 +476,19 @@ class PluginDiscovery {
                     false)
           ? 'musicSheet'
           : kind.key,
+      if (forLyrics && _declaresLyricSearch(platform) && lyricTarget != null)
+        {
+          'title': lyricTarget.title,
+          'artist': lyricTarget.artists.join(' / '),
+          if (lyricTarget.durationMs != null && lyricTarget.durationMs! > 0)
+            'durationMs': lyricTarget.durationMs,
+          if (lyricTarget.platform == platform)
+            'musicItem': {
+              'id': lyricTarget.id,
+              for (final key in ['hash', 'kg_song_id', 'album_audio_id'])
+                if (lyricTarget.raw[key] != null) key: lyricTarget.raw[key],
+            },
+        },
     ], workspacePermit: workspacePermit),
   );
   String? hotMethod(String platform) {

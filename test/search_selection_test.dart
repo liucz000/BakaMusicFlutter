@@ -47,8 +47,10 @@ void main() {
       'Lyrics': ['lyric'],
     }.entries) {
       await bridge.importPlugin('${entry.key}.js', '''
+let lastContext;
 module.exports={platform:'${entry.key}',supportedSearchType:${jsonEncode(entry.value)},
-search:async(q,p,type)=>({isEnd:true,data:[{id:q+type,title:q+':'+type+':${entry.key}'}]}),
+search:async(q,p,type,context)=>{lastContext=context;return {isEnd:true,data:[{id:q+type,title:q+':'+type+':${entry.key}',searchContext:context}]};},
+getMusicInfo:async()=>({context:lastContext}),
 getLyric:async(track)=>({rawLrc:'[00:01.00]'+track.title})};
 ''');
     }
@@ -66,18 +68,23 @@ search:async()=>({isEnd:true,data:[]}),
 getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
 ''');
   });
-  Widget view({String? query, bool cover = false, bool lyrics = false}) =>
-      MiuixSystemTheme(
-        child: MaterialApp(
-          home: SearchPage(
-            padding: EdgeInsets.zero,
-            snackbarHost: MiuixSnackbarHostState(),
-            initialQuery: query,
-            selectCover: cover,
-            selectLyric: lyrics,
-          ),
-        ),
-      );
+  Widget view({
+    String? query,
+    bool cover = false,
+    bool lyrics = false,
+    Track? target,
+  }) => MiuixSystemTheme(
+    child: MaterialApp(
+      home: SearchPage(
+        padding: EdgeInsets.zero,
+        snackbarHost: MiuixSnackbarHostState(),
+        initialQuery: query,
+        selectCover: cover,
+        selectLyric: lyrics,
+        lyricTarget: target,
+      ),
+    ),
+  );
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
       await tester.runAsync(
@@ -137,6 +144,69 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
     },
   );
 
+  test('lyric search carries milliseconds and only same-platform song identity through the runtime', () async {
+    final discovery = PluginDiscovery(bridge);
+    final target = Track(
+      platform: 'Lyrics',
+      id: '123',
+      title: 'My Heart Will Go On',
+      artists: ['Celine Dion'],
+      durationMs: 273456,
+      raw: {
+        'hash': 'ABCDEF',
+        'album_audio_id': '123',
+        'privateToken': 'hidden',
+      },
+    );
+    expect(target.lyricSearchKeyword, 'Celine Dion - My Heart Will Go On');
+    final same = await discovery.search(
+      'Lyrics',
+      target.lyricSearchKeyword,
+      SearchKind.music,
+      1,
+      forLyrics: true,
+      lyricTarget: target,
+    );
+    final context = same.items.single['searchContext'] as Map;
+    expect(context['durationMs'], 273456);
+    expect(context['artist'], 'Celine Dion');
+    expect(context['musicItem'], {
+      'id': '123',
+      'hash': 'ABCDEF',
+      'album_audio_id': '123',
+    });
+    final other = Track(
+      platform: 'Songs',
+      id: '999',
+      title: target.title,
+      artists: target.artists,
+      durationMs: target.durationMs,
+      raw: target.raw,
+    );
+    final cross = await discovery.search(
+      'Lyrics',
+      other.lyricSearchKeyword,
+      SearchKind.music,
+      1,
+      forLyrics: true,
+      lyricTarget: other,
+    );
+    expect(cross.items.single['searchContext'], {
+      'title': target.title,
+      'artist': 'Celine Dion',
+      'durationMs': 273456,
+    });
+    final legacy = await discovery.search(
+      'Songs',
+      other.lyricSearchKeyword,
+      SearchKind.music,
+      1,
+      forLyrics: true,
+      lyricTarget: other,
+    );
+    expect(legacy.items.single['searchContext'], isNull);
+  });
+
   test(
     'associated lyrics and LRC export restore to the default source',
     () async {
@@ -190,6 +260,57 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
     expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'lyric target initializes artist - title and forwards context from the page',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      final previous = prefs.getString('search.lyricSelection.v1');
+      addTearDown(() async {
+        if (previous == null) {
+          await prefs.remove('search.lyricSelection.v1');
+        } else {
+          await prefs.setString('search.lyricSelection.v1', previous);
+        }
+      });
+      tester.view.physicalSize = const Size(390, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final target = Track(
+        platform: 'Lyrics',
+        id: '123',
+        title: 'My Heart Will Go On',
+        artists: ['Celine Dion'],
+        durationMs: 273456,
+      );
+      await tester.pumpWidget(view(lyrics: true, target: target));
+      await settle(tester);
+      final inputs = tester.widgetList<EditableText>(find.byType(EditableText));
+      expect(
+        inputs.any(
+          (input) => input.controller.text == target.lyricSearchKeyword,
+        ),
+        isTrue,
+      );
+      // Lyrics is the third source; switch through the same platform tabs as users.
+      await tester.tap(find.byKey(const ValueKey('search-tab-Lyrics')));
+      await settle(tester);
+      expect(
+        find.textContaining('Celine Dion - My Heart Will Go On:lyric:Lyrics'),
+        findsOneWidget,
+      );
+      final captured = await tester.runAsync(
+        () => bridge.callEntry('Lyrics', 'getMusicInfo', []),
+      );
+      expect((captured as Map)['context'], {
+        'title': target.title,
+        'artist': 'Celine Dion',
+        'durationMs': 273456,
+        'musicItem': {'id': '123'},
+      });
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('lyric selection returns a source without playing the result', (
     tester,
