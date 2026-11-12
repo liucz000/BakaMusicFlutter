@@ -1,0 +1,16 @@
+[package]
+name = "baka-dtsx-stream"
+description = "Bounded original-source DTS UHD PCM streaming"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+certified-seek = ["baka-dtsx-core/seek-research"]
+playback = ["certified-seek"]
+
+[dependencies]
+baka-dtsx-core.workspace = true
+baka-dtsx-container.workspace = true

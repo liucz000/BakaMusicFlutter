@@ -2,6 +2,7 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod ac4;
+mod dtsx;
 mod flac;
 pub mod local_alac;
 mod original;
@@ -41,6 +42,7 @@ enum Decoder {
     Original(original::Layout),
     Relay,
     Ac4(ac4::Pending),
+    Dtsx(dtsx::Layout),
     Qmc(Qmc2Decoder),
     Flac(flac::Layout),
     Vorbis(vorbis::Layout),
@@ -784,6 +786,8 @@ async fn serve(
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Ac4(pending) = &session.decoder {
             ac4::stream(shared.clone(), session.clone(), pending.clone(), start, end).await
+        } else if let Decoder::Dtsx(layout) = &session.decoder {
+            dtsx::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Vorbis(layout) = &session.decoder {
             vorbis::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else {
@@ -869,7 +873,11 @@ fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
         Decoder::Relay => return Err("Relay audio uses its original HTTP response".into()),
-        Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => {
+        Decoder::Original(_)
+        | Decoder::Flac(_)
+        | Decoder::Vorbis(_)
+        | Decoder::Ac4(_)
+        | Decoder::Dtsx(_) => {
             return Err("Decoded audio uses the PCM worker".into());
         }
         Decoder::Qmc(_) => (Vec::new(), start, end, start),
@@ -917,7 +925,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) => unreachable!("Local audio uses its native worker"),
+                Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) => unreachable!("Local audio uses its native worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

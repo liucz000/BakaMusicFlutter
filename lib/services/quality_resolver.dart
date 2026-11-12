@@ -51,6 +51,7 @@ class QualityResolver {
     'atmos_plus': '空间音频 Atmos 2.0',
     'atmos': '空间音频 Atmos',
     'dolby': '空间音频 Dolby',
+    'dts': '空间音频 DTS:X',
     'vinyl': '无损音质 Vinyl',
     'hires': '无损音质 Hires',
     'flac24bit': '无损音质 FLAC Hires',

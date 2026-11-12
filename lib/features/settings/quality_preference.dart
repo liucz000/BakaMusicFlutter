@@ -21,6 +21,7 @@ class QualityPreference extends StatelessWidget {
     'atmos_plus': 'Atmos 2.0',
     'atmos': 'Atmos',
     'dolby': 'Dolby',
+    'dts': 'DTS:X',
     'vinyl': 'Vinyl',
     'hires': 'Hires',
     'flac24bit': 'FLAC Hires',

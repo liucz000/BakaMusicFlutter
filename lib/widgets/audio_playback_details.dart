@@ -122,6 +122,7 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     final converted =
         source['pcmChannels'] != null ||
         source['decoder'] == 'baka-ac4-rust' ||
+        source['decoder'] == 'baka-dtsx-rust' ||
         source['decoder'] == 'rust-flac-pcm' ||
         source['decoder'] == 'rust-vorbis-pcm';
     final info = Map<String, dynamic>.of(source);

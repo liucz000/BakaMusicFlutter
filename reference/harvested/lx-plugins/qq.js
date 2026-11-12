@@ -68,6 +68,7 @@ const qualityLevels = {
   "hires": "hires",
   "atmos": "atmos",
   "atmos_plus": "atmos_plus",
+  "dts": "dts",
   "master": "master",
 };
 
@@ -86,6 +87,9 @@ function parseQualities(file) {
   }
   if (file.size_hires && file.size_hires !== 0) {
     qualities['hires'] = { size: file.size_hires, bitrate: 1536000 };
+  }
+  if (Number(file.size_dts) > 0) {
+    qualities['dts'] = { size: file.size_dts };
   }
   if (file.size_new && file.size_new[0] !== 0) {
     qualities['master'] = { size: file.size_new[0], bitrate: 2304000 };
@@ -1076,7 +1080,7 @@ module.exports = {
   srcUrl: UPDATE_URL,
   cacheControl: "no-cache",
   primaryKey: ["id", "songmid"],
-  supportedQualities: ["128k", "320k", "flac", "flac24bit", "hires", "atmos", "atmos_plus", "master"],
+  supportedQualities: ["128k", "320k", "flac", "flac24bit", "hires", "atmos", "atmos_plus", "master", "dts"],
   hints: {
     importMusicSheet: [
       "QQ音乐APP：自建歌单-分享-分享到微信好友/QQ好友；然后点开并复制链接，直接粘贴即可",

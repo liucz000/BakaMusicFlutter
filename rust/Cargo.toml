@@ -10,6 +10,9 @@ members = [
     "crates/baka-crypto",
     "crates/baka-proxy",
     "crates/baka-ac4-core",
+    "crates/baka-dtsx-core",
+    "crates/baka-dtsx-container",
+    "crates/baka-dtsx-stream",
 ]
 
 
@@ -35,6 +38,9 @@ publish = false
 [workspace.dependencies]
 baka-original-io = { path = "crates/baka-original-io" }
 baka-ac4-core = { path = "crates/baka-ac4-core" }
+baka-dtsx-core = { path = "crates/baka-dtsx-core" }
+baka-dtsx-container = { path = "crates/baka-dtsx-container" }
+baka-dtsx-stream = { path = "crates/baka-dtsx-stream" }
 baka-logging = { path = "crates/baka-logging" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
 baka-core = { path = "crates/baka-core" }

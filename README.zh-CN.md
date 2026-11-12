@@ -230,6 +230,7 @@ Flutter 负责文字排版、绘制、布局和手势；Rust 负责原生数据�
 - **flutter_miuix / compose-miuix-ui**：界面组件与适配的视觉元素。
 - **just_audio / audio_service**：音频播放与后台媒体集成。
 - **[baka-ac4](https://github.com/Zencok/baka-ac4)**：原生 AC-4 解码。
+- **baka-dtsx**：原生 DTS UHD 解码与有界 PCM 流式播放，当前输出为双声道下混。
 - **QuickJS、Symphonia 与 OpenCC**：嵌入式运行时、音频与文本处理。
 
 来源与许可位置见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及各组件附带的声明。

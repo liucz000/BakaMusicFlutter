@@ -78,6 +78,8 @@ Third-party components retain their own licenses; see [License](#license).
 - Light and dark themes, configurable wallpaper, and custom in-app branding.
 - Playback quality preferences, queue controls, sleep timer and background
   playback with system media controls.
+- DTS:X source quality appears below Dolby. Supported DTS UHD sources use the
+  native Rust decoder and bounded PCM streaming, currently with stereo downmix.
 - Backup and restore, including WebDAV support.
 
 ### Optional online discovery

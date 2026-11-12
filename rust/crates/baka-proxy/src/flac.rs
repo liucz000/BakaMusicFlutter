@@ -138,7 +138,9 @@ impl MediaProxy {
         let source = if apple && ac4_container {
             // Unsupported fallback metadata must not prevent a capable system
             // decoder from trying the original source.
-            self.prepare_ac4(source.clone(), None).await.unwrap_or(source)
+            self.prepare_ac4(source.clone(), None)
+                .await
+                .unwrap_or(source)
         } else {
             source
         };
@@ -174,7 +176,9 @@ impl MediaProxy {
         // round trip to FLAC/Vorbis sources that are already supported here.
         if apple
             && (probe.get(4..8) == Some(b"ftyp")
-                || probe.get(..2).is_some_and(|h| h == [0xac, 0x40] || h == [0xac, 0x41]))
+                || probe
+                    .get(..2)
+                    .is_some_and(|h| h == [0xac, 0x40] || h == [0xac, 0x41]))
         {
             return Ok(self
                 .prepare_ac4(source.clone(), Some((probe, total)))
@@ -226,6 +230,7 @@ pub(super) struct RemoteReader {
     window_start: u64,
     window: Vec<u8>,
     response: Option<reqwest::Response>,
+    expected_etag: Option<HeaderValue>,
 }
 
 impl RemoteReader {
@@ -246,7 +251,12 @@ impl RemoteReader {
             window_start: 0,
             window: Vec::new(),
             response: None,
+            expected_etag: None,
         }
+    }
+
+    pub(super) fn pin_etag(&mut self, etag: Option<HeaderValue>) {
+        self.expected_etag = etag;
     }
 }
 
@@ -287,6 +297,9 @@ impl Read for RemoteReader {
                                     &self.session.src, &self.session.headers, start, start + size - 1).await?;
                                 if total != self.total || skip != 0 {
                                     return Err("PCM origin changed length or ignored Range".to_owned());
+                                }
+                                if self.expected_etag.as_ref().is_some_and(|etag| response.headers().get("etag") != Some(etag)) {
+                                    return Err("PCM origin entity changed".to_owned());
                                 }
                                 self.response = Some(response);
                             }

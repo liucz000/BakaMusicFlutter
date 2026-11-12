@@ -1,0 +1,7 @@
+[package]
+name = "baka-dtsx-container"
+description = "Bounded DTS UHD MP4 indexing and timeline mapping"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false

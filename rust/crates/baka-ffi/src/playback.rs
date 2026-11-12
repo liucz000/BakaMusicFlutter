@@ -418,7 +418,9 @@ impl Request<'_> {
                         continue;
                     }
                     let started = Instant::now();
-                    let prepared = if self.software_flac
+                    let dtsx = source["quality"].as_str().unwrap_or(&quality) == "dts";
+                    let prepared = if dtsx
+                        || self.software_flac
                         || baka_proxy::MediaProxy::needs_proxy(&source)
                         || !self.guard.cache_scope().is_null()
                     {
@@ -429,6 +431,7 @@ impl Request<'_> {
                             .await
                         {
                             Ok(proxy) => match proxy.resolve(source).await {
+                                Ok(source) if dtsx => proxy.prepare_dtsx_playback(source).await,
                                 Ok(source) if self.software_flac => {
                                     proxy.prepare_playback(source).await
                                 }
@@ -658,7 +661,8 @@ mod tests {
     #[test]
     fn policy_preserves_quality_order_and_duration_contract() {
         assert_eq!(ladder("320k"), ["320k", "192k", "128k", "96k"]);
-        assert_eq!(ladder("custom").len(), 13);
+        assert_eq!(ladder("custom").len(), ORDER.len() + 1);
+        assert_eq!(ladder("dolby")[..3], ["dolby", "dts", "vinyl"]);
         assert!(same_song(
             &json!({"duration":240}),
             &json!({"durationMs":250000})

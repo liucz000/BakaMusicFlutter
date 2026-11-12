@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 baka-original-io.workspace = true
 baka-ac4-core.workspace = true
+baka-dtsx-container.workspace = true
+baka-dtsx-stream = { workspace = true, features = ["certified-seek"] }
 baka-crypto.workspace = true
 baka-plugin-host.workspace = true
 axum = "0.8"

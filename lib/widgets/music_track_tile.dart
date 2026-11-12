@@ -27,6 +27,7 @@ String? trackQualityBadge(Track track) {
       'master',
       'vinyl',
       'dolby',
+      'dts',
       'atmos',
       'atmos_plus',
     }.contains,

@@ -295,49 +295,51 @@ void main() {
       source.dispose();
     },
   );
-  testWidgets(
-    'AC-4 intermediate float PCM never becomes encoded source bit depth',
-    (tester) async {
-      final source = ValueNotifier<Map<String, dynamic>>({
-        'stage': 'ready',
-        'codec': 'ac4',
-        'decoder': 'baka-ac4-rust',
-        'pcmBits': 32,
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: AudioPlaybackDetails(
-                source: source,
-                inspect: () async => {
-                  'backend': 'AVPlayer',
-                  'outputScope': 'audio-session',
-                  'itemReady': true,
-                  'inputMime': 'audio/raw',
-                  'inputChannels': 2,
-                  'inputSampleRate': 51200,
-                  'inputBits': 32,
-                  'sessionOutputChannels': 2,
-                  'sessionOutputSampleRate': 48000,
-                  'outputPortTypes': ['Speaker'],
-                },
+  for (final codec in ['ac4', 'dtsx']) {
+    testWidgets(
+      '$codec intermediate float PCM never becomes encoded source bit depth',
+      (tester) async {
+        final source = ValueNotifier<Map<String, dynamic>>({
+          'stage': 'ready',
+          'codec': codec,
+          'decoder': 'baka-$codec-rust',
+          'pcmBits': 32,
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AudioPlaybackDetails(
+                  source: source,
+                  inspect: () async => {
+                    'backend': 'AVPlayer',
+                    'outputScope': 'audio-session',
+                    'itemReady': true,
+                    'inputMime': 'audio/raw',
+                    'inputChannels': 2,
+                    'inputSampleRate': 51200,
+                    'inputBits': 32,
+                    'sessionOutputChannels': 2,
+                    'sessionOutputSampleRate': 48000,
+                    'outputPortTypes': ['Speaker'],
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(find.text('AC4'), findsOneWidget);
-      expect(find.text('PCM'), findsNothing);
-      expect(find.text('32 bit'), findsNothing);
-      expect(find.text('51.2 kHz'), findsNothing);
-      await tester.ensureVisible(find.text('技术信息'));
-      await tester.tap(find.text('技术信息'));
-      await tester.pumpAndSettle();
-      expect(find.text('2 声道 · 32 bit'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      source.dispose();
-    },
-  );
+        );
+        await tester.pump();
+        expect(find.text(codec.toUpperCase()), findsOneWidget);
+        expect(find.text('PCM'), findsNothing);
+        expect(find.text('32 bit'), findsNothing);
+        expect(find.text('51.2 kHz'), findsNothing);
+        await tester.ensureVisible(find.text('技术信息'));
+        await tester.tap(find.text('技术信息'));
+        await tester.pumpAndSettle();
+        expect(find.text('2 声道 · 32 bit'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        source.dispose();
+      },
+    );
+  }
 }

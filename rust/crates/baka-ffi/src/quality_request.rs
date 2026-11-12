@@ -1,11 +1,12 @@
 //! Desktop music-quality metadata normalization, kept outside Flutter UI.
 use baka_plugin_host::PluginHost;
 use serde_json::{Value, json};
-pub(crate) const ORDER: [&str; 12] = [
+pub(crate) const ORDER: [&str; 13] = [
     "master",
     "atmos_plus",
     "atmos",
     "dolby",
+    "dts",
     "vinyl",
     "hires",
     "flac24bit",
@@ -235,6 +236,10 @@ mod tests {
     }
     #[test]
     fn metadata_size_and_order() {
+        assert_eq!(
+            choices(&json!({"qualities":{"vinyl":{},"dts":{},"dolby":{}}}), &[]),
+            json!([{"value":"dolby","sizeText":""},{"value":"dts","sizeText":""},{"value":"vinyl","sizeText":""}])
+        );
         let track = json!({"qualities":{"96k":{"size":1048576},"flac":{"size":"10485760"},"320k":{}},"source":{"320k":{"size":"4.5 MB"}},"size":9999});
         assert_eq!(
             choices(&track, &[]),

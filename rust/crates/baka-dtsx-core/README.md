@@ -1,0 +1,15 @@
+# baka-dtsx-core
+
+Packet decoder and session API.
+
+`FrameParser` and `AceFrameParser` parse compressed units. `PcmDecoder` produces
+planar stereo PCM; `DecoderSession` adds fragmented-input buffering, output
+backpressure, EOF and source-bound checkpoints. Reuse instances and caller buffers.
+
+Supported output is 48 kHz stereo from the supported UHD Profile 2 full mixes.
+Reset or replace the session when changing sources. A sync packet alone does not
+restore filter, mixer, PRNG and limiter histories. Optional `seek-research` state
+helpers are used by the stream crate's certified reconstruction.
+The core performs no file/network access or audio-device output.
+
+See the [workspace README](../../README.md) for support limits and build commands.

@@ -1,4 +1,5 @@
 # Miscellaneous
+/.local/
 /signing/
 /android/key.properties
 *.jks

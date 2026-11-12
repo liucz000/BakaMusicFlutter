@@ -9,6 +9,7 @@ const lxQualityOrder = [
     "flac24bit",
     "hires",
     "vinyl",
+    "dts",
     "dolby",
     "atmos",
     "atmos_plus",

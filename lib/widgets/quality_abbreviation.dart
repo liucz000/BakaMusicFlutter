@@ -9,6 +9,7 @@ String qualityAbbreviation(String quality) =>
       'hires': 'HR',
       'vinyl': 'VN',
       'dolby': 'DB',
+      'dts': 'DTS:X',
       'atmos': 'AT',
       'atmos_plus': 'A+',
       'master': 'MS',

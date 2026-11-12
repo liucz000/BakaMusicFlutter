@@ -12,7 +12,9 @@ void main() {
       QualityPreference.shortLabels.keys,
       QualityResolver.qualityChoices.keys,
     );
-    expect(QualityPreference.shortLabels.values.toSet().length, 12);
+    expect(QualityPreference.shortLabels.values.toSet().length, 13);
+    final keys = QualityResolver.qualityChoices.keys.toList();
+    expect(keys[keys.indexOf('dolby') + 1], 'dts');
   });
 
   for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
@@ -61,16 +63,11 @@ void main() {
         find.text(QualityResolver.qualityChoices['master']!),
         findsOneWidget,
       );
-      await tester.tap(
-        find.text(QualityResolver.qualityChoices['atmos_plus']!),
-      );
+      await tester.tap(find.text(QualityResolver.qualityChoices['dts']!));
       await tester.pumpAndSettle();
-      expect(quality, 'atmos_plus');
-      expect(find.text('Atmos 2.0'), findsOneWidget);
-      expect(
-        find.text(QualityResolver.qualityChoices['atmos_plus']!),
-        findsNothing,
-      );
+      expect(quality, 'dts');
+      expect(find.text('DTS:X'), findsOneWidget);
+      expect(find.text(QualityResolver.qualityChoices['dts']!), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
