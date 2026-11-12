@@ -7,10 +7,14 @@ is created.
 
 `prepare_dtsx_playback()` accepts a supported original DTS UHD MP4 and produces
 48 kHz stereo float PCM. It restores complete history for seeks, preserves edit
-timing and handles byte-aligned HTTP ranges. HTTP sources require strong ETag,
-Range and stable length; original local files are read directly under scope
-leases and checked for size/mtime changes. A failed source follows the caller's
-existing quality fallback policy. Downloads keep their original format.
+timing and handles byte-aligned HTTP ranges. External HTTP sources require strong
+ETag, Range and stable length. Registered native QMC/CENC decryption sessions are
+retained as the PCM session's parent and use their existing source authorization;
+they do not require an ETag on the internal plaintext endpoint. Arbitrary loopback
+URLs receive the same validation as other external sources. Original local files
+are read directly under scope leases and checked for size/mtime changes. A failed
+source follows the caller's existing quality fallback policy. Downloads keep
+their original format.
 
 The `dts` quality label describes the requested source. Current output is stereo
 downmix, without object/HPX rendering or a guarantee of hardware spatial output.

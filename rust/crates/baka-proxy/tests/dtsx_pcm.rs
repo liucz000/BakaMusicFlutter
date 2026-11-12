@@ -254,3 +254,114 @@ async fn real_source_ranges_match_frozen_pcm() {
         assert_eq!(&output[..], &pcm[offset..offset + count]);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_qmc_mp4_decodes_through_owned_session_without_etag() {
+    use axum::{
+        Router,
+        http::{HeaderMap, StatusCode},
+        routing::get,
+    };
+    use baka_crypto::{Qmc2Decoder, decrypt_ekey};
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../baka-crypto/tests/vectors.json")).unwrap();
+    let row = vectors["qmc2"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["key"] == "mapl-medium")
+        .unwrap();
+    let key = decrypt_ekey(row["ekey"].as_str().unwrap()).unwrap();
+    let mut encrypted = fixture::mp4(64, None).0;
+    Qmc2Decoder::new(&key).decrypt(0, &mut encrypted);
+    let router = Router::new().route(
+        "/audio.mmp4",
+        get(move |headers: HeaderMap| {
+            let data = encrypted.clone();
+            async move {
+                let range = headers["range"]
+                    .to_str()
+                    .unwrap()
+                    .strip_prefix("bytes=")
+                    .unwrap();
+                let (a, b) = range.split_once('-').unwrap();
+                let a: usize = a.parse().unwrap();
+                let b = b.parse::<usize>().unwrap().min(data.len() - 1);
+                (
+                    StatusCode::PARTIAL_CONTENT,
+                    [("content-range", format!("bytes {a}-{b}/{}", data.len()))],
+                    data[a..=b].to_vec(),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}/audio.mmp4", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let proxy = MediaProxy::start().await.unwrap();
+    assert_eq!(
+        proxy
+            .prepare_dtsx_playback(json!({"url":origin}))
+            .await
+            .unwrap_err(),
+        "DTS source requires a strong ETag"
+    );
+    let decrypted = proxy
+        .resolve(json!({"url":origin, "ekey":row["ekey"], "quality":"dts"}))
+        .await
+        .unwrap();
+    let decrypted_url = decrypted["url"].as_str().unwrap().to_owned();
+    let source = proxy.prepare_dtsx_playback(decrypted).await.unwrap();
+    assert_eq!(source["playbackDecoder"], "baka-dtsx-rust");
+    let gate = baka_plugin_host::workspace_transport::WorkspaceTransport::default();
+    let command = |c| gate.command(json!({"version":1,"command":c})).unwrap();
+    command(json!({"op":"restore","preferences":null}));
+    let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+    command(
+        json!({"op":"commit","revision":revision,"transition":{"type":"unlock","confirmed":true}}),
+    );
+    let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+    command(
+        json!({"op":"commit","revision":revision,"transition":{"type":"switch","mode":"online"}}),
+    );
+    let guard = gate
+        .admit(baka_core::workspace::NetworkCapability::Stream)
+        .unwrap()
+        .guard();
+    proxy.bind_playback_policy(&source, &guard).unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    for (a, b) in [
+        (44, 8191),
+        (44 + 32 * 8192 + 3, 44 + 32 * 8192 + 111),
+        (39, 51),
+    ] {
+        let response = client
+            .get(source["url"].as_str().unwrap())
+            .header("range", format!("bytes={a}-{b}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 206);
+        let bytes = response.bytes().await.unwrap();
+        assert_eq!(bytes.len(), (b - a + 1) as usize);
+        assert!(
+            bytes
+                .iter()
+                .skip((44u64.saturating_sub(a)) as usize)
+                .all(|v| *v == 0)
+        );
+    }
+    let revision = command(json!({"op":"snapshot"}))["revision"].clone();
+    command(
+        json!({"op":"commit","revision":revision,"transition":{"type":"switch","mode":"local"}}),
+    );
+    for url in [source["url"].as_str().unwrap(), decrypted_url.as_str()] {
+        assert_eq!(client.get(url).send().await.unwrap().status(), 403);
+    }
+    task.abort();
+}

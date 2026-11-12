@@ -72,6 +72,29 @@ impl MediaProxy {
         {
             return Err("Invalid DTS source".into());
         }
+        // Only this proxy's registered decryption sessions have native ownership.
+        // An arbitrary loopback URL still needs the external entity validator.
+        let parent = if src.scheme() == "http"
+            && src.host_str() == Some("127.0.0.1")
+            && src.port() == Some(self.port)
+        {
+            let token = src
+                .path()
+                .strip_prefix("/stream/")
+                .and_then(|p| p.split('.').next());
+            let sessions = self
+                .shared
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            token
+                .and_then(|t| sessions.get(t))
+                .filter(|e| e.touched.elapsed() < TTL || Arc::strong_count(&e.session) > 1)
+                .filter(|e| matches!(e.session.decoder, Decoder::Qmc(_) | Decoder::Cenc { .. }))
+                .map(|e| e.session.clone())
+        } else {
+            None
+        };
         let mut headers = source_headers(&source)?;
         let ticket = src
             .to_file_path()
@@ -117,16 +140,19 @@ impl MediaProxy {
             if skip != 0 || response.status() != StatusCode::PARTIAL_CONTENT {
                 return Err("DTS source requires Range".into());
             }
-            let etag = response
-                .headers()
-                .get("etag")
-                .cloned()
-                .filter(|v| {
-                    v.to_str()
-                        .is_ok_and(|s| s.len() >= 2 && s.starts_with('"') && s.ends_with('"'))
-                })
-                .ok_or("DTS source requires a strong ETag")?;
-            headers.insert("if-match", etag.clone());
+            if parent.as_ref().is_some_and(|p| p.total != total) {
+                return Err("DTS decryption session length changed".into());
+            }
+            let etag = response.headers().get("etag").cloned().filter(|v| {
+                v.to_str()
+                    .is_ok_and(|s| s.len() >= 2 && s.starts_with('"') && s.ends_with('"'))
+            });
+            if parent.is_none() && etag.is_none() {
+                return Err("DTS source requires a strong ETag".into());
+            }
+            if let Some(etag) = &etag {
+                headers.insert("if-match", etag.clone());
+            }
             let provisional = Arc::new(Session {
                 src: src.clone(),
                 headers: headers.clone(),
@@ -141,12 +167,12 @@ impl MediaProxy {
                 let _scope = scope;
                 let mut reader =
                     flac::RemoteReader::new(shared, provisional, runtime, sender, total);
-                reader.pin_etag(Some(expected));
+                reader.pin_etag(expected);
                 inspect(&mut reader).map_err(|e| e.to_string())
             })
             .await
             .map_err(|_| "DTS index worker failed")??;
-            (total, None, Some(etag), frames)
+            (total, None, etag, frames)
         };
         let layout = Layout {
             source_total,
@@ -171,7 +197,7 @@ impl MediaProxy {
         source["playbackDecoder"] = serde_json::json!("baka-dtsx-rust");
         source["audioInfo"] = serde_json::json!({"codec":"dtsx", "decoder":"baka-dtsx-rust", "processing":"decode",
             "pcmBits":32,"sampleRate":48000,"sourceChannels":source_channels,"pcmChannels":2,"outputVerified":false,"spatialOutput":"stereo-downmix"});
-        self.register(source, session, "wav")
+        register(&self.shared, source, session, "wav", parent)
     }
 }
 
