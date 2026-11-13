@@ -206,10 +206,7 @@ fn interpolation_impulse_order_history_and_tail() {
     }
     assert!(whole[..512].iter().all(|&v| v == 0.0));
     for i in 0..1024 {
-        assert_eq!(
-            whole[512 + i],
-            step * FIR_HALF[if i < 512 { i } else { 1023 - i }]
-        );
+        assert_eq!(whole[512 + i], step * interpolation_coefficient(i));
     }
     assert!(whole[1536..].iter().all(|&v| v == 0.0));
 }

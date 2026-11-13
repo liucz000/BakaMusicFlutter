@@ -125,7 +125,13 @@ impl<R: Read + Seek> Mp4Stream<R> {
             plan,
             stats: ReconstructionStats::default(),
         };
-        if !plan.starts_at_origin || plan.packets_to_decode <= DIRECT_PACKETS {
+        // The certified reconstruction workers include the stereo limiter.
+        // Native output uses ordinary checkpoint/preroll seeks, never adopts
+        // stereo state or changes the requested output format.
+        if self.output_layout() != crate::OutputLayout::Stereo
+            || !plan.starts_at_origin
+            || plan.packets_to_decode <= DIRECT_PACKETS
+        {
             return Ok(result);
         }
         let count = (plan

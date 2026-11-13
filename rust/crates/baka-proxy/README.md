@@ -6,7 +6,7 @@ virtual WAV ranges; decoded audio never crosses Dart and no whole-track PCM file
 is created.
 
 `prepare_dtsx_playback()` accepts a supported original DTS UHD MP4 and produces
-48 kHz stereo float PCM. It restores complete history for seeks, preserves edit
+48 kHz native 5.1/5.1.4 float PCM. It restores complete history for seeks, preserves edit
 timing and handles byte-aligned HTTP ranges. External HTTP sources require strong
 ETag, Range and stable length. Registered native QMC/CENC decryption sessions are
 retained as the PCM session's parent and use their existing source authorization;
@@ -16,8 +16,13 @@ are read directly under scope leases and checked for size/mtime changes. A faile
 source follows the caller's existing quality fallback policy. Downloads keep
 their original format.
 
-The `dts` quality label describes the requested source. Current output is stereo
-downmix, without object/HPX rendering or a guarantee of hardware spatial output.
+The `dts` quality label describes the requested source. Output preserves six/ten discrete channels.
+The extensible WAV uses sides for DTS Ls/Rs and top-front/top-back positions for
+DTS Lh/Rh/Lhr/Rhr. The latter is an explicit platform topology approximation;
+`audioInfo` retains both original DTS identities and platform speakers. There is
+no automatic stereo downmix, object/HPX rendering or guarantee of hardware spatial
+output. Media3 1.11.1 consumes the WAV's float subtype and explicit mask rather
+than inferring surround speaker positions solely from the channel count.
 The shared worker semaphore, bounded output channels and codec cancellation
 prevent unbounded decoder/PCM queues; these limits do not establish whole-process
 RSS or cold-seek latency guarantees.

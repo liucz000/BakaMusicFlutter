@@ -7,6 +7,89 @@ use std::{
     rc::Rc,
 };
 
+#[test]
+fn native_stream_edit_partial_buffers_cold_warm_seeks_and_end() {
+    for (layout, heights) in [
+        (OutputLayout::Surround51, false),
+        (OutputLayout::Surround514, true),
+    ] {
+        let channels = layout.channels();
+        let options = StreamOptions {
+            output_layout: layout,
+            ..StreamOptions::default()
+        };
+        let (data, ranges) = fixture::mp4_layout(9, Some((13, 7 * 1024 + 5)), 1, heights);
+        let mut reference_decoder =
+            Box::new(baka_dtsx_core::PcmDecoder::with_output_layout(layout));
+        let mut reference = Vec::new();
+        for range in ranges {
+            let mut planes = [[0.; 1024]; 10];
+            reference_decoder
+                .decode_planar_into(&data[range.start as usize..range.end as usize], &mut planes)
+                .unwrap();
+            for i in 0..1024 {
+                for plane in &planes[..channels] {
+                    reference.push(plane[i]);
+                }
+            }
+        }
+        let mut stream = Mp4Stream::open(Cursor::new(data), options, Cancellation::new()).unwrap();
+        assert_eq!(stream.output_layout(), layout);
+        let mut pcm = vec![19.; channels * 31 + 2];
+        assert!(matches!(
+            stream.poll_into(&mut pcm[..channels - 1]),
+            Err(Error::OutputBuffer)
+        ));
+        assert_eq!(stream.position(), 0);
+        for target in [0, 6 * 1024 + 3, 0, 2 * 1024 + 7] {
+            stream.seek_to_sample(target).unwrap();
+            loop {
+                pcm.fill(19.);
+                match stream.poll_into(&mut pcm[..channels * 31]).unwrap() {
+                    Pull::Samples {
+                        first_sample,
+                        frames,
+                    } => {
+                        assert_eq!(first_sample, target);
+                        assert_eq!(frames, 31);
+                        let start = (13 + first_sample as usize) * channels;
+                        assert_eq!(
+                            &pcm[..channels * frames],
+                            &reference[start..start + channels * frames]
+                        );
+                        assert!(pcm[channels * frames..].iter().all(|&v| v == 19.));
+                        break;
+                    }
+                    Pull::Progress => (),
+                    Pull::End => panic!(),
+                }
+            }
+            assert_eq!(stream.output_layout(), layout);
+        }
+        let mut position = stream.position();
+        loop {
+            match stream.poll_into(&mut pcm[..channels * 31]).unwrap() {
+                Pull::Samples {
+                    first_sample,
+                    frames,
+                } => {
+                    assert_eq!(first_sample, position);
+                    let start = (13 + first_sample as usize) * channels;
+                    assert_eq!(
+                        &pcm[..channels * frames],
+                        &reference[start..start + channels * frames]
+                    );
+                    position += frames as u64;
+                }
+                Pull::Progress => (),
+                Pull::End => break,
+            }
+        }
+        assert_eq!(position, 7 * 1024 + 5);
+        assert_eq!(stream.poll_into(&mut []).unwrap(), Pull::End);
+    }
+}
+
 #[derive(Default)]
 struct Controls {
     reads: Vec<Range<u64>>,

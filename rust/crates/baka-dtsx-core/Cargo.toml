@@ -1,6 +1,6 @@
 [package]
 name = "baka-dtsx-core"
-description = "Native DTS UHD packet decoding and stereo PCM sessions"
+description = "Native DTS UHD packet decoding and multichannel PCM sessions"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

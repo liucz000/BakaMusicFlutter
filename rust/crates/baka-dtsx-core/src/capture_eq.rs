@@ -35,6 +35,7 @@ value_eq!(
     crate::LongTermParameters,
     crate::SynthesisWindow,
     crate::FullChannelMixMetadata,
+    crate::OutputLayout,
 );
 
 impl<T: CaptureEq, const N: usize> CaptureEq for [T; N] {

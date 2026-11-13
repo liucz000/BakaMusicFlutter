@@ -295,15 +295,17 @@ void main() {
       source.dispose();
     },
   );
-  for (final codec in ['ac4', 'dtsx']) {
+  for (final (codec, channels) in [('ac4', 2), ('dtsx', 6), ('dtsx', 10)]) {
     testWidgets(
-      '$codec intermediate float PCM never becomes encoded source bit depth',
+      '$codec $channels-channel PCM stays separate from source bit depth and system output',
       (tester) async {
         final source = ValueNotifier<Map<String, dynamic>>({
           'stage': 'ready',
           'codec': codec,
           'decoder': 'baka-$codec-rust',
           'pcmBits': 32,
+          'pcmChannels': channels,
+          'sourceChannels': channels,
         });
         await tester.pumpWidget(
           MaterialApp(
@@ -336,7 +338,8 @@ void main() {
         await tester.ensureVisible(find.text('技术信息'));
         await tester.tap(find.text('技术信息'));
         await tester.pumpAndSettle();
-        expect(find.text('2 声道 · 32 bit'), findsOneWidget);
+        expect(find.text('$channels 声道 · 32 bit'), findsOneWidget);
+        expect(find.text('2 声道'), findsNWidgets(channels == 2 ? 3 : 1));
         await tester.pumpWidget(const SizedBox());
         source.dispose();
       },

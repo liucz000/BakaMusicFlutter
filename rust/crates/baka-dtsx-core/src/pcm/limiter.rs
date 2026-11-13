@@ -1,24 +1,34 @@
-//! Fixed 48 kHz stereo look-ahead limiter. Every history belongs to one instance.
-use super::Block;
+//! Fixed 48 kHz linked look-ahead limiter. Every history belongs to one instance.
 
 const LOOKAHEAD: usize = 32;
 const ATTACK: f32 = f32::from_bits(0x3e4093c4);
 const RELEASE_FAST: f32 = f32::from_bits(0x39da6800);
 const RELEASE_SLOW: f32 = f32::from_bits(0x395a7000);
 
-#[derive(Debug, Clone, Default)]
-pub(super) struct Limiter {
-    delay: [[f32; LOOKAHEAD]; 2],
+#[derive(Debug, Clone)]
+pub(super) struct Limiter<const N: usize = 2> {
+    delay: [[f32; LOOKAHEAD]; N],
     envelope: [f32; LOOKAHEAD],
     sum: f32,
     last_peak: f32,
 }
 
-impl Limiter {
+impl<const N: usize> Default for Limiter<N> {
+    fn default() -> Self {
+        Self {
+            delay: [[0.; LOOKAHEAD]; N],
+            envelope: [0.; LOOKAHEAD],
+            sum: 0.,
+            last_peak: 0.,
+        }
+    }
+}
+
+impl<const N: usize> Limiter<N> {
     #[cfg(feature = "seek-research")]
     #[allow(dead_code)] // Also compiled standalone by inspect_pcm_limiter.
     pub(super) fn same_state(&self, other: &Self) -> bool {
-        fn values(state: &Limiter) -> impl Iterator<Item = &f32> {
+        fn values<const N: usize>(state: &Limiter<N>) -> impl Iterator<Item = &f32> {
             let Limiter {
                 delay,
                 envelope,
@@ -39,7 +49,7 @@ impl Limiter {
     /// order match process(); gain/output arithmetic cannot affect history.
     #[cfg(feature = "seek-research")]
     #[allow(dead_code)] // Also compiled standalone by inspect_pcm_limiter.
-    pub(super) fn advance_peaks(&mut self, peaks: &[f32; 32], tail: &[[f32; 32]; 2]) {
+    pub(super) fn advance_peaks(&mut self, peaks: &[f32; 32], tail: &[[f32; 32]; N]) {
         // Validate once per packet, not once per sample. Integer bit ordering
         // excludes negative zero, negative values and nonfinite inputs too.
         // Envelope history always comes from Q23 truncation (or initial +0).
@@ -55,7 +65,7 @@ impl Limiter {
     }
 
     #[cfg(feature = "seek-research")]
-    fn advance_scaled(&mut self, peaks: &[f32; 32], tail: &[[f32; 32]; 2]) {
+    fn advance_scaled(&mut self, peaks: &[f32; 32], tail: &[[f32; 32]; N]) {
         // Keep the recurrence in Q23-scaled f32, removing scale/cast/unscale
         // from its dependency chain. Power-of-two scaling preserves rounding;
         // multiply each target by its coefficient BEFORE scaling to preserve
@@ -93,7 +103,7 @@ impl Limiter {
     }
 
     #[cfg(feature = "seek-research")]
-    fn advance_unscaled(&mut self, peaks: &[f32; 32], tail: &[[f32; 32]; 2]) {
+    fn advance_unscaled(&mut self, peaks: &[f32; 32], tail: &[[f32; 32]; N]) {
         let mut previous = self.envelope[LOOKAHEAD - 1];
         for &peak in peaks {
             let target = peak.max(self.last_peak);
@@ -116,7 +126,7 @@ impl Limiter {
         self.delay = *tail;
     }
 
-    pub(super) fn process(&mut self, input: &Block, output: &mut Block) {
+    pub(super) fn process(&mut self, input: &[[f32; 256]; N], output: &mut [[f32; 256]; N]) {
         let mut previous = self.envelope[LOOKAHEAD - 1];
         for start in (0..256).step_by(LOOKAHEAD) {
             let peak = input
@@ -150,7 +160,7 @@ impl Limiter {
                     1.0 / average
                 };
                 let index = start + slot;
-                for channel in 0..2 {
+                for channel in 0..N {
                     let delayed = if index < LOOKAHEAD {
                         self.delay[channel][index]
                     } else {

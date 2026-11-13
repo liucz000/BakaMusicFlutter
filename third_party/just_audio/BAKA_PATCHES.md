@@ -54,3 +54,17 @@ effects and listeners before release; ordinary dispose closes the same lease.
 The Dart bridge can create a new player on a later load. Keep this one-way
 dependency when updating either plugin. Queue and source policy remain in the
 application's Rust/Dart layers.
+
+## DTS native WAV format regression (2026-11-13)
+
+DTS decoding stays in the application Rust proxy. Media3 1.11.1 already honors
+WAVE_FORMAT_EXTENSIBLE float subtype and channel masks; no renderer fork is
+needed. The native 5.1/5.1.4 adapter explicitly maps DTS surrounds to WAVE side
+speakers and DTS heights to top-front/top-back speakers, preserving channels
+and topology while approximating the DTS speaker angles.
+
+`BakaDtsxWavTest` uses Robolectric 4.17/API 35 and shared synthetic WAV fixtures
+to exercise the actual extractor, float/sample preservation and explicit
+AudioTrack channel-mask selection. Rust tests compare the emitted headers to
+those same fixtures. Run `:just_audio:testDebugUnitTest`. This is host parser
+validation, not device output or listening proof.

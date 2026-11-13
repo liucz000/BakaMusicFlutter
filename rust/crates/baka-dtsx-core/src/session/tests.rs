@@ -1,5 +1,99 @@
 use super::*;
 use crate::pcm::tests::synthetic;
+use crate::pcm::tests::synthetic_layout;
+
+#[test]
+fn native_interleaving_partial_reads_backpressure_restore_and_drain() {
+    for (layout, heights) in [
+        (OutputLayout::Surround51, false),
+        (OutputLayout::Surround514, true),
+    ] {
+        let channels = layout.channels();
+        let mut d = Box::new(DecoderSession::with_output_layout(4096, layout).unwrap());
+        let origin = d.checkpoint().unwrap();
+        let packet = synthetic_layout(true, heights);
+        for byte in &packet[..packet.len() - 1] {
+            let fed = d.push(&[*byte]).unwrap();
+            assert_eq!((fed.consumed, fed.state), (1, FeedState::NeedInput));
+        }
+        assert_eq!(
+            d.push(&packet[packet.len() - 1..]).unwrap().state,
+            FeedState::OutputReady
+        );
+        assert_eq!(d.push(&packet).unwrap().consumed, 0);
+        for (channel, plane) in d.pcm.iter_mut().enumerate() {
+            for (i, sample) in plane.iter_mut().enumerate() {
+                *sample = (channel * 1024 + i) as f32 / 32768.;
+            }
+        }
+        let mut bad = vec![19.; channels - 1];
+        assert_eq!(d.read_into(&mut bad), Err(SessionError::OutputBuffer));
+        assert_eq!(bad, vec![19.; channels - 1]);
+        assert_eq!(d.pending_sample_frames(), 1024);
+        d.finish().unwrap();
+        let mut position = 0;
+        let mut output = vec![19.; 17 * channels + 3];
+        loop {
+            output.fill(19.);
+            match d.read_into(&mut output[..17 * channels]).unwrap() {
+                ReadResult::Samples(chunk) => {
+                    assert_eq!(chunk.first_sample, position);
+                    assert_eq!(
+                        (chunk.channels as usize, chunk.output_layout),
+                        (channels, layout)
+                    );
+                    for i in 0..chunk.frames {
+                        for channel in 0..channels {
+                            assert_eq!(
+                                output[i * channels + channel],
+                                (channel * 1024 + position as usize + i) as f32 / 32768.
+                            );
+                        }
+                    }
+                    assert!(output[chunk.frames * channels..].iter().all(|&v| v == 19.));
+                    position += chunk.frames as u64;
+                }
+                ReadResult::End => break,
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert_eq!(position, 1024);
+        d.restore(&origin, 1024 + 9).unwrap();
+        assert_eq!(d.push(&packet).unwrap().state, FeedState::Progress);
+        d.push(&synthetic_layout(false, heights)).unwrap();
+        let ReadResult::Samples(chunk) = d.drain_into(&mut output[..17 * channels]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            (chunk.first_sample, chunk.frames, chunk.output_layout),
+            (1033, 17, layout)
+        );
+        d.reset();
+        assert_eq!(d.output_layout(), layout);
+        assert_eq!(d.restore(&origin, 0), Err(SessionError::ForeignCheckpoint));
+        d.push(&packet).unwrap();
+        d.cancel();
+        assert_eq!(d.pending_sample_frames(), 0);
+        assert_eq!(d.output_layout(), layout);
+    }
+}
+
+#[cfg(feature = "seek-research")]
+#[test]
+fn reconstruction_cannot_replace_native_output_with_stereo_state() {
+    let mut d =
+        Box::new(DecoderSession::with_output_layout(4096, OutputLayout::Surround51).unwrap());
+    let origin = d.checkpoint().unwrap();
+    let packet = synthetic(true);
+    let mut stereo = Box::new(PcmDecoder::new());
+    stereo.decode_into(&packet, &mut [[0.; 1024]; 2]).unwrap();
+    assert_eq!(
+        d.restore_reconstruction(&origin, &stereo.checkpoint().unwrap(), packet.len() as u64),
+        Err(SessionError::ForeignCheckpoint)
+    );
+    assert_eq!(d.output_layout(), OutputLayout::Surround51);
+    assert_eq!(d.decoded_sample_position(), 0);
+}
 
 #[cfg(feature = "seek-research")]
 #[test]

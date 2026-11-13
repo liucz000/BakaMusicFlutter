@@ -26,7 +26,7 @@ impl Bits {
         result
     }
 }
-fn synthetic(sync: bool) -> Vec<u8> {
+fn synthetic(sync: bool, heights: bool) -> Vec<u8> {
     let mut ace = Bits(Vec::new());
     ace.put(u32::from(sync), 1);
     if sync {
@@ -40,18 +40,24 @@ fn synthetic(sync: bool) -> Vec<u8> {
     if sync {
         ace.put(1, 1);
         ace.put(1, 1);
-        ace.put(0, 2); // composition 2
+        if heights {
+            ace.put(3, 2);
+            ace.put(2, 2); // composition 7
+        } else {
+            ace.put(0, 2); // composition 2
+        }
         ace.put(0, 1);
         ace.put(2, 2);
         ace.put(2, 2); // same fullband bandwidth
     }
     ace.put(2, 5); // LFE payload
-    for _ in 0..3 {
+    for _ in 0..if heights { 5 } else { 3 } {
         ace.put(1, 1);
         ace.put(1, 2);
     } // 1-byte silent mono/stereo payloads
     let mut audio = ace.bytes();
-    audio.extend([0x1e, 0x80, 0x40, 0x40, 0x40]); // resolution 8, no predictor, level 61
+    audio.extend([0x1e, 0x80]); // resolution 8, no predictor, level 61
+    audio.extend(std::iter::repeat_n(0x40, if heights { 5 } else { 3 }));
     let mut frame = Bits(Vec::new());
     frame.put(if sync { 0x40411bf2 } else { 0x71c442e8 }, 32);
     frame.variable(if sync { 19 } else { 6 }, &[5, 8, 10, 12]);
@@ -77,7 +83,7 @@ fn synthetic(sync: bool) -> Vec<u8> {
             }
         }
         result[18..20].copy_from_slice(&crc.to_be_bytes());
-        result.extend([1, 0, 0x18]);
+        result.extend([1, 0, if heights { 0x38 } else { 0x18 }]);
     }
     result.extend(audio);
     result
@@ -109,7 +115,15 @@ pub(super) fn mp4_scaled(
     edit: Option<(u32, u32)>,
     factor: u32,
 ) -> (Vec<u8>, Vec<std::ops::Range<u64>>) {
-    let packets: Vec<_> = (0..count).map(|i| synthetic(i % 3 == 0)).collect();
+    mp4_layout(count, edit, factor, false)
+}
+pub(super) fn mp4_layout(
+    count: u32,
+    edit: Option<(u32, u32)>,
+    factor: u32,
+    heights: bool,
+) -> (Vec<u8>, Vec<std::ops::Range<u64>>) {
+    let packets: Vec<_> = (0..count).map(|i| synthetic(i % 3 == 0, heights)).collect();
     let sizes: Vec<_> = packets.iter().map(|p| p.len() as u32).collect();
     let mut offset = 8;
     let ranges = sizes
@@ -136,10 +150,14 @@ pub(super) fn mp4_scaled(
     media.extend(atom(b"hdlr", &handler));
     let mut entry = vec![0; 28];
     entry[6..8].copy_from_slice(&1_u16.to_be_bytes());
-    entry[16..18].copy_from_slice(&6_u16.to_be_bytes());
+    entry[16..18].copy_from_slice(&(if heights { 10_u16 } else { 6 }).to_be_bytes());
     entry[18..20].copy_from_slice(&16_u16.to_be_bytes());
     entry[24..28].copy_from_slice(&(48000_u32 << 16).to_be_bytes());
-    entry.extend(atom(b"udts", &[1, 0x20, 0, 0, 0, 0x3f, 0x80, 0]));
+    let mask: u32 = if heights { 0x0180_a03f } else { 0x3f };
+    let mut udts = vec![1, 0x20];
+    udts.extend(mask.to_be_bytes());
+    udts.extend([0x80, 0]);
+    entry.extend(atom(b"udts", &udts));
     let description = [words(&[1]), atom(b"dtsx", &entry)].concat();
     let mut tables = full(b"stsd", &description);
     tables.extend(full(b"stsz", &[words(&[0, count]), words(&sizes)].concat()));

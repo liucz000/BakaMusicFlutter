@@ -117,7 +117,7 @@ impl LfeDecoder {
                 let mut value = 0.0;
                 for tap in 0..16 {
                     let index = phase + 64 * tap;
-                    let coefficient = FIR_HALF[if index < 512 { index } else { 1023 - index }];
+                    let coefficient = interpolation_coefficient(index);
                     value += coefficient * window[sample + 15 - tap];
                 }
                 if !value.is_finite() {
@@ -130,6 +130,21 @@ impl LfeDecoder {
         *output = pcm;
         Ok(frame)
     }
+}
+
+/// The six published decimal coefficients with different binary rounding in
+/// the QQ reference. Keep the generated ETSI table unchanged and apply the
+/// observed 1/2-ULP corrections symmetrically at the interpolation boundary.
+/// This matters before Q23 quantization and downstream headphone EQ.
+fn interpolation_coefficient(index: usize) -> f32 {
+    let half = if index < 512 { index } else { 1023 - index };
+    let bits = FIR_HALF[half].to_bits();
+    f32::from_bits(match half {
+        2 | 396 => bits + 1,
+        3 | 6 | 400 => bits - 1,
+        205 => bits - 2,
+        _ => bits,
+    })
 }
 
 fn parse(payload: &[u8]) -> Result<LfeFrame, LfeError> {

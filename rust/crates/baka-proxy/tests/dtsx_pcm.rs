@@ -1,3 +1,4 @@
+use baka_dtsx_stream::{Cancellation, Mp4Stream, OutputLayout, Pull, StreamOptions};
 use baka_proxy::MediaProxy;
 use serde_json::json;
 use std::path::PathBuf;
@@ -24,17 +25,72 @@ impl Drop for Original {
     }
 }
 
+fn reference_pcm(data: &[u8], output_layout: OutputLayout) -> Vec<u8> {
+    let mut stream = Mp4Stream::open(
+        std::io::Cursor::new(data),
+        StreamOptions {
+            output_layout,
+            ..StreamOptions::default()
+        },
+        Cancellation::new(),
+    )
+    .unwrap();
+    let mut buffer = vec![0.; 1024 * output_layout.channels()];
+    let mut pcm = Vec::new();
+    loop {
+        match stream.poll_into(&mut buffer).unwrap() {
+            Pull::End => return pcm,
+            Pull::Progress => {}
+            Pull::Samples { frames, .. } => pcm.extend(
+                buffer[..frames * output_layout.channels()]
+                    .iter()
+                    .flat_map(|v| v.to_le_bytes()),
+            ),
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn original_mp4_ranges_seek_edits_and_source_isolation() {
-    let original = Original::new(&fixture::mp4(640, Some((1537, 600 * 1024 + 333))).0);
+    for heights in [false, true] {
+        check_native_ranges(heights).await;
+    }
+}
+
+async fn check_native_ranges(heights: bool) {
+    let data = fixture::mp4_layout(640, Some((1537, 600 * 1024 + 333)), 1, heights).0;
+    let pcm = reference_pcm(
+        &data,
+        if heights {
+            OutputLayout::Surround514
+        } else {
+            OutputLayout::Surround51
+        },
+    );
+    let original = Original::new(&data);
+    let channels = if heights { 10 } else { 6 };
+    let align = channels * 4;
     let proxy = MediaProxy::start().await.unwrap();
     let source = proxy
         .prepare_dtsx_playback(json!({"url":original.url()}))
         .await
         .unwrap();
     assert_eq!(source["playbackDecoder"], "baka-dtsx-rust");
-    assert_eq!(source["audioInfo"]["spatialOutput"], "stereo-downmix");
-    assert_eq!(source["audioInfo"]["pcmChannels"], 2);
+    assert_eq!(source["audioInfo"]["spatialOutput"], "native-multichannel");
+    assert_eq!(source["audioInfo"]["pcmChannels"], channels);
+    assert_eq!(source["audioInfo"]["sourceChannels"], channels);
+    assert_eq!(
+        source["audioInfo"]["pcmLayout"],
+        if heights { "5.1.4" } else { "5.1" }
+    );
+    assert_eq!(source["audioInfo"]["outputVerified"], false);
+    assert!(source.get("compatibilitySource").is_none());
+    let speakers = if heights {
+        vec!["L", "R", "C", "LFE1", "Ls", "Rs", "Lh", "Rh", "Lhr", "Rhr"]
+    } else {
+        vec!["L", "R", "C", "LFE1", "Ls", "Rs"]
+    };
+    assert_eq!(source["audioInfo"]["pcmSpeakers"], json!(speakers));
     let url = source["url"].as_str().unwrap();
     let client = baka_plugin_host::http_client_builder()
         .no_proxy()
@@ -47,10 +103,10 @@ async fn original_mp4_ranges_seek_edits_and_source_isolation() {
         .unwrap()
         .parse()
         .unwrap();
-    assert_eq!(total, 44 + (600 * 1024 + 333) * 8);
+    assert_eq!(total, 68 + (600 * 1024 + 333) * align);
     let header = client
         .get(url)
-        .header("range", "bytes=0-43")
+        .header("range", "bytes=0-67")
         .send()
         .await
         .unwrap()
@@ -59,14 +115,46 @@ async fn original_mp4_ranges_seek_edits_and_source_isolation() {
         .unwrap();
     assert_eq!(&header[..4], b"RIFF");
     assert_eq!(&header[8..16], b"WAVEfmt ");
-    assert_eq!(u16::from_le_bytes(header[20..22].try_into().unwrap()), 3);
+    assert_eq!(
+        u16::from_le_bytes(header[20..22].try_into().unwrap()),
+        0xfffe
+    );
+    assert_eq!(
+        u16::from_le_bytes(header[22..24].try_into().unwrap()) as u64,
+        channels
+    );
+    assert_eq!(
+        u32::from_le_bytes(header[28..32].try_into().unwrap()) as u64,
+        48000 * align
+    );
+    assert_eq!(
+        u16::from_le_bytes(header[32..34].try_into().unwrap()) as u64,
+        align
+    );
+    assert_eq!(
+        u32::from_le_bytes(header[40..44].try_into().unwrap()),
+        if heights { 0x2d60f } else { 0x60f }
+    );
+    assert_eq!(
+        &header[44..60],
+        &[
+            3, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71
+        ]
+    );
+    assert_eq!(&header[60..64], b"data");
+    assert_eq!(
+        u32::from_le_bytes(header[64..68].try_into().unwrap()) as u64,
+        total - 68
+    );
     // Tail triggers cold reconstruction. Then return to the start, middle and
     // unaligned byte offsets. Each response has independent decoder history.
     for (start, end) in [
+        (5, 17),
         (total - 137, total - 1),
-        (44, 8191),
-        (44 + 300 * 8192 + 3, 44 + 300 * 8192 + 111),
-        (39, 51),
+        (68, 8191),
+        (68 + 1024 * align - 3, 68 + 1024 * align + 5),
+        (68 + 300 * 1024 * align + 3, 68 + 300 * 1024 * align + 111),
+        (63, 79),
     ] {
         let response = client
             .get(url)
@@ -82,10 +170,10 @@ async fn original_mp4_ranges_seek_edits_and_source_isolation() {
             let position = start + i as u64;
             assert_eq!(
                 *byte,
-                if position < 44 {
+                if position < 68 {
                     header[position as usize]
                 } else {
-                    0
+                    pcm[position as usize - 68]
                 }
             );
         }
@@ -102,13 +190,12 @@ async fn original_mp4_ranges_seek_edits_and_source_isolation() {
     );
     // No managed copy: changing the original invalidates later audio reads.
     std::fs::write(&original.0, b"replaced").unwrap();
-    let response = client
-        .get(url)
-        .header("range", "bytes=44-100")
-        .send()
-        .await
-        .unwrap();
-    assert!(response.bytes().await.is_err());
+    let response = client.get(url).header("range", "bytes=68-100").send().await;
+    // A worker may fail before HTTP headers reach the client, or while the
+    // body is streaming. Either way a replaced source must publish no PCM.
+    if let Ok(response) = response {
+        assert!(response.bytes().await.is_err());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -120,6 +207,18 @@ async fn unsupported_input_is_rejected_before_publishing_pcm() {
             .prepare_dtsx_playback(json!({"url":original.url()}))
             .await
             .is_err()
+    );
+    let mut data = fixture::mp4(3, None).0;
+    let config = data.windows(4).position(|v| v == b"udts").unwrap();
+    // Six channels alone do not establish a supported native speaker layout.
+    data[config + 6..config + 10].copy_from_slice(&0x5fu32.to_be_bytes());
+    let unsupported = Original::new(&data);
+    assert_eq!(
+        proxy
+            .prepare_dtsx_playback(json!({"url":unsupported.url()}))
+            .await
+            .unwrap_err(),
+        "Unsupported DTS native channel layout"
     );
 }
 
@@ -136,6 +235,7 @@ async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
         atomic::{AtomicUsize, Ordering},
     };
     let data = Arc::new(fixture::mp4(32, None).0);
+    let pcm = reference_pcm(&data, OutputLayout::Surround51);
     let mode = Arc::new(AtomicUsize::new(0));
     let state = mode.clone();
     let router = Router::new().route(
@@ -189,18 +289,18 @@ async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
     let pcm_url = source["url"].as_str().unwrap();
     let audio = client
         .get(pcm_url)
-        .header("range", "bytes=44-8191")
+        .header("range", "bytes=68-8191")
         .send()
         .await
         .unwrap()
         .bytes()
         .await
         .unwrap();
-    assert!(audio.iter().all(|v| *v == 0));
+    assert_eq!(&audio[..], &pcm[..8192 - 68]);
     mode.store(1, Ordering::SeqCst);
     let response = client
         .get(pcm_url)
-        .header("range", "bytes=44-100")
+        .header("range", "bytes=68-100")
         .send()
         .await
         .unwrap();
@@ -216,7 +316,7 @@ async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires local DTS_MP4 and DTS_PCM frozen test inputs"]
+#[ignore = "requires local DTS_MP4 and DTS_PCM native multichannel frozen test inputs"]
 async fn real_source_ranges_match_frozen_pcm() {
     let path = std::env::var("DTS_MP4").expect("DTS_MP4");
     let pcm = std::fs::read(std::env::var("DTS_PCM").expect("DTS_PCM")).unwrap();
@@ -237,7 +337,7 @@ async fn real_source_ranges_match_frozen_pcm() {
             .unwrap()
             .parse::<u64>()
             .unwrap(),
-        44 + pcm.len() as u64
+        68 + pcm.len() as u64
     );
     for offset in [0, pcm.len() - 1097, pcm.len() / 2 + 3, 0] {
         let count = 1097.min(pcm.len() - offset);
@@ -245,7 +345,7 @@ async fn real_source_ranges_match_frozen_pcm() {
             .get(url)
             .header(
                 "range",
-                format!("bytes={}-{}", 44 + offset, 44 + offset + count - 1),
+                format!("bytes={}-{}", 68 + offset, 68 + offset + count - 1),
             )
             .send()
             .await
@@ -273,6 +373,7 @@ async fn encrypted_qmc_mp4_decodes_through_owned_session_without_etag() {
         .unwrap();
     let key = decrypt_ekey(row["ekey"].as_str().unwrap()).unwrap();
     let mut encrypted = fixture::mp4(64, None).0;
+    let pcm = reference_pcm(&encrypted, OutputLayout::Surround51);
     Qmc2Decoder::new(&key).decrypt(0, &mut encrypted);
     let router = Router::new().route(
         "/audio.mmp4",
@@ -336,9 +437,9 @@ async fn encrypted_qmc_mp4_decodes_through_owned_session_without_etag() {
         .build()
         .unwrap();
     for (a, b) in [
-        (44, 8191),
-        (44 + 32 * 8192 + 3, 44 + 32 * 8192 + 111),
-        (39, 51),
+        (68, 8191),
+        (68 + 32 * 24576 + 3, 68 + 32 * 24576 + 111),
+        (63, 79),
     ] {
         let response = client
             .get(source["url"].as_str().unwrap())
@@ -349,12 +450,9 @@ async fn encrypted_qmc_mp4_decodes_through_owned_session_without_etag() {
         assert_eq!(response.status(), 206);
         let bytes = response.bytes().await.unwrap();
         assert_eq!(bytes.len(), (b - a + 1) as usize);
-        assert!(
-            bytes
-                .iter()
-                .skip((44u64.saturating_sub(a)) as usize)
-                .all(|v| *v == 0)
-        );
+        let skip = 68u64.saturating_sub(a) as usize;
+        let offset = a.saturating_sub(68) as usize;
+        assert_eq!(&bytes[skip..], &pcm[offset..offset + bytes.len() - skip]);
     }
     let revision = command(json!({"op":"snapshot"}))["revision"].clone();
     command(

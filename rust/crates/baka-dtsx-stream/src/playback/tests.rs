@@ -93,6 +93,108 @@ fn full(control: &Control) {
 }
 
 #[test]
+fn native_sink_negotiation_partial_writes_seek_and_eof() {
+    struct NativeSink {
+        layout: OutputLayout,
+        configurations: usize,
+        next: u64,
+    }
+    impl Sink for NativeSink {
+        type Error = ();
+        fn reset(&mut self, _: u64) -> Result<(), ()> {
+            Ok(())
+        }
+        fn set_paused(&mut self, _: bool) -> Result<(), ()> {
+            Ok(())
+        }
+        fn configure(&mut self, layout: OutputLayout, rate: u32) -> Result<bool, ()> {
+            assert_eq!((layout, rate), (self.layout, 48000));
+            self.configurations += 1;
+            Ok(true)
+        }
+        fn write(&mut self, first: u64, pcm: &[f32]) -> Result<usize, ()> {
+            assert!(self.configurations > 0);
+            assert_eq!(first, self.next);
+            let channels = self.layout.channels();
+            assert!(pcm.len().is_multiple_of(channels));
+            for frame in pcm.chunks_exact(channels) {
+                assert!(frame[3].is_finite());
+                assert!(frame.iter().enumerate().all(|(c, &v)| c == 3 || v == 0.));
+            }
+            let frames = (pcm.len() / channels).min(7);
+            self.next += frames as u64;
+            Ok(frames)
+        }
+    }
+    for (layout, heights) in [
+        (OutputLayout::Surround51, false),
+        (OutputLayout::Surround514, true),
+    ] {
+        let options = Options {
+            stream: StreamOptions {
+                output_layout: layout,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let factory = || -> SourceFactory {
+            Box::new(move |_| {
+                Ok(OpenedSource::new(
+                    Cursor::new(fixture::mp4_layout(4, None, 1, heights).0),
+                    SourceIdentity::new(&[1])?,
+                ))
+            })
+        };
+        // An old sink is rejected before its stereo write callback is invoked.
+        let mut player = Playback::new(options).unwrap();
+        let control = player.control();
+        control.select(factory(), 0).unwrap();
+        ready(&control);
+        control.set_paused(false).unwrap();
+        full(&control);
+        let mut old_sink = Recording::default();
+        assert_eq!(
+            player.output().pump(&mut old_sink),
+            Delivery::Failed(Failure::Sink)
+        );
+        assert!(old_sink.positions.is_empty());
+        player.shutdown(&mut old_sink);
+
+        let mut player = Playback::new(options).unwrap();
+        let control = player.control();
+        control.select(factory(), 0).unwrap();
+        ready(&control);
+        control.set_paused(false).unwrap();
+        full(&control);
+        let mut sink = NativeSink {
+            layout,
+            configurations: 0,
+            next: 0,
+        };
+        assert_eq!(player.output().pump(&mut sink), Delivery::Samples(7));
+        assert_eq!(player.output().pump(&mut sink), Delivery::Samples(7));
+        control.set_paused(true).unwrap();
+        control.seek(1033).unwrap();
+        assert_eq!(player.output().pump(&mut sink), Delivery::Paused);
+        sink.next = 1033;
+        ready(&control);
+        control.set_paused(false).unwrap();
+        let mut end = false;
+        wait(|| {
+            match player.output().pump(&mut sink) {
+                Delivery::End => end = true,
+                Delivery::Idle | Delivery::Samples(_) => (),
+                other => panic!("unexpected native delivery {other:?}"),
+            }
+            end
+        });
+        assert_eq!(sink.next, 4096);
+        assert_eq!(sink.configurations, 2);
+        assert_eq!(player.shutdown(&mut sink), Delivery::Closed);
+    }
+}
+
+#[test]
 fn pause_backpressure_partial_writes_and_idle_seek_preserve_source() {
     let opens = Arc::new(AtomicUsize::new(0));
     let mut player = Playback::new(Options::default()).unwrap();

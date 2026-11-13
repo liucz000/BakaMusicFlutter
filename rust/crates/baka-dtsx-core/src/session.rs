@@ -1,5 +1,5 @@
 //! Bounded byte feeding, explicit end-of-input and source-bound state recovery.
-use crate::{FrameParser, ParseError, PcmCheckpoint, PcmDecoder, PcmError, StereoPcm};
+use crate::{FrameParser, OutputLayout, ParseError, PcmCheckpoint, PcmDecoder, PcmError};
 use std::{fmt, sync::Arc};
 
 pub const SESSION_MAX_PACKET_BYTES: usize = 1024 * 1024;
@@ -61,6 +61,7 @@ pub struct PcmChunk {
     pub frames: usize,
     pub sample_rate_hz: u32,
     pub channels: u8,
+    pub output_layout: OutputLayout,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadResult {
@@ -127,13 +128,19 @@ pub struct DecoderSession {
     input_position: u64,
     next_sample: u64,
     discard_until: u64,
-    pcm: StereoPcm,
+    pcm: Box<[[f32; 1024]]>,
     output_offset: usize,
     output_start: u64,
     state: SessionState,
 }
 impl DecoderSession {
     pub fn new(max_packet_bytes: usize) -> Result<Self, SessionError> {
+        Self::with_output_layout(max_packet_bytes, OutputLayout::Stereo)
+    }
+    pub fn with_output_layout(
+        max_packet_bytes: usize,
+        output_layout: OutputLayout,
+    ) -> Result<Self, SessionError> {
         if !(4..=SESSION_MAX_PACKET_BYTES).contains(&max_packet_bytes) {
             return Err(SessionError::InvalidPacketLimit);
         }
@@ -142,16 +149,20 @@ impl DecoderSession {
             .try_reserve_exact(max_packet_bytes)
             .map_err(|_| SessionError::Allocation)?;
         input.resize(max_packet_bytes, 0);
+        let mut pcm = Vec::new();
+        pcm.try_reserve_exact(output_layout.channels())
+            .map_err(|_| SessionError::Allocation)?;
+        pcm.resize(output_layout.channels(), [0.; 1024]);
         Ok(Self {
             identity: Arc::new(()),
-            decoder: PcmDecoder::new(),
+            decoder: PcmDecoder::with_output_layout(output_layout),
             packetizer: FrameParser::new(),
             input: input.into_boxed_slice(),
             buffered: 0,
             input_position: 0,
             next_sample: 0,
             discard_until: 0,
-            pcm: [[0.; 1024]; 2],
+            pcm: pcm.into_boxed_slice(),
             output_offset: 1024,
             output_start: 0,
             state: SessionState::Accepting,
@@ -159,6 +170,9 @@ impl DecoderSession {
     }
     pub fn state(&self) -> SessionState {
         self.state
+    }
+    pub fn output_layout(&self) -> OutputLayout {
+        self.decoder.output_layout()
     }
     pub fn input_position(&self) -> u64 {
         self.input_position
@@ -238,7 +252,7 @@ impl DecoderSession {
                         .ok_or(SessionError::CounterOverflow)?;
                     let result = self
                         .decoder
-                        .decode_into(&self.input[..self.buffered], &mut self.pcm)
+                        .decode_to(&self.input[..self.buffered], &mut self.pcm)
                         .map_err(SessionError::Decode)?;
                     if result.index != self.next_sample / 1024 {
                         return Err(SessionError::CounterOverflow);
@@ -291,8 +305,8 @@ impl DecoderSession {
         }
     }
 
-    /// Copy at most one queued frame into interleaved L/R f32. Only the returned
-    /// frames*2 prefix is modified. A nonempty output must hold complete pairs.
+    /// Copy at most one queued frame into interleaved f32 in output_layout order.
+    /// Only frames*channels values are modified; output must hold whole frames.
     pub fn read_into(&mut self, output: &mut [f32]) -> Result<ReadResult, SessionError> {
         self.available()?;
         if self.pending_sample_frames() == 0 {
@@ -302,18 +316,20 @@ impl DecoderSession {
                 ReadResult::NeedInput
             });
         }
-        if output.is_empty() || !output.len().is_multiple_of(2) {
+        let channels = self.output_layout().channels();
+        if output.is_empty() || !output.len().is_multiple_of(channels) {
             return Err(SessionError::OutputBuffer);
         }
-        let count = self.pending_sample_frames().min(output.len() / 2);
+        let count = self.pending_sample_frames().min(output.len() / channels);
         let first_sample = self.output_start + self.output_offset as u64;
         for (pair, i) in output
-            .chunks_exact_mut(2)
+            .chunks_exact_mut(channels)
             .take(count)
             .zip(self.output_offset..)
         {
-            pair[0] = self.pcm[0][i];
-            pair[1] = self.pcm[1][i];
+            for (value, plane) in pair.iter_mut().zip(&self.pcm) {
+                *value = plane[i];
+            }
         }
         self.output_offset += count;
         if self.output_offset == 1024 && self.state == SessionState::Draining {
@@ -323,7 +339,8 @@ impl DecoderSession {
             first_sample,
             frames: count,
             sample_rate_hz: 48000,
-            channels: 2,
+            channels: channels as u8,
+            output_layout: self.output_layout(),
         }))
     }
 
@@ -417,6 +434,7 @@ impl DecoderSession {
     ) -> Result<(), SessionError> {
         self.available()?;
         if !Arc::ptr_eq(&self.identity, &origin.identity)
+            || checkpoint.output_layout() != self.output_layout()
             || origin.packet_index() != 0
             || origin.input_position != 0
             || origin.sample_position != 0

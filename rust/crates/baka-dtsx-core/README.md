@@ -3,10 +3,10 @@
 Packet decoder and session API.
 
 `FrameParser` and `AceFrameParser` parse compressed units. `PcmDecoder` produces
-planar stereo PCM; `DecoderSession` adds fragmented-input buffering, output
+planar stereo or discrete 5.1/5.1.4 PCM; `DecoderSession` adds fragmented-input buffering, output
 backpressure, EOF and source-bound checkpoints. Reuse instances and caller buffers.
 
-Supported output is 48 kHz stereo from the supported UHD Profile 2 full mixes.
+Supported output is 48 kHz stereo or native 5.1/5.1.4 from the supported UHD Profile 2 full mixes.
 Reset or replace the session when changing sources. A sync packet alone does not
 restore filter, mixer, PRNG and limiter histories. Optional `seek-research` state
 helpers are used by the stream crate's certified reconstruction.

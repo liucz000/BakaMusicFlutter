@@ -8,6 +8,7 @@ mod certified;
 pub mod playback;
 mod source;
 use baka_dtsx_container::{Mp4Index, Options, PcmTimeline, SeekTarget};
+pub use baka_dtsx_core::OutputLayout;
 use baka_dtsx_core::{DecoderSession, FeedState, ReadResult, SessionError};
 pub use cache::CacheStats;
 #[cfg(feature = "certified-seek")]
@@ -86,6 +87,7 @@ impl Cancellation {
 
 #[derive(Debug, Clone, Copy)]
 pub struct StreamOptions {
+    pub output_layout: OutputLayout,
     pub index: Options,
     /// Logical checkpoint budget, including the fixed slot array and origin.
     /// Upper limit 16 MiB. Allocation overhead and source/index buffers separate.
@@ -94,6 +96,7 @@ pub struct StreamOptions {
 impl Default for StreamOptions {
     fn default() -> Self {
         Self {
+            output_layout: OutputLayout::Stereo,
             index: Options::default(),
             checkpoint_budget_bytes: 8 * 1024 * 1024,
         }
@@ -110,7 +113,8 @@ pub enum State {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pull {
-    /// Interleaved stereo f32 at 48 kHz; positions/counts are sample frames.
+    /// Interleaved f32 at 48 kHz in Mp4Stream::output_layout() speaker order;
+    /// positions/counts are sample frames, independent of channel count.
     Samples {
         first_sample: u64,
         frames: usize,
@@ -142,7 +146,7 @@ pub struct Mp4Stream<R> {
     cache: cache::Checkpoints,
     cancellation: Cancellation,
     input: Vec<u8>,
-    pcm: [f32; 2048],
+    pcm: Box<[f32]>,
     next_packet: usize,
     position: u64,
     pending_offset: usize,
@@ -150,8 +154,10 @@ pub struct Mp4Stream<R> {
     state: State,
 }
 #[inline(never)]
-fn make_decoder(capacity: usize) -> Result<Box<DecoderSession>> {
-    Ok(Box::new(DecoderSession::new(capacity)?))
+fn make_decoder(capacity: usize, layout: OutputLayout) -> Result<Box<DecoderSession>> {
+    Ok(Box::new(DecoderSession::with_output_layout(
+        capacity, layout,
+    )?))
 }
 impl<R: Read + Seek> Mp4Stream<R> {
     pub fn open(mut source: R, options: StreamOptions, cancellation: Cancellation) -> Result<Self> {
@@ -169,7 +175,7 @@ impl<R: Read + Seek> Mp4Stream<R> {
         let index = read_index?;
         let timeline = PcmTimeline::from_index(&index)?;
         let capacity = index.max_sample_bytes();
-        let decoder = make_decoder(capacity)?;
+        let decoder = make_decoder(capacity, options.output_layout)?;
         let cache = cache::Checkpoints::new(
             &decoder,
             index.samples().len(),
@@ -180,6 +186,11 @@ impl<R: Read + Seek> Mp4Stream<R> {
             .try_reserve_exact(capacity)
             .map_err(|_| Error::Allocation)?;
         input.resize(capacity, 0);
+        let mut pcm = Vec::new();
+        let pcm_samples = 1024 * options.output_layout.channels();
+        pcm.try_reserve_exact(pcm_samples)
+            .map_err(|_| Error::Allocation)?;
+        pcm.resize(pcm_samples, 0.);
         let state = if timeline.sample_frames() == 0 {
             State::Ended
         } else {
@@ -194,7 +205,7 @@ impl<R: Read + Seek> Mp4Stream<R> {
             cache,
             cancellation,
             input,
-            pcm: [0.; 2048],
+            pcm: pcm.into_boxed_slice(),
             next_packet: 0,
             position: 0,
             pending_offset: 0,
@@ -204,6 +215,9 @@ impl<R: Read + Seek> Mp4Stream<R> {
     }
     pub fn timeline(&self) -> PcmTimeline {
         self.timeline
+    }
+    pub fn output_layout(&self) -> OutputLayout {
+        self.decoder.output_layout()
     }
     pub fn index(&self) -> &Mp4Index {
         &self.index
@@ -308,14 +322,14 @@ impl<R: Read + Seek> Mp4Stream<R> {
         self.seek_to_sample(self.timeline.sample_at_time_us(time_us))
     }
 
-    /// Positive even-sized output when active; errors leave output unchanged.
+    /// Positive output holding complete sample frames; errors leave it unchanged.
     /// An already ended stream returns End without reading or validating output.
     pub fn poll_into(&mut self, output: &mut [f32]) -> Result<Pull> {
         self.available()?;
         if self.state == State::Ended {
             return Ok(Pull::End);
         }
-        if output.is_empty() || !output.len().is_multiple_of(2) {
+        if output.is_empty() || !output.len().is_multiple_of(self.output_layout().channels()) {
             return Err(Error::OutputBuffer);
         }
         let result = self.poll_inner(output);
@@ -336,7 +350,8 @@ impl<R: Read + Seek> Mp4Stream<R> {
         if self.pending_frames == 0 {
             return Ok(Pull::Progress);
         }
-        let frames = self.pending_frames.min(output.len() / 2);
+        let channels = self.output_layout().channels();
+        let frames = self.pending_frames.min(output.len() / channels);
         let first_sample = self.position;
         let end = first_sample + frames as u64;
         if end == self.timeline.sample_frames() {
@@ -345,8 +360,8 @@ impl<R: Read + Seek> Mp4Stream<R> {
         // All fallible work precedes this publication. A caller must still bind
         // delivery to its playback/source epoch when cancellation races return.
         self.cancellation.check()?;
-        let start = self.pending_offset * 2;
-        output[..frames * 2].copy_from_slice(&self.pcm[start..start + frames * 2]);
+        let start = self.pending_offset * channels;
+        output[..frames * channels].copy_from_slice(&self.pcm[start..start + frames * channels]);
         self.pending_offset += frames;
         self.pending_frames -= frames;
         self.position = end;
@@ -379,7 +394,8 @@ impl<R: Read + Seek> Mp4Stream<R> {
         };
         if chunk.frames != 1024
             || chunk.first_sample != packet as u64 * 1024
-            || chunk.channels != 2
+            || usize::from(chunk.channels) != self.output_layout().channels()
+            || chunk.output_layout != self.output_layout()
             || chunk.sample_rate_hz != 48000
         {
             return Err(Error::Invariant("decoder/index format or clock mismatch"));

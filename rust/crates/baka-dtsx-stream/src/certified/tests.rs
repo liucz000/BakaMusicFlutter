@@ -266,3 +266,40 @@ fn unavailable_candidate_retries_owned_bytes_and_worker_cancellation_publishes_n
         Err(Error::Cancelled)
     ));
 }
+#[test]
+fn native_preparation_retains_native_checkpoint_preroll() {
+    for (layout, heights) in [
+        (crate::OutputLayout::Surround51, false),
+        (crate::OutputLayout::Surround514, true),
+    ] {
+        let source = std::io::Cursor::new(crate::fixture::mp4_layout(300, None, 1, heights).0);
+        let options = crate::StreamOptions {
+            output_layout: layout,
+            ..Default::default()
+        };
+        let mut stream =
+            crate::Mp4Stream::open(source, options, crate::Cancellation::new()).unwrap();
+        let target = 290 * 1024 + 7;
+        let prepared = stream
+            .prepare_seek_to_sample(target, super::CertifiedSeekOptions::default())
+            .unwrap();
+        assert!(prepared.plan.starts_at_origin);
+        assert_eq!(prepared.stats.reconstructed_packets, 0);
+        let mut output = vec![19.; layout.channels() * 3];
+        loop {
+            match stream.poll_into(&mut output).unwrap() {
+                crate::Pull::Samples {
+                    first_sample,
+                    frames,
+                } => {
+                    assert_eq!((first_sample, frames), (target, 3));
+                    assert_eq!(stream.output_layout(), layout);
+                    assert!(output.iter().all(|v| v.is_finite()));
+                    break;
+                }
+                crate::Pull::Progress => (),
+                crate::Pull::End => panic!(),
+            }
+        }
+    }
+}

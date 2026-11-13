@@ -3,8 +3,9 @@
 Pull decoding, checkpoints and playback controls.
 
 `Mp4Stream::open(reader, options, cancellation)` combines MP4 indexing and a
-decoder session. `poll_into()` returns interleaved stereo PCM, bounded preroll
-progress or EOF. `seek_to_sample()` uses presentation sample frames and restores
+decoder session. `poll_into()` returns interleaved PCM in `StreamOptions.output_layout` order, bounded preroll
+progress or EOF. The application selects native 5.1/5.1.4; the library default
+remains stereo. Buffer lengths and byte offsets must use the selected channel count. `seek_to_sample()` uses presentation sample frames and restores
 complete checkpoint state before preroll. The default checkpoint budget is 8 MiB.
 
 Optional features, both disabled by default:

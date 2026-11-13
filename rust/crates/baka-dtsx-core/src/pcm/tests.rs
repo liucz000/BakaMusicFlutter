@@ -146,6 +146,9 @@ impl Bits {
     }
 }
 pub(crate) fn synthetic(sync: bool) -> Vec<u8> {
+    synthetic_layout(sync, false)
+}
+pub(crate) fn synthetic_layout(sync: bool, heights: bool) -> Vec<u8> {
     let mut ace = Bits(Vec::new());
     ace.put(u32::from(sync), 1);
     if sync {
@@ -159,18 +162,24 @@ pub(crate) fn synthetic(sync: bool) -> Vec<u8> {
     if sync {
         ace.put(1, 1);
         ace.put(1, 1);
-        ace.put(0, 2); // composition 2
+        if heights {
+            ace.put(3, 2);
+            ace.put(2, 2); // composition 7: one LFE, one mono, four pairs
+        } else {
+            ace.put(0, 2); // composition 2
+        }
         ace.put(0, 1);
         ace.put(2, 2);
         ace.put(2, 2); // same fullband bandwidth
     }
     ace.put(2, 5); // LFE payload
-    for _ in 0..3 {
+    for _ in 0..if heights { 5 } else { 3 } {
         ace.put(1, 1);
         ace.put(1, 2);
     } // 1-byte silent mono/stereo payloads
     let mut audio = ace.bytes();
-    audio.extend([0x1e, 0x80, 0x40, 0x40, 0x40]); // resolution 8, no predictor, level 61
+    audio.extend([0x1e, 0x80]); // resolution 8, no predictor, level 61
+    audio.extend(std::iter::repeat_n(0x40, if heights { 5 } else { 3 }));
     let mut frame = Bits(Vec::new());
     frame.put(if sync { 0x40411bf2 } else { 0x71c442e8 }, 32);
     frame.variable(if sync { 19 } else { 6 }, &[5, 8, 10, 12]);
@@ -196,7 +205,7 @@ pub(crate) fn synthetic(sync: bool) -> Vec<u8> {
             }
         }
         result[18..20].copy_from_slice(&crc.to_be_bytes());
-        result.extend([1, 0, 0x18]);
+        result.extend([1, 0, if heights { 0x38 } else { 0x18 }]);
     }
     result.extend(audio);
     result

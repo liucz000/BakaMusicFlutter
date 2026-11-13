@@ -10,7 +10,9 @@ mod output;
 mod tests;
 mod worker;
 
-use crate::{Cancellation, CertifiedSeekOptions, Mp4Stream, PreparedSeek, StreamOptions};
+use crate::{
+    Cancellation, CertifiedSeekOptions, Mp4Stream, OutputLayout, PreparedSeek, StreamOptions,
+};
 pub use control::Control;
 pub use output::{Delivery, Output, Sink};
 use std::{
@@ -118,7 +120,8 @@ pub struct Snapshot {
     pub closed: bool,
 }
 struct Block {
-    pcm: [f32; 2048],
+    pcm: Box<[f32]>,
+    layout: OutputLayout,
     first: u64,
     frames: usize,
     offset: usize,
@@ -132,8 +135,8 @@ struct State {
     snapshot: Snapshot,
     command: Option<Command>,
     token: Cancellation,
-    queue: VecDeque<Box<Block>>,
-    free: Vec<Box<Block>>,
+    queue: VecDeque<Block>,
+    free: Vec<Block>,
     capacity: usize,
 }
 impl State {
@@ -209,13 +212,13 @@ impl Playback {
                 token: Cancellation::new(),
                 queue: VecDeque::with_capacity(options.queue_packets),
                 free: (0..=options.queue_packets)
-                    .map(|_| {
-                        Box::new(Block {
-                            pcm: [0.; 2048],
-                            first: 0,
-                            frames: 0,
-                            offset: 0,
-                        })
+                    .map(|_| Block {
+                        pcm: vec![0.; 1024 * options.stream.output_layout.channels()]
+                            .into_boxed_slice(),
+                        layout: options.stream.output_layout,
+                        first: 0,
+                        frames: 0,
+                        offset: 0,
                     })
                     .collect(),
                 capacity: options.queue_packets,

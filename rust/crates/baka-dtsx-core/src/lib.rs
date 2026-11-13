@@ -1,6 +1,6 @@
 //! DTS UHD packet parsing, audio reconstruction and bounded decoder sessions.
 //!
-//! [`PcmDecoder`] produces stereo PCM within the supported 48 kHz full-mix scope.
+//! [`PcmDecoder`] produces stereo or discrete 5.1/5.1.4 PCM at 48 kHz.
 //! [`DecoderSession`] adds fragmented input, PCM backpressure, EOF and source-bound
 //! checkpoints. The caller owns transport, source identity and audio-device output.
 //! [`FrameParser`] and [`AceFrameParser`] expose borrowed packet metadata.
@@ -60,7 +60,9 @@ pub use noise_sequence::AceNoiseSequence;
 pub use pcm::research::{
     CaptureCheckpoint, CaptureDecoder, LimiterSummary, ProbeDecoder, ReplayLimiter,
 };
-pub use pcm::{PcmCheckpoint, PcmDecoder, PcmError, PcmFrame, StereoPcm};
+pub use pcm::{
+    MultichannelPcm, OutputLayout, PcmCheckpoint, PcmDecoder, PcmError, PcmFrame, StereoPcm,
+};
 pub use refinement::LognormRefinement;
 pub use session::{
     DecoderSession, FeedResult, FeedState, PcmChunk, ReadResult, SESSION_MAX_PACKET_BYTES,

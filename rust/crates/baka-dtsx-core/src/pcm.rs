@@ -1,4 +1,4 @@
-//! Sequential full-channel-mix UHD to stereo PCM for the frozen 48 kHz scope.
+//! Sequential full-channel-mix UHD to stereo or discrete PCM at 48 kHz.
 use crate::{
     AceAudioDecoder, AceAudioError, AceAudioPlanes, AceFrameParser, FrameParser,
     FullChannelMixMetadata, MetadataError, ParseError, Representation, Speaker, SpeakerLayout,
@@ -7,6 +7,8 @@ use crate::{
 use std::fmt;
 
 mod limiter;
+mod output;
+pub use output::{MultichannelPcm, OutputLayout};
 #[cfg(feature = "seek-research")]
 pub mod research;
 type Block = [[f32; 256]; 2];
@@ -25,10 +27,11 @@ pub enum PcmError {
     ConfigurationChanged,
     IncompletePacket,
     NonFiniteAudio,
+    OutputBuffer,
 }
 impl fmt::Display for PcmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "stereo PCM {self:?}")
+        write!(f, "PCM {self:?}")
     }
 }
 impl std::error::Error for PcmError {}
@@ -40,6 +43,7 @@ pub struct PcmFrame {
     pub sample_rate_hz: u32,
     pub samples_per_channel: usize,
     pub source_layout: SpeakerLayout,
+    pub output_layout: OutputLayout,
     pub is_sync: bool,
 }
 
@@ -171,9 +175,11 @@ fn apply_gain(block: &mut Block, old: f32, new: f32) {
     }
 }
 
-/// One stable 5.1 or 5.1.4 full mix to stereo, virtualizer/loudness/DRC disabled.
+/// One stable 5.1 or 5.1.4 full mix, virtualizer/loudness/DRC disabled.
 /// Consumes complete original UHD packets only. Includes synthesis, metadata
-/// routing, 24-bit conversion, mixing, block delay and the look-ahead limiter.
+/// routing. Default stereo adds 24-bit conversion, mixing, block delay and the
+/// look-ahead limiter. Native output preserves discrete channels with the same
+/// Q23 conversion and delay, with independent per-channel limiting.
 /// Histories are retained across sync frames. Reset clears every history but
 /// does not make an arbitrary sync frame an accurate seek point.
 ///
@@ -182,11 +188,13 @@ fn apply_gain(block: &mut Block, old: f32, new: f32) {
 /// Optional gain/scaling/rendering metadata is rejected, never silently ignored.
 #[derive(Debug)]
 pub struct PcmDecoder {
+    output_layout: OutputLayout,
     transport: FrameParser,
     headers: AceFrameParser,
     audio: AceAudioDecoder,
     metadata: Option<FullChannelMixMetadata>,
     mixer: Option<Mixer>,
+    native: Option<output::NativeOutput>,
     failed: bool,
 }
 
@@ -196,23 +204,30 @@ pub struct PcmDecoder {
 /// checkpoint API. It is not a portable/persistent serialization format.
 #[derive(Debug, Clone)]
 pub struct PcmCheckpoint {
+    output_layout: OutputLayout,
     transport: FrameParser,
     headers: AceFrameParser,
     audio: crate::ace_audio::AceAudioCheckpoint,
     metadata: Option<FullChannelMixMetadata>,
     mixer: Option<Mixer>,
+    native: Option<output::NativeOutput>,
     frame_index: u64,
 }
 #[cfg(feature = "seek-research")]
 crate::capture_eq::fields!(PcmCheckpoint {
+    output_layout,
     transport,
     headers,
     audio,
     metadata,
     mixer,
+    native,
     frame_index
 });
 impl PcmCheckpoint {
+    pub fn output_layout(&self) -> OutputLayout {
+        self.output_layout
+    }
     #[cfg(feature = "seek-research")]
     pub(crate) fn packetizer(&self) -> FrameParser {
         self.transport.clone()
@@ -234,11 +249,13 @@ impl PcmCheckpoint {
 impl Default for PcmDecoder {
     fn default() -> Self {
         Self {
+            output_layout: OutputLayout::Stereo,
             transport: FrameParser::new(),
             headers: AceFrameParser::new(),
             audio: AceAudioDecoder::new(),
             metadata: None,
             mixer: None,
+            native: None,
             failed: false,
         }
     }
@@ -247,8 +264,17 @@ impl PcmDecoder {
     pub fn new() -> Self {
         Self::default()
     }
+    pub fn with_output_layout(output_layout: OutputLayout) -> Self {
+        Self {
+            output_layout,
+            ..Self::default()
+        }
+    }
+    pub fn output_layout(&self) -> OutputLayout {
+        self.output_layout
+    }
     pub fn reset(&mut self) {
-        *self = Self::new();
+        *self = Self::with_output_layout(self.output_layout);
     }
     pub fn needs_reset(&self) -> bool {
         self.failed
@@ -258,32 +284,57 @@ impl PcmDecoder {
             return Err(PcmError::NeedReset);
         }
         Ok(PcmCheckpoint {
+            output_layout: self.output_layout,
             transport: self.transport.clone(),
             headers: self.headers.clone(),
             audio: self.audio.checkpoint(),
             metadata: self.metadata.clone(),
             mixer: self.mixer.clone(),
+            native: self.native.clone(),
             frame_index: self.audio.frame_index(),
         })
     }
     /// Restore a checkpoint from the same unchanged source, clearing any failed
-    /// state. The caller must resume exactly at its next compressed unit.
+    /// state and restoring its output layout. The caller must resume exactly at
+    /// its next compressed unit and use a buffer for that layout.
     pub fn restore(&mut self, checkpoint: &PcmCheckpoint) {
+        self.output_layout = checkpoint.output_layout;
         self.transport = checkpoint.transport.clone();
         self.headers = checkpoint.headers.clone();
         self.audio.restore(&checkpoint.audio);
         self.metadata = checkpoint.metadata.clone();
         self.mixer = checkpoint.mixer.clone();
+        self.native = checkpoint.native.clone();
         self.failed = false;
     }
-    /// On any error output remains unchanged and reset is required.
+    /// Legacy stereo buffer. Native decoders return OutputBuffer without
+    /// consuming input; use decode_planar_into for a native output layout.
     pub fn decode_into(
         &mut self,
         input: &[u8],
         output: &mut StereoPcm,
     ) -> Result<PcmFrame, PcmError> {
+        self.decode_to(input, output)
+    }
+    /// On decode errors output remains unchanged and reset is required.
+    /// The returned output_layout identifies the active planes and their order.
+    pub fn decode_planar_into(
+        &mut self,
+        input: &[u8],
+        output: &mut MultichannelPcm,
+    ) -> Result<PcmFrame, PcmError> {
+        self.decode_to(input, output)
+    }
+    pub(crate) fn decode_to(
+        &mut self,
+        input: &[u8],
+        output: &mut [[f32; 1024]],
+    ) -> Result<PcmFrame, PcmError> {
         if self.failed {
             return Err(PcmError::NeedReset);
+        }
+        if output.len() < self.output_layout.channels() {
+            return Err(PcmError::OutputBuffer);
         }
         match self.decode(input, output) {
             Ok(frame) => Ok(frame),
@@ -293,7 +344,7 @@ impl PcmDecoder {
             }
         }
     }
-    fn decode(&mut self, input: &[u8], output: &mut StereoPcm) -> Result<PcmFrame, PcmError> {
+    fn decode(&mut self, input: &[u8], output: &mut [[f32; 1024]]) -> Result<PcmFrame, PcmError> {
         let frame = self.transport.parse(input).map_err(PcmError::Transport)?;
         if frame.consumed != input.len() {
             return Err(PcmError::IncompletePacket);
@@ -330,7 +381,9 @@ impl PcmDecoder {
             return Err(PcmError::UnsupportedConfiguration);
         }
         let routing = SpeakerRouting::new(metadata, &ace).map_err(PcmError::Metadata)?;
-        if self.mixer.is_none() {
+        self.output_layout.validate_source(metadata.layout)?;
+        let native_order = output::native_order(self.output_layout, &routing)?;
+        if self.output_layout == OutputLayout::Stereo && self.mixer.is_none() {
             self.mixer = Some(Mixer::new(metadata.layout)?);
         }
         let (decoded, planes) = self
@@ -344,15 +397,28 @@ impl PcmDecoder {
         for (source, route) in routing.routes().iter().enumerate() {
             order[usize::from(route.destination)] = source;
         }
-        self.mixer
-            .as_mut()
-            .unwrap()
-            .process(planes, &order[..routing.routes().len()], output);
+        if self.output_layout == OutputLayout::Stereo {
+            self.mixer.as_mut().unwrap().process(
+                planes,
+                &order[..routing.routes().len()],
+                (&mut output[..2]).try_into().unwrap(),
+            );
+            output[2..].fill([0.; 1024]);
+        } else {
+            self.native
+                .get_or_insert_with(output::NativeOutput::default)
+                .process(
+                    planes,
+                    &native_order[..self.output_layout.channels()],
+                    output,
+                );
+        }
         Ok(PcmFrame {
             index: decoded.index,
             sample_rate_hz: 48000,
             samples_per_channel: 1024,
             source_layout: metadata.layout,
+            output_layout: self.output_layout,
             is_sync: frame.is_sync,
         })
     }
@@ -370,5 +436,7 @@ fn validate_metadata(metadata: &FullChannelMixMetadata) -> Result<(), PcmError> 
     Ok(())
 }
 
+#[cfg(test)]
+mod multichannel_tests;
 #[cfg(test)]
 pub(crate) mod tests;

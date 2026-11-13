@@ -1,7 +1,9 @@
 //! Original DTS UHD MP4 to a seekable virtual float WAV; no music/PCM file copy.
 use super::*;
 use baka_dtsx_container::{Mp4Index, Options, PcmTimeline};
-use baka_dtsx_stream::{Cancellation, CertifiedSeekOptions, Mp4Stream, Pull, StreamOptions};
+use baka_dtsx_stream::{
+    Cancellation, CertifiedSeekOptions, Mp4Stream, OutputLayout, Pull, StreamOptions,
+};
 use std::{
     io::{self, Read, Seek},
     time::SystemTime,
@@ -9,8 +11,6 @@ use std::{
 use tokio::sync::mpsc;
 
 type Chunk = io::Result<Bytes>;
-const HEADER: u64 = 44;
-const ALIGN: u64 = 8;
 
 #[derive(Clone)]
 pub(super) struct Layout {
@@ -19,42 +19,71 @@ pub(super) struct Layout {
     etag: Option<HeaderValue>,
     ticket: baka_original_io::scope::Ticket,
     frames: u64,
+    output: OutputLayout,
     header: Vec<u8>,
 }
 impl Layout {
     fn total(&self) -> u64 {
-        HEADER + self.frames * ALIGN
+        self.header_len() + self.frames * self.align()
+    }
+    fn header_len(&self) -> u64 {
+        self.header.len() as u64
+    }
+    fn align(&self) -> u64 {
+        self.output.channels() as u64 * 4
     }
 }
 
-fn header(frames: u64) -> io::Result<Vec<u8>> {
+fn header(frames: u64, output: OutputLayout) -> io::Result<Vec<u8>> {
+    let channels = output.channels() as u16;
+    let align = channels * 4;
+    let header_len = 68;
     let bytes = frames
-        .checked_mul(ALIGN)
-        .filter(|n| *n <= u64::from(u32::MAX) - 36)
+        .checked_mul(u64::from(align))
+        .filter(|n| *n <= u64::from(u32::MAX) - (header_len - 8))
         .ok_or_else(|| io::Error::other("DTS PCM exceeds RIFF size limit"))? as u32;
-    let mut out = Vec::with_capacity(44);
+    let mut out = Vec::with_capacity(header_len as usize);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(bytes + 36).to_le_bytes());
+    out.extend_from_slice(&(bytes + (header_len - 8) as u32).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&3u16.to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&0xfffeu16.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
     out.extend_from_slice(&48000u32.to_le_bytes());
-    out.extend_from_slice(&384000u32.to_le_bytes());
-    out.extend_from_slice(&8u16.to_le_bytes());
+    out.extend_from_slice(&(48000 * u32::from(align)).to_le_bytes());
+    out.extend_from_slice(&align.to_le_bytes());
     out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&22u16.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    // Explicit platform adapter: Ls/Rs -> SL/SR; Lh/Rh/Lhr/Rhr ->
+    // TFL/TFR/TBL/TBR. This preserves discrete channels, not exact DTS angles.
+    // A zero mask would let the platform infer speaker positions from count alone.
+    let mask = if output == OutputLayout::Surround51 {
+        0x60fu32
+    } else {
+        0x2d60f
+    };
+    out.extend_from_slice(&mask.to_le_bytes());
+    out.extend_from_slice(&[
+        3, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71,
+    ]);
     out.extend_from_slice(b"data");
     out.extend_from_slice(&bytes.to_le_bytes());
     Ok(out)
 }
 
-fn inspect(reader: &mut impl ReadSeek) -> io::Result<(u64, u16)> {
+fn inspect(reader: &mut impl ReadSeek) -> io::Result<(u64, OutputLayout)> {
     let index = Mp4Index::read(reader, Options::default()).map_err(io::Error::other)?;
+    let output = match (index.channels, index.config.channel_mask) {
+        (6, 0x3f) => OutputLayout::Surround51,
+        (10, 0x0180_a03f) => OutputLayout::Surround514,
+        _ => return Err(io::Error::other("Unsupported DTS native channel layout")),
+    };
     Ok((
         PcmTimeline::from_index(&index)
             .map_err(io::Error::other)?
             .sample_frames(),
-        index.channels,
+        output,
     ))
 }
 trait ReadSeek: Read + Seek {}
@@ -113,7 +142,7 @@ impl MediaProxy {
         let (sender, _receiver) = mpsc::channel::<Chunk>(2);
         let shared = self.shared.clone();
         let runtime = tokio::runtime::Handle::current();
-        let (source_total, modified, etag, (frames, source_channels)) = if src.scheme() == "file" {
+        let (source_total, modified, etag, (frames, output)) = if src.scheme() == "file" {
             let path = src.to_file_path().map_err(|_| "Invalid DTS file URL")?;
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
@@ -180,7 +209,8 @@ impl MediaProxy {
             etag,
             ticket,
             frames,
-            header: header(frames).map_err(|e| e.to_string())?,
+            output,
+            header: header(frames, output).map_err(|e| e.to_string())?,
         };
         let session = Arc::new(Session {
             src,
@@ -196,7 +226,15 @@ impl MediaProxy {
             .remove("compatibilitySource");
         source["playbackDecoder"] = serde_json::json!("baka-dtsx-rust");
         source["audioInfo"] = serde_json::json!({"codec":"dtsx", "decoder":"baka-dtsx-rust", "processing":"decode",
-            "pcmBits":32,"sampleRate":48000,"sourceChannels":source_channels,"pcmChannels":2,"outputVerified":false,"spatialOutput":"stereo-downmix"});
+            "pcmBits":32,"sampleRate":48000,"sourceChannels":output.channels(),"pcmChannels":output.channels(),
+            "pcmLayout":if output == OutputLayout::Surround51 {"5.1"} else {"5.1.4"},
+            "pcmSpeakers":if output == OutputLayout::Surround51 {vec!["L","R","C","LFE1","Ls","Rs"]}
+                else {vec!["L","R","C","LFE1","Ls","Rs","Lh","Rh","Lhr","Rhr"]},
+            "mapping":"explicit-dts-to-wave",
+            "platformSpeakers":if output == OutputLayout::Surround51 {vec!["FL","FR","FC","LFE","SL","SR"]}
+                else {vec!["FL","FR","FC","LFE","SL","SR","TFL","TFR","TBL","TBR"]},
+            "heightMapping":if output == OutputLayout::Surround514 {"dts-height-to-wave-top"} else {"none"},
+            "outputVerified":false,"spatialOutput":"native-multichannel"});
         register(&self.shared, source, session, "wav", parent)
     }
 }
@@ -215,7 +253,7 @@ pub(super) async fn stream(
     start: u64,
     end: u64,
 ) -> Result<Body> {
-    if end < HEADER {
+    if end < layout.header_len() {
         return Ok(Body::from(
             layout.header[start as usize..=end as usize].to_vec(),
         ));
@@ -297,22 +335,28 @@ fn decode<R: Read + Seek>(
             .blocking_send(Ok(Bytes::from(bytes)))
             .map_err(|_| io::Error::other("DTS request cancelled"))
     };
-    let mut stream = Mp4Stream::open(reader, StreamOptions::default(), token.clone())
-        .map_err(io::Error::other)?;
+    let header_len = layout.header_len();
+    let align = layout.align();
+    let channels = layout.output.channels();
+    let options = StreamOptions {
+        output_layout: layout.output,
+        ..StreamOptions::default()
+    };
+    let mut stream = Mp4Stream::open(reader, options, token.clone()).map_err(io::Error::other)?;
     if stream.timeline().sample_frames() != layout.frames {
         return Err(io::Error::other("DTS timeline changed"));
     }
     stream
         .prepare_seek_to_sample(
-            start.saturating_sub(HEADER) / ALIGN,
+            start.saturating_sub(header_len) / align,
             CertifiedSeekOptions::default(),
         )
         .map_err(io::Error::other)?;
-    if start < HEADER {
+    if start < header_len {
         send(layout.header[start as usize..].to_vec())?;
     }
-    let mut pcm = [0.; 2048];
-    let mut bytes = [0; 8192];
+    let mut pcm = vec![0.; 1024 * channels];
+    let mut bytes = vec![0; pcm.len() * 4];
     loop {
         if token.is_cancelled() || sender.is_closed() {
             return Err(io::Error::other("DTS request cancelled"));
@@ -324,9 +368,9 @@ fn decode<R: Read + Seek>(
                 first_sample,
                 frames,
             } => {
-                let first = HEADER + first_sample * ALIGN;
-                let last = first + frames as u64 * ALIGN;
-                for (sample, bytes) in pcm[..frames * 2]
+                let first = header_len + first_sample * align;
+                let last = first + frames as u64 * align;
+                for (sample, bytes) in pcm[..frames * channels]
                     .iter()
                     .zip(bytes.as_chunks_mut::<4>().0.iter_mut())
                 {
@@ -341,6 +385,35 @@ fn decode<R: Read + Seek>(
                     return Ok(());
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wave_headers_match_android_extractor_fixtures_and_bound_riff_size() {
+        for (output, fixture) in [
+            (
+                OutputLayout::Surround51,
+                &include_bytes!(
+                    "../../../../third_party/just_audio/android/src/test/resources/dtsx51.wav"
+                )[..],
+            ),
+            (
+                OutputLayout::Surround514,
+                &include_bytes!(
+                    "../../../../third_party/just_audio/android/src/test/resources/dtsx514.wav"
+                )[..],
+            ),
+        ] {
+            assert_eq!(header(2, output).unwrap(), fixture[..68]);
+            let max_frames = (u64::from(u32::MAX) - 60) / (output.channels() as u64 * 4);
+            assert!(header(max_frames, output).is_ok());
+            assert!(header(max_frames + 1, output).is_err());
+            assert!(header(u64::MAX, output).is_err());
         }
     }
 }

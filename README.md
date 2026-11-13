@@ -81,7 +81,8 @@ Third-party components retain their own licenses; see [License](#license).
 - Playback quality preferences, queue controls, sleep timer and background
   playback with system media controls.
 - DTS:X source quality appears below Dolby. Supported DTS UHD sources use the
-  native Rust decoder and bounded PCM streaming, currently with stereo downmix.
+  native Rust decoder and bounded PCM streaming with discrete 5.1 / 5.1.4
+  output. Actual surround playback depends on the platform and output route.
 - Backup and restore, including WebDAV support.
 
 ### Optional online discovery

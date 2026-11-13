@@ -7,8 +7,19 @@ pub trait Sink {
     /// Discard ALL samples buffered for the previous generation before new PCM.
     fn reset(&mut self, generation: u64) -> Result<(), Self::Error>;
     fn set_paused(&mut self, paused: bool) -> Result<(), Self::Error>;
-    /// Nonblocking stereo f32 write; return accepted SAMPLE FRAMES, possibly zero.
-    fn write(&mut self, first_sample: u64, stereo: &[f32]) -> Result<usize, Self::Error>;
+    /// Configure the actual output before its first write in each generation.
+    /// Return false if unsupported. Existing sinks remain stereo-only; native
+    /// adapters must opt in and honor layout.speakers() in subsequent writes.
+    fn configure(
+        &mut self,
+        layout: OutputLayout,
+        sample_rate_hz: u32,
+    ) -> Result<bool, Self::Error> {
+        Ok(layout == OutputLayout::Stereo && sample_rate_hz == 48000)
+    }
+    /// Nonblocking interleaved f32 write in the configured layout. Return
+    /// accepted SAMPLE FRAMES, possibly zero, not interleaved scalar samples.
+    fn write(&mut self, first_sample: u64, pcm: &[f32]) -> Result<usize, Self::Error>;
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
@@ -26,6 +37,7 @@ pub struct Output {
     generation: Option<u64>,
     paused: Option<bool>,
     failed_reset: bool,
+    layout: Option<OutputLayout>,
 }
 impl Output {
     pub(super) fn new(shared: Arc<Shared>) -> Self {
@@ -34,6 +46,7 @@ impl Output {
             generation: None,
             paused: None,
             failed_reset: false,
+            layout: None,
         }
     }
     /// Pump regularly on the sink thread, including while paused or preparing.
@@ -51,6 +64,7 @@ impl Output {
             self.generation = Some(generation);
             self.failed_reset = s.snapshot.failure.is_some() || s.snapshot.closed;
             self.paused = None;
+            self.layout = None;
         }
         if s.snapshot.closed {
             return Delivery::Closed;
@@ -75,7 +89,14 @@ impl Output {
                 Delivery::Idle
             };
         };
-        let pcm = &block.pcm[block.offset * 2..block.frames * 2];
+        if self.layout != Some(block.layout) {
+            if !matches!(sink.configure(block.layout, 48000), Ok(true)) {
+                return failed(&self.shared, &mut s);
+            }
+            self.layout = Some(block.layout);
+        }
+        let channels = block.layout.channels();
+        let pcm = &block.pcm[block.offset * channels..block.frames * channels];
         let result = sink.write(block.first + block.offset as u64, pcm);
         match result {
             Ok(n) if n <= block.frames - block.offset => {
