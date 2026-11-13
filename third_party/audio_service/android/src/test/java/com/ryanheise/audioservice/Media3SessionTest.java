@@ -1,6 +1,8 @@
 package com.ryanheise.audioservice;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.support.v4.media.MediaMetadataCompat;
@@ -40,8 +42,13 @@ public class Media3SessionTest {
         protected void setExtras(Bundle extras) { extrasWrites.add(new Bundle(extras)); }
     }
     public static class TestService extends AudioService {
+        boolean useArtworkFixture;
+        Bitmap artworkFixture;
         @Override protected void initializeFlutterEngine() {}
         @Override int getResourceId(String name) { return android.R.drawable.ic_media_play; }
+        @Override Bitmap loadArtBitmap(String uri, String thumbnail) {
+            return useArtworkFixture ? artworkFixture : super.loadArtBitmap(uri, thumbnail);
+        }
     }
     private ServiceController<TestService> lifecycle;
     private TestService service;
@@ -85,6 +92,61 @@ public class Media3SessionTest {
         session.getPlayer().seekToNextMediaItem();
         session.getPlayer().seekToPreviousMediaItem();
         assertEquals(Arrays.asList("onPause", "onPlay", "onSeekTo[2300]", "onSkipToNext", "onSkipToPrevious"), calls);
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void privateArtworkPublishesBoundedImageDataAcrossLyricUpdates() throws Exception {
+        Bitmap source = Bitmap.createBitmap(720, 360, Bitmap.Config.ARGB_8888);
+        source.eraseColor(android.graphics.Color.BLUE);
+        service.useArtworkFixture = true;
+        service.artworkFixture = source;
+        String path = "/data/user/0/cc.baka.music/cache/cover.image";
+        try {
+            java.util.Map<String, Object> extras = java.util.Collections.singletonMap("artCacheFile", path);
+            service.setMetadata(service.prepareMetadata(service.createMediaMetadata(
+                    "song", "First lyric", null, "Singer", null, 120000L,
+                    "file://" + path, true, null, null, null,
+                    RatingCompat.newHeartRating(false), extras)));
+            androidx.media3.common.MediaMetadata first = session.getPlayer().getMediaMetadata();
+            assertNull(first.artworkUri);
+            assertNotNull(first.artworkData);
+            assertTrue(first.artworkData.length <= 128 * 1024);
+            assertEquals(Integer.valueOf(androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER), first.artworkDataType);
+            Bitmap decoded = BitmapFactory.decodeByteArray(first.artworkData, 0, first.artworkData.length);
+            assertNotNull(decoded);
+            assertEquals(320, decoded.getWidth());
+            assertEquals(160, decoded.getHeight());
+            decoded.recycle();
+            // A title-only update reuses the prepared image without its file.
+            service.artworkFixture = null;
+            service.setMetadata(service.prepareMetadata(service.createMediaMetadata(
+                    "song", "Second lyric", null, "Singer", null, 120000L,
+                    "file://" + path, true, null, null, null,
+                    RatingCompat.newHeartRating(false), extras)));
+            androidx.media3.common.MediaMetadata second = session.getPlayer().getMediaMetadata();
+            assertEquals("Second lyric", second.title.toString());
+            assertNull(second.artworkUri);
+            assertArrayEquals(first.artworkData, second.artworkData);
+        } finally {
+            source.recycle();
+        }
+    }
+
+    @Test public void unloadedPrivateArtworkIsNeverAdvertisedAsAReadableSystemUri() {
+        for (java.util.Map<String, Object> extras : Arrays.asList(
+                java.util.Collections.<String, Object>emptyMap(),
+                java.util.Collections.<String, Object>singletonMap("artCacheFile", "/data/user/0/app/cache/cover.image"))) {
+            androidx.media3.common.MediaMetadata metadata = AudioService.toMedia3(service.createMediaMetadata(
+                    "song", "Song", null, null, null, 120000L,
+                    "file:///data/user/0/app/cache/cover.image", true, null, null, null, null, extras)).mediaMetadata;
+            assertNull(metadata.artworkUri);
+            assertNull(metadata.artworkData);
+        }
+        androidx.media3.common.MediaMetadata content = AudioService.toMedia3(service.createMediaMetadata(
+                "song", "Song", null, null, null, 120000L,
+                "content://covers/current", true, null, null, null, null, null)).mediaMetadata;
+        assertEquals(android.net.Uri.parse("content://covers/current"), content.artworkUri);
     }
     @Test public void heartMetadataAndBothMedia3RatingFormsUseSameBusinessAction() throws Exception {
         assertFalse(((HeartRating) session.getPlayer().getMediaMetadata().userRating).isHeart());

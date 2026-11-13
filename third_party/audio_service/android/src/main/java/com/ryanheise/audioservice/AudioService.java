@@ -44,6 +44,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import androidx.media3.session.MediaStyleNotificationHelper.MediaStyle;
 
 import java.io.FileDescriptor;
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -252,6 +253,10 @@ public class AudioService extends MediaLibraryService {
     private Bitmap artBitmap;
     private String notificationChannelId;
     private LruCache<String, Bitmap> artBitmapCache;
+    // Encoded thumbnails cross the session binder; private file paths do not.
+    private final LruCache<String, byte[]> sessionArtwork = new LruCache<String, byte[]>(1024 * 1024) {
+        @Override protected int sizeOf(String key, byte[] bytes) { return bytes.length; }
+    };
     private boolean playing = false;
     private AudioProcessingState processingState = AudioProcessingState.idle;
     private int repeatMode;
@@ -350,6 +355,7 @@ public class AudioService extends MediaLibraryService {
         mediaMetadataCache.clear();
         controls.clear();
         artBitmapCache.evictAll();
+        sessionArtwork.evictAll();
         compactActionIndices = null;
         releaseMediaSession();
         ServiceCompat.stopForeground(this, config.androidResumeOnClick ? STOP_FOREGROUND_DETACH : STOP_FOREGROUND_REMOVE);
@@ -734,9 +740,35 @@ public class AudioService extends MediaLibraryService {
                 bitmap = loadArtBitmap(artUri, metadata.getString("loadThumbnailUri"));
             }
         }
+        String artworkKey = artCacheFilePath != null ? artCacheFilePath
+                : metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI);
+        if (bitmap != null && artworkKey != null && sessionArtwork.get(artworkKey) == null) {
+            prepareSessionArtwork(artworkKey, bitmap);
+        }
         return new MediaMetadataCompat.Builder(metadata)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap)
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, bitmap).build();
+    }
+
+    /** Called on the existing metadata worker, never during Player publication. */
+    private void prepareSessionArtwork(String key, Bitmap bitmap) {
+        Bitmap thumbnail = bitmap;
+        try {
+            int longest = Math.max(bitmap.getWidth(), bitmap.getHeight());
+            if (longest > 320) {
+                thumbnail = Bitmap.createScaledBitmap(bitmap,
+                        Math.max(1, Math.round(bitmap.getWidth() * (320f / longest))),
+                        Math.max(1, Math.round(bitmap.getHeight() * (320f / longest))), true);
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            if (thumbnail.compress(Bitmap.CompressFormat.JPEG, 85, bytes) && bytes.size() <= 128 * 1024) {
+                sessionArtwork.put(key, bytes.toByteArray());
+            }
+        } catch (RuntimeException ignored) {
+            // Artwork is optional and cannot fail a playback/metadata update.
+        } finally {
+            if (thumbnail != bitmap) thumbnail.recycle();
+        }
     }
 
     void setMetadata(MediaMetadataCompat metadata) {
@@ -998,8 +1030,13 @@ public class AudioService extends MediaLibraryService {
                 .setIsPlayable(true).setIsBrowsable(false);
         String art = metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI);
         String cachedArt = metadata.getString("artCacheFile");
-        if (cachedArt != null) art = Uri.fromFile(new java.io.File(cachedArt)).toString();
-        if (art != null) builder.setArtworkUri(Uri.parse(art));
+        String artworkKey = cachedArt != null ? cachedArt : art;
+        byte[] artwork = instance == null || artworkKey == null ? null : instance.sessionArtwork.get(artworkKey);
+        if (artwork != null) {
+            builder.setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        } else if (cachedArt == null && art != null && !"file".equals(Uri.parse(art).getScheme())) {
+            builder.setArtworkUri(Uri.parse(art));
+        }
         RatingCompat rating = metadata.getRating(MediaMetadataCompat.METADATA_KEY_USER_RATING);
         boolean supportsFavorite = rating != null && rating.getRatingStyle() == RatingCompat.RATING_HEART;
         if (supportsFavorite) {

@@ -1,5 +1,10 @@
 # Local Android notification fixes
 
+Android Media3 artwork now publishes bounded, worker-prepared thumbnail bytes
+instead of app-private file URIs that SystemUI cannot open. Encoded bytes are
+cached across lyric-title updates; private URI fallback is suppressed. See
+[artwork boundary and verification](DESIGN.md).
+
 中文架构、协议与排障指南：[BakaMusic · 原子随身听适配指南](ORIGINOS_INTEGRATION.md)。
 
 Based on pub.dev audio_service 0.18.19, retaining its MIT license. The Darwin
