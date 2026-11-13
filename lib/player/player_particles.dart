@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -52,10 +53,21 @@ class _PlayerParticlesState extends State<PlayerParticles>
     duration: const Duration(seconds: 3),
   );
   bool _foreground = true;
+  final _phase = ValueNotifier<double>(0);
+
+  void _updateFrame() {
+    // The atlas contains 30 FPS, regardless of the display's refresh rate.
+    // Avoid rasterizing identical frames on 60/90/120 Hz screens.
+    if (PlayerParticlePainter.frameAt(_motion.value) !=
+        PlayerParticlePainter.frameAt(_phase.value)) {
+      _phase.value = _motion.value;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _motion.addListener(_updateFrame);
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -110,6 +122,7 @@ class _PlayerParticlesState extends State<PlayerParticles>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _motion.dispose();
+    _phase.dispose();
     super.dispose();
   }
 
@@ -126,7 +139,7 @@ class _PlayerParticlesState extends State<PlayerParticles>
             painter: PlayerParticles._mask == null
                 ? null
                 : PlayerParticlePainter(
-                    phase: _motion,
+                    phase: _phase,
                     color: color ?? widget.color,
                     style: widget.style,
                     mask: PlayerParticles._mask!,
@@ -147,7 +160,7 @@ class PlayerParticlePainter extends CustomPainter {
     this.style = PlayerBackgroundStyle.flowing,
   }) : super(repaint: phase);
 
-  final Animation<double> phase;
+  final ValueListenable<double> phase;
   final Color color;
   final PlayerBackgroundStyle style;
   final ui.Image mask;

@@ -75,6 +75,9 @@ R/G/B of a single tile. Thirty padded tiles form a 5 × 6 atlas:
   Reduced motion skips that transition and freezes the current wave frame.
 - Pause, background and disabled TickerMode freeze the phase. Style switches do
   not reset it. Playback is independent from animation completion.
+- Repaint notifications follow distinct atlas frames (30 FPS), not display
+  vsync. At 120 Hz, 120 ticks over one second produce 29–30 wave notifications
+  instead of 120; the original three-second cycle and all 90 masks are retained.
 
 The field remains anchored to the existing transport, behind all controls. Its
 height follows `width*400/750`, bounded to 80–168 dp. The original aspect ratio is

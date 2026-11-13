@@ -12,6 +12,32 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(PlayerParticles.preload);
 
+  testWidgets('120 Hz ticks only repaint distinct 30 FPS wave frames', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PlayerParticles(isPlaying: true, color: Colors.red),
+      ),
+    );
+    await tester.pump();
+    final painter = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((widget) => widget.painter)
+        .whereType<PlayerParticlePainter>()
+        .single;
+    var repaints = 0;
+    void changed() => repaints++;
+    painter.phase.addListener(changed);
+    for (var tick = 0; tick < 120; tick++) {
+      await tester.pump(const Duration(microseconds: 8333));
+    }
+    expect(repaints, inInclusiveRange(29, 30));
+    expect(painter.phase.value, closeTo(1 / 3, .012));
+    painter.phase.removeListener(changed);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test(
     'wave wraps exactly after 90 frames and keeps the verified HSV mapping',
     () {
