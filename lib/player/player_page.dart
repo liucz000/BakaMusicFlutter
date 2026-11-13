@@ -50,6 +50,7 @@ import 'player_progress.dart';
 import 'scrolling_song_title.dart';
 import '../services/library_service.dart';
 import 'flowing_background.dart';
+import 'player_particles.dart';
 import 'player_appearance_settings.dart';
 import 'immersive_player_cover.dart';
 import 'artwork_network.dart';
@@ -81,6 +82,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   final _playerSettingsAnchor = GlobalKey();
   LyricDisplayOptions _lyricDisplay = const LyricDisplayOptions();
   bool _playerPanelOpen = false;
+  Color _particleColor = const Color(0xff392d4b);
   bool _landscapeQueueOpen = false;
   bool get _immersiveCover =>
       PlayerCoverSettings.instance.value == PlayerCoverStyle.immersive;
@@ -585,6 +587,11 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                             artworkUrl: track?.artwork,
                             isPlaying: snapshot.data ?? false,
                             style: style,
+                            onAccentChanged: (color) {
+                              if (_particleColor != color) {
+                                setState(() => _particleColor = color);
+                              }
+                            },
                           ),
                         ),
                   ),
@@ -636,7 +643,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
                     compactTransport: _transport(compact: true),
                     landscapeProgress: _progress(),
                     landscapeControlsBuilder: (compact) =>
-                        _playbackControls(compact: compact),
+                        _withParticles(_playbackControls(compact: compact)),
                     actions: _bottomActions(),
                     lyrics: _lyrics(palette),
                     showLyrics: _showLyrics,
@@ -937,14 +944,40 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         },
       );
 
-  Widget _transport({bool compact = false}) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      SizedBox(height: compact ? 0 : 12),
-      _progress(),
-      SizedBox(height: compact ? 4 : 8),
-      _playbackControls(compact: compact),
-    ],
+  Widget _withParticles(Widget child) =>
+      ValueListenableBuilder<PlayerBackgroundStyle>(
+        valueListenable: PlayerAppearanceSettings.instance,
+        child: child,
+        builder: (context, style, child) => Stack(
+          children: [
+            Positioned.fill(
+              child: StreamBuilder<bool>(
+                stream: _player.playingStream,
+                initialData: _player.isPlaying,
+                builder: (context, snapshot) => PlayerParticles(
+                  isPlaying:
+                      (snapshot.data ?? false) &&
+                      (_immersiveCover || _controls.visible),
+                  color: _particleColor,
+                  style: style,
+                ),
+              ),
+            ),
+            child!,
+          ],
+        ),
+      );
+
+  Widget _transport({bool compact = false}) => _withParticles(
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(height: compact ? 0 : 12),
+        _progress(),
+        SizedBox(height: compact ? 4 : 8),
+        _playbackControls(compact: compact),
+      ],
+    ),
   );
 
   Widget _progress() => StreamBuilder<Duration?>(

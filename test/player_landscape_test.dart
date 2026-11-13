@@ -29,6 +29,7 @@ import 'package:baka_music/features/settings/player_background_preferences.dart'
 import 'package:baka_music/widgets/baka_card.dart';
 import 'package:baka_music/player/player_appearance_settings.dart';
 import 'package:baka_music/player/flowing_background.dart';
+import 'package:baka_music/player/player_particles.dart';
 import 'package:baka_music/player/player_seek_slider.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
@@ -336,6 +337,43 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     }
     expect(target, findsWidgets);
   }
+
+  testWidgets('particle design follows background and stays inside transport', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    final originalBackground = PlayerAppearanceSettings.instance.value;
+    final originalCover = PlayerCoverSettings.instance.value;
+    addTearDown(() {
+      PlayerAppearanceSettings.instance.value = originalBackground;
+      PlayerCoverSettings.instance.value = originalCover;
+    });
+    for (final cover in PlayerCoverStyle.values) {
+      PlayerCoverSettings.instance.value = cover;
+      for (final size in [const Size(390, 844), const Size(844, 390)]) {
+        await mount(tester, size, localWorkspace: true);
+        for (final style in PlayerBackgroundStyle.values) {
+          PlayerAppearanceSettings.instance.value = style;
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 700));
+          final field = find.byType(PlayerParticles);
+          expect(field, findsOneWidget);
+          expect(tester.widget<PlayerParticles>(field).style, style);
+          final area = tester.getRect(field);
+          expect(area.width, lessThanOrEqualTo(size.width));
+          expect(area.height, lessThan(150));
+          expect(area.bottom, lessThanOrEqualTo(size.height));
+          expect(area.top, greaterThan(0));
+          await screenshot(
+            tester,
+            'particles-${cover.name}-${style.name}-${size.width.toInt()}',
+          );
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    }
+  });
 
   for (final localWorkspace in [true, false]) {
     testWidgets('seek dragging retains player content: $localWorkspace', (
