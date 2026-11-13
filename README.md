@@ -262,6 +262,12 @@ in [Issues](https://github.com/Zencok/BakaMusicFlutter/issues). Include the app
 version, platform, reproduction steps and expected behavior. Remove credentials,
 private paths and personal media from logs and screenshots before sharing.
 
+Android diagnostics collect platform warnings/errors, crash stacks, skipped-frame
+reports and app media-session events. Routine platform debug/info traffic is
+filtered at the logcat source to reduce UI-isolate and storage overhead; structured
+application playback/network logs remain available. A restart without a fatal
+record alone cannot distinguish a crash, memory kill or system process removal.
+
 For code changes, request authorization from the maintainers before modifying
 or submitting project-owned code. Agree on contribution and distribution terms
 before opening a pull request; access to the source does not itself grant those

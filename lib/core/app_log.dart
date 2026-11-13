@@ -34,6 +34,48 @@ class AppLog {
   String? failure;
   int dropped = 0;
 
+  // Filter in logcat before decoding/allocating strings on Flutter's UI isolate.
+  // Keep crash stacks (including DEBUG tombstone lines), jank reports and the
+  // app's media-session evidence alongside all platform warnings/errors.
+  static const _platformLogLevels = {
+    '*': 'W',
+    'AndroidRuntime': 'V',
+    'DEBUG': 'V',
+    'libc': 'I',
+    'Choreographer': 'I',
+    'BakaMediaSession': 'I',
+    'flutter': 'S',
+    'RustStdoutStderr': 'S',
+  };
+  static final _platformLogPattern = RegExp(
+    r'^\d\d-\d\d\s+[\d:.]+\s+\d+\s+\d+\s+([VDIWEF])\s+([^:]+):\s?(.*)$',
+  );
+
+  @visibleForTesting
+  void recordPlatformLine(String line) {
+    final match = _platformLogPattern.firstMatch(line);
+    if (match == null) return;
+    final tag = match[2]!.trim();
+    final severity = match[1]!;
+    final minimum = _platformLogLevels[tag] ?? _platformLogLevels['*']!;
+    // Also guard here so replayed/buffered vendor output follows the same policy.
+    const levels = 'VDIWEFS';
+    if (levels.indexOf(severity) < levels.indexOf(minimum)) return;
+    record(
+      match[3]!,
+      tag: tag,
+      category: severity == 'F' || tag == 'AndroidRuntime'
+          ? 'crash'
+          : 'platform',
+      level: switch (severity) {
+        'E' || 'F' => 'ERROR',
+        'W' => 'WARN',
+        'D' || 'V' => 'DEBUG',
+        _ => 'INFO',
+      },
+    );
+  }
+
   Future<void> initialize({String? databasePath}) =>
       _initializing ??= _initialize(databasePath);
 
@@ -145,35 +187,15 @@ class AppLog {
         'threadtime',
         '-T',
         '1',
+        ..._platformLogLevels.entries.map(
+          (entry) => '${entry.key}:${entry.value}',
+        ),
       ]);
-      final pattern = RegExp(
-        r'^\d\d-\d\d\s+[\d:.]+\s+\d+\s+\d+\s+([VDIWEF])\s+([^:]+):\s?(.*)$',
-      );
       _logcat!.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .listen(
-            (line) {
-              final match = pattern.firstMatch(line);
-              if (match == null) return;
-              final tag = match[2]!.trim();
-              // debugPrint is already captured directly; Rust console is structured.
-              if (tag == 'flutter' || tag == 'RustStdoutStderr') return;
-              final severity = match[1]!;
-              record(
-                match[3]!,
-                tag: tag,
-                category: severity == 'F' || tag == 'AndroidRuntime'
-                    ? 'crash'
-                    : 'platform',
-                level: switch (severity) {
-                  'E' || 'F' => 'ERROR',
-                  'W' => 'WARN',
-                  'D' || 'V' => 'DEBUG',
-                  _ => 'INFO',
-                },
-              );
-            },
+            recordPlatformLine,
             onError: (Object error) {
               record('系统日志读取中断', level: 'WARN', tag: 'Logcat');
             },
