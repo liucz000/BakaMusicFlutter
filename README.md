@@ -76,8 +76,8 @@ Third-party components retain their own licenses; see [License](#license).
 ### Make listening feel personal
 
 - Light and dark themes, configurable wallpaper, and custom in-app branding.
-- Artwork-tinted dust behind the player controls: quieter with flowing
-  backgrounds, fuller with soft backgrounds, with reduced-motion support.
+- An artwork-tinted perspective wave behind the player controls, with a shared
+  motion pattern across background styles and reduced-motion support.
 - Playback quality preferences, queue controls, sleep timer and background
   playback with system media controls.
 - DTS:X source quality appears below Dolby. Supported DTS UHD sources use the

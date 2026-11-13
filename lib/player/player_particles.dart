@@ -1,11 +1,12 @@
-import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'player_appearance_settings.dart';
 
-/// A quiet, artwork-tinted dust field behind the transport. No bitmap assets,
-/// audio sampling or per-frame widget rebuilds are needed.
+/// The reference's perspective wave, using its 90-frame alpha mask rather than
+/// randomly generated dots. Only tint/opacity and the UI placement are adapted.
 class PlayerParticles extends StatefulWidget {
   const PlayerParticles({
     super.key,
@@ -18,6 +19,28 @@ class PlayerParticles extends StatefulWidget {
   final Color color;
   final PlayerBackgroundStyle style;
 
+  static ui.Image? _mask;
+  static Future<void>? _loading;
+
+  /// One bounded, shared texture (~8.7 MiB decoded), not 90 decoded images.
+  static Future<void> preload() =>
+      _loading ??= _loadMask().catchError((Object error, StackTrace stack) {
+        _loading = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
+  static Future<void> _loadMask() async {
+    final data = await rootBundle.load('assets/player/player_wave_mask.png');
+    final codec = await ui.instantiateImageCodec(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    try {
+      _mask = (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+  }
+
   @override
   State<PlayerParticles> createState() => _PlayerParticlesState();
 }
@@ -26,9 +49,7 @@ class _PlayerParticlesState extends State<PlayerParticles>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final _motion = AnimationController(
     vsync: this,
-    duration: Duration(
-      seconds: widget.style == PlayerBackgroundStyle.flowing ? 36 : 24,
-    ),
+    duration: const Duration(seconds: 3),
   );
   bool _foreground = true;
 
@@ -38,6 +59,19 @@ class _PlayerParticlesState extends State<PlayerParticles>
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    if (PlayerParticles._mask == null) _prepare();
+  }
+
+  Future<void> _prepare() async {
+    try {
+      await PlayerParticles.preload();
+      if (mounted) {
+        setState(() {});
+        _syncMotion();
+      }
+    } catch (error) {
+      debugPrint('[PlayerParticles] wave mask unavailable: $error');
+    }
   }
 
   @override
@@ -49,10 +83,6 @@ class _PlayerParticlesState extends State<PlayerParticles>
   @override
   void didUpdateWidget(PlayerParticles oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _motion.duration = Duration(
-      seconds: widget.style == PlayerBackgroundStyle.flowing ? 36 : 24,
-    );
-    if (oldWidget.style != widget.style) _motion.stop();
     _syncMotion();
   }
 
@@ -65,6 +95,7 @@ class _PlayerParticlesState extends State<PlayerParticles>
   void _syncMotion() {
     final enabled =
         widget.isPlaying &&
+        PlayerParticles._mask != null &&
         _foreground &&
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
@@ -92,11 +123,14 @@ class _PlayerParticlesState extends State<PlayerParticles>
               ? Duration.zero
               : const Duration(milliseconds: 600),
           builder: (context, color, _) => CustomPaint(
-            painter: PlayerParticlePainter(
-              phase: _motion,
-              color: color ?? widget.color,
-              style: widget.style,
-            ),
+            painter: PlayerParticles._mask == null
+                ? null
+                : PlayerParticlePainter(
+                    phase: _motion,
+                    color: color ?? widget.color,
+                    style: widget.style,
+                    mask: PlayerParticles._mask!,
+                  ),
             child: const SizedBox.expand(),
           ),
         ),
@@ -109,56 +143,95 @@ class PlayerParticlePainter extends CustomPainter {
   PlayerParticlePainter({
     required this.phase,
     required this.color,
+    required this.mask,
     this.style = PlayerBackgroundStyle.flowing,
   }) : super(repaint: phase);
 
   final Animation<double> phase;
   final Color color;
   final PlayerBackgroundStyle style;
-  static final _dust = List.generate(150, (index) {
-    final random = math.Random(index * 7919);
-    return (
-      x: random.nextDouble(),
-      y: random.nextDouble(),
-      radius: .35 + random.nextDouble() * 1.15,
-      offset: random.nextDouble(),
-      cycles: 1 + random.nextInt(3),
+  final ui.Image mask;
+
+  static const frameCount = 90;
+  static const frameSize = Size(375, 200);
+
+  static int frameAt(double phase) => (phase * frameCount).floor() % frameCount;
+
+  static Rect frameRect(int frame) {
+    final tile = (frame % frameCount) ~/ 3;
+    return Rect.fromLTWH(
+      (tile % 5) * 377 + 1,
+      (tile ~/ 5) * 202 + 1,
+      frameSize.width,
+      frameSize.height,
     );
-  }, growable: false);
+  }
+
+  /// Swatch fallback in BottomZpAnimDelegate: s*.63+.14, v*.22+.55,
+  /// then add .20 saturation. Cross-checked with explicit DEX opcodes:
+  /// int-to-float + add-float/2addr (ddc labels the conversion generically).
+  static Color tintFor(Color color) {
+    final hsv = HSVColor.fromColor(color);
+    return hsv
+        .withSaturation((hsv.saturation * .63 + .34).clamp(0.0, 1.0))
+        .withValue(hsv.value * .22 + .55)
+        .toColor();
+  }
+
+  static double strengthFor(Color color, PlayerBackgroundStyle style) =>
+      (style == PlayerBackgroundStyle.flowing ? .50 : .65) +
+      (1 - color.computeLuminance()) * .10;
+
+  static ColorFilter maskFilter(int frame, Color tint, double strength) {
+    final matrix = <double>[
+      0,
+      0,
+      0,
+      0,
+      tint.r * 255,
+      0,
+      0,
+      0,
+      0,
+      tint.g * 255,
+      0,
+      0,
+      0,
+      0,
+      tint.b * 255,
+      0,
+      0,
+      0,
+      0,
+      0,
+    ];
+    matrix[15 + frame % 3] = strength;
+    return ColorFilter.matrix(matrix);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    final tint = Color.lerp(color, Colors.white, .72)!;
-    final paint = Paint();
-    // Dark covers get slightly stronger glints, pale covers softer ones.
-    final flowing = style == PlayerBackgroundStyle.flowing;
-    final strength =
-        (flowing ? .10 : .16) +
-        (1 - color.computeLuminance()) * (flowing ? .10 : .14);
-    final density = (size.width * size.height / (390 * 140)).clamp(.3, 1.0);
-    final count = ((flowing ? 72 : 120) * density).round();
-    for (var index = 0; index < count; index++) {
-      final dust = _dust[index];
-      final age = (dust.offset + phase.value * dust.cycles) % 1;
-      final envelope = math.pow(math.sin(age * math.pi), 2).toDouble();
-      final x =
-          dust.x * size.width +
-          math.sin((age * 2 + dust.offset) * math.pi) * (flowing ? 5 : 10);
-      // A shallow perspective fan with a soft, narrow horizon at the top.
-      final spread = .35 + dust.y * .65;
-      final position = Offset(
-        size.width / 2 + (x - size.width / 2) * spread,
-        size.height * (.12 + dust.y * .82) - age * (flowing ? 5 : 12),
-      );
-      final alpha = strength * envelope * (.3 + dust.y * .7);
-      paint.color = tint.withValues(alpha: alpha * .18);
-      canvas.drawCircle(position, dust.radius * 2.8, paint);
-      paint.color = tint.withValues(alpha: alpha);
-      canvas.drawCircle(position, dust.radius, paint);
-    }
+    final frame = frameAt(phase.value);
+    final fitted = applyBoxFit(BoxFit.contain, frameSize, size);
+    final destination = Alignment.bottomCenter.inscribe(
+      fitted.destination,
+      Offset.zero & size,
+    );
+    canvas.drawImageRect(
+      mask,
+      frameRect(frame),
+      destination,
+      Paint()
+        ..filterQuality = FilterQuality.low
+        ..colorFilter = maskFilter(
+          frame,
+          tintFor(color),
+          strengthFor(color, style),
+        ),
+    );
     canvas.restore();
   }
 
@@ -166,5 +239,6 @@ class PlayerParticlePainter extends CustomPainter {
   bool shouldRepaint(PlayerParticlePainter oldDelegate) =>
       oldDelegate.phase != phase ||
       oldDelegate.color != color ||
+      oldDelegate.mask != mask ||
       oldDelegate.style != style;
 }

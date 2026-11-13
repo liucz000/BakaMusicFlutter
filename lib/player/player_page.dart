@@ -948,23 +948,30 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       ValueListenableBuilder<PlayerBackgroundStyle>(
         valueListenable: PlayerAppearanceSettings.instance,
         child: child,
-        builder: (context, style, child) => Stack(
-          children: [
-            Positioned.fill(
-              child: StreamBuilder<bool>(
-                stream: _player.playingStream,
-                initialData: _player.isPlaying,
-                builder: (context, snapshot) => PlayerParticles(
-                  isPlaying:
-                      (snapshot.data ?? false) &&
-                      (_immersiveCover || _controls.visible),
-                  color: _particleColor,
-                  style: style,
+        builder: (context, style, child) => LayoutBuilder(
+          builder: (context, bounds) => Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: (bounds.maxWidth * 400 / 750).clamp(80, 168),
+                child: StreamBuilder<bool>(
+                  stream: _player.playingStream,
+                  initialData: _player.isPlaying,
+                  builder: (context, snapshot) => PlayerParticles(
+                    isPlaying:
+                        (snapshot.data ?? false) &&
+                        (_immersiveCover || _controls.visible),
+                    color: _particleColor,
+                    style: style,
+                  ),
                 ),
               ),
-            ),
-            child!,
-          ],
+              child!,
+            ],
+          ),
         ),
       );
 

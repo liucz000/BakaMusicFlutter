@@ -361,7 +361,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
           expect(tester.widget<PlayerParticles>(field).style, style);
           final area = tester.getRect(field);
           expect(area.width, lessThanOrEqualTo(size.width));
-          expect(area.height, lessThan(150));
+          expect(area.height, lessThanOrEqualTo(168));
           expect(area.bottom, lessThanOrEqualTo(size.height));
           expect(area.top, greaterThan(0));
           await screenshot(

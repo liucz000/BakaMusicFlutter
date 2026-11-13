@@ -79,6 +79,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/logo.png
+    - assets/player/player_wave_mask.png
     - assets/about/alipay.jpg
     - assets/about/wechat.jpg
   shaders:
