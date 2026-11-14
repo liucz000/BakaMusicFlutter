@@ -121,7 +121,7 @@ impl Recipe {
         }
     }
 
-    pub fn hold(&mut self, key: &str, time: f64, duration: f64, amt: f64, seed: u32) {
+    pub fn hold(&mut self, key: &str, time: f64, duration: f64, amt: f64, seed: u32, step: u32) {
         match key {
             "drift" => {
                 let u = time / duration.max(0.3);
@@ -134,7 +134,6 @@ impl Recipe {
                 self.item[5] += 0.03 * (time * TAU * 0.6).sin() * amt;
             }
             "glitchtick" => {
-                let step = (time * 60.).floor() as u32;
                 if motion::random(seed, step, 77) < 0.22 * 0.5 * amt + 0.02 {
                     self.bands(6, seed, |i| {
                         if random5(seed, step, i as u32, 5, 0) < 0.6 {
@@ -149,7 +148,7 @@ impl Recipe {
         }
     }
 
-    pub fn exit(&mut self, key: &str, p: f64, time: f64, seed: u32) {
+    pub fn exit(&mut self, key: &str, p: f64, step: u32, seed: u32) {
         let p = p.clamp(0., 1.);
         match key {
             "slice" => self.bands(7, seed, |i| {
@@ -185,7 +184,6 @@ impl Recipe {
                 self.item[10] = 0.25 * e;
             }
             "glitch" => {
-                let step = (time * 60.).floor() as u32;
                 let amp = 138. * (0.3 + p * 2.2);
                 self.bands(9, seed, |i| {
                     if random5(seed, step, i as u32, 61, 0) < 0.75 {
@@ -210,28 +208,32 @@ impl Recipe {
 pub(crate) fn entrance_glyph(
     kind: usize,
     p: f64,
-    time: f64,
+    step: u32,
     i: usize,
     n: usize,
     seed: u32,
 ) -> [f64; 7] {
     if kind == 9 {
         let mut t = ID;
-        t[5] = f64::from(
-            p >= 1. || motion::random(seed, (time * 60.).floor() as u32, i as u32) < p * 1.25,
-        );
+        t[5] = f64::from(p >= 1. || motion::random(seed, step, i as u32) < p * 1.25);
         t
     } else {
         motion::glyph(kind, p, i, n, seed)
     }
 }
-pub(crate) fn hold_glyph(key: &str, time: f64, amt: f64, i: usize, seed: u32) -> [f64; 7] {
+pub(crate) fn hold_glyph(
+    key: &str,
+    time: f64,
+    amt: f64,
+    i: usize,
+    seed: u32,
+    step: u32,
+) -> [f64; 7] {
     let mut t = ID;
     match key {
         "jitter" => {
             let a = 0.025 * amt * 0.7;
             if a * 138. >= 0.2 {
-                let step = (time * 60.).floor() as u32;
                 t[0] = signed(seed, step, i as u32, 1) * a;
                 t[1] = signed(seed, step, i as u32, 2) * a;
                 t[4] = (signed(seed, step, i as u32, 3) * 4. * amt).to_radians();
@@ -286,6 +288,8 @@ mod tests {
             let seed = c["seed"].as_u64().unwrap() as u32;
             let p = c["p"].as_f64().unwrap();
             let time = c["time"].as_f64().unwrap();
+            let step = motion::random_step(time + c["start"].as_f64().unwrap_or(0.));
+            assert_eq!(step, c["step"].as_u64().unwrap() as u32);
             let amt = c["amt"].as_f64().unwrap();
             let i = c["i"].as_u64().unwrap() as usize;
             let n = c["n"].as_u64().unwrap() as usize;
@@ -296,18 +300,18 @@ mod tests {
                     entrance_glyph(
                         motion::ENTRANCES.iter().position(|k| *k == key).unwrap(),
                         p,
-                        time,
+                        step,
                         i,
                         n,
                         seed,
                     )
                 }
                 "hold" => {
-                    recipe.hold(key, time, 4., amt, seed);
-                    hold_glyph(key, time, amt, i, seed)
+                    recipe.hold(key, time, 4., amt, seed, step);
+                    hold_glyph(key, time, amt, i, seed, step)
                 }
                 _ => {
-                    recipe.exit(key, p, time, seed);
+                    recipe.exit(key, p, step, seed);
                     exit_glyph(key, p, i, seed)
                 }
             };

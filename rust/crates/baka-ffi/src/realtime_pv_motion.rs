@@ -1,6 +1,11 @@
 //! Numerical ports of JIZURA 0.13.0 01_util/05_anim; MIT, see third_party/licenses.
 //! Units: translation/blur in em, rotation in radians. Shaping stays in Flutter.
 pub(crate) const WIDTH: usize = 7;
+/// Main-pass random drawing clock from 09_render.js. Continuous motion and
+/// actual lyric/word timing remain separate; the clock is global, not cut-local.
+pub(crate) fn random_step(time: f64) -> u32 {
+    (time * 24. + 1e-6).floor() as i64 as u32
+}
 pub(crate) const ENTRANCES: [&str; 25] = [
     "cut",
     "type",
@@ -126,6 +131,14 @@ pub(crate) fn glyph(kind: usize, p: f64, i: usize, n: usize, seed: u32) -> [f64;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn random_clock_has_24hz_global_boundaries_and_js_integer_wrap() {
+        assert_eq!(random_step(0.), 0);
+        assert_eq!(random_step(0.0416), 0);
+        assert_eq!(random_step(1. / 24.), 1);
+        assert_eq!(random_step(3.25 + 0.25), 84);
+        assert_eq!(random_step(-1. / 24.), u32::MAX);
+    }
     #[test]
     fn matches_executed_upstream_recipe_traces() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(

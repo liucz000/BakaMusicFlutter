@@ -95,10 +95,11 @@ for (const [group, keys] of Object.entries(nativeRecipes)) {
     const phases = group === 'hold' ? [0.3] : [0,.12,.3,.7,1];
     const times = group === 'hold' ? [0,.25,1.17] : [.25];
     const amounts = group === 'hold' ? [0,.55,1] : [.55];
-    for (const p of phases) for (const time of times) for (const amt of amounts) {
+    for (const p of phases) for (const time of times) for (const amt of amounts) for (const start of [0,3.25]) {
       const n = 6, size = 138;
       const it = {seed,size,x:0,y:0,alpha:1,sx:1,sy:1,track:0,charFns:[],_m:{w:800,h:160,lay:{N:n}}};
-      const env = {W:1600,H:900,lt:time,ltb:time,step:Math.floor(time*60),fx:{motion:.7,glitch:.5}};
+      const step=Math.floor((start+time)*24+1e-6);
+      const env = {W:1600,H:900,lt:time,ltb:time,step,fx:{motion:.7,glitch:.5}};
       J.registry(group)[key].apply(env,it,group==='hold'?amt:p,{dur:4,inDur:.42,outDur:.42});
       const item = [it.sx,it.sy,it.size/size,it.alpha,it.blur||0,it.track,
         it.clip ? (group==='exit'?2:(seed%2?1:-1)) : 0,
@@ -110,7 +111,7 @@ for (const [group, keys] of Object.entries(nativeRecipes)) {
         const t=Object.assign({},...it.charFns.map(fn=>fn(i,{},n)));
         const glyph=[t.dx||0,t.dy||0,(t.s??1)*(t.sx??1),(t.s??1)*(t.sy??1),(t.rot||0)*Math.PI/180,t.hide?0:(t.a??1),t.blur||0];
         glyph[0]/=size; glyph[1]/=size; glyph[6]/=size;
-        coreTraces.push({group,key,seed,p,time,amt,i,n,item,bands,dx:it.x,glyph});
+        coreTraces.push({group,key,seed,p,time,start,step,amt,i,n,item,bands,dx:it.x,glyph});
       }
     }
   }
@@ -120,10 +121,10 @@ fs.writeFileSync(path.join(path.dirname(output),'core-recipe-fixtures.json'),
 const cameras=[];
 for (const key of nativeRecipes.cam) for (const seed of [123,4294967295]) {
   const definition=J.CAMERA[key];
-  for (const duration of [.8,4]) for (const time of [0,.12,.25,1.17,3.8]) for (const beat of [null,{len:.5,since:.12}]) {
-    const env={W:1600,H:900,lt:time,ltb:time,step:Math.floor(time*60),fx:{motion:.7},cut:{seed,dur:duration,start:0},beat,plan:{beats:[]}};
+  for (const duration of [.8,4]) for (const time of [0,.12,.25,1.17,3.8]) for (const beat of [null,{len:.5,since:.12}]) for (const start of [0,3.25]) {
+    const env={W:1600,H:900,lt:time,ltb:time,step:Math.floor((time+start)*24+1e-6),fx:{motion:.7},cut:{seed,dur:duration,start},beat,plan:{beats:[]}};
     const v=definition.get(env,definition.plan?.(J.rng(seed))||{});
-    cameras.push({key,seed,time,duration,beat,values:[v.x||0,v.y||0,(v.rot||0)*Math.PI/180,v.s??1,v.sx??1,v.sy??1,(v.skx||0)*Math.PI/180,v.blur||0]});
+    cameras.push({key,seed,time,start,duration,beat,values:[v.x||0,v.y||0,(v.rot||0)*Math.PI/180,v.s??1,v.sx??1,v.sy??1,(v.skx||0)*Math.PI/180,v.blur||0]});
   }
 }
 fs.writeFileSync(path.join(path.dirname(output),'camera-fixtures.json'),'[\n'+cameras.map(c=>JSON.stringify(c)).join(',\n')+'\n]\n');

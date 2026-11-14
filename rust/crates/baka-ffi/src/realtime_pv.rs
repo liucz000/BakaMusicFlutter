@@ -334,6 +334,7 @@ impl Plan {
             }
         }
         for (slot, &index) in active[..count].iter().enumerate() {
+            let step = motion::random_step(time / 1_000_000.);
             let c = &self.cuts[index];
             let out = &mut output[slot * self.stride..(slot + 1) * self.stride];
             let retained = primary == Some(index);
@@ -443,10 +444,11 @@ impl Plan {
                         duration / 1_000_000.,
                         hold_amt,
                         c.seed,
+                        step,
                     );
                 }
                 if is_outgoing {
-                    recipe.exit(recipes::EXITS[c.exit], exit_p, elapsed / 1_000_000., c.seed);
+                    recipe.exit(recipes::EXITS[c.exit], exit_p, step, c.seed);
                 }
             }
             out[2] += recipe.dx / 1600.;
@@ -468,7 +470,14 @@ impl Plan {
                 } else {
                     None
                 };
-                camera::camera(c.camera, c.seed, local_time, duration / 1_000_000., beat)
+                camera::camera(
+                    c.camera,
+                    c.seed,
+                    local_time,
+                    duration / 1_000_000.,
+                    beat,
+                    step,
+                )
             };
             out[61..69].copy_from_slice(&cam);
             if is_outgoing {
@@ -489,14 +498,7 @@ impl Plan {
                 } else if reduced || c.morph || is_outgoing {
                     [0., 0., 1., 1., 0., 1., 0.]
                 } else {
-                    recipes::entrance_glyph(
-                        c.entrance,
-                        enter,
-                        local_time,
-                        i,
-                        c.shapes.len(),
-                        c.seed,
-                    )
+                    recipes::entrance_glyph(c.entrance, enter, step, i, c.shapes.len(), c.seed)
                 };
                 if !reduced {
                     recipes::combine(
@@ -507,6 +509,7 @@ impl Plan {
                             hold_amt,
                             i,
                             c.seed,
+                            step,
                         ),
                     );
                     if is_outgoing {
@@ -541,6 +544,7 @@ impl Plan {
                             hold_amt,
                             i,
                             c.seed,
+                            step,
                         ),
                     );
                     transform[..7].copy_from_slice(&base);
@@ -674,6 +678,30 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn random_recipe_ticks_are_global_and_do_not_restart_for_repeated_lines() {
+        let mut p = Plan::new(&json!({"lines":[
+            {"text":"repeat","start":0,"duration":2_000_000},
+            {"text":"repeat","start":3_250_000,"duration":2_000_000}]}))
+        .unwrap();
+        for c in &mut p.cuts {
+            c.hold = 1;
+            c.entrance = 0;
+            c.morph = false;
+            c.seed = 42;
+        }
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(500_000., false, &mut out);
+        let first = out[p.motion_offset..p.motion_offset + 2].to_vec();
+        p.frame(520_000., false, &mut out);
+        assert_eq!(&out[p.motion_offset..p.motion_offset + 2], first);
+        p.frame(550_000., false, &mut out);
+        assert_ne!(&out[p.motion_offset..p.motion_offset + 2], first);
+        p.frame(3_750_000., false, &mut out);
+        assert_ne!(&out[p.motion_offset..p.motion_offset + 2], first);
+        p.frame(500_000., false, &mut out);
+        assert_eq!(&out[p.motion_offset..p.motion_offset + 2], first);
+    }
     #[test]
     fn shaped_geometry_ffi_updates_are_transactional_and_exclude_newline_glyphs() {
         let mut p = Plan::new(&json!({"lines":[{"text":"A\n👨‍👩‍👧B","start":0,"duration":2_000_000}]}))

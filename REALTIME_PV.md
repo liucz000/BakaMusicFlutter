@@ -315,6 +315,16 @@ pass. No new release APK or device/Apple runtime verification is claimed here.
 
 ## Completion gates for the active full-port goal
 
+Clock correction (2026-11-15): random recipes now receive the main timeline's
+24 Hz tick (`floor(t*24+1e-6)`), matching the zero-koma random-clock rule in
+`09_render.js`, instead of a 60 Hz cut-local counter. Flicker, jitter,
+glitchtick, glitch exits and earthquake use the same global tick. Continuous
+motion and real lyric/word timing stay independent. Source fixtures now include
+both zero and 3.25-second cut starts (3,576 core and 1,040 camera evaluations),
+and a repeated-line regression covers same-tick stability, crossing a tick,
+cut changes and backward seeks. Full project FPS/koma motion quantization and
+time-lagged chromatic passes remain part of the pending planner/render port.
+
 The goal stays active until all gates have actual evidence:
 
 1. All 1,715 definitions have their real runtime implementation and verified
@@ -335,3 +345,7 @@ The goal stays active until all gates have actual evidence:
    capabilities and unverified Apple/device work explicit.
 6. Finish atomic source commits, license attribution and accurate documentation;
    no pending implementation or acceptance gate is relabeled as complete.
+
+Clock correction validation: 18 native tests and ten real-FFI PV Flutter tests
+passed; total current fixture evaluations are 9,670. This does not close the
+remaining planner, render or device-parity gates.

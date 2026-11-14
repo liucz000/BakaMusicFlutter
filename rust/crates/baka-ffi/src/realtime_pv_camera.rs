@@ -131,11 +131,26 @@ pub(crate) struct Beat {
 }
 
 // x/y design pixels, radians, scale, sx/sy, skew radians, blur pixels.
-pub(crate) fn camera(kind: usize, seed: u32, t: f64, dur: f64, beat: Option<Beat>) -> [f64; 8] {
+pub(crate) fn camera(
+    kind: usize,
+    seed: u32,
+    t: f64,
+    dur: f64,
+    beat: Option<Beat>,
+    step: u32,
+) -> [f64; 8] {
     let key = CAMERAS[kind];
-    get(key, &plan(key, seed), seed, t, dur, beat)
+    get(key, &plan(key, seed), seed, t, dur, beat, step)
 }
-fn get(key: &str, p: &Params, seed: u32, t: f64, dur: f64, beat: Option<Beat>) -> [f64; 8] {
+fn get(
+    key: &str,
+    p: &Params,
+    seed: u32,
+    t: f64,
+    dur: f64,
+    beat: Option<Beat>,
+    step: u32,
+) -> [f64; 8] {
     let mut o = [0., 0., 0., 1., 1., 1., 0., 0.];
     let k = 0.875;
     let u = (t / dur.max(0.3)).clamp(0., 1.);
@@ -184,7 +199,6 @@ fn get(key: &str, p: &Params, seed: u32, t: f64, dur: f64, beat: Option<Beat>) -
         "earthquake" => {
             let hit = (-since(p.per) * 7.).exp();
             let amp = k * p.a * (0.14 + hit);
-            let step = (t * 60.).floor() as u32;
             o[0] = rs(seed, step, 11) * 1600. * 0.005 * amp;
             o[1] = rs(seed, step, 12) * 900. * 0.014 * amp;
             o[2] = (rs(seed, step, 13) * 0.45 * amp).to_radians();
@@ -285,7 +299,14 @@ mod tests {
                     since: 0.12,
                 })
             };
-            let actual = camera(kind, seed, t, dur, beat);
+            let actual = camera(
+                kind,
+                seed,
+                t,
+                dur,
+                beat,
+                m::random_step(t + c["start"].as_f64().unwrap_or(0.)),
+            );
             for (i, v) in actual.iter().enumerate() {
                 assert!(
                     (v - c["values"][i].as_f64().unwrap()).abs() < 1e-9,
