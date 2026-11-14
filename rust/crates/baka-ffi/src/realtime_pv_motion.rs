@@ -1,18 +1,24 @@
 //! Numerical ports of JIZURA 0.13.0 01_util/05_anim; MIT, see third_party/licenses.
 //! Units: translation/blur in em, rotation in radians. Shaping stays in Flutter.
 pub(crate) const WIDTH: usize = 7;
-pub(crate) const ENTRANCES: [&str; 5] = ["cut", "type", "pop", "drop", "spin"];
+pub(crate) const ENTRANCES: [&str; 11] = [
+    "cut", "type", "pop", "drop", "spin", "stretch", "wipe", "blur", "zoom", "flicker", "slice",
+];
 
 pub(crate) fn random(a: u32, b: u32, c: u32) -> f64 {
+    random5(a, b, c, 0, 0)
+}
+
+pub(crate) fn random5(a: u32, b: u32, c: u32, d: u32, e: u32) -> f64 {
     let mut h = 0x9e3779b9 ^ a;
     h = (h ^ (h >> 16)).wrapping_mul(0x85ebca6b);
     h = h.wrapping_add(b.wrapping_add(0x632be5ab).wrapping_mul(0xc2b2ae35));
     h = (h ^ (h >> 13)).wrapping_mul(0xc2b2ae35);
     h = h.wrapping_add(c.wrapping_add(0x5bd1e995).wrapping_mul(0x27d4eb2f));
     h = (h ^ (h >> 15)).wrapping_mul(0x165667b1);
-    h = h.wrapping_add(0x1b873593u32.wrapping_mul(0x85ebca6b));
+    h = h.wrapping_add(d.wrapping_add(0x1b873593).wrapping_mul(0x85ebca6b));
     h = (h ^ (h >> 16)).wrapping_mul(0x27d4eb2f);
-    h = h.wrapping_add(0x68e31da4u32.wrapping_mul(0x9e3779b1));
+    h = h.wrapping_add(e.wrapping_add(0x68e31da4).wrapping_mul(0x9e3779b1));
     h = (h ^ (h >> 15)).wrapping_mul(0x2c1b3c6d);
     h = (h ^ (h >> 12)).wrapping_mul(0x297a2d39);
     f64::from(h ^ (h >> 15)) / 4294967296.

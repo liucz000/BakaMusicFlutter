@@ -2,7 +2,9 @@
 //! this module owns scene selection, vocal overlap, timings and numerical motion.
 //! Input/output lyric times are microseconds. Audio observations are borrowed
 //! from the native analyzer; there is no decoder, network or JS execution here.
+use crate::realtime_pv_camera as camera;
 use crate::realtime_pv_motion as motion;
+use crate::realtime_pv_recipes as recipes;
 use serde::Serialize;
 use serde_json::Value;
 #[cfg(test)]
@@ -11,7 +13,7 @@ use std::ffi::{CStr, CString, c_char};
 use unicode_segmentation::UnicodeSegmentation;
 
 const SLOTS: usize = 4;
-const HEADER: usize = 20;
+const HEADER: usize = 69;
 
 #[derive(Serialize)]
 struct Cut {
@@ -27,6 +29,10 @@ struct Cut {
     shapes: Vec<[i32; 3]>,
     previous: Option<usize>,
     entrance: usize,
+    hold: usize,
+    exit: usize,
+    morph: bool,
+    camera: usize,
     seed: u32,
 }
 
@@ -160,6 +166,10 @@ impl Plan {
                 shapes,
                 previous: None,
                 entrance: (look as usize / 31) % motion::ENTRANCES.len(),
+                hold: (look as usize / 137) % recipes::HOLDS.len(),
+                exit: (look as usize / 977) % recipes::EXITS.len(),
+                morph: false,
+                camera: (look as usize / 2971) % camera::CAMERAS.len(),
                 seed: look,
             });
         }
@@ -194,6 +204,8 @@ impl Plan {
                         }
                     }
                     cuts[i].previous = Some(old);
+                    cuts[i].morph = cuts[i].shapes.iter().filter(|s| s[2] >= 0).count() * 3
+                        >= cuts[i].shapes.len().max(1);
                 }
             }
             previous = Some(i);
@@ -279,6 +291,20 @@ impl Plan {
             active[0] = index;
             count = 1;
         }
+        // Exits start only once replacement content exists. Never fade the
+        // retained lyric to a title/black frame while waiting for the next line.
+        let outgoing = primary.and_then(|index| {
+            let c = &self.cuts[index];
+            if !reduced && !c.morph && time - c.start < 420_000. {
+                c.previous.filter(|old| self.cuts[*old].exit != 0)
+            } else {
+                None
+            }
+        });
+        if let Some(old) = outgoing {
+            active[count] = old;
+            count += 1;
+        }
         // Foreground voices take precedence over background vocals.
         for background in [false, true] {
             for i in (0..upper).rev() {
@@ -286,7 +312,11 @@ impl Plan {
                     break;
                 }
                 let c = &self.cuts[i];
-                if c.end > time && c.background == background && count < SLOTS && primary != Some(i)
+                if c.end > time
+                    && c.background == background
+                    && count < SLOTS
+                    && primary != Some(i)
+                    && outgoing != Some(i)
                 {
                     active[count] = i;
                     count += 1;
@@ -297,6 +327,7 @@ impl Plan {
             let c = &self.cuts[index];
             let out = &mut output[slot * self.stride..(slot + 1) * self.stride];
             let retained = primary == Some(index);
+            let is_outgoing = outgoing == Some(index);
             let duration = if retained {
                 c.scene_end.unwrap_or(c.end)
             } else {
@@ -307,7 +338,7 @@ impl Plan {
             let edge = (duration * 0.18).min(280_000.);
             // Morph owns the incoming glyphs; do not simultaneously fade and
             // translate their whole scene through a second entrance.
-            let enter = if c.previous.is_some() {
+            let enter = if c.morph || is_outgoing {
                 1.
             } else {
                 (elapsed / edge).clamp(0., 1.)
@@ -366,7 +397,7 @@ impl Plan {
             out[11] = audio.energy;
             out[12] = if reduced { 0. } else { audio.pulse };
             out[13] = audio.bpm;
-            let morph = if reduced || c.previous.is_none() {
+            let morph = if reduced || !c.morph || is_outgoing {
                 1.
             } else {
                 motion::morph(elapsed / 420_000.)
@@ -377,8 +408,64 @@ impl Plan {
             out[17] = 1. + morph * 0.6;
             out[18] = morph * 0.45;
             out[19] = morph * 0.14;
+            let local_time = elapsed.min(duration) / 1_000_000.;
+            let hold_amt = if reduced || morph < 1. {
+                0.
+            } else {
+                0.55 * enter
+            };
+            let exit_p = if is_outgoing {
+                primary.map_or(0., |p| {
+                    ((time - self.cuts[p].start) / 420_000.).clamp(0., 1.)
+                })
+            } else {
+                0.
+            };
+            let mut recipe = recipes::Recipe::default();
+            if !reduced {
+                if !c.morph && !is_outgoing {
+                    recipe.entrance(motion::ENTRANCES[c.entrance], enter, c.seed, c.shapes.len());
+                }
+                if morph >= 1. {
+                    recipe.hold(
+                        recipes::HOLDS[c.hold],
+                        local_time,
+                        duration / 1_000_000.,
+                        hold_amt,
+                        c.seed,
+                    );
+                }
+                if is_outgoing {
+                    recipe.exit(recipes::EXITS[c.exit], exit_p, elapsed / 1_000_000., c.seed);
+                }
+            }
+            out[2] += recipe.dx / 1600.;
+            out[20..33].copy_from_slice(&recipe.item);
+            out[33..60].copy_from_slice(&recipe.bands);
+            out[60] = f64::from(is_outgoing);
+            let cam = if reduced {
+                [0., 0., 0., 1., 1., 1., 0., 0.]
+            } else {
+                let beat = if audio.available
+                    && audio.confidence >= 0.4
+                    && audio.bpm > 0.
+                    && audio.pulse > 0.
+                {
+                    Some(camera::Beat {
+                        len: 60. / audio.bpm,
+                        since: -audio.pulse.ln() / 16.,
+                    })
+                } else {
+                    None
+                };
+                camera::camera(c.camera, c.seed, local_time, duration / 1_000_000., beat)
+            };
+            out[61..69].copy_from_slice(&cam);
+            if is_outgoing {
+                out[1] = 1.;
+            }
             for i in 0..c.shapes.len() {
-                let t = if !reduced && c.previous.is_some() && c.shapes[i][2] < 0 {
+                let mut t = if !reduced && c.morph && !is_outgoing && c.shapes[i][2] < 0 {
                     let k = 1. - morph;
                     [
                         0.,
@@ -389,11 +476,36 @@ impl Plan {
                         morph,
                         k * 0.14,
                     ]
-                } else if reduced || c.previous.is_some() {
+                } else if reduced || c.morph || is_outgoing {
                     [0., 0., 1., 1., 0., 1., 0.]
                 } else {
-                    motion::glyph(c.entrance, enter, i, c.shapes.len(), c.seed)
+                    recipes::entrance_glyph(
+                        c.entrance,
+                        enter,
+                        local_time,
+                        i,
+                        c.shapes.len(),
+                        c.seed,
+                    )
                 };
+                if !reduced {
+                    recipes::combine(
+                        &mut t,
+                        recipes::hold_glyph(
+                            recipes::HOLDS[c.hold],
+                            local_time,
+                            hold_amt,
+                            i,
+                            c.seed,
+                        ),
+                    );
+                    if is_outgoing {
+                        recipes::combine(
+                            &mut t,
+                            recipes::exit_glyph(recipes::EXITS[c.exit], exit_p, i, c.seed),
+                        );
+                    }
+                }
                 let base = self.motion_offset + i * motion::WIDTH;
                 out[base..base + motion::WIDTH].copy_from_slice(&t);
             }
@@ -448,8 +560,10 @@ pub unsafe extern "C" fn baka_pv_plan(handle: *const u8) -> *mut c_char {
 
 /// Frame buffer: four slots of stride doubles. Header = cut index (-1 if empty),
 /// opacity, x/y offset, scale, rotation, progress, entrance impulse, camera x/y;
-/// effective layout, energy, pulse, BPM, morph easing. Then timed fills and
-/// seven-value shape transforms at motion_offset (dx/dy/em, sx/sy, radians, alpha, blur/em). No allocations or mutable clock.
+/// 10..20: layout, energy/pulse/BPM and morph parameters. 20..33: item recipe;
+/// 33..60: nine band triples. 60: outgoing flag. 61..69: camera transform.
+/// Then timed fills and seven-value transforms at motion_offset:
+/// dx/dy in em, sx/sy, radians, alpha, blur/em. No per-frame allocations.
 /// # Safety
 /// handle is live; output has count writable doubles, at least 4 * plan.stride.
 #[unsafe(no_mangle)]
@@ -489,6 +603,35 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pv_exit_waits_for_replacement_and_reduced_motion_disables_all_recipes() {
+        let mut p = Plan::new(&json!({"lines":[
+            {"text":"old","start":0,"duration":1_000_000},
+            {"text":"NEW","start":5_000_000,"duration":1_000_000}]}))
+        .unwrap();
+        p.cuts[0].exit = 3;
+        p.cuts[0].hold = 0;
+        let mut out = vec![0.; p.stride * SLOTS];
+        for t in [999_999., 1_000_000., 3_000_000., 4_999_999.] {
+            p.frame(t, false, &mut out);
+            assert_eq!(out[0], 0.);
+            assert_eq!(out[1], 1.);
+            assert_eq!(out[60], 0.);
+            assert_eq!(out[23], 1.);
+        }
+        for t in [5_000_000., 5_210_000., 5_419_999.] {
+            p.frame(t, false, &mut out);
+            assert_eq!(out[0], 1.);
+            assert_eq!(out[p.stride], 0.);
+            assert_eq!(out[p.stride + 60], 1.);
+        }
+        p.frame(5_420_000., false, &mut out);
+        assert_eq!(out[p.stride], -1.);
+        p.frame(5_000_000., true, &mut out);
+        assert_eq!(&out[20..33], &recipes::Recipe::default().item);
+        assert_eq!(&out[61..69], &[0., 0., 0., 1., 1., 1., 0., 0.]);
+        assert_eq!(out[p.stride], -1.);
+    }
     #[test]
     fn pv_beat_camera_requires_confidence_and_respects_reduced_motion() {
         use crate::realtime_pv_audio::Observation;

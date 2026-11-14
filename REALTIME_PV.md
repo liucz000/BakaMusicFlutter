@@ -157,11 +157,11 @@ complete upstream registry inventory in `reference/jizura/effects.json`:
 71 cam, 138 fx and 56 trans = **1,715 registered definitions**. Each includes
 its source path, definition fingerprint and explicit implementation status.
 This inventory is development reference data, not a runtime effect library.
-Only five core entrance numerical recipes currently have native-port status:
-cut, type, pop, drop and spin. The other 1,710 definitions remain pending.
+At commit `29b3cad`, five core entrance numerical recipes had native-port status:
+cut, type, pop, drop and spin. Current coverage is listed in the next section.
 The importer also executes the actual upstream functions to generate 350
 motion traces; Rust tests compare the native results against those traces.
-The type cursor and upstream font/layout environment are not yet replicated.
+The upstream font/layout environment is not yet replicated.
 No upstream JavaScript is executed by the production app.
 
 Android's vendored just_audio wraps both Media3 sinks with `BakaPvAudioSink`.
@@ -213,3 +213,58 @@ passed and Android JNI cargo check passed. Targeted Dart analysis is clean;
 Apple source inventory checks all 51 symbols. No Apple/device runtime proof.
 The generic quality scan finds the PV file-length advisory and one long ABI
 comment; this is not a compiler/security failure.
+
+## Core recipe and camera expansion (2026-11-15)
+
+The native numerical registry now covers **38 definitions** (33 added in this
+batch); **1,677 remain pending**, including the full layout/decor/treat/bg/fx/
+transition packs. These counts track actual source recipes, not aliases or
+metadata-only registrations. They do not establish complete visual parity.
+
+- 11 entrances: cut, type, pop, drop, spin, stretch, wipe, blur, zoom, flicker,
+  slice. Type now paints its cursor against shaped boxes. Stretch includes
+  multiple streak copies; wipe clips in its seeded direction; slice uses
+  deterministic irregular horizontal bands.
+- All six original holds: still, jitter, drift, breathe, wave, glitchtick.
+- Eight exits: cut, slice, wipe, shrink, blur, stretch, scatter, glitch.
+  Stroke-piece assemble/explode/fall/drift and scramble substitution are pending.
+- 13 cameras: push, orbitDrift, barrelRoll, pendulumSway, focusIn, rackFocus,
+  earthquake, floatNoise, vertigo, tiltDown, spiralIn, snapPan, jelly. Native
+  Mulberry32 parameter generation and camera curves match the reference. Real
+  measured beat envelopes feed earthquake/jelly. SnapPan currently uses its
+  seeded cut-relative time; selecting an offline beat-map boundary is pending.
+
+Rust composes additive translations/rotations and multiplicative scale/opacity,
+plus item size, blur, tracking, clips, bands, streaks and camera transforms.
+Flutter paints these with shaped lyric masks; existing word-fill timing stays
+independent. Item tracking is adapted to shaped grapheme positions instead of
+reflowing with JIZURA's font measuring system. RTL and over-256-grapheme lines
+retain whole-run painting. Camera skew uses the tangent matrix coefficient.
+Transient camera/effect motion can intentionally travel beyond the designed
+frame; reduced motion keeps the complete static fitted frame.
+
+Outgoing effects start only after incoming content exists. Old/new foregrounds
+share the same row rather than creating an extra duet row. Dense matching
+phrases use the existing morph; other phrases use the seeded entrance/exit.
+Gaps retain the old scene without running its exit. Reduced motion disables
+all recipe/camera transforms and outgoing tails. Identity item effects avoid
+additional saveLayers; blur/streak layers are limited to the designed viewport.
+
+`core-recipe-fixtures.json` records 1,788 real upstream recipe evaluations;
+`camera-fixtures.json` records 520 evaluations, including seeded planning,
+short/long cuts and available/unavailable beats. Together with the original
+350 entrance samples, native tests compare 2,658 reference evaluations.
+The importer regenerates these fixtures and current per-definition status.
+Physical-device frame time, memory/thermal behavior and Apple linking/rendering
+remain pending; host rendering does not establish those acceptance gates.
+
+Validation for this batch: 13 Rust tests passed, including all 2,658 upstream
+evaluations and the new replacement-before-exit/reduced-motion regression.
+84 Flutter tests passed across PV, actual landscape player, screen-awake and
+home dock. The PV test paints all 38 seeded recipe selections; eight PV tests
+passed again after the final cursor/wipe-bar/streak-alpha correction. Targeted
+Dart analysis and the 51-symbol Apple ABI inventory check are clean. Clippy
+`--no-deps` completes with the same 55 existing warnings and no PV diagnostics;
+the literal 6.28 in upstream seeded camera planning is intentionally preserved.
+The generic quality scan retains the main PV file-length advisory; it reports
+no findings in the new recipe/camera modules. ARM64 native compilation passes.

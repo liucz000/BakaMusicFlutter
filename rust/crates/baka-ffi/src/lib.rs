@@ -80,6 +80,8 @@ mod realtime_pv_audio;
 #[cfg(target_os = "android")]
 mod realtime_pv_audio_jni;
 mod realtime_pv_motion;
+mod realtime_pv_recipes;
+mod realtime_pv_camera;
 mod search_text;
 mod sleep_timer;
 mod upgrade_notice;

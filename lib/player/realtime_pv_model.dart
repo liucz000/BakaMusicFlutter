@@ -9,7 +9,7 @@ import '../rust/native_library.dart';
 /// One native plan per lyric revision. Frames use a reusable numeric buffer;
 /// there is no per-frame JSON, parsing, timer, randomization or Dart timeline.
 class RealtimePvModel {
-  static const frameHeaderSize = 20;
+  static const frameHeaderSize = 69;
   static const glyphMotionWidth = 7;
   RealtimePvModel({
     required List<LyricLine> lines,
@@ -151,6 +151,9 @@ class RealtimePvCut {
       palette = data['palette'] as int,
       previous = data['previous'] as int?,
       entrance = data['entrance'] as int,
+      hold = data['hold'] as int,
+      exit = data['exit'] as int,
+      camera = data['camera'] as int,
       shapes = [
         for (final shape in data['shapes'] as List)
           (
@@ -168,6 +171,9 @@ class RealtimePvCut {
   final int layout, palette;
   final int? previous;
   final int entrance;
+  final int hold;
+  final int exit;
+  final int camera;
   final List<(int, int, int)> shapes;
   final List<(int, int)> glyphs;
 }

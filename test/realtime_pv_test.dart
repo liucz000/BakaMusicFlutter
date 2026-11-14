@@ -103,6 +103,102 @@ void main() {
   });
 
   testWidgets(
+    'all native core recipes paint entry hold and outgoing replacement frames',
+    (tester) async {
+      final selected = <String, int>{};
+      final lines = [
+        LyricLine(
+          startTime: Duration.zero,
+          text: '夜空に咲く花',
+          lineDuration: const Duration(seconds: 1),
+        ),
+        LyricLine(
+          startTime: const Duration(seconds: 2),
+          text: 'THE DAWN',
+          lineDuration: const Duration(seconds: 2),
+        ),
+      ];
+      for (var seed = 0; seed < 1000 && selected.length < 38; seed++) {
+        final model = RealtimePvModel(
+          lines: lines,
+          seed: 'core-$seed',
+          duration: const Duration(seconds: 5),
+        );
+        final cut = model.cuts.first;
+        selected.putIfAbsent('enter-${cut.entrance}', () => seed);
+        selected.putIfAbsent('hold-${cut.hold}', () => seed);
+        selected.putIfAbsent('exit-${cut.exit}', () => seed);
+        selected.putIfAbsent('camera-${cut.camera}', () => seed);
+        model.dispose();
+      }
+      expect(selected.length, 38);
+      for (final entry in selected.entries) {
+        final model = RealtimePvModel(
+          lines: lines,
+          seed: 'core-${entry.value}',
+          duration: const Duration(seconds: 5),
+        );
+        final position = ValueNotifier(
+          Duration(
+            milliseconds:
+                entry.key.startsWith('enter') || entry.key.startsWith('camera')
+                ? 110
+                : entry.key.startsWith('hold')
+                ? 1100
+                : 2210,
+          ),
+        );
+        final painter = RealtimePvPainter(
+          model: model,
+          position: position,
+          title: entry.key,
+          fontFamily: 'Roboto',
+          direction: TextDirection.ltr,
+          reduced: false,
+          translation: true,
+          romanization: true,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RepaintBoundary(
+              key: const ValueKey('core-qa'),
+              child: CustomPaint(painter: painter),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: entry.key);
+        final frame = model.frame(position.value, reduced: false);
+        expect(frame.every((v) => v.isFinite), isTrue, reason: entry.key);
+        if (entry.key.startsWith('exit') && model.cuts.first.exit != 0) {
+          expect(frame[model.stride + 60], 1, reason: entry.key);
+          expect(frame[0], 1, reason: 'Incoming content exists during exit');
+        }
+        const directory = String.fromEnvironment('pv.qaDirectory');
+        if (directory.isNotEmpty) {
+          await tester.runAsync(() async {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(const ValueKey('core-qa')),
+            );
+            final image = await boundary.toImage();
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            image.dispose();
+            final file = File('$directory/${entry.key}.png');
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes!.buffer.asUint8List());
+          });
+        }
+        await tester.pumpWidget(const SizedBox());
+        painter.dispose();
+        model.dispose();
+        position.dispose();
+      }
+    },
+  );
+
+  testWidgets(
     'native morph paints shared and unmatched graphemes across seeks',
     (tester) async {
       final model = RealtimePvModel(
@@ -126,7 +222,7 @@ void main() {
         model: model,
         position: position,
         title: 'Morph',
-          fontFamily: 'Roboto',
+        fontFamily: 'Roboto',
         direction: TextDirection.ltr,
         reduced: false,
         translation: true,

@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -64,6 +65,27 @@ class RealtimePvPainter extends CustomPainter {
     );
     canvas.scale(scale);
     canvas.clipRect(const Rect.fromLTWH(0, 0, 1600, 900));
+    canvas.save();
+    if (primary >= 0) {
+      canvas.translate(800 + frame[61], 450 + frame[62]);
+      canvas.rotate(frame[63]);
+      canvas.scale(frame[64] * frame[65], frame[64] * frame[66]);
+      canvas.skew(math.tan(frame[67]), 0);
+      canvas.translate(-800, -450);
+    }
+    final cameraBlur = primary < 0 ? 0.0 : frame[68];
+    if (cameraBlur > .4) {
+      canvas.saveLayer(
+        const Rect.fromLTWH(0, 0, 1600, 900),
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: cameraBlur,
+            sigmaY: cameraBlur,
+          ),
+      );
+    } else {
+      canvas.save();
+    }
     _background(
       canvas,
       palette,
@@ -74,8 +96,10 @@ class RealtimePvPainter extends CustomPainter {
     final visible = <int>{};
     final count = [
       for (var s = 0; s < 4; s++)
-        if (frame[s * model.stride] >= 0) s,
+        if (frame[s * model.stride] >= 0 && frame[s * model.stride + 60] == 0)
+          s,
     ].length;
+    var voiceSlot = 0;
     for (var slot = 0; slot < 4; slot++) {
       final offset = slot * model.stride;
       final index = frame[offset].toInt();
@@ -99,7 +123,16 @@ class RealtimePvPainter extends CustomPainter {
         index,
         () => _SceneText(cut, palette.$2, direction, fontFamily),
       );
-      _scene(canvas, frame, offset, cut, text, slot, count, palette);
+      _scene(
+        canvas,
+        frame,
+        offset,
+        cut,
+        text,
+        frame[offset + 60] == 1 ? 0 : voiceSlot++,
+        count,
+        palette,
+      );
     }
     for (final index in _cache.keys.toList()) {
       if (!visible.contains(index)) _cache.remove(index)!.dispose();
@@ -114,6 +147,8 @@ class RealtimePvPainter extends CustomPainter {
         centered: true,
       );
     }
+    canvas.restore();
+    canvas.restore();
     canvas.restore();
   }
 
@@ -219,6 +254,28 @@ class RealtimePvPainter extends CustomPainter {
           ..color = palette.$3,
       );
     }
+    _effects(canvas, frame, offset, cut, text, origin, palette.$3);
+    var noteY = origin.dy + text.main.height + 26;
+    for (final note in [
+      if (romanization) text.romanization,
+      if (translation) text.translation,
+    ]) {
+      if (note == null) continue;
+      note.paint(canvas, Offset(-note.width / 2, noteY));
+      noteY += note.height + 12;
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  void _lyric(
+    Canvas canvas,
+    List<double> frame,
+    int offset,
+    RealtimePvCut cut,
+    _SceneText text,
+    Offset origin,
+  ) {
     final morph = frame[offset + 14];
     final previous = !reduced && morph < 1 && cut.previous != null
         ? _cache[cut.previous]
@@ -228,9 +285,11 @@ class RealtimePvPainter extends CustomPainter {
         text.shapeBoxes.isNotEmpty &&
         direction != TextDirection.rtl &&
         (morph < 1 ||
-            (cut.previous == null &&
-                cut.entrance != 0 &&
-                frame[offset + 7] > 0));
+            frame[offset + 60] == 1 ||
+            cut.hold == 1 ||
+            cut.hold == 4 ||
+            frame[offset + 25].abs() > .00001 ||
+            (cut.entrance != 0 && frame[offset + 7] > 0));
     if (animated) {
       if (previous != null) {
         final used = cut.shapes.map((s) => s.$3).toSet();
@@ -263,7 +322,15 @@ class RealtimePvPainter extends CustomPainter {
         if (box == null) continue;
         final m =
             offset + model.motionOffset + i * RealtimePvModel.glyphMotionWidth;
-        var at = box.center + origin;
+        var at =
+            box.center +
+            origin +
+            Offset(
+              (i - (text.shapeBoxes.length - 1) / 2) *
+                  frame[offset + 25] *
+                  fontSize,
+              0,
+            );
         var ratio = 1.0;
         final oldIndex = cut.shapes[i].$3;
         if (previous != null &&
@@ -300,14 +367,121 @@ class RealtimePvPainter extends CustomPainter {
       text.main.paint(canvas, origin);
       _highlight(canvas, text, frame, offset, origin);
     }
-    var noteY = origin.dy + text.main.height + 26;
-    for (final note in [
-      if (romanization) text.romanization,
-      if (translation) text.translation,
-    ]) {
-      if (note == null) continue;
-      note.paint(canvas, Offset(-note.width / 2, noteY));
-      noteY += note.height + 12;
+  }
+
+  void _effects(
+    Canvas canvas,
+    List<double> frame,
+    int offset,
+    RealtimePvCut cut,
+    _SceneText text,
+    Offset origin,
+    Color accent,
+  ) {
+    final font = text.main.text!.style!.fontSize!;
+    canvas.save();
+    canvas.scale(
+      frame[offset + 20] * frame[offset + 22],
+      frame[offset + 21] * frame[offset + 22],
+    );
+    final blur = frame[offset + 24];
+    if (frame[offset + 23] < .99999 || blur > .4) {
+      canvas.saveLayer(
+        const Rect.fromLTWH(-850, -480, 1700, 960),
+        Paint()
+          ..color = Colors.white.withValues(
+            alpha: frame[offset + 23].clamp(0, 1),
+          )
+          ..imageFilter = blur > .4
+              ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)
+              : null,
+      );
+    } else {
+      canvas.save();
+    }
+    final clip = frame[offset + 26].round();
+    final progress = frame[offset + 27];
+    final x0 = origin.dx - font * .2;
+    final x1 = origin.dx + text.main.width + font * .2;
+    canvas.save();
+    double? wipeEdge;
+    if (clip != 0) {
+      final edge = clip == -1
+          ? ui.lerpDouble(x1, x0, progress)!
+          : ui.lerpDouble(x0, x1, progress)!;
+      wipeEdge = edge;
+      canvas.clipRect(
+        clip == 1
+            ? Rect.fromLTRB(-5000, -3000, edge, 3000)
+            : Rect.fromLTRB(edge, -3000, 5000, 3000),
+      );
+    }
+    void draw() => _lyric(canvas, frame, offset, cut, text, origin);
+    final bandCount = frame[offset + 32].round();
+    if (bandCount > 0) {
+      final height =
+          (text.main.height > font ? text.main.height : font) * 1.25 + 20;
+      for (var i = 0; i < bandCount; i++) {
+        final b = offset + 33 + i * 3;
+        canvas.save();
+        canvas.clipRect(
+          Rect.fromLTRB(
+            -5000,
+            -height / 2 + frame[b] * height,
+            5000,
+            -height / 2 + frame[b + 1] * height,
+          ),
+        );
+        canvas.translate(frame[b + 2], 0);
+        draw();
+        canvas.restore();
+      }
+    } else {
+      final copies = frame[offset + 28].round();
+      final dx = frame[offset + 29] * font;
+      final alpha = frame[offset + 30];
+      if (alpha > .005 && dx.abs() > .05) {
+        for (var i = copies; i > 0; i--) {
+          canvas.save();
+          canvas.translate(dx * i, 0);
+          canvas.saveLayer(
+            const Rect.fromLTWH(-850, -480, 1700, 960),
+            Paint()
+              ..color = Colors.white.withValues(
+                alpha: alpha * (1 - i / (copies + 1)),
+              ),
+          );
+          draw();
+          canvas.restore();
+          canvas.restore();
+        }
+      }
+      draw();
+    }
+    // Cursor is painted in shaped reading order rather than fixed character widths.
+    final cursor = frame[offset + 31].round();
+    if (cursor >= 0 && cursor < text.shapeBoxes.length) {
+      final box = text.shapeBoxes[cursor];
+      if (box != null) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            box.left + origin.dx,
+            box.top + origin.dy,
+            3,
+            box.height,
+          ),
+          Paint()..color = accent,
+        );
+      }
+    }
+    canvas.restore();
+    if (wipeEdge != null && progress < 1 && (clip != 2 || progress > 0)) {
+      final width = math.max(8.0, font * .07);
+      final height = text.main.height * 1.3 + font * .2;
+      canvas.drawRect(
+        Rect.fromLTWH(wipeEdge - width / 2, -height / 2, width, height),
+        Paint()..color = accent,
+      );
     }
     canvas.restore();
     canvas.restore();
