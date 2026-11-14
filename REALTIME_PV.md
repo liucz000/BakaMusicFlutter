@@ -325,7 +325,8 @@ and a repeated-line regression covers same-tick stability, crossing a tick,
 cut changes and backward seeks. Full project FPS/koma motion quantization and
 time-lagged chromatic passes remain part of the pending planner/render port.
 
-The earlier exhaustive-port checklist (superseded by the product direction below) was:
+The full-port verification checklist remains open; product tuning below does
+not establish complete runtime coverage:
 
 1. All 1,715 definitions have their real runtime implementation and verified
    source mapping. Inventory rows, aliases and numerical-only status are not
@@ -356,8 +357,10 @@ The user revised the target from exhaustive JIZURA parity to adaptation for this
 player, then explicitly retained the existing rich visual direction. Effects
 continue to expand. A small fixed set of quiet compositions, a fixed per-song
 palette and removal of beat-driven layout changes were rejected and are not
-shipped. The complete upstream inventory remains reference material; its 1,715
-entries are not the acceptance count for this app's player mode.
+shipped. The complete upstream inventory remains reference material. Its 1,715
+rows alone do not establish runtime coverage; pending definitions remain
+visible while the native port continues. Frequency tuning does not remove that
+work or establish completion of the full-port checklist.
 
 This batch adds four actual `src/11p_enterB.js` glyph recipes: `springIn`,
 `rollIn`, `rockSettle` and `stopMotion`. They provide spring velocity stretch,
@@ -394,3 +397,52 @@ All five packaged native libraries are arm64 ELF machine 183; PV geometry,
 frame/audio and JNI observer symbols are present. Loadable native segments
 match this batch's Rust release output. This is package evidence, not device
 playback/performance evidence.
+
+## Glyph ink, back faces and cylinder (2026-11-15)
+
+Added actual `src/11p_enter.js` recipes `flipX`, `flipY`, `fold`, `randomOrder`
+and `src/11p_enterB.js` `cylinder`: the card's accent-colored square back,
+front/back shading, signed vertical scale, alternate edge folding, random
+accent reveals and width-dependent drum projection. The foreground glyph path
+uses the existing shaped Unicode selections. Vertical layout and alternate
+accent-role items remain part of pending layout/treatment work.
+
+The native frame now has 14 values per shaped glyph. The last two are an ARGB
+ink override (-1 retains source ink) and a replacement Unicode code point
+(0 retains source glyph). Native channel interpolation matches upstream
+`J.mix` rounding. One shared palette array is serialized with the plan, so
+Flutter background/ink and Rust shading use identical colors. Overlapping and
+outgoing voices use the primary visible scene's palette. The plan publishes
+`glyph_width`; Dart rejects an incompatible native binary before frame access.
+Dart and native artifacts must be deployed together.
+
+Flutter applies ink through the existing glyph layer, and caches replacement
+TextPainters per active scene/font. A square back uses its own advance rather
+than clipping to a narrow source letter. This introduces no per-frame string
+parsing or per-glyph text shaping; the cached square is released with the scene.
+Source word/voice timing and final karaoke fill remain unchanged. FlipX, flipY
+and cylinder join the existing intense-effect spacing/one-channel rule.
+
+Numerical coverage now includes 61 definitions (1,654 still pending). Executed
+source fixtures cover 17,734 inputs, including 12,768 glyph cases. New colored
+recipes run against all four palettes; cylinder fixtures carry measured item
+width, and glyphs vary in width, font size and line metadata.
+
+Validation: 20 Rust PV tests and 86 Flutter regressions passed. A native overlap
+test checks common visible ink, card backs, exact word fill and reduced motion.
+The real-FFI Flutter painter test reaches all 61 definitions, including the
+low-frequency flips. Targeted Flutter analysis and the 52-symbol Apple source
+ABI check pass; CJK captures of all five entrances were reviewed. Generic quality
+checks report the existing planner length and the growing glyph module length
+(980/588 lines), with no error. Apple linking/device checks, Android device frame
+pacing/synchronization and broader reference-render parity remain unverified.
+
+Clippy `--no-deps` completes with 56 existing diagnostics, including a
+`collapsible_match` suggestion in the unchanged core recipe module; changed PV
+files have no Clippy diagnostic. The release APK is
+`artifacts/realtime-pv/BakaMusic-PV-glyph-color-arm64-v8a.apk` (23,462,543 bytes),
+SHA-256 `15096bb9cad0c10fa7de35d9e4e48a61b9d51a8358a2b86b9055947f710fc5c2`.
+Built with the shared `D:\flutter` arm64 split script. All five packaged native
+libraries are arm64 ELF machine 183. PV geometry/frame/audio/JNI symbols are
+present, and loadable native segments match this Rust release build. This does
+not establish physical-device playback or performance.

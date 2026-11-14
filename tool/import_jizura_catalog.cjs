@@ -51,7 +51,7 @@ const nativeRecipes = {
 };
 const nativeGlyphs=['riseMask','dropMask','slideL','slideR','domino','bounceBig','squashDrop','rubber',
   'skewIn','blurStagger','fadeStagger','waveIn','spiralIn','magnet',
-  'springIn','rollIn','rockSettle','stopMotion'];
+  'springIn','rollIn','rockSettle','stopMotion','flipX','flipY','fold','randomOrder','cylinder'];
 for (const group of J.GROUP_KEYS) {
   const registry = J.registry(group);
   groups[group] = J.order(group).length;
@@ -132,19 +132,25 @@ fs.writeFileSync(path.join(path.dirname(output),'camera-fixtures.json'),'[\n'+ca
 const glyphTraces=[];
 const actualMeasure=J.measure;
 J.measure=it=>it._m;
+const palettes=[['#060607','#f5eeea','#f5a50c'],['#ece9e3','#1b2350','#c2185b'],
+  ['#f4d21f','#141414','#e0231c'],['#150509','#ff9db6','#ff3d6e']];
 for(const key of nativeGlyphs) for(const seed of [123,4294967295]) {
+  for(const palette of (['flipX','flipY','fold','randomOrder','cylinder'].includes(key)?[0,1,2,3]:[0])) {
+  const [bg,fg,accent]=palettes[palette];
   for(const p of [0,.13,.35,.5,.7,.85,.98,1]) for(const font of [42,138,360]) for(const n of [1,6]) {
-    const it={text:'A'.repeat(n),font:'gothic_black',size:font,x:0,y:0,sx:1,sy:1,alpha:1,track:0,seed,charFns:[],_m:{w:font*n*.8,h:font*2.6}};
-    J.ENTER[key].apply({cut:{seed},fx:{motion:.7}},it,p,{});
+    const it={text:'A'.repeat(n),color:fg,font:'gothic_black',size:font,x:0,y:0,sx:1,sy:1,alpha:1,track:0,seed,charFns:[],_m:{w:font*n*.8,h:font*2.6}};
+    J.ENTER[key].apply({cut:{seed},fx:{motion:.7},sc:{bg,fg,accent}},it,p,{});
     for(let i=0;i<n;i++) {
       const fs=[1,.8,1.2][i%3];
       const g={ch:'A',i,li:i%2,ci:Math.floor(i/2),n:Math.ceil(n/2),x:(i-(n-1)/2)*font*.8,y:font*.2*(i%2?1:-1),w:font*(.4+i*.11),h:font*fs,r90:i===n-1,vx:0,vy:0,fs};
       const t=Object.assign({},...it.charFns.map(fn=>fn(i,g,n)));
-      glyphTraces.push({key,seed,p,font,i,n,g:[g.x,g.y,g.w,g.h,g.li,g.ci,g.n,g.fs,+g.r90],
+      glyphTraces.push({key,seed,p,font,i,n,palette,width:it._m.w,g:[g.x,g.y,g.w,g.h,g.li,g.ci,g.n,g.fs,+g.r90],
         values:[(t.dx||0)/font,(t.dy||0)/font,(t.s??1)*(t.sx??1),(t.s??1)*(t.sy??1),(t.rot||0)*Math.PI/180,
           t.hide?0:(t.a??1),(t.blur||0)/font,(t.skew||0)*Math.PI/180,
-          t.clipX?.[0]??-1e9,t.clipX?.[1]??1e9,t.clipY?.[0]??-1e9,t.clipY?.[1]??1e9]});
+          t.clipX?.[0]??-1e9,t.clipX?.[1]??1e9,t.clipY?.[0]??-1e9,t.clipY?.[1]??1e9,
+          t.color?0xff000000+parseInt(t.color.slice(1),16):-1,t.ch?t.ch.codePointAt(0):0]});
     }
+  }
   }
 }
 J.measure=actualMeasure;

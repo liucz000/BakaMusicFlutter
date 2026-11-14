@@ -5331,7 +5331,7 @@
       ],
       "source": "src/11p_enter.js",
       "sourceHash": "8995276351741ea53f663306df48197f3c6e2517b64daf805bd8be42c9654e5b",
-      "implementation": "pending-native-port"
+      "implementation": "native-numerical-port"
     },
     {
       "group": "enter",
@@ -5344,7 +5344,7 @@
       ],
       "source": "src/11p_enter.js",
       "sourceHash": "ae317ea1e21d58f2aab335632f7f7ebd54c3f1f1af1a76b8430249e81fbcfff5",
-      "implementation": "pending-native-port"
+      "implementation": "native-numerical-port"
     },
     {
       "group": "enter",
@@ -5369,7 +5369,7 @@
       ],
       "source": "src/11p_enter.js",
       "sourceHash": "8356cdff6db5d9aa3c97e2e7f582ae3b3ab1357c89c5a3487b5e9d112728bb38",
-      "implementation": "pending-native-port"
+      "implementation": "native-numerical-port"
     },
     {
       "group": "enter",
@@ -5518,7 +5518,7 @@
       ],
       "source": "src/11p_enter.js",
       "sourceHash": "b8e538628962ed931405b76c95de29ba8a756d08a6ee6e3c9f61fe70fbc2ad6e",
-      "implementation": "pending-native-port"
+      "implementation": "native-numerical-port"
     },
     {
       "group": "enter",
@@ -5898,7 +5898,7 @@
       ],
       "source": "src/11q_sets.js",
       "sourceHash": "ffa0655e27c7bdb0a1ba4a6a149388f9ba04cc91f3b2bfd6c333347edaf5f7ad",
-      "implementation": "pending-native-port"
+      "implementation": "native-numerical-port"
     },
     {
       "group": "enter",

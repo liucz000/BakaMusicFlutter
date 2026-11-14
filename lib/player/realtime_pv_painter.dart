@@ -6,14 +6,6 @@ import 'package:flutter/material.dart';
 
 import 'realtime_pv_model.dart';
 
-// Palettes adapted from JIZURA v0.13.0 src/04_styles.js (MIT; see notices).
-const _palettes = [
-  (Color(0xff060607), Color(0xfff5eeea), Color(0xfff5a50c)),
-  (Color(0xffece9e3), Color(0xff1b2350), Color(0xffc2185b)),
-  (Color(0xfff4d21f), Color(0xff141414), Color(0xffe0231c)),
-  (Color(0xff150509), Color(0xffff9db6), Color(0xffff3d6e)),
-];
-
 /// TextPainter performs shaping/bidi/line breaks. Rust's UTF-16 grapheme ranges
 /// select the shaped boxes, so emoji and combining sequences remain intact.
 class RealtimePvPainter extends CustomPainter {
@@ -61,7 +53,8 @@ class RealtimePvPainter extends CustomPainter {
     );
     final primary = frame[0].toInt();
     final paletteIndex = primary < 0 ? 0 : model.cuts[primary].palette;
-    final palette = _palettes[paletteIndex];
+    final colors = model.palettes[paletteIndex];
+    final palette = (Color(colors[0]), Color(colors[1]), Color(colors[2]));
     if (_paletteIndex != paletteIndex) {
       dispose();
       _paletteIndex = paletteIndex;
@@ -396,6 +389,8 @@ class RealtimePvPainter extends CustomPainter {
           frame[m + 5],
           frame[m + 6] * fontSize,
           skew: frame[m + 7],
+          color: frame[m + 12] < 0 ? null : Color(frame[m + 12].round()),
+          replacement: frame[m + 13].round(),
           glyphClip: Rect.fromLTRB(
             frame[m + 8],
             frame[m + 10],
@@ -542,6 +537,8 @@ class RealtimePvPainter extends CustomPainter {
     double alpha,
     double blur, {
     double skew = 0,
+    Color? color,
+    int replacement = 0,
     Rect? glyphClip,
     List<double>? frame,
     int offset = 0,
@@ -554,16 +551,28 @@ class RealtimePvPainter extends CustomPainter {
     canvas.scale(sx, sy);
     canvas.translate(-box.center.dx - origin.dx, -box.center.dy - origin.dy);
     final rect = box.shift(origin);
+    final substitute = replacement == 0 ? null : text.replacement(replacement);
+    final substituteOrigin = substitute == null
+        ? null
+        : rect.center - Offset(substitute.width / 2, substitute.height / 2);
+    final bounds = substitute == null
+        ? rect
+        : rect.expandToInclude(substituteOrigin! & substitute.size);
     // Clip shaped runs before the filtered layer; no per-character reshaping.
     canvas.saveLayer(
-      rect.inflate(blur * 3 + 2),
+      bounds.inflate(blur * 3 + 2),
       Paint()
         ..color = Colors.white.withValues(alpha: alpha.clamp(0, 1))
+        ..colorFilter = color == null
+            ? null
+            : ColorFilter.mode(color, BlendMode.srcIn)
         ..imageFilter = blur > .4
             ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)
             : null,
     );
-    canvas.clipRect(rect);
+    // Replacement glyphs use their own advance instead of being cropped to
+    // narrow source letters. Both painters remain cached per shaped scene.
+    if (substitute == null) canvas.clipRect(rect);
     if (glyphClip != null) {
       final font = text.main.text!.style!.fontSize!;
       canvas.clipRect(
@@ -575,8 +584,12 @@ class RealtimePvPainter extends CustomPainter {
         ),
       );
     }
-    text.main.paint(canvas, origin);
-    if (frame != null) {
+    if (substitute != null) {
+      substitute.paint(canvas, substituteOrigin!);
+    } else {
+      text.main.paint(canvas, origin);
+    }
+    if (frame != null && substitute == null) {
       _highlight(canvas, text, frame, offset, origin, clip: box);
     }
     canvas.restore();
@@ -708,6 +721,16 @@ class _SceneText {
   }
 
   late TextPainter main, bright, ghost;
+  final _replacements = <int, TextPainter>{};
+  TextPainter replacement(int codepoint) => _replacements.putIfAbsent(
+    codepoint,
+    () => _make(
+      String.fromCharCode(codepoint),
+      Colors.white,
+      main.text!.style!.fontSize!,
+      main.textDirection!,
+    ),
+  );
   final String? fontFamily;
   late final List<List<TextBox>> boxes;
   late final List<Rect?> shapeBoxes;
@@ -777,6 +800,10 @@ class _SceneText {
     main.dispose();
     bright.dispose();
     ghost.dispose();
+    for (final painter in _replacements.values) {
+      painter.dispose();
+    }
+    _replacements.clear();
     translation?.dispose();
     romanization?.dispose();
   }

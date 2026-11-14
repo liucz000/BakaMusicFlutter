@@ -190,20 +190,13 @@ void main() {
         const Duration(milliseconds: 100),
         reduced: true,
       );
-      expect(reduced.sublist(pv.motionOffset, pv.motionOffset + 12), [
-        0,
-        0,
-        1,
-        1,
-        0,
-        1,
-        0,
-        0,
-        -1e9,
-        1e9,
-        -1e9,
-        1e9,
-      ]);
+      expect(
+        reduced.sublist(
+          pv.motionOffset,
+          pv.motionOffset + RealtimePvModel.glyphMotionWidth,
+        ),
+        [0, 0, 1, 1, 0, 1, 0, 0, -1e9, 1e9, -1e9, 1e9, -1, 0],
+      );
       pv.dispose();
     },
   );
@@ -272,7 +265,7 @@ void main() {
           lineDuration: const Duration(seconds: 2),
         ),
       ];
-      for (var seed = 0; seed < 10000 && selected.length < 56; seed++) {
+      for (var seed = 0; seed < 10000 && selected.length < 61; seed++) {
         final model = RealtimePvModel(
           lines: lines,
           seed: 'core-$seed',
@@ -285,7 +278,7 @@ void main() {
         selected.putIfAbsent('camera-${cut.camera}', () => seed);
         model.dispose();
       }
-      expect(selected.length, 56);
+      expect(selected.length, 61);
       for (final entry in selected.entries) {
         final model = RealtimePvModel(
           lines: lines,

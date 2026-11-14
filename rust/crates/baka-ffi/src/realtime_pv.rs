@@ -41,6 +41,8 @@ struct Cut {
 
 #[derive(Serialize)]
 struct Plan {
+    palettes: &'static [[u32; 3]; 4],
+    glyph_width: usize,
     cuts: Vec<Cut>,
     stride: usize,
     motion_offset: usize,
@@ -70,13 +72,14 @@ fn limit_intense(c: &mut Cut, ordinal: usize, seed: u32, last: &mut f64) {
         && c.start - *last >= 4_000_000.
         && c.end - c.start >= 700_000.;
     let channel = if allowed { (c.seed / 17) % 4 } else { 4 };
-    let strong_enter = [4, 9, 23, 26, 28].contains(&c.entrance);
+    let strong_enter = [4, 9, 23, 26, 28, 29, 30, 33].contains(&c.entrance);
     let strong_hold = [1, 5].contains(&c.hold);
     let strong_exit = c.exit == 7;
     let strong_camera = [2, 6, 12].contains(&c.camera);
     if strong_enter && channel != 0 {
         let regular = [
             0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 27,
+            31, 32,
         ];
         c.entrance = regular[(c.seed as usize / 31) % regular.len()];
     }
@@ -296,6 +299,8 @@ impl Plan {
             })
             .collect();
         Some(Self {
+            palettes: &glyph::PALETTES,
+            glyph_width: glyph::WIDTH,
             cuts,
             stride,
             motion_offset,
@@ -579,7 +584,12 @@ impl Plan {
                         c.shapes.len(),
                         c.seed,
                         geometry,
-                        c.geometry.font.max(0.1),
+                        glyph::Style {
+                            font: c.geometry.font.max(0.1),
+                            width: c.geometry.width,
+                            // All voices share Flutter's primary palette.
+                            colors: glyph::PALETTES[self.cuts[active[0]].palette as usize],
+                        },
                     );
                     let mut base: [f64; 7] = transform[..7].try_into().expect("fixed glyph prefix");
                     recipes::combine(
@@ -682,8 +692,9 @@ pub unsafe extern "C" fn baka_pv_geometry(
 /// opacity, x/y offset, scale, rotation, progress, entrance impulse, camera x/y;
 /// 10..20: layout, energy/pulse/BPM and morph parameters. 20..33: item recipe;
 /// 33..60: nine band triples. 60: outgoing flag. 61..69: camera transform.
-/// Then timed fills and twelve-value transforms at motion_offset:
-/// dx/dy em, sx/sy, radians, alpha, blur/em, skew radians, clip X/Y bounds.
+/// Then timed fills and fourteen-value transforms at motion_offset:
+/// dx/dy em, sx/sy, radians, alpha, blur/em, skew radians, clip X/Y bounds,
+/// ARGB override (-1 = source ink), replacement codepoint (0 = source glyph).
 /// No per-frame allocations.
 /// # Safety
 /// handle is live; output has count writable doubles, at least 4 * plan.stride.
@@ -725,6 +736,36 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 mod tests {
     use super::*;
     #[test]
+    fn glyph_color_and_back_faces_use_the_visible_palette_and_leave_word_timing_intact() {
+        let mut p = Plan::new(&json!({"lines":[
+            {"text":"A","start":0,"duration":2_000_000,"words":[
+                {"text":"A","start":0,"duration":1_000_000}]},
+            {"text":"A","start":0,"duration":2_000_000,"bg":true}
+        ]}))
+        .unwrap();
+        for (i, c) in p.cuts.iter_mut().enumerate() {
+            c.entrance = 29; // flipX
+            c.hold = 0;
+            c.palette = (i + 1) as u32; // Different source palettes, one visible scene.
+        }
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(25_000., false, &mut out);
+        assert_eq!(out[HEADER], 0.025);
+        assert_eq!(out[p.motion_offset + 13], 0x25a0 as f64);
+        assert_eq!(out[p.motion_offset + 12], glyph::PALETTES[1][2] as f64);
+        assert_eq!(
+            out[p.motion_offset + 12],
+            out[p.stride + p.motion_offset + 12]
+        );
+        p.frame(1_000_000., false, &mut out);
+        assert_eq!(out[HEADER], 1.);
+        assert_eq!(&out[p.motion_offset + 12..p.motion_offset + 14], &[-1., 0.]);
+        p.frame(25_000., true, &mut out);
+        assert_eq!(out[HEADER], 0.025);
+        assert_eq!(&out[p.motion_offset + 12..p.motion_offset + 14], &[-1., 0.]);
+    }
+
+    #[test]
     fn intense_effects_are_spaced_and_never_stack_or_come_from_backing_vocals() {
         let mut seen = std::collections::BTreeSet::new();
         for seed in 0..80 {
@@ -741,7 +782,7 @@ mod tests {
             let mut last_ordinal = None;
             let mut ordinal = 0;
             for c in &p.cuts {
-                let intense = usize::from([4, 9, 23, 26, 28].contains(&c.entrance))
+                let intense = usize::from([4, 9, 23, 26, 28, 29, 30, 33].contains(&c.entrance))
                     + usize::from([1, 5].contains(&c.hold))
                     + usize::from(c.exit == 7)
                     + usize::from([2, 6, 12].contains(&c.camera));

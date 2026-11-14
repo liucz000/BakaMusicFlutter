@@ -10,7 +10,7 @@ import '../rust/native_library.dart';
 /// there is no per-frame JSON, parsing, timer, randomization or Dart timeline.
 class RealtimePvModel {
   static const frameHeaderSize = 69;
-  static const glyphMotionWidth = 12;
+  static const glyphMotionWidth = 14;
   RealtimePvModel({
     required List<LyricLine> lines,
     required String seed,
@@ -45,6 +45,13 @@ class RealtimePvModel {
       output = _plan(_handle);
       if (output == nullptr) throw StateError('PV plan reading failed');
       final data = jsonDecode(output.toDartString()) as Map<String, dynamic>;
+      if (data['glyph_width'] != glyphMotionWidth) {
+        throw StateError('Incompatible PV glyph frame');
+      }
+      palettes = [
+        for (final colors in data['palettes'] as List)
+          (colors as List).cast<int>(),
+      ];
       stride = data['stride'] as int;
       motionOffset = data['motion_offset'] as int;
       unsynced = data['unsynced'] == true;
@@ -66,6 +73,7 @@ class RealtimePvModel {
   Pointer<Uint8> _handle = nullptr;
   Pointer<Double> _buffer = nullptr;
   late final int stride;
+  late final List<List<int>> palettes;
   late final int motionOffset;
   late final bool unsynced;
   late final List<RealtimePvCut> cuts;

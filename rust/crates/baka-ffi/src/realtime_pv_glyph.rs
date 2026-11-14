@@ -2,8 +2,16 @@
 //! Shaped geometry arrives once from Flutter; motion remains native Rust.
 use crate::realtime_pv_motion as m;
 use std::f64::consts::{PI, TAU};
-pub(crate) const WIDTH: usize = 12;
-pub(crate) const KEYS: [&str; 18] = [
+pub(crate) const WIDTH: usize = 14;
+// Shared ARGB palette contract: background, foreground, accent. Flutter paints
+// these same values, so native color mixing cannot drift from the scene.
+pub(crate) const PALETTES: [[u32; 3]; 4] = [
+    [0xff060607, 0xfff5eeea, 0xfff5a50c],
+    [0xffece9e3, 0xff1b2350, 0xffc2185b],
+    [0xfff4d21f, 0xff141414, 0xffe0231c],
+    [0xff150509, 0xffff9db6, 0xffff3d6e],
+];
+pub(crate) const KEYS: [&str; 23] = [
     "riseMask",
     "dropMask",
     "slideL",
@@ -22,7 +30,19 @@ pub(crate) const KEYS: [&str; 18] = [
     "rollIn",
     "rockSettle",
     "stopMotion",
+    "flipX",
+    "flipY",
+    "fold",
+    "randomOrder",
+    "cylinder",
 ];
+
+#[derive(Clone, Copy)]
+pub(crate) struct Style {
+    pub font: f64,
+    pub width: f64,
+    pub colors: [u32; 3],
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Glyph {
@@ -76,7 +96,7 @@ mod tests {
                 .iter()
                 .map(|v| v.as_f64().unwrap())
                 .collect();
-            let mut input = vec![font, 1000., 500.];
+            let mut input = vec![font, c["width"].as_f64().unwrap(), font * 2.6];
             input.extend_from_slice(&values);
             let geo = Geometry::parse(&input, 1).unwrap();
             let key = c["key"].as_str().unwrap();
@@ -84,7 +104,20 @@ mod tests {
             let seed = c["seed"].as_u64().unwrap() as u32;
             let i = c["i"].as_u64().unwrap() as usize;
             let n = c["n"].as_u64().unwrap() as usize;
-            let actual = entrance(key, p, i, n, seed, geo.glyphs[0], font);
+            let palette = c["palette"].as_u64().unwrap_or(0) as usize;
+            let actual = entrance(
+                key,
+                p,
+                i,
+                n,
+                seed,
+                geo.glyphs[0],
+                Style {
+                    font,
+                    width: geo.width,
+                    colors: PALETTES[palette],
+                },
+            );
             for (j, value) in actual.iter().enumerate() {
                 if c["values"][5] == 0. && j != 5 {
                     continue;
@@ -181,7 +214,9 @@ impl Geometry {
 }
 
 pub(crate) fn identity() -> [f64; WIDTH] {
-    [0., 0., 1., 1., 0., 1., 0., 0., -1e9, 1e9, -1e9, 1e9]
+    [
+        0., 0., 1., 1., 0., 1., 0., 0., -1e9, 1e9, -1e9, 1e9, -1., 0.,
+    ]
 }
 pub(crate) fn widen(base: [f64; 7]) -> [f64; WIDTH] {
     let mut out = identity();
@@ -204,6 +239,15 @@ fn back(x: f64, s: f64) -> f64 {
 fn spring(t: f64, k: f64, f: f64) -> f64 {
     let t = clamp(t);
     (-k * t).exp() * (f * PI * t).cos() * (1. - t.powi(3))
+}
+fn mix(a: u32, b: u32, t: f64) -> f64 {
+    let mut color = 0xff000000u32;
+    for shift in [0, 8, 16] {
+        let x = ((a >> shift) & 255) as f64;
+        let y = ((b >> shift) & 255) as f64;
+        color |= ((x + (y - x) * clamp(t)).round() as u32) << shift;
+    }
+    color as f64
 }
 fn order(i: usize, n: usize) -> f64 {
     if n > 1 { i as f64 / (n - 1) as f64 } else { 0. }
@@ -238,8 +282,13 @@ pub(crate) fn entrance(
     n: usize,
     seed: u32,
     g: Glyph,
-    font: f64,
+    style: Style,
 ) -> [f64; WIDTH] {
+    let Style {
+        font,
+        width,
+        colors,
+    } = style;
     let p = clamp(p);
     let mut out = identity();
     let spread = match key {
@@ -247,11 +296,21 @@ pub(crate) fn entrance(
         "domino" | "blurStagger" => 0.55,
         "bounceBig" => 0.35,
         "squashDrop" | "rubber" | "rockSettle" => 0.4,
+        "fold" => 0.5,
         "fadeStagger" => 0.62,
         "spiralIn" => 0.15,
         _ => 0.45,
     };
-    let q = if key == "rollIn" {
+    let q = if key == "flipY" {
+        let center = if n > 1 {
+            ((i as f64 - (n - 1) as f64 / 2.) / ((n - 1) as f64 / 2.)).abs()
+        } else {
+            0.
+        };
+        clamp((p - 0.4 * center) / 0.6)
+    } else if key == "randomOrder" {
+        clamp((p - m::random(seed, i as u32, 61) * 0.62) / 0.38)
+    } else if key == "rollIn" {
         let k = if direction(seed, 43) < 0. {
             1. - order(i, n)
         } else {
@@ -265,7 +324,7 @@ pub(crate) fn entrance(
     } else {
         stagger(p, i, n, spread)
     };
-    if !matches!(key, "waveIn" | "magnet") {
+    if !matches!(key, "waveIn" | "magnet" | "cylinder") {
         if q <= 0. {
             out[5] = 0.;
             return out;
@@ -275,6 +334,71 @@ pub(crate) fn entrance(
         }
     }
     match key {
+        "cylinder" => {
+            let radius = 0.6_f64.max(width / 2.) / 1.2;
+            let phi = direction(seed, 61) * (1. - (1. - (1. - p).powi(4))) * 2.4;
+            let u = clamp((p - 0.5) / 0.5);
+            let flat = u * u * (3. - 2. * u);
+            let th = g.x / radius + phi;
+            let cu = th.cos();
+            if cu <= 0.04 && flat < 0.5 {
+                out[5] = 0.;
+                return out;
+            }
+            out[0] = radius * th.sin() + (g.x - radius * th.sin()) * flat - g.x;
+            out[2] = cu.max(0.04) + (1. - cu.max(0.04)) * flat;
+            out[5] = clamp(p * 6.) * (clamp(cu * 1.6) + (1. - clamp(cu * 1.6)) * flat);
+            out[12] = mix(
+                colors[1],
+                colors[0],
+                (1. - (clamp(cu) + (1. - clamp(cu)) * flat)) * 0.6,
+            );
+        }
+        "flipX" => {
+            let pop = back(q / 0.22, 1.6);
+            let angle = ((1. - back((q - 0.22) / 0.78, 1.25)) * 180.).to_radians();
+            let c = angle.cos();
+            let shade = angle.sin().abs();
+            if c < 0. {
+                out[13] = 0x25a0 as f64;
+                out[2] = (-c).max(0.04) * 1.02 * pop;
+                out[3] = 1.02 * pop;
+                out[12] = mix(colors[2], colors[0], shade * 0.35);
+                out[5] = clamp(q * 8.);
+            } else {
+                out[2] = c.max(0.04);
+                out[12] = mix(colors[1], colors[0], (shade * 0.5).min(0.5));
+            }
+        }
+        "flipY" => {
+            let angle = (1. - (1. - (1. - q).powi(4))) * 270. * PI / 180.;
+            let c = angle.cos();
+            out[3] = if c.abs() < 0.04 {
+                if c < 0. { -0.04 } else { 0.04 }
+            } else {
+                c
+            };
+            out[5] = clamp(q * 3.);
+            out[12] = mix(
+                colors[1],
+                colors[0],
+                (angle.sin().abs() * 0.6 + if c < 0. { 0.2 } else { 0. }).min(0.75),
+            );
+        }
+        "fold" => {
+            out[3] = back(q, 1.6).max(0.02);
+            out[1] = if i % 2 == 1 { 1. } else { -1. } * (1. - out[3]) * g.h / 2.;
+            out[5] = clamp(q * 4.);
+            out[12] = mix(colors[1], colors[0], clamp(1. - out[3]) * 0.6);
+        }
+        "randomOrder" => {
+            out[2] = 1.45 - 0.45 * quint(q);
+            out[3] = out[2];
+            out[5] = clamp(q * 6.);
+            if q < 0.42 {
+                out[12] = colors[2] as f64;
+            }
+        }
         "springIn" => {
             let f = spring(q, 4.2, 3.);
             let v = (spring(q + 0.01, 4.2, 3.) - f) / 0.01;
