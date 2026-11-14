@@ -272,7 +272,7 @@ void main() {
           lineDuration: const Duration(seconds: 2),
         ),
       ];
-      for (var seed = 0; seed < 1000 && selected.length < 52; seed++) {
+      for (var seed = 0; seed < 10000 && selected.length < 56; seed++) {
         final model = RealtimePvModel(
           lines: lines,
           seed: 'core-$seed',
@@ -285,7 +285,7 @@ void main() {
         selected.putIfAbsent('camera-${cut.camera}', () => seed);
         model.dispose();
       }
-      expect(selected.length, 52);
+      expect(selected.length, 56);
       for (final entry in selected.entries) {
         final model = RealtimePvModel(
           lines: lines,

@@ -1,9 +1,9 @@
-//! Geometry-dependent glyph recipes from JIZURA 0.13.0 11p_enter.js (MIT).
+//! Geometry-dependent glyph recipes from JIZURA 0.13.0 11p_enter{,B}.js (MIT).
 //! Shaped geometry arrives once from Flutter; motion remains native Rust.
 use crate::realtime_pv_motion as m;
 use std::f64::consts::{PI, TAU};
 pub(crate) const WIDTH: usize = 12;
-pub(crate) const KEYS: [&str; 14] = [
+pub(crate) const KEYS: [&str; 18] = [
     "riseMask",
     "dropMask",
     "slideL",
@@ -18,6 +18,10 @@ pub(crate) const KEYS: [&str; 14] = [
     "waveIn",
     "spiralIn",
     "magnet",
+    "springIn",
+    "rollIn",
+    "rockSettle",
+    "stopMotion",
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -197,6 +201,10 @@ fn back(x: f64, s: f64) -> f64 {
     let x = clamp(x) - 1.;
     1. + (s + 1.) * x.powi(3) + s * x * x
 }
+fn spring(t: f64, k: f64, f: f64) -> f64 {
+    let t = clamp(t);
+    (-k * t).exp() * (f * PI * t).cos() * (1. - t.powi(3))
+}
 fn order(i: usize, n: usize) -> f64 {
     if n > 1 { i as f64 / (n - 1) as f64 } else { 0. }
 }
@@ -238,12 +246,25 @@ pub(crate) fn entrance(
         "slideL" => 0.5,
         "domino" | "blurStagger" => 0.55,
         "bounceBig" => 0.35,
-        "squashDrop" | "rubber" => 0.4,
+        "squashDrop" | "rubber" | "rockSettle" => 0.4,
         "fadeStagger" => 0.62,
         "spiralIn" => 0.15,
         _ => 0.45,
     };
-    let q = stagger(p, i, n, spread);
+    let q = if key == "rollIn" {
+        let k = if direction(seed, 43) < 0. {
+            1. - order(i, n)
+        } else {
+            order(i, n)
+        };
+        // ordRL(0, 1) is zero in the source, just like ordLR.
+        clamp((p - 0.22 * if n > 1 { k } else { 0. }) / 0.78)
+    } else if key == "stopMotion" {
+        let k = m::random(seed, i as u32, 81) * 0.5 + order(i, n) * 0.5;
+        clamp((p - 0.45 * k) / 0.55)
+    } else {
+        stagger(p, i, n, spread)
+    };
     if !matches!(key, "waveIn" | "magnet") {
         if q <= 0. {
             out[5] = 0.;
@@ -254,6 +275,64 @@ pub(crate) fn entrance(
         }
     }
     match key {
+        "springIn" => {
+            let f = spring(q, 4.2, 3.);
+            let v = (spring(q + 0.01, 4.2, 3.) - f) / 0.01;
+            out[3] = 1. + (v.abs() * 0.075).min(0.5);
+            out[2] = 1. / out[3].sqrt();
+            out[1] = f * 1.7;
+            out[5] = clamp(q * 6.);
+        }
+        "rollIn" => {
+            // The product uses the same 0.7 motion amount as its other ports.
+            let off = direction(seed, 43) * 2.3 * (0.75 + 0.4 * 0.7) * (1. - back(q, 1.25));
+            let radius = (4. / font).max(g.w.min(g.h) * 0.5);
+            out[0] = off;
+            out[4] = -off / radius;
+            out[2] = 0.72 + 0.28 * cubic(q);
+            out[3] = out[2];
+            out[5] = clamp(q * 5.);
+        }
+        "rockSettle" => {
+            let th0 = if m::random(seed, i as u32, 45) < 0.5 {
+                -1.
+            } else {
+                1.
+            } * (16. + 10. * m::random(seed, i as u32, 46));
+            let (th, dy) = if q < 0.3 {
+                let t = q / 0.3;
+                (th0, -(1. - t * t) * g.h * 2.)
+            } else {
+                let t = (q - 0.3) / 0.7;
+                (
+                    th0 * (1. - t).powf(1.5) * (PI * (1.4 * t + 1.9 * t * t)).cos(),
+                    0.,
+                )
+            };
+            let r = th.to_radians();
+            let cx = if th >= 0. { g.w / 2. } else { -g.w / 2. };
+            let cy = g.h / 2.;
+            out[0] = cx - (cx * r.cos() - cy * r.sin());
+            out[1] = dy + cy - (cx * r.sin() + cy * r.cos());
+            out[4] = r;
+            out[5] = clamp(q * 8.);
+        }
+        "stopMotion" => {
+            let k = (q * 5.).floor().min(4.) as u32;
+            if k >= 4 {
+                return out;
+            }
+            let f = 1. - cubic(k as f64 / 4.);
+            let angle = m::random(seed, i as u32, 82) * TAU;
+            let d = 0.7 + 0.5 * m::random(seed, i as u32, 83);
+            let rs = |salt| m::random5(seed, i as u32, k, salt, 0) * 2. - 1.;
+            out[0] = angle.cos() * d * f + rs(84) * 0.05;
+            out[1] = angle.sin() * d * f + rs(85) * 0.05;
+            out[4] = (rs(86) * 22. * f + (m::random(seed, i as u32, 87) * 2. - 1.) * 6. * f)
+                .to_radians();
+            out[2] = 1. + rs(88) * 0.14 * f;
+            out[3] = out[2];
+        }
         "riseMask" => masked(&mut out, g, 0., 1.15 * (1. - quint(q))),
         "dropMask" => masked(&mut out, g, 0., -1.15 * (1. - back(q, 1.35))),
         "slideL" => {

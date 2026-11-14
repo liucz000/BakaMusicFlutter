@@ -50,7 +50,8 @@ const nativeRecipes = {
   cam: ['push','orbitDrift','barrelRoll','pendulumSway','focusIn','rackFocus','earthquake','floatNoise','vertigo','tiltDown','spiralIn','snapPan','jelly'],
 };
 const nativeGlyphs=['riseMask','dropMask','slideL','slideR','domino','bounceBig','squashDrop','rubber',
-  'skewIn','blurStagger','fadeStagger','waveIn','spiralIn','magnet'];
+  'skewIn','blurStagger','fadeStagger','waveIn','spiralIn','magnet',
+  'springIn','rollIn','rockSettle','stopMotion'];
 for (const group of J.GROUP_KEYS) {
   const registry = J.registry(group);
   groups[group] = J.order(group).length;

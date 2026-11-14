@@ -325,7 +325,7 @@ and a repeated-line regression covers same-tick stability, crossing a tick,
 cut changes and backward seeks. Full project FPS/koma motion quantization and
 time-lagged chromatic passes remain part of the pending planner/render port.
 
-The goal stays active until all gates have actual evidence:
+The earlier exhaustive-port checklist (superseded by the product direction below) was:
 
 1. All 1,715 definitions have their real runtime implementation and verified
    source mapping. Inventory rows, aliases and numerical-only status are not
@@ -349,3 +349,48 @@ The goal stays active until all gates have actual evidence:
 Clock correction validation: 18 native tests and ten real-FFI PV Flutter tests
 passed; total current fixture evaluations are 9,670. This does not close the
 remaining planner, render or device-parity gates.
+
+## Product direction and physics entrances (2026-11-15)
+
+The user revised the target from exhaustive JIZURA parity to adaptation for this
+player, then explicitly retained the existing rich visual direction. Effects
+continue to expand. A small fixed set of quiet compositions, a fixed per-song
+palette and removal of beat-driven layout changes were rejected and are not
+shipped. The complete upstream inventory remains reference material; its 1,715
+entries are not the acceptance count for this app's player mode.
+
+This batch adds four actual `src/11p_enterB.js` glyph recipes: `springIn`,
+`rollIn`, `rockSettle` and `stopMotion`. They provide spring velocity stretch,
+distance-coupled rolling, geometry-based corner landing/rocking and five held
+key poses. Rust evaluates motion; Flutter uses its existing shaped glyph/mask
+renderer. RollIn uses the product's existing 0.7 motion amount. All four use the
+existing horizontal typesetting path; this does not establish vertical parity.
+The native numerical library now covers 56 definitions. Reference fixture
+evaluations total 11,014, including 6,048 shaped glyph cases.
+
+Only high-intensity effects are rate limited. At most one foreground per eight
+is eligible for one intense channel (entrance, hold, exit or camera), with at
+least four seconds between selected accents and no backing-vocal accents.
+Spin/flicker/spiral/rolling/stop-motion entrances, jitter/glitch holds, glitch
+exits and barrel-roll/earthquake/jelly cameras retain a chance to appear.
+They cannot stack on the same phrase. Other entrances, palettes, layouts,
+word timing, repeated-glyph morphs and beat-driven changes retain their prior
+behavior. Planning remains deterministic across seeks.
+
+Validation for this batch: 19 native PV tests pass, including executed source
+fixtures and a multi-song scheduling regression that verifies spacing,
+non-stacking and preservation of all 29 entrances. 86 Flutter tests pass across
+PV, screen-awake ownership, landscape/full player and home dock; the painter
+test reaches all 56 definitions after rate limiting. Targeted analysis and the
+52-symbol Apple source ABI check pass. Host CJK captures of the new entrances
+were reviewed. Device frame pacing, synchronization, thermal cost and Apple
+build/device checks remain unverified.
+
+ARM64 release package for this batch:
+`artifacts/realtime-pv/BakaMusic-PV-physics-arm64-v8a.apk` (23,458,447 bytes),
+SHA-256 `f74f5630c152623d6f645bdcd19c12e3141b0354ec4801827b28e5b845ccfa04`.
+Built with `scripts/build-arm64-v8a.bat release` using `D:\flutter`.
+All five packaged native libraries are arm64 ELF machine 183; PV geometry,
+frame/audio and JNI observer symbols are present. Loadable native segments
+match this batch's Rust release output. This is package evidence, not device
+playback/performance evidence.

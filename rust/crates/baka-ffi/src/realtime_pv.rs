@@ -61,6 +61,44 @@ fn number(v: &Value, key: &str) -> f64 {
     v[key].as_f64().filter(|v| v.is_finite()).unwrap_or(0.)
 }
 
+// Preserve the broad repertoire; only limit visually intense combinations.
+// One eligible foreground in each eight gets at most one intense channel,
+// with >=4 seconds between accents. BG voices never add a second accent.
+fn limit_intense(c: &mut Cut, ordinal: usize, seed: u32, last: &mut f64) {
+    let allowed = !c.background
+        && ordinal % 8 == seed as usize % 8
+        && c.start - *last >= 4_000_000.
+        && c.end - c.start >= 700_000.;
+    let channel = if allowed { (c.seed / 17) % 4 } else { 4 };
+    let strong_enter = [4, 9, 23, 26, 28].contains(&c.entrance);
+    let strong_hold = [1, 5].contains(&c.hold);
+    let strong_exit = c.exit == 7;
+    let strong_camera = [2, 6, 12].contains(&c.camera);
+    if strong_enter && channel != 0 {
+        let regular = [
+            0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 27,
+        ];
+        c.entrance = regular[(c.seed as usize / 31) % regular.len()];
+    }
+    if strong_hold && channel != 1 {
+        c.hold = [0, 2, 3, 4][(c.seed as usize / 137) % 4];
+    }
+    if strong_exit && channel != 2 {
+        c.exit = (c.seed as usize / 977) % 7;
+    }
+    if strong_camera && channel != 3 {
+        c.camera = [0, 1, 3, 4, 5, 7, 8, 9, 10, 11][(c.seed as usize / 2971) % 10];
+    }
+    if allowed
+        && ((channel == 0 && strong_enter)
+            || (channel == 1 && strong_hold)
+            || (channel == 2 && strong_exit)
+            || (channel == 3 && strong_camera))
+    {
+        *last = c.start;
+    }
+}
+
 impl Plan {
     fn new(input: &Value) -> Option<Self> {
         let lines = input["lines"].as_array()?;
@@ -219,6 +257,14 @@ impl Plan {
                 }
             }
             previous = Some(i);
+        }
+        let mut ordinal = 0;
+        let mut last_accent = f64::NEG_INFINITY;
+        for c in &mut cuts {
+            limit_intense(c, ordinal, seed, &mut last_accent);
+            if !c.background {
+                ordinal += 1;
+            }
         }
         let motion_offset = HEADER + cuts.iter().map(|c| c.glyphs.len()).max().unwrap_or(0);
         let stride =
@@ -678,6 +724,49 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn intense_effects_are_spaced_and_never_stack_or_come_from_backing_vocals() {
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..80 {
+            let lines: Vec<_> = (0..64)
+                .map(|i| {
+                    json!({
+                        "text":format!("phrase {i}"), "start":i*1_000_000,
+                        "duration":900_000, "bg":i%5==0
+                    })
+                })
+                .collect();
+            let p = Plan::new(&json!({"seed":format!("effects-{seed}"),"lines":lines})).unwrap();
+            let mut last_time = f64::NEG_INFINITY;
+            let mut last_ordinal = None;
+            let mut ordinal = 0;
+            for c in &p.cuts {
+                let intense = usize::from([4, 9, 23, 26, 28].contains(&c.entrance))
+                    + usize::from([1, 5].contains(&c.hold))
+                    + usize::from(c.exit == 7)
+                    + usize::from([2, 6, 12].contains(&c.camera));
+                assert!(intense <= 1);
+                if c.background {
+                    assert_eq!(intense, 0);
+                }
+                if intense > 0 {
+                    assert!(c.start - last_time >= 4_000_000.);
+                    if let Some(previous) = last_ordinal {
+                        assert!(ordinal - previous >= 8);
+                    }
+                    last_ordinal = Some(ordinal);
+                    last_time = c.start;
+                }
+                seen.insert(c.entrance);
+                if !c.background {
+                    ordinal += 1;
+                }
+            }
+        }
+        // Rate limiting must not silently remove effects from the repertoire.
+        assert_eq!(seen.len(), motion::ENTRANCES.len());
+    }
+
     #[test]
     fn random_recipe_ticks_are_global_and_do_not_restart_for_repeated_lines() {
         let mut p = Plan::new(&json!({"lines":[
