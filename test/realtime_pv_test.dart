@@ -7,6 +7,7 @@ import 'package:baka_music/player/player_progress.dart';
 import 'package:baka_music/player/realtime_pv_model.dart';
 import 'package:baka_music/player/realtime_pv_orientation.dart';
 import 'package:baka_music/player/realtime_pv_surface.dart';
+import 'package:baka_music/player/realtime_pv_painter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -77,7 +78,7 @@ void main() {
         .frame(const Duration(seconds: 2), reduced: false)
         .toList();
     expect(initial[0], 0);
-    expect(initial[10], 1);
+    expect(initial[RealtimePvModel.frameHeaderSize], 1);
     expect(model.cuts.first.glyphs.last.$2, _lines.first.text.length);
     model.frame(const Duration(seconds: 7), reduced: false);
     expect(model.frame(const Duration(seconds: 2), reduced: false), initial);
@@ -100,6 +101,84 @@ void main() {
     model.dispose();
     expect(() => model.frame(Duration.zero, reduced: true), throwsStateError);
   });
+
+  testWidgets(
+    'native morph paints shared and unmatched graphemes across seeks',
+    (tester) async {
+      final model = RealtimePvModel(
+        lines: [
+          LyricLine(
+            startTime: Duration.zero,
+            text: '夜空に咲く花',
+            lineDuration: const Duration(seconds: 1),
+          ),
+          LyricLine(
+            startTime: const Duration(seconds: 2),
+            text: '花は夜空に舞う',
+            lineDuration: const Duration(seconds: 2),
+          ),
+        ],
+        seed: 'morph',
+        duration: const Duration(seconds: 5),
+      );
+      final position = ValueNotifier(Duration.zero);
+      final painter = RealtimePvPainter(
+        model: model,
+        position: position,
+        title: 'Morph',
+          fontFamily: 'Roboto',
+        direction: TextDirection.ltr,
+        reduced: false,
+        translation: true,
+        romanization: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RepaintBoundary(
+            key: const ValueKey('morph-qa'),
+            child: CustomPaint(painter: painter),
+          ),
+        ),
+      );
+      for (final milliseconds in [
+        0,
+        100,
+        700,
+        1999,
+        2000,
+        2100,
+        2210,
+        2419,
+        2420,
+        1999,
+        2210,
+      ]) {
+        position.value = Duration(milliseconds: milliseconds);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        const directory = String.fromEnvironment('pv.qaDirectory');
+        if (directory.isNotEmpty) {
+          await tester.runAsync(() async {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(const ValueKey('morph-qa')),
+            );
+            final image = await boundary.toImage();
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            image.dispose();
+            final file = File('$directory/morph-$milliseconds.png');
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes!.buffer.asUint8List());
+          });
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+      painter.dispose();
+      model.dispose();
+      position.dispose();
+    },
+  );
 
   testWidgets(
     'landscape scope orders rapid enter/leave and restores on dispose',

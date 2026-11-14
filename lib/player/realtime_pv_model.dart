@@ -9,6 +9,8 @@ import '../rust/native_library.dart';
 /// One native plan per lyric revision. Frames use a reusable numeric buffer;
 /// there is no per-frame JSON, parsing, timer, randomization or Dart timeline.
 class RealtimePvModel {
+  static const frameHeaderSize = 20;
+  static const glyphMotionWidth = 7;
   RealtimePvModel({
     required List<LyricLine> lines,
     required String seed,
@@ -44,6 +46,7 @@ class RealtimePvModel {
       if (output == nullptr) throw StateError('PV plan reading failed');
       final data = jsonDecode(output.toDartString()) as Map<String, dynamic>;
       stride = data['stride'] as int;
+      motionOffset = data['motion_offset'] as int;
       unsynced = data['unsynced'] == true;
       cuts = [
         for (final cut in data['cuts'] as List)
@@ -63,15 +66,21 @@ class RealtimePvModel {
   Pointer<Uint8> _handle = nullptr;
   Pointer<Double> _buffer = nullptr;
   late final int stride;
+  late final int motionOffset;
   late final bool unsynced;
   late final List<RealtimePvCut> cuts;
 
-  List<double> frame(Duration position, {required bool reduced}) {
+  List<double> frame(
+    Duration position, {
+    required bool reduced,
+    Duration? audioPosition,
+  }) {
     if (_handle == nullptr) throw StateError('Disposed PV model');
     final count = stride * 4;
     if (_frame(
           _handle,
           position.inMicroseconds.toDouble(),
+          (audioPosition ?? position).inMicroseconds.toDouble(),
           reduced,
           _buffer,
           count,
@@ -102,8 +111,15 @@ class RealtimePvModel {
       >('baka_pv_plan');
   static final _frame = bakaNativeLibrary
       .lookupFunction<
-        Int32 Function(Pointer<Uint8>, Double, Bool, Pointer<Double>, UintPtr),
-        int Function(Pointer<Uint8>, double, bool, Pointer<Double>, int)
+        Int32 Function(
+          Pointer<Uint8>,
+          Double,
+          Double,
+          Bool,
+          Pointer<Double>,
+          UintPtr,
+        ),
+        int Function(Pointer<Uint8>, double, double, bool, Pointer<Double>, int)
       >('baka_pv_frame', isLeaf: true);
   static final _free = bakaNativeLibrary
       .lookupFunction<
@@ -117,11 +133,32 @@ class RealtimePvModel {
       >('baka_string_free');
 }
 
+class RealtimePvAudio {
+  static final acquire = bakaNativeLibrary
+      .lookupFunction<Void Function(), void Function()>(
+        'baka_pv_audio_acquire',
+      );
+  static final release = bakaNativeLibrary
+      .lookupFunction<Void Function(), void Function()>(
+        'baka_pv_audio_release',
+      );
+}
+
 class RealtimePvCut {
   RealtimePvCut(Map<String, dynamic> data, List<LyricLine> lines)
     : line = lines[data['line'] as int],
       layout = data['layout'] as int,
       palette = data['palette'] as int,
+      previous = data['previous'] as int?,
+      entrance = data['entrance'] as int,
+      shapes = [
+        for (final shape in data['shapes'] as List)
+          (
+            (shape[0] as num).toInt(),
+            (shape[1] as num).toInt(),
+            (shape[2] as num).toInt(),
+          ),
+      ],
       glyphs = [
         for (final glyph in data['glyphs'] as List)
           ((glyph[0] as num).toInt(), (glyph[1] as num).toInt()),
@@ -129,5 +166,8 @@ class RealtimePvCut {
 
   final LyricLine line;
   final int layout, palette;
+  final int? previous;
+  final int entrance;
+  final List<(int, int, int)> shapes;
   final List<(int, int)> glyphs;
 }

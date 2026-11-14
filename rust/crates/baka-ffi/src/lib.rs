@@ -29,11 +29,11 @@ use std::cell::RefCell;
 mod ac4_decoder;
 #[cfg(target_os = "android")]
 mod ac4_jni;
+mod directory_scopes;
 mod lazy_plugin;
 #[cfg(target_os = "android")]
 mod local_alac_jni;
 mod local_library;
-mod directory_scopes;
 mod music_identity;
 use lazy_plugin::RegisteredPlugin;
 use std::collections::HashMap;
@@ -62,7 +62,6 @@ mod download_tags;
 mod lx_update_workspace_tests;
 mod lx_updates;
 mod lyric_render;
-mod realtime_pv;
 mod lyric_request;
 #[cfg(feature = "native-lyric-renderer")]
 mod lyric_surface;
@@ -76,6 +75,11 @@ mod plugin_call_tests;
 mod plugin_lifecycle;
 mod plugin_source_request;
 mod quality_request;
+mod realtime_pv;
+mod realtime_pv_audio;
+#[cfg(target_os = "android")]
+mod realtime_pv_audio_jni;
+mod realtime_pv_motion;
 mod search_text;
 mod sleep_timer;
 mod upgrade_notice;
@@ -100,9 +104,9 @@ mod playback_stats;
 mod playback_tests;
 
 mod metadata_request;
-mod shared_request;
 mod playlist_sync;
 mod playlist_sync_store;
+mod shared_request;
 mod workspace_download_tasks;
 mod workspace_queues;
 

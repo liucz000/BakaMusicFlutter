@@ -578,6 +578,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
           builder: (context, snapshot) => RealtimePvSurface(
             lines: _lines,
             position: _clock.lyricPosition,
+            audioPosition: _clock.position,
             seed: _trackKey(track),
             title: track?.title ?? tr('正在播放'),
             duration:

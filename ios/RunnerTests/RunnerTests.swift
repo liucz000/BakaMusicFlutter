@@ -356,6 +356,8 @@ class RunnerTests: XCTestCase {
     "baka_lyric_word_frames",
     "baka_plugin_catalog",
     "baka_prepare_download_directory",
+    "baka_pv_audio_acquire",
+    "baka_pv_audio_release",
     "baka_pv_frame",
     "baka_pv_free",
     "baka_pv_new",

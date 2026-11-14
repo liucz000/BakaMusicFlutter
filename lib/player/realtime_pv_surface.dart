@@ -19,6 +19,7 @@ class RealtimePvSurface extends StatefulWidget {
     super.key,
     required this.lines,
     required this.position,
+    this.audioPosition,
     required this.seed,
     required this.title,
     required this.duration,
@@ -39,6 +40,7 @@ class RealtimePvSurface extends StatefulWidget {
 
   final List<LyricLine> lines;
   final ValueListenable<Duration> position;
+  final ValueListenable<Duration>? audioPosition;
   final String seed, title;
   final Duration duration;
   final bool playing, loading, lyricError, translation, romanization;
@@ -66,6 +68,7 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
     super.initState();
     _controls.addListener(_changed);
     _controls.setPlaying(widget.playing);
+    RealtimePvAudio.acquire();
     _replaceModel();
     widget.position.addListener(_onPosition);
   }
@@ -158,6 +161,7 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
 
   @override
   void dispose() {
+    RealtimePvAudio.release();
     widget.position.removeListener(_onPosition);
     _controls.removeListener(_changed);
     _controls.dispose();
@@ -175,6 +179,7 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
       _painter = RealtimePvPainter(
         model: model,
         position: widget.position,
+        audioPosition: widget.audioPosition,
         title: widget.title,
         direction: Directionality.of(context),
         reduced: MediaQuery.disableAnimationsOf(context),
@@ -338,18 +343,19 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
             style: TextStyle(color: _foreground, fontWeight: FontWeight.w600),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Text(
-            tr('实时 PV'),
-            style: TextStyle(
-              color: _lightScene
-                  ? const Color(0xff805700)
-                  : const Color(0xfff5a50c),
-              fontSize: 12,
+        if (MediaQuery.sizeOf(context).width >= 500)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              tr('实时 PV'),
+              style: TextStyle(
+                color: _lightScene
+                    ? const Color(0xff805700)
+                    : const Color(0xfff5a50c),
+                fontSize: 12,
+              ),
             ),
           ),
-        ),
         IconButton(
           tooltip: tr('播放队列'),
           onPressed: _queue,
@@ -376,27 +382,42 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
     name: 'realtime-pv-transport-glass',
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: tr('上一首'),
-            onPressed: widget.onPrevious,
-            icon: const Icon(Icons.skip_previous_rounded),
-          ),
-          IconButton(
-            tooltip: tr(widget.playing ? '暂停' : '播放'),
-            onPressed: widget.onTogglePlay,
-            icon: Icon(
-              widget.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            ),
-          ),
-          IconButton(
-            tooltip: tr('下一首'),
-            onPressed: widget.onNext,
-            icon: const Icon(Icons.skip_next_rounded),
-          ),
-          Expanded(child: widget.progressBuilder(_foreground)),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 500;
+          final buttons = Row(
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              IconButton(
+                tooltip: tr('上一首'),
+                onPressed: widget.onPrevious,
+                icon: const Icon(Icons.skip_previous_rounded),
+              ),
+              IconButton(
+                tooltip: tr(widget.playing ? '暂停' : '播放'),
+                onPressed: widget.onTogglePlay,
+                icon: Icon(
+                  widget.playing
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                ),
+              ),
+              IconButton(
+                tooltip: tr('下一首'),
+                onPressed: widget.onNext,
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+              if (!compact)
+                Expanded(child: widget.progressBuilder(_foreground)),
+            ],
+          );
+          return compact
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [widget.progressBuilder(_foreground), buttons],
+                )
+              : buttons;
+        },
       ),
     ),
   );

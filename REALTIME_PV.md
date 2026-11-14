@@ -79,11 +79,11 @@ Reduced motion removes scene translation, zoom, rotation and camera drift;
 word fill remains synchronized. Full-screen flashes and strobing are absent.
 
 This is the native core mode, **not the complete 1,715-part JIZURA effect set**.
-Pending parity: phrase subcuts and word-specific kinetic entrances, vertical
-typesetting, full layout/effect registries, transitions/morphs, multi-theme
-selection, font-role matching, grain/chroma/post effects, actual beat/energy
-analysis and beat-snapped cuts. Motion currently follows lyric time, not audio
-amplitude. Video rendering/export and the JIZURA editor are outside this player
+Pending parity: phrase subcuts, vertical typesetting, full layout/effect
+registries, complete scene-matrix morphs, multi-theme selection, font-role
+matching and grain/chroma/post effects. Android now observes real PCM energy
+and tempo as described below; other platforms still follow lyric time.
+Video rendering/export and the JIZURA editor are outside this player
 mode. Native texture lyric rendering stays archived and disabled.
 
 ## Validation
@@ -148,3 +148,68 @@ added. A further 15 PV/home-dock tests passed after removing the shadow from
 white PV glass; updated screenshots confirm a light translucent surface rather
 than the previous gray panel. Targeted analysis and the 49-symbol Apple source
 ABI check are clean. Android/iOS physical-device proof remains pending.
+
+## Effect-library migration, audio cuts and glyph motion (2026-11-15)
+
+`node tool/import_jizura_catalog.cjs D:/Github/Music/JIZURA` reproduces the
+complete upstream registry inventory in `reference/jizura/effects.json`:
+364 layout, 251 enter, 102 hold, 221 exit, 260 decor, 122 treat, 130 bg,
+71 cam, 138 fx and 56 trans = **1,715 registered definitions**. Each includes
+its source path, definition fingerprint and explicit implementation status.
+This inventory is development reference data, not a runtime effect library.
+Only five core entrance numerical recipes currently have native-port status:
+cut, type, pop, drop and spin. The other 1,710 definitions remain pending.
+The importer also executes the actual upstream functions to generate 350
+motion traces; Rust tests compare the native results against those traces.
+The type cursor and upstream font/layout environment are not yet replicated.
+No upstream JavaScript is executed by the production app.
+
+Android's vendored just_audio wraps both Media3 sinks with `BakaPvAudioSink`.
+It borrows decoded direct PCM buffers once per timestamp/buffer, preserving
+sample format, channel count, float precision, buffer positions and delegate
+partial-write behavior. Compressed passthrough/offload remains untouched and
+does not provide analysis. PCM is never sent through Dart or copied for PV.
+Only an active PV surface owns analysis. Rust uses bounded 50 Hz RMS/high-pass
+energy and log-onset history, tempo autocorrelation (70–180 BPM), phase search
+and confidence gates, based on `src/10_audio.js`. It needs approximately four
+seconds of usable PCM, resets on format changes/seek/flush, and never fabricates
+a BPM for silence. This online windowed analyzer adapts the upstream whole-file
+analysis; it is not an offline song beat map. It does not infer time signatures.
+
+With a confident estimate, the layout changes every four detected beats and
+scale responds to the measured pulse. The actual playback clock drives audio
+analysis; lyric offset only shifts lyric rendering. No confidence/offload/no
+PCM keeps the deterministic lyric arrangement. Reduced motion disables pulse
+and beat-driven layout changes. Audio/UI access uses try-locks; a recent
+observation bridges brief analyzer contention instead of flashing the layout.
+Apple/desktop PCM observation is pending; shared ABI and lyric motion work
+without pretending those platforms have audio analysis.
+
+Rust now keeps independent UTF-16 grapheme shape ranges alongside timed lyric
+fill ranges. Up to 256 graphemes per line receive individual transforms; longer
+lines retain normal phrase painting and word highlights. Cut/type/pop/drop/spin
+use the upstream easing, staggering, bounce and deterministic numeric hash.
+Non-overlapping foreground phrases greedily match each old grapheme at most
+once, using `09_render.drawMorph`'s matching rule and cubic easing. Shared
+characters glide between shaped positions and font sizes; unmatched old glyphs
+drip/stretch/blur away, and new ones condense from blur. Flutter clips existing
+shaped runs, preserving karaoke highlights. Settled frames use whole-run paint
+instead of per-glyph layers. RTL keeps whole-run painting. This is a glyph-level
+adaptation: complete old/new global scene matrices, colors and stroke-piece
+assembly are still pending. It does not change source lyric timestamps.
+
+Narrow-window fallback places the progress bar above transport buttons; the
+toolbar omits the small mode badge where needed. Large-text portrait fallback
+is covered even if the OS refuses landscape.
+
+
+This migration batch: 146 Flutter tests passed across eight PV/player/dock/
+navigation/screen-awake files. Ten native tests passed, including the 350 actual
+upstream recipe traces, PCM 120 BPM detection, silence/seek/format reset, float
+NaN handling, confidence gates, reduced motion and one-to-one Unicode morph
+mapping. Seven PV tests passed again with the final host DLL and real CJK font;
+intermediate morph frames were visually inspected. Both Java PCM sink tests
+passed and Android JNI cargo check passed. Targeted Dart analysis is clean;
+Apple source inventory checks all 51 symbols. No Apple/device runtime proof.
+The generic quality scan finds the PV file-length advisory and one long ABI
+comment; this is not a compiler/security failure.

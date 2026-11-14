@@ -68,3 +68,15 @@ to exercise the actual extractor, float/sample preservation and explicit
 AudioTrack channel-mask selection. Rust tests compare the emitted headers to
 those same fixtures. Run `:just_audio:testDebugUnitTest`. This is host parser
 validation, not device output or listening proof.
+
+## Live PV PCM observation (2026-11-15)
+
+`BakaPvAudioSink` decorates the default Media3 sink and the float AC4 sink.
+It observes direct decoded `audio/raw` buffers before delegation via bounded
+JNI, once per buffer/timestamp/limit, without changing samples, format, buffer
+position or partial-write behavior. Compressed offload/passthrough bypasses
+observation. Analysis is native and active only while a PV surface owns it;
+flush/reset/configuration clear analysis. Observer failures cannot fail audio.
+`BakaPvAudioSinkTest` checks float 96 kHz stereo, partial writes, original buffer
+positions/timestamps and compressed bypass. These host tests and Android JNI
+compilation do not establish device audio output or beat synchronization.

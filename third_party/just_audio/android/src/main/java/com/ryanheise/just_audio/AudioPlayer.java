@@ -823,7 +823,13 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     private void ensurePlayerInitialized() {
         if (player == null) {
             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
-                Renderer[] defaultRenderers = new DefaultRenderersFactory(context)
+                Renderer[] defaultRenderers = new DefaultRenderersFactory(context) {
+                    @Override protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(
+                            Context sinkContext, boolean floatOutput, boolean playbackParams) {
+                        androidx.media3.exoplayer.audio.AudioSink sink = super.buildAudioSink(sinkContext, floatOutput, playbackParams);
+                        return sink == null ? null : new BakaPvAudioSink(sink);
+                    }
+                }
                     .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
                 java.util.ArrayList<Integer> audioIndexes = new java.util.ArrayList<>();
                 for (int i = 0; i < defaultRenderers.length; i++) {
@@ -833,8 +839,8 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 2);
                 ac4RendererIndex = defaultRenderers.length;
                 allRenderers[ac4RendererIndex] = new BakaAc4AudioRenderer(context, eventHandler, audioListener,
-                    new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                        .setEnableFloatOutput(true).build(), ac4Policy);
+                    new BakaPvAudioSink(new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(true).build()), ac4Policy);
                 allRenderers[defaultRenderers.length + 1] = new ObserverRenderer();
                 return allRenderers;
             };

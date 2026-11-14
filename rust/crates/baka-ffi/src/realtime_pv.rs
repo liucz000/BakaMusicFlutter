@@ -1,14 +1,17 @@
 //! JIZURA-inspired deterministic lyric PV. Flutter owns text shaping/painting;
 //! this module owns scene selection, vocal overlap, timings and numerical motion.
-//! Input/output lyric times are microseconds. No audio, network or JS execution.
+//! Input/output lyric times are microseconds. Audio observations are borrowed
+//! from the native analyzer; there is no decoder, network or JS execution here.
+use crate::realtime_pv_motion as motion;
 use serde::Serialize;
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 use std::ffi::{CStr, CString, c_char};
+use unicode_segmentation::UnicodeSegmentation;
 
 const SLOTS: usize = 4;
-const HEADER: usize = 10;
+const HEADER: usize = 20;
 
 #[derive(Serialize)]
 struct Cut {
@@ -21,12 +24,17 @@ struct Cut {
     background: bool,
     duet: bool,
     glyphs: Vec<[f64; 4]>,
+    shapes: Vec<[i32; 3]>,
+    previous: Option<usize>,
+    entrance: usize,
+    seed: u32,
 }
 
 #[derive(Serialize)]
 struct Plan {
     cuts: Vec<Cut>,
     stride: usize,
+    motion_offset: usize,
     unsynced: bool,
     #[serde(skip)]
     prefix_end: Vec<f64>,
@@ -123,6 +131,22 @@ impl Plan {
                 end
             };
             let look = hash(text.trim(), seed);
+            let graphemes: Vec<_> = text.graphemes(true).collect();
+            // Bound animated slices, not the lyric text. Long lines still shape
+            // and paint as a complete phrase, with their original word timing.
+            let mut utf16 = 0;
+            let shapes = if graphemes.len() <= 256 {
+                graphemes
+                    .iter()
+                    .map(|g| {
+                        let begin = utf16;
+                        utf16 += g.encode_utf16().count() as i32;
+                        [begin, utf16, -1]
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             cuts.push(Cut {
                 line,
                 start,
@@ -133,9 +157,50 @@ impl Plan {
                 background,
                 duet,
                 glyphs,
+                shapes,
+                previous: None,
+                entrance: (look as usize / 31) % motion::ENTRANCES.len(),
+                seed: look,
             });
         }
-        let stride = HEADER + cuts.iter().map(|c| c.glyphs.len()).max().unwrap_or(0);
+        // Match repeated characters greedily to unused old graphemes, exactly
+        // as 09_render.drawMorph. UTF-16 ranges never split a grapheme cluster.
+        let mut previous: Option<usize> = None;
+        for i in 0..cuts.len() {
+            if cuts[i].background {
+                continue;
+            }
+            if let Some(old) = previous {
+                let a: Vec<_> = lines[cuts[old].line]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .graphemes(true)
+                    .collect();
+                let b: Vec<_> = lines[cuts[i].line]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .graphemes(true)
+                    .collect();
+                if !cuts[old].shapes.is_empty() && cuts[old].end <= cuts[i].start {
+                    let mut used = vec![false; a.len()];
+                    for (shape, ch) in cuts[i].shapes.iter_mut().zip(b) {
+                        if let Some(q) = a
+                            .iter()
+                            .enumerate()
+                            .position(|(q, old)| !used[q] && *old == ch)
+                        {
+                            used[q] = true;
+                            shape[2] = q as i32;
+                        }
+                    }
+                    cuts[i].previous = Some(old);
+                }
+            }
+            previous = Some(i);
+        }
+        let motion_offset = HEADER + cuts.iter().map(|c| c.glyphs.len()).max().unwrap_or(0);
+        let stride =
+            motion_offset + motion::WIDTH * cuts.iter().map(|c| c.shapes.len()).max().unwrap_or(0);
         let mut next_foreground = None;
         for cut in cuts.iter_mut().rev() {
             if !cut.background {
@@ -165,13 +230,30 @@ impl Plan {
         Some(Self {
             cuts,
             stride,
+            motion_offset,
             prefix_end,
             foreground_prefix,
             unsynced,
         })
     }
 
+    #[cfg(test)]
     fn frame(&self, time: f64, reduced: bool, output: &mut [f64]) -> usize {
+        self.frame_with_audio(
+            time,
+            reduced,
+            crate::realtime_pv_audio::Observation::default(),
+            output,
+        )
+    }
+
+    fn frame_with_audio(
+        &self,
+        time: f64,
+        reduced: bool,
+        audio: crate::realtime_pv_audio::Observation,
+        output: &mut [f64],
+    ) -> usize {
         output.fill(0.);
         for slot in output.chunks_exact_mut(self.stride) {
             slot[0] = -1.;
@@ -223,7 +305,13 @@ impl Plan {
             let duration = duration.max(1.);
             let elapsed = time - c.start;
             let edge = (duration * 0.18).min(280_000.);
-            let enter = (elapsed / edge).clamp(0., 1.);
+            // Morph owns the incoming glyphs; do not simultaneously fade and
+            // translate their whole scene through a second entrance.
+            let enter = if c.previous.is_some() {
+                1.
+            } else {
+                (elapsed / edge).clamp(0., 1.)
+            };
             let exit = if retained {
                 1.
             } else {
@@ -247,7 +335,7 @@ impl Plan {
             out[4] = if reduced {
                 1.
             } else {
-                0.93 + ease * 0.07 + progress * 0.025
+                0.93 + ease * 0.07 + progress * 0.025 + audio.pulse * 0.018
             };
             out[5] = if reduced {
                 0.
@@ -268,6 +356,47 @@ impl Plan {
             } else {
                 (time / 1_000_000. * 0.3).cos() * 0.02
             };
+            let shot = if !reduced && audio.available && audio.confidence >= 0.4 && audio.beat >= 0
+            {
+                (audio.beat / 4) as u32
+            } else {
+                0
+            };
+            out[10] = ((c.layout + shot) % 6) as f64;
+            out[11] = audio.energy;
+            out[12] = if reduced { 0. } else { audio.pulse };
+            out[13] = audio.bpm;
+            let morph = if reduced || c.previous.is_none() {
+                1.
+            } else {
+                motion::morph(elapsed / 420_000.)
+            };
+            out[14] = morph;
+            out[15] = (1. - morph).powf(1.4);
+            out[16] = 1. + morph * 0.12;
+            out[17] = 1. + morph * 0.6;
+            out[18] = morph * 0.45;
+            out[19] = morph * 0.14;
+            for i in 0..c.shapes.len() {
+                let t = if !reduced && c.previous.is_some() && c.shapes[i][2] < 0 {
+                    let k = 1. - morph;
+                    [
+                        0.,
+                        -k * 0.3,
+                        1. + k * 0.1,
+                        1. + k * 0.4,
+                        0.,
+                        morph,
+                        k * 0.14,
+                    ]
+                } else if reduced || c.previous.is_some() {
+                    [0., 0., 1., 1., 0., 1., 0.]
+                } else {
+                    motion::glyph(c.entrance, enter, i, c.shapes.len(), c.seed)
+                };
+                let base = self.motion_offset + i * motion::WIDTH;
+                out[base..base + motion::WIDTH].copy_from_slice(&t);
+            }
             for (i, g) in c.glyphs.iter().enumerate() {
                 out[HEADER + i] = if g[3] <= 0. {
                     f64::from(time >= g[2])
@@ -319,13 +448,15 @@ pub unsafe extern "C" fn baka_pv_plan(handle: *const u8) -> *mut c_char {
 
 /// Frame buffer: four slots of stride doubles. Header = cut index (-1 if empty),
 /// opacity, x/y offset, scale, rotation, progress, entrance impulse, camera x/y;
-/// remaining values are per-grapheme fills. No allocations or mutable clock.
+/// effective layout, energy, pulse, BPM, morph easing. Then timed fills and
+/// seven-value shape transforms at motion_offset (dx/dy/em, sx/sy, radians, alpha, blur/em). No allocations or mutable clock.
 /// # Safety
 /// handle is live; output has count writable doubles, at least 4 * plan.stride.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn baka_pv_frame(
     handle: *const u8,
     time: f64,
+    audio_time: f64,
     reduced: bool,
     output: *mut f64,
     count: usize,
@@ -338,9 +469,12 @@ pub unsafe extern "C" fn baka_pv_frame(
     if count < needed {
         return -1;
     }
-    plan.frame(time, reduced, unsafe {
-        std::slice::from_raw_parts_mut(output, needed)
-    }) as i32
+    plan.frame_with_audio(
+        time,
+        reduced,
+        crate::realtime_pv_audio::observe(audio_time),
+        unsafe { std::slice::from_raw_parts_mut(output, needed) },
+    ) as i32
 }
 
 /// # Safety
@@ -355,6 +489,59 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pv_beat_camera_requires_confidence_and_respects_reduced_motion() {
+        use crate::realtime_pv_audio::Observation;
+        let p = plan();
+        let mut out = vec![0.; p.stride * SLOTS];
+        let audio = Observation {
+            available: true,
+            confidence: 0.8,
+            bpm: 120.,
+            beat: 4,
+            pulse: 0.5,
+            energy: 0.7,
+        };
+        p.frame_with_audio(2_500_000., false, audio, &mut out);
+        assert_eq!(out[10], ((p.cuts[0].layout + 1) % 6) as f64);
+        assert_eq!(&out[11..14], &[0.7, 0.5, 120.]);
+        p.frame_with_audio(
+            2_500_000.,
+            false,
+            Observation {
+                confidence: 0.1,
+                ..audio
+            },
+            &mut out,
+        );
+        assert_eq!(out[10], p.cuts[0].layout as f64);
+        p.frame_with_audio(2_500_000., true, audio, &mut out);
+        assert_eq!(out[10], p.cuts[0].layout as f64);
+        assert_eq!(out[12], 0.);
+    }
+
+    #[test]
+    fn pv_morph_pairs_each_old_grapheme_once_and_seeks_are_stateless() {
+        let p = Plan::new(&json!({"lines":[
+            {"text":"aab👨‍👩‍👧","start":0,"duration":1_000_000},
+            {"text":"abaa👨‍👩‍👧","start":2_000_000,"duration":1_000_000}]}))
+        .unwrap();
+        assert_eq!(p.cuts[1].previous, Some(0));
+        assert_eq!(
+            p.cuts[1].shapes.iter().map(|s| s[2]).collect::<Vec<_>>(),
+            vec![0, 2, 1, -1, 3]
+        );
+        assert_eq!(p.cuts[0].shapes.len(), 4);
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(2_210_000., false, &mut out);
+        assert_eq!(out[14], 0.5);
+        let before = out.clone();
+        p.frame(1., false, &mut out);
+        p.frame(2_210_000., false, &mut out);
+        assert_eq!(before, out);
+        p.frame(2_000_000., true, &mut out);
+        assert_eq!(out[14], 1.);
+    }
 
     fn plan() -> Plan {
         Plan::new(&json!({"seed":"song", "duration":20_000_000,"lines":[
@@ -419,7 +606,7 @@ mod tests {
         let mut out = [42.; 1];
         let ptr = (&p as *const Plan).cast::<u8>();
         assert_eq!(
-            unsafe { baka_pv_frame(ptr, 0., false, out.as_mut_ptr(), 1) },
+            unsafe { baka_pv_frame(ptr, 0., 0., false, out.as_mut_ptr(), 1) },
             -1
         );
         assert_eq!(out, [42.]);

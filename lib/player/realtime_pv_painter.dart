@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -17,6 +19,7 @@ class RealtimePvPainter extends CustomPainter {
   RealtimePvPainter({
     required this.model,
     required this.position,
+    this.audioPosition,
     required this.title,
     required this.direction,
     required this.reduced,
@@ -27,6 +30,7 @@ class RealtimePvPainter extends CustomPainter {
 
   final RealtimePvModel model;
   final ValueListenable<Duration> position;
+  final ValueListenable<Duration>? audioPosition;
   final String title;
   final TextDirection direction;
   final bool reduced, translation, romanization;
@@ -36,7 +40,11 @@ class RealtimePvPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final frame = model.frame(position.value, reduced: reduced);
+    final frame = model.frame(
+      position.value,
+      reduced: reduced,
+      audioPosition: audioPosition?.value,
+    );
     final primary = frame[0].toInt();
     final paletteIndex = primary < 0 ? 0 : model.cuts[primary].palette;
     final palette = _palettes[paletteIndex];
@@ -59,7 +67,7 @@ class RealtimePvPainter extends CustomPainter {
     _background(
       canvas,
       palette,
-      primary < 0 ? 0 : model.cuts[primary].layout,
+      primary < 0 ? 0 : frame[10].round(),
       primary < 0 ? 0 : frame[8],
       primary < 0 ? 0 : frame[9],
     );
@@ -74,6 +82,19 @@ class RealtimePvPainter extends CustomPainter {
       if (index < 0) continue;
       visible.add(index);
       final cut = model.cuts[index];
+      if (!reduced && frame[offset + 14] < 1 && cut.previous != null) {
+        final previous = cut.previous!;
+        visible.add(previous);
+        _cache.putIfAbsent(
+          previous,
+          () => _SceneText(
+            model.cuts[previous],
+            palette.$2,
+            direction,
+            fontFamily,
+          ),
+        );
+      }
       final text = _cache.putIfAbsent(
         index,
         () => _SceneText(cut, palette.$2, direction, fontFamily),
@@ -140,6 +161,7 @@ class RealtimePvPainter extends CustomPainter {
     (Color, Color, Color) palette,
   ) {
     final background = cut.line.isBG;
+    final layout = frame[offset + 10].round();
     final multiple = count > 1;
     var scale =
         frame[offset + 4] *
@@ -150,7 +172,7 @@ class RealtimePvPainter extends CustomPainter {
             : 1.0);
     final baseX = multiple
         ? (cut.line.isDuet ? 960.0 : 640.0)
-        : switch (cut.layout) {
+        : switch (layout) {
             2 => 690.0,
             3 => 910.0,
             _ => 800.0,
@@ -182,13 +204,13 @@ class RealtimePvPainter extends CustomPainter {
       const Rect.fromLTWH(-850, -480, 1700, 960),
       Paint()..color = Colors.white.withValues(alpha: alpha),
     );
-    if (!reduced && cut.layout == 5 && !multiple) {
+    if (!reduced && layout == 5 && !multiple) {
       canvas.save();
       canvas.scale(1.35);
       text.ghost.paint(canvas, origin + const Offset(0, -100));
       canvas.restore();
     }
-    if (cut.layout == 4) {
+    if (layout == 4) {
       canvas.drawRect(
         (origin & text.main.size).inflate(36),
         Paint()
@@ -197,22 +219,86 @@ class RealtimePvPainter extends CustomPainter {
           ..color = palette.$3,
       );
     }
-    text.main.paint(canvas, origin);
-    for (var g = 0; g < text.boxes.length; g++) {
-      final fill = frame[offset + 10 + g];
-      if (fill <= 0) continue;
-      for (final box in text.boxes[g]) {
-        final rect = box.toRect().shift(origin);
-        final left = box.direction == TextDirection.rtl
-            ? rect.right - rect.width * fill
-            : rect.left;
-        canvas.save();
-        canvas.clipRect(
-          Rect.fromLTWH(left, rect.top, rect.width * fill, rect.height),
-        );
-        text.bright.paint(canvas, origin);
-        canvas.restore();
+    final morph = frame[offset + 14];
+    final previous = !reduced && morph < 1 && cut.previous != null
+        ? _cache[cut.previous]
+        : null;
+    final animated =
+        !reduced &&
+        text.shapeBoxes.isNotEmpty &&
+        direction != TextDirection.rtl &&
+        (morph < 1 ||
+            (cut.previous == null &&
+                cut.entrance != 0 &&
+                frame[offset + 7] > 0));
+    if (animated) {
+      if (previous != null) {
+        final used = cut.shapes.map((s) => s.$3).toSet();
+        for (var i = 0; i < previous.shapeBoxes.length; i++) {
+          if (used.contains(i)) continue;
+          final box = previous.shapeBoxes[i];
+          if (box == null) continue;
+          final oldOrigin = Offset(
+            -previous.main.width / 2,
+            -previous.main.height / 2,
+          );
+          final oldSize = previous.main.text!.style!.fontSize!;
+          _glyph(
+            canvas,
+            previous,
+            box,
+            oldOrigin,
+            box.center + oldOrigin + Offset(0, frame[offset + 18] * oldSize),
+            frame[offset + 16],
+            frame[offset + 17],
+            0,
+            frame[offset + 15],
+            frame[offset + 19] * oldSize,
+          );
+        }
       }
+      final fontSize = text.main.text!.style!.fontSize!;
+      for (var i = 0; i < text.shapeBoxes.length; i++) {
+        final box = text.shapeBoxes[i];
+        if (box == null) continue;
+        final m =
+            offset + model.motionOffset + i * RealtimePvModel.glyphMotionWidth;
+        var at = box.center + origin;
+        var ratio = 1.0;
+        final oldIndex = cut.shapes[i].$3;
+        if (previous != null &&
+            oldIndex >= 0 &&
+            oldIndex < previous.shapeBoxes.length) {
+          final old = previous.shapeBoxes[oldIndex];
+          if (old != null) {
+            at = Offset.lerp(
+              old.center -
+                  Offset(previous.main.width / 2, previous.main.height / 2),
+              at,
+              morph,
+            )!;
+            final oldRatio = previous.main.text!.style!.fontSize! / fontSize;
+            ratio = ui.lerpDouble(oldRatio, 1, morph)!;
+          }
+        }
+        _glyph(
+          canvas,
+          text,
+          box,
+          origin,
+          at + Offset(frame[m], frame[m + 1]) * fontSize,
+          frame[m + 2] * ratio,
+          frame[m + 3] * ratio,
+          frame[m + 4],
+          frame[m + 5],
+          frame[m + 6] * fontSize,
+          frame: frame,
+          offset: offset,
+        );
+      }
+    } else {
+      text.main.paint(canvas, origin);
+      _highlight(canvas, text, frame, offset, origin);
     }
     var noteY = origin.dy + text.main.height + 26;
     for (final note in [
@@ -225,6 +311,72 @@ class RealtimePvPainter extends CustomPainter {
     }
     canvas.restore();
     canvas.restore();
+  }
+
+  void _glyph(
+    Canvas canvas,
+    _SceneText text,
+    Rect box,
+    Offset origin,
+    Offset at,
+    double sx,
+    double sy,
+    double rotation,
+    double alpha,
+    double blur, {
+    List<double>? frame,
+    int offset = 0,
+  }) {
+    if (alpha <= .001 || sx.abs() < .001 || sy.abs() < .001) return;
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(rotation);
+    canvas.scale(sx, sy);
+    canvas.translate(-box.center.dx - origin.dx, -box.center.dy - origin.dy);
+    final rect = box.shift(origin);
+    // Clip shaped runs before the filtered layer; no per-character reshaping.
+    canvas.saveLayer(
+      rect.inflate(blur * 3 + 2),
+      Paint()
+        ..color = Colors.white.withValues(alpha: alpha.clamp(0, 1))
+        ..imageFilter = blur > .4
+            ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)
+            : null,
+    );
+    canvas.clipRect(rect);
+    text.main.paint(canvas, origin);
+    if (frame != null) {
+      _highlight(canvas, text, frame, offset, origin, clip: box);
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  void _highlight(
+    Canvas canvas,
+    _SceneText text,
+    List<double> frame,
+    int offset,
+    Offset origin, {
+    Rect? clip,
+  }) {
+    for (var g = 0; g < text.boxes.length; g++) {
+      final fill = frame[offset + RealtimePvModel.frameHeaderSize + g];
+      if (fill <= 0) continue;
+      for (final box in text.boxes[g]) {
+        if (clip != null && !clip.overlaps(box.toRect())) continue;
+        final rect = box.toRect().shift(origin);
+        final left = box.direction == TextDirection.rtl
+            ? rect.right - rect.width * fill
+            : rect.left;
+        canvas.save();
+        canvas.clipRect(
+          Rect.fromLTWH(left, rect.top, rect.width * fill, rect.height),
+        );
+        text.bright.paint(canvas, origin);
+        canvas.restore();
+      }
+    }
   }
 
   void _label(
@@ -308,6 +460,14 @@ class _SceneText {
           TextSelection(baseOffset: range.$1, extentOffset: range.$2),
         ),
     ];
+    shapeBoxes = [
+      for (final range in cut.shapes)
+        _bounds(
+          main.getBoxesForSelection(
+            TextSelection(baseOffset: range.$1, extentOffset: range.$2),
+          ),
+        ),
+    ];
     translation = _note(cut.line.translation, color, direction);
     romanization = _note(
       cut.line.romanization,
@@ -319,6 +479,11 @@ class _SceneText {
   late TextPainter main, bright, ghost;
   final String? fontFamily;
   late final List<List<TextBox>> boxes;
+  late final List<Rect?> shapeBoxes;
+
+  Rect? _bounds(List<TextBox> boxes) => boxes.isEmpty
+      ? null
+      : boxes.map((b) => b.toRect()).reduce((a, b) => a.expandToInclude(b));
   TextPainter? translation, romanization;
 
   TextPainter _make(
