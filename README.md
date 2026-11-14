@@ -96,6 +96,9 @@ and browse plugin-provided playlists, charts and lyrics, or download tracks wher
 supported. MusicFree-style plugins and LX-compatible adapters run through the
 Rust plugin host; JavaScript is retained for plugin compatibility contracts.
 
+Explicit lyric searches preserve the entered keyword, including traditional
+Chinese characters, and pass the selected track's duration in milliseconds.
+
 Source availability, search results, quality levels and downloads depend on the
 installed plugin and its upstream service. Compatibility varies by plugin.
 BakaMusic does not bundle a music catalog or grant rights to third-party media.

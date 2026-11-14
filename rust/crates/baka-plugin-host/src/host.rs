@@ -548,12 +548,15 @@ impl PluginHost {
         name: &str,
         args: &[serde_json::Value],
     ) -> Result<serde_json::Value> {
-        if name == "search" {
-            if let Some(query) = args.first().and_then(serde_json::Value::as_str) {
-                let mut normalized = args.to_vec();
-                normalized[0] = baka_core::search_text::simplified(query).into();
-                return self.run(self.call_entry_inner(name, &normalized)).await;
-            }
+        // Lyric providers may index traditional and simplified titles separately.
+        // Preserve the caller's exact keyword for explicit lyric searches.
+        if name == "search"
+            && args.get(2).and_then(serde_json::Value::as_str) != Some("lyric")
+            && let Some(query) = args.first().and_then(serde_json::Value::as_str)
+        {
+            let mut normalized = args.to_vec();
+            normalized[0] = baka_core::search_text::simplified(query).into();
+            return self.run(self.call_entry_inner(name, &normalized)).await;
         }
         self.run(self.call_entry_inner(name, args)).await
     }
@@ -953,6 +956,29 @@ mod tests {
             "愛樂"
         );
     }
+    #[tokio::test]
+    async fn lyric_search_preserves_exact_script_and_context() {
+        let host = PluginHost::new("lyric-search").await.unwrap();
+        host.load_script("module.exports = { search: (...args) => args };")
+            .await
+            .unwrap();
+        for query in [
+            "歌手甲 - 測試曲目",
+            "歌手甲 - 測試曲目",
+            "歌手甲 - 测试曲目",
+        ] {
+            let args = serde_json::json!([query, 1, "lyric", {
+                "title": "測試曲目", "artist": "歌手甲", "durationMs": 291000,
+                "musicItem": {"id": "123", "hash": "abc"}
+            }]);
+            let result = host
+                .call_entry("search", args.as_array().unwrap())
+                .await
+                .unwrap();
+            assert_eq!(result, args);
+        }
+    }
+
     /// A plugin that has not been loaded has no entry points. `require` and
     /// friends come from the shim and exist from the start; `module` (and
     /// with it the plugin's exports) only exists once load_script ran.
