@@ -150,8 +150,8 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
       final target = Track(
         platform: 'Lyrics',
         id: '123',
-        title: '测试曲目',
-        artists: ['歌手甲', '歌手乙方'],
+        title: '测试歌曲',
+        artists: ['测试歌手甲', '测试歌手乙'],
         durationMs: 292000,
       );
       final result = await PluginDiscovery(bridge).search(
@@ -162,9 +162,9 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
         forLyrics: true,
         lyricTarget: target,
       );
-      expect(result.items.single['id'], '歌手甲、歌手乙方 - 测试曲目lyric');
+      expect(result.items.single['id'], '测试歌手甲、测试歌手乙 - 测试歌曲lyric');
       final context = result.items.single['searchContext'] as Map;
-      expect(context['artist'], '歌手甲、歌手乙方');
+      expect(context['artist'], '测试歌手甲、测试歌手乙');
       expect(context['durationMs'], 292000);
     },
   );

@@ -963,12 +963,12 @@ mod tests {
             .await
             .unwrap();
         for query in [
-            "歌手甲 - 測試曲目",
-            "歌手甲 - 測試曲目",
-            "歌手甲 - 测试曲目",
+            "测试歌手甲 - 測試歌曲",
+            "測試歌手甲 - 測試歌曲",
+            "测试歌手甲 - 测试歌曲",
         ] {
             let args = serde_json::json!([query, 1, "lyric", {
-                "title": "測試曲目", "artist": "歌手甲", "durationMs": 291000,
+                "title": "測試歌曲", "artist": "测试歌手甲", "durationMs": 291000,
                 "musicItem": {"id": "123", "hash": "abc"}
             }]);
             let result = host

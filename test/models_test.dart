@@ -11,11 +11,11 @@ void main() {
       final track = Track(
         platform: 'KG',
         id: '123',
-        title: '測試曲目',
-        artists: ['歌手甲', '歌手乙方'],
+        title: '測試歌曲',
+        artists: ['测试歌手甲', '测试歌手乙'],
       );
-      expect(track.lyricSearchArtist, '歌手甲、歌手乙方');
-      expect(track.lyricSearchKeyword, '歌手甲、歌手乙方 - 測試曲目');
+      expect(track.lyricSearchArtist, '测试歌手甲、测试歌手乙');
+      expect(track.lyricSearchKeyword, '测试歌手甲、测试歌手乙 - 測試歌曲');
       expect(
         Track(platform: 'KG', id: '1', title: 'Song').lyricSearchKeyword,
         'Song',
