@@ -5,6 +5,33 @@ import 'package:baka_music/data/model/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'lyric search joins artists with an ideographic comma and preserves titles',
+    () {
+      final track = Track(
+        platform: 'KG',
+        id: '123',
+        title: '測試曲目',
+        artists: ['歌手甲', '歌手乙方'],
+      );
+      expect(track.lyricSearchArtist, '歌手甲、歌手乙方');
+      expect(track.lyricSearchKeyword, '歌手甲、歌手乙方 - 測試曲目');
+      expect(
+        Track(platform: 'KG', id: '1', title: 'Song').lyricSearchKeyword,
+        'Song',
+      );
+      expect(
+        Track(
+          platform: 'KG',
+          id: '1',
+          title: 'Song',
+          artists: ['Singer'],
+        ).lyricSearchKeyword,
+        'Singer - Song',
+      );
+    },
+  );
+
   group('Track.fromJson', () {
     final cases = jsonDecode(
       File('test/fixtures/track_duration.json').readAsStringSync(),

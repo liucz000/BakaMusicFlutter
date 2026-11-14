@@ -479,7 +479,7 @@ class PluginDiscovery {
       if (forLyrics && _declaresLyricSearch(platform) && lyricTarget != null)
         {
           'title': lyricTarget.title,
-          'artist': lyricTarget.artists.join(' / '),
+          'artist': lyricTarget.lyricSearchArtist,
           if (lyricTarget.durationMs != null && lyricTarget.durationMs! > 0)
             'durationMs': lyricTarget.durationMs,
           if (lyricTarget.platform == platform)

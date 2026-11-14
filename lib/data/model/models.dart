@@ -27,8 +27,9 @@ class Track {
   final Object? id;
 
   final String title;
+  String get lyricSearchArtist => artists.join('、');
   String get lyricSearchKeyword => [
-    artists.join(' / '),
+    lyricSearchArtist,
     title,
   ].map((part) => part.trim()).where((part) => part.isNotEmpty).join(' - ');
   final List<String> artists;

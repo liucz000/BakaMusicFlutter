@@ -144,6 +144,31 @@ getLyric:async()=>({rawLrc:'[00:01.00]fixture'})};
     },
   );
 
+  test(
+    'multi-artist lyric keyword and context use the same separator',
+    () async {
+      final target = Track(
+        platform: 'Lyrics',
+        id: '123',
+        title: '测试曲目',
+        artists: ['歌手甲', '歌手乙方'],
+        durationMs: 292000,
+      );
+      final result = await PluginDiscovery(bridge).search(
+        'Lyrics',
+        target.lyricSearchKeyword,
+        SearchKind.music,
+        1,
+        forLyrics: true,
+        lyricTarget: target,
+      );
+      expect(result.items.single['id'], '歌手甲、歌手乙方 - 测试曲目lyric');
+      final context = result.items.single['searchContext'] as Map;
+      expect(context['artist'], '歌手甲、歌手乙方');
+      expect(context['durationMs'], 292000);
+    },
+  );
+
   test('lyric search carries milliseconds and only same-platform song identity through the runtime', () async {
     final discovery = PluginDiscovery(bridge);
     final target = Track(
