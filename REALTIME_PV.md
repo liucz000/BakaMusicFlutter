@@ -446,3 +446,72 @@ Built with the shared `D:\flutter` arm64 split script. All five packaged native
 libraries are arm64 ELF machine 183. PV geometry/frame/audio/JNI symbols are
 present, and loadable native segments match this Rust release build. This does
 not establish physical-device playback or performance.
+
+## Graphic masks and post-decoration commands (2026-11-15)
+
+Added actual `src/11p_enter.js` `shutter`, `iris`, `diagWipe`, `blinds` and
+`checker` entrances. These use rectangular/circular/polygon clipping, opening
+accent rails, an expanding circular outline, a slanted cover/reveal block and
+seeded checker tiles. Source hooks are executed by the build-time importer:
+720 cases capture 9,408 clip commands and 1,590 post commands, including zero,
+intermediate and settled progress, three font sizes, wide/multiline/narrow
+shaped boxes and two seeds. This is supplied-geometry source execution, not a
+comparison of fully rendered upstream typography/camera/layout combinations.
+
+`realtime_pv_graphics.rs` emits a fixed numeric command buffer. Each command
+has an opcode, up to eight coordinates, opacity and stroke width. Clip geometry
+and post-decoration have separate lists; Flutter applies the clip only while
+painting the lyric, then draws accent decoration after restoring that clip.
+Translation/romanization remain secondary text outside this lyric mask. Iris
+scales both the shaped text and its graphics, including the minimum pixel
+stroke. Graphic entrances reuse whole-run text painting unless a hold/morph
+requires per-glyph motion.
+
+The plan publishes `graphics_format: 1`, offset and payload size. Dart rejects
+an incompatible format before frame access; native and Dart releases must be
+deployed together. Space is reserved only when a plan contains a graphic
+entrance: two lists of at most 512 twelve-double commands, plus six header
+values, add 393,408 bytes across four slots. Frames allocate no command vectors.
+Degenerate/unavailable shaped geometry retains the complete lyric without a
+mask. An extreme checker aspect ratio beyond the fixed command budget also
+falls back as a whole instead of drawing a truncated grid. This is an explicit
+bounded fallback, not evidence of unrestricted geometry parity.
+
+Shaped geometry now retains original pixel extents as well as em coordinates.
+This avoids an em/pixel round-trip changing ceil-based strip counts. The oracle
+uses exact supplied rest extents and applies font scaling once; a 109.2 px
+multiline box exercises the integer-boundary regression. The glyph recipe
+range is explicit, so adding whole-item entrances no longer shifts the previous
+geometry-dependent glyph dispatch boundary.
+
+Native numerical coverage is now 66 definitions, with 1,649 pending. There are
+18,454 reference fixture inputs across the five fixture files. Host validation:
+23 Rust PV tests and 86 Flutter regressions pass; the real-FFI painter reaches all
+66 definitions, validates nonempty native clip paths and renders CJK intermediate
+captures for all five masks. A planner regression covers word fill, a six-second
+retained tail, clearing graphic state at the next cut/reduced motion and exact
+backward seeking. Targeted Flutter analysis, diff checks and the unchanged
+52-symbol Apple source ABI check pass. Clippy `--no-deps` completes with 56
+existing diagnostics (one in the unchanged core recipes); changed PV files have
+none. Generic quality checks retain file-length warnings for the growing planner
+and glyph module; the new graphics module has no quality finding.
+
+Connected-device native validation: ARM64 Android 17/API 37, model 22041216C.
+Built with the NDK 29.0.14206865 aarch64 Android-24 toolchain, copied the stripped
+native test executable into `/data/local/tmp`, and ran its `realtime_pv
+--nocapture` test filter. All 23 PV tests passed on the device (0.85 seconds),
+including the executed-source fixtures, buffer/geometry validation, actual-PCM
+analyzer, retained scenes and seeks. The temporary executable was removed after
+the successful run. Output is kept in the ignored
+`artifacts/realtime-pv-masks/device-native-tests.txt`. This is native CPU/C ABI
+evidence, not Flutter playback, screen-awake, rotation, frame-pacing, thermal or
+end-to-end audio-sync evidence. Those device checks and Apple build/device
+validation remain open, as does the full effect-library port.
+
+Release artifact: `artifacts/realtime-pv/BakaMusic-PV-masks-arm64-v8a.apk`
+(23,470,735 bytes), SHA-256
+`b26f262384d4a3373375906e2c640a7f5bf52074871af86a5fe41da1e8c1ebda`.
+The shared `D:\flutter` arm64 build script completed successfully. All five
+packaged native libraries are arm64 ELF machine 183; geometry/frame/audio/JNI
+symbols are present, and the loadable native segments match this release build.
+This package has not been used to establish end-to-end device playback evidence.

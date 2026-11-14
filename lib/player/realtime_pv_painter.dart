@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'realtime_pv_model.dart';
+import 'realtime_pv_graphics_painter.dart';
 
 /// TextPainter performs shaping/bidi/line breaks. Rust's UTF-16 grapheme ranges
 /// select the shaped boxes, so emoji and combining sequences remain intact.
@@ -318,7 +319,7 @@ class RealtimePvPainter extends CustomPainter {
             cut.hold == 1 ||
             cut.hold == 4 ||
             frame[offset + 25].abs() > .00001 ||
-            (cut.entrance != 0 && frame[offset + 7] > 0));
+            (cut.entrance != 0 && !cut.graphics && frame[offset + 7] > 0));
     if (animated) {
       if (previous != null) {
         final used = cut.shapes.map((s) => s.$3).toSet();
@@ -417,19 +418,23 @@ class RealtimePvPainter extends CustomPainter {
     Color accent,
   ) {
     final font = text.main.text!.style!.fontSize!;
+    final graphics = model.graphicsSize == 0
+        ? -1
+        : offset + model.graphicsOffset;
+    final graphicsScale = graphics < 0 ? 1.0 : frame[graphics + 3];
+    final opacity =
+        frame[offset + 23] * (graphics < 0 ? 1.0 : frame[graphics + 4]);
     canvas.save();
     canvas.scale(
-      frame[offset + 20] * frame[offset + 22],
-      frame[offset + 21] * frame[offset + 22],
+      frame[offset + 20] * frame[offset + 22] * graphicsScale,
+      frame[offset + 21] * frame[offset + 22] * graphicsScale,
     );
     final blur = frame[offset + 24];
-    if (frame[offset + 23] < .99999 || blur > .4) {
+    if (opacity < .99999 || blur > .4) {
       canvas.saveLayer(
         const Rect.fromLTWH(-850, -480, 1700, 960),
         Paint()
-          ..color = Colors.white.withValues(
-            alpha: frame[offset + 23].clamp(0, 1),
-          )
+          ..color = Colors.white.withValues(alpha: opacity.clamp(0, 1))
           ..imageFilter = blur > .4
               ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur)
               : null,
@@ -442,6 +447,10 @@ class RealtimePvPainter extends CustomPainter {
     final x0 = origin.dx - font * .2;
     final x1 = origin.dx + text.main.width + font * .2;
     canvas.save();
+    if (graphics >= 0) {
+      final path = RealtimePvGraphicsPainter.clipPath(frame, graphics);
+      if (path != null) canvas.clipPath(path);
+    }
     double? wipeEdge;
     if (clip != 0) {
       final edge = clip == -1
@@ -520,6 +529,9 @@ class RealtimePvPainter extends CustomPainter {
         Rect.fromLTWH(wipeEdge - width / 2, -height / 2, width, height),
         Paint()..color = accent,
       );
+    }
+    if (graphics >= 0) {
+      RealtimePvGraphicsPainter.paintPost(canvas, frame, graphics, accent);
     }
     canvas.restore();
     canvas.restore();

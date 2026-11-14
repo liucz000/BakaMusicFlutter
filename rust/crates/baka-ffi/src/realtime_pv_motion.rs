@@ -6,7 +6,7 @@ pub(crate) const WIDTH: usize = 7;
 pub(crate) fn random_step(time: f64) -> u32 {
     (time * 24. + 1e-6).floor() as i64 as u32
 }
-pub(crate) const ENTRANCES: [&str; 34] = [
+pub(crate) const ENTRANCES: [&str; 39] = [
     "cut",
     "type",
     "pop",
@@ -41,6 +41,11 @@ pub(crate) const ENTRANCES: [&str; 34] = [
     "fold",
     "randomOrder",
     "cylinder",
+    "shutter",
+    "iris",
+    "diagWipe",
+    "blinds",
+    "checker",
 ];
 
 pub(crate) fn random(a: u32, b: u32, c: u32) -> f64 {

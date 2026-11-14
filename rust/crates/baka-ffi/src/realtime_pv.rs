@@ -4,6 +4,7 @@
 //! from the native analyzer; there is no decoder, network or JS execution here.
 use crate::realtime_pv_camera as camera;
 use crate::realtime_pv_glyph as glyph;
+use crate::realtime_pv_graphics as graphics;
 use crate::realtime_pv_motion as motion;
 use crate::realtime_pv_recipes as recipes;
 use serde::Serialize;
@@ -30,6 +31,7 @@ struct Cut {
     shapes: Vec<[i32; 3]>,
     previous: Option<usize>,
     entrance: usize,
+    graphics: bool,
     hold: usize,
     exit: usize,
     morph: bool,
@@ -43,6 +45,9 @@ struct Cut {
 struct Plan {
     palettes: &'static [[u32; 3]; 4],
     glyph_width: usize,
+    graphics_format: usize,
+    graphics_offset: usize,
+    graphics_size: usize,
     cuts: Vec<Cut>,
     stride: usize,
     motion_offset: usize,
@@ -214,6 +219,7 @@ impl Plan {
                 shapes,
                 previous: None,
                 entrance: (look as usize / 31) % motion::ENTRANCES.len(),
+                graphics: false,
                 hold: (look as usize / 137) % recipes::HOLDS.len(),
                 exit: (look as usize / 977) % recipes::EXITS.len(),
                 morph: false,
@@ -265,13 +271,20 @@ impl Plan {
         let mut last_accent = f64::NEG_INFINITY;
         for c in &mut cuts {
             limit_intense(c, ordinal, seed, &mut last_accent);
+            c.graphics = graphics::KEYS.contains(&motion::ENTRANCES[c.entrance]);
             if !c.background {
                 ordinal += 1;
             }
         }
         let motion_offset = HEADER + cuts.iter().map(|c| c.glyphs.len()).max().unwrap_or(0);
-        let stride =
+        let graphics_offset =
             motion_offset + glyph::WIDTH * cuts.iter().map(|c| c.shapes.len()).max().unwrap_or(0);
+        let graphics_size = if cuts.iter().any(|c| c.graphics) {
+            graphics::SIZE
+        } else {
+            0
+        };
+        let stride = graphics_offset + graphics_size;
         let mut next_foreground = None;
         for cut in cuts.iter_mut().rev() {
             if !cut.background {
@@ -301,6 +314,9 @@ impl Plan {
         Some(Self {
             palettes: &glyph::PALETTES,
             glyph_width: glyph::WIDTH,
+            graphics_format: 1,
+            graphics_offset,
+            graphics_size,
             cuts,
             stride,
             motion_offset,
@@ -388,6 +404,9 @@ impl Plan {
             let step = motion::random_step(time / 1_000_000.);
             let c = &self.cuts[index];
             let out = &mut output[slot * self.stride..(slot + 1) * self.stride];
+            if self.graphics_size > 0 {
+                graphics::identity(&mut out[self.graphics_offset..]);
+            }
             let retained = primary == Some(index);
             let is_outgoing = outgoing == Some(index);
             let duration = if retained {
@@ -503,6 +522,15 @@ impl Plan {
                 }
             }
             out[2] += recipe.dx / 1600.;
+            if self.graphics_size > 0 && c.graphics && !reduced && !c.morph && !is_outgoing {
+                graphics::frame(
+                    motion::ENTRANCES[c.entrance],
+                    enter,
+                    c.seed,
+                    &c.geometry,
+                    &mut out[self.graphics_offset..],
+                );
+            }
             out[20..33].copy_from_slice(&recipe.item);
             out[33..60].copy_from_slice(&recipe.bands);
             out[60] = f64::from(is_outgoing);
@@ -574,7 +602,7 @@ impl Plan {
                 if !reduced
                     && !c.morph
                     && !is_outgoing
-                    && c.entrance >= motion::ENTRANCES.len() - glyph::KEYS.len()
+                    && (11..11 + glyph::KEYS.len()).contains(&c.entrance)
                 {
                     let geometry = c.geometry.glyphs.get(i).copied().unwrap_or_default();
                     transform = glyph::entrance(
@@ -736,6 +764,48 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 mod tests {
     use super::*;
     #[test]
+    fn graphic_masks_keep_timed_words_and_retained_scenes_and_clear_on_seek_or_reduced_motion() {
+        let mut p = (0..100)
+            .find_map(|seed| {
+                let p = Plan::new(&json!({"seed":format!("mask-{seed}"),"lines":[
+                    {"text":"A","start":0,"duration":1_000_000,"words":[
+                        {"text":"A","start":0,"duration":1_000_000}]},
+                    {"text":"NEW","start":8_000_000,"duration":2_000_000}
+                ]}))
+                .unwrap();
+                p.cuts[0].graphics.then_some(p)
+            })
+            .unwrap();
+        p.cuts[0].entrance = 38; // checker
+        p.cuts[0].exit = 0;
+        p.cuts[0].geometry =
+            glyph::Geometry::parse(&[138., 90., 163., 0., 0., 90., 138., 0., 0., 1., 1., 0.], 1)
+                .unwrap();
+        p.cuts[1].entrance = 0;
+        p.cuts[1].graphics = false;
+        let g = p.graphics_offset;
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(100_000., false, &mut out);
+        assert_eq!(out[HEADER], 0.1);
+        assert_eq!(out[g], 1.);
+        assert!(out[g + 1] > 0.);
+        let before = out.clone();
+        p.frame(6_000_000., false, &mut out);
+        assert_eq!(out[0], 0.);
+        assert_eq!(out[HEADER], 1.);
+        assert_eq!(out[g], 1.);
+        assert_eq!(out[g + 2], 0.); // All decorative tiles are gone.
+        p.frame(100_000., true, &mut out);
+        assert_eq!(&out[g..g + 5], &[0., 0., 0., 1., 1.]);
+        assert_eq!(out[HEADER], 0.1);
+        p.frame(8_000_000., false, &mut out);
+        assert_eq!(out[0], 1.);
+        assert_eq!(&out[g..g + 5], &[0., 0., 0., 1., 1.]);
+        p.frame(100_000., false, &mut out);
+        assert_eq!(out, before);
+    }
+
+    #[test]
     fn glyph_color_and_back_faces_use_the_visible_palette_and_leave_word_timing_intact() {
         let mut p = Plan::new(&json!({"lines":[
             {"text":"A","start":0,"duration":2_000_000,"words":[
@@ -768,7 +838,7 @@ mod tests {
     #[test]
     fn intense_effects_are_spaced_and_never_stack_or_come_from_backing_vocals() {
         let mut seen = std::collections::BTreeSet::new();
-        for seed in 0..80 {
+        for seed in 0..512 {
             let lines: Vec<_> = (0..64)
                 .map(|i| {
                     json!({
@@ -805,7 +875,14 @@ mod tests {
             }
         }
         // Rate limiting must not silently remove effects from the repertoire.
-        assert_eq!(seen.len(), motion::ENTRANCES.len());
+        assert_eq!(
+            seen.len(),
+            motion::ENTRANCES.len(),
+            "missing {:?}",
+            (0..motion::ENTRANCES.len())
+                .filter(|i| !seen.contains(i))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

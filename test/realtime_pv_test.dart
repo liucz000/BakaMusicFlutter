@@ -265,7 +265,7 @@ void main() {
           lineDuration: const Duration(seconds: 2),
         ),
       ];
-      for (var seed = 0; seed < 10000 && selected.length < 61; seed++) {
+      for (var seed = 0; seed < 10000 && selected.length < 66; seed++) {
         final model = RealtimePvModel(
           lines: lines,
           seed: 'core-$seed',
@@ -278,7 +278,7 @@ void main() {
         selected.putIfAbsent('camera-${cut.camera}', () => seed);
         model.dispose();
       }
-      expect(selected.length, 61);
+      expect(selected.length, 66);
       for (final entry in selected.entries) {
         final model = RealtimePvModel(
           lines: lines,
@@ -317,6 +317,15 @@ void main() {
         expect(tester.takeException(), isNull, reason: entry.key);
         final frame = model.frame(position.value, reduced: false);
         expect(frame.every((v) => v.isFinite), isTrue, reason: entry.key);
+        if (entry.key.startsWith('enter-') && model.cuts.first.graphics) {
+          expect(model.graphicsSize, greaterThan(0));
+          expect(frame[model.graphicsOffset], 1, reason: entry.key);
+          expect(
+            frame[model.graphicsOffset + 1],
+            greaterThan(0),
+            reason: entry.key,
+          );
+        }
         if (entry.key.startsWith('exit') && model.cuts.first.exit != 0) {
           expect(frame[model.stride + 60], 1, reason: entry.key);
           expect(frame[0], 1, reason: 'Incoming content exists during exit');

@@ -11,6 +11,9 @@ import '../rust/native_library.dart';
 class RealtimePvModel {
   static const frameHeaderSize = 69;
   static const glyphMotionWidth = 14;
+  static const graphicsHeaderSize = 6;
+  static const graphicsCommandWidth = 12;
+  static const graphicsCapacity = 512;
   RealtimePvModel({
     required List<LyricLine> lines,
     required String seed,
@@ -45,7 +48,8 @@ class RealtimePvModel {
       output = _plan(_handle);
       if (output == nullptr) throw StateError('PV plan reading failed');
       final data = jsonDecode(output.toDartString()) as Map<String, dynamic>;
-      if (data['glyph_width'] != glyphMotionWidth) {
+      if (data['glyph_width'] != glyphMotionWidth ||
+          data['graphics_format'] != 1) {
         throw StateError('Incompatible PV glyph frame');
       }
       palettes = [
@@ -54,6 +58,8 @@ class RealtimePvModel {
       ];
       stride = data['stride'] as int;
       motionOffset = data['motion_offset'] as int;
+      graphicsOffset = data['graphics_offset'] as int;
+      graphicsSize = data['graphics_size'] as int;
       unsynced = data['unsynced'] == true;
       cuts = [
         for (final cut in data['cuts'] as List)
@@ -75,6 +81,7 @@ class RealtimePvModel {
   late final int stride;
   late final List<List<int>> palettes;
   late final int motionOffset;
+  late final int graphicsOffset, graphicsSize;
   late final bool unsynced;
   late final List<RealtimePvCut> cuts;
 
@@ -178,6 +185,7 @@ class RealtimePvCut {
       palette = data['palette'] as int,
       previous = data['previous'] as int?,
       entrance = data['entrance'] as int,
+      graphics = data['graphics'] == true,
       hold = data['hold'] as int,
       exit = data['exit'] as int,
       camera = data['camera'] as int,
@@ -198,6 +206,7 @@ class RealtimePvCut {
   final int layout, palette;
   final int? previous;
   final int entrance;
+  final bool graphics;
   final int hold;
   final int exit;
   final int camera;

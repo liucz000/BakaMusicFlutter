@@ -52,6 +52,7 @@ const nativeRecipes = {
 const nativeGlyphs=['riseMask','dropMask','slideL','slideR','domino','bounceBig','squashDrop','rubber',
   'skewIn','blurStagger','fadeStagger','waveIn','spiralIn','magnet',
   'springIn','rollIn','rockSettle','stopMotion','flipX','flipY','fold','randomOrder','cylinder'];
+const nativeGraphics=['shutter','iris','diagWipe','blinds','checker'];
 for (const group of J.GROUP_KEYS) {
   const registry = J.registry(group);
   groups[group] = J.order(group).length;
@@ -60,7 +61,7 @@ for (const group of J.GROUP_KEYS) {
     const origin = origins[group + ':' + key];
     effects.push({group, key, name: d.name, pack: d.pack || 'core',
       tags: d.tags || [], source: origin.file, sourceHash: origin.fingerprint,
-      implementation: nativeRecipes[group]?.includes(key) || (group==='enter' && nativeGlyphs.includes(key))
+      implementation: nativeRecipes[group]?.includes(key) || (group==='enter' && (nativeGlyphs.includes(key) || nativeGraphics.includes(key)))
         ? 'native-numerical-port' : 'pending-native-port'});
   }
 }
@@ -155,4 +156,35 @@ for(const key of nativeGlyphs) for(const seed of [123,4294967295]) {
 }
 J.measure=actualMeasure;
 fs.writeFileSync(path.join(path.dirname(output),'glyph-fixtures.json'),'[\n'+glyphTraces.map(c=>JSON.stringify(c)).join(',\n')+'\n]\n');
+// Capture real clipFn/post hooks against supplied shaped boxes. Normalize iris
+// coordinates back to rest space: Flutter scales text and graphics together.
+const graphics=[];
+J.measure=it=>({w:it._width*(it.size/it._font),h:it._height*(it.size/it._font),lay:[]});
+for(const key of nativeGraphics) for(const seed of [123,4294967295])
+for(const p of [0,.13,.35,.5,.7,.85,.98,1]) for(const font of [42,138,360])
+for(const [width,height] of [[font*7.6,font*1.18],[font*3.2,font*2.6],[font*.6,font*1.18]]) {
+  const clip=[],post=[];
+  let target=clip,points=[];
+  const it={text:'MASK',font:'gothic_black',size:font,x:0,y:0,sx:1,sy:1,alpha:1,seed,
+    _font:font,_width:width,_height:height};
+  const record=(op,xy,alpha=1,stroke=0)=>{
+    const k=it.size/font,values=Array(12).fill(0);
+    values[0]=op;xy.forEach((v,i)=>values[i+1]=v/k);
+    values[9]=alpha;values[10]=stroke/k;target.push(values);
+  };
+  const ctx={save(){},restore(){},translate(){},rotate(){},transform(){},
+    rect:(...xy)=>record(1,xy),moveTo:(x,y)=>{points=[x,y];},lineTo:(x,y)=>points.push(x,y),
+    closePath:()=>{if(points.length!==8)throw Error('Unexpected polygon');record(3,points);points=[];},
+    arc:(x,y,r)=>{record(2,[x,y,r]);points=[];}};
+  const env={ctx,cut:{seed},fx:{motion:.7},sc:{bg:'#060607',fg:'#f5eeea',accent:'#f5a50c'},
+    rect:(x,y,w,h,col,a)=>record(1,[x,y,w,h],a),
+    circle:(x,y,r,fill,stroke,sw,a)=>record(2,[x,y,r],a,stroke?sw:0),
+    poly:(pts,col,a)=>record(3,pts.flat(),a)};
+  J.ENTER[key].apply(env,it,p,{});
+  it.clipFn?.(ctx,env,it);
+  target=post;it.post?.(env,it);
+  graphics.push({key,seed,p,font,width,height,header:[1,clip.length,post.length,it.size/font,it.alpha,0],clip,post});
+}
+J.measure=actualMeasure;
+fs.writeFileSync(path.join(path.dirname(output),'graphics-fixtures.json'),'[\n'+graphics.map(c=>JSON.stringify(c)).join(',\n')+'\n]\n');
 console.log(JSON.stringify({total: result.total, groups, output}));

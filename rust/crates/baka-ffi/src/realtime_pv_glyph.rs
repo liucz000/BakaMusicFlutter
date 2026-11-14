@@ -74,6 +74,7 @@ impl Default for Glyph {
 #[derive(Default)]
 pub(crate) struct Geometry {
     pub font: f64,
+    pub pixels: [f64; 2],
     pub width: f64,
     pub height: f64,
     pub glyphs: Vec<Glyph>,
@@ -140,6 +141,7 @@ mod tests {
         assert_eq!(g.glyphs[0].fs, 1.);
         assert_eq!(g.width, 3.2);
         assert_eq!(g.height, 1.5);
+        assert_eq!(g.pixels, [320., 150.]);
         assert_eq!(g.glyphs[0].w, 0.8);
         for i in 0..v.len() {
             let old = v[i];
@@ -202,6 +204,7 @@ impl Geometry {
         }
         let geometry = Self {
             font,
+            pixels: [values[1], values[2]],
             width: values[1] / font,
             height: values[2] / font,
             glyphs,
