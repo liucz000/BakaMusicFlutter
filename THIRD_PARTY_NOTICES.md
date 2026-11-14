@@ -7,6 +7,7 @@ notices. This index is not a complete dependency license inventory.
 
 | Component / material | License notice | Location |
 | --- | --- | --- |
+| JIZURA v0.13.0 palette adaptation and lyric PV reference | MIT, Copyright (c) 2026 hakoniwa | [License](third_party/licenses/JIZURA-MIT.txt), [port scope and exact reference](REALTIME_PV.md) |
 | BakaMusic-derived lyric and compatibility sources | GNU AGPL v3; retain upstream notices | [BakaMusic license](third_party/licenses/BakaMusic-AGPL-3.0.txt), [embedded copy](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-BakaMusic) |
 | Apple Music-like Lyrics parser | Upstream license | [LICENSE-AMLL](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-AMLL) |
 | xmldom used by the lyric compatibility bundle | Upstream license | [LICENSE-xmldom](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-xmldom) |

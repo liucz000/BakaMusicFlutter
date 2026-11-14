@@ -1,4 +1,11 @@
 {
+  "画面暂时无法生成，点击重试": "The scene could not be created. Tap to retry",
+  "播放页样式": "Player style",
+  "实时 PV": "Live PV",
+  "换个分镜": "New variation",
+  "歌词加载失败，点击重试": "Lyrics could not load. Tap to retry",
+  "歌词暂无时间信息": "These lyrics have no timing information",
+
   "每日推荐": "Daily picks",
   "音乐账号": "music account",
   "连接{0}，开启你的每日推荐": "Connect {0} for your daily picks",

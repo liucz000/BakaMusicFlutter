@@ -61,6 +61,7 @@ import 'lyric_display_settings.dart';
 import 'now_playing_layout.dart';
 import 'mini_lyric_preview.dart';
 import 'landscape_song_details.dart';
+import 'realtime_pv_surface.dart';
 
 import 'package:flutter/services.dart';
 
@@ -86,6 +87,8 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   bool _landscapeQueueOpen = false;
   bool get _immersiveCover =>
       PlayerCoverSettings.instance.value == PlayerCoverStyle.immersive;
+  bool get _realtimePv =>
+      PlayerCoverSettings.instance.value == PlayerCoverStyle.realtimePv;
   bool get _landscape => NowPlayingLayout.usesSplit(MediaQuery.of(context));
   int _displayRevision = 0;
   Future<void> _displaySave = Future.value();
@@ -116,7 +119,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   Future<void> _openPlayerSettings() async {
     if (_playerPanelOpen) return;
-    final centered = _immersiveCover || _landscape;
+    final centered = _immersiveCover || _landscape || _realtimePv;
     final box = centered
         ? null
         : _playerSettingsAnchor.currentContext?.findRenderObject()
@@ -203,6 +206,11 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   void _onCoverChanged() {
     if (!mounted) return;
     _controls.activity();
+    _needsLyricTimelineSeek = true;
+    if (_realtimePv) {
+      _clock.setLyricsVisible(true);
+      _needsLyricTimelineSeek = true;
+    }
     setState(() {});
   }
 
@@ -223,6 +231,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   void _onLyricsVisibilityChanged(bool visible) {
     visible =
         visible ||
+        _realtimePv ||
         _immersiveCover ||
         NowPlayingLayout.usesSplit(MediaQuery.of(context));
     if (!mounted || _clock.lyricsVisible == visible) return;
@@ -242,6 +251,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
   }
 
   void _onLyricTick() {
+    if (_realtimePv) return;
     final snapInterlude =
         _needsLyricTimelineSeek ||
         !_clock.lyricsVisible ||
@@ -291,7 +301,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     // Rotation/reflow can expose a previously hidden lyric pane during layout.
     // Prime it here, before building; the layout reports full occlusion again
     // after the frame if it still ends up on the narrow cover page.
-    if (NowPlayingLayout.usesSplit(MediaQuery.of(context))) {
+    if (_realtimePv || NowPlayingLayout.usesSplit(MediaQuery.of(context))) {
       _onLyricsVisibilityChanged(true);
     }
     _controls.setEnabled(
@@ -559,6 +569,40 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         thumbShape: RoundSliderThumbShape(enabledThumbRadius: 5),
       ),
     );
+    if (_realtimePv) {
+      return Theme(
+        data: darkTheme,
+        child: StreamBuilder<Duration?>(
+          stream: _player.durationStream,
+          initialData: _player.duration,
+          builder: (context, snapshot) => RealtimePvSurface(
+            lines: _lines,
+            position: _clock.lyricPosition,
+            seed: _trackKey(track),
+            title: track?.title ?? tr('正在播放'),
+            duration:
+                snapshot.data ?? Duration(milliseconds: track?.durationMs ?? 0),
+            playing: _player.isPlaying,
+            loading: _loadingLyric,
+            lyricError: _lyricError != null,
+            translation: _lyricDisplay.translation,
+            romanization: _lyricDisplay.romaji,
+            progressBuilder: (foreground) =>
+                _progress(labelColor: foreground.withValues(alpha: .65)),
+            onTogglePlay: track == null ? null : _player.togglePlayPause,
+            onPrevious: track == null ? null : _player.previous,
+            onNext: track == null ? null : _player.next,
+            onSettings: _openPlayerSettings,
+            onQueue: () =>
+                openPlayerQueue(context, localWorkspace: widget.localWorkspace),
+            onExit: () => Navigator.of(context).maybePop(),
+            onRetryLyrics: () {
+              if (track != null) unawaited(_loadLyric(track));
+            },
+          ),
+        ),
+      );
+    }
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: bakaSystemBarStyle(Brightness.dark),
       child: Theme(
@@ -987,7 +1031,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     ),
   );
 
-  Widget _progress() => StreamBuilder<Duration?>(
+  Widget _progress({Color? labelColor}) => StreamBuilder<Duration?>(
     stream: _player.durationStream,
     initialData: _player.duration,
     builder: (context, snapshot) {
@@ -995,6 +1039,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
         position: _clock.position,
         duration: snapshot.data ?? Duration.zero,
         onSeek: _seekFromProgress,
+        labelColor: labelColor,
       );
     },
   );

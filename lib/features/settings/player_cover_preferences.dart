@@ -64,27 +64,30 @@ class _PlayerCoverPreferencesState extends State<PlayerCoverPreferences> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            tr('封面样式'),
+            tr('播放页样式'),
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 16),
-          SegmentedButton<PlayerCoverStyle>(
-            showSelectedIcon: false,
-            segments: [
-              for (final style in PlayerCoverStyle.values)
-                ButtonSegment(
-                  value: style,
-                  label: Text(
-                    tr(style == PlayerCoverStyle.classic ? '经典封面' : '沉浸式封面'),
-                    key: ValueKey('player-cover-${style.name}'),
-                  ),
-                ),
-            ],
-            selected: {selected},
-            onSelectionChanged: _busy
-                ? null
-                : (values) => _select(values.first),
-          ),
+          for (final style in PlayerCoverStyle.values)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              key: ValueKey('player-cover-${style.name}'),
+              title: Text(
+                tr(switch (style) {
+                  PlayerCoverStyle.classic => '经典封面',
+                  PlayerCoverStyle.immersive => '沉浸式封面',
+                  PlayerCoverStyle.realtimePv => '实时 PV',
+                }),
+              ),
+              trailing: Icon(
+                selected == style
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+              ),
+              selected: selected == style,
+              enabled: !_busy,
+              onTap: _busy ? null : () => _select(style),
+            ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(

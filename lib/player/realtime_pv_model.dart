@@ -1,0 +1,133 @@
+import 'dart:convert';
+import 'dart:ffi';
+
+import 'package:ffi/ffi.dart';
+
+import '../data/lyric/lyric_line.dart';
+import '../rust/native_library.dart';
+
+/// One native plan per lyric revision. Frames use a reusable numeric buffer;
+/// there is no per-frame JSON, parsing, timer, randomization or Dart timeline.
+class RealtimePvModel {
+  RealtimePvModel({
+    required List<LyricLine> lines,
+    required String seed,
+    required Duration duration,
+  }) {
+    final input = jsonEncode({
+      'seed': seed,
+      'duration': duration.inMicroseconds,
+      'lines': [
+        for (final line in lines)
+          {
+            'text': line.text,
+            'start': line.startTime.inMicroseconds,
+            'duration': line.lineDuration?.inMicroseconds,
+            'bg': line.isBG,
+            'duet': line.isDuet,
+            'words': [
+              for (final word in line.words ?? <LyricWord>[])
+                {
+                  'text': word.text,
+                  'start': word.startTime.inMicroseconds,
+                  'duration': word.duration.inMicroseconds,
+                },
+            ],
+          },
+      ],
+    }).toNativeUtf8();
+    Pointer<Utf8> output = nullptr;
+    try {
+      _handle = _new(input);
+      if (_handle == nullptr) throw StateError('PV plan creation failed');
+      output = _plan(_handle);
+      if (output == nullptr) throw StateError('PV plan reading failed');
+      final data = jsonDecode(output.toDartString()) as Map<String, dynamic>;
+      stride = data['stride'] as int;
+      unsynced = data['unsynced'] == true;
+      cuts = [
+        for (final cut in data['cuts'] as List)
+          RealtimePvCut(cut as Map<String, dynamic>, lines),
+      ];
+      _buffer = calloc<Double>(stride * 4);
+    } catch (_) {
+      if (_handle != nullptr) _free(_handle);
+      _handle = nullptr;
+      rethrow;
+    } finally {
+      calloc.free(input);
+      if (output != nullptr) _stringFree(output);
+    }
+  }
+
+  Pointer<Uint8> _handle = nullptr;
+  Pointer<Double> _buffer = nullptr;
+  late final int stride;
+  late final bool unsynced;
+  late final List<RealtimePvCut> cuts;
+
+  List<double> frame(Duration position, {required bool reduced}) {
+    if (_handle == nullptr) throw StateError('Disposed PV model');
+    final count = stride * 4;
+    if (_frame(
+          _handle,
+          position.inMicroseconds.toDouble(),
+          reduced,
+          _buffer,
+          count,
+        ) <
+        0) {
+      throw StateError('PV frame failed');
+    }
+    return _buffer.asTypedList(count);
+  }
+
+  void dispose() {
+    if (_handle == nullptr) return;
+    _free(_handle);
+    calloc.free(_buffer);
+    _handle = nullptr;
+    _buffer = nullptr;
+  }
+
+  static final _new = bakaNativeLibrary
+      .lookupFunction<
+        Pointer<Uint8> Function(Pointer<Utf8>),
+        Pointer<Uint8> Function(Pointer<Utf8>)
+      >('baka_pv_new');
+  static final _plan = bakaNativeLibrary
+      .lookupFunction<
+        Pointer<Utf8> Function(Pointer<Uint8>),
+        Pointer<Utf8> Function(Pointer<Uint8>)
+      >('baka_pv_plan');
+  static final _frame = bakaNativeLibrary
+      .lookupFunction<
+        Int32 Function(Pointer<Uint8>, Double, Bool, Pointer<Double>, UintPtr),
+        int Function(Pointer<Uint8>, double, bool, Pointer<Double>, int)
+      >('baka_pv_frame', isLeaf: true);
+  static final _free = bakaNativeLibrary
+      .lookupFunction<
+        Void Function(Pointer<Uint8>),
+        void Function(Pointer<Uint8>)
+      >('baka_pv_free');
+  static final _stringFree = bakaNativeLibrary
+      .lookupFunction<
+        Void Function(Pointer<Utf8>),
+        void Function(Pointer<Utf8>)
+      >('baka_string_free');
+}
+
+class RealtimePvCut {
+  RealtimePvCut(Map<String, dynamic> data, List<LyricLine> lines)
+    : line = lines[data['line'] as int],
+      layout = data['layout'] as int,
+      palette = data['palette'] as int,
+      glyphs = [
+        for (final glyph in data['glyphs'] as List)
+          ((glyph[0] as num).toInt(), (glyph[1] as num).toInt()),
+      ];
+
+  final LyricLine line;
+  final int layout, palette;
+  final List<(int, int)> glyphs;
+}

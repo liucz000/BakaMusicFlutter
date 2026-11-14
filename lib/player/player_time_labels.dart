@@ -9,11 +9,13 @@ class PlayerTimeLabels extends StatefulWidget {
     required this.position,
     required this.duration,
     this.previewPositionMs,
+    this.color,
   });
 
   final ValueListenable<Duration> position;
   final Duration duration;
   final double? previewPositionMs;
+  final Color? color;
 
   @override
   State<PlayerTimeLabels> createState() => _PlayerTimeLabelsState();
@@ -74,11 +76,11 @@ class _PlayerTimeLabelsState extends State<PlayerTimeLabels> {
     children: [
       Text(
         _format(_seconds.$1),
-        style: const TextStyle(fontSize: 12, color: Colors.white54),
+        style: TextStyle(fontSize: 12, color: widget.color ?? Colors.white54),
       ),
       Text(
         '-${_format(_seconds.$2)}',
-        style: const TextStyle(fontSize: 12, color: Colors.white54),
+        style: TextStyle(fontSize: 12, color: widget.color ?? Colors.white54),
       ),
     ],
   );

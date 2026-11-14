@@ -1,0 +1,306 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:baka_music/data/lyric/lyric_line.dart';
+import 'package:baka_music/player/player_progress.dart';
+import 'package:baka_music/player/realtime_pv_model.dart';
+import 'package:baka_music/player/realtime_pv_orientation.dart';
+import 'package:baka_music/player/realtime_pv_surface.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+final _lines = [
+  LyricLine(
+    startTime: const Duration(seconds: 1),
+    text: '夜空に咲く 花 🌸',
+    translation: '在夜空中绽放的花',
+    romanization: 'yozora ni saku hana',
+    lineDuration: const Duration(seconds: 4),
+    words: [
+      LyricWord(
+        startTime: const Duration(seconds: 1),
+        duration: const Duration(seconds: 2),
+        text: '夜空に咲く',
+      ),
+      LyricWord(
+        startTime: const Duration(seconds: 3),
+        duration: const Duration(seconds: 2),
+        text: '花 🌸',
+      ),
+    ],
+  ),
+  LyricLine(
+    startTime: const Duration(seconds: 6),
+    text: 'We remember / the dawn',
+    lineDuration: const Duration(seconds: 3),
+  ),
+];
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('cc.baka.music/screen'),
+          (_) async => null,
+        );
+  });
+
+  setUpAll(() async {
+    const font = String.fromEnvironment('pv.qaFont');
+    if (font.isNotEmpty) {
+      await (FontLoader(
+        'Roboto',
+      )..addFont(File(font).readAsBytes().then(ByteData.sublistView))).load();
+    }
+    const icons = String.fromEnvironment('pv.qaIcons');
+    if (icons.isNotEmpty) {
+      await (FontLoader(
+        'MaterialIcons',
+      )..addFont(File(icons).readAsBytes().then(ByteData.sublistView))).load();
+    }
+  });
+
+  test('native PV preserves word timing and deterministic seeks over FFI', () {
+    final model = RealtimePvModel(
+      lines: _lines,
+      seed: 'fixture',
+      duration: const Duration(seconds: 10),
+    );
+    final initial = model
+        .frame(const Duration(seconds: 2), reduced: false)
+        .toList();
+    expect(initial[0], 0);
+    expect(initial[10], 1);
+    expect(model.cuts.first.glyphs.last.$2, _lines.first.text.length);
+    model.frame(const Duration(seconds: 7), reduced: false);
+    expect(model.frame(const Duration(seconds: 2), reduced: false), initial);
+    expect(
+      model.frame(const Duration(milliseconds: 5500), reduced: false).first,
+      0,
+    );
+    for (final time in [4999, 5000, 5001, 5500, 5999]) {
+      final frame = model.frame(Duration(milliseconds: time), reduced: false);
+      expect(
+        frame.first,
+        0,
+        reason: 'No title/black frame after the last timed word',
+      );
+      expect(frame[1], 1);
+      expect(frame[6], inInclusiveRange(0, 1));
+    }
+    expect(model.frame(const Duration(seconds: 6), reduced: false).first, 1);
+    model.dispose();
+    model.dispose();
+    expect(() => model.frame(Duration.zero, reduced: true), throwsStateError);
+  });
+
+  testWidgets(
+    'landscape scope orders rapid enter/leave and restores on dispose',
+    (tester) async {
+      final originalPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = originalPlatform);
+      final calls = <List<dynamic>>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'SystemChrome.setPreferredOrientations') {
+            calls.add(call.arguments as List<dynamic>);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await tester.pumpWidget(const RealtimePvOrientation(child: SizedBox()));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(calls.first, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
+      expect(calls.last, isEmpty);
+      debugDefaultTargetPlatformOverride = originalPlatform;
+    },
+  );
+
+  testWidgets(
+    'PV controls, idle, pause and popup completion use the same session',
+    (tester) async {
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final position = ValueNotifier(const Duration(seconds: 2));
+      addTearDown(position.dispose);
+      final popup = Completer<void>();
+      final screenRequests = <bool>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('cc.baka.music/screen'),
+        (call) async {
+          if (call.method == 'setKeepScreenOn') {
+            screenRequests.add(call.arguments as bool);
+          }
+          return null;
+        },
+      );
+      var plays = 0, next = 0, previous = 0, queues = 0;
+      var playing = true;
+      Future<void> mount() => tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: RealtimePvSurface(
+            lines: _lines,
+            position: position,
+            seed: 'fixture',
+            title: 'Live PV',
+            duration: const Duration(seconds: 10),
+            playing: playing,
+            progressBuilder: (foreground) => PlayerProgress(
+              labelColor: foreground.withValues(alpha: .65),
+              position: position,
+              duration: const Duration(seconds: 10),
+              onSeek: (p) => position.value = p,
+            ),
+            onTogglePlay: () => plays++,
+            onNext: () => next++,
+            onPrevious: () => previous++,
+            onSettings: () => popup.future,
+            onQueue: () async {
+              queues++;
+            },
+            onExit: () {},
+            onRetryLyrics: () {},
+          ),
+        ),
+      );
+      await mount();
+      expect(screenRequests.last, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(screenRequests.last, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(screenRequests.last, isTrue);
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.tap(find.byTooltip('下一首'));
+      await tester.tap(find.byTooltip('上一首'));
+      await tester.tap(find.byTooltip('播放队列'));
+      expect([plays, next, previous, queues], [1, 1, 1, 1]);
+      await tester.tap(find.byTooltip('播放页设置'));
+      await tester.pump(const Duration(seconds: 6));
+      expect(
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+        1,
+      );
+      popup.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+        0,
+      );
+      playing = false;
+      await mount();
+      await tester.pump();
+      expect(screenRequests.last, isFalse);
+      expect(
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+        1,
+      );
+      position.value = const Duration(seconds: 7);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final size in [
+    const Size(844, 390),
+    const Size(390, 844),
+    const Size(640, 240),
+  ]) {
+    testWidgets(
+      'PV complete frame fits $size with large text and reduced motion',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final position = ValueNotifier(const Duration(seconds: 2));
+        addTearDown(position.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                disableAnimations: true,
+                textScaler: const TextScaler.linear(2),
+              ),
+              child: RepaintBoundary(
+                key: const ValueKey('pv-qa'),
+                child: RealtimePvSurface(
+                  lines: _lines,
+                  position: position,
+                  seed: 'fixture',
+                  title: '夜空に咲く花 / LIVE PV',
+                  duration: const Duration(seconds: 10),
+                  playing: false,
+                  progressBuilder: (foreground) => PlayerProgress(
+                    labelColor: foreground.withValues(alpha: .65),
+                    position: position,
+                    duration: const Duration(seconds: 10),
+                    onSeek: (value) => position.value = value,
+                  ),
+                  onTogglePlay: () {},
+                  onNext: () {},
+                  onPrevious: () {},
+                  onSettings: () async {},
+                  onQueue: () async {},
+                  onExit: () {},
+                  onRetryLyrics: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('realtime-pv-canvas')),
+          findsOneWidget,
+        );
+        expect(find.text('歌词加载失败，点击重试'), findsNothing);
+        expect(tester.takeException(), isNull);
+        const directory = String.fromEnvironment('pv.qaDirectory');
+        if (directory.isNotEmpty && size.width > size.height) {
+          await tester.runAsync(() async {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(const ValueKey('pv-qa')),
+            );
+            final image = await boundary.toImage();
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            image.dispose();
+            final file = File('$directory/pv-${size.width.toInt()}.png');
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes!.buffer.asUint8List());
+          });
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+}

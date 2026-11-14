@@ -53,6 +53,10 @@ int32_t baka_lyric_timeline(const double * input, size_t count, double seconds, 
 void baka_lyric_word_frames(const double * input, size_t count, double time, double amplitude, double activity, double * output);
 char * baka_plugin_catalog(BakaEngine * engine);
 char * baka_prepare_download_directory(const char * path);
+int32_t baka_pv_frame(const uint8_t * handle, double time, bool reduced, double * output, size_t count);
+void baka_pv_free(uint8_t * handle);
+uint8_t * baka_pv_new(const char * input);
+char * baka_pv_plan(const uint8_t * handle);
 char * baka_reorder_plugins(BakaEngine * engine, const char * ids_json);
 char * baka_restore_plugins(BakaEngine * engine, const char * plugins_json);
 char * baka_search_text(const char * input);

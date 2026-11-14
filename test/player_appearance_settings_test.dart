@@ -9,6 +9,29 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'PV style persists without changing lyric or background preferences',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        PlayerAppearanceSettings.preferenceKey: 'coverSoft',
+        LyricDisplayOptions.key: '{"size":30}',
+      });
+      final settings = PlayerCoverSettings();
+      await settings.setCover(PlayerCoverStyle.realtimePv);
+      final restored = PlayerCoverSettings();
+      await restored.initialize();
+      expect(restored.value, PlayerCoverStyle.realtimePv);
+      final preferences = await SharedPreferences.getInstance();
+      expect(
+        preferences.getString(PlayerAppearanceSettings.preferenceKey),
+        'coverSoft',
+      );
+      expect(preferences.getString(LyricDisplayOptions.key), '{"size":30}');
+      restored.dispose();
+      settings.dispose();
+    },
+  );
+
+  test(
     'cover defaults to classic without changing saved background or lyrics',
     () async {
       SharedPreferences.setMockInitialValues({

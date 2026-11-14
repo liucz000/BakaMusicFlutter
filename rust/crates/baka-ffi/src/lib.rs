@@ -62,6 +62,7 @@ mod download_tags;
 mod lx_update_workspace_tests;
 mod lx_updates;
 mod lyric_render;
+mod realtime_pv;
 mod lyric_request;
 #[cfg(feature = "native-lyric-renderer")]
 mod lyric_surface;

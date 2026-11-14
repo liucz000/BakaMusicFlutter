@@ -65,7 +65,7 @@ class PlayerScreenAwake extends StatefulWidget {
   final Widget child;
   final PlayerScreenAwakeSettings? settings;
 
-  /// Overrides the music-page preference for active video playback.
+  /// Overrides the music-page preference for active video or PV playback.
   final bool? enabled;
 
   @override

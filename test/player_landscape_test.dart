@@ -20,6 +20,7 @@ import 'package:baka_music/widgets/audio_playback_details.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/player/player_page.dart';
+import 'package:baka_music/player/realtime_pv_surface.dart';
 import 'package:baka_music/player/scrolling_song_title.dart';
 import 'package:baka_music/player/player_navigation.dart';
 import 'package:baka_music/player/player_status_bar.dart';
@@ -338,6 +339,85 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     expect(target, findsWidgets);
   }
 
+  for (final localWorkspace in [true, false]) {
+    testWidgets(
+      'real PV style keeps the playback clock and returns to cover local=$localWorkspace',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        PlayerCoverSettings.instance.value = PlayerCoverStyle.classic;
+        addTearDown(
+          () => PlayerCoverSettings.instance.value = PlayerCoverStyle.classic,
+        );
+        await mount(
+          tester,
+          const Size(844, 390),
+          localWorkspace: localWorkspace,
+        );
+        final page = tester.state(find.byType(PlayerPage));
+        final clock = tester
+            .widget<LyricLineTile>(
+              find.byType(LyricLineTile, skipOffstage: false).first,
+            )
+            .clock;
+        await showDetails(tester);
+        final operations = [
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ];
+        await tester.tap(find.byTooltip('播放页设置').hitTestable());
+        await tester.pump(const Duration(milliseconds: 300));
+        final choice = find.byKey(const ValueKey('player-cover-realtimePv'));
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.runAsync(() async {});
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(PlayerCoverSettings.instance.value, PlayerCoverStyle.realtimePv);
+        expect(tester.state(find.byType(PlayerPage)), same(page));
+        expect(
+          tester
+              .widget<RealtimePvSurface>(find.byType(RealtimePvSurface))
+              .position,
+          same(clock.lyricPosition),
+        );
+        expect(clock.lyricsVisible, isTrue);
+        expect(
+          find.byKey(const ValueKey('realtime-pv-canvas')),
+          findsOneWidget,
+        );
+        expect(find.text('歌词加载失败，点击重试'), findsNothing);
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+        await tester.tap(find.byTooltip('播放页设置'));
+        await tester.pump(const Duration(milliseconds: 300));
+        final classic = find.byKey(const ValueKey('player-cover-classic'));
+        await tester.ensureVisible(classic);
+        await tester.tap(classic);
+        await tester.runAsync(() async {});
+        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(RealtimePvSurface), findsNothing);
+        expect(tester.state(find.byType(PlayerPage)), same(page));
+        expect([
+          audio.plays,
+          audio.pauses,
+          audio.seeks,
+          audio.stops,
+        ], operations);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('particle design follows background and stays inside transport', (
     tester,
   ) async {
@@ -348,7 +428,10 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       PlayerAppearanceSettings.instance.value = originalBackground;
       PlayerCoverSettings.instance.value = originalCover;
     });
-    for (final cover in PlayerCoverStyle.values) {
+    for (final cover in [
+      PlayerCoverStyle.classic,
+      PlayerCoverStyle.immersive,
+    ]) {
       PlayerCoverSettings.instance.value = cover;
       for (final size in [const Size(390, 844), const Size(844, 390)]) {
         await mount(tester, size, localWorkspace: true);
@@ -411,7 +494,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     });
   }
 
-  for (final style in PlayerCoverStyle.values) {
+  for (final style in [PlayerCoverStyle.classic, PlayerCoverStyle.immersive]) {
     for (final localWorkspace in [true, false]) {
       testWidgets(
         'song title scrolls on the real player and resets on rotation: $style local=$localWorkspace',
@@ -1115,10 +1198,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       final player = PlayerService.instance;
       final previous = player.currentTrack.value;
       addTearDown(() => player.currentTrack.value = previous);
-      final artwork = File('assets/branding/logo.png')
-          .absolute
-          .uri
-          .toString();
+      final artwork = File('assets/branding/logo.png').absolute.uri.toString();
       final current = Track.fromJson({
         'id': 10,
         'title': '随风而行',
@@ -1203,7 +1283,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     },
   );
 
-  for (final style in PlayerCoverStyle.values) {
+  for (final style in [PlayerCoverStyle.classic, PlayerCoverStyle.immersive]) {
     testWidgets(
       'landscape information opens playback settings and more: $style',
       (tester) async {
@@ -1289,7 +1369,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     );
   }
 
-  for (final style in PlayerCoverStyle.values) {
+  for (final style in [PlayerCoverStyle.classic, PlayerCoverStyle.immersive]) {
     testWidgets(
       'portrait more opens sleep timer without changing playback: $style',
       (tester) async {
@@ -2045,7 +2125,17 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       final player = PlayerService.instance;
       final current = player.currentTrack.value;
       final operations = [audio.plays, audio.pauses, audio.seeks, audio.stops];
-      for (final useButton in [false, true]) {
+      final originalCover = PlayerCoverSettings.instance.value;
+      addTearDown(() => PlayerCoverSettings.instance.value = originalCover);
+      for (final (useButton, pv) in [
+        (false, false),
+        (true, false),
+        (false, true),
+        (true, true),
+      ]) {
+        PlayerCoverSettings.instance.value = pv
+            ? PlayerCoverStyle.realtimePv
+            : PlayerCoverStyle.classic;
         unawaited(openPlayerPage(origin, localWorkspace: localWorkspace));
         await tester.pump();
         expect(await originPixel(), originColor);
@@ -2083,6 +2173,7 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         expect(tester.element(detail), same(origin));
         expect(await originPixel(includeCorners: true), originCorners);
       }
+      PlayerCoverSettings.instance.value = PlayerCoverStyle.classic;
       unawaited(openPlayerPage(origin, localWorkspace: localWorkspace));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

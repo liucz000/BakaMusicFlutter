@@ -12,8 +12,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 class GlassDockSurface extends StatelessWidget {
-  const GlassDockSurface({super.key, required this.child});
+  const GlassDockSurface({
+    super.key,
+    required this.child,
+    this.surfaceColor,
+    this.highlightBrightness,
+    this.castShadow = true,
+  });
   final Widget child;
+  // Optional presentation overrides; home navigation keeps its existing tint.
+  final Color? surfaceColor;
+  final Brightness? highlightBrightness;
+  final bool castShadow;
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
@@ -26,11 +36,12 @@ class GlassDockSurface extends StatelessWidget {
       decoration: ShapeDecoration(
         shape: shape,
         shadows: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? .16 : .055),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
+          if (castShadow)
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? .16 : .055),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
         ],
       ),
       child: ClipRRect(
@@ -42,14 +53,17 @@ class GlassDockSurface extends StatelessWidget {
             highlight: Highlight(
               alpha: .32,
               width: .65,
-              style: dark
+              style:
+                  (highlightBrightness ?? theme.brightness) == Brightness.dark
                   ? BloomStroke.glassStrokeMiddleDark
                   : BloomStroke.glassStrokeMiddleLight,
             ),
             child: ColoredBox(
-              color: theme.colors.surfaceContainer.withValues(
-                alpha: dark ? .62 : .66,
-              ),
+              color:
+                  surfaceColor ??
+                  theme.colors.surfaceContainer.withValues(
+                    alpha: dark ? .62 : .66,
+                  ),
               child: RepaintBoundary(child: child),
             ),
           ),

@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum PlayerBackgroundStyle { coverSoft, flowing }
 
-enum PlayerCoverStyle { classic, immersive }
+enum PlayerCoverStyle { classic, immersive, realtimePv }
 
 class PlayerCoverSettings extends ValueNotifier<PlayerCoverStyle> {
   PlayerCoverSettings() : super(PlayerCoverStyle.classic);
