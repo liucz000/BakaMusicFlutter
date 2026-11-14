@@ -360,6 +360,7 @@ class RunnerTests: XCTestCase {
     "baka_pv_audio_release",
     "baka_pv_frame",
     "baka_pv_free",
+    "baka_pv_geometry",
     "baka_pv_new",
     "baka_pv_plan",
     "baka_reorder_plugins",

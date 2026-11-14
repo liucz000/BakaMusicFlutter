@@ -216,8 +216,8 @@ comment; this is not a compiler/security failure.
 
 ## Core recipe and camera expansion (2026-11-15)
 
-The native numerical registry now covers **38 definitions** (33 added in this
-batch); **1,677 remain pending**, including the full layout/decor/treat/bg/fx/
+At commit `ea9e39f`, the native numerical registry covered **38 definitions**
+(33 added in that batch); **1,677 remained pending**, including layout/decor/treat/bg/fx/
 transition packs. These counts track actual source recipes, not aliases or
 metadata-only registrations. They do not establish complete visual parity.
 
@@ -268,3 +268,70 @@ Dart analysis and the 51-symbol Apple ABI inventory check are clean. Clippy
 the literal 6.28 in upstream seeded camera planning is intentionally preserved.
 The generic quality scan retains the main PV file-length advisory; it reports
 no findings in the new recipe/camera modules. ARM64 native compilation passes.
+
+## Shaped geometry and glyph masks (2026-11-15)
+
+Current numerical coverage: **52 definitions; 1,663 pending**. Added 14 actual
+`11p_enter.js` recipes: riseMask, dropMask, slideL, slideR, domino, bounceBig,
+squashDrop, rubber, skewIn, blurStagger, fadeStagger, waveIn, spiralIn, magnet.
+These are native calculations with the original staggering, spring/pivot math,
+mask windows, seeded directions and geometry-dependent offsets, not aliases.
+
+`baka_pv_geometry` accepts shaped rest geometry once per cached cut/font revision:
+font/item metrics plus glyph x/y, advance/height, line/column/count, font factor
+and rotation. Flutter supplies real TextPainter positions; Rust validates and
+copies borrowed data transactionally. Bad counts, nonfinite values, invalid
+metadata, cuts and ranges leave the previous geometry intact. Calls share the
+UI owner's plan and must not run concurrently with frame evaluation/free.
+Newline UTF-16 offsets are retained, but newline separators are excluded from
+the animated glyph sequence. Whole-run fallback remains for over-256-grapheme
+lines; empty shape sequences skip geometry upload. Emoji/combining graphemes
+are never split to manufacture geometry.
+
+The glyph frame now has 12 values: dx/dy em, sx/sy, rotation radians, alpha,
+blur em, skew radians and clip X/Y intervals relative to the glyph centre.
+Flutter applies rotation, shear, scale and clipping in upstream order and
+preserves timed word masks. Layout/shaping revisions upload before evaluating
+the first rendered frame. This is a shared C ABI addition (52 symbols); Apple
+link/device execution remains pending. This batch does not change Android PCM
+observation or the existing no-black-gap/screen-awake/glass controls.
+
+`glyph-fixtures.json` adds 4,704 executions of the actual upstream recipes with
+supplied geometric test inputs (42/138/360 px, narrow/wide glyphs, singleton/
+six-glyph sequences and rotated glyphs). The fixture harness supplies measurement
+geometry; it does not prove upstream fonts or its reference UI were run.
+Total numerical fixture executions: 7,362. Separate host rendering covers real
+TextPainter geometry and all 52 selectable definitions, with representative
+mask/skew/spiral frames inspected using a CJK font. RTL retains whole-run drawing;
+full vertical/font-role/typesetting and reference visual parity remain pending.
+
+Validation: 16 native tests passed, including 7,362 source evaluations and
+transactional geometry/Unicode checks. 84 Flutter regressions passed across
+PV, player, dock and screen-awake; ten PV tests then passed with added measured-
+width/word-timing, multiline grapheme, RTL and long-run fallback cases. Targeted
+analysis is clean. Clippy `--no-deps` completes with 55 existing warnings and no
+PV diagnostics. Android JNI cargo check and the 52-symbol Apple source ABI check
+pass. No new release APK or device/Apple runtime verification is claimed here.
+
+## Completion gates for the active full-port goal
+
+The goal stays active until all gates have actual evidence:
+
+1. All 1,715 definitions have their real runtime implementation and verified
+   source mapping. Inventory rows, aliases and numerical-only status are not
+   proof of complete rendering.
+2. Layout, decor, treatment, background, camera, post-effects and transitions
+   render through their required primitives, including multi-item compositions,
+   typography/vertical text, stroke pieces, chromatic passes and whole-scene
+   morph matrices. Compare representative renders against the actual reference.
+3. The planner integrates those effects, phrase/subcuts and reliable audio-beat
+   boundaries while preserving word/translation/romanization/vocal semantics,
+   deterministic seeking and the existing playback session.
+4. Preserve shared local/online settings, landscape lifetime, bright transparent
+   controls, continuous scene retention and MV-style screen-awake ownership.
+5. Relevant Rust/Flutter/native checks, source ABI and release package checks
+   pass; device evidence establishes playback synchronization, frame pacing,
+   orientation, background/resume and memory/thermal behavior. Keep platform
+   capabilities and unverified Apple/device work explicit.
+6. Finish atomic source commits, license attribution and accurate documentation;
+   no pending implementation or acceptance gate is relabeled as complete.

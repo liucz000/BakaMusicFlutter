@@ -103,6 +103,160 @@ void main() {
   });
 
   testWidgets(
+    'geometry upload changes masked glyph motion while preserving word timing',
+    (tester) async {
+      RealtimePvModel? model;
+      final lines = [
+        LyricLine(
+          startTime: Duration.zero,
+          text: 'Wi',
+          lineDuration: const Duration(seconds: 2),
+          words: [
+            LyricWord(
+              startTime: Duration.zero,
+              duration: const Duration(milliseconds: 500),
+              text: 'W',
+            ),
+            LyricWord(
+              startTime: const Duration(milliseconds: 500),
+              duration: const Duration(milliseconds: 500),
+              text: 'i',
+            ),
+          ],
+        ),
+      ];
+      for (var seed = 0; seed < 1000; seed++) {
+        final candidate = RealtimePvModel(
+          lines: lines,
+          seed: 'geometry-$seed',
+          duration: const Duration(seconds: 3),
+        );
+        if (candidate.cuts.first.entrance == 14 &&
+            candidate.cuts.first.hold == 0) {
+          model = candidate;
+          break;
+        }
+        candidate.dispose();
+      }
+      expect(model, isNotNull);
+      final pv = model!;
+      final geometry = <double>[
+        100,
+        300,
+        120,
+        -100,
+        0,
+        30,
+        100,
+        0,
+        0,
+        2,
+        1,
+        0,
+        100,
+        0,
+        80,
+        100,
+        0,
+        1,
+        2,
+        1,
+        0,
+      ];
+      pv.setGeometry(0, geometry);
+      final before = pv
+          .frame(const Duration(milliseconds: 100), reduced: false)
+          .toList();
+      geometry[5] = 150;
+      pv.setGeometry(0, geometry);
+      final after = pv
+          .frame(const Duration(milliseconds: 100), reduced: false)
+          .toList();
+      expect(
+        after[pv.motionOffset],
+        closeTo(before[pv.motionOffset] * 5, 1e-9),
+      );
+      expect(
+        after[RealtimePvModel.frameHeaderSize],
+        before[RealtimePvModel.frameHeaderSize],
+      );
+      final bad = geometry.toList()..[5] = double.nan;
+      expect(() => pv.setGeometry(0, bad), throwsStateError);
+      expect(
+        pv.frame(const Duration(milliseconds: 100), reduced: false),
+        after,
+      );
+      final reduced = pv.frame(
+        const Duration(milliseconds: 100),
+        reduced: true,
+      );
+      expect(reduced.sublist(pv.motionOffset, pv.motionOffset + 12), [
+        0,
+        0,
+        1,
+        1,
+        0,
+        1,
+        0,
+        0,
+        -1e9,
+        1e9,
+        -1e9,
+        1e9,
+      ]);
+      pv.dispose();
+    },
+  );
+
+  testWidgets(
+    'shaped geometry handles newlines complex graphemes RTL and long fallback',
+    (tester) async {
+      for (final text in [
+        'W👨‍👩‍👧\n中 e\u0301',
+        'مرحبا بالعالم',
+        'long text ' * 600,
+      ]) {
+        final model = RealtimePvModel(
+          lines: [
+            LyricLine(
+              startTime: Duration.zero,
+              text: text,
+              lineDuration: const Duration(seconds: 3),
+            ),
+          ],
+          seed: 'geometry',
+          duration: const Duration(seconds: 4),
+        );
+        final position = ValueNotifier(const Duration(milliseconds: 110));
+        final painter = RealtimePvPainter(
+          model: model,
+          position: position,
+          title: 'geometry',
+          direction: text.startsWith('م')
+              ? TextDirection.rtl
+              : TextDirection.ltr,
+          reduced: false,
+          translation: true,
+          romanization: true,
+          fontFamily: 'Roboto',
+        );
+        await tester.pumpWidget(
+          MaterialApp(home: CustomPaint(painter: painter)),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        position.value = const Duration(seconds: 1);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        painter.dispose();
+        position.dispose();
+        model.dispose();
+      }
+    },
+  );
+
+  testWidgets(
     'all native core recipes paint entry hold and outgoing replacement frames',
     (tester) async {
       final selected = <String, int>{};
@@ -118,7 +272,7 @@ void main() {
           lineDuration: const Duration(seconds: 2),
         ),
       ];
-      for (var seed = 0; seed < 1000 && selected.length < 38; seed++) {
+      for (var seed = 0; seed < 1000 && selected.length < 52; seed++) {
         final model = RealtimePvModel(
           lines: lines,
           seed: 'core-$seed',
@@ -131,7 +285,7 @@ void main() {
         selected.putIfAbsent('camera-${cut.camera}', () => seed);
         model.dispose();
       }
-      expect(selected.length, 38);
+      expect(selected.length, 52);
       for (final entry in selected.entries) {
         final model = RealtimePvModel(
           lines: lines,

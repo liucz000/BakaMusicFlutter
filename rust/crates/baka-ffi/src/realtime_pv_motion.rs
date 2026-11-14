@@ -1,8 +1,32 @@
 //! Numerical ports of JIZURA 0.13.0 01_util/05_anim; MIT, see third_party/licenses.
 //! Units: translation/blur in em, rotation in radians. Shaping stays in Flutter.
 pub(crate) const WIDTH: usize = 7;
-pub(crate) const ENTRANCES: [&str; 11] = [
-    "cut", "type", "pop", "drop", "spin", "stretch", "wipe", "blur", "zoom", "flicker", "slice",
+pub(crate) const ENTRANCES: [&str; 25] = [
+    "cut",
+    "type",
+    "pop",
+    "drop",
+    "spin",
+    "stretch",
+    "wipe",
+    "blur",
+    "zoom",
+    "flicker",
+    "slice",
+    "riseMask",
+    "dropMask",
+    "slideL",
+    "slideR",
+    "domino",
+    "bounceBig",
+    "squashDrop",
+    "rubber",
+    "skewIn",
+    "blurStagger",
+    "fadeStagger",
+    "waveIn",
+    "spiralIn",
+    "magnet",
 ];
 
 pub(crate) fn random(a: u32, b: u32, c: u32) -> f64 {

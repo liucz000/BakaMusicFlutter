@@ -10,7 +10,7 @@ import '../rust/native_library.dart';
 /// there is no per-frame JSON, parsing, timer, randomization or Dart timeline.
 class RealtimePvModel {
   static const frameHeaderSize = 69;
-  static const glyphMotionWidth = 7;
+  static const glyphMotionWidth = 12;
   RealtimePvModel({
     required List<LyricLine> lines,
     required String seed,
@@ -98,6 +98,25 @@ class RealtimePvModel {
     _handle = nullptr;
     _buffer = nullptr;
   }
+
+  void setGeometry(int cut, List<double> geometry) {
+    if (_handle == nullptr) throw StateError('Disposed PV model');
+    final input = calloc<Double>(geometry.length);
+    try {
+      input.asTypedList(geometry.length).setAll(0, geometry);
+      if (_geometry(_handle, cut, input, geometry.length) != 0) {
+        throw StateError('Invalid PV shaped geometry');
+      }
+    } finally {
+      calloc.free(input);
+    }
+  }
+
+  static final _geometry = bakaNativeLibrary
+      .lookupFunction<
+        Int32 Function(Pointer<Uint8>, UintPtr, Pointer<Double>, UintPtr),
+        int Function(Pointer<Uint8>, int, Pointer<Double>, int)
+      >('baka_pv_geometry');
 
   static final _new = bakaNativeLibrary
       .lookupFunction<

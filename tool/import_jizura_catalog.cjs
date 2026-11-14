@@ -49,6 +49,8 @@ const nativeRecipes = {
   exit: ['cut','slice','wipe','shrink','blur','stretch','scatter','glitch'],
   cam: ['push','orbitDrift','barrelRoll','pendulumSway','focusIn','rackFocus','earthquake','floatNoise','vertigo','tiltDown','spiralIn','snapPan','jelly'],
 };
+const nativeGlyphs=['riseMask','dropMask','slideL','slideR','domino','bounceBig','squashDrop','rubber',
+  'skewIn','blurStagger','fadeStagger','waveIn','spiralIn','magnet'];
 for (const group of J.GROUP_KEYS) {
   const registry = J.registry(group);
   groups[group] = J.order(group).length;
@@ -57,7 +59,7 @@ for (const group of J.GROUP_KEYS) {
     const origin = origins[group + ':' + key];
     effects.push({group, key, name: d.name, pack: d.pack || 'core',
       tags: d.tags || [], source: origin.file, sourceHash: origin.fingerprint,
-      implementation: nativeRecipes[group]?.includes(key)
+      implementation: nativeRecipes[group]?.includes(key) || (group==='enter' && nativeGlyphs.includes(key))
         ? 'native-numerical-port' : 'pending-native-port'});
   }
 }
@@ -125,4 +127,24 @@ for (const key of nativeRecipes.cam) for (const seed of [123,4294967295]) {
   }
 }
 fs.writeFileSync(path.join(path.dirname(output),'camera-fixtures.json'),'[\n'+cameras.map(c=>JSON.stringify(c)).join(',\n')+'\n]\n');
+const glyphTraces=[];
+const actualMeasure=J.measure;
+J.measure=it=>it._m;
+for(const key of nativeGlyphs) for(const seed of [123,4294967295]) {
+  for(const p of [0,.13,.35,.5,.7,.85,.98,1]) for(const font of [42,138,360]) for(const n of [1,6]) {
+    const it={text:'A'.repeat(n),font:'gothic_black',size:font,x:0,y:0,sx:1,sy:1,alpha:1,track:0,seed,charFns:[],_m:{w:font*n*.8,h:font*2.6}};
+    J.ENTER[key].apply({cut:{seed},fx:{motion:.7}},it,p,{});
+    for(let i=0;i<n;i++) {
+      const fs=[1,.8,1.2][i%3];
+      const g={ch:'A',i,li:i%2,ci:Math.floor(i/2),n:Math.ceil(n/2),x:(i-(n-1)/2)*font*.8,y:font*.2*(i%2?1:-1),w:font*(.4+i*.11),h:font*fs,r90:i===n-1,vx:0,vy:0,fs};
+      const t=Object.assign({},...it.charFns.map(fn=>fn(i,g,n)));
+      glyphTraces.push({key,seed,p,font,i,n,g:[g.x,g.y,g.w,g.h,g.li,g.ci,g.n,g.fs,+g.r90],
+        values:[(t.dx||0)/font,(t.dy||0)/font,(t.s??1)*(t.sx??1),(t.s??1)*(t.sy??1),(t.rot||0)*Math.PI/180,
+          t.hide?0:(t.a??1),(t.blur||0)/font,(t.skew||0)*Math.PI/180,
+          t.clipX?.[0]??-1e9,t.clipX?.[1]??1e9,t.clipY?.[0]??-1e9,t.clipY?.[1]??1e9]});
+    }
+  }
+}
+J.measure=actualMeasure;
+fs.writeFileSync(path.join(path.dirname(output),'glyph-fixtures.json'),'[\n'+glyphTraces.map(c=>JSON.stringify(c)).join(',\n')+'\n]\n');
 console.log(JSON.stringify({total: result.total, groups, output}));

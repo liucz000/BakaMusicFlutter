@@ -39,6 +39,19 @@ class RealtimePvPainter extends CustomPainter {
   final _cache = <int, _SceneText>{};
   int? _paletteIndex;
 
+  _SceneText _shape(int index, Color ink) {
+    final text = _SceneText(model.cuts[index], ink, direction, fontFamily);
+    try {
+      if (model.cuts[index].shapes.isNotEmpty) {
+        model.setGeometry(index, text.geometry(model.cuts[index]));
+      }
+    } catch (_) {
+      text.dispose();
+      rethrow;
+    }
+    return text;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final frame = model.frame(
@@ -52,6 +65,29 @@ class RealtimePvPainter extends CustomPainter {
     if (_paletteIndex != paletteIndex) {
       dispose();
       _paletteIndex = paletteIndex;
+    }
+    var shaped = false;
+    for (var s = 0; s < 4; s++) {
+      final index = frame[s * model.stride].toInt();
+      if (index < 0) continue;
+      for (final candidate in [
+        index,
+        if (frame[s * model.stride + 14] < 1 &&
+            model.cuts[index].previous != null)
+          model.cuts[index].previous!,
+      ]) {
+        if (!_cache.containsKey(candidate)) {
+          _cache[candidate] = _shape(candidate, palette.$2);
+          shaped = true;
+        }
+      }
+    }
+    if (shaped) {
+      model.frame(
+        position.value,
+        reduced: reduced,
+        audioPosition: audioPosition?.value,
+      );
     }
     canvas.drawRect(Offset.zero & size, Paint()..color = palette.$1);
     // Fit the complete designed frame even when Android denies orientation
@@ -359,6 +395,13 @@ class RealtimePvPainter extends CustomPainter {
           frame[m + 4],
           frame[m + 5],
           frame[m + 6] * fontSize,
+          skew: frame[m + 7],
+          glyphClip: Rect.fromLTRB(
+            frame[m + 8],
+            frame[m + 10],
+            frame[m + 9],
+            frame[m + 11],
+          ),
           frame: frame,
           offset: offset,
         );
@@ -498,6 +541,8 @@ class RealtimePvPainter extends CustomPainter {
     double rotation,
     double alpha,
     double blur, {
+    double skew = 0,
+    Rect? glyphClip,
     List<double>? frame,
     int offset = 0,
   }) {
@@ -505,6 +550,7 @@ class RealtimePvPainter extends CustomPainter {
     canvas.save();
     canvas.translate(at.dx, at.dy);
     canvas.rotate(rotation);
+    canvas.skew(math.tan(skew), 0);
     canvas.scale(sx, sy);
     canvas.translate(-box.center.dx - origin.dx, -box.center.dy - origin.dy);
     final rect = box.shift(origin);
@@ -518,6 +564,17 @@ class RealtimePvPainter extends CustomPainter {
             : null,
     );
     canvas.clipRect(rect);
+    if (glyphClip != null) {
+      final font = text.main.text!.style!.fontSize!;
+      canvas.clipRect(
+        Rect.fromLTRB(
+          rect.center.dx + glyphClip.left * rect.width,
+          rect.center.dy + glyphClip.top * font,
+          rect.center.dx + glyphClip.right * rect.width,
+          rect.center.dy + glyphClip.bottom * font,
+        ),
+      );
+    }
     text.main.paint(canvas, origin);
     if (frame != null) {
       _highlight(canvas, text, frame, offset, origin, clip: box);
@@ -654,6 +711,39 @@ class _SceneText {
   final String? fontFamily;
   late final List<List<TextBox>> boxes;
   late final List<Rect?> shapeBoxes;
+
+  List<double> geometry(RealtimePvCut cut) {
+    final font = main.text!.style!.fontSize!;
+    final boundaries = [
+      for (final s in cut.shapes)
+        main.getLineBoundary(TextPosition(offset: s.$1)).start,
+    ];
+    final lineIds = boundaries.toSet().toList()..sort();
+    final counts = <int, int>{};
+    final columns = <int, int>{};
+    for (final b in boundaries) {
+      counts[b] = (counts[b] ?? 0) + 1;
+    }
+    final result = <double>[font, main.width, main.height];
+    for (var i = 0; i < shapeBoxes.length; i++) {
+      final box = shapeBoxes[i];
+      final line = boundaries[i];
+      final column = columns[line] ?? 0;
+      columns[line] = column + 1;
+      result.addAll([
+        box == null ? 0 : box.center.dx - main.width / 2,
+        box == null ? 0 : box.center.dy - main.height / 2,
+        box?.width ?? 0,
+        font,
+        lineIds.indexOf(line).toDouble(),
+        column.toDouble(),
+        counts[line]!.toDouble(),
+        1,
+        0,
+      ]);
+    }
+    return result;
+  }
 
   Rect? _bounds(List<TextBox> boxes) => boxes.isEmpty
       ? null

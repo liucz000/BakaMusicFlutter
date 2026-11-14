@@ -3,6 +3,7 @@
 //! Input/output lyric times are microseconds. Audio observations are borrowed
 //! from the native analyzer; there is no decoder, network or JS execution here.
 use crate::realtime_pv_camera as camera;
+use crate::realtime_pv_glyph as glyph;
 use crate::realtime_pv_motion as motion;
 use crate::realtime_pv_recipes as recipes;
 use serde::Serialize;
@@ -34,6 +35,8 @@ struct Cut {
     morph: bool,
     camera: usize,
     seed: u32,
+    #[serde(skip)]
+    geometry: glyph::Geometry,
 }
 
 #[derive(Serialize)]
@@ -144,10 +147,14 @@ impl Plan {
             let shapes = if graphemes.len() <= 256 {
                 graphemes
                     .iter()
-                    .map(|g| {
+                    .filter_map(|g| {
                         let begin = utf16;
                         utf16 += g.encode_utf16().count() as i32;
-                        [begin, utf16, -1]
+                        if matches!(*g, "\n" | "\r\n") {
+                            None
+                        } else {
+                            Some([begin, utf16, -1])
+                        }
                     })
                     .collect()
             } else {
@@ -171,6 +178,7 @@ impl Plan {
                 morph: false,
                 camera: (look as usize / 2971) % camera::CAMERAS.len(),
                 seed: look,
+                geometry: glyph::Geometry::default(),
             });
         }
         // Match repeated characters greedily to unused old graphemes, exactly
@@ -185,11 +193,13 @@ impl Plan {
                     .as_str()
                     .unwrap_or("")
                     .graphemes(true)
+                    .filter(|g| !matches!(*g, "\n" | "\r\n"))
                     .collect();
                 let b: Vec<_> = lines[cuts[i].line]["text"]
                     .as_str()
                     .unwrap_or("")
                     .graphemes(true)
+                    .filter(|g| !matches!(*g, "\n" | "\r\n"))
                     .collect();
                 if !cuts[old].shapes.is_empty() && cuts[old].end <= cuts[i].start {
                     let mut used = vec![false; a.len()];
@@ -212,7 +222,7 @@ impl Plan {
         }
         let motion_offset = HEADER + cuts.iter().map(|c| c.glyphs.len()).max().unwrap_or(0);
         let stride =
-            motion_offset + motion::WIDTH * cuts.iter().map(|c| c.shapes.len()).max().unwrap_or(0);
+            motion_offset + glyph::WIDTH * cuts.iter().map(|c| c.shapes.len()).max().unwrap_or(0);
         let mut next_foreground = None;
         for cut in cuts.iter_mut().rev() {
             if !cut.background {
@@ -506,8 +516,37 @@ impl Plan {
                         );
                     }
                 }
-                let base = self.motion_offset + i * motion::WIDTH;
-                out[base..base + motion::WIDTH].copy_from_slice(&t);
+                let mut transform = glyph::widen(t);
+                if !reduced
+                    && !c.morph
+                    && !is_outgoing
+                    && c.entrance >= motion::ENTRANCES.len() - glyph::KEYS.len()
+                {
+                    let geometry = c.geometry.glyphs.get(i).copied().unwrap_or_default();
+                    transform = glyph::entrance(
+                        motion::ENTRANCES[c.entrance],
+                        enter,
+                        i,
+                        c.shapes.len(),
+                        c.seed,
+                        geometry,
+                        c.geometry.font.max(0.1),
+                    );
+                    let mut base: [f64; 7] = transform[..7].try_into().expect("fixed glyph prefix");
+                    recipes::combine(
+                        &mut base,
+                        recipes::hold_glyph(
+                            recipes::HOLDS[c.hold],
+                            local_time,
+                            hold_amt,
+                            i,
+                            c.seed,
+                        ),
+                    );
+                    transform[..7].copy_from_slice(&base);
+                }
+                let base = self.motion_offset + i * glyph::WIDTH;
+                out[base..base + glyph::WIDTH].copy_from_slice(&transform);
             }
             for (i, g) in c.glyphs.iter().enumerate() {
                 out[HEADER + i] = if g[3] <= 0. {
@@ -558,12 +597,44 @@ pub unsafe extern "C" fn baka_pv_plan(handle: *const u8) -> *mut c_char {
     .map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
+/// Upload shaped rest geometry once per cut/font/layout revision. Input header
+/// = font px, item width/height; each glyph = x,y,w,h,li,ci,n,fs,r90 (pixel units).
+/// Invalid geometry leaves the previous revision intact.
+/// # Safety
+/// handle is live and exclusively owned for this call; input has count readable
+/// doubles. Do not run concurrently with frame evaluation, plan reads or free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_pv_geometry(
+    handle: *mut u8,
+    cut: usize,
+    input: *const f64,
+    count: usize,
+) -> i32 {
+    if handle.is_null() || input.is_null() || count > 3 + 256 * 9 {
+        return -1;
+    }
+    std::panic::catch_unwind(|| {
+        let plan = unsafe { &mut *handle.cast::<Plan>() };
+        let Some(c) = plan.cuts.get_mut(cut) else {
+            return -1;
+        };
+        let values = unsafe { std::slice::from_raw_parts(input, count) };
+        let Some(geometry) = glyph::Geometry::parse(values, c.shapes.len()) else {
+            return -1;
+        };
+        c.geometry = geometry;
+        0
+    })
+    .unwrap_or(-1)
+}
+
 /// Frame buffer: four slots of stride doubles. Header = cut index (-1 if empty),
 /// opacity, x/y offset, scale, rotation, progress, entrance impulse, camera x/y;
 /// 10..20: layout, energy/pulse/BPM and morph parameters. 20..33: item recipe;
 /// 33..60: nine band triples. 60: outgoing flag. 61..69: camera transform.
-/// Then timed fills and seven-value transforms at motion_offset:
-/// dx/dy in em, sx/sy, radians, alpha, blur/em. No per-frame allocations.
+/// Then timed fills and twelve-value transforms at motion_offset:
+/// dx/dy em, sx/sy, radians, alpha, blur/em, skew radians, clip X/Y bounds.
+/// No per-frame allocations.
 /// # Safety
 /// handle is live; output has count writable doubles, at least 4 * plan.stride.
 #[unsafe(no_mangle)]
@@ -603,6 +674,47 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shaped_geometry_ffi_updates_are_transactional_and_exclude_newline_glyphs() {
+        let mut p = Plan::new(&json!({"lines":[{"text":"A\n👨‍👩‍👧B","start":0,"duration":2_000_000}]}))
+            .unwrap();
+        assert_eq!(p.cuts[0].shapes.len(), 3);
+        assert_eq!(p.cuts[0].shapes[1][0], 2);
+        p.cuts[0].entrance = 11;
+        p.cuts[0].hold = 0;
+        let input = [
+            100., 300., 240., -100., -60., 60., 100., 0., 0., 1., 1., 0., 0., 60., 100., 100., 1.,
+            0., 2., 1., 0., 100., 60., 80., 100., 1., 1., 2., 1., 0.,
+        ];
+        let ptr = (&mut p as *mut Plan).cast::<u8>();
+        assert_eq!(
+            unsafe { baka_pv_geometry(ptr, 0, input.as_ptr(), input.len()) },
+            0
+        );
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(100_000., false, &mut out);
+        let previous = out.clone();
+        let mut bad = input;
+        bad[5] = f64::NAN;
+        assert_eq!(
+            unsafe { baka_pv_geometry(ptr, 0, bad.as_ptr(), bad.len()) },
+            -1
+        );
+        p.frame(100_000., false, &mut out);
+        assert_eq!(out, previous);
+        assert_eq!(
+            unsafe { baka_pv_geometry(ptr, 1, input.as_ptr(), input.len()) },
+            -1
+        );
+        assert_eq!(
+            unsafe { baka_pv_geometry(ptr, 0, std::ptr::null(), input.len()) },
+            -1
+        );
+        assert_eq!(
+            unsafe { baka_pv_geometry(ptr, 0, input.as_ptr(), input.len() - 1) },
+            -1
+        );
+    }
     #[test]
     fn pv_exit_waits_for_replacement_and_reduced_motion_disables_all_recipes() {
         let mut p = Plan::new(&json!({"lines":[
