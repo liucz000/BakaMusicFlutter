@@ -69,9 +69,10 @@ R/G/B of a single tile. Thirty padded tiles form a 5 × 6 atlas:
 - Flutter ColorFilter selects the relevant RGB channel as alpha and supplies
   the current tint. One image draw per paint; no per-frame asset decoding,
   platform view, WebView, video player, JavaScript runtime or 90-image cache.
-- 3-second cycle shared by both background styles. Only opacity differs:
-  flowing `.50 + .10*(1-luminance)`, soft `.65 + .10*(1-luminance)`.
-- HSV tint uses the verified Swatch fallback, with 600 ms artwork color changes.
+- 3-second cycle shared by both background styles. Core opacity is `.96` for
+  flowing and `.88` for soft backgrounds; the original mask supplies spatial fades.
+- Baka-specific highlights use artwork hue with only `sourceSaturation * .035`
+  saturation and `.99` HSV value, with 600 ms artwork temperature changes.
   Reduced motion skips that transition and freezes the current wave frame.
 - Pause, background and disabled TickerMode freeze the phase. Style switches do
   not reset it. Playback is independent from animation completion.
@@ -109,6 +110,55 @@ These fixtures have the same visual provenance as the atlas.
 Host rendering validates the decoded resource, conversion and Flutter composition.
 It is distinct from running the reference APK or profiling the new effect on a
 physical device. Those device checks have not been performed for this change.
+
+## Baka contrast design (2026-11-14)
+
+The reference motion and the project's color design are separate decisions. The
+initial integration reused Kuwo's high-chroma, medium-value tint on Baka's
+same-hue flowing backdrop and then multiplied its authored alpha by `.50–.75`.
+This reduced both color separation and brightness, making the surface disappear.
+
+The player paints a 40% black scrim above the artwork backdrop, while the controls
+are white. The revised hierarchy is: white transport controls → near-white wave
+cores → authored translucent distant points → artwork. Particle brightness is
+independent of artwork brightness. Source hue provides only a subtle warm/cool
+undertone, bounded to 3.5% saturation; highly saturated covers cannot turn the
+wave into dark blue/green/red points. Flowing backgrounds use the stronger `.96`
+core multiplier because moving bright areas compete with the wave; soft mode
+uses `.88`. These are maxima before multiplying the original mask, not uniform
+opacity for every point. No alpha floor is added, preserving the transparent
+edges, horizon and original wave structure.
+
+This deliberately replaces Kuwo's runtime tint formula, which remains documented
+above as reference evidence. It does not sample screen pixels, follow transient
+background light patches, introduce a new dark panel, or change timing, placement,
+atlas frames or the 30 FPS repaint gate. Artwork temperature changes keep their
+existing 600 ms transition. Thus color does not pump or flicker as flow moves.
+
+Validation adds six controlled surfaces (dark neutral, cyan, purple, red, yellow
+and the brightest gray allowed by the scrim), each with both background modes.
+Actual rasterized high-alpha core pixels (source mask >= 200/255) must average
+above 2.2:1 luminance contrast on every surface. Full-strength flowing cores also
+exceed 2.5:1 against the brightest backdrop. These are decorative visibility
+checks, not WCAG text or interactive-component compliance claims. Transparent
+and distant points intentionally have lower contrast.
+
+The generated matrix has soft mode in the first row and flowing mode in the
+second: `build/player-wave-contrast/particle-contrast-matrix.png`. Eight real
+PlayerPage compositions with the existing ocean artwork are in
+`build/player-wave-contrast/artwork/`, covering both cover/background modes and
+portrait/landscape. Host visuals are separate from physical-device evidence.
+
+Validation for this revision (shared Windows SDK `D:\flutter`):
+
+- `flutter analyze --no-pub lib/player/player_particles.dart test/player_particles_test.dart`:
+  no issues.
+- The same six-suite player/navigation command listed below: **83 tests passed**,
+  including the new rendered contrast matrix and existing 120 Hz repaint guard.
+- Real-artwork composition test: one additional pass across eight configurations;
+  generated portrait/landscape and classic/immersive outputs visually checked.
+- `verify-change` and `git diff --check`: passed. No device readability or
+  performance claim is inferred from these host tests.
 
 ## Validation (2026-11-13)
 

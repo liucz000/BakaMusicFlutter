@@ -39,7 +39,7 @@ void main() {
   });
 
   test(
-    'wave wraps exactly after 90 frames and keeps the verified HSV mapping',
+    'wave wraps after 90 frames and uses luminous low-chroma highlights',
     () {
       expect(PlayerParticlePainter.frameAt(0), 0);
       expect(PlayerParticlePainter.frameAt(89.5 / 90), 89);
@@ -47,8 +47,36 @@ void main() {
       final tint = HSVColor.fromColor(
         PlayerParticlePainter.tintFor(const Color(0xffff0000)),
       );
-      expect(tint.saturation, closeTo(.97, .01));
-      expect(tint.value, closeTo(.77, .01));
+      expect(tint.saturation, closeTo(.035, .005));
+      expect(tint.value, closeTo(.99, .005));
+      for (final cover in [
+        Colors.black,
+        Colors.white,
+        Colors.red,
+        Colors.blue,
+        Colors.green,
+        Colors.yellow,
+      ]) {
+        final tint = PlayerParticlePainter.tintFor(cover);
+        expect(tint.computeLuminance(), greaterThan(.9));
+        expect(HSVColor.fromColor(tint).saturation, lessThan(.04));
+        final flowing = PlayerParticlePainter.strengthFor(
+          cover,
+          PlayerBackgroundStyle.flowing,
+        );
+        final soft = PlayerParticlePainter.strengthFor(
+          cover,
+          PlayerBackgroundStyle.coverSoft,
+        );
+        expect(flowing, greaterThan(soft));
+        // Worst possible opaque white backdrop after the player's black scrim.
+        final surface = Color.alphaBlend(const Color(0x66000000), Colors.white);
+        final core = Color.alphaBlend(tint.withValues(alpha: flowing), surface);
+        final contrast =
+            (core.computeLuminance() + .05) /
+            (surface.computeLuminance() + .05);
+        expect(contrast, greaterThan(2.5));
+      }
     },
   );
 
@@ -116,6 +144,99 @@ void main() {
       mask.dispose();
     });
   });
+
+  testWidgets(
+    'composited wave remains visible on colored and bright player surfaces',
+    (tester) async {
+      await tester.runAsync(() async {
+        final asset = await rootBundle.load(
+          'assets/player/player_wave_mask.png',
+        );
+        final codec = await ui.instantiateImageCodec(
+          asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+        );
+        final mask = (await codec.getNextFrame()).image;
+        codec.dispose();
+        final referenceCodec = await ui.instantiateImageCodec(
+          await File('test/fixtures/player_wave/alpha-045.png').readAsBytes(),
+        );
+        final reference = (await referenceCodec.getNextFrame()).image;
+        referenceCodec.dispose();
+        final alpha = (await reference.toByteData())!.buffer.asUint8List();
+        reference.dispose();
+        const covers = [
+          Color(0xff111827),
+          Color(0xff0088aa),
+          Color(0xff8844aa),
+          Color(0xffb83240),
+          Color(0xffffda30),
+          Color(0xffffffff),
+        ];
+        final boardRecorder = ui.PictureRecorder();
+        final board = Canvas(boardRecorder);
+        for (var row = 0; row < PlayerBackgroundStyle.values.length; row++) {
+          final style = PlayerBackgroundStyle.values[row];
+          for (var column = 0; column < covers.length; column++) {
+            final cover = covers[column];
+            final surface = Color.alphaBlend(const Color(0x66000000), cover);
+            final recorder = ui.PictureRecorder();
+            final canvas = Canvas(recorder);
+            canvas.drawColor(surface, BlendMode.src);
+            PlayerParticlePainter(
+              phase: const AlwaysStoppedAnimation(.5),
+              color: cover,
+              style: style,
+              mask: mask,
+            ).paint(canvas, PlayerParticlePainter.frameSize);
+            final picture = recorder.endRecording();
+            final image = await picture.toImage(375, 200);
+            picture.dispose();
+            final pixels = (await image.toByteData())!.buffer.asUint8List();
+            var cores = 0;
+            var totalContrast = 0.0;
+            for (var pixel = 0; pixel < 375 * 200; pixel++) {
+              if (alpha[pixel * 4] < 200) continue;
+              final offset = pixel * 4;
+              final painted = Color.fromARGB(
+                255,
+                pixels[offset],
+                pixels[offset + 1],
+                pixels[offset + 2],
+              );
+              totalContrast +=
+                  (painted.computeLuminance() + .05) /
+                  (surface.computeLuminance() + .05);
+              cores++;
+            }
+            expect(cores, greaterThan(40));
+            expect(
+              totalContrast / cores,
+              greaterThan(2.2),
+              reason: '$style / $cover: actual painted core contrast',
+            );
+            board.drawImage(
+              image,
+              Offset(column * 375.0, row * 200.0),
+              Paint(),
+            );
+            image.dispose();
+          }
+        }
+        final picture = boardRecorder.endRecording();
+        const directory = String.fromEnvironment('player.qaDirectory');
+        if (directory.isNotEmpty) {
+          final image = await picture.toImage(2250, 400);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          await Directory(directory).create(recursive: true);
+          await File('$directory/particle-contrast-matrix.png')
+              .writeAsBytes(bytes!.buffer.asUint8List());
+          image.dispose();
+        }
+        picture.dispose();
+        mask.dispose();
+      });
+    },
+  );
   testWidgets(
     'wave retains phase through pause, style switch, lifecycle and reduced motion',
     (tester) async {

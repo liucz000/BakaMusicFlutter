@@ -180,20 +180,19 @@ class PlayerParticlePainter extends CustomPainter {
     );
   }
 
-  /// Swatch fallback in BottomZpAnimDelegate: s*.63+.14, v*.22+.55,
-  /// then add .20 saturation. Cross-checked with explicit DEX opcodes:
-  /// int-to-float + add-float/2addr (ddc labels the conversion generically).
+  /// The player already paints a 40% black scrim over artwork. Keep highlights
+  /// near white so they contrast with that surface even when both use the same
+  /// cover hue. Artwork contributes only a faint temperature, never brightness.
+  /// Kuwo's saturated, medium-value HSV mapping belongs to its own backdrop.
   static Color tintFor(Color color) {
     final hsv = HSVColor.fromColor(color);
-    return hsv
-        .withSaturation((hsv.saturation * .63 + .34).clamp(0.0, 1.0))
-        .withValue(hsv.value * .22 + .55)
-        .toColor();
+    return hsv.withSaturation(hsv.saturation * .035).withValue(.99).toColor();
   }
 
+  // Moving light patches compete with the wave more than a still soft cover.
+  // Preserve the authored spatial fades; do not dim the entire field twice.
   static double strengthFor(Color color, PlayerBackgroundStyle style) =>
-      (style == PlayerBackgroundStyle.flowing ? .50 : .65) +
-      (1 - color.computeLuminance()) * .10;
+      style == PlayerBackgroundStyle.flowing ? .96 : .88;
 
   static ColorFilter maskFilter(int frame, Color tint, double strength) {
     final matrix = <double>[
