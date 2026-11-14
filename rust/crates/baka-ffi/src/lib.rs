@@ -84,6 +84,7 @@ mod realtime_pv_recipes;
 mod realtime_pv_camera;
 mod realtime_pv_glyph;
 mod realtime_pv_graphics;
+mod realtime_pv_timing;
 mod search_text;
 mod sleep_timer;
 mod upgrade_notice;

@@ -7,6 +7,7 @@ use crate::realtime_pv_glyph as glyph;
 use crate::realtime_pv_graphics as graphics;
 use crate::realtime_pv_motion as motion;
 use crate::realtime_pv_recipes as recipes;
+use crate::realtime_pv_timing as timing;
 use serde::Serialize;
 use serde_json::Value;
 #[cfg(test)]
@@ -29,6 +30,7 @@ struct Cut {
     duet: bool,
     glyphs: Vec<[f64; 4]>,
     shapes: Vec<[i32; 3]>,
+    timing_characters: usize,
     previous: Option<usize>,
     entrance: usize,
     graphics: bool,
@@ -39,6 +41,18 @@ struct Cut {
     seed: u32,
     #[serde(skip)]
     geometry: glyph::Geometry,
+}
+
+impl Cut {
+    fn durations(&self) -> [f64; 2] {
+        timing::durations(
+            motion::ENTRANCES[self.entrance],
+            recipes::EXITS[self.exit],
+            (self.end - self.start) / 1_000_000.,
+            self.timing_characters,
+        )
+        .map(|seconds| seconds * 1_000_000.)
+    }
 }
 
 #[derive(Serialize)]
@@ -217,6 +231,7 @@ impl Plan {
                 duet,
                 glyphs,
                 shapes,
+                timing_characters: timing::character_count(text),
                 previous: None,
                 entrance: (look as usize / 31) % motion::ENTRANCES.len(),
                 graphics: false,
@@ -372,8 +387,11 @@ impl Plan {
         // retained lyric to a title/black frame while waiting for the next line.
         let outgoing = primary.and_then(|index| {
             let c = &self.cuts[index];
-            if !reduced && !c.morph && time - c.start < 420_000. {
-                c.previous.filter(|old| self.cuts[*old].exit != 0)
+            if !reduced && !c.morph {
+                c.previous.filter(|old| {
+                    let duration = self.cuts[*old].durations()[1];
+                    duration > 0. && time - c.start < duration
+                })
             } else {
                 None
             }
@@ -416,18 +434,20 @@ impl Plan {
             } - c.start;
             let duration = duration.max(1.);
             let elapsed = time - c.start;
-            let edge = (duration * 0.18).min(280_000.);
+            // Recipe timings use the actual vocal/line duration, not the
+            // retained visual tail. Match 09_render's 10 ms entrance floor.
+            let [in_duration, out_duration] = c.durations();
             // Morph owns the incoming glyphs; do not simultaneously fade and
             // translate their whole scene through a second entrance.
             let enter = if c.morph || is_outgoing {
                 1.
             } else {
-                (elapsed / edge).clamp(0., 1.)
+                (elapsed / in_duration.max(10_000.)).clamp(0., 1.)
             };
-            let exit = if retained {
+            let exit = if retained || out_duration <= 0. {
                 1.
             } else {
-                ((c.end - time) / edge).clamp(0., 1.)
+                ((c.end - time) / out_duration).clamp(0., 1.)
             };
             let progress = (elapsed / duration).clamp(0., 1.);
             let ease = 1. - (1. - enter).powi(4);
@@ -497,7 +517,7 @@ impl Plan {
             };
             let exit_p = if is_outgoing {
                 primary.map_or(0., |p| {
-                    ((time - self.cuts[p].start) / 420_000.).clamp(0., 1.)
+                    ((time - self.cuts[p].start) / out_duration.max(1e-6)).clamp(0., 1.)
                 })
             } else {
                 0.
@@ -764,6 +784,61 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 mod tests {
     use super::*;
     #[test]
+    fn recipe_timing_uses_vocal_duration_and_preserves_gaps_words_and_seek_replay() {
+        let mut p = Plan::new(&json!({"lines":[
+            {"text":"x","start":0,"duration":2_000_000,"words":[
+                {"text":"x","start":0,"duration":2_000_000}]},
+            {"text":"NEXT","start":8_000_000,"duration":2_000_000}
+        ]}))
+        .unwrap();
+        p.cuts[0].entrance = 16; // bounceBig
+        p.cuts[0].exit = 3; // shrink
+        p.cuts[0].graphics = false;
+        p.cuts[1].entrance = 0;
+        p.cuts[1].graphics = false;
+        assert_eq!(p.cuts[0].durations(), [950_000., 550_000.]);
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(500_000., false, &mut out);
+        assert!((out[7] - (1. - 0.5 / 0.95) * 0.6).abs() < 1e-12);
+        assert_eq!(out[HEADER], 0.25);
+        let before = out.clone();
+        for t in [2_000_000., 4_000_000., 7_999_999.] {
+            p.frame(t, false, &mut out);
+            assert_eq!(out[0], 0.);
+            assert_eq!(out[1], 1.);
+            assert_eq!(out[HEADER], 1.);
+            assert_eq!(out[p.stride], -1.);
+        }
+        for t in [8_000_000., 8_549_999.] {
+            p.frame(t, false, &mut out);
+            assert_eq!(out[0], 1.);
+            assert_eq!(out[p.stride], 0.);
+        }
+        p.frame(8_550_000., false, &mut out);
+        assert_eq!(out[p.stride], -1.);
+        p.frame(500_000., false, &mut out);
+        assert_eq!(out, before);
+    }
+
+    #[test]
+    fn reference_entrance_floor_handles_microsecond_phrases_without_nan_or_fake_word_time() {
+        let mut p = Plan::new(&json!({"lines":[
+            {"text":"A","start":0,"duration":1,"words":[
+                {"text":"A","start":0,"duration":1}]}
+        ]}))
+        .unwrap();
+        p.cuts[0].entrance = 1; // type
+        p.cuts[0].exit = 0;
+        let mut out = vec![0.; p.stride * SLOTS];
+        p.frame(5_000., false, &mut out);
+        assert!((out[7] - 0.3).abs() < 1e-12);
+        assert_eq!(out[HEADER], 1.);
+        assert!(out.iter().all(|v| v.is_finite()));
+        p.frame(10_000., false, &mut out);
+        assert_eq!(out[7], 0.);
+    }
+
+    #[test]
     fn graphic_masks_keep_timed_words_and_retained_scenes_and_clear_on_seek_or_reduced_motion() {
         let mut p = (0..100)
             .find_map(|seed| {
@@ -966,13 +1041,13 @@ mod tests {
             assert_eq!(out[60], 0.);
             assert_eq!(out[23], 1.);
         }
-        for t in [5_000_000., 5_210_000., 5_419_999.] {
+        for t in [5_000_000., 5_210_000., 5_299_999.] {
             p.frame(t, false, &mut out);
             assert_eq!(out[0], 1.);
             assert_eq!(out[p.stride], 0.);
             assert_eq!(out[p.stride + 60], 1.);
         }
-        p.frame(5_420_000., false, &mut out);
+        p.frame(5_300_000., false, &mut out);
         assert_eq!(out[p.stride], -1.);
         p.frame(5_000_000., true, &mut out);
         assert_eq!(&out[20..33], &recipes::Recipe::default().item);

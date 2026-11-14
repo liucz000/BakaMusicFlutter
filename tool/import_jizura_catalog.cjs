@@ -187,4 +187,22 @@ for(const [width,height] of [[font*7.6,font*1.18],[font*3.2,font*2.6],[font*.6,f
 }
 J.measure=actualMeasure;
 fs.writeFileSync(path.join(path.dirname(output),'graphics-fixtures.json'),'[\n'+graphics.map(c=>JSON.stringify(c)).join(',\n')+'\n]\n');
+// Execute the actual planner closure, including registered recipe overrides.
+// Do not duplicate the timing formulas in the oracle.
+const planner=fs.readFileSync(path.join(root,'src/08_planner.js'),'utf8');
+const timingBody=/const durs = \(en2, ex2\) => \{([\s\S]*?)\n      \};/.exec(planner)?.[1];
+if(!timingBody)throw Error('Reference planner durs closure not found');
+const timingFactory=vm.runInContext('(dur,nn)=>(en2,ex2)=>{'+timingBody+'}',context);
+const timing=[];
+for(const enter of [...nativeRecipes.enter,...nativeGlyphs,...nativeGraphics])
+for(const exit of nativeRecipes.exit) for(const duration of [1e-6,.03,.1,.3,.7,1.5,4,20])
+for(const characters of [0,1,8,32,256,2048]) {
+  timing.push({enter,exit,duration,characters,values:timingFactory(duration,characters)(enter,exit)});
+}
+const timingText=['','A B\nC','夜空に咲く花','e\u0301','👩‍🚀','\ufeffA\u0085B',
+  '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff',
+  'لا\u200cنهائي','A'.repeat(2048)].map(text=>({text,characters:[...text.replace(/\s+/g,'')].length}));
+fs.writeFileSync(path.join(path.dirname(output),'timing-fixtures.json'),
+  '{"source":"src/08_planner.js:durs","durations":[\n'+timing.map(c=>JSON.stringify(c)).join(',\n')+
+  '\n],"text":'+JSON.stringify(timingText)+'}\n');
 console.log(JSON.stringify({total: result.total, groups, output}));

@@ -1,5 +1,62 @@
 # Real-time PV player
 
+## Delivery scope (2026-11-15)
+
+The agreed scope is a useful set of major effects, not a complete JIZURA port.
+Keep the current variety of entrances, exits, glyph deformation, masks, cameras
+and beat response. Do not reduce it to a small fixed set of combinations or a
+single palette per song. Flips, strong shakes and glitch flashes remain spaced
+and cannot stack multiple intense channels on the same phrase.
+
+The 66 registered numerical definitions are the current effect scope; they are
+not 66 independently device-verified styles. Earlier full-catalog inventory and
+pending counts below are historical port accounting, not release requirements.
+Additional effect packs, the reference editor/export pipeline and exhaustive
+reference parity are deferred. Finish timing, continuity and validation instead.
+
+### Effect timing
+
+Rust now applies the reference planner's recipe-specific entrance/exit duration
+rules to actual vocal/line lengths. Long retained instrumental tails do not slow
+the entrance down. Incoming/outgoing durations share at most 92% of a phrase;
+rendering retains the reference's 10 ms entrance floor for very short phrases.
+Typewriter timing counts ECMAScript non-whitespace Unicode code points, while
+painting and matching continue to preserve shaped grapheme clusters.
+
+The primary scene stays visible after its vocal end until its replacement.
+Outgoing effects start at replacement and use their own recipe duration; a cut
+exit leaves immediately. Source word/vocal timestamps are unchanged. Shared-glyph
+morphing keeps the existing 420 ms duration, independent of this recipe timing.
+
+### Closeout validation
+
+- `cargo test -p baka-ffi realtime_pv --lib`: 26 passed on Windows. Includes
+  14,976 timing cases from the executed upstream planner and nine Unicode count
+  cases, retained gaps, outgoing boundaries, microsecond phrases and seek replay.
+  Regenerating the timing fixture from the pinned reference matches byte-for-byte.
+- Updated host DLL: 86 Flutter regressions passed across `realtime_pv_test.dart`,
+  `player_screen_awake_test.dart`, `player_landscape_test.dart` and
+  `home_discovery_dock_test.dart`. All current definitions paint through real FFI;
+  sampled intermediate and glass-control captures were inspected on the host.
+- Targeted Flutter analysis and `node --check` passed. Apple source ABI still
+  checks 52 production symbols; this does not establish Apple linking/device
+  support. Clippy completes with 56 existing diagnostics, none in this change.
+  Generic quality scanning retains the planner/glyph file-length warnings.
+- Connected ARM64 Android 17/API 37 native executable: 26 PV tests passed
+  (0.76 seconds). The temporary executable was removed. This tests native CPU/C
+  ABI behavior, not the Flutter app's actual playback or sustained frame pacing.
+- Shared `D:\flutter` release build passed. The final testing package is
+  `artifacts/realtime-pv/BakaMusic-PV-final-arm64-v8a.apk`, 23,470,735 bytes,
+  SHA-256 `36d98c437cb0618a728d5ba83900972d067c5dead32489a79a2ec8293ea73fd0`.
+  All five native libraries are arm64 ELF machine 183; PV/JNI symbols are present
+  and loadable native segments match this release build.
+
+Evidence is under ignored `artifacts/realtime-pv-finish/`. Full-song device
+listening across fast/slow songs, word/line lyrics and long instrumentals, real
+screen/orientation behavior, synchronization, thermal/frame pacing and Apple
+build/device checks remain manual acceptance work. The current implementation
+closeout does not claim those checks or exhaustive JIZURA parity are complete.
+
 Select **Settings → Player appearance → Player style → Live PV**, or use the
 player's settings panel. The selection is shared by local and online playback.
 Opening this style requests landscape; closing the player or choosing another
