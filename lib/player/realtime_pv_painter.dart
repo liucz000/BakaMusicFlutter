@@ -315,7 +315,9 @@ class RealtimePvPainter extends CustomPainter {
         text.shapeBoxes.isNotEmpty &&
         direction != TextDirection.rtl &&
         (morph < 1 ||
-            frame[offset + 60] == 1 ||
+            // Only scatter needs individual exit transforms. Stretch's three
+            // trails otherwise replay the whole shaped paragraph per glyph.
+            (frame[offset + 60] == 1 && cut.exit == 6) ||
             cut.hold == 1 ||
             cut.hold == 4 ||
             frame[offset + 25].abs() > .00001 ||

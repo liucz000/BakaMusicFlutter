@@ -427,7 +427,9 @@ impl Plan {
             }
             let retained = primary == Some(index);
             let is_outgoing = outgoing == Some(index);
-            let duration = if retained {
+            // An outgoing foreground inherits its retained scene clock. Using
+            // the vocal end here rewinds drift/breathe/wave after an interlude.
+            let duration = if retained || is_outgoing {
                 c.scene_end.unwrap_or(c.end)
             } else {
                 c.end
@@ -783,6 +785,47 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stretch_exit_does_not_rewind_retained_hold_motion_after_an_interlude() {
+        for hold in [2, 3, 4] {
+            // drift, breathe, per-glyph wave
+            let mut p = Plan::new(&json!({"lines":[
+                {"text":"old lyric","start":0,"duration":1_000_000},
+                {"text":"NEXT","start":5_000_000,"duration":1_000_000}
+            ]}))
+            .unwrap();
+            p.cuts[0].hold = hold;
+            p.cuts[0].exit = 5; // stretch
+            p.cuts[1].morph = false;
+            let mut out = vec![0.; p.stride * SLOTS];
+            p.frame(4_999_999., false, &mut out);
+            let before = out.clone();
+            p.frame(5_000_000., false, &mut out);
+            assert_eq!(out[p.stride + 60], 1.);
+            // Stretch starts at identity. Both whole-run tracking/size/drift
+            // and per-glyph wave must continue from the last retained frame.
+            for k in [2, 20, 21, 22, 23, 25] {
+                assert!(
+                    (out[p.stride + k] - before[k]).abs() < 1e-5,
+                    "hold={hold}, header={k}: {} -> {}",
+                    before[k],
+                    out[p.stride + k]
+                );
+            }
+            for k in 0..p.cuts[0].shapes.len() * glyph::WIDTH {
+                assert!(
+                    (out[p.stride + p.motion_offset + k] - before[p.motion_offset + k]).abs()
+                        < 1e-5,
+                    "hold={hold}, glyph field={k}"
+                );
+            }
+            let at_boundary = out.clone();
+            p.frame(5_200_000., false, &mut out);
+            p.frame(5_000_000., false, &mut out);
+            assert_eq!(out, at_boundary);
+        }
+    }
+
     #[test]
     fn recipe_timing_uses_vocal_duration_and_preserves_gaps_words_and_seek_replay() {
         let mut p = Plan::new(&json!({"lines":[

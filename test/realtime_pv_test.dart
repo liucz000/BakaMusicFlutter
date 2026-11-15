@@ -102,6 +102,73 @@ void main() {
     expect(() => model.frame(Duration.zero, reduced: true), throwsStateError);
   });
 
+  test(
+    'stretch exit trails keep paragraph drawing bounded for a long line',
+    () {
+      final lines = [
+        LyricLine(
+          startTime: Duration.zero,
+          text: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz',
+          lineDuration: const Duration(seconds: 1),
+        ),
+        LyricLine(
+          startTime: const Duration(seconds: 2),
+          text: '1234',
+          lineDuration: const Duration(seconds: 2),
+        ),
+      ];
+      RealtimePvModel? selected;
+      for (var seed = 0; seed < 1000; seed++) {
+        final candidate = RealtimePvModel(
+          lines: lines,
+          seed: 'stretch-budget-$seed',
+          duration: const Duration(seconds: 5),
+        );
+        if (candidate.cuts.first.exit == 5 && candidate.cuts.first.hold == 0) {
+          selected = candidate;
+          break;
+        }
+        candidate.dispose();
+      }
+      expect(selected, isNotNull);
+      final model = selected!;
+      addTearDown(model.dispose);
+      final position = ValueNotifier(Duration.zero);
+      addTearDown(position.dispose);
+      final painter = RealtimePvPainter(
+        model: model,
+        position: position,
+        title: 'Stretch regression',
+        direction: TextDirection.ltr,
+        reduced: false,
+        translation: false,
+        romanization: false,
+      );
+      addTearDown(painter.dispose);
+      for (final ms in [1999, 2050, 2150, 2280, 2300, 2050]) {
+        position.value = Duration(milliseconds: ms);
+        final canvas = TestRecordingCanvas();
+        painter.paint(canvas, const Size(844, 390));
+        if (ms > 2000 && ms < 2300) {
+          expect(
+            model.frame(position.value, reduced: false)[model.stride + 60],
+            1,
+          );
+        }
+        final paragraphs = canvas.invocations
+            .where((call) => call.invocation.memberName == #drawParagraph)
+            .length;
+        expect(paragraphs, greaterThan(0));
+        expect(
+          paragraphs,
+          lessThan(40),
+          reason: 'At $ms ms: no per-glyph trail replay',
+        );
+        expect(canvas.getSaveCount(), 0);
+      }
+    },
+  );
+
   testWidgets(
     'geometry upload changes masked glyph motion while preserving word timing',
     (tester) async {

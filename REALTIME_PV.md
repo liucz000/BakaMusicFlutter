@@ -74,6 +74,33 @@ surface and a light glass rim, without the dark drop shadow. Controls adapt thei
 The home dock keeps its existing default surface settings.
 The style selector has no explanatory subtitle.
 
+## Stretch exit smoothness fix (2026-11-15)
+
+Whole-run exits no longer unconditionally enter the per-glyph painting path.
+Stretch still keeps its scale/squash and three trails, but paints the shaped run
+as a whole unless a glyph hold, tracking or morph actually requires individual
+glyphs. Scatter continues to use individual exit transforms. This avoids
+replaying a clipped paragraph for every glyph of every trail; slice/glitch bands
+also benefit when no glyph transform is needed. Source recipe curves are unchanged.
+
+An outgoing foreground now keeps the same retained scene duration used just
+before replacement. Previously, after an instrumental, its hold clock clamped
+back to the vocal end, jumping breathe/tracking/wave motion at exit start.
+Word/vocal timing and recipe exit duration remain unchanged.
+
+Regressions cover a long-line paragraph draw budget across stretch exit and
+backward seeking, plus retained drift/breathe/wave continuity at the replacement
+boundary. Each regression fails with its corresponding old behavior restored.
+Windows validation: 27 Rust PV tests and 87 Flutter regressions pass; targeted
+analysis and the 52-symbol Apple source ABI check pass. These checks demonstrate
+continuity and reduced draw commands, not a physical-device frame-rate result.
+Connected ARM64 Android native testing also passes all 27 PV tests (0.80 s).
+The shared arm64 release build and native-segment/ABI audit pass. Repair package:
+`artifacts/realtime-pv/BakaMusic-PV-stretch-fix-arm64-v8a.apk` (23,470,735 bytes),
+SHA-256 `115e97cd7794e9bb6fa712b825deb3fdaa7d26110630a02e6b3caa03432a1148`.
+All five packaged native libraries are arm64. On-device Flutter observation of
+the reported transition remains to be confirmed with this package.
+
 ## Lyric decision
 
 Keep timed words. Do not flatten the source document into line-only lyrics.
