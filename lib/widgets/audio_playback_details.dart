@@ -42,8 +42,8 @@ Future<void> showAudioPlaybackDetails(
   ),
 );
 
-/// Separates source facts, intermediate PCM, observed sink configuration and
-/// unverified physical output. Polling exists only while this sheet is visible.
+/// Shows source, decoded PCM and observed system input facts.
+/// Polling exists only while this sheet is visible.
 class AudioPlaybackDetails extends StatefulWidget {
   const AudioPlaybackDetails({
     super.key,
@@ -265,31 +265,9 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
                   _row(tr('输入格式'), '${native['inputMime']}'),
                 if (_number(info['pcmChannels']) > 0)
                   _row(
-                    tr('中间 PCM'),
+                    tr('解码输出'),
                     '${channels(info['pcmChannels'])} · ${info['pcmBits'] ?? '—'} bit',
                   ),
-                _row(
-                  tr('声道布局'),
-                  tr(switch (info['layoutEvidence']) {
-                    'provider-declared' => '音源声明',
-                    'codec-default' => '格式默认',
-                    _ => '尚未确认',
-                  }),
-                ),
-                _row(tr('空间音效'), tr('实际输出尚未确认')),
-                if (sessionOutput) _note(tr('输出信息来自系统音频会话，不代表当前音轨的独立声道输出。')),
-                if (native['spatializerAvailable'] != null)
-                  _row(
-                    tr('系统空间音效开关'),
-                    tr(
-                      native['spatializerEnabled'] == true ? '空间化开启' : '空间化关闭',
-                    ),
-                  ),
-                if (ready &&
-                    native['sinkEncoding'] == 2 &&
-                    _number(info['pcmBits'] ?? info['sourceBits']) > 16)
-                  _note(tr('当前系统接收 16 bit 音频，已转换精度。')),
-                _note(tr('系统接收参数不代表扬声器的实际输出；多声道音源也不等同于 7.1.4 空间播放。')),
               ],
             ),
           ),
@@ -343,15 +321,6 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
           ),
         ),
       ],
-    ),
-  );
-
-  Widget _note(String text) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );
 

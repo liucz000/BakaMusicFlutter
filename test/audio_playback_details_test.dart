@@ -199,7 +199,7 @@ void main() {
     }
   }
   testWidgets(
-    '12 channels and spatializer capabilities never imply spatial proof',
+    'technical details show measured audio facts without spatial placeholders',
     (tester) async {
       final source = ValueNotifier<Map<String, dynamic>>({
         'codec': 'vorbis',
@@ -239,8 +239,12 @@ void main() {
       await tester.tap(find.text('技术信息'));
       await tester.pumpAndSettle();
       expect(find.text('2 声道 · 24 bit'), findsOneWidget);
-      expect(find.text('实际输出尚未确认'), findsOneWidget);
-      expect(find.text('当前系统接收 16 bit 音频，已转换精度。'), findsOneWidget);
+      expect(find.text('实际输出尚未确认'), findsNothing);
+      expect(find.text('声道布局'), findsNothing);
+      expect(find.text('空间音效'), findsNothing);
+      expect(find.text('系统空间音效开关'), findsNothing);
+      expect(find.text('解码输出'), findsOneWidget);
+      expect(find.text('当前系统接收 16 bit 音频，已转换精度。'), findsNothing);
       source.value = {};
       await tester.pump();
       expect(find.textContaining('12 声道'), findsNothing);
@@ -290,7 +294,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('AVPlayer'), findsOneWidget);
       expect(find.text('系统解码器'), findsNothing);
-      expect(find.text('输出信息来自系统音频会话，不代表当前音轨的独立声道输出。'), findsOneWidget);
+      expect(find.text('输出信息来自系统音频会话，不代表当前音轨的独立声道输出。'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       source.dispose();
     },
