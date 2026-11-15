@@ -197,7 +197,7 @@ cargo test --workspace --locked
 python -m unittest discover -s scripts -p "test_*.py"
 ```
 
-部分原生验收测试依赖在线服务或外部工具。主机测试通过不能替代目标设备上的验证。
+插件通过外部安装。仓库不再附带过时的平台脚本及其在线验收测试；主机测试不能替代目标设备验证。
 
 ## 项目结构
 

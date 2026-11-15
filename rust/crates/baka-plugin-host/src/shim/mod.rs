@@ -5,8 +5,7 @@
 //!
 //! # The inventory
 //!
-//! What the six harvested scripts in `reference/harvested/lx-plugins/` need
-//! (surveyed by grepping every `require` and every namespaced call):
+//! Compatibility modules available to externally installed scripts:
 //!
 //! | JS the scripts use | Shim | Notes |
 //! |---|---|---|
@@ -33,8 +32,8 @@
 //!
 //! # The loader contract is not a shim
 //!
-//! The harvested scripts are the baka-plugins *serving variants*: the server
-//! prepends `UPDATE_URL` plus a generated `requestMusicUrl` to each script.
+//! A serving endpoint may prepend `UPDATE_URL` and a generated
+//! `requestMusicUrl` to an externally installed script.
 //! That injection lives on [`crate::PluginHost::load_script_with_prelude`],
 //! not here — it is a load-time contract of the scripts, with the caller
 //! choosing the source configuration.

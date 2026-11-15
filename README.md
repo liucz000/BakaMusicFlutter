@@ -242,8 +242,8 @@ From the repository root, run build and packaging script tests with:
 python -m unittest discover -s scripts -p "test_*.py"
 ```
 
-Some native acceptance tests use live services or external tooling. Host tests
-do not replace checks on a target device.
+Plugins are installed externally. Retired provider scripts and their live-service
+acceptance tests are not bundled. Host tests do not replace target-device checks.
 
 ## Project structure
 

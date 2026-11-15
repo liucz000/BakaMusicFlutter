@@ -1,8 +1,7 @@
 //! The JS-side shims, evaluated once per plugin context before the script.
 //!
-//! Everything here exists because one of the six harvested scripts calls it.
-//! The inventory (see `shim/mod.rs`) is the audit trail; if a shim stops
-//! having a user, remove it together with its caller.
+//! Compatibility helpers for externally installed scripts. The inventory
+//! in `shim/mod.rs` describes the supported module surface.
 //!
 //! # The whole file is one IIFE, and that is load-bearing
 //!

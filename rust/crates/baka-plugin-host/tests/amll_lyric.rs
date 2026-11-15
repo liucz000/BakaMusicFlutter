@@ -74,44 +74,6 @@ async fn native_parser_through_plugin_boundary() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "live QQ endpoint smoke test"]
-async fn qq_live_lyrics_decode_and_parse() {
-    let host = PluginHost::new("qq").await.unwrap();
-    let source = include_str!("../../../../reference/harvested/lx-plugins/qq.js");
-    host.load_script_from(source, "https://music.cwo.cc.cd/plugins/qq.js")
-        .await
-        .unwrap();
-    let results = host
-        .call_entry(
-            "search",
-            &[
-                serde_json::json!("晴天"),
-                serde_json::json!(1),
-                serde_json::json!("music"),
-            ],
-        )
-        .await
-        .unwrap();
-    let track = results["data"][0].clone();
-    assert!(track.is_object(), "no search results");
-    let lyric = host.call_entry("getLyric", &[track]).await.unwrap();
-    assert_eq!(lyric["decryptBackend"], "rust");
-    assert!(lyric["parseError"].is_null(), "{}", lyric["parseError"]);
-    let lines = lyric["parsedLines"].as_array().unwrap();
-    assert!(lines.len() > 10, "lyric result: {lyric}");
-    let timed = lines
-        .iter()
-        .filter(|line| line["hasWordTimeline"] == true)
-        .count();
-    assert!(timed > 0, "QQ song should have word timing");
-    println!(
-        "QQ live decoded {} lyric lines, {} word-timed",
-        lines.len(),
-        timed
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn simple_lyric_does_not_load_desktop_bundle() {
     let host = PluginHost::new("native-fixture").await.unwrap();
     host.load_script("module.exports={getLyric:async()=>({rawLrc:'[00:01.00]hello'})};")
