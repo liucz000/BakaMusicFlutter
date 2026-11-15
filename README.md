@@ -84,6 +84,13 @@ Third-party components retain their own licenses; see [License](#license).
   motion pattern across background styles and reduced-motion support.
 - Playback quality preferences, queue controls, sleep timer and background
   playback with system media controls.
+- Spatial Pro (`atmos_pro` / Galaxy 7.1.4) preserves supported source channels.
+  Channel count alone does not establish speaker placement or spatial output.
+  Native Vorbis PCM seeking counts decoded frames after its initial Ogg granule
+  anchor, keeping playback continuous across pages with granule drift.
+  A 2026-11-16 Android 17/API 37 device test of a Galaxy 7.1.4 CDN source
+  retained 12-channel input and AudioTrack configuration through pause and a
+  120-second seek; this does not verify physical spatial speaker output.
 - DTS:X source quality appears below Dolby. Supported DTS UHD sources use the
   native Rust decoder and bounded PCM streaming with discrete 5.1 / 5.1.4
   output. Actual surround playback depends on the platform and output route.

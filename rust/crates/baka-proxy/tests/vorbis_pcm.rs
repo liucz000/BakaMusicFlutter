@@ -140,6 +140,46 @@ async fn unknown_layout_is_disclosed_and_seek_is_byte_exact() {
     exercise(FIXTURE.to_vec(), true, false, None).await;
     exercise(FIXTURE.to_vec(), false, true, None).await;
 }
+
+#[tokio::test]
+async fn page_granule_drift_does_not_interrupt_continuous_pcm_after_seek() {
+    // A later page's granule can differ from the decoded frame cursor. Keep
+    // packet data, serial and EOS intact, with a valid CRC, so both sequential
+    // decoding and the seeked response must produce the same audio bytes.
+    let mut bytes = FIXTURE.to_vec();
+    let mut start = 0;
+    for page in 0..=5 {
+        let segments = bytes[start + 26] as usize;
+        let size = 27
+            + segments
+            + bytes[start + 27..start + 27 + segments]
+                .iter()
+                .map(|b| *b as usize)
+                .sum::<usize>();
+        if page == 5 {
+            let gp = u64::from_le_bytes(bytes[start + 6..start + 14].try_into().unwrap());
+            bytes[start + 6..start + 14].copy_from_slice(&(gp + 1).to_le_bytes());
+            bytes[start + 22..start + 26].fill(0);
+            let crc = bytes[start..start + size]
+                .iter()
+                .fold(0u32, |mut crc, byte| {
+                    crc ^= u32::from(*byte) << 24;
+                    for _ in 0..8 {
+                        crc = if crc & 0x80000000 != 0 {
+                            (crc << 1) ^ 0x04c11db7
+                        } else {
+                            crc << 1
+                        };
+                    }
+                    crc
+                });
+            bytes[start + 22..start + 26].copy_from_slice(&crc.to_le_bytes());
+        }
+        start += size;
+    }
+    exercise(bytes, false, false, None).await;
+}
+
 async fn exercise(bytes: Vec<u8>, declared: bool, compatibility: bool, output: Option<String>) {
     let origin = server(bytes, false).await;
     let proxy = MediaProxy::start().await.unwrap();
@@ -185,11 +225,19 @@ async fn exercise(bytes: Vec<u8>, declared: bool, compatibility: bool, output: O
             assert_eq!(&frame[..3], &frame[3..]);
         }
     }
+    let rate = u32::from_le_bytes(full[24..28].try_into().unwrap()) as usize;
+    let align = u16::from_le_bytes(full[32..34].try_into().unwrap()) as usize;
     for (a, b) in [
         (0, 67),
         (43, 79),
         (69, 577),
         (full.len() / 2 + 7, full.len() / 2 + 987),
+        // Span several pages after a seek; a tiny range can end before the
+        // next page granule exposes a discontinuous decoder cursor.
+        (
+            full.len() / 2 + 7,
+            (full.len() / 2 + rate * align * 4).min(full.len() - 1),
+        ),
         (full.len() - 603, full.len() - 1),
     ] {
         let response = client
@@ -199,10 +247,10 @@ async fn exercise(bytes: Vec<u8>, declared: bool, compatibility: bool, output: O
             .await
             .unwrap();
         assert_eq!(response.status(), 206);
-        assert_eq!(
-            &response.bytes().await.unwrap()[..],
-            &full[a..=b],
-            "range {a}-{b}"
+        let bytes = response.bytes().await.unwrap();
+        assert!(
+            bytes.as_ref() == &full[a..=b],
+            "range {a}-{b} differs from sequential PCM"
         );
     }
     if let Some(output) = output {

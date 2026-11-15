@@ -300,6 +300,8 @@ pub(super) async fn stream(
             layout.source_total,
         );
         if let Err(error) = decode(reader, &layout, start, end, &sender) {
+            #[cfg(debug_assertions)]
+            eprintln!("Vorbis PCM stream [{start}-{end}] failed: {error}");
             let _ = sender.blocking_send(Err(error));
         }
     });
@@ -335,6 +337,11 @@ fn decode(
     let target = (cursor - HEADER) / layout.align();
     let seek = target.saturating_sub(u64::from(layout.rate) * 2);
     let mut sequential = 0u64;
+    // Anchor once after preroll. Later Ogg page granules can disagree with
+    // decoded packet lengths (observed in Galaxy 7.1.4); re-anchoring every
+    // packet turns otherwise continuous PCM into a gap at a page boundary.
+    // Count decoded frames after the anchor, as for sequential playback.
+    let mut seek_position = None;
     if seek > 0 {
         decoder.seek_absgp_pg(seek).map_err(io::Error::other)?;
     }
@@ -358,6 +365,8 @@ fn decode(
         }
         let sample_start = if seek == 0 {
             sequential
+        } else if let Some(position) = seek_position {
+            position
         } else {
             let Some(gp) = decoder.get_last_absgp() else {
                 continue;
@@ -365,6 +374,7 @@ fn decode(
             gp.checked_sub(frames as u64)
                 .ok_or_else(|| io::Error::other("Invalid Vorbis granule"))?
         };
+        seek_position = Some(sample_start + frames as u64);
         sequential += frames as u64;
         let packet_start = HEADER + sample_start * layout.align();
         let packet_end =
