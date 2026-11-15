@@ -481,7 +481,7 @@ fn workspace_revocation_cancels_native_audio_preparation_before_response_headers
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut bytes = [0; 4096];
-        socket.read(&mut bytes).unwrap();
+        assert!(socket.read(&mut bytes).unwrap() > 0);
         seen_tx.send(()).unwrap();
         release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         let _ = socket
