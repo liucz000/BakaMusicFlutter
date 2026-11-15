@@ -175,6 +175,73 @@ rejects the withdrawn painter (58 distinct shaped paragraphs against a limit of
 recovery APK hash was rechecked. Android animated playback after recovery and
 Apple rendering remain unverified.
 
+## Ink-fragment diagnosis (2026-11-15; no production rendering change)
+
+ADB captured the current NEON player paused at 2657 ms. The first-line `beyond`
+`y` has a separated bottom fragment. The installed APK SHA-256 equals the
+performance build recorded above, confirming this is the restored build rather
+than the withdrawn transparent-span build. Reading the screen/session and font
+files did not change playback. The screenshot is kept locally at
+`artifacts/realtime-pv-diagnosis/device-current.png`.
+
+Two defects share the existing `_glyph` strategy: draw the entire shaped
+paragraph through a per-character selection rectangle, then independently move
+that rectangle. A selection rectangle describes layout advances/font metrics,
+not ownership of outline pixels:
+
+- Vertical selection boxes overlap adjacent lines. With device Roboto instantiated
+  at weight 900, 138 px text has 182.001 px selection height but 163 px line spacing.
+  For the complete `We go higher higher higher` probe, the first `g` contributes
+  205 + 197 visible outline pixels to next-line `h`/`e` boxes; another `g`
+  contributes 402 pixels to a next-line `g` box. They are repainted and then move
+  with unrelated letters, producing duplicated, detached descender fragments.
+- Horizontal advances can exclude outline pixels due to kerning/overhang and
+  anti-aliasing. In the same complete phrase, one visible `W` edge pixel belongs
+  to the neighbouring `e` selection box. `y`, `j`, `k` and other overhanging
+  outlines also cross advance boundaries; the exact affected set depends on
+  font, size and neighbouring letters. This explains why all letters are not
+  affected uniformly. Expanding every crop would capture still more foreign ink.
+
+For the currently displayed complete NEON sentence, the production sizing rule
+reduces font size to 110.061 px. Selection height is 145.154 px against 130 px
+line spacing: first-line `beyond`'s `y` contributes 121 + 56 visible outline pixels
+inside the next-line `a`/`n` selection boxes. Its side edges also cross its own
+advance boundary by a few pixels. This is a concrete source of the duplicate
+bottom fragment seen in the device screenshot.
+
+The opt-in `tool/diagnostics/realtime_pv_ink_test.dart` loads an explicit real font,
+checks all 52 Latin letters, attributes outlines in three complete reported
+phrases, and captures 30 consecutive wave frames per phrase. Attribution uses
+standalone Latin outlines positioned at the full paragraph's shaped advances
+and baselines; it first requires their reconstructed coverage to match the
+whole shaped paragraph (zero pixels differing by more than 4 alpha units in all
+three probes). This restricted diagnostic is not a general-purpose per-character
+renderer, and does not justify changing production shaping/ligatures.
+
+The pre-optimization painter from `7a0dfb0^`, recreated on every frame, and the
+current retained painter produce identical pixels in all 90 host frames using
+the device font. The Rust frame change only extracts the same primary lookup;
+its motion/clip math is unchanged. Thus the crop mechanism predates that
+performance commit; these checks do not establish why it first became noticeable
+after optimization or rule out additional Android/backend/cache interactions.
+A full older-APK/device A/B has not been performed. Captures are host raster
+results; only the current screen and installed APK hash are direct device proof.
+
+Reproduction (Windows shared Flutter SDK): pull the device's
+`/system/fonts/Roboto-Regular.ttf`, instantiate its `wght` axis at 900 with
+fontTools, then run:
+
+```powershell
+D:/flutter/bin/flutter.bat test tool/diagnostics/realtime_pv_ink_test.dart --no-pub --dart-define=pv.qaFont=artifacts/realtime-pv-diagnosis/Roboto-Black.ttf --dart-define=pv.qaDirectory=artifacts/realtime-pv-diagnosis/current
+```
+
+Outputs: `report.json` (alphabet crop loss and selected effects), `ownership.json`
+(verified outline attribution), and complete-scene PNG sequences. Diagnostic
+execution and targeted analysis pass. Production sources remain unchanged.
+The original ink bug stays open. A safe correction must separate glyph ink
+ownership while retaining whole-context shaping; neither arbitrary rectangle
+inflation nor the reverted per-character transparent-span reshaping qualifies.
+
 ## Lyric decision
 
 Keep timed words. Do not flatten the source document into line-only lyrics.
