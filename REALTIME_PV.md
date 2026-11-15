@@ -145,35 +145,35 @@ existing PV/JNI exports are present, and native loadable segments match this
 release build. Clippy completes with five existing diagnostics, none in PV;
 generic Rust quality scanning retains the existing planner/glyph length warnings.
 
-## Glyph ink ownership fix (2026-11-15)
+## Recovery from glyph-isolation regression (2026-11-15)
 
-The reported detached `y` descenders and split/duplicated `W`/`g` strokes are
-rendering bugs, not intentional deformation. The previous glyph path repainted
-the complete paragraph through a selection rectangle. Those rectangles describe
-layout advances rather than actual ink: an overhang could be cut off or a stroke
-from another glyph/line could be captured and moved with the wrong glyph.
+The paint-isolated transparent-span approach in `d624992` is withdrawn. On the
+user's Android device, complete NEON phrases lost halves of characters and
+flickered during animation. The isolated-glyph host snapshots and geometry
+checks did not cover that complete-sentence/device behavior and were insufficient
+to call the change fixed. Their targeted test is removed with that implementation.
 
-Animated glyphs now paint a full-context paragraph with only the selected UTF-16
-grapheme range visible; the remaining text retains layout but is transparent.
-The paragraph is not shortened or laid out as a standalone letter. Base/bright
-variants are cached lazily by the active scene, shared when their ink is equal,
-and disposed with it. No text-sized selection rectangle cuts the ink. Recipe
-reveal clips, transforms, glyph replacements, filters and native timing remain.
-Completed glyph highlights include their ink overhangs; partial fills clip in
-the horizontal singing direction without chopping descenders vertically.
+Production sources are restored exactly to `7a0dfb0`, preserving its performance
+caches, native scene lookup and stretch-exit continuity fixes. Use the verified
+`artifacts/realtime-pv/BakaMusic-PV-performance-arm64-v8a.apk` to recover, SHA-256
+`35e014476d3f96f9ae1f578459e8020875c03b500ccda45683809e2cea9abe69`.
+This is the existing known-readable performance build, not a newly device-tested
+rendering fix. The smaller original W/y/g clipping/fragment problem remains open.
+Do not reintroduce transparent per-character paragraph variants as a fix.
 
-Validation: 89 Flutter regressions pass, including a real-FFI one-visible-glyph
-fixture with Arial Bold and multiline `Wy gy / We go higher / higher higher`.
-Six W/y/g samples match isolated-ink reference renders (one-channel rounding
-tolerance), and their shaped positions match the complete original paragraph.
-Restoring the old painter makes the six ownership checks fail. Existing core
-effects, complex graphemes/RTL fallback, morph/seek, controls and performance
-regressions pass. Targeted analysis and the unchanged 53-symbol Apple source ABI
-check pass. Host renders are not device proof for the user's NEON playback.
-The shared arm64 release build and ABI/native-segment checks pass. Test package:
-`artifacts/realtime-pv/BakaMusic-PV-glyph-ink-fix-arm64-v8a.apk`, 23,474,831 bytes,
-SHA-256 `ad06ab4dba297e0aa6e98670a0bfdc908dfd0b6459f1c0a1c16d3c5e07b1d990`.
-All five packaged native libraries are arm64; the existing 53-symbol ABI is unchanged.
+A new full-sentence regression uses both reported NEON phrases with timed fills,
+per-glyph wave, entry/hold/replacement and backward seek. It requires reusing the
+same shaped runs instead of a separate transparent-span paragraph for each
+character. This is a structural regression guard, not proof of Android pixel
+parity. Any future ink fix needs complete-scene font/ligature/highlight coverage
+and Android animated playback evidence before being described as device-fixed.
+
+Recovery validation: 89 Flutter regression tests pass, targeted Flutter analysis
+is clean, and the source ABI check passes all 53 symbols. The new sentence guard
+rejects the withdrawn painter (58 distinct shaped paragraphs against a limit of
+8 at 1200 ms). Production directories match `7a0dfb0` exactly; the archived
+recovery APK hash was rechecked. Android animated playback after recovery and
+Apple rendering remain unverified.
 
 ## Lyric decision
 

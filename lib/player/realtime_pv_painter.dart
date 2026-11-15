@@ -356,7 +356,6 @@ class RealtimePvPainter extends CustomPainter {
             0,
             frame[offset + 15],
             frame[offset + 19] * oldSize,
-            highlightIndex: i,
           );
         }
       }
@@ -583,13 +582,10 @@ class RealtimePvPainter extends CustomPainter {
     final substituteOrigin = substitute == null
         ? null
         : rect.center - Offset(substitute.width / 2, substitute.height / 2);
-    final font = text.main.text!.style!.fontSize!;
     final bounds = substitute == null
-        ? rect.inflate(font * .5)
+        ? rect
         : rect.expandToInclude(substituteOrigin! & substitute.size);
-    // Selection boxes describe advances, not ink. Draw a paint-isolated range
-    // of the complete shaped paragraph so overhangs/descenders stay with their
-    // glyph and neighbouring lines cannot leak through a rectangular crop.
+    // Clip shaped runs before the filtered layer; no per-character reshaping.
     canvas.saveLayer(
       bounds.inflate(blur * 3 + 2),
       Paint()
@@ -603,6 +599,7 @@ class RealtimePvPainter extends CustomPainter {
     );
     // Replacement glyphs use their own advance instead of being cropped to
     // narrow source letters. Both painters remain cached per shaped scene.
+    if (substitute == null) canvas.clipRect(rect);
     if (glyphClip != null) {
       final font = text.main.text!.style!.fontSize!;
       canvas.clipRect(
@@ -617,7 +614,7 @@ class RealtimePvPainter extends CustomPainter {
     if (substitute != null) {
       substitute.paint(canvas, substituteOrigin!);
     } else {
-      text.isolated(highlightIndex!).$1.paint(canvas, origin);
+      text.main.paint(canvas, origin);
     }
     if (frame != null && substitute == null) {
       _highlight(
@@ -644,15 +641,6 @@ class RealtimePvPainter extends CustomPainter {
     final boxes = glyphIndex == null
         ? text.highlights
         : text.shapeHighlights[glyphIndex];
-    if (glyphIndex != null &&
-        boxes.isNotEmpty &&
-        boxes.every(
-          (box) =>
-              frame[offset + RealtimePvModel.frameHeaderSize + box.glyph] >= 1,
-        )) {
-      text.isolated(glyphIndex).$2.paint(canvas, origin);
-      return;
-    }
     for (final box in boxes) {
       final fill = frame[offset + RealtimePvModel.frameHeaderSize + box.glyph];
       if (fill <= 0) continue;
@@ -660,14 +648,9 @@ class RealtimePvPainter extends CustomPainter {
       final left = box.rtl ? rect.right - rect.width * fill : rect.left;
       canvas.save();
       canvas.clipRect(
-        glyphIndex == null
-            ? Rect.fromLTWH(left, rect.top, rect.width * fill, rect.height)
-            : Rect.fromLTRB(left, -1e9, left + rect.width * fill, 1e9),
+        Rect.fromLTWH(left, rect.top, rect.width * fill, rect.height),
       );
-      (glyphIndex == null ? text.bright : text.isolated(glyphIndex).$2).paint(
-        canvas,
-        origin,
-      );
+      text.bright.paint(canvas, origin);
       canvas.restore();
     }
   }
@@ -723,7 +706,6 @@ class _SceneText {
     TextDirection direction,
     this.fontFamily,
   ) {
-    _ranges = cut.shapes.map((s) => (s.$1, s.$2)).toList(growable: false);
     final timed = cut.glyphs.isNotEmpty;
     main = _make(
       cut.line.text,
@@ -795,40 +777,6 @@ class _SceneText {
   }
 
   late TextPainter main, bright, ghost;
-  late final List<(int, int)> _ranges;
-  final _isolated = <int, (TextPainter, TextPainter)>{};
-
-  (TextPainter, TextPainter) isolated(int index) =>
-      _isolated.putIfAbsent(index, () {
-        TextPainter paintOnly(Color ink) {
-          final source = main.text!.toPlainText();
-          final range = _ranges[index];
-          final style = main.text!.style!;
-          return TextPainter(
-            textDirection: main.textDirection,
-            textAlign: main.textAlign,
-            text: TextSpan(
-              style: style.copyWith(color: Colors.transparent),
-              children: [
-                TextSpan(text: source.substring(0, range.$1)),
-                TextSpan(
-                  text: source.substring(range.$1, range.$2),
-                  style: TextStyle(color: ink),
-                ),
-                TextSpan(text: source.substring(range.$2)),
-              ],
-            ),
-          )..layout(maxWidth: 1230);
-        }
-
-        final base = paintOnly(main.text!.style!.color!);
-        return (
-          base,
-          main.text!.style!.color == bright.text!.style!.color
-              ? base
-              : paintOnly(bright.text!.style!.color!),
-        );
-      });
   final _replacements = <int, TextPainter>{};
   TextPainter replacement(int codepoint) => _replacements.putIfAbsent(
     codepoint,
@@ -909,11 +857,6 @@ class _SceneText {
     main.dispose();
     bright.dispose();
     ghost.dispose();
-    for (final pair in _isolated.values) {
-      pair.$1.dispose();
-      if (!identical(pair.$1, pair.$2)) pair.$2.dispose();
-    }
-    _isolated.clear();
     for (final painter in _replacements.values) {
       painter.dispose();
     }
