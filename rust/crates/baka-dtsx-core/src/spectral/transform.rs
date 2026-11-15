@@ -76,7 +76,9 @@ fn haar(
                 } else {
                     (second, first)
                 };
-                for ((pair, sum), difference) in input.chunks_exact(2).zip(sums).zip(differences) {
+                for ((pair, sum), difference) in
+                    input.as_chunks::<2>().0.iter().zip(sums).zip(differences)
+                {
                     *sum = pair[0] + pair[1];
                     *difference = pair[0] - pair[1];
                 }
@@ -95,7 +97,11 @@ fn haar(
                 .enumerate()
             {
                 let (first, second) = input.split_at(blocks);
-                for ((&a, &b), pair) in first.iter().zip(second).zip(output.chunks_exact_mut(2)) {
+                for ((&a, &b), pair) in first
+                    .iter()
+                    .zip(second)
+                    .zip(output.as_chunks_mut::<2>().0.iter_mut())
+                {
                     pair[0] = a + b;
                     pair[1] = if (start / 2 + frequency).is_multiple_of(2) {
                         a - b

@@ -35,7 +35,7 @@ def fixture(root):
         root / "rust/crates/baka-ffi/src/lib.rs",
         '#[unsafe(no_mangle)]\npub unsafe extern "C" fn baka_probe(input: *const c_char) -> *mut c_char { todo!() }\n',
     )
-    write(root / "rust/rust-toolchain.toml", '[toolchain]\nchannel = "1.93.1"\n')
+    write(root / "rust/rust-toolchain.toml", '[toolchain]\nchannel = "1.100.0"\n')
     write(
         root / ffi.SWIFT_TEST,
         f"class RunnerTests {{\n{ffi.SYMBOLS_BEGIN}\n{ffi.SYMBOLS_END}\n}}\n",
@@ -52,7 +52,7 @@ class SourceInventoryTests(unittest.TestCase):
 
     def test_real_production_inventory_matches_rust_types_and_swift(self):
         symbols = ffi.check_sources()
-        self.assertEqual(len(symbols), 45)
+        self.assertEqual(len(symbols), 52)
         self.assertIn("baka_sleep_timer", symbols)
         self.assertIn("baka_ios_background_download_policy", symbols)
         self.assertIn("baka_wallpaper", symbols)
@@ -378,7 +378,7 @@ class FakeMac:
         args = [str(a) for a in args]
         self.calls.append((args, kwargs))
         if args[:2] == ["rustc", "--version"]:
-            return "rustc 1.93.1 (fixture)"
+            return "rustc 1.100.0 (fixture)"
         if args == ["rustc", "--print", "sysroot"]:
             return str(self.rust_sysroot)
         if args == ["rustc", "--print", "host-tuple"]:

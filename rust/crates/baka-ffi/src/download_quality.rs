@@ -68,13 +68,13 @@ mod tests {
             for policy in ["higher", "lower"] {
                 let ordered = order(quality, policy);
                 assert_eq!(ordered[0], quality);
-                assert_eq!(ordered.len(), 12);
+                assert_eq!(ordered.len(), super::super::quality_request::ORDER.len());
                 assert_eq!(
                     ordered
                         .iter()
                         .collect::<std::collections::HashSet<_>>()
                         .len(),
-                    12
+                    super::super::quality_request::ORDER.len()
                 );
             }
         }

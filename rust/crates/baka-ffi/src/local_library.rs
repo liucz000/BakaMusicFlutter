@@ -818,13 +818,13 @@ impl Owner {
                 if !matches!(progress.state.as_str(), "running" | "paused" | "complete") {
                     return Err("local_import_not_running".into());
                 }
-                if let Some((previous, previous_budget, response)) = &active.last {
-                    if sequence == *previous {
-                        if budget != *previous_budget {
-                            return Err("local_library_step_replay_mismatch".into());
-                        }
-                        return Ok(response.clone());
+                if let Some((previous, previous_budget, response)) = &active.last
+                    && sequence == *previous
+                {
+                    if budget != *previous_budget {
+                        return Err("local_library_step_replay_mismatch".into());
                     }
+                    return Ok(response.clone());
                 }
                 if sequence != active.next {
                     return Err("local_library_step_sequence_mismatch".into());
@@ -867,17 +867,17 @@ impl Owner {
                                 "op":"resolveMetadata","handle":handle,"assetId":entry.asset.id}}));
                             // An unreadable/disappearing file must not prevent tags for
                             // the rest of the folder. Never erase prior metadata here.
-                            if let Err(error) = result {
-                                if !matches!(
+                            if let Err(error) = result
+                                && !matches!(
                                     error.as_str(),
                                     "local_library_asset_io"
                                         | "local_library_asset_file_missing"
                                         | "local_library_asset_not_file"
                                         | "local_library_asset_link"
                                         | "local_library_asset_permission_denied"
-                                ) {
-                                    return Err(error);
-                                }
+                                )
+                            {
+                                return Err(error);
                             }
                         }
                         self.scan.as_mut().unwrap().metadata_cursor = Some(entry.asset.id);

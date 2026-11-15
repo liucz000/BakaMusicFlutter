@@ -166,7 +166,7 @@ fn apply_gain(block: &mut Block, old: f32, new: f32) {
     let initial = [first, old + twice, first + twice, old + four];
     for plane in block {
         let mut gains = initial;
-        for group in plane.chunks_exact_mut(4) {
+        for group in plane.as_chunks_mut::<4>().0.iter_mut() {
             for (value, gain) in group.iter_mut().zip(&mut gains) {
                 *value *= *gain;
                 *gain += four;

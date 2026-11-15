@@ -295,10 +295,7 @@ fn metadata_last_waiter_closes_http_on_selection_and_native_deadline() {
                     if matches!(
                         e.kind(),
                         std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
-                    ) =>
-                {
-                    ()
-                }
+                    ) => {}
                 other => panic!("obsolete metadata HTTP retained: {other:?}"),
             }
         });

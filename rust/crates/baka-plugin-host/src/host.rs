@@ -258,10 +258,10 @@ impl PluginHost {
             if let Some(previous) = background.replace(abort) {
                 previous.abort();
             }
-            if self.lifecycle.is_stopped() {
-                if let Some(abort) = background.as_ref() {
-                    abort.abort();
-                }
+            if self.lifecycle.is_stopped()
+                && let Some(abort) = background.as_ref()
+            {
+                abort.abort();
             }
         }
         let driver = self.runtime.drive();
@@ -768,10 +768,10 @@ fn install_console(ctx: &Ctx<'_>, id: &ScriptId, logs: LogSink) -> Result<()> {
             // Mirror to stderr so a hanging plugin still shows progress.
             eprintln!("{line}");
 
-            if let Ok(mut logs) = logs.lock() {
-                if logs.len() < LOG_CAPACITY {
-                    logs.push(line);
-                }
+            if let Ok(mut logs) = logs.lock()
+                && logs.len() < LOG_CAPACITY
+            {
+                logs.push(line);
             }
         })
         .map_err(to_js_err)?;

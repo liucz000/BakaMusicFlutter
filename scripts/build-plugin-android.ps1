@@ -1,6 +1,6 @@
 param(
   [string]$Ndk = 'D:/Android/SDK/ndk/29.0.14206865',
-  [string]$RustToolchain = '1.99.0'
+  [string]$RustToolchain = '1.100.0'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

@@ -1758,7 +1758,7 @@ fn compact_alphabetic_index_covers_later_pages_and_exact_scopes() {
         .as_str()
         .unwrap()
         .to_owned();
-    let rows = lib.metadata_by_ids(&[last.clone()]).unwrap();
+    let rows = lib.metadata_by_ids(std::slice::from_ref(&last)).unwrap();
     assert_eq!(rows[0].metadata.as_ref().unwrap()["title"], "张三");
     assert!(lib.metadata_by_ids(&vec![last; 65]).is_err());
     assert_eq!(

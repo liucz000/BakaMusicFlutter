@@ -153,15 +153,16 @@ static ATTRIBUTE_TAIL: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// Hex ciphertext detection is deliberately narrow; ordinary LRC passes through.
 pub fn decode(raw: &str) -> Result<String, String> {
     let input = raw.trim();
-    let encrypted =
-        input.len() >= 32 && input.len() % 16 == 0 && input.bytes().all(|b| b.is_ascii_hexdigit());
+    let encrypted = input.len() >= 32
+        && input.len().is_multiple_of(16)
+        && input.bytes().all(|b| b.is_ascii_hexdigit());
     let text = if encrypted {
         if input.len() / 2 > MAX_INPUT {
             return Err("QRC input limit exceeded".into());
         }
         let mut data = hex::decode(input).map_err(|e| e.to_string())?;
         for keys in KEYS.iter() {
-            for block in data.chunks_exact_mut(8) {
+            for block in data.as_chunks_mut::<8>().0 {
                 crypt(block, keys);
             }
         }
@@ -180,15 +181,15 @@ pub fn decode(raw: &str) -> Result<String, String> {
     // Extract the attribute, not a word regex: preserve punctuation and untimed tails.
     if let Some((_, rest)) = text.split_once("LyricContent=") {
         let rest = rest.trim_start();
-        if let Some(quote @ ('\'' | '"')) = rest.chars().next() {
-            if let Some(end) = rest[1..].char_indices().find_map(|(index, ch)| {
+        if let Some(quote @ ('\'' | '"')) = rest.chars().next()
+            && let Some(end) = rest[1..].char_indices().find_map(|(index, ch)| {
                 (ch == quote && ATTRIBUTE_TAIL.is_match(&rest[1 + index + ch.len_utf8()..]))
                     .then_some(index)
-            }) {
-                return Ok(html_escape::decode_html_entities(&rest[1..1 + end])
-                    .replace("\r\n", "\n")
-                    .replace('\r', "\n"));
-            }
+            })
+        {
+            return Ok(html_escape::decode_html_entities(&rest[1..1 + end])
+                .replace("\r\n", "\n")
+                .replace('\r', "\n"));
         }
     }
     Ok(text)

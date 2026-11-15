@@ -396,7 +396,8 @@ mod tests {
         assert_eq!(
             proxy.shared.original_leases.lock().unwrap()
                 [prepared["_applePlaybackLease"].as_str().unwrap()]
-            .sessions.len(),
+            .sessions
+            .len(),
             2
         );
         proxy.release_apple_local_playback(prepared["_applePlaybackLease"].as_str().unwrap());

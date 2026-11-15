@@ -385,21 +385,21 @@ impl Queues {
         } else {
             managed.drafts[lane.index()].position
         };
-        if matches!(name, "remove" | "move") {
-            if let Some(expected) = input.get("expectedTrack") {
-                track_lane(expected)?;
-                let index = input["index"]
-                    .as_u64()
-                    .and_then(|v| usize::try_from(v).ok())
-                    .ok_or("queue_invalid_draft_index")?;
-                let track = queue
-                    .track_at(index)
-                    .ok_or("queue_draft_selection_expired")?;
-                if track["platform"] != expected["platform"]
-                    || track["raw"]["id"] != expected["raw"]["id"]
-                {
-                    return Err("queue_draft_selection_expired".into());
-                }
+        if matches!(name, "remove" | "move")
+            && let Some(expected) = input.get("expectedTrack")
+        {
+            track_lane(expected)?;
+            let index = input["index"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or("queue_invalid_draft_index")?;
+            let track = queue
+                .track_at(index)
+                .ok_or("queue_draft_selection_expired")?;
+            if track["platform"] != expected["platform"]
+                || track["raw"]["id"] != expected["raw"]["id"]
+            {
+                return Err("queue_draft_selection_expired".into());
             }
         }
         let mut result = if name == "workspaceActivate" {

@@ -184,10 +184,7 @@ async fn cancellation_drops_an_in_flight_socket_and_completes_callback_once() {
                 if matches!(
                     error.kind(),
                     std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
-                ) =>
-            {
-                ()
-            }
+                ) => {}
             other => panic!("cancel retained the socket: {other:?}"),
         }
     });

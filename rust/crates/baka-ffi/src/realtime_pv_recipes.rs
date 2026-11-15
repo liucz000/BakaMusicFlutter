@@ -133,16 +133,14 @@ impl Recipe {
                 self.item[2] *= 1. + 0.035 * (time * TAU * 0.9).sin() * amt;
                 self.item[5] += 0.03 * (time * TAU * 0.6).sin() * amt;
             }
-            "glitchtick" => {
-                if motion::random(seed, step, 77) < 0.22 * 0.5 * amt + 0.02 {
-                    self.bands(6, seed, |i| {
-                        if random5(seed, step, i as u32, 5, 0) < 0.6 {
-                            signed(seed, step, i as u32, 6) * 138. * 0.35
-                        } else {
-                            0.
-                        }
-                    });
-                }
+            "glitchtick" if motion::random(seed, step, 77) < 0.22 * 0.5 * amt + 0.02 => {
+                self.bands(6, seed, |i| {
+                    if random5(seed, step, i as u32, 5, 0) < 0.6 {
+                        signed(seed, step, i as u32, 6) * 138. * 0.35
+                    } else {
+                        0.
+                    }
+                });
             }
             _ => {}
         }

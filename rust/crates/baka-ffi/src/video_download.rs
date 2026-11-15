@@ -377,14 +377,13 @@ async fn transfer(source: &Value, destination: &Path, job: &Job) -> Result<(), S
                     .as_file_mut()
                     .seek(SeekFrom::Start(0))
                     .map_err(|_| "MV audio reset failed")?;
-                if let Ok(url) = direct_url(&url) {
-                    if download_one(&client, url, audio_source, job, audio.as_file_mut())
+                if let Ok(url) = direct_url(&url)
+                    && download_one(&client, url, audio_source, job, audio.as_file_mut())
                         .await
                         .is_ok()
-                    {
-                        loaded = true;
-                        break;
-                    }
+                {
+                    loaded = true;
+                    break;
                 }
             }
             if !loaded {
@@ -602,7 +601,7 @@ mod tests {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         server.set_nonblocking(true).unwrap();
         let request = json!({"operation":"start", "source":{"url":format!("http://{}/file.mp4", server.local_addr().unwrap())}, "destination":directory.path().join("new/video.mp4")});
-        assert!(command(&rt, &gate, &[request.clone()]).is_err());
+        assert!(command(&rt, &gate, std::slice::from_ref(&request)).is_err());
         policy_command(&gate, json!({"op":"fault"}));
         assert!(command(&rt, &gate, &[request]).is_err());
         assert_eq!(directory.path().read_dir().unwrap().count(), 0);

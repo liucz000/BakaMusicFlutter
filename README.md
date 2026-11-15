@@ -29,7 +29,7 @@ expressive lyrics and optional plugin-powered discovery into one experience.
 [Build from source](#build-from-source) · [License](#license)
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.47.7-02569B?logo=flutter&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.99.0-000000?logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.100.0-000000?logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
 ![License](https://img.shields.io/badge/license-source--available-6B7280)
 
@@ -156,7 +156,7 @@ redistributing project-owned code requires separate permission under the
 | Tool | Requirement |
 | --- | --- |
 | Flutter / Dart | Flutter **3.47.7**, including Dart **3.13.5**, matching CI. |
-| Rust | **1.99.0**, pinned in [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml). |
+| Rust | **1.100.0**, pinned in [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml). |
 | Android | JDK 17, Android SDK Platform 37, platform/build tools, and the NDK selected by Flutter. |
 | Android release script | PowerShell 7 and Python 3.11+. |
 | iOS | macOS, compatible Xcode and iOS SDK, CocoaPods, Python 3.11+ and Rust. CI selects Xcode 26.3. |
@@ -178,7 +178,7 @@ Install the native targets and compile the Rust bridge before running Flutter.
 Replace the NDK path with your installation:
 
 ```powershell
-rustup target add aarch64-linux-android x86_64-linux-android --toolchain 1.99.0
+rustup target add aarch64-linux-android x86_64-linux-android --toolchain 1.100.0
 pwsh ./scripts/build-plugin-android.ps1 -Ndk "C:/Android/Sdk/ndk/<version>"
 flutter run -d <device-id>
 ```
@@ -194,7 +194,7 @@ Create your own signing keystore, then copy the template and fill in its values:
 
 ```powershell
 Copy-Item android/key.properties.example android/key.properties
-rustup target add aarch64-linux-android armv7-linux-androideabi --toolchain 1.99.0
+rustup target add aarch64-linux-android armv7-linux-androideabi --toolchain 1.100.0
 pwsh ./scripts/build-release.ps1 -Ndk "C:/Android/Sdk/ndk/<version>"
 ```
 

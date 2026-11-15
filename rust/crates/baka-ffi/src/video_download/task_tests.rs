@@ -96,7 +96,7 @@ fn selected_task_transfers_redirect_and_hls_children_in_local_without_general_ad
             let directory=tempfile::tempdir().unwrap();
             let url=format!("http://{address}/{}",if kind=="hls" {"index.m3u8"}else{"first.mp4"});
             let request=json!({"operation":"start","source":{"url":url},"destination":directory.path().join("selected.mp4")});
-            assert!(command(&rt,&gate,&[request.clone()]).is_err());
+            assert!(command(&rt,&gate,std::slice::from_ref(&request)).is_err());
             let guard=owner.claim_mv(&lease).unwrap();
             let started=command_with_task(&rt,&gate,&[request],Some(&guard)).unwrap();
             assert!(owner.claim_mv(&lease).is_err());

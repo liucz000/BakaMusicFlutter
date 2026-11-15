@@ -108,36 +108,32 @@ impl RegistryUpdate {
             .imported
             .as_ref()
             .is_some_and(|(imported, _)| imported == id)
+            && let Some(name) = &self.expected_lx_name
+            && (metadata["kind"] != "lx" || metadata["platform"] != *name)
         {
-            if let Some(name) = &self.expected_lx_name {
-                if metadata["kind"] != "lx" || metadata["platform"] != *name {
-                    return Err("LX update name does not match installed plugin".into());
-                }
-            }
+            return Err("LX update name does not match installed plugin".into());
         }
         Ok(())
     }
 
     pub fn normalize(&mut self) {
-        if let Some(id) = &self.toggled_on {
-            if self
+        if let Some(id) = &self.toggled_on
+            && self
                 .plugins
                 .iter()
                 .any(|p| p["platform"] == *id && p["kind"] == "lx")
-            {
-                self.preferred_lx = Some(Some(id.clone()));
-            }
+        {
+            self.preferred_lx = Some(Some(id.clone()));
         }
         // Import validation still runs, including explicit/automatic LX and
         // disabled updates. A fresh LX import never changes the active source.
-        if let Some((id, true)) = &self.imported {
-            if let Some(plugin) = self
+        if let Some((id, true)) = &self.imported
+            && let Some(plugin) = self
                 .plugins
                 .iter_mut()
                 .find(|p| p["platform"] == *id && p["kind"] == "lx")
-            {
-                plugin["enabled"] = json!("false");
-            }
+        {
+            plugin["enabled"] = json!("false");
         }
         let selected =
             self.plugins

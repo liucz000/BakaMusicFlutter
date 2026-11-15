@@ -53,9 +53,9 @@ fn honors_asset_offset_length_and_leaves_other_codecs_untouched() {
     let input = std::fs::read(fixture("tone16.m4a")).unwrap();
     let path = std::env::temp_dir().join(format!("baka-alac-offset-{}.bin", std::process::id()));
     let mut file = File::create(&path).unwrap();
-    file.write_all(&vec![7; 123]).unwrap();
+    file.write_all(&[7; 123]).unwrap();
     file.write_all(&input).unwrap();
-    file.write_all(&vec![9; 57]).unwrap();
+    file.write_all(&[9; 57]).unwrap();
     drop(file);
     let mut reader = AlacReader::open(File::open(&path).unwrap(), 123, Some(input.len() as u64))
         .unwrap()

@@ -138,12 +138,13 @@ fn append(dst: &mut Option<String>, s: &str) {
 fn suffix(l: &mut Line, translation: &str) {
     let text = l.lrc.trim();
     let translation = translation.trim();
-    if !translation.is_empty() && text.len() > translation.len() {
-        if let Some(main) = text.strip_suffix(translation) {
-            if scripts(main).1 > 0 && scripts(translation).0 > 0 {
-                l.lrc = main.trim().into();
-            }
-        }
+    if !translation.is_empty()
+        && text.len() > translation.len()
+        && let Some(main) = text.strip_suffix(translation)
+        && scripts(main).1 > 0
+        && scripts(translation).0 > 0
+    {
+        l.lrc = main.trim().into();
     }
 }
 fn assign(l: &mut Line, s: &Line, roman: bool, overwrite: bool) {
@@ -176,16 +177,17 @@ fn assign(l: &mut Line, s: &Line, roman: bool, overwrite: bool) {
     }
 }
 fn main_index(group: &[Line]) -> usize {
-    if group.len() >= 3 && mostly_latin(&group[0].lrc) && group[0].words.len() > 1 {
-        if let Some(i) = group
+    if group.len() >= 3
+        && mostly_latin(&group[0].lrc)
+        && group[0].words.len() > 1
+        && let Some(i) = group
             .iter()
             .enumerate()
             .skip(1)
             .find(|(_, l)| scripts(&l.lrc).1 > 0 && l.words.len() > 1)
             .map(|(i, _)| i)
-        {
-            return i;
-        }
+    {
+        return i;
     }
     if group.len() >= 3 && roman(&group[0].lrc) && east(&group[1].lrc) {
         return 1;
@@ -278,20 +280,19 @@ pub(super) fn collapse(lines: &mut Vec<Line>) {
             && lines
                 .iter()
                 .any(|l| credit(&l.lrc) && (l.time - lines[i].time).abs() <= 0.03)
+            && let Some(j) = (i + 1..lines.len()).find(|j| receive(&lines[*j]))
         {
-            if let Some(j) = (i + 1..lines.len()).find(|j| receive(&lines[*j])) {
-                let diff = lines[j].time - lines[i].time;
-                let next = (j + 1..lines.len()).find(|k| receive(&lines[*k]));
-                if diff > 0.03
-                    && diff <= 1.
-                    && mostly_latin(&lines[j].lrc)
-                    && lines[j].translation.is_none()
-                    && next.is_some_and(|k| mostly_latin(&lines[k].lrc))
-                {
-                    lines[j].translation = Some(lines[i].lrc.trim().into());
-                    lines.remove(i);
-                    continue;
-                }
+            let diff = lines[j].time - lines[i].time;
+            let next = (j + 1..lines.len()).find(|k| receive(&lines[*k]));
+            if diff > 0.03
+                && diff <= 1.
+                && mostly_latin(&lines[j].lrc)
+                && lines[j].translation.is_none()
+                && next.is_some_and(|k| mostly_latin(&lines[k].lrc))
+            {
+                lines[j].translation = Some(lines[i].lrc.trim().into());
+                lines.remove(i);
+                continue;
             }
         }
         i += 1;

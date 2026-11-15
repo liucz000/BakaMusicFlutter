@@ -411,10 +411,10 @@ impl WorkspaceTransport {
         if platform && state.managed && expected.is_none() {
             return Err("workspace_permit_required".into());
         }
-        if let Some(expected) = expected {
-            if !state.managed || !state.policy.permits(expected, capability) {
-                return Err("workspace_request_expired".into());
-            }
+        if let Some(expected) = expected
+            && (!state.managed || !state.policy.permits(expected, capability))
+        {
+            return Err("workspace_request_expired".into());
         }
         let permit = if state.managed {
             Some(state.policy.permit(capability)?)

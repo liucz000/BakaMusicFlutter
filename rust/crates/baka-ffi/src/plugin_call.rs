@@ -143,27 +143,27 @@ async fn execute(
     }
     let host = slot.get(engine.rt.clone()).await?;
     let result = if entry == "getMediaSource" && is_lx {
-        host.resolve_lx_media(&args)
+        host.resolve_lx_media(args)
             .await
             .map_err(|e| e.to_string())?
     } else if entry == "__importMusicSheet" {
-        music_input::import(&host, &platform, &args).await?
+        music_input::import(&host, platform, args).await?
     } else if entry == "__playById" {
-        music_input::resolve_id(&host, &platform, &args).await?
+        music_input::resolve_id(&host, platform, args).await?
     } else if entry == "__qualityChoices" {
-        quality_request::resolve(&host, &args).await?
+        quality_request::resolve(&host, args).await?
     } else if entry == "getMusicComments" {
-        comment_request::resolve(&host, &args).await?
+        comment_request::resolve(&host, args).await?
     } else if entry == "getMvSource" {
-        video_request::resolve(&host, &args).await?
+        video_request::resolve(&host, args).await?
     } else if entry == "__mvDownloadSource" {
-        video_request::resolve_download(&host, &args).await?
+        video_request::resolve_download(&host, args).await?
     } else if entry == "__mvQualityChoices" {
-        video_request::discover(&host, &args).await?
+        video_request::discover(&host, args).await?
     } else if entry == "getLyric" {
-        lyric_request::get_lyric(&host, &args).await?
+        lyric_request::get_lyric(&host, args).await?
     } else {
-        host.call_entry(&entry, &args)
+        host.call_entry(entry, args)
             .await
             .map_err(|e| e.to_string())?
     };

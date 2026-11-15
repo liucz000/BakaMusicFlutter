@@ -217,13 +217,13 @@ pub fn media_headers(source: &Value) -> Result<HeaderMap, String> {
             );
         }
     }
-    if !headers.contains_key("user-agent") {
-        if let Some(agent) = source.get("userAgent").and_then(Value::as_str) {
-            headers.insert(
-                "user-agent",
-                HeaderValue::from_str(agent).map_err(|_| "Invalid user agent")?,
-            );
-        }
+    if !headers.contains_key("user-agent")
+        && let Some(agent) = source.get("userAgent").and_then(Value::as_str)
+    {
+        headers.insert(
+            "user-agent",
+            HeaderValue::from_str(agent).map_err(|_| "Invalid user agent")?,
+        );
     }
     headers.insert("accept-encoding", HeaderValue::from_static("identity"));
     Ok(headers)

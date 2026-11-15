@@ -100,10 +100,7 @@ fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
-                ) =>
-            {
-                ()
-            }
+                ) => {}
             other => panic!("superseded plugin HTTP was retained: {other:?}"),
         }
         listener.set_nonblocking(true).unwrap();

@@ -59,10 +59,10 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                 if credit(&l.lrc) || l.lrc.trim().is_empty() || l.lrc.contains([':', '：']) {
                     continue;
                 }
-                if let Some((end, timed)) = previous {
-                    if !timed || !l.has_word_timeline || l.time - end > 0.12 {
-                        side = !side;
-                    }
+                if let Some((end, timed)) = previous
+                    && (!timed || !l.has_word_timeline || l.time - end > 0.12)
+                {
+                    side = !side;
                 }
                 l.is_duet = side;
                 previous = Some((l.end_time, l.has_word_timeline));
@@ -138,14 +138,14 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                     formats::compact_words(&mut l.romanization_words);
                 }
                 for field in [&mut l.translation, &mut l.romanization] {
-                    if let Some(v) = field {
-                        if formats::wraps(v) {
-                            *v = v
-                                .trim()
-                                .trim_start_matches(['(', '（'])
-                                .trim_end_matches([')', '）'])
-                                .to_owned();
-                        }
+                    if let Some(v) = field
+                        && formats::wraps(v)
+                    {
+                        *v = v
+                            .trim()
+                            .trim_start_matches(['(', '（'])
+                            .trim_end_matches([')', '）'])
+                            .to_owned();
                     }
                 }
                 expanded.push(l);
@@ -243,13 +243,13 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                 for words in [&mut main_words, &mut duet_words] {
                     let mut merged: Vec<Word> = Vec::new();
                     for w in words.drain(..) {
-                        if let Some(previous) = merged.last_mut() {
-                            if (previous.end_time - w.start_time).abs() < 0.000001 {
-                                previous.text.push_str(&w.text);
-                                previous.end_time = w.end_time;
-                                previous.duration = previous.end_time - previous.start_time;
-                                continue;
-                            }
+                        if let Some(previous) = merged.last_mut()
+                            && (previous.end_time - w.start_time).abs() < 0.000001
+                        {
+                            previous.text.push_str(&w.text);
+                            previous.end_time = w.end_time;
+                            previous.duration = previous.end_time - previous.start_time;
+                            continue;
                         }
                         merged.push(w);
                     }
@@ -395,18 +395,19 @@ pub(super) fn finish(lines: &mut Vec<Line>, artist: Option<&str>) {
                     }
                 }
             }
-            for field in [&mut l.translation, &mut l.romanization] {
-                if let Some(s) = field {
-                    if !l.lrc.trim().starts_with(['(', '（']) {
-                        *s = s
-                            .trim_start()
-                            .trim_start_matches(['(', '（'])
-                            .trim_start()
-                            .into();
-                    }
-                    if !l.lrc.trim().ends_with([')', '）']) {
-                        *s = s.trim_end().trim_end_matches([')', '）']).trim_end().into();
-                    }
+            for s in [&mut l.translation, &mut l.romanization]
+                .into_iter()
+                .flatten()
+            {
+                if !l.lrc.trim().starts_with(['(', '（']) {
+                    *s = s
+                        .trim_start()
+                        .trim_start_matches(['(', '（'])
+                        .trim_start()
+                        .into();
+                }
+                if !l.lrc.trim().ends_with([')', '）']) {
+                    *s = s.trim_end().trim_end_matches([')', '）']).trim_end().into();
                 }
             }
         }

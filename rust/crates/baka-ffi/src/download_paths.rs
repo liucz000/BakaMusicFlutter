@@ -185,12 +185,11 @@ impl Roots {
                 Location::Documents {
                     path: relative.into(),
                 }
-            } else if let Some(relative) = below(suffix, "Music/BakaMusic") {
+            } else {
+                let relative = below(suffix, "Music/BakaMusic")?;
                 Location::LegacyMusic {
                     path: relative.into(),
                 }
-            } else {
-                return None;
             }
         } else {
             return None;

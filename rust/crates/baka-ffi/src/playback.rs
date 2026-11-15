@@ -142,14 +142,13 @@ fn cached(cache: &Mutex<HashMap<String, Cached>>, key: &str, ttl: Duration) -> O
 }
 fn remember(cache: &Mutex<HashMap<String, Cached>>, key: String, value: Value) {
     let mut cache = cache.lock().unwrap_or_else(|p| p.into_inner());
-    if cache.len() >= MAX_CACHE {
-        if let Some(oldest) = cache
+    if cache.len() >= MAX_CACHE
+        && let Some(oldest) = cache
             .iter()
             .min_by_key(|(_, entry)| entry.created)
             .map(|(key, _)| key.clone())
-        {
-            cache.remove(&oldest);
-        }
+    {
+        cache.remove(&oldest);
     }
     cache.insert(
         key,
@@ -615,13 +614,13 @@ async fn resolve_admitted(
             .unwrap_or_else(|p| p.into_inner())
             .remove(&key);
     }
-    if input["fresh"] != true {
-        if let Some(mut result) = cached(&engine.playback.sources, &key, SOURCE_TTL) {
-            result["cacheHit"] = json!(true);
-            result["elapsedMs"] = json!(0);
-            result["timings"] = json!([]);
-            return Ok(result);
-        }
+    if input["fresh"] != true
+        && let Some(mut result) = cached(&engine.playback.sources, &key, SOURCE_TTL)
+    {
+        result["cacheHit"] = json!(true);
+        result["elapsedMs"] = json!(0);
+        result["timings"] = json!([]);
+        return Ok(result);
     }
     let mut request = Request {
         engine,
@@ -692,9 +691,9 @@ mod tests {
     #[test]
     fn lx_routing_and_quality_metadata() {
         let p = json!({"id":"native-id","platform":"QQ音乐","supportedQualities":["flac","128k"]});
-        assert_eq!(plugin(&[p.clone()], "QQ音乐"), Some(&p));
-        assert_eq!(plugin(&[p.clone()], "qq音乐"), Some(&p));
-        assert_eq!(plugin(&[p.clone()], "qq"), None);
+        assert_eq!(plugin(std::slice::from_ref(&p), "QQ音乐"), Some(&p));
+        assert_eq!(plugin(std::slice::from_ref(&p), "qq音乐"), Some(&p));
+        assert_eq!(plugin(std::slice::from_ref(&p), "qq"), None);
         assert_eq!(source_code("QQ音乐"), Some("tx"));
         assert_eq!(source_code("网易云音乐"), Some("wy"));
         assert_eq!(source_code("酷狗音乐"), Some("kg"));

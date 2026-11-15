@@ -272,6 +272,12 @@ impl HttpShim {
     }
 }
 
+impl Default for HttpShim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn error_envelope(message: String) -> String {
     serde_json::json!({ "kind": "error", "message": message }).to_string()
 }

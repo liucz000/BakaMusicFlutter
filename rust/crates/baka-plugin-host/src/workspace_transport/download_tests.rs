@@ -216,7 +216,7 @@ fn rejects_unowned_forged_duplicate_expired_and_foreign_tasks_atomically() {
     }
     command(
         &gate,
-        json!({"op":"prepare","transition":retain(&[task.clone()], None)}),
+        json!({"op":"prepare","transition":retain(std::slice::from_ref(&task), None)}),
     )
     .unwrap();
     drop(guard);
@@ -241,7 +241,7 @@ async fn fault_relock_pause_and_reentry_cancel_retained_bodies_without_reviving_
             .unwrap();
         let guard = request.guard();
         let task = guard.current_download().unwrap();
-        switch(&gate, retain(&[task.clone()], None)).unwrap();
+        switch(&gate, retain(std::slice::from_ref(&task), None)).unwrap();
         let body = tokio::spawn(request.run(std::future::pending::<Result<(), String>>()));
         if transition["fault"] == true {
             command(&gate, json!({"op":"fault"})).unwrap();
@@ -299,7 +299,7 @@ fn old_generation_release_cannot_cancel_reentered_task_with_same_identity() {
         .unwrap()
         .guard();
     let old_descriptor = old.current_download().unwrap();
-    switch(&gate, retain(&[old_descriptor.clone()], None)).unwrap();
+    switch(&gate, retain(std::slice::from_ref(&old_descriptor), None)).unwrap();
     switch(&gate, json!({"type":"switch","mode":"online"})).unwrap();
     let fresh_permit: Permit = serde_json::from_value(
         command(&gate, json!({"op":"permit","capability":"download"})).unwrap(),

@@ -117,8 +117,8 @@ pub(super) async fn serve(
         }
         let mut playlist = path.ends_with(".m3u8") || mime.contains("mpegurl");
         let mut prefix = Vec::new();
-        if method != Method::HEAD && status.is_success() {
-            if let Some(chunk) = upstream.chunk().await.map_err(|_| "Media read failed")? {
+        if method != Method::HEAD && status.is_success()
+            && let Some(chunk) = upstream.chunk().await.map_err(|_| "Media read failed")? {
                 prefix.extend_from_slice(&chunk);
                 // Do not trust a CDN MIME label. A fragmented magic prefix must
                 // not hide a playlist whose later segment URLs escape the relay.
@@ -138,7 +138,6 @@ pub(super) async fn serve(
                     return Err("Managed XML/DASH routing is not implemented".into());
                 }
             }
-        }
         let mut output_headers = HeaderMap::new();
         for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH, header::CONTENT_RANGE,
             header::ACCEPT_RANGES, header::CONTENT_ENCODING] {

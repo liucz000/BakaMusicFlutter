@@ -112,7 +112,9 @@ async fn apple_stereo_vorbis_uses_pcm_without_changing_rate_or_channel_count() {
     assert!(full[68..].iter().any(|byte| *byte != 0));
     assert!(
         full[68..]
-            .chunks_exact(6)
+            .as_chunks::<6>()
+            .0
+            .iter()
             .any(|frame| frame[..3] != frame[3..])
     );
     for (a, b) in [
@@ -179,7 +181,7 @@ async fn exercise(bytes: Vec<u8>, declared: bool, compatibility: bool, output: O
         &(if compatibility { 2u16 } else { 12u16 }).to_le_bytes()
     );
     if compatibility {
-        for frame in full[68..].chunks_exact(6) {
+        for frame in full[68..].as_chunks::<6>().0.iter() {
             assert_eq!(&frame[..3], &frame[3..]);
         }
     }

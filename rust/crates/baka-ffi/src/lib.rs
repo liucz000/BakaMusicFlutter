@@ -79,11 +79,11 @@ mod realtime_pv;
 mod realtime_pv_audio;
 #[cfg(target_os = "android")]
 mod realtime_pv_audio_jni;
-mod realtime_pv_motion;
-mod realtime_pv_recipes;
 mod realtime_pv_camera;
 mod realtime_pv_glyph;
 mod realtime_pv_graphics;
+mod realtime_pv_motion;
+mod realtime_pv_recipes;
 mod realtime_pv_timing;
 mod search_text;
 mod sleep_timer;
@@ -389,23 +389,21 @@ fn load_pending(
         .clone()
         .map(Ok)
         .unwrap_or_else(|| plugin.registry.capture())?;
-    if lazy {
-        if let Some(mut metadata) = lazy_plugin::cached_metadata(plugin) {
-            let kind = if metadata["kind"] == "lx" {
-                PluginKind::Lx
-            } else {
-                PluginKind::Native
-            };
-            let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
-            metadata["_lazySnapshot"] = serde_json::json!(plugin.snapshot);
-            return Ok(LoadedPlugin {
-                id: plugin.id.clone(),
-                host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone(), lease.clone()),
-                native_name,
-                metadata,
-                elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
-            });
-        }
+    if lazy && let Some(mut metadata) = lazy_plugin::cached_metadata(plugin) {
+        let kind = if metadata["kind"] == "lx" {
+            PluginKind::Lx
+        } else {
+            PluginKind::Native
+        };
+        let native_name = (kind != PluginKind::Lx).then(|| metadata["platform"].clone());
+        metadata["_lazySnapshot"] = serde_json::json!(plugin.snapshot);
+        return Ok(LoadedPlugin {
+            id: plugin.id.clone(),
+            host: RegisteredPlugin::deferred(plugin.clone(), metadata.clone(), lease.clone()),
+            native_name,
+            metadata,
+            elapsed_ms: started.elapsed().as_secs_f64() * 1000.,
+        });
     }
     let (host, kind) = load_host(
         rt,
@@ -862,12 +860,10 @@ unsafe fn reload_plugins_impl(
         if update
             .as_ref()
             .is_none_or(|update| update.is_enabled(&plugin.id))
+            && let Some(name) = &plugin.native_name
+            && !native_names.insert(name.to_string())
         {
-            if let Some(name) = &plugin.native_name {
-                if !native_names.insert(name.to_string()) {
-                    return Err(format!("Duplicate native plugin platform: {name}"));
-                }
-            }
+            return Err(format!("Duplicate native plugin platform: {name}"));
         }
         loaded.push(plugin);
     }
@@ -2096,7 +2092,7 @@ pub unsafe extern "C" fn baka_lyric_timeline(
     let data = unsafe { std::slice::from_raw_parts(input, count * 3) };
     let flags = unsafe { std::slice::from_raw_parts_mut(active, count) };
     let (mut first, mut main, mut previous) = (-1, -1, -1);
-    for (i, row) in data.chunks_exact(3).enumerate() {
+    for (i, row) in data.as_chunks::<3>().0.iter().enumerate() {
         let hot = row[0] <= seconds && seconds < row[1];
         flags[i] = u8::from(hot);
         if row[0] <= seconds {

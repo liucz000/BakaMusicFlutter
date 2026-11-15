@@ -179,8 +179,8 @@ fn recondition(vector: &mut [f32], blocks: u8, k: u16, level: u8) {
 }
 
 fn apply_matrix(matrix: &[[f32; 4]; 4], vector: &mut [f32]) {
-    for chunk in vector.chunks_exact_mut(4) {
-        let input: [f32; 4] = chunk.try_into().expect("four-coefficient matrix block");
+    for chunk in vector.as_chunks_mut::<4>().0.iter_mut() {
+        let input: [f32; 4] = *chunk;
         for (out, row) in chunk.iter_mut().zip(matrix) {
             *out = row.iter().zip(input).fold(0.0, |sum, (&a, b)| sum + a * b);
         }

@@ -139,7 +139,7 @@ mod tests {
         switch(&gate, json!({"type":"switch","mode":"local"}));
         switch(&gate, json!({"type":"switch","mode":"online"}));
         assert_eq!(
-            command(&rt, &gate, &[input.clone()]).unwrap_err(),
+            command(&rt, &gate, std::slice::from_ref(&input)).unwrap_err(),
             "workspace_request_expired"
         );
         let mut wrong = input;

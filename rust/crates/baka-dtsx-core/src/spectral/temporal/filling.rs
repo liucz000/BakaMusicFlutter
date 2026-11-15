@@ -82,7 +82,7 @@ pub(super) fn fill(
         }
         let vector = &mut output.vectors[channel][offset..offset + n];
         let mut lanes = [0.0_f32; 4];
-        for group in vector.chunks_exact(4) {
+        for group in vector.as_chunks::<4>().0.iter() {
             for lane in 0..4 {
                 lanes[lane] += group[lane] * group[lane];
             }

@@ -48,7 +48,7 @@ fn decrypt_block(y: &mut u32, z: &mut u32, key_words: &[u32; 4]) {
 
 /// 解密 TEA 密文，strip 头对齐填充 / salt / 尾零后返回内容；失败返回 None。
 fn tc_tea_decrypt(cipher: &[u8], key16: &[u8; 16]) -> Option<Vec<u8>> {
-    if cipher.len() % 8 != 0 || cipher.len() < TEA_FIXED_PADDING_LEN {
+    if !cipher.len().is_multiple_of(8) || cipher.len() < TEA_FIXED_PADDING_LEN {
         return None;
     }
     let key_words = [
@@ -412,7 +412,7 @@ impl Qmc2Decoder {
                 offset += len;
             }
         }
-        if offset >= FIRST_SEGMENT_SIZE && offset % OTHER_SEGMENT_SIZE != 0 {
+        if offset >= FIRST_SEGMENT_SIZE && !offset.is_multiple_of(OTHER_SEGMENT_SIZE) {
             let excess = offset % OTHER_SEGMENT_SIZE;
             let alignment = (OTHER_SEGMENT_SIZE - excess).min(buf_len - position);
             if alignment > 0 {
@@ -455,8 +455,8 @@ mod tests {
 
     #[test]
     fn rc4_derive_xors_keystream() {
-        let mut buf = [0xaa as u8; 64];
-        let before = buf.clone();
+        let mut buf = [0xaa_u8; 64];
+        let before = buf;
         Rc4::new(b"key").derive(&mut buf);
         assert_ne!(buf, before);
     }

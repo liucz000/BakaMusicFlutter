@@ -57,16 +57,15 @@ fn strip_fields(l: &mut Line, name: &str) {
         (&mut l.translation, None),
         (&mut l.romanization, Some(&mut l.romanization_words)),
     ] {
-        if let Some(s) = field {
-            if let Some((n, b)) = s.split_once([':', '：']) {
-                if key(n) == key(name) {
-                    let cut = s.len() - b.trim_start().len();
-                    if let Some(words) = words {
-                        strip_words(words, cut);
-                    }
-                    *s = b.trim_start().into();
-                }
+        if let Some(s) = field
+            && let Some((n, b)) = s.split_once([':', '：'])
+            && key(n) == key(name)
+        {
+            let cut = s.len() - b.trim_start().len();
+            if let Some(words) = words {
+                strip_words(words, cut);
             }
+            *s = b.trim_start().into();
         }
     }
 }
@@ -159,17 +158,17 @@ pub(super) fn repair_markers(lines: &mut Vec<Line>, artist: Option<&str>) {
 pub(super) fn parallel_markers(group: &mut Vec<Line>) {
     let mut i = 0;
     while i < group.len() {
-        if prefix(&group[i].lrc).is_some_and(|(_, b)| b.trim().is_empty()) {
-            if let Some(j) = (i + 1..group.len()).find(|j| {
+        if prefix(&group[i].lrc).is_some_and(|(_, b)| b.trim().is_empty())
+            && let Some(j) = (i + 1..group.len()).find(|j| {
                 !group[*j].lrc.trim().is_empty()
                     && !secondary::credit(&group[*j].lrc)
                     && prefix(&group[*j].lrc).is_none()
-            }) {
-                let marker = group[i].clone();
-                prepend(&mut group[j], &marker);
-                group.remove(i);
-                continue;
-            }
+            })
+        {
+            let marker = group[i].clone();
+            prepend(&mut group[j], &marker);
+            group.remove(i);
+            continue;
         }
         i += 1;
     }
@@ -250,10 +249,10 @@ pub(super) fn apply(lines: &mut Vec<Line>, artist: Option<&str>, preserve: bool)
             } else {
                 side
             };
-            if !secondary::credit(&l.lrc) {
-                if let Some(marker) = pending.take() {
-                    prepend(&mut l, &marker);
-                }
+            if !secondary::credit(&l.lrc)
+                && let Some(marker) = pending.take()
+            {
+                prepend(&mut l, &marker);
             }
         }
         out.push(l);

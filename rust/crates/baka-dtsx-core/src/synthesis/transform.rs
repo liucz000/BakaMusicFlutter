@@ -91,7 +91,7 @@ fn inverse_bit_reversed(vector: &mut [f32]) {
 // One more butterfly and rotation level stays within each sixteen-value tile.
 fn finish_sixteen(vector: &mut [f32]) {
     for values in vector.as_chunks_mut::<16>().0 {
-        for (group, pair) in values.chunks_exact_mut(8).enumerate() {
+        for (group, pair) in values.as_chunks_mut::<8>().0.iter_mut().enumerate() {
             let (left, right) = pair.split_at_mut(4);
             for (a, b) in left.iter_mut().zip(right) {
                 (*a, *b) = if group == 0 {
@@ -132,11 +132,11 @@ fn finish_eight(vector: &mut [f32]) {
             epg - fph,
             epg + fph,
         ];
-        for pair in values.chunks_exact_mut(2) {
+        for pair in values.as_chunks_mut::<2>().0.iter_mut() {
             let (left, right) = pair.split_at_mut(1);
             rotate::<1, false>(left, right, &LOW[..1], &HIGH[..1]);
         }
-        for quad in values.chunks_exact_mut(4) {
+        for quad in values.as_chunks_mut::<4>().0.iter_mut() {
             let (left, right) = quad.split_at_mut(2);
             rotate::<2, false>(left, right, &LOW[1..3], &HIGH[1..3]);
         }

@@ -125,27 +125,27 @@ async fn fetch_cover(input: Cover, root: &WorkspaceRequestGuard) -> Result<Value
             .send()
             .await
             .map_err(|_| "download_cover_request_failed")?;
-        if response.status().is_redirection() {
-            if let Some(location) = response.headers().get("location") {
-                if redirect == 10 {
-                    return Err("download_cover_redirect_limit".into());
-                }
-                let next = target
-                    .join(
-                        location
-                            .to_str()
-                            .map_err(|_| "download_cover_invalid_redirect")?,
-                    )
-                    .map_err(|_| "download_cover_invalid_redirect")?;
-                let next = url(next.as_str())?;
-                if next.origin() != target.origin() {
-                    for key in ["authorization", "proxy-authorization", "cookie", "cookie2"] {
-                        headers.remove(key);
-                    }
-                }
-                target = next;
-                continue;
+        if response.status().is_redirection()
+            && let Some(location) = response.headers().get("location")
+        {
+            if redirect == 10 {
+                return Err("download_cover_redirect_limit".into());
             }
+            let next = target
+                .join(
+                    location
+                        .to_str()
+                        .map_err(|_| "download_cover_invalid_redirect")?,
+                )
+                .map_err(|_| "download_cover_invalid_redirect")?;
+            let next = url(next.as_str())?;
+            if next.origin() != target.origin() {
+                for key in ["authorization", "proxy-authorization", "cookie", "cookie2"] {
+                    headers.remove(key);
+                }
+            }
+            target = next;
+            continue;
         }
         if !response.status().is_success() {
             return Err(format!(

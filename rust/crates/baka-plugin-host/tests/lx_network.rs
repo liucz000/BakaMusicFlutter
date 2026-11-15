@@ -214,10 +214,7 @@ async fn successful_probe_releases_stream_without_downloading_media_body() {
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
-                ) =>
-            {
-                ()
-            }
+                ) => {}
             other => panic!("probe retained the media stream: {other:?}"),
         }
     });

@@ -30,7 +30,7 @@ fn unhex(data_hex: &str) -> Result<Vec<u8>> {
 fn pkcs7_pad(data: &[u8], block: usize) -> Vec<u8> {
     let pad = (block - (data.len() % block)) as u8;
     let mut out = data.to_vec();
-    out.extend(std::iter::repeat(pad).take(pad as usize));
+    out.extend(std::iter::repeat_n(pad, pad as usize));
     out
 }
 
@@ -178,7 +178,7 @@ pub fn aes_decrypt_hex(
 // TryFrom form is generic-awkward here and this call is length-checked.
 fn encrypt_ecb<A: KeyInit + BlockCipherEncrypt>(key: &[u8], buf: &mut [u8]) {
     let cipher = A::new_from_slice(key).expect("validated key length");
-    for chunk in buf.chunks_exact_mut(16) {
+    for chunk in buf.as_chunks_mut::<16>().0 {
         cipher.encrypt_block(Block::<A>::from_mut_slice(chunk));
     }
 }
@@ -186,7 +186,7 @@ fn encrypt_ecb<A: KeyInit + BlockCipherEncrypt>(key: &[u8], buf: &mut [u8]) {
 #[allow(deprecated)]
 fn decrypt_ecb<A: KeyInit + BlockCipherDecrypt>(key: &[u8], buf: &mut [u8]) {
     let cipher = A::new_from_slice(key).expect("validated key length");
-    for chunk in buf.chunks_exact_mut(16) {
+    for chunk in buf.as_chunks_mut::<16>().0 {
         cipher.decrypt_block(Block::<A>::from_mut_slice(chunk));
     }
 }
@@ -195,7 +195,7 @@ fn decrypt_ecb<A: KeyInit + BlockCipherDecrypt>(key: &[u8], buf: &mut [u8]) {
 fn encrypt_cbc<A: KeyIvInit + BlockModeEncrypt>(key: &[u8], iv: &[u8], buf: &mut [u8]) {
     // The mode struct chains the IV internally; encrypt_block advances it.
     let mut cipher = A::new_from_slices(key, iv).expect("validated key/iv length");
-    for chunk in buf.chunks_exact_mut(16) {
+    for chunk in buf.as_chunks_mut::<16>().0 {
         cipher.encrypt_block(Block::<A>::from_mut_slice(chunk));
     }
 }
@@ -203,7 +203,7 @@ fn encrypt_cbc<A: KeyIvInit + BlockModeEncrypt>(key: &[u8], iv: &[u8], buf: &mut
 #[allow(deprecated)]
 fn decrypt_cbc<A: KeyIvInit + BlockModeDecrypt>(key: &[u8], iv: &[u8], buf: &mut [u8]) {
     let mut cipher = A::new_from_slices(key, iv).expect("validated key/iv length");
-    for chunk in buf.chunks_exact_mut(16) {
+    for chunk in buf.as_chunks_mut::<16>().0 {
         cipher.decrypt_block(Block::<A>::from_mut_slice(chunk));
     }
 }

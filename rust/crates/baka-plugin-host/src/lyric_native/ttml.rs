@@ -96,10 +96,10 @@ fn contents(n: &Node, l: &mut Line, bg: &mut Vec<Line>, range: (i64, i64)) {
             }
             let text = clean(&child.text);
             l.lrc.push_str(&text);
-            if text.trim().is_empty() {
-                if let Some(w) = l.words.last_mut() {
-                    w.text.push_str(&text);
-                }
+            if text.trim().is_empty()
+                && let Some(w) = l.words.last_mut()
+            {
+                w.text.push_str(&text);
             }
             continue;
         }
@@ -174,15 +174,15 @@ fn parse_line(n: &Node, parent: (i64, i64)) -> (Line, Vec<Line>) {
         l.words.push(word(&l.lrc, range.0, range.1, 0));
     }
     l.has_word_timeline = !l.words.is_empty();
-    if n.attr("begin").is_none() {
-        if let Some(w) = l.words.first() {
-            l.time = w.start_time;
-        }
+    if n.attr("begin").is_none()
+        && let Some(w) = l.words.first()
+    {
+        l.time = w.start_time;
     }
-    if !l.explicit_end {
-        if let Some(w) = l.words.last() {
-            l.end_time = w.end_time;
-        }
+    if !l.explicit_end
+        && let Some(w) = l.words.last()
+    {
+        l.end_time = w.end_time;
     }
     l.duration = (l.end_time - l.time).max(0.);
     (l, bg)
@@ -223,22 +223,19 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
             let mut texts = Vec::new();
             container.descendants("text", &mut texts);
             for text in texts {
-                if let Some(key) = text.attr("for") {
-                    if let Some(index) = ids.get(key) {
-                        if let Some(l) = out.get_mut(*index) {
-                            let (sub, _) = parse_line(
-                                text,
-                                ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64),
-                            );
-                            if roman {
-                                l.romanization =
-                                    Some(sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "));
-                                l.romanization_words = sub.words;
-                                l.has_romanization_word_timeline = !l.romanization_words.is_empty();
-                            } else {
-                                l.translation = Some(sub.lrc);
-                            }
-                        }
+                if let Some(key) = text.attr("for")
+                    && let Some(index) = ids.get(key)
+                    && let Some(l) = out.get_mut(*index)
+                {
+                    let (sub, _) =
+                        parse_line(text, ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64));
+                    if roman {
+                        l.romanization =
+                            Some(sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "));
+                        l.romanization_words = sub.words;
+                        l.has_romanization_word_timeline = !l.romanization_words.is_empty();
+                    } else {
+                        l.translation = Some(sub.lrc);
                     }
                 }
             }
@@ -300,24 +297,21 @@ mod tests {
                 let mut texts = Vec::new();
                 container.descendants("text", &mut texts);
                 for text in texts {
-                    if let Some(key) = text.attr("for") {
-                        if let Some((_, index)) = ids.iter().find(|(id, _)| id == key) {
-                            if let Some(l) = out.get_mut(*index) {
-                                let (sub, _) = parse_line(
-                                    text,
-                                    ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64),
-                                );
-                                if roman {
-                                    l.romanization = Some(
-                                        sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "),
-                                    );
-                                    l.romanization_words = sub.words;
-                                    l.has_romanization_word_timeline =
-                                        !l.romanization_words.is_empty();
-                                } else {
-                                    l.translation = Some(sub.lrc);
-                                }
-                            }
+                    if let Some(key) = text.attr("for")
+                        && let Some((_, index)) = ids.iter().find(|(id, _)| id == key)
+                        && let Some(l) = out.get_mut(*index)
+                    {
+                        let (sub, _) = parse_line(
+                            text,
+                            ((l.time * 1000.) as i64, (l.end_time * 1000.) as i64),
+                        );
+                        if roman {
+                            l.romanization =
+                                Some(sub.lrc.split_whitespace().collect::<Vec<_>>().join(" "));
+                            l.romanization_words = sub.words;
+                            l.has_romanization_word_timeline = !l.romanization_words.is_empty();
+                        } else {
+                            l.translation = Some(sub.lrc);
                         }
                     }
                 }

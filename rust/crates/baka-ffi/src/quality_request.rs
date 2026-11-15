@@ -49,15 +49,13 @@ fn normalize(track: &mut Value) {
     for field in ["qualities", "source"] {
         if let Some(map) = track[field].as_object_mut() {
             for entry in map.values_mut() {
-                if let Some(fields) = entry.as_object_mut() {
-                    if fields.get("size").is_none_or(Value::is_null) {
-                        if let Some(size) = ["filesize", "fileSize", "size_bytes"]
-                            .iter()
-                            .find_map(|key| fields.get(*key).filter(|v| !v.is_null()).cloned())
-                        {
-                            fields.insert("size".into(), size);
-                        }
-                    }
+                if let Some(fields) = entry.as_object_mut()
+                    && fields.get("size").is_none_or(Value::is_null)
+                    && let Some(size) = ["filesize", "fileSize", "size_bytes"]
+                        .iter()
+                        .find_map(|key| fields.get(*key).filter(|v| !v.is_null()).cloned())
+                {
+                    fields.insert("size".into(), size);
                 }
             }
         }

@@ -840,7 +840,7 @@ pub unsafe extern "C" fn baka_lyric_viewport_update(
         unsafe { std::slice::from_raw_parts(records, count * 16) }
     };
     let mut layers = Vec::with_capacity(count);
-    for record in data.chunks_exact(16) {
+    for record in data.as_chunks::<16>().0.iter() {
         if record.iter().any(|v| !v.is_finite())
             || record[0] <= 0.
             || record[0].fract() != 0.
@@ -1357,8 +1357,10 @@ mod tests {
         s.render(2000000., 0x60ffffff, 0xffffffff, 1.8, 1.);
         assert!(
             with_glow
-                .chunks_exact(4)
-                .zip(s.pixels.chunks_exact(4))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(s.pixels.as_chunks::<4>().0.iter())
                 .any(|(glow, ink)| ink[3] == 0 && glow[3] > 0)
         );
         for (sprite, glow) in s.sprites.iter_mut().zip(glows) {

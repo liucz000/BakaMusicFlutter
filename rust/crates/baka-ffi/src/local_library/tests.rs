@@ -700,14 +700,13 @@ fn resolve_asset_checks_identity_binding_and_file_without_fallback() {
         owner.command(resolve_lyrics).unwrap_err(),
         "local_library_source_unavailable"
     );
-    assert_eq!(
+    assert!(
         owner
             .library(&handle)
             .unwrap()
             .asset(asset["id"].as_str().unwrap())
             .unwrap()
-            .available,
-        true
+            .available
     );
 }
 

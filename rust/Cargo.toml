@@ -32,7 +32,7 @@ symphonia-bundle-flac = { path = "vendor/symphonia-bundle-flac" }
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100.0"
 publish = false
 
 [workspace.dependencies]

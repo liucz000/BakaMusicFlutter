@@ -29,7 +29,7 @@ const SBOX: [u8; 256] = [
 ];
 
 fn xtime(x: u8) -> u8 {
-    ((x << 1) ^ ((x >> 7) as u8 * 0x1b)) as u8
+    (x << 1) ^ ((x >> 7) * 0x1b)
 }
 
 const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
@@ -101,10 +101,10 @@ impl Aes128 {
                 let a1 = t[base + 1];
                 let a2 = t[base + 2];
                 let a3 = t[base + 3];
-                t[base] = (xtime(a0) ^ (xtime(a1) ^ a1) ^ a2 ^ a3) as u8;
-                t[base + 1] = (a0 ^ xtime(a1) ^ (xtime(a2) ^ a2) ^ a3) as u8;
-                t[base + 2] = (a0 ^ a1 ^ xtime(a2) ^ (xtime(a3) ^ a3)) as u8;
-                t[base + 3] = ((xtime(a0) ^ a0) ^ a1 ^ a2 ^ xtime(a3)) as u8;
+                t[base] = xtime(a0) ^ (xtime(a1) ^ a1) ^ a2 ^ a3;
+                t[base + 1] = a0 ^ xtime(a1) ^ (xtime(a2) ^ a2) ^ a3;
+                t[base + 2] = a0 ^ a1 ^ xtime(a2) ^ (xtime(a3) ^ a3);
+                t[base + 3] = (xtime(a0) ^ a0) ^ a1 ^ a2 ^ xtime(a3);
             }
             for i in 0..16 {
                 s[i] = t[i] ^ self.round_keys[round * 16 + i];
@@ -304,23 +304,21 @@ fn emit_enca(buf: &[u8], b: &BoxView, ctx: &mut RewriteCtx) {
     let child_start = audio_sample_entry_header_len(b.payload_size, payload);
 
     // 从 sinf→frma 恢复原始 codec fourcc（默认 mp4a）。
-    let mut fmt = [b'm', b'p', b'4', b'a'];
+    let mut fmt = *b"mp4a";
     if let Some(sinf) = find_child(
         buf,
         b.payload + child_start,
         b.payload_size - child_start as u64,
         "sinf",
-    ) {
-        if let Some(frma) = find_child(buf, sinf.payload, sinf.payload_size, "frma") {
-            if frma.payload_size >= 4 {
-                fmt = [
-                    buf[frma.payload],
-                    buf[frma.payload + 1],
-                    buf[frma.payload + 2],
-                    buf[frma.payload + 3],
-                ];
-            }
-        }
+    ) && let Some(frma) = find_child(buf, sinf.payload, sinf.payload_size, "frma")
+        && frma.payload_size >= 4
+    {
+        fmt = [
+            buf[frma.payload],
+            buf[frma.payload + 1],
+            buf[frma.payload + 2],
+            buf[frma.payload + 3],
+        ];
     }
 
     let size_pos = ctx.out.len();
@@ -464,30 +462,15 @@ fn find_encrypted_stbl(buf: &[u8], payload_off: usize, payload_size: u64) -> Opt
     let end = payload_off + payload_size as usize;
     while offset < end {
         if let Some((trak, next)) = read_box(buf, offset) {
-            if eq_fourcc(&trak.fourcc, "trak") {
-                if let Some(mdia) = find_child(buf, trak.payload, trak.payload_size, "mdia") {
-                    if let Some(minf) = find_child(buf, mdia.payload, mdia.payload_size, "minf") {
-                        if let Some(stbl) = find_child(buf, minf.payload, minf.payload_size, "stbl")
-                        {
-                            if let Some(stsd) =
-                                find_child(buf, stbl.payload, stbl.payload_size, "stsd")
-                            {
-                                if stsd.payload_size >= 8 {
-                                    if find_child(
-                                        buf,
-                                        stsd.payload + 8,
-                                        stsd.payload_size - 8,
-                                        "enca",
-                                    )
-                                    .is_some()
-                                    {
-                                        return Some(stbl);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if eq_fourcc(&trak.fourcc, "trak")
+                && let Some(mdia) = find_child(buf, trak.payload, trak.payload_size, "mdia")
+                && let Some(minf) = find_child(buf, mdia.payload, mdia.payload_size, "minf")
+                && let Some(stbl) = find_child(buf, minf.payload, minf.payload_size, "stbl")
+                && let Some(stsd) = find_child(buf, stbl.payload, stbl.payload_size, "stsd")
+                && stsd.payload_size >= 8
+                && find_child(buf, stsd.payload + 8, stsd.payload_size - 8, "enca").is_some()
+            {
+                return Some(stbl);
             }
             offset = next;
         } else {
@@ -507,44 +490,39 @@ fn parse_tenc(
 ) -> bool {
     *iv_size = 0;
     *const_iv_size = 0;
-    if let Some(stsd) = find_child(buf, stbl.payload, stbl.payload_size, "stsd") {
-        if stsd.payload_size >= 8 {
-            if let Some(enca) = find_child(buf, stsd.payload + 8, stsd.payload_size - 8, "enca") {
-                let child_start = audio_sample_entry_header_len(
-                    enca.payload_size,
-                    &buf[enca.payload..enca.payload + enca.payload_size as usize],
-                );
-                if let Some(sinf) = find_child(
-                    buf,
-                    enca.payload + child_start,
-                    enca.payload_size - child_start as u64,
-                    "sinf",
-                ) {
-                    if let Some(schi) = find_child(buf, sinf.payload, sinf.payload_size, "schi") {
-                        if let Some(tenc) = find_child(buf, schi.payload, schi.payload_size, "tenc")
-                        {
-                            if tenc.payload_size >= 24 {
-                                let t = tenc.payload;
-                                *iv_size = buf[t + 7];
-                                if *iv_size == 0 {
-                                    // 常量 IV 紧随 KID
-                                    if tenc.payload_size >= 25 {
-                                        let n = buf[t + 24] as usize;
-                                        if n <= 16 && tenc.payload_size >= 25 + n as u64 {
-                                            *const_iv_size = n;
-                                            *const_iv = [0u8; 16];
-                                            for k in 0usize..n {
-                                                const_iv[k] = buf[t + 25 + k];
-                                            }
-                                        }
-                                    }
-                                }
-                                return true;
-                            }
+    if let Some(stsd) = find_child(buf, stbl.payload, stbl.payload_size, "stsd")
+        && stsd.payload_size >= 8
+        && let Some(enca) = find_child(buf, stsd.payload + 8, stsd.payload_size - 8, "enca")
+    {
+        let child_start = audio_sample_entry_header_len(
+            enca.payload_size,
+            &buf[enca.payload..enca.payload + enca.payload_size as usize],
+        );
+        if let Some(sinf) = find_child(
+            buf,
+            enca.payload + child_start,
+            enca.payload_size - child_start as u64,
+            "sinf",
+        ) && let Some(schi) = find_child(buf, sinf.payload, sinf.payload_size, "schi")
+            && let Some(tenc) = find_child(buf, schi.payload, schi.payload_size, "tenc")
+            && tenc.payload_size >= 24
+        {
+            let t = tenc.payload;
+            *iv_size = buf[t + 7];
+            if *iv_size == 0 {
+                // 常量 IV 紧随 KID
+                if tenc.payload_size >= 25 {
+                    let n = buf[t + 24] as usize;
+                    if n <= 16 && tenc.payload_size >= 25 + n as u64 {
+                        *const_iv_size = n;
+                        *const_iv = [0u8; 16];
+                        for k in 0usize..n {
+                            const_iv[k] = buf[t + 25 + k];
                         }
                     }
                 }
             }
+            return true;
         }
     }
     false
@@ -580,295 +558,292 @@ fn parse_and_rewrite(
         return res;
     }
 
-    if let Some((moov_box, _)) = read_box(moov, 0) {
-        if eq_fourcc(&moov_box.fourcc, "moov") {
-            if let Some(stbl) = find_encrypted_stbl(moov, moov_box.payload, moov_box.payload_size) {
-                let mut iv_size = 0u8;
-                let mut const_iv = [0u8; 16];
-                let mut const_iv_size = 0usize;
-                let has_tenc =
-                    parse_tenc(moov, &stbl, &mut iv_size, &mut const_iv, &mut const_iv_size);
-                if !has_tenc
-                    || ![0, 8, 16].contains(&iv_size)
-                    || (iv_size == 0 && ![8, 16].contains(&const_iv_size))
-                {
-                    res.error = "unsupported CENC IV size";
-                    return res;
-                }
+    if let Some((moov_box, _)) = read_box(moov, 0)
+        && eq_fourcc(&moov_box.fourcc, "moov")
+    {
+        if let Some(stbl) = find_encrypted_stbl(moov, moov_box.payload, moov_box.payload_size) {
+            let mut iv_size = 0u8;
+            let mut const_iv = [0u8; 16];
+            let mut const_iv_size = 0usize;
+            let has_tenc = parse_tenc(moov, &stbl, &mut iv_size, &mut const_iv, &mut const_iv_size);
+            if !has_tenc
+                || ![0, 8, 16].contains(&iv_size)
+                || (iv_size == 0 && ![8, 16].contains(&const_iv_size))
+            {
+                res.error = "unsupported CENC IV size";
+                return res;
+            }
 
-                let has_stco = find_child(moov, stbl.payload, stbl.payload_size, "stco").is_some();
-                let has_co64 = find_child(moov, stbl.payload, stbl.payload_size, "co64").is_some();
-                let stsz = find_child(moov, stbl.payload, stbl.payload_size, "stsz");
-                let stsc = find_child(moov, stbl.payload, stbl.payload_size, "stsc");
-                if stsz.is_none() || stsc.is_none() || (!has_stco && !has_co64) {
-                    res.error = "missing sample table (stsz/stsc/stco)";
+            let has_stco = find_child(moov, stbl.payload, stbl.payload_size, "stco").is_some();
+            let has_co64 = find_child(moov, stbl.payload, stbl.payload_size, "co64").is_some();
+            let stsz = find_child(moov, stbl.payload, stbl.payload_size, "stsz");
+            let stsc = find_child(moov, stbl.payload, stbl.payload_size, "stsc");
+            if stsz.is_none() || stsc.is_none() || (!has_stco && !has_co64) {
+                res.error = "missing sample table (stsz/stsc/stco)";
+                return res;
+            }
+            let chunk_box = if has_stco {
+                find_child(moov, stbl.payload, stbl.payload_size, "stco").unwrap()
+            } else {
+                find_child(moov, stbl.payload, stbl.payload_size, "co64").unwrap()
+            };
+            let is64 = !has_stco;
+
+            // --- stsz: 样本大小 ---
+            let stsz_box = stsz.unwrap();
+            if stsz_box.payload_size < 12 {
+                res.error = "bad stsz";
+                return res;
+            }
+            let uniform_size = rd32(moov, stsz_box.payload + 4);
+            let sample_count = rd32(moov, stsz_box.payload + 8) as usize;
+            if sample_count > 1_000_000 {
+                res.error = "sample count exceeds limit";
+                return res;
+            }
+            let mut sizes = vec![0u32; sample_count];
+            if uniform_size != 0 {
+                sizes.fill(uniform_size);
+            } else {
+                if stsz_box.payload_size < 12 + 4u64 * sample_count as u64 {
+                    res.error = "truncated stsz";
                     return res;
                 }
-                let chunk_box = if has_stco {
-                    find_child(moov, stbl.payload, stbl.payload_size, "stco").unwrap()
+                for i in 0usize..sample_count {
+                    sizes[i] = rd32(moov, stsz_box.payload + 12 + 4 * i);
+                }
+            }
+
+            // --- stco/co64: 块偏移 ---
+            if chunk_box.payload_size < 8 {
+                res.error = "bad stco";
+                return res;
+            }
+            let chunk_count = rd32(moov, chunk_box.payload + 4) as usize;
+            if chunk_count > 1_000_000 {
+                res.error = "chunk count exceeds limit";
+                return res;
+            }
+            let need = 8 + chunk_count as u64 * (if is64 { 8 } else { 4 });
+            if chunk_box.payload_size < need {
+                res.error = "truncated stco";
+                return res;
+            }
+            let mut chunk_offsets = vec![0u64; chunk_count];
+            for i in 0usize..chunk_count {
+                chunk_offsets[i] = if is64 {
+                    rd64(moov, chunk_box.payload + 8 + 8 * i)
                 } else {
-                    find_child(moov, stbl.payload, stbl.payload_size, "co64").unwrap()
+                    rd32(moov, chunk_box.payload + 8 + 4 * i) as u64
                 };
-                let is64 = !has_stco;
+            }
 
-                // --- stsz: 样本大小 ---
-                let stsz_box = stsz.unwrap();
-                if stsz_box.payload_size < 12 {
-                    res.error = "bad stsz";
-                    return res;
-                }
-                let uniform_size = rd32(moov, stsz_box.payload + 4);
-                let sample_count = rd32(moov, stsz_box.payload + 8) as usize;
-                if sample_count > 1_000_000 {
-                    res.error = "sample count exceeds limit";
-                    return res;
-                }
-                let mut sizes = vec![0u32; sample_count];
-                if uniform_size != 0 {
-                    for s in &mut sizes {
-                        *s = uniform_size;
-                    }
+            // --- stsc: 每块样本数 ---
+            let stsc_box = stsc.unwrap();
+            if stsc_box.payload_size < 8 {
+                res.error = "bad stsc";
+                return res;
+            }
+            let stsc_count = rd32(moov, stsc_box.payload + 4) as usize;
+            if stsc_box.payload_size < 8 + 12u64 * stsc_count as u64 {
+                res.error = "truncated stsc";
+                return res;
+            }
+            let mut samples_per_chunk = vec![0u32; chunk_count];
+            for e in 0usize..stsc_count {
+                let first_chunk = rd32(moov, stsc_box.payload + 8 + 12 * e).max(1);
+                let spc = rd32(moov, stsc_box.payload + 8 + 12 * e + 4);
+                let last_chunk = if e + 1 < stsc_count {
+                    rd32(moov, stsc_box.payload + 8 + 12 * (e + 1))
                 } else {
-                    if stsz_box.payload_size < 12 + 4u64 * sample_count as u64 {
-                        res.error = "truncated stsz";
-                        return res;
-                    }
-                    for i in 0usize..sample_count {
-                        sizes[i] = rd32(moov, stsz_box.payload + 12 + 4 * i);
-                    }
+                    chunk_count as u32 + 1
+                };
+                if last_chunk <= first_chunk {
+                    res.error = "invalid stsc chunk order";
+                    return res;
                 }
+                let last = (last_chunk - 1).min(chunk_count as u32);
+                for ch in first_chunk..=last {
+                    samples_per_chunk[ch as usize - 1] = spc;
+                }
+            }
 
-                // --- stco/co64: 块偏移 ---
-                if chunk_box.payload_size < 8 {
-                    res.error = "bad stco";
-                    return res;
+            // --- 逐样本绝对文件偏移 ---
+            let mut sample_abs = vec![0u64; sample_count];
+            let mut sample_idx = 0usize;
+            for c in 0usize..chunk_count {
+                if sample_idx >= sample_count {
+                    break;
                 }
-                let chunk_count = rd32(moov, chunk_box.payload + 4) as usize;
-                if chunk_count > 1_000_000 {
-                    res.error = "chunk count exceeds limit";
-                    return res;
-                }
-                let need = 8 + chunk_count as u64 * (if is64 { 8 } else { 4 });
-                if chunk_box.payload_size < need {
-                    res.error = "truncated stco";
-                    return res;
-                }
-                let mut chunk_offsets = vec![0u64; chunk_count];
-                for i in 0usize..chunk_count {
-                    chunk_offsets[i] = if is64 {
-                        rd64(moov, chunk_box.payload + 8 + 8 * i)
-                    } else {
-                        rd32(moov, chunk_box.payload + 8 + 4 * i) as u64
-                    };
-                }
-
-                // --- stsc: 每块样本数 ---
-                let stsc_box = stsc.unwrap();
-                if stsc_box.payload_size < 8 {
-                    res.error = "bad stsc";
-                    return res;
-                }
-                let stsc_count = rd32(moov, stsc_box.payload + 4) as usize;
-                if stsc_box.payload_size < 8 + 12u64 * stsc_count as u64 {
-                    res.error = "truncated stsc";
-                    return res;
-                }
-                let mut samples_per_chunk = vec![0u32; chunk_count];
-                for e in 0usize..stsc_count {
-                    let first_chunk = rd32(moov, stsc_box.payload + 8 + 12 * e).max(1);
-                    let spc = rd32(moov, stsc_box.payload + 8 + 12 * e + 4);
-                    let last_chunk = if e + 1 < stsc_count {
-                        rd32(moov, stsc_box.payload + 8 + 12 * (e + 1))
-                    } else {
-                        chunk_count as u32 + 1
-                    };
-                    if last_chunk <= first_chunk {
-                        res.error = "invalid stsc chunk order";
-                        return res;
-                    }
-                    let last = (last_chunk - 1).min(chunk_count as u32);
-                    for ch in first_chunk..=last {
-                        samples_per_chunk[ch as usize - 1] = spc;
-                    }
-                }
-
-                // --- 逐样本绝对文件偏移 ---
-                let mut sample_abs = vec![0u64; sample_count];
-                let mut sample_idx = 0usize;
-                for c in 0usize..chunk_count {
+                let mut off = chunk_offsets[c];
+                for _ in 0usize..samples_per_chunk[c] as usize {
                     if sample_idx >= sample_count {
                         break;
                     }
-                    let mut off = chunk_offsets[c];
-                    for _ in 0usize..samples_per_chunk[c] as usize {
-                        if sample_idx >= sample_count {
-                            break;
-                        }
-                        sample_abs[sample_idx] = off;
-                        let Some(next) = off.checked_add(sizes[sample_idx] as u64) else {
-                            res.error = "sample offset overflow";
-                            return res;
-                        };
-                        if off < mdat_payload_file_offset
-                            || next > mdat_payload_file_offset + mdat_payload_size
-                        {
-                            res.error = "sample lies outside mdat";
-                            return res;
-                        }
-                        off = next;
-                        sample_idx += 1;
-                    }
-                }
-
-                if sample_idx != sample_count {
-                    res.error = "incomplete sample table";
-                    return res;
-                }
-                if sample_abs
-                    .windows(2)
-                    .enumerate()
-                    .any(|(i, offsets)| offsets[0] + sizes[i] as u64 > offsets[1])
-                {
-                    res.error = "sample offsets are not ordered";
-                    return res;
-                }
-
-                // --- senc: 逐样本 IV / subsample ---
-                let senc = find_child(moov, stbl.payload, stbl.payload_size, "senc");
-                res.samples = Vec::with_capacity(sample_count);
-                for i in 0usize..sample_count {
-                    let mut s = SampleInfo {
-                        mdat_rel_offset: sample_abs[i].wrapping_sub(mdat_payload_file_offset),
-                        size: sizes[i],
-                        iv: [0u8; 16],
-                        has_subsamples: false,
-                        subsamples: Vec::new(),
+                    sample_abs[sample_idx] = off;
+                    let Some(next) = off.checked_add(sizes[sample_idx] as u64) else {
+                        res.error = "sample offset overflow";
+                        return res;
                     };
-                    if iv_size == 0 && const_iv_size > 0 {
-                        s.iv = const_iv;
-                    }
-                    res.samples.push(s);
-                }
-
-                if let Some(senc_box) = senc {
-                    if senc_box.payload_size < 8 {
-                        res.error = "truncated senc";
+                    if off < mdat_payload_file_offset
+                        || next > mdat_payload_file_offset + mdat_payload_size
+                    {
+                        res.error = "sample lies outside mdat";
                         return res;
                     }
-                    let iv_len = iv_size as usize;
-                    if iv_len > 0 {
-                        let mut offset = senc_box.payload + 8;
-                        if senc_box.payload_size >= 8 {
-                            let flags = rd32(moov, senc_box.payload) & 0x00ff_ffff;
-                            let senc_count = rd32(moov, senc_box.payload + 4) as usize;
-                            if senc_count != sample_count || flags & !2 != 0 {
-                                res.error = "unsupported senc flags or sample count";
-                                return res;
-                            }
-                            let n = senc_count.min(sample_count);
-                            let use_sub = (flags & 0x0000_02) != 0;
-                            let end = senc_box.payload + senc_box.payload_size as usize;
-                            for i in 0usize..n {
-                                if end - offset < iv_len {
-                                    res.error = "truncated senc IV";
-                                    return res;
-                                }
-                                res.samples[i].iv = [0u8; 16];
-                                for k in 0usize..iv_len {
-                                    res.samples[i].iv[k] = moov[offset + k];
-                                }
-                                offset += iv_len;
-                                if use_sub {
-                                    if end - offset < 2 {
-                                        res.error = "truncated senc subsamples";
-                                        return res;
-                                    }
-                                    let sub_count = rd16(moov, offset) as usize;
-                                    offset += 2;
-                                    res.samples[i].has_subsamples = true;
-                                    for _ in 0usize..sub_count {
-                                        if end - offset < 6 {
-                                            res.error = "truncated senc subsample";
-                                            return res;
-                                        }
-                                        res.samples[i].subsamples.push(SubSample {
-                                            clear_bytes: rd16(moov, offset) as u32,
-                                            encrypted_bytes: rd32(moov, offset + 2),
-                                        });
-                                        offset += 6;
-                                    }
-                                    if res.samples[i]
-                                        .subsamples
-                                        .iter()
-                                        .map(|s| s.clear_bytes as u64 + s.encrypted_bytes as u64)
-                                        .sum::<u64>()
-                                        > res.samples[i].size as u64
-                                    {
-                                        res.error = "subsamples exceed sample size";
-                                        return res;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if !(iv_size == 0 && const_iv_size > 0) {
-                    res.error = "senc not found (saiz/saio fallback not implemented)";
-                    return res;
+                    off = next;
+                    sample_idx += 1;
                 }
+            }
 
-                // --- 重建明文 moov ---
-                let mut ctx = RewriteCtx {
-                    out: Vec::new(),
-                    stco_refs: Vec::new(),
-                };
-                emit_box(moov, &moov_box, &mut ctx);
-
-                // --- 明文头：ftyp + 重写 moov + mdat box 头 ---
-                let mdat_box_size = mdat_payload_size + 8; // 32-bit mdat 头（音频 < 4GB）
-                res.header_size = ftyp.len() as u64 + ctx.out.len() as u64 + 8;
-                res.output_total_size = res.header_size + mdat_payload_size;
-
-                // 修正 stco/co64：指向输出 mdat 的对应块。
-                for r in &ctx.stco_refs {
-                    for i in 0usize..r.count as usize {
-                        let slot = r.data_offset_in_out + i * (if r.is64 { 8 } else { 4 });
-                        let old_off = if r.is64 {
-                            rd64(&ctx.out[..], slot)
-                        } else {
-                            rd32(&ctx.out[..], slot) as u64
-                        };
-                        let Some(new_off) = old_off
-                            .checked_sub(mdat_payload_file_offset)
-                            .and_then(|relative| res.header_size.checked_add(relative))
-                        else {
-                            res.error = "invalid chunk offset";
-                            return res;
-                        };
-                        if !r.is64 && new_off > u32::MAX as u64 {
-                            res.error = "chunk offset exceeds stco capacity";
-                            return res;
-                        }
-                        if r.is64 {
-                            wr32(&mut ctx.out[..], slot, (new_off >> 32) as u32);
-                            wr32(&mut ctx.out[..], slot + 4, new_off as u32);
-                        } else {
-                            wr32(&mut ctx.out[..], slot, new_off as u32);
-                        }
-                    }
-                }
-
-                res.plaintext_header = Vec::with_capacity(res.header_size as usize);
-                res.plaintext_header.extend_from_slice(ftyp);
-                res.plaintext_header.extend_from_slice(&ctx.out[..]);
-                append_u32(&mut res.plaintext_header, mdat_box_size as u32);
-                res.plaintext_header.extend_from_slice(b"mdat");
-
-                res.ok = true;
+            if sample_idx != sample_count {
+                res.error = "incomplete sample table";
                 return res;
             }
-            res.error = "no encrypted audio track (stsd->enca) found";
+            if sample_abs
+                .windows(2)
+                .enumerate()
+                .any(|(i, offsets)| offsets[0] + sizes[i] as u64 > offsets[1])
+            {
+                res.error = "sample offsets are not ordered";
+                return res;
+            }
+
+            // --- senc: 逐样本 IV / subsample ---
+            let senc = find_child(moov, stbl.payload, stbl.payload_size, "senc");
+            res.samples = Vec::with_capacity(sample_count);
+            for i in 0usize..sample_count {
+                let mut s = SampleInfo {
+                    mdat_rel_offset: sample_abs[i].wrapping_sub(mdat_payload_file_offset),
+                    size: sizes[i],
+                    iv: [0u8; 16],
+                    has_subsamples: false,
+                    subsamples: Vec::new(),
+                };
+                if iv_size == 0 && const_iv_size > 0 {
+                    s.iv = const_iv;
+                }
+                res.samples.push(s);
+            }
+
+            if let Some(senc_box) = senc {
+                if senc_box.payload_size < 8 {
+                    res.error = "truncated senc";
+                    return res;
+                }
+                let iv_len = iv_size as usize;
+                if iv_len > 0 {
+                    let mut offset = senc_box.payload + 8;
+                    if senc_box.payload_size >= 8 {
+                        let flags = rd32(moov, senc_box.payload) & 0x00ff_ffff;
+                        let senc_count = rd32(moov, senc_box.payload + 4) as usize;
+                        if senc_count != sample_count || flags & !2 != 0 {
+                            res.error = "unsupported senc flags or sample count";
+                            return res;
+                        }
+                        let n = senc_count.min(sample_count);
+                        let use_sub = (flags & 0x0000_02) != 0;
+                        let end = senc_box.payload + senc_box.payload_size as usize;
+                        for i in 0usize..n {
+                            if end - offset < iv_len {
+                                res.error = "truncated senc IV";
+                                return res;
+                            }
+                            res.samples[i].iv = [0u8; 16];
+                            for k in 0usize..iv_len {
+                                res.samples[i].iv[k] = moov[offset + k];
+                            }
+                            offset += iv_len;
+                            if use_sub {
+                                if end - offset < 2 {
+                                    res.error = "truncated senc subsamples";
+                                    return res;
+                                }
+                                let sub_count = rd16(moov, offset) as usize;
+                                offset += 2;
+                                res.samples[i].has_subsamples = true;
+                                for _ in 0usize..sub_count {
+                                    if end - offset < 6 {
+                                        res.error = "truncated senc subsample";
+                                        return res;
+                                    }
+                                    res.samples[i].subsamples.push(SubSample {
+                                        clear_bytes: rd16(moov, offset) as u32,
+                                        encrypted_bytes: rd32(moov, offset + 2),
+                                    });
+                                    offset += 6;
+                                }
+                                if res.samples[i]
+                                    .subsamples
+                                    .iter()
+                                    .map(|s| s.clear_bytes as u64 + s.encrypted_bytes as u64)
+                                    .sum::<u64>()
+                                    > res.samples[i].size as u64
+                                {
+                                    res.error = "subsamples exceed sample size";
+                                    return res;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if !(iv_size == 0 && const_iv_size > 0) {
+                res.error = "senc not found (saiz/saio fallback not implemented)";
+                return res;
+            }
+
+            // --- 重建明文 moov ---
+            let mut ctx = RewriteCtx {
+                out: Vec::new(),
+                stco_refs: Vec::new(),
+            };
+            emit_box(moov, &moov_box, &mut ctx);
+
+            // --- 明文头：ftyp + 重写 moov + mdat box 头 ---
+            let mdat_box_size = mdat_payload_size + 8; // 32-bit mdat 头（音频 < 4GB）
+            res.header_size = ftyp.len() as u64 + ctx.out.len() as u64 + 8;
+            res.output_total_size = res.header_size + mdat_payload_size;
+
+            // 修正 stco/co64：指向输出 mdat 的对应块。
+            for r in &ctx.stco_refs {
+                for i in 0usize..r.count as usize {
+                    let slot = r.data_offset_in_out + i * (if r.is64 { 8 } else { 4 });
+                    let old_off = if r.is64 {
+                        rd64(&ctx.out[..], slot)
+                    } else {
+                        rd32(&ctx.out[..], slot) as u64
+                    };
+                    let Some(new_off) = old_off
+                        .checked_sub(mdat_payload_file_offset)
+                        .and_then(|relative| res.header_size.checked_add(relative))
+                    else {
+                        res.error = "invalid chunk offset";
+                        return res;
+                    };
+                    if !r.is64 && new_off > u32::MAX as u64 {
+                        res.error = "chunk offset exceeds stco capacity";
+                        return res;
+                    }
+                    if r.is64 {
+                        wr32(&mut ctx.out[..], slot, (new_off >> 32) as u32);
+                        wr32(&mut ctx.out[..], slot + 4, new_off as u32);
+                    } else {
+                        wr32(&mut ctx.out[..], slot, new_off as u32);
+                    }
+                }
+            }
+
+            res.plaintext_header = Vec::with_capacity(res.header_size as usize);
+            res.plaintext_header.extend_from_slice(ftyp);
+            res.plaintext_header.extend_from_slice(&ctx.out[..]);
+            append_u32(&mut res.plaintext_header, mdat_box_size as u32);
+            res.plaintext_header.extend_from_slice(b"mdat");
+
+            res.ok = true;
             return res;
         }
+        res.error = "no encrypted audio track (stsd->enca) found";
+        return res;
     }
     res.error = "invalid moov box";
     res

@@ -143,17 +143,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut library = Library::open(dir.path().join("copies.sqlite")).unwrap();
         let grant = directory::IOS_COPIED_MUSIC_GRANT;
-        let source = library.register_source("Imported Music", "directory", grant).unwrap();
-        let source = library.set_source_availability(&source.id, 0, "available").unwrap();
+        let source = library
+            .register_source("Imported Music", "directory", grant)
+            .unwrap();
+        let source = library
+            .set_source_availability(&source.id, 0, "available")
+            .unwrap();
         let old = dir.path().join("old/ImportedMusic");
         let new = dir.path().join("new/ImportedMusic");
-        let source = library.bind_ios_directory(&source.id,
-            source.generation.parse().unwrap(), grant, &old, None).unwrap();
-        let rebound = library.bind_ios_directory(&source.id,
-            source.generation.parse().unwrap(), grant, &new, None).unwrap();
+        let source = library
+            .bind_ios_directory(
+                &source.id,
+                source.generation.parse().unwrap(),
+                grant,
+                &old,
+                None,
+            )
+            .unwrap();
+        let rebound = library
+            .bind_ios_directory(
+                &source.id,
+                source.generation.parse().unwrap(),
+                grant,
+                &new,
+                None,
+            )
+            .unwrap();
         assert_eq!(source.id, rebound.id);
-        assert!(library.bind_ios_directory(&source.id,
-            rebound.generation.parse().unwrap(), "unrelated-grant", &old, None).is_err());
+        assert!(
+            library
+                .bind_ios_directory(
+                    &source.id,
+                    rebound.generation.parse().unwrap(),
+                    "unrelated-grant",
+                    &old,
+                    None
+                )
+                .is_err()
+        );
     }
 
     fn seeded() -> (tempfile::TempDir, Library, Source, PathBuf, Asset, Playlist) {

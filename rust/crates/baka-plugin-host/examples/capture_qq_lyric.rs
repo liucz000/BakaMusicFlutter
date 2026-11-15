@@ -7,7 +7,7 @@ async fn main() {
         .await
         .unwrap();
     let response: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string("../artifacts/qq-579704844-response.json")
+        std::fs::read_to_string("../artifacts/qq-579704844-response.json")
             .unwrap()
             .trim_start_matches('\u{feff}'),
     )

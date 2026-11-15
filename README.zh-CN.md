@@ -20,7 +20,7 @@
 [从源码构建](#从源码构建) · [许可说明](#许可说明)
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.47.7-02569B?logo=flutter&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.99.0-000000?logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.100.0-000000?logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
 ![License](https://img.shields.io/badge/license-source--available-6B7280)
 
@@ -119,7 +119,7 @@ BakaMusic 不内置音乐曲库，也不授予第三方媒体的使用权。请�
 | 工具 | 要求 |
 | --- | --- |
 | Flutter / Dart | Flutter **3.47.7**，内含 Dart **3.13.5**，与 CI 保持一致。 |
-| Rust | **1.99.0**，由 [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml) 固定。 |
+| Rust | **1.100.0**，由 [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml) 固定。 |
 | Android | JDK 17、Android SDK Platform 37、平台与构建工具，以及 Flutter 选择的 NDK。 |
 | Android 正式构建脚本 | PowerShell 7、Python 3.11+。 |
 | iOS | macOS、兼容的 Xcode 与 iOS SDK、CocoaPods、Python 3.11+、Rust；CI 选择 Xcode 26.3。 |
@@ -139,7 +139,7 @@ flutter pub get --enforce-lockfile
 先安装目标架构并编译 Rust 桥接库，再运行 Flutter。将 NDK 路径替换为实际安装位置：
 
 ```powershell
-rustup target add aarch64-linux-android x86_64-linux-android --toolchain 1.99.0
+rustup target add aarch64-linux-android x86_64-linux-android --toolchain 1.100.0
 pwsh ./scripts/build-plugin-android.ps1 -Ndk "C:/Android/Sdk/ndk/<version>"
 flutter run -d <device-id>
 ```
@@ -154,7 +154,7 @@ Rust 代码变化后需要重新编译；Flutter 不会自动运行 Cargo。
 
 ```powershell
 Copy-Item android/key.properties.example android/key.properties
-rustup target add aarch64-linux-android armv7-linux-androideabi --toolchain 1.99.0
+rustup target add aarch64-linux-android armv7-linux-androideabi --toolchain 1.100.0
 pwsh ./scripts/build-release.ps1 -Ndk "C:/Android/Sdk/ndk/<version>"
 ```
 

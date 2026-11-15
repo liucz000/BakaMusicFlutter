@@ -325,27 +325,25 @@ pub(super) fn parse(raw: &str) -> Result<Vec<Line>, String> {
         out[i].index = i;
         out[i].duration = (out[i].end_time - out[i].time).max(0.);
     }
-    if let Some(language) = language {
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(language) {
-            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                if let Some(types) = v["content"].as_array() {
-                    for t in types {
-                        if let Some(rows) = t["lyricContent"].as_array() {
-                            for (i, row) in rows.iter().enumerate() {
-                                if let Some(l) = out.get_mut(i) {
-                                    let strings: Vec<_> = row
-                                        .as_array()
-                                        .into_iter()
-                                        .flatten()
-                                        .filter_map(|x| x.as_str())
-                                        .collect();
-                                    if t["type"] == 1 {
-                                        l.translation = Some(strings.join(""));
-                                    } else {
-                                        l.romanization = Some(strings.join(" "));
-                                    }
-                                }
-                            }
+    if let Some(language) = language
+        && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(language)
+        && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        && let Some(types) = v["content"].as_array()
+    {
+        for t in types {
+            if let Some(rows) = t["lyricContent"].as_array() {
+                for (i, row) in rows.iter().enumerate() {
+                    if let Some(l) = out.get_mut(i) {
+                        let strings: Vec<_> = row
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| x.as_str())
+                            .collect();
+                        if t["type"] == 1 {
+                            l.translation = Some(strings.join(""));
+                        } else {
+                            l.romanization = Some(strings.join(" "));
                         }
                     }
                 }

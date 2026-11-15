@@ -9,7 +9,7 @@ The upstream GPL-3.0-or-later license is retained in `LICENSE`.
 ```powershell
 python scripts/sync-ac4-core.py --check
 python scripts/sync-ac4-core.py --upstream ../baka-ac4
-cargo +1.99.0 test --manifest-path rust/Cargo.toml -p baka-ac4-core --release
+cargo +1.100.0 test --manifest-path rust/Cargo.toml -p baka-ac4-core --release
 ```
 
 Run synchronization from the app checkout. It refuses to overwrite modified

@@ -194,10 +194,10 @@ fn parse_basic(raw: &str) -> Result<Vec<Line>, String> {
                             if !segment.trim().is_empty() {
                                 words.push(word(segment.trim(), begin, end, words.len()));
                             }
-                            if segment.ends_with(' ') {
-                                if let Some(w) = words.last_mut() {
-                                    w.text.push(' ');
-                                }
+                            if segment.ends_with(' ')
+                                && let Some(w) = words.last_mut()
+                            {
+                                w.text.push(' ');
                             }
                         }
                     }
@@ -222,10 +222,11 @@ fn parse_basic(raw: &str) -> Result<Vec<Line>, String> {
     out.sort_by(|a, b| a.time.total_cmp(&b.time));
     for i in 0..out.len() {
         out[i].index = i;
-        if !out[i].has_word_timeline && !out[i].explicit_end {
-            if let Some(next) = out.get(i + 1) {
-                out[i].end_time = next.time.max(out[i].time);
-            }
+        if !out[i].has_word_timeline
+            && !out[i].explicit_end
+            && let Some(next) = out.get(i + 1)
+        {
+            out[i].end_time = next.time.max(out[i].time);
         }
         out[i].duration = out[i].end_time - out[i].time;
     }
@@ -313,25 +314,25 @@ pub fn parse_desktop(
         secondary::alternating(&mut lines);
     }
     rules::normalize(&mut lines, artist);
-    if primary != translation.unwrap_or("") {
-        if let Some(text) = translation {
-            let mut source = parse_core(text)?;
-            for l in &mut source {
-                formats::compact_words(&mut l.words);
-            }
-            speakers::apply(&mut source, artist, false);
-            rules::merge(&mut lines, &source, false);
+    if primary != translation.unwrap_or("")
+        && let Some(text) = translation
+    {
+        let mut source = parse_core(text)?;
+        for l in &mut source {
+            formats::compact_words(&mut l.words);
         }
+        speakers::apply(&mut source, artist, false);
+        rules::merge(&mut lines, &source, false);
     }
-    if primary != romanization.unwrap_or("") {
-        if let Some(text) = romanization {
-            let mut source = parse_core(text)?;
-            for l in &mut source {
-                formats::compact_words(&mut l.words);
-            }
-            speakers::apply(&mut source, artist, false);
-            rules::merge(&mut lines, &source, true);
+    if primary != romanization.unwrap_or("")
+        && let Some(text) = romanization
+    {
+        let mut source = parse_core(text)?;
+        for l in &mut source {
+            formats::compact_words(&mut l.words);
         }
+        speakers::apply(&mut source, artist, false);
+        rules::merge(&mut lines, &source, true);
     }
     rules::finish(&mut lines, artist);
     Ok(lines)

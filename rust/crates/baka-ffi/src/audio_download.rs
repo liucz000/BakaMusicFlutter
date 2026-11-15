@@ -208,25 +208,25 @@ async fn transfer(
         let current = wait(job, client.get(url.clone()).headers(headers.clone()).send())
             .await?
             .map_err(|_| "audio request failed")?;
-        if matches!(current.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
-            if let Some(location) = current.headers().get("location") {
-                if redirect == 10 {
-                    return Err("audio redirect limit".into());
-                }
-                let next = url
-                    .join(location.to_str().map_err(|_| "invalid audio redirect")?)
-                    .map_err(|_| "invalid audio redirect")?;
-                if !matches!(next.scheme(), "http" | "https") {
-                    return Err("invalid audio redirect scheme".into());
-                }
-                if url.origin() != next.origin() {
-                    for key in ["authorization", "proxy-authorization", "cookie", "cookie2"] {
-                        headers.remove(key);
-                    }
-                }
-                url = next;
-                continue;
+        if matches!(current.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+            && let Some(location) = current.headers().get("location")
+        {
+            if redirect == 10 {
+                return Err("audio redirect limit".into());
             }
+            let next = url
+                .join(location.to_str().map_err(|_| "invalid audio redirect")?)
+                .map_err(|_| "invalid audio redirect")?;
+            if !matches!(next.scheme(), "http" | "https") {
+                return Err("invalid audio redirect scheme".into());
+            }
+            if url.origin() != next.origin() {
+                for key in ["authorization", "proxy-authorization", "cookie", "cookie2"] {
+                    headers.remove(key);
+                }
+            }
+            url = next;
+            continue;
         }
         response = Some(current);
         break;

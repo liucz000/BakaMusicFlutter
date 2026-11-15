@@ -226,7 +226,7 @@ fn write_lofty(path: &Path, request: &Request, pic: Option<Picture>) -> Result<(
         ItemKey::Lyrics
     };
     if let Some(value) = &request.lyrics {
-        tag.insert_text(lyric_key.clone(), value.clone());
+        tag.insert_text(lyric_key, value.clone());
     }
     if let Some(pic) = pic {
         tag.remove_picture_type(PictureType::CoverFront);
@@ -251,15 +251,37 @@ fn write_lofty(path: &Path, request: &Request, pic: Option<Picture>) -> Result<(
             }
         }
     }
-    if let Some(lyrics) = &request.lyrics {
-        if tag.get_string(lyric_key) != Some(lyrics.as_str()) {
-            return Err("Lyrics readback mismatch".into());
-        }
+    if let Some(lyrics) = &request.lyrics
+        && tag.get_string(lyric_key) != Some(lyrics.as_str())
+    {
+        return Err("Lyrics readback mismatch".into());
     }
     if request.cover_base64.is_some() && tag.pictures().is_empty() {
         return Err("Cover readback missing".into());
     }
     Ok(())
+}
+
+/// # Safety
+/// `json` points to a NUL-terminated UTF-8 request. Result uses baka_string_free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_write_download_tags(json: *const c_char) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| -> std::result::Result<_, String> {
+        let json = unsafe { super::read_str(json, "tag request") }?;
+        let request: Request = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let result = write_tags(&request).map_err(|e| e.to_string())?;
+        super::to_c_string(result.to_string())
+    });
+    match result {
+        Ok(Ok(value)) => value,
+        other => {
+            super::set_last_error(match other {
+                Ok(Err(e)) => e,
+                _ => "Download tag writer panicked".into(),
+            });
+            std::ptr::null_mut()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -417,27 +439,5 @@ mod tests {
         let bad = CString::new("{}").unwrap();
         assert!(unsafe { baka_write_download_tags(bad.as_ptr()) }.is_null());
         assert!(!crate::take_last_error().is_empty());
-    }
-}
-
-/// # Safety
-/// `json` points to a NUL-terminated UTF-8 request. Result uses baka_string_free.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn baka_write_download_tags(json: *const c_char) -> *mut c_char {
-    let result = std::panic::catch_unwind(|| -> std::result::Result<_, String> {
-        let json = unsafe { super::read_str(json, "tag request") }?;
-        let request: Request = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-        let result = write_tags(&request).map_err(|e| e.to_string())?;
-        super::to_c_string(result.to_string())
-    });
-    match result {
-        Ok(Ok(value)) => value,
-        other => {
-            super::set_last_error(match other {
-                Ok(Err(e)) => e,
-                _ => "Download tag writer panicked".into(),
-            });
-            std::ptr::null_mut()
-        }
     }
 }

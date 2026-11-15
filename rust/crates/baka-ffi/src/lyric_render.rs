@@ -135,7 +135,12 @@ pub unsafe extern "C" fn baka_lyric_masks(
     }
     let input = unsafe { std::slice::from_raw_parts(input, count * 9) };
     let output = unsafe { std::slice::from_raw_parts_mut(output, count * 5) };
-    for (row, out) in input.chunks_exact(9).zip(output.chunks_exact_mut(5)) {
+    for (row, out) in input
+        .as_chunks::<9>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<5>().0.iter_mut())
+    {
         let width = (row[4] - row[2]).max(0.);
         let height = (row[5] - row[3]).max(0.);
         let sung = row[7] * progress(time - row[0], row[1]) - row[8];
@@ -181,7 +186,12 @@ pub unsafe extern "C" fn baka_lyric_word_frames(
     }
     let input = unsafe { std::slice::from_raw_parts(input, count * 2) };
     let output = unsafe { std::slice::from_raw_parts_mut(output, count * 3) };
-    for (row, out) in input.chunks_exact(2).zip(output.chunks_exact_mut(3)) {
+    for (row, out) in input
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<3>().0.iter_mut())
+    {
         let elapsed = time - row[0];
         let duration = row[1].max(1_000_000.);
         out[0] = if elapsed < 0. {
@@ -224,7 +234,12 @@ mod tests {
     ) {
         let input = unsafe { std::slice::from_raw_parts(input, count * 2) };
         let output = unsafe { std::slice::from_raw_parts_mut(output, count * 3) };
-        for (row, out) in input.chunks_exact(2).zip(output.chunks_exact_mut(3)) {
+        for (row, out) in input
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(output.as_chunks_mut::<3>().0.iter_mut())
+        {
             let elapsed = time - row[0];
             let duration = row[1].max(1_000_000.);
             out[0] = if elapsed < 0. {

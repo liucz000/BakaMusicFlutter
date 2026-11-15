@@ -71,28 +71,28 @@ fn normalize(mut source: Value, requested: &str, declared: &[Value]) -> Result<V
     let mut headers = serde_json::Map::new();
     if let Some(map) = source["headers"].as_object() {
         for (name, value) in map {
-            if let Some(text) = value.as_str() {
-                if header::HeaderName::from_bytes(name.as_bytes()).is_ok()
-                    && header::HeaderValue::from_str(text).is_ok()
-                {
-                    headers.insert(name.to_ascii_lowercase(), json!(text));
-                }
+            if let Some(text) = value.as_str()
+                && header::HeaderName::from_bytes(name.as_bytes()).is_ok()
+                && header::HeaderValue::from_str(text).is_ok()
+            {
+                headers.insert(name.to_ascii_lowercase(), json!(text));
             }
         }
     }
-    if let Some(ua) = source["userAgent"].as_str().filter(|s| !s.is_empty()) {
-        if header::HeaderValue::from_str(ua).is_ok() {
-            headers.entry("user-agent".to_owned()).or_insert(json!(ua));
-        }
+    if let Some(ua) = source["userAgent"].as_str().filter(|s| !s.is_empty())
+        && header::HeaderValue::from_str(ua).is_ok()
+    {
+        headers.entry("user-agent".to_owned()).or_insert(json!(ua));
     }
     source["headers"] = Value::Object(headers);
     let mut backups = Vec::new();
     if let Some(urls) = source["backupUrls"].as_array() {
         for value in urls {
-            if let Some(url) = video_url(value) {
-                if url != source["url"].as_str().unwrap() && !backups.contains(&url) {
-                    backups.push(url);
-                }
+            if let Some(url) = video_url(value)
+                && url != source["url"].as_str().unwrap()
+                && !backups.contains(&url)
+            {
+                backups.push(url);
             }
         }
     }
@@ -338,10 +338,9 @@ async fn probe_size_transport(
             if let (Ok(name), Some(value)) = (
                 header::HeaderName::from_bytes(name.as_bytes()),
                 value.as_str(),
-            ) {
-                if let Ok(value) = header::HeaderValue::from_str(value) {
-                    headers.insert(name, value);
-                }
+            ) && let Ok(value) = header::HeaderValue::from_str(value)
+            {
+                headers.insert(name, value);
             }
         }
     }
@@ -382,10 +381,11 @@ async fn probe_size_transport(
             if response.status().is_success() && is_stream(response.url().as_str(), mime) {
                 return Ok(json!({"sizeText":"","state":"stream"}));
             }
-            if let Some(bytes) = response_size(&response, ranged) {
-                if !mime.starts_with("text/") && !mime.contains("json") {
-                    return Ok(json!({"sizeText":size_text(&json!(bytes)),"state":"known"}));
-                }
+            if let Some(bytes) = response_size(&response, ranged)
+                && !mime.starts_with("text/")
+                && !mime.contains("json")
+            {
+                return Ok(json!({"sizeText":size_text(&json!(bytes)),"state":"known"}));
             }
             // Drop the response without downloading the video body.
         }

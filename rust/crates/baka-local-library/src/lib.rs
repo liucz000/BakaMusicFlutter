@@ -16,10 +16,10 @@ mod folders;
 mod maintenance;
 mod metadata;
 mod playlists;
+mod relocation;
 #[cfg(test)]
 mod rescan_tests;
 mod sources;
-mod relocation;
 pub use albums::{AlbumCandidateEntry, AlbumGroup};
 pub use artists::ArtistSummary;
 pub use folders::FolderSummary;

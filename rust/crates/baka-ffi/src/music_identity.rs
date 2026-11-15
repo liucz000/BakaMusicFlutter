@@ -30,10 +30,10 @@ fn pairs(id: &Option<String>, mid: &Option<String>) -> String {
     if let Some(id) = id {
         p.push(format!("id: {id}"));
     }
-    if let Some(mid) = mid {
-        if Some(mid) != id.as_ref() {
-            p.push(format!("mid: {mid}"));
-        }
+    if let Some(mid) = mid
+        && Some(mid) != id.as_ref()
+    {
+        p.push(format!("mid: {mid}"));
     }
     p.join(", ")
 }
@@ -237,13 +237,13 @@ pub fn metadata(v: &Value) -> Value {
     put(&mut song, "copyrightId", &copyright);
     let mut p = pairs(&id, &mid);
     for (key, val) in [("hash", &hash), ("copyrightId", &copyright)] {
-        if let Some(val) = val {
-            if Some(val) != id.as_ref() {
-                if !p.is_empty() {
-                    p.push_str(", ");
-                }
-                p.push_str(&format!("{key}: {val}"));
+        if let Some(val) = val
+            && Some(val) != id.as_ref()
+        {
+            if !p.is_empty() {
+                p.push_str(", ");
             }
+            p.push_str(&format!("{key}: {val}"));
         }
     }
     let song_title = label(
@@ -285,7 +285,7 @@ pub fn metadata(v: &Value) -> Value {
         if !navigable { return None; }
         let mid = a.mid.clone().or_else(|| a.id.clone().filter(|s| qq_mid(s)));
         let mut avatar = a.avatar.clone().filter(|s| !s.contains("5639395138885805"));
-        if avatar.is_none() && platform.to_lowercase().contains("qq") { if let Some(mid) = mid.as_ref().filter(|s| qq_mid(s)) { avatar = Some(format!("https://y.gtimg.cn/music/photo_new/T001R500x500M000{mid}.jpg")); } }
+        if avatar.is_none() && platform.to_lowercase().contains("qq") && let Some(mid) = mid.as_ref().filter(|s| qq_mid(s)) { avatar = Some(format!("https://y.gtimg.cn/music/photo_new/T001R500x500M000{mid}.jpg")); }
         let mut entity = json!({"id":id,"name":a.name.as_deref().unwrap_or(""),"platform":platform.trim(),"avatar":avatar.unwrap_or_default()});
         if let Some(mid) = mid { entity["singerMID"] = json!(mid); entity["mid"] = json!(mid); }
         let mut copy = Map::new(); copy.insert("platform".into(),json!(display_platform)); copy.insert("name".into(),json!(a.name.as_deref().unwrap_or(""))); put(&mut copy,"artistId",&a.id); if a.mid != a.id { put(&mut copy,"artistMid",&a.mid); }
@@ -470,7 +470,7 @@ pub fn share_payload(v: &Value, resolved: Option<&str>) -> Value {
 
 pub async fn resolve_share(host: Option<&baka_plugin_host::PluginHost>, v: &Value) -> Value {
     let resolved = if let Some(host) = host {
-        host.call_entry("getMusicDetailPageUrl", &[v.clone()])
+        host.call_entry("getMusicDetailPageUrl", std::slice::from_ref(v))
             .await
             .ok()
     } else {

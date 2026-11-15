@@ -98,10 +98,10 @@ fn normalize_sheet_impl(
         }
         let mut item = item.clone();
         item["platform"] = json!(platform);
-        if text(&item["artwork"]).is_none() {
-            if let Some(cover) = text(&item["coverImg"]) {
-                item["artwork"] = json!(cover);
-            }
+        if text(&item["artwork"]).is_none()
+            && let Some(cover) = text(&item["coverImg"])
+        {
+            item["artwork"] = json!(cover);
         }
         tracks.push(item);
     }
