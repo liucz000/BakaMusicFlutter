@@ -242,7 +242,7 @@ The original ink bug stays open. A safe correction must separate glyph ink
 ownership while retaining whole-context shaping; neither arbitrary rectangle
 inflation nor the reverted per-character transparent-span reshaping qualifies.
 
-## Owned glyph ink correction (2026-11-16; implemented, device retest pending)
+## Owned glyph ink correction (2026-11-16; Android user playback confirmed)
 
 Replace moving full-paragraph selection crops with cached independent outlines
 for context-independent Latin/CJK/emoji graphemes. Reuse each distinct grapheme's
@@ -288,10 +288,13 @@ the existing source ABI check passes all 53 symbols. Generic quality scripts do
 not parse Dart and are not evidence of Dart correctness. The formal arm64-only
 APK is rebuilt with explicit `--target lib/main.dart`, checked for native ABI
 and loadable-segment consistency, and excludes the unrelated device-probe entry.
-User requested no further device operation; manual Android playback retest and
-Apple rendering verification remain pending. Do not claim either as verified.
+After the user authorized ADB installation, the bounded-ink APK below installed
+successfully. The user then confirmed playback: "已修复。一切正常。" This closes
+the reported Android ink-fragment and half-letter flicker regression by user
+manual verification. It is not an instrumented FPS measurement or Apple proof;
+Apple rendering verification remains pending.
 
-Candidate for user retest: `artifacts/realtime-pv/BakaMusic-PV-bounded-ink-arm64-v8a.apk`,
+User-verified Android package: `artifacts/realtime-pv/BakaMusic-PV-bounded-ink-arm64-v8a.apk`,
 23478927 bytes, SHA-256 `fd7f677020499b19f29b1e2c99dc9be88e3a66797f63b03203ebc9b734027cef`.
 The preceding owned-glyph APK is superseded and must not be used for this retest.
 
