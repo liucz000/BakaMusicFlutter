@@ -13,31 +13,20 @@ void main() {
       QualityPreference.shortLabels.keys,
       QualityResolver.qualityChoices.keys,
     );
-    expect(QualityPreference.shortLabels.values.toSet().length, 15);
+    expect(QualityPreference.shortLabels.values.toSet().length, 14);
     final keys = QualityResolver.qualityChoices.keys.toList();
-    expect(keys.take(5), [
-      'master',
-      'atmos_ultra',
-      'atmos_pro',
-      'atmos_plus',
-      'atmos',
-    ]);
+    expect(keys.take(4), ['master', 'atmos_pro', 'atmos_plus', 'atmos']);
     expect(keys[keys.indexOf('dolby') + 1], 'dts');
   });
 
   test('spatial audio badges use two distinct uppercase letters', () {
-    const badges = {
-      'atmos': 'AT',
-      'atmos_plus': 'AP',
-      'atmos_pro': 'PR',
-      'atmos_ultra': 'UL',
-    };
+    const badges = {'atmos': 'AT', 'atmos_plus': 'AP', 'atmos_pro': 'PR'};
     for (final entry in badges.entries) {
       expect(qualityAbbreviation(entry.key), entry.value);
       expect(qualityAbbreviation(entry.key.toUpperCase()), entry.value);
       expect(entry.value, matches(RegExp(r'^[A-Z]{2}$')));
     }
-    expect(badges.values.toSet(), hasLength(4));
+    expect(badges.values.toSet(), hasLength(3));
   });
 
   for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
@@ -91,7 +80,7 @@ void main() {
       expect(quality, 'dts');
       expect(find.text('DTS:X'), findsOneWidget);
       expect(find.text(QualityResolver.qualityChoices['dts']!), findsNothing);
-      for (final key in ['atmos_ultra', 'atmos_pro', 'atmos_plus', 'atmos']) {
+      for (final key in ['atmos_pro', 'atmos_plus', 'atmos']) {
         await tester.tap(find.text(tr('音质偏好')));
         await tester.pumpAndSettle();
         final label = QualityResolver.qualityChoices[key]!;

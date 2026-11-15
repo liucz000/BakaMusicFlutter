@@ -40,7 +40,7 @@ void main() {
     Track t(Map<String, dynamic> raw) =>
         Track(platform: 'p', id: 1, title: 'song', raw: raw);
     expect(trackQualityBadge(t({})), isNull);
-    for (final quality in ['atmos_pro', 'atmos_ultra']) {
+    for (final quality in ['atmos_pro']) {
       expect(
         trackQualityBadge(
           t({

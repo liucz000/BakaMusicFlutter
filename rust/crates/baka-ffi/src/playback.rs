@@ -663,8 +663,8 @@ mod tests {
         assert_eq!(ladder("custom").len(), ORDER.len() + 1);
         assert_eq!(ladder("dolby")[..3], ["dolby", "dts", "vinyl"]);
         assert_eq!(
-            ladder("master")[..5],
-            ["master", "atmos_ultra", "atmos_pro", "atmos_plus", "atmos"]
+            ladder("master")[..4],
+            ["master", "atmos_pro", "atmos_plus", "atmos"]
         );
         assert_eq!(
             ladder("atmos_pro")[..3],

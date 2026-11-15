@@ -22,27 +22,23 @@ const INIT: &str =
 #[tokio::test]
 async fn spatial_qualities_are_preserved_and_fall_back_in_order() {
     let host = load_lx("lx.on('request', () => 'https://example.test/audio');").await;
-    host.eval("lx.send('inited', {sources:{tx:{actions:['musicUrl'],qualitys:['atmos_ultra','atmos_pro','atmos_plus','atmos']}}}); __finishLx();").await.unwrap();
+    host.eval("lx.send('inited', {sources:{tx:{actions:['musicUrl'],qualitys:['atmos_pro','atmos_plus','atmos']}}}); __finishLx();").await.unwrap();
     assert_eq!(
         host.eval_json("module.exports.sources.tx.qualities")
             .await
             .unwrap(),
-        json!(["atmos_ultra", "atmos_pro", "atmos_plus", "atmos"])
+        json!(["atmos_pro", "atmos_plus", "atmos"])
     );
     assert_eq!(
-        host.eval_json(
-            "getLxQualityFallbacks('atmos_ultra', ['atmos','atmos_plus','atmos_pro','atmos_ultra'])"
-        )
-        .await
-        .unwrap(),
-        json!(["atmos_ultra", "atmos_pro", "atmos_plus", "atmos"])
+        host.eval_json("getLxQualityFallbacks('atmos_plus', ['atmos','atmos_plus','atmos_pro'])")
+            .await
+            .unwrap(),
+        json!(["atmos_plus", "atmos"])
     );
     assert_eq!(
-        host.eval_json(
-            "getLxQualityFallbacks('atmos_pro', ['atmos','atmos_plus','atmos_pro','atmos_ultra'])"
-        )
-        .await
-        .unwrap(),
+        host.eval_json("getLxQualityFallbacks('atmos_pro', ['atmos','atmos_plus','atmos_pro'])")
+            .await
+            .unwrap(),
         json!(["atmos_pro", "atmos_plus", "atmos"])
     );
 }

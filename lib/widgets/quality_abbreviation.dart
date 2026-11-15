@@ -13,7 +13,6 @@ String qualityAbbreviation(String quality) =>
       'atmos': 'AT',
       'atmos_plus': 'AP',
       'atmos_pro': 'PR',
-      'atmos_ultra': 'UL',
       'master': 'MS',
     }[quality.toLowerCase()] ??
     'HQ';

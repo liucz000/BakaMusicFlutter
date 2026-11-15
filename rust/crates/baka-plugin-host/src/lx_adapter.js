@@ -14,7 +14,6 @@ const lxQualityOrder = [
     "atmos",
     "atmos_plus",
     "atmos_pro",
-    "atmos_ultra",
     "master",
 ];
 function normalizeInfoValue(value, maxLength) {
