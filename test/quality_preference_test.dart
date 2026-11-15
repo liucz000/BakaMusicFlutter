@@ -2,6 +2,7 @@ import 'package:baka_music/features/settings/quality_preference.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/services/quality_resolver.dart';
 import 'package:baka_music/widgets/baka_card.dart';
+import 'package:baka_music/widgets/quality_abbreviation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,9 +13,31 @@ void main() {
       QualityPreference.shortLabels.keys,
       QualityResolver.qualityChoices.keys,
     );
-    expect(QualityPreference.shortLabels.values.toSet().length, 13);
+    expect(QualityPreference.shortLabels.values.toSet().length, 15);
     final keys = QualityResolver.qualityChoices.keys.toList();
+    expect(keys.take(5), [
+      'master',
+      'atmos_ultra',
+      'atmos_pro',
+      'atmos_plus',
+      'atmos',
+    ]);
     expect(keys[keys.indexOf('dolby') + 1], 'dts');
+  });
+
+  test('spatial audio badges use two distinct uppercase letters', () {
+    const badges = {
+      'atmos': 'AT',
+      'atmos_plus': 'AP',
+      'atmos_pro': 'PR',
+      'atmos_ultra': 'UL',
+    };
+    for (final entry in badges.entries) {
+      expect(qualityAbbreviation(entry.key), entry.value);
+      expect(qualityAbbreviation(entry.key.toUpperCase()), entry.value);
+      expect(entry.value, matches(RegExp(r'^[A-Z]{2}$')));
+    }
+    expect(badges.values.toSet(), hasLength(4));
   });
 
   for (final language in ['zh-Hans', 'en', 'zh-Hant']) {
@@ -68,6 +91,16 @@ void main() {
       expect(quality, 'dts');
       expect(find.text('DTS:X'), findsOneWidget);
       expect(find.text(QualityResolver.qualityChoices['dts']!), findsNothing);
+      for (final key in ['atmos_ultra', 'atmos_pro', 'atmos_plus', 'atmos']) {
+        await tester.tap(find.text(tr('音质偏好')));
+        await tester.pumpAndSettle();
+        final label = QualityResolver.qualityChoices[key]!;
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(quality, key);
+        expect(find.text(QualityPreference.shortLabels[key]!), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     });
   }

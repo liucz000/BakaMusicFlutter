@@ -18,7 +18,9 @@ class QualityPreference extends StatelessWidget {
 
   static const shortLabels = {
     'master': 'Master',
-    'atmos_plus': 'Atmos 2.0',
+    'atmos_ultra': 'Ultra',
+    'atmos_pro': 'Pro',
+    'atmos_plus': 'Plus',
     'atmos': 'Atmos',
     'dolby': 'Dolby',
     'dts': 'DTS:X',

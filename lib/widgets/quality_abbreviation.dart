@@ -11,7 +11,9 @@ String qualityAbbreviation(String quality) =>
       'dolby': 'DB',
       'dts': 'DX',
       'atmos': 'AT',
-      'atmos_plus': 'A+',
+      'atmos_plus': 'AP',
+      'atmos_pro': 'PR',
+      'atmos_ultra': 'UL',
       'master': 'MS',
     }[quality.toLowerCase()] ??
     'HQ';

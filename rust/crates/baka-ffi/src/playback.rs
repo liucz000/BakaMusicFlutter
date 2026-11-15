@@ -662,6 +662,14 @@ mod tests {
         assert_eq!(ladder("320k"), ["320k", "192k", "128k", "96k"]);
         assert_eq!(ladder("custom").len(), ORDER.len() + 1);
         assert_eq!(ladder("dolby")[..3], ["dolby", "dts", "vinyl"]);
+        assert_eq!(
+            ladder("master")[..5],
+            ["master", "atmos_ultra", "atmos_pro", "atmos_plus", "atmos"]
+        );
+        assert_eq!(
+            ladder("atmos_pro")[..3],
+            ["atmos_pro", "atmos_plus", "atmos"]
+        );
         assert!(same_song(
             &json!({"duration":240}),
             &json!({"durationMs":250000})

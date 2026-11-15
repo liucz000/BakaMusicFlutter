@@ -20,6 +20,34 @@ const INIT: &str =
     "lx.send(lx.EVENT_NAMES.inited, {sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});";
 
 #[tokio::test]
+async fn spatial_qualities_are_preserved_and_fall_back_in_order() {
+    let host = load_lx("lx.on('request', () => 'https://example.test/audio');").await;
+    host.eval("lx.send('inited', {sources:{tx:{actions:['musicUrl'],qualitys:['atmos_ultra','atmos_pro','atmos_plus','atmos']}}}); __finishLx();").await.unwrap();
+    assert_eq!(
+        host.eval_json("module.exports.sources.tx.qualities")
+            .await
+            .unwrap(),
+        json!(["atmos_ultra", "atmos_pro", "atmos_plus", "atmos"])
+    );
+    assert_eq!(
+        host.eval_json(
+            "getLxQualityFallbacks('atmos_ultra', ['atmos','atmos_plus','atmos_pro','atmos_ultra'])"
+        )
+        .await
+        .unwrap(),
+        json!(["atmos_ultra", "atmos_pro", "atmos_plus", "atmos"])
+    );
+    assert_eq!(
+        host.eval_json(
+            "getLxQualityFallbacks('atmos_pro', ['atmos','atmos_plus','atmos_pro','atmos_ultra'])"
+        )
+        .await
+        .unwrap(),
+        json!(["atmos_pro", "atmos_plus", "atmos"])
+    );
+}
+
+#[tokio::test]
 async fn update_alert_is_bounded_one_shot_and_does_not_log_arbitrary_fields() {
     let host = load_lx("lx.send('updateAlert',{log:'x'.repeat(1100),updateUrl:'  https://example.test/update  ',secret:'private'});lx.send('updateAlert',{log:'ignored'});").await;
     let event = host.take_lx_update().unwrap();

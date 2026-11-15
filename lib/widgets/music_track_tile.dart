@@ -30,6 +30,8 @@ String? trackQualityBadge(Track track) {
       'dts',
       'atmos',
       'atmos_plus',
+      'atmos_pro',
+      'atmos_ultra',
     }.contains,
   )) {
     return 'HR';

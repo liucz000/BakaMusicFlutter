@@ -48,7 +48,9 @@ class QualityResolver {
 
   static const _qualityChoices = <String, String>{
     'master': '无损音质 Master',
-    'atmos_plus': '空间音频 Atmos 2.0',
+    'atmos_ultra': '空间音频 Ultra',
+    'atmos_pro': '空间音频 Pro',
+    'atmos_plus': '空间音频 Plus',
     'atmos': '空间音频 Atmos',
     'dolby': '空间音频 Dolby',
     'dts': '空间音频 DTS:X',

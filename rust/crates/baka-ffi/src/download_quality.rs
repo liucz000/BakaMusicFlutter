@@ -64,6 +64,14 @@ mod tests {
         );
         assert_eq!(order("flac", "skip"), ["flac"]);
         assert_eq!(order("custom", "higher"), ["custom"]);
+        assert_eq!(
+            &order("atmos_ultra", "lower")[..4],
+            ["atmos_ultra", "atmos_pro", "atmos_plus", "atmos"]
+        );
+        assert_eq!(
+            &order("atmos_plus", "higher")[..4],
+            ["atmos_plus", "atmos_pro", "atmos_ultra", "master"]
+        );
         for quality in super::super::quality_request::ORDER {
             for policy in ["higher", "lower"] {
                 let ordered = order(quality, policy);
