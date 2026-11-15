@@ -97,9 +97,29 @@ void main() {
       expect(frame[6], inInclusiveRange(0, 1));
     }
     expect(model.frame(const Duration(seconds: 6), reduced: false).first, 1);
+    final borrowed = model.frame(const Duration(seconds: 2), reduced: false);
+    expect(
+      identical(
+        borrowed,
+        model.frame(const Duration(seconds: 2), reduced: false),
+      ),
+      true,
+    );
+    for (final ms in [-1, 0, 1000, 2000, 5000, 5999, 6000, 9999, 1000]) {
+      final at = Duration(milliseconds: ms);
+      final primary = model.frame(at, reduced: false).first;
+      final snapshot = borrowed.toList();
+      expect(model.primaryAt(at), primary);
+      expect(
+        borrowed,
+        snapshot,
+        reason: 'Control ink lookup must not overwrite a painted frame',
+      );
+    }
     model.dispose();
     model.dispose();
     expect(() => model.frame(Duration.zero, reduced: true), throwsStateError);
+    expect(() => model.primaryAt(Duration.zero), throwsStateError);
   });
 
   test(
@@ -555,6 +575,7 @@ void main() {
       );
       var plays = 0, next = 0, previous = 0, queues = 0;
       var playing = true;
+      var showTranslation = true;
       Future<void> mount() => tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
@@ -565,6 +586,7 @@ void main() {
             title: 'Live PV',
             duration: const Duration(seconds: 10),
             playing: playing,
+            translation: showTranslation,
             progressBuilder: (foreground) => PlayerProgress(
               labelColor: foreground.withValues(alpha: .65),
               position: position,
@@ -584,6 +606,14 @@ void main() {
         ),
       );
       await mount();
+      RealtimePvPainter currentPainter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('realtime-pv-canvas')),
+                  )
+                  .painter!
+              as RealtimePvPainter;
+      final retainedPainter = currentPainter();
       expect(screenRequests.last, isTrue);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
@@ -617,6 +647,18 @@ void main() {
       expect(
         tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
         1,
+      );
+      expect(
+        identical(currentPainter(), retainedPainter),
+        true,
+        reason: 'Control and playback rebuilds must preserve shaped scenes',
+      );
+      showTranslation = false;
+      await mount();
+      expect(
+        identical(currentPainter(), retainedPainter),
+        false,
+        reason: 'Actual rendering settings must update the painter',
       );
       position.value = const Duration(seconds: 7);
       await tester.pump();

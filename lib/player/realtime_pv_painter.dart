@@ -30,6 +30,8 @@ class RealtimePvPainter extends CustomPainter {
   final bool reduced, translation, romanization;
   final String? fontFamily;
   final _cache = <int, _SceneText>{};
+  final _backgrounds = <bool, ui.Picture>{};
+  TextPainter? _titlePainter;
   int? _paletteIndex;
 
   _SceneText _shape(int index, Color ink) {
@@ -189,12 +191,25 @@ class RealtimePvPainter extends CustomPainter {
     double x,
     double y,
   ) {
+    final picture = _backgrounds.putIfAbsent(layout.isEven, () {
+      final recorder = ui.PictureRecorder();
+      _paper(Canvas(recorder), palette, layout.isEven);
+      return recorder.endRecording();
+    });
+    canvas.save();
+    canvas.translate(x * 1600, y * 900);
+    canvas.drawPicture(picture);
+    canvas.restore();
+    final accent = Paint()..color = palette.$3;
+    canvas.drawRect(const Rect.fromLTWH(88, 164, 100, 8), accent);
+    canvas.drawRect(const Rect.fromLTWH(1480, 660, 8, 78), accent);
+  }
+
+  void _paper(Canvas canvas, (Color, Color, Color) palette, bool circles) {
     final ink = Paint()
       ..color = palette.$2.withValues(alpha: .10)
       ..strokeWidth = 2;
-    canvas.save();
-    canvas.translate(x * 1600, y * 900);
-    if (layout.isEven) {
+    if (circles) {
       ink.style = PaintingStyle.stroke;
       canvas.drawCircle(const Offset(1320, 360), 250, ink);
       canvas.drawCircle(const Offset(1320, 360), 310, ink);
@@ -209,10 +224,6 @@ class RealtimePvPainter extends CustomPainter {
     for (var y = 0.0; y < 900; y += 12) {
       canvas.drawLine(Offset(0, y), Offset(1600, y), ink);
     }
-    canvas.restore();
-    final accent = Paint()..color = palette.$3;
-    canvas.drawRect(const Rect.fromLTWH(88, 164, 100, 8), accent);
-    canvas.drawRect(const Rect.fromLTWH(1480, 660, 8, 78), accent);
   }
 
   void _scene(
@@ -402,6 +413,7 @@ class RealtimePvPainter extends CustomPainter {
           ),
           frame: frame,
           offset: offset,
+          highlightIndex: i,
         );
       }
     } else {
@@ -556,6 +568,7 @@ class RealtimePvPainter extends CustomPainter {
     Rect? glyphClip,
     List<double>? frame,
     int offset = 0,
+    int? highlightIndex,
   }) {
     if (alpha <= .001 || sx.abs() < .001 || sy.abs() < .001) return;
     canvas.save();
@@ -604,7 +617,14 @@ class RealtimePvPainter extends CustomPainter {
       text.main.paint(canvas, origin);
     }
     if (frame != null && substitute == null) {
-      _highlight(canvas, text, frame, offset, origin, clip: box);
+      _highlight(
+        canvas,
+        text,
+        frame,
+        offset,
+        origin,
+        glyphIndex: highlightIndex,
+      );
     }
     canvas.restore();
     canvas.restore();
@@ -616,24 +636,22 @@ class RealtimePvPainter extends CustomPainter {
     List<double> frame,
     int offset,
     Offset origin, {
-    Rect? clip,
+    int? glyphIndex,
   }) {
-    for (var g = 0; g < text.boxes.length; g++) {
-      final fill = frame[offset + RealtimePvModel.frameHeaderSize + g];
+    final boxes = glyphIndex == null
+        ? text.highlights
+        : text.shapeHighlights[glyphIndex];
+    for (final box in boxes) {
+      final fill = frame[offset + RealtimePvModel.frameHeaderSize + box.glyph];
       if (fill <= 0) continue;
-      for (final box in text.boxes[g]) {
-        if (clip != null && !clip.overlaps(box.toRect())) continue;
-        final rect = box.toRect().shift(origin);
-        final left = box.direction == TextDirection.rtl
-            ? rect.right - rect.width * fill
-            : rect.left;
-        canvas.save();
-        canvas.clipRect(
-          Rect.fromLTWH(left, rect.top, rect.width * fill, rect.height),
-        );
-        text.bright.paint(canvas, origin);
-        canvas.restore();
-      }
+      final rect = box.rect.shift(origin);
+      final left = box.rtl ? rect.right - rect.width * fill : rect.left;
+      canvas.save();
+      canvas.clipRect(
+        Rect.fromLTWH(left, rect.top, rect.width * fill, rect.height),
+      );
+      text.bright.paint(canvas, origin);
+      canvas.restore();
     }
   }
 
@@ -645,7 +663,7 @@ class RealtimePvPainter extends CustomPainter {
     Color color, {
     bool centered = false,
   }) {
-    final painter = TextPainter(
+    final painter = _titlePainter ??= TextPainter(
       textDirection: direction,
       textAlign: TextAlign.center,
       text: TextSpan(
@@ -662,7 +680,6 @@ class RealtimePvPainter extends CustomPainter {
       canvas,
       centered ? at - Offset(painter.width / 2, painter.height / 2) : at,
     );
-    painter.dispose();
   }
 
   void dispose() {
@@ -670,6 +687,12 @@ class RealtimePvPainter extends CustomPainter {
       text.dispose();
     }
     _cache.clear();
+    for (final picture in _backgrounds.values) {
+      picture.dispose();
+    }
+    _backgrounds.clear();
+    _titlePainter?.dispose();
+    _titlePainter = null;
   }
 
   @override
@@ -726,6 +749,25 @@ class _SceneText {
           ),
         ),
     ];
+    highlights = [
+      for (var i = 0; i < boxes.length; i++)
+        for (final box in boxes[i])
+          (
+            glyph: i,
+            rect: box.toRect(),
+            rtl: box.direction == TextDirection.rtl,
+          ),
+    ];
+    // The geometry is immutable for a shaped scene. Preserve selection order,
+    // but avoid scanning every timed box for every animated glyph each frame.
+    shapeHighlights = [
+      for (final shape in shapeBoxes)
+        [
+          if (shape != null)
+            for (final box in highlights)
+              if (shape.overlaps(box.rect)) box,
+        ],
+    ];
     translation = _note(cut.line.translation, color, direction);
     romanization = _note(
       cut.line.romanization,
@@ -748,7 +790,8 @@ class _SceneText {
   final String? fontFamily;
   late final List<List<TextBox>> boxes;
   late final List<Rect?> shapeBoxes;
-
+  late final List<({int glyph, Rect rect, bool rtl})> highlights;
+  late final List<List<({int glyph, Rect rect, bool rtl})>> shapeHighlights;
   List<double> geometry(RealtimePvCut cut) {
     final font = main.text!.style!.fontSize!;
     final boundaries = [

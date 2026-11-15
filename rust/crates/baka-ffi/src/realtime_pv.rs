@@ -341,6 +341,13 @@ impl Plan {
         })
     }
 
+    fn primary_before(&self, upper: usize) -> Option<usize> {
+        upper.checked_sub(1).map(|i| {
+            let foreground = self.foreground_prefix[i];
+            if foreground == usize::MAX { i } else { foreground }
+        })
+    }
+
     #[cfg(test)]
     fn frame(&self, time: f64, reduced: bool, output: &mut [f64]) -> usize {
         self.frame_with_audio(
@@ -371,14 +378,7 @@ impl Plan {
         // Vocal duration and visual scene lifetime are different. Retain the
         // latest foreground through word tails, blank rows and instrumentals;
         // only a new foreground replaces it. Seeking uses the same rule.
-        let primary = upper.checked_sub(1).map(|i| {
-            let foreground = self.foreground_prefix[i];
-            if foreground == usize::MAX {
-                i
-            } else {
-                foreground
-            }
-        });
+        let primary = self.primary_before(upper);
         if let Some(index) = primary {
             active[0] = index;
             count = 1;
@@ -738,6 +738,19 @@ pub unsafe extern "C" fn baka_pv_geometry(
     .unwrap_or(-1)
 }
 
+/// Lightweight scene lookup for control ink, without frame writes or audio locks.
+/// # Safety
+/// handle must be null or a live baka_pv_new handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_pv_primary(handle: *const u8, time: f64) -> i32 {
+    if handle.is_null() || !time.is_finite() {
+        return -1;
+    }
+    let plan = unsafe { &*handle.cast::<Plan>() };
+    let upper = plan.cuts.partition_point(|c| c.start <= time);
+    plan.primary_before(upper).map_or(-1, |i| i as i32)
+}
+
 /// Frame buffer: four slots of stride doubles. Header = cut index (-1 if empty),
 /// opacity, x/y offset, scale, rotation, progress, entrance impulse, camera x/y;
 /// 10..20: layout, energy/pulse/BPM and morph parameters. 20..33: item recipe;
@@ -785,6 +798,33 @@ pub unsafe extern "C" fn baka_pv_free(handle: *mut u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lightweight_primary_query_matches_frames_without_touching_their_buffer() {
+        assert_eq!(unsafe { baka_pv_primary(std::ptr::null(), 0.) }, -1);
+        for lines in [
+            json!([]),
+            json!([
+                {"text":"background","start":0,"duration":1_000_000,"bg":true},
+                {"text":"main","start":1_000_000,"duration":1_000_000},
+                {"text":"","start":3_000_000},
+                {"text":"duet","start":7_000_000,"duration":2_000_000,"duet":true},
+                {"text":"backing","start":8_000_000,"duration":3_000_000,"bg":true}
+            ]),
+            json!([{"text":"untimed one"},{"text":"untimed two"}]),
+        ] {
+            let p = Plan::new(&json!({"lines":lines})).unwrap();
+            let ptr = &p as *const Plan as *const u8;
+            let mut frame = vec![0.; p.stride * SLOTS];
+            for time in [-1., 0., 999_999., 1_000_000., 2_000_000., 6_999_999.,
+                7_000_000., 8_000_000., 12_000_000., 0., f64::NAN, f64::INFINITY] {
+                p.frame(time, false, &mut frame);
+                let before = frame.clone();
+                assert_eq!(unsafe { baka_pv_primary(ptr, time) }, frame[0] as i32);
+                assert_eq!(frame, before);
+            }
+        }
+    }
+
     #[test]
     fn stretch_exit_does_not_rewind_retained_hold_motion_after_an_interlude() {
         for hold in [2, 3, 4] {

@@ -60,6 +60,7 @@ void baka_pv_free(uint8_t * handle);
 int32_t baka_pv_geometry(uint8_t * handle, size_t cut, const double * input, size_t count);
 uint8_t * baka_pv_new(const char * input);
 char * baka_pv_plan(const uint8_t * handle);
+int32_t baka_pv_primary(const uint8_t * handle, double time);
 char * baka_reorder_plugins(BakaEngine * engine, const char * ids_json);
 char * baka_restore_plugins(BakaEngine * engine, const char * plugins_json);
 char * baka_search_text(const char * input);

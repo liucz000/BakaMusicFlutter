@@ -66,6 +66,7 @@ class RealtimePvModel {
           RealtimePvCut(cut as Map<String, dynamic>, lines),
       ];
       _buffer = calloc<Double>(stride * 4);
+      _bufferView = _buffer.asTypedList(stride * 4);
     } catch (_) {
       if (_handle != nullptr) _free(_handle);
       _handle = nullptr;
@@ -78,12 +79,19 @@ class RealtimePvModel {
 
   Pointer<Uint8> _handle = nullptr;
   Pointer<Double> _buffer = nullptr;
+  late final List<double> _bufferView;
   late final int stride;
   late final List<List<int>> palettes;
   late final int motionOffset;
   late final int graphicsOffset, graphicsSize;
   late final bool unsynced;
   late final List<RealtimePvCut> cuts;
+
+  /// Retained foreground lookup; does not overwrite the borrowed frame buffer.
+  int primaryAt(Duration position) {
+    if (_handle == nullptr) throw StateError('Disposed PV model');
+    return _primary(_handle, position.inMicroseconds.toDouble());
+  }
 
   List<double> frame(
     Duration position, {
@@ -103,7 +111,7 @@ class RealtimePvModel {
         0) {
       throw StateError('PV frame failed');
     }
-    return _buffer.asTypedList(count);
+    return _bufferView;
   }
 
   void dispose() {
@@ -155,6 +163,11 @@ class RealtimePvModel {
         ),
         int Function(Pointer<Uint8>, double, double, bool, Pointer<Double>, int)
       >('baka_pv_frame', isLeaf: true);
+  static final _primary = bakaNativeLibrary
+      .lookupFunction<
+        Int32 Function(Pointer<Uint8>, Double),
+        int Function(Pointer<Uint8>, double)
+      >('baka_pv_primary', isLeaf: true);
   static final _free = bakaNativeLibrary
       .lookupFunction<
         Void Function(Pointer<Uint8>),

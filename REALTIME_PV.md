@@ -101,6 +101,50 @@ SHA-256 `115e97cd7794e9bb6fa712b825deb3fdaa7d26110630a02e6b3caa03432a1148`.
 All five packaged native libraries are arm64. On-device Flutter observation of
 the reported transition remains to be confirmed with this package.
 
+## Performance pass (2026-11-15)
+
+- Control/pause rebuilds retain the same painter and shaped geometry when render
+  inputs agree. Changing lyric/model, font, direction, motion preferences or
+  translation/romanization still replaces and disposes the painter.
+- Paper rules/circles use at most two cached vector display lists per palette.
+  They keep their original camera/drift transforms and are disposed on palette
+  changes/exit. The pre-lyric title reuses its shaped paragraph.
+- Glyph-to-timed-box intersections and immutable box rectangles are computed at
+  shaping time. Drawing preserves selection order, fill, bidi, clipping, filters
+  and isolated glyph layers. No effect curves, render scale or cadence changed.
+- The numeric FFI view is allocated once per model. Glass ink uses Rust's
+  `baka_pv_primary` binary scene lookup rather than another full animation frame.
+  It shares foreground/retention selection with the frame planner, does not
+  observe audio or write frame data, and is covered against frame results at
+  gaps, overlaps, backward seeks, invalid times and empty/untimed lyrics.
+
+Windows host validation: 28 Rust PV tests, 88 Flutter regressions, targeted
+analysis and the 53-symbol Apple source ABI inventory pass. Connected ARM64
+Android native testing passes all 28 PV tests (0.73 s); this is CPU/C ABI testing,
+not Flutter frame-rate evidence. All 81 captured before/after images match
+pixel-for-pixel, covering the current recipes, cameras, morph/seek, word fills
+and glass controls. Evidence/diagnostic benchmark: `artifacts/realtime-pv-perf/`.
+
+The warm 52-glyph wave sample previously recorded 93 paper line commands per
+frame; it now replays one vector picture. Paragraph and isolated-layer counts
+remain unchanged. In isolated host samples, 1,000 old full-frame ink probes took
+11-14 ms versus roughly 0.5-0.7 ms for the new query. These are debug host CPU
+observations, not an overall FPS/power improvement claim; complete paint timings
+were noisy under concurrent tests/builds. GPU effects and blur quality are kept.
+Removing glyph isolation or caching glyph pictures caused small raster edge
+differences in experiments and is deliberately excluded from this change.
+
+The added FFI symbol is included in the generated Apple header/XCTest inventory.
+Deploy Dart and native together. Apple linking/device tests and sustained device
+Flutter playback, thermal/power and frame-pacing profiling remain unverified.
+The shared `D:\flutter` arm64 release build passes. Package:
+`artifacts/realtime-pv/BakaMusic-PV-performance-arm64-v8a.apk`, 23,474,831 bytes,
+SHA-256 `35e014476d3f96f9ae1f578459e8020875c03b500ccda45683809e2cea9abe69`.
+All five packaged native libraries are arm64 ELF machine 183; the new query and
+existing PV/JNI exports are present, and native loadable segments match this
+release build. Clippy completes with five existing diagnostics, none in PV;
+generic Rust quality scanning retains the existing planner/glyph length warnings.
+
 ## Lyric decision
 
 Keep timed words. Do not flatten the source document into line-only lyrics.

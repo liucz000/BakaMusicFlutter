@@ -363,6 +363,7 @@ class RunnerTests: XCTestCase {
     "baka_pv_geometry",
     "baka_pv_new",
     "baka_pv_plan",
+    "baka_pv_primary",
     "baka_reorder_plugins",
     "baka_restore_plugins",
     "baka_search_text",

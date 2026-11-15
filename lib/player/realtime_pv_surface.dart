@@ -123,10 +123,7 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
   bool _readLightScene() {
     final model = _model;
     if (model == null) return false;
-    final index = model
-        .frame(widget.position.value, reduced: true)
-        .first
-        .toInt();
+    final index = model.primaryAt(widget.position.value);
     if (index < 0) return false;
     final palette = model.cuts[index].palette;
     return palette == 1 || palette == 2;
@@ -173,20 +170,39 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
-    _painter?.dispose();
     final model = _model;
-    if (model != null) {
+    final direction = Directionality.of(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final fontFamily = Theme.of(context).textTheme.bodyLarge?.fontFamily;
+    final previous = _painter;
+    // Controls, pause and palette-dependent glass ink rebuild this widget.
+    // Keep shaping, geometry and picture caches when painter inputs agree.
+    if (model != null &&
+        !(previous != null &&
+            identical(previous.model, model) &&
+            identical(previous.position, widget.position) &&
+            identical(previous.audioPosition, widget.audioPosition) &&
+            previous.title == widget.title &&
+            previous.direction == direction &&
+            previous.reduced == reduced &&
+            previous.translation == widget.translation &&
+            previous.romanization == widget.romanization &&
+            previous.fontFamily == fontFamily)) {
+      previous?.dispose();
       _painter = RealtimePvPainter(
         model: model,
         position: widget.position,
         audioPosition: widget.audioPosition,
         title: widget.title,
-        direction: Directionality.of(context),
-        reduced: MediaQuery.disableAnimationsOf(context),
+        direction: direction,
+        reduced: reduced,
         translation: widget.translation,
         romanization: widget.romanization,
-        fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
+        fontFamily: fontFamily,
       );
+    } else if (model == null) {
+      previous?.dispose();
+      _painter = null;
     }
     final visible =
         _controls.visible || widget.loading || widget.lyricError || _failed;
