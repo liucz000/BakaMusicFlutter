@@ -145,6 +145,36 @@ existing PV/JNI exports are present, and native loadable segments match this
 release build. Clippy completes with five existing diagnostics, none in PV;
 generic Rust quality scanning retains the existing planner/glyph length warnings.
 
+## Glyph ink ownership fix (2026-11-15)
+
+The reported detached `y` descenders and split/duplicated `W`/`g` strokes are
+rendering bugs, not intentional deformation. The previous glyph path repainted
+the complete paragraph through a selection rectangle. Those rectangles describe
+layout advances rather than actual ink: an overhang could be cut off or a stroke
+from another glyph/line could be captured and moved with the wrong glyph.
+
+Animated glyphs now paint a full-context paragraph with only the selected UTF-16
+grapheme range visible; the remaining text retains layout but is transparent.
+The paragraph is not shortened or laid out as a standalone letter. Base/bright
+variants are cached lazily by the active scene, shared when their ink is equal,
+and disposed with it. No text-sized selection rectangle cuts the ink. Recipe
+reveal clips, transforms, glyph replacements, filters and native timing remain.
+Completed glyph highlights include their ink overhangs; partial fills clip in
+the horizontal singing direction without chopping descenders vertically.
+
+Validation: 89 Flutter regressions pass, including a real-FFI one-visible-glyph
+fixture with Arial Bold and multiline `Wy gy / We go higher / higher higher`.
+Six W/y/g samples match isolated-ink reference renders (one-channel rounding
+tolerance), and their shaped positions match the complete original paragraph.
+Restoring the old painter makes the six ownership checks fail. Existing core
+effects, complex graphemes/RTL fallback, morph/seek, controls and performance
+regressions pass. Targeted analysis and the unchanged 53-symbol Apple source ABI
+check pass. Host renders are not device proof for the user's NEON playback.
+The shared arm64 release build and ABI/native-segment checks pass. Test package:
+`artifacts/realtime-pv/BakaMusic-PV-glyph-ink-fix-arm64-v8a.apk`, 23,474,831 bytes,
+SHA-256 `ad06ab4dba297e0aa6e98670a0bfdc908dfd0b6459f1c0a1c16d3c5e07b1d990`.
+All five packaged native libraries are arm64; the existing 53-symbol ABI is unchanged.
+
 ## Lyric decision
 
 Keep timed words. Do not flatten the source document into line-only lyrics.
