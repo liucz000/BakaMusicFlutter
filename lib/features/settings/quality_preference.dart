@@ -26,7 +26,7 @@ class QualityPreference extends StatelessWidget {
     'dts': 'DTS:X',
     'vinyl': 'Vinyl',
     'hires': 'Hires',
-    'flac24bit': 'FLAC Hires',
+    'flac24bit': 'FLAC 24bit',
     'flac': 'FLAC',
     '320k': '320K',
     '192k': '192K',

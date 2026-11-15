@@ -56,7 +56,7 @@ class QualityResolver {
     'dts': '空间音频 DTS:X',
     'vinyl': '无损音质 Vinyl',
     'hires': '无损音质 Hires',
-    'flac24bit': '无损音质 FLAC Hires',
+    'flac24bit': '无损音质 FLAC 24bit',
     'flac': '高清音质 FLAC',
     '320k': '高清音质 320K',
     '192k': '中等音质 192K',
