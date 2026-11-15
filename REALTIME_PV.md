@@ -242,6 +242,60 @@ The original ink bug stays open. A safe correction must separate glyph ink
 ownership while retaining whole-context shaping; neither arbitrary rectangle
 inflation nor the reverted per-character transparent-span reshaping qualifies.
 
+## Owned glyph ink correction (2026-11-16; implemented, device retest pending)
+
+Replace moving full-paragraph selection crops with cached independent outlines
+for context-independent Latin/CJK/emoji graphemes. Reuse each distinct grapheme's
+base/bright painters within its scene, placing it at the original paragraph's
+shaped advance and baseline. Original paragraph shaping still determines wraps,
+kerning positions, native motion anchors and line metrics; blank lines count.
+Moving glyphs have padded filter layers, without an advance-box crop. Recipe
+clips, replacement glyphs, blur, transforms, outgoing/morph clocks and native
+beat/camera definitions remain. Whole-run draws retain the original paragraph.
+
+Timed highlights match UTF-16 ownership and the correct shaped line, rather
+than arbitrary rectangle intersections. Complete fills paint the whole owned
+outline; partial fills clip only along the singing direction. This prevents
+vertical descender clipping and highlights borrowed from adjacent lines.
+
+This differs from the withdrawn transparent-span patch: moving painters contain
+only their actual grapheme, with no invisible surrounding paragraph. Arabic,
+Indic and other contextual scripts, plus Latin ff/fi/fl sequences, conservatively
+retain whole-run shaping/motion instead of independent per-letter transforms.
+Typography takes precedence in that fallback; whole-scene motion remains.
+No glyph-atlas/native-font parser or new JS runtime is introduced.
+
+A real-font regression reconstructs five complete strings, including all three
+reported phrases, Flashing neon yeah and an empty-line fixture, then compares
+RGBA coverage (4-unit channel tolerance). Moving draws must contain only short
+owned runs and no selection crops. A separate guard continues to reject many
+full-width transparent-span variants.
+
+The first owned-outline test APK still produced half-letter flicker in user
+playback. It is superseded: removing the old finite crop also exposed native
+`+/-1e9` unbounded clip sentinels directly to Canvas after font/advance scaling.
+The old crop had bounded those coordinates first. The source fix now clamps
+recipe clip coordinates to the padded owned-outline bounds before creating the
+GPU clip, skips an identity clip entirely, and uses finite outline bounds for
+partial highlights. No billion-scale coordinates reach these Canvas clips.
+This is a concrete numerical hazard, not a claim that host testing proves the
+reported Android flicker resolved. The new continuous-frame guard rejects clip
+coordinates outside the designed scene scale.
+
+Validation: 95 Flutter regressions pass, including the six new ink checks;
+real device-font host ink checks also pass. Targeted Dart analysis is clean and
+the existing source ABI check passes all 53 symbols. Generic quality scripts do
+not parse Dart and are not evidence of Dart correctness. The formal arm64-only
+APK is rebuilt with explicit `--target lib/main.dart`, checked for native ABI
+and loadable-segment consistency, and excludes the unrelated device-probe entry.
+User requested no further device operation; manual Android playback retest and
+Apple rendering verification remain pending. Do not claim either as verified.
+
+Candidate for user retest: `artifacts/realtime-pv/BakaMusic-PV-bounded-ink-arm64-v8a.apk`,
+23478927 bytes, SHA-256 `fd7f677020499b19f29b1e2c99dc9be88e3a66797f63b03203ebc9b734027cef`.
+The preceding owned-glyph APK is superseded and must not be used for this retest.
+
+
 ## Lyric decision
 
 Keep timed words. Do not flatten the source document into line-only lyrics.

@@ -74,14 +74,29 @@ void main() {
         }
       }
       expect(draws, greaterThan(0));
-      // Two active scenes: base/bright/ghost plus optional replacement glyphs.
+      // Permit cached short glyph runs; bound full-width scene paragraphs.
       // Reject a separately reshaped transparent-span paragraph per character:
       // isolated-letter snapshots missed that regression in complete sentences.
       expect(
-        paragraphs.length,
+        paragraphs.where((p) => p.longestLine > 600).length,
         lessThanOrEqualTo(8),
-        reason: 'Whole shaped runs at $ms ms',
+        reason: 'No hidden full-paragraph variants at $ms ms',
       );
+      for (final call in canvas.invocations) {
+        if (call.invocation.memberName == #clipRect) {
+          final rect = call.invocation.positionalArguments.first as Rect;
+          expect(
+            [
+              rect.left,
+              rect.top,
+              rect.right,
+              rect.bottom,
+            ].every((v) => v.isFinite && v.abs() < 10000),
+            true,
+            reason: 'No unbounded native sentinels in GPU clips at $ms ms',
+          );
+        }
+      }
       expect(canvas.getSaveCount(), 0);
       expect(
         model.frame(position.value, reduced: false).every((v) => v.isFinite),

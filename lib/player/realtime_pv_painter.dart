@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'realtime_pv_model.dart';
+import 'realtime_pv_glyph_ink.dart';
 import 'realtime_pv_graphics_painter.dart';
 
 /// TextPainter performs shaping/bidi/line breaks. Rust's UTF-16 grapheme ranges
@@ -323,6 +324,8 @@ class RealtimePvPainter extends CustomPainter {
         : null;
     final animated =
         !reduced &&
+        text.ink.supported &&
+        (previous == null || previous.ink.supported) &&
         text.shapeBoxes.isNotEmpty &&
         direction != TextDirection.rtl &&
         (morph < 1 ||
@@ -356,6 +359,7 @@ class RealtimePvPainter extends CustomPainter {
             0,
             frame[offset + 15],
             frame[offset + 19] * oldSize,
+            highlightIndex: i,
           );
         }
       }
@@ -583,9 +587,10 @@ class RealtimePvPainter extends CustomPainter {
         ? null
         : rect.center - Offset(substitute.width / 2, substitute.height / 2);
     final bounds = substitute == null
-        ? rect
+        ? text.ink.bounds(highlightIndex!).shift(origin)
         : rect.expandToInclude(substituteOrigin! & substitute.size);
-    // Clip shaped runs before the filtered layer; no per-character reshaping.
+    // Isolate only this cached outline in the filtered layer. Never crop a
+    // full paragraph using advance boxes: they can contain neighbouring ink.
     canvas.saveLayer(
       bounds.inflate(blur * 3 + 2),
       Paint()
@@ -599,22 +604,35 @@ class RealtimePvPainter extends CustomPainter {
     );
     // Replacement glyphs use their own advance instead of being cropped to
     // narrow source letters. Both painters remain cached per shaped scene.
-    if (substitute == null) canvas.clipRect(rect);
     if (glyphClip != null) {
       final font = text.main.text!.style!.fontSize!;
-      canvas.clipRect(
-        Rect.fromLTRB(
-          rect.center.dx + glyphClip.left * rect.width,
-          rect.center.dy + glyphClip.top * font,
-          rect.center.dx + glyphClip.right * rect.width,
-          rect.center.dy + glyphClip.bottom * font,
+      // Native +/-1e9 means unbounded, not a usable GPU clip coordinate.
+      // Clamp before handing the rect to Canvas (float32 backends otherwise
+      // lose glyph-sized detail). Padding belongs to this outline only.
+      final clip = Rect.fromLTRB(
+        (rect.center.dx + glyphClip.left * rect.width).clamp(
+          bounds.left,
+          bounds.right,
+        ),
+        (rect.center.dy + glyphClip.top * font).clamp(
+          bounds.top,
+          bounds.bottom,
+        ),
+        (rect.center.dx + glyphClip.right * rect.width).clamp(
+          bounds.left,
+          bounds.right,
+        ),
+        (rect.center.dy + glyphClip.bottom * font).clamp(
+          bounds.top,
+          bounds.bottom,
         ),
       );
+      if (clip != bounds) canvas.clipRect(clip);
     }
     if (substitute != null) {
       substitute.paint(canvas, substituteOrigin!);
     } else {
-      text.main.paint(canvas, origin);
+      text.ink.paint(canvas, highlightIndex!, origin);
     }
     if (frame != null && substitute == null) {
       _highlight(
@@ -638,9 +656,47 @@ class RealtimePvPainter extends CustomPainter {
     Offset origin, {
     int? glyphIndex,
   }) {
-    final boxes = glyphIndex == null
-        ? text.highlights
-        : text.shapeHighlights[glyphIndex];
+    if (text.ink.supported) {
+      final indices = glyphIndex == null
+          ? Iterable<int>.generate(text.shapeBoxes.length)
+          : [glyphIndex];
+      for (final index in indices) {
+        if (text.ink.letters[index] == null) continue;
+        for (final box in text.shapeHighlights[index]) {
+          final fill =
+              frame[offset + RealtimePvModel.frameHeaderSize + box.glyph];
+          if (fill <= 0) continue;
+          canvas.save();
+          if (fill < 1) {
+            final rect = box.rect.shift(origin);
+            final edge = box.rtl
+                ? rect.right - rect.width * fill
+                : rect.left + rect.width * fill;
+            final bounds = text.ink.bounds(index).shift(origin);
+            final boundedEdge = edge.clamp(bounds.left, bounds.right);
+            canvas.clipRect(
+              box.rtl
+                  ? Rect.fromLTRB(
+                      boundedEdge,
+                      bounds.top,
+                      bounds.right,
+                      bounds.bottom,
+                    )
+                  : Rect.fromLTRB(
+                      bounds.left,
+                      bounds.top,
+                      boundedEdge,
+                      bounds.bottom,
+                    ),
+            );
+          }
+          text.ink.paint(canvas, index, origin, bright: true);
+          canvas.restore();
+        }
+      }
+      return;
+    }
+    final boxes = text.highlights;
     for (final box in boxes) {
       final fill = frame[offset + RealtimePvModel.frameHeaderSize + box.glyph];
       if (fill <= 0) continue;
@@ -761,13 +817,17 @@ class _SceneText {
     // The geometry is immutable for a shaped scene. Preserve selection order,
     // but avoid scanning every timed box for every animated glyph each frame.
     shapeHighlights = [
-      for (final shape in shapeBoxes)
+      for (var i = 0; i < shapeBoxes.length; i++)
         [
-          if (shape != null)
+          if (shapeBoxes[i] != null)
             for (final box in highlights)
-              if (shape.overlaps(box.rect)) box,
+              if (cut.shapes[i].$1 < cut.glyphs[box.glyph].$2 &&
+                  cut.shapes[i].$2 > cut.glyphs[box.glyph].$1 &&
+                  (shapeBoxes[i]!.center.dy - box.rect.center.dy).abs() < 1)
+                box,
         ],
     ];
+    ink = RealtimePvGlyphInk(main, bright, cut.shapes);
     translation = _note(cut.line.translation, color, direction);
     romanization = _note(
       cut.line.romanization,
@@ -777,6 +837,7 @@ class _SceneText {
   }
 
   late TextPainter main, bright, ghost;
+  late final RealtimePvGlyphInk ink;
   final _replacements = <int, TextPainter>{};
   TextPainter replacement(int codepoint) => _replacements.putIfAbsent(
     codepoint,
@@ -854,6 +915,7 @@ class _SceneText {
       text == null || text.isEmpty ? null : _make(text, color, 32, direction);
 
   void dispose() {
+    ink.dispose();
     main.dispose();
     bright.dispose();
     ghost.dispose();
