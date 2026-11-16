@@ -43,6 +43,7 @@ use std::sync::{Arc, Mutex};
 
 use baka_plugin_host::PluginHost;
 
+mod apple_playback;
 mod artwork_request;
 mod audio_download;
 mod background_download_policy;

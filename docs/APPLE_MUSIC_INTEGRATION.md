@@ -1,7 +1,7 @@
 # Apple Music / Temari 原生集成方案
 
 日期：2026-11-16。范围：客户端方案设计 + 外部插件仓库接口实现。
-本次没有接入客户端原生播放，不宣称 AAC/ALAC 已可播放；Android 优先，Apple 平台另行评估。
+客户端已实现 Android 优先的原生 AAC/ALAC 流式播放链路；合成主机测试通过，真实音源及设备音频尚待验证。Apple 平台另行评估。
 这不是本地音乐 P0 的新增前置项，不改变本地文件直读政策或既有本地 P0 顺序。
 
 ## 依据与现状
@@ -104,10 +104,10 @@ remove/reload、切工作区、停止或下一首后，旧模板和异步结果�
 | 阶段 | 必须通过 | 当前状态 |
 | --- | --- | --- |
 | 插件 | 分发注入、搜索分页、专辑全部页、歌手作品、原始 TTML、媒体描述和 key 回调、无凭据泄露 | mock 合约已实现；真实 API 待联调 |
-| Rust 协议 | 旧 ekey/cek 不回归；新旧宿主可预期失败；未知版本/越界明确拒绝 | 待实现 |
-| 解密 | Temari 对照向量；公开分片/多 key/subsample；逐包输出与参考一致 | 待实现 |
-| 播放 | AAC + 16/24-bit ALAC、不同采样率，PCM 与可信解码参考一致；真实起播、暂停/切歌/seek | 待实现 |
-| 稳定性 | 短读、超时、过期刷新、取消、工作区切换、移除插件、无死锁与残留会话 | 待实现 |
+| Rust 协议 | 旧 ekey/cek 不回归；新旧宿主可预期失败；未知版本/越界明确拒绝 | 已实现，主机回归通过 |
+| 解密 | Temari 对照向量；公开分片/多 key/subsample；逐包输出与参考一致 | 合成向量及模板回调通过；真实源待验证 |
+| 播放 | AAC + 16/24-bit ALAC、不同采样率，PCM 与可信解码参考一致；真实起播、暂停/切歌/seek | 主机 PCM/seek 通过；真实设备待验证 |
+| 稳定性 | 短读、超时、过期刷新、取消、工作区切换、移除插件、无死锁与残留会话 | 核心会话实现及合成测试通过；设备待验证 |
 | 歌词 | TTML 翻译/罗马音/双声部/背景声/时间轴和封面滑动复用 | 待设备验证 |
 | Android | arm64 release APK，仅 arm64 库；真实设备音频与前后台证据 | 待实现后验证 |
 
@@ -117,7 +117,7 @@ remove/reload、切工作区、停止或下一首后，旧模板和异步结果�
 kunyin 的 arm64 libtemari.so 为 690288 字节，仅是参考，不能当作本项目最终 APK 增量。
 集成后再给体积结论，不把此前 0.5–1.5 MB 估算当测量值。
 
-## 本次交付记录
+## 方案阶段交付记录（实施前历史）
 
 仅新增本方案与插件仓库的通用 am.js、ikun 注入、订阅/页面配置及 mock 测试。
 没有修改现有 Rust 播放器或本地 ALAC，未导入整个 kunyin、未引入 FFmpeg、未构建新 APK。
@@ -125,3 +125,40 @@ kunyin 的 arm64 libtemari.so 为 690288 字节，仅是参考，不能当作本
 插件验证：`npm test` 142 项，109 通过、33 跳过、0 失败（AM 9 项通过）；
 `node --check plugins/am.js`、插件仓库 `git diff --check` 通过。
 安全扫描新增插件无发现；未执行客户端构建或设备测试，因为本次客户端只有方案文档。
+
+
+## 实施进度（2026-11-16，本次提交）
+
+已实施：Temari 固定源码 vendoring，静态 rlib；apple-hls v1 严格分流；
+注册插件所属的 key/refresh 回调；VOD BYTERANGE/MAP、单音轨 MP4 初始化段与
+样本/子样本索引、按需 Range、Temari 解密、虚拟 M4A；共享 Symphonia ALAC
+入口输出可随机 seek 的虚拟 WAV；会话内 24 MiB 缓存、签名流过期单次刷新、
+工作区/插件 generation 撤销；下载明确返回暂不可用，不保存加密清单冒充音频。
+客户端不绑定后端地址，搜索、取流、歌词、模板业务继续通过通用 am.js 插件。
+
+已验证：Rust proxy 单元 31 项通过（含增补刷新分片布局回归）；集成测试 39 项通过、4 项外部样本跳过；
+FFI 全量 367 项通过、5 项跳过。Windows 扩大测试栈 `RUST_MIN_STACK=16777216`；
+默认测试栈下 DTS 现有集成用例发生 stack overflow，不能称默认参数全量通过。
+Apple 专项包含实际 QuickJS 插件回调→模板→本机 HTTP 的闭环，Temari 与固定
+版本原库 DLL 的合成向量一致；16/24-bit ALAC PCM 与已有冻结 SHA-256 一致；
+AAC 经 Symphonia 独立解复用验证样本边界；覆盖随机字节 seek、签名刷新、
+坏模板/样本布局、未知协议版本与撤销。测试材料没有真实歌曲或账号凭据。
+
+歌词沿用插件宿主已存在的 Rust `lyric_parse` 桥：rawLrc、translation、
+romanization 会原生解码与解析；TTML 原文由插件提供，不增加 JS 排版/时间处理。
+富歌词及双声部仍需使用真实服务返回值与设备验证，不能将主机音频测试当作歌词设备证据。
+
+剩余限制：不支持 master/live/discontinuous HLS、多轨、跳块 pattern encryption；
+要求上游精确 206 Range，未支持的布局明确失败；初始化模板 API 失败直接报告，
+不中途无限刷新凭据。未实现下载、Atmos。模板/会话内存按已有代理 TTL 回收，
+插件撤销后禁止读取，但并非立刻擦除每个空闲会话的内存。
+
+
+Android 构建记录：Rust 1.100.0 + NDK 29.0.14206865，aarch64-linux-android
+release 编译通过；Flutter 使用 D:/flutter，执行
+`flutter build apk --release --target-platform android-arm64 --split-per-abi` 成功。
+APK 检查仅含 arm64-v8a，原生库为 libapp、libbaka_ffi、libdartjni、
+libdatastore_shared_counter、libflutter；没有新增 FFmpeg/Temari 独立动态库。
+签名 v2/v3 验证通过。最终包见 build/app/outputs/flutter-apk/app-arm64-v8a-release.apk。
+真实源播放、设备音频、前后台与字幕视觉证据仍未验证，不能用构建成功替代。
+最终打包使用当前工作区原生源码；本提交仅包含 Apple 集成，未包含原有未提交的 Live PV 修改。

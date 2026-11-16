@@ -168,7 +168,9 @@ async fn execute(
             .map_err(|e| e.to_string())?
     };
 
-    let result = if entry == "getMediaSource" && baka_proxy::MediaProxy::needs_proxy(&result) {
+    let result = if entry == "getMediaSource" && baka_proxy::apple::is_source(&result) {
+        super::apple_playback::resolve(engine, slot.clone(), result, args, guard).await?
+    } else if entry == "getMediaSource" && baka_proxy::MediaProxy::needs_proxy(&result) {
         async {
             let proxy = engine
                 .media_proxy

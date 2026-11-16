@@ -5,6 +5,12 @@ and bounded PCM decoding. Platform players consume ordinary encoded audio or
 virtual WAV ranges; decoded audio never crosses Dart and no whole-track PCM file
 is created.
 
+`resolve_apple()` accepts a provider-neutral `apple-hls` v1 descriptor and an
+owning-plugin key callback. It streams Temari-decrypted AAC as virtual MP4, or
+reuses the existing Symphonia ALAC reader for virtual WAV. No FFmpeg is added.
+See [Apple streaming](src/apple/README.md) for supported VOD layouts and tests.
+Real provider/device verification remains separate from synthetic host tests.
+
 `prepare_dtsx_playback()` accepts a supported original DTS UHD MP4 and produces
 48 kHz native 5.1/5.1.4 float PCM. It restores complete history for seeks, preserves edit
 timing and handles byte-aligned HTTP ranges. External HTTP sources require strong

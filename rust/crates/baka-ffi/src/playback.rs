@@ -406,6 +406,33 @@ impl Request<'_> {
                 .await
             {
                 Ok(source) => {
+                    let source = if baka_proxy::apple::is_source(&source) {
+                        let Some(slot) = target["id"]
+                            .as_str()
+                            .and_then(|id| self.hosts.get(id))
+                            .cloned()
+                        else {
+                            last = "Apple Music provider is unavailable".into();
+                            continue;
+                        };
+                        match super::apple_playback::resolve(
+                            self.engine,
+                            slot,
+                            source,
+                            &args,
+                            &self.guard,
+                        )
+                        .await
+                        {
+                            Ok(source) => source,
+                            Err(error) => {
+                                last = error;
+                                continue;
+                            }
+                        }
+                    } else {
+                        source
+                    };
                     let valid = source["url"]
                         .as_str()
                         .and_then(|url| reqwest::Url::parse(url).ok())

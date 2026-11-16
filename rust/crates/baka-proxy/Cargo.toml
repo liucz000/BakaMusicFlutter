@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+temari = { path = "../../vendor/temari" }
+base64 = "0.23.1"
+serde = { version = "1", features = ["derive"] }
 baka-original-io.workspace = true
 baka-ac4-core.workspace = true
 baka-dtsx-container.workspace = true

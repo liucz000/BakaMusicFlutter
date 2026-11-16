@@ -18,6 +18,8 @@ notices. This index is not a complete dependency license inventory.
 | just_audio local fork | Upstream license | [LICENSE](third_party/just_audio/LICENSE), [patch notes](third_party/just_audio/BAKA_PATCHES.md) |
 | QuickJS / rquickjs-sys vendored runtime | Upstream license and source notices | [QuickJS LICENSE](rust/vendor/rquickjs-sys/quickjs/LICENSE), [patch notes](rust/vendor/rquickjs-sys/BAKA_PATCHES.md) |
 | Symphonia FLAC local fork | Upstream license | [LICENSE](rust/vendor/symphonia-bundle-flac/LICENSE), [patch notes](rust/vendor/symphonia-bundle-flac/BAKA_PATCHES.md) |
+| Temari Apple audio decryption | MIT | [LICENSE](rust/vendor/temari/LICENSE), [pinned source and integration changes](rust/vendor/temari/BAKA_PATCHES.md) |
+| kunyin Apple HLS/MP4 reference-derived behavior | MIT | [Retained license](rust/crates/baka-proxy/src/apple/KUNYIN_LICENSE), [scope and source version](rust/crates/baka-proxy/src/apple/DESIGN.md) |
 | OpenCC data | Upstream license | [OpenCC-LICENSE](rust/crates/baka-core/data/OpenCC-LICENSE) |
 | Kuwo reference-derived player wave alpha mask and test frames | Source ownership retained; no separate asset license included in the supplied sample | [Provenance and conversion](assets/player/README.md) |
 

@@ -2,6 +2,7 @@
 //! Decoders and upstream credentials stay in Rust; consumers use ordinary HTTP Range.
 
 mod ac4;
+pub mod apple;
 mod dtsx;
 mod flac;
 pub mod local_alac;
@@ -39,6 +40,7 @@ const MAX_SESSIONS: usize = 1024;
 type Result<T> = std::result::Result<T, String>;
 
 enum Decoder {
+    Apple(apple::Layout),
     Original(original::Layout),
     Relay,
     Ac4(ac4::Pending),
@@ -187,9 +189,10 @@ impl MediaProxy {
     }
 
     pub fn needs_proxy(source: &Value) -> bool {
-        ["ekey", "cek"]
-            .iter()
-            .any(|name| source.get(name).is_some_and(|v| !v.is_null() && v != ""))
+        apple::is_source(source)
+            || ["ekey", "cek"]
+                .iter()
+                .any(|name| source.get(name).is_some_and(|v| !v.is_null() && v != ""))
     }
 
     /// Apply the MusicFree/BakaMusic ekey/cek result contract before returning to Dart.
@@ -241,6 +244,9 @@ impl MediaProxy {
         client: &Client,
         guard: Option<&WorkspaceRequestGuard>,
     ) -> Result<Value> {
+        if apple::is_source(&source) {
+            return Err("apple_requires_owning_plugin_callback".into());
+        }
         if !Self::needs_proxy(&source) {
             return Ok(source);
         }
@@ -780,7 +786,9 @@ async fn serve(
         if method == Method::HEAD {
             return Ok(Body::empty());
         }
-        let body = if let Decoder::Original(layout) = &session.decoder {
+        let body = if let Decoder::Apple(layout) = &session.decoder {
+            Box::pin(apple::stream(shared.clone(), session.clone(), layout.clone(), start, end)).await
+        } else if let Decoder::Original(layout) = &session.decoder {
             original::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Flac(layout) = &session.decoder {
             flac::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
@@ -873,7 +881,8 @@ fn guarded_body(request: WorkspaceRequest, body: Body) -> Body {
 async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u64) -> Result<Body> {
     let (prefix, remote_start, remote_end, decrypt_offset) = match &session.decoder {
         Decoder::Relay => return Err("Relay audio uses its original HTTP response".into()),
-        Decoder::Original(_)
+        Decoder::Apple(_)
+        | Decoder::Original(_)
         | Decoder::Flac(_)
         | Decoder::Vorbis(_)
         | Decoder::Ac4(_)
@@ -925,7 +934,7 @@ async fn stream_body(client: &Client, session: Arc<Session>, start: u64, end: u6
             let mut bytes = chunk[discard..discard + n].to_vec();
             match &session.decoder {
                 Decoder::Relay => unreachable!("Relay audio uses its original HTTP response"),
-                Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) => unreachable!("Local audio uses its native worker"),
+                Decoder::Apple(_) | Decoder::Original(_) | Decoder::Flac(_) | Decoder::Vorbis(_) | Decoder::Ac4(_) | Decoder::Dtsx(_) => unreachable!("Local audio uses its native worker"),
                 Decoder::Qmc(decoder) => decoder.decrypt(offset as usize, &mut bytes),
                 Decoder::Cenc { decoder, .. } => decoder.decrypt(offset, &mut bytes),
             }

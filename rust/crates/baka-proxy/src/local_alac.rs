@@ -106,15 +106,21 @@ impl AlacReader {
             }
         }
         file.seek(SeekFrom::Start(base))?;
-        let input = MediaSourceStream::new(
+        Self::open_media(
             Box::new(OriginalFile {
                 file,
                 base,
                 len,
                 position: 0,
             }),
-            Default::default(),
-        );
+            flac,
+        )
+    }
+
+    /// Shared seekable decoder for original descriptors and decrypted virtual MP4.
+    /// Call on a blocking worker when the MediaSource performs network reads.
+    pub fn open_media(source: Box<dyn MediaSource>, flac: bool) -> io::Result<Option<Self>> {
+        let input = MediaSourceStream::new(source, Default::default());
         let mut hint = Hint::new();
         hint.with_extension(if flac { "flac" } else { "m4a" });
         let mut probe = Probe::default();

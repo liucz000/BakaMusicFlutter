@@ -106,6 +106,9 @@ async fn execute(
             .map_err(|e| e.to_string())?
     };
     root.publish(|| Ok(()))?;
+    if kind == "audio" && baka_proxy::apple::is_source(&result) {
+        return Err("Apple Music 下载暂不可用，请先在线播放".into());
+    }
     let result = if kind == "audio" && baka_proxy::MediaProxy::needs_proxy(&result) {
         let proxy = engine
             .media_proxy
