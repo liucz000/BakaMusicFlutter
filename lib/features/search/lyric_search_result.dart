@@ -92,23 +92,24 @@ class _LyricSearchResultState extends State<LyricSearchResult> {
     AppLocale.watch(context);
     final track = widget.track;
     final colors = Theme.of(context).colorScheme;
-    final language = [track.raw['language'], track.raw['languageName']]
-        .whereType<String>()
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .firstOrNull;
     final seconds = (track.durationMs ?? 0) ~/ 1000;
-    final metadata = [
-      language ?? tr('语种未知'),
-      if (seconds > 0)
-        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
-    ].join(' · ');
+    Widget badges(List<Widget> children) => Wrap(
+      spacing: 5,
+      runSpacing: 5,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (seconds > 0)
+          _badge(
+            '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+          ),
+        ...children,
+      ],
+    );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: MusicTrackRow(
         title: track.title,
-        maxTitleLines: 2,
         onTap: widget.onTap,
         surface: colors.surfaceContainerLow.withValues(alpha: .7),
         leading: TrackArtwork(
@@ -132,35 +133,34 @@ class _LyricSearchResultState extends State<LyricSearchResult> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 3),
-            Text(metadata, style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 7),
+            const SizedBox(height: 5),
             FutureBuilder<LyricText?>(
               future: _lyric,
               builder: (context, snapshot) {
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return Text(
-                    tr('正在读取歌词类型…'),
-                    style: const TextStyle(fontSize: 11),
-                  );
+                  return badges([
+                    Text(tr('正在读取歌词类型…'), style: const TextStyle(fontSize: 11)),
+                  ]);
                 }
                 final lyric = snapshot.data;
                 if (lyric == null) {
-                  return InkWell(
-                    onTap: () => setState(() {
-                      _lyric = widget.probes.load(track, retry: true);
-                    }),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        tr('类型读取失败，点击重试'),
-                        style: TextStyle(fontSize: 12, color: colors.primary),
+                  return badges([
+                    InkWell(
+                      onTap: () => setState(() {
+                        _lyric = widget.probes.load(track, retry: true);
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          tr('类型读取失败，点击重试'),
+                          style: TextStyle(fontSize: 12, color: colors.primary),
+                        ),
                       ),
                     ),
-                  );
+                  ]);
                 }
                 final lines = lyric.parsedLines ?? [];
-                if (lines.isEmpty) return _badge('暂无可用歌词');
+                if (lines.isEmpty) return badges([_badge('暂无可用歌词')]);
                 final word = lines.any((line) => line.hasWordByWord);
                 final timed = lines.any(
                   (line) =>
@@ -187,21 +187,14 @@ class _LyricSearchResultState extends State<LyricSearchResult> {
                           ) ??
                           false),
                 );
-                return Wrap(
-                  spacing: 5,
-                  runSpacing: 5,
-                  children: [
-                    _badge(
-                      word ? '逐字' : (timed ? '逐行' : '纯文本'),
-                      prominent: true,
-                    ),
-                    _badge(translation ? '翻译' : '无翻译', prominent: translation),
-                    _badge(
-                      wordRoman ? '逐字罗马音' : (roman ? '罗马音' : '无罗马音'),
-                      prominent: roman,
-                    ),
-                  ],
-                );
+                return badges([
+                  _badge(word ? '逐字' : (timed ? '逐行' : '纯文本'), prominent: true),
+                  _badge(translation ? '翻译' : '无翻译', prominent: translation),
+                  _badge(
+                    wordRoman ? '逐字罗马音' : (roman ? '罗马音' : '无罗马音'),
+                    prominent: roman,
+                  ),
+                ]);
               },
             ),
           ],

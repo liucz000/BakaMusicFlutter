@@ -96,7 +96,17 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('粤语 · 4:51'), findsOneWidget);
+        expect(find.text('4:51'), findsOneWidget);
+        expect(find.textContaining('粤语'), findsNothing);
+        expect(find.text('语种未知'), findsNothing);
+        final badges = tester.widget<Wrap>(find.byType(Wrap));
+        expect(
+          find.descendant(
+            of: find.byWidget(badges.children.first),
+            matching: find.text('4:51'),
+          ),
+          findsOneWidget,
+        );
         for (final label in ['逐字', '翻译', '罗马音']) {
           expect(find.text(label), findsOneWidget);
         }
@@ -132,6 +142,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('正在读取歌词类型…'), findsOneWidget);
+    expect(find.text('4:51'), findsOneWidget);
     expect(find.text('无翻译'), findsNothing);
     pending.completeError(StateError('offline'));
     await tester.pumpAndSettle();
