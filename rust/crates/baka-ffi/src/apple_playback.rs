@@ -14,7 +14,7 @@ struct Provider {
 }
 impl Provider {
     async fn call(&self, entry: &str, args: &[Value]) -> Result<Value, String> {
-        self.guard.publish(|| self.slot.publish(|| Ok(())))?;
+        self.check_current()?;
         let request = self.guard.admit_followup()?;
         request
             .run(async {
@@ -28,6 +28,13 @@ impl Provider {
             })
             .await
     }
+
+    fn check_current(&self) -> Result<(), String> {
+        // A workspace-bound slot already acquires its transport policy lock.
+        // Never publish the slot inside guard.publish: both use the same mutex.
+        self.guard.publish(|| Ok(()))?;
+        self.slot.publish(|| Ok(()))
+    }
 }
 impl baka_proxy::apple::KeyProvider for Provider {
     fn key(&self, request: Value) -> BoxFuture<'_, Result<Value, String>> {
@@ -37,7 +44,7 @@ impl baka_proxy::apple::KeyProvider for Provider {
         async move { self.call("getMediaSource", &self.args).await }.boxed()
     }
     fn check(&self) -> Result<(), String> {
-        self.guard.publish(|| self.slot.publish(|| Ok(())))
+        self.check_current()
     }
 }
 pub(super) async fn resolve(
@@ -79,6 +86,44 @@ mod tests {
         fn drop(&mut self) {
             unsafe { baka_engine_free(self.0) }
         }
+    }
+    #[test]
+    fn apple_workspace_bound_provider_checks_and_callbacks_do_not_deadlock() {
+        // A Tokio timeout cannot interrupt a synchronous mutex deadlock. Keep
+        // the watchdog on a separate OS thread, outside the engine/runtime.
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use baka_proxy::apple::KeyProvider;
+            let payload = CString::new(json!({"apple":"module.exports={platform:'Apple Music',getAppleMusicKey:async()=>({ok:true}),getMediaSource:async()=>({ok:true})}"}).to_string()).unwrap();
+            let engine = Engine(unsafe { baka_engine_new(payload.as_ptr()) });
+            let native = unsafe { &*engine.0 };
+            let guard = native
+                .lx_network
+                .workspace
+                .admit_platform(NetworkCapability::Plugin, None)
+                .unwrap()
+                .guard();
+            let owner = plugin_lifecycle::Owner::for_task(guard.clone());
+            let slot = native.hosts.lock().unwrap()["apple"].deferred_for(owner.capture().unwrap());
+            let provider = Provider {
+                slot,
+                rt: native.rt.clone(),
+                guard,
+                args: vec![json!({"id":"123"}), json!("flac")],
+            };
+            native.rt.block_on(async {
+                provider.check().unwrap();
+                assert_eq!(provider.key(json!({})).await.unwrap()["ok"], true);
+                assert_eq!(provider.refresh().await.unwrap()["ok"], true);
+                owner.stop();
+                assert!(provider.check().is_err());
+                assert!(provider.key(json!({})).await.is_err());
+            });
+            drop(engine);
+            done.send(()).unwrap();
+        });
+        wait.recv_timeout(Duration::from_secs(10))
+            .expect("workspace-bound Apple provider deadlocked");
     }
     #[test]
     fn apple_real_plugin_callback_and_proxy_complete_without_recursive_policy_lock() {
@@ -187,6 +232,8 @@ mod tests {
             .admit_platform(NetworkCapability::Plugin, None)
             .unwrap()
             .guard();
+        let owner = plugin_lifecycle::Owner::for_task(guard.clone());
+        let slot = slot.deferred_for(owner.capture().unwrap());
         native.rt.block_on(async {
             let args = vec![json!({"id":"123"}), json!("320k")];
             let host = slot.get(native.rt.clone()).await.unwrap();

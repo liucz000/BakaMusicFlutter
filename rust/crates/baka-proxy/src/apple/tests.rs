@@ -82,6 +82,64 @@ fn encrypted_init(data: &[u8]) -> Vec<u8> {
     }
     [b(data, b"ftyp").bytes.to_vec(), transform(b(data, b"moov"))].concat()
 }
+#[test]
+fn equivalent_protected_descriptions_collapse_and_fragment_indexes_are_checked() {
+    fn duplicate(b: mp4::BoxRef<'_>, incompatible: bool) -> Vec<u8> {
+        if b.kind == b"stsd" {
+            let first = mp4::boxes(&b.body[8..]).unwrap()[0];
+            let mut second = first.bytes.to_vec();
+            // A different protection KID must not change the clear audio entry.
+            let tenc = second.windows(4).position(|v| v == b"tenc").unwrap();
+            second[tenc + 4 + 8] ^= 1;
+            if incompatible {
+                second[8 + 17] ^= 1; // channel count differs
+            }
+            return full(
+                b"stsd",
+                0,
+                [2u32.to_be_bytes().to_vec(), first.bytes.to_vec(), second].concat(),
+            );
+        }
+        if matches!(b.kind, b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl") {
+            return mp4::atom(
+                b.kind,
+                mp4::boxes(b.body)
+                    .unwrap()
+                    .into_iter()
+                    .flat_map(|b| duplicate(b, incompatible))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        b.bytes.to_vec()
+    }
+    let fixture = fixture("tone16.m4a", 2);
+    let original = &fixture.media[..fixture.init as usize];
+    let init = mp4::Init::parse(original).unwrap();
+    let multiple = [
+        b(original, b"ftyp").bytes.to_vec(),
+        duplicate(b(original, b"moov"), false),
+    ]
+    .concat();
+    let mut parsed = mp4::Init::parse(&multiple).unwrap();
+    assert_eq!(parsed.description_count, 2);
+    assert_eq!(parsed.moov, init.moov);
+    let (start, len) = fixture.ranges[0];
+    let segment = &fixture.media[start as usize..(start + len) as usize];
+    parsed.default_description = 2;
+    assert!(mp4::fragment(segment, start, len, &parsed).is_ok());
+    parsed.default_description = 3;
+    assert_eq!(
+        mp4::fragment(segment, start, len, &parsed).unwrap_err(),
+        "apple_sample_description_changed"
+    );
+    let incompatible = [
+        b(original, b"ftyp").bytes.to_vec(),
+        duplicate(b(original, b"moov"), true),
+    ]
+    .concat();
+    assert!(matches!(mp4::Init::parse(&incompatible),
+        Err(e) if e == "apple_incompatible_sample_descriptions"));
+}
 #[derive(Clone)]
 struct Fixture {
     media: Arc<Vec<u8>>,

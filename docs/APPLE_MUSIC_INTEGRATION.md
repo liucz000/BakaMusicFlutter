@@ -162,3 +162,44 @@ libdatastore_shared_counter、libflutter；没有新增 FFmpeg/Temari 独立动�
 签名 v2/v3 验证通过。最终包见 build/app/outputs/flutter-apk/app-arm64-v8a-release.apk。
 真实源播放、设备音频、前后台与字幕视觉证据仍未验证，不能用构建成功替代。
 最终打包使用当前工作区原生源码；本提交仅包含 Apple 集成，未包含原有未提交的 Live PV 修改。
+
+
+## Real-provider playback fixes (2026-11-16)
+
+ADB native stacks symbolicated against the matching ARM64 library confirmed a
+recursive workspace-policy mutex lock in the Apple provider check. A real
+workspace-bound plugin lease also locks that policy; checking it inside another
+policy publication blocked playback and subsequent UI policy calls. The checks
+now run sequentially, with admission and generation publication still enforced.
+A separate OS-thread watchdog and workspace-bound plugin-to-proxy test cover it.
+
+The first device fix removed the freeze, but Apple playback fell back to another
+provider. An isolated real-provider call identified
+`apple_multiple_sample_descriptions`: the ALAC init has two equivalent protected
+descriptions. The parser now validates every entry, accepts up to sixteen with
+identical clear audio configuration and IV size, checks default/fragment indexes,
+and collapses the clear output table to one entry. Incompatible audio entries
+still fail. A synthetic test covers normalization, index bounds and disagreement.
+
+The existing device-injected source key was used in memory for request checks;
+no credentials, signed URLs, templates, native stacks or device databases are
+tracked. Real search returned song quality declarations, media returned ALAC,
+and the key callback returned the expected template fields. Windows native
+plugin -> real media -> Symphonia ALAC -> HTTP WAV returned 206, 8192 bytes
+including a RIFF/WAVE header and nonzero decoded PCM. This host probe explicitly
+bypassed the local HTTP proxy for loopback requests.
+
+Validation: FFI 368 passed / 5 ignored with
+`RUST_MIN_STACK=16777216`; proxy 71 passed / 4 ignored (32 library + 39 integration), including the new
+parser case. The default Windows stack still overflows in an existing DTS
+integration test; rerunning with the documented 16 MiB test stack passed.
+The generic security scanner does not cover Rust (zero scanned files); manual
+review covered sequential policy checks, revocation, descriptor bounds and
+absence of credentials in tracked changes. The final ARM64-only release APK was installed over the existing app. Android
+17 device logs show native playback at flac quality using the Symphonia decoder,
+with a successful source load in about 4.7 seconds. MediaSession reported PLAYING
+and position advancing from about 6 to 72 seconds; the app remained responsive
+and playback continued in the background. The device quality sheet opened
+successfully and displayed flac and 320k choices. File sizes remain unknown
+because the provider returned no sizes. Speaker/listening confirmation remains
+a separate user check; no audio capture was performed.

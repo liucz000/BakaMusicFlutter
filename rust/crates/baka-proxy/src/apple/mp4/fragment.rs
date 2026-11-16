@@ -79,11 +79,15 @@ pub(in crate::apple) fn fragment(
     } else {
         remote + moof_start as u64
     };
-    if flags & 2 != 0 {
-        if u32_at(tfhd.body, p)? != 1 {
-            return Err("apple_sample_description_changed".into());
-        }
+    let description = if flags & 2 != 0 {
+        let description = u32_at(tfhd.body, p)?;
         p += 4;
+        description
+    } else {
+        init.default_description
+    };
+    if !(1..=init.description_count).contains(&description) {
+        return Err("apple_sample_description_changed".into());
     }
     let dur = if flags & 8 != 0 {
         let n = u32_at(tfhd.body, p)?;

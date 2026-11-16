@@ -100,11 +100,64 @@ pub(super) struct Init {
     pub codec: String,
     pub frame: u32,
     pub iv: usize,
+    pub description_count: u32,
+    pub default_description: u32,
     pub default_duration: u32,
     pub default_size: u32,
 }
 fn timescale(b: BoxRef<'_>) -> Result<u32> {
     u32_at(b.body, if b.body.first() == Some(&1) { 20 } else { 12 })
+}
+
+fn audio_description(entry: BoxRef<'_>) -> Result<(String, u32, usize)> {
+    if u16_at(entry.body, 8)? != 0 {
+        return Err("apple_unsupported_audio_sample_entry_version".into());
+    }
+    let config = bytes(entry.body, 28, entry.body.len().saturating_sub(28))?;
+    let sinf = child(config, b"sinf")?;
+    if !matches!(
+        bytes(child(sinf.body, b"schm")?.body, 4, 4)?,
+        b"cbcs" | b"cbc1"
+    ) {
+        return Err("apple_unsupported_encryption_scheme".into());
+    }
+    let codec = String::from_utf8(child(sinf.body, b"frma")?.body.to_vec())
+        .map_err(|_| "apple_invalid_codec")?;
+    if !matches!(codec.as_str(), "alac" | "mp4a") || entry.kind != b"enca" {
+        return Err("apple_unsupported_codec".into());
+    }
+    let tenc = child(child(sinf.body, b"schi")?.body, b"tenc")?;
+    bytes(tenc.body, 0, 24)?;
+    if tenc.body[0] > 1 || (tenc.body[0] == 1 && tenc.body[5] & 15 != 0) {
+        return Err("apple_unsupported_encryption_pattern".into());
+    }
+    let iv = tenc.body[7] as usize;
+    if ![0, 8, 16].contains(&iv) {
+        return Err("apple_invalid_iv_size".into());
+    }
+    let mut frame = 0;
+    if codec == "alac" {
+        let alac =
+            child(config, b"alac").or_else(|_| child(child(config, b"wave")?.body, b"alac"))?;
+        // The box body is full-box flags followed by the 24-byte ALAC cookie.
+        let cookie = if alac.body.len() == 28 {
+            &alac.body[4..]
+        } else {
+            alac.body
+        };
+        if cookie.len() != 24 {
+            return Err("apple_invalid_alac_cookie".into());
+        }
+        frame = u32_at(cookie, 0)?;
+        if frame == 0
+            || frame > 65536
+            || ![16, 20, 24, 32].contains(&cookie[5])
+            || !(1..=8).contains(&cookie[9])
+        {
+            return Err("apple_invalid_alac_cookie".into());
+        }
+    }
+    Ok((codec, frame, iv))
 }
 
 impl Init {
@@ -138,73 +191,40 @@ impl Init {
             child(child(mdia.body, b"minf")?.body, b"stbl")?.body,
             b"stsd",
         )?;
-        if u32_at(stsd.body, 4)? != 1 {
-            return Err("apple_multiple_sample_descriptions".into());
+        let description_count = u32_at(stsd.body, 4)?;
+        if !(1..=16).contains(&description_count) {
+            return Err("apple_sample_description_limit".into());
         }
         let entry = boxes(bytes(stsd.body, 8, stsd.body.len().saturating_sub(8))?)?;
-        if entry.len() != 1 {
+        if entry.len() != description_count as usize {
             return Err("apple_invalid_sample_description".into());
         }
-        let entry = entry[0];
-        if u16_at(entry.body, 8)? != 0 {
-            return Err("apple_unsupported_audio_sample_entry_version".into());
-        }
-        let config = bytes(entry.body, 28, entry.body.len().saturating_sub(28))?;
-        let sinf = child(config, b"sinf")?;
-        if !matches!(
-            bytes(child(sinf.body, b"schm")?.body, 4, 4)?,
-            b"cbcs" | b"cbc1"
-        ) {
-            return Err("apple_unsupported_encryption_scheme".into());
-        }
-        let codec = String::from_utf8(child(sinf.body, b"frma")?.body.to_vec())
-            .map_err(|_| "apple_invalid_codec")?;
-        if !matches!(codec.as_str(), "alac" | "mp4a") || entry.kind != b"enca" {
-            return Err("apple_unsupported_codec".into());
-        }
-        let tenc = child(child(sinf.body, b"schi")?.body, b"tenc")?;
-        bytes(tenc.body, 0, 24)?;
-        if tenc.body[0] > 1 || (tenc.body[0] == 1 && tenc.body[5] & 15 != 0) {
-            return Err("apple_unsupported_encryption_pattern".into());
-        }
-        let iv = tenc.body[7] as usize;
-        if ![0, 8, 16].contains(&iv) {
-            return Err("apple_invalid_iv_size".into());
-        }
-        let mut frame = 0;
-        if codec == "alac" {
-            let alac =
-                child(config, b"alac").or_else(|_| child(child(config, b"wave")?.body, b"alac"))?;
-            // The box body is full-box flags followed by the 24-byte ALAC cookie.
-            let cookie = if alac.body.len() == 28 {
-                &alac.body[4..]
-            } else {
-                alac.body
-            };
-            if cookie.len() != 24 {
-                return Err("apple_invalid_alac_cookie".into());
-            }
-            frame = u32_at(cookie, 0)?;
-            if frame == 0
-                || frame > 65536
-                || ![16, 20, 24, 32].contains(&cookie[5])
-                || !(1..=8).contains(&cookie[9])
+        let (codec, frame, iv) = audio_description(entry[0])?;
+        let plain = transform(entry[0], 0)?;
+        for other in &entry[1..] {
+            if audio_description(*other)? != (codec.clone(), frame, iv)
+                || transform(*other, 0)? != plain
             {
-                return Err("apple_invalid_alac_cookie".into());
+                return Err("apple_incompatible_sample_descriptions".into());
             }
         }
         if scale == 0 || movie_scale == 0 {
             return Err("apple_invalid_timescale".into());
         }
+        let mut default_description = 1;
         let mut default_duration = 0;
         let mut default_size = 0;
         if let Ok(mvex) = child(moov.body, b"mvex") {
             for b in boxes(mvex.body)? {
                 if b.kind == b"trex" && u32_at(b.body, 4)? == track {
+                    default_description = u32_at(b.body, 8)?;
                     default_duration = u32_at(b.body, 12)?;
                     default_size = u32_at(b.body, 16)?;
                 }
             }
+        }
+        if !(1..=description_count).contains(&default_description) {
+            return Err("apple_invalid_default_sample_description".into());
         }
         let mut init = Self {
             ftyp,
@@ -215,6 +235,8 @@ impl Init {
             codec,
             frame,
             iv,
+            description_count,
+            default_description,
             default_duration,
             default_size,
         };
@@ -232,11 +254,24 @@ fn transform(b: BoxRef<'_>, depth: usize) -> Result<Vec<u8>> {
     if matches!(b.kind, b"sgpd" | b"sbgp") && matches!(bytes(b.body, 4, 4)?, b"seig" | b"seam") {
         return Ok(vec![]);
     }
+    if b.kind == b"stsd" {
+        let entries = boxes(bytes(b.body, 8, b.body.len().saturating_sub(8))?)?;
+        let entry = entries.first().ok_or("apple_invalid_sample_description")?;
+        // Equivalent encrypted descriptions differ only in removed protection
+        // metadata. Flat MP4 chunks all refer to this single clear description.
+        return Ok(atom(
+            b"stsd",
+            [
+                bytes(b.body, 0, 4)?.to_vec(),
+                1u32.to_be_bytes().to_vec(),
+                transform(*entry, depth + 1)?,
+            ]
+            .concat(),
+        ));
+    }
     let (skip, kind) = if b.kind == b"enca" {
         let config = bytes(b.body, 28, b.body.len().saturating_sub(28))?;
         (28, child(child(config, b"sinf")?.body, b"frma")?.body)
-    } else if b.kind == b"stsd" {
-        (8, b.kind)
     } else if container(b.kind) {
         (0, b.kind)
     } else {

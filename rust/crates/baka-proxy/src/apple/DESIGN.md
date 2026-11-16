@@ -9,7 +9,11 @@ Supported: one audio track, AAC or ALAC, finite media playlists with byte-range
 segments and optional explicit MAP, SAMPLE-AES streaming-keydelivery, key changes,
 tfhd/trun/trex sample metadata, senc/PIFF subsamples, coherent tfdt timelines.
 Master/live/discontinuous playlists, pattern skipping, unbounded boxes, multiple
-audio tracks and unsupported sample descriptions fail explicitly.
+audio tracks and incompatible sample descriptions fail explicitly. Up to sixteen
+protected descriptions may share one clear audio configuration: each entry's
+encryption scheme, IV size, codec and clear configuration is validated, then the
+flat MP4 retains one description. Fragment/default indexes must remain within
+the validated input table; different audio configurations are rejected.
 
 All fragment/header/sample counts and byte ranges are bounded. Fragment reads
 verify the indexed layout before decryption. Signed media failures 401/403/410
@@ -22,6 +26,14 @@ existing seek/reset and packed PCM conversion. AAC stays encoded for Media3.
 Workers and channels are bounded; dropped consumers cancel pending virtual reads.
 Workspace revocation cancels bodies through existing admission guards. Removing
 a plugin denies subsequent reads/callback publication via its generation lease.
+
+The FFI provider checks the playback guard and plugin generation sequentially.
+A workspace-bound plugin lease already acquires the transport policy mutex;
+calling its publication method inside `WorkspaceRequestGuard::publish` would
+recursively lock that mutex and freeze playback and other policy operations.
+Network admission and callback-result publication still enforce revocation.
+Regression coverage uses a workspace-bound slot, an external OS-thread watchdog,
+and an actual plugin-to-proxy HTTP stream rather than only an unbound test slot.
 
 Known limits: no Apple downloads yet; no Atmos. Actual providers may expose
 unsupported MP4/playlist variants. Template request failure at initial preparation
