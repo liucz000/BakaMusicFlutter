@@ -3,6 +3,20 @@ use baka_plugin_host::PluginHost;
 use serde_json::json;
 
 #[tokio::test]
+async fn byte_api_matches_desktop_node_buffer_vectors() {
+    let host = PluginHost::new("node-buffer-parity").await.unwrap();
+    host.eval(include_str!("fixtures/buffer_contract.js"))
+        .await
+        .unwrap();
+    let result = host.eval_json("__bufferContract()").await.unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_str(include_str!("buffer_node_vectors.json")).unwrap();
+    for (group, value) in expected.as_object().unwrap() {
+        assert_eq!(&result[group], value, "Buffer contract group: {group}");
+    }
+}
+
+#[tokio::test]
 async fn concat_preserves_bytes_views_lengths_and_copy_semantics() {
     let host = PluginHost::new("buffer-compat").await.unwrap();
     let result = host

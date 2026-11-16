@@ -17,7 +17,7 @@
 //! | `qs.stringify` (9 sites, flat maps) | pure JS | |
 //! | `dayjs.unix(..).format("YYYY-MM-DD")` (2 sites) | pure JS | token subset. |
 //! | `big-integer` (`bigInt(str,16).modPow(..)`, weapi RSA) | pure JS over native BigInt | |
-//! | `buffer` (`Buffer.from/alloc/concat/isBuffer`, `toString('base64'/'utf8'/'utf16le')`, index write) | pure JS over Uint8Array subclass | MusicFree PlayAuth metadata uses concat. |
+//! | `buffer` (Node Buffer byte APIs, copy/views, integer/BigInt/float I/O, encodings, search/compare) | pinned MIT `buffer` compatibility module over Uint8Array | Same module is exposed by `require('buffer')` and the global Buffer. |
 //! | `TextEncoder`, `URLSearchParams`, `btoa`/`atob`, `setTimeout` (1 site) | pure JS + `futures-timer` | |
 //!
 //! Each shim exists because the inventory row above exists; if a row loses
@@ -38,6 +38,7 @@
 //! not here — it is a load-time contract of the scripts, with the caller
 //! choosing the source configuration.
 
+mod buffer;
 mod cancellation;
 mod crypto;
 mod http;
@@ -85,6 +86,8 @@ pub(crate) fn install_scoped(
     timers::install(ctx, scopes)
         .map_err(|e| BakaError::js("<shim>", format!("timer install failed: {e}")))?;
 
+    ctx.eval::<(), _>(buffer::SHIM_JS)
+        .map_err(|e| BakaError::js("<shim>", format!("Buffer shim failed: {e}")))?;
     ctx.eval::<(), _>(js::SHIM_JS)
         .map_err(|e| BakaError::js("<shim>", format!("js shim failed: {e}")))?;
     web::install(ctx)

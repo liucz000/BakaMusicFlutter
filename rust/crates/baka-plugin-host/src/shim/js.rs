@@ -274,71 +274,10 @@ const pako = {
 
 // ---------------------------------------------------------------- buffer ---
 
-class Buffer extends Uint8Array {
-  static from(input, enc) {
-    if (typeof input === "string") {
-      if (enc === "base64") return __fromBytes(__b64decode(input));
-      if (enc === "hex") return __fromBytes(__hexToBytes(input));
-      return __fromBytes(__utf8Encode(input));
-    }
-    if (input instanceof Uint8Array) return __fromBytes(new Uint8Array(input));
-    if (input instanceof ArrayBuffer) return __fromBytes(new Uint8Array(input));
-    if (Array.isArray(input)) {
-      const out = new Buffer(input.length);
-      for (let i = 0; i < input.length; i++) out[i] = input[i] & 0xff;
-      return out;
-    }
-    throw new TypeError("Buffer.from: unsupported input");
-  }
-  static isBuffer(x) { return x instanceof Buffer; }
-  // MusicFree plugins use this while unpacking media-source metadata (PlayAuth).
-  // Keep this as API glue; stream decryption itself remains in baka-crypto.
-  static concat(list, totalLength) {
-    if (!Array.isArray(list)) throw new TypeError("Buffer.concat: list must be an array");
-    if (list.length === 0) return Buffer.alloc(0);
-    if (totalLength !== undefined) {
-      if (typeof totalLength !== "number") throw new TypeError("Buffer.concat: invalid totalLength type");
-      if (!Number.isSafeInteger(totalLength) || totalLength < 0 || totalLength > 0xffffffff)
-        throw new RangeError("Buffer.concat: invalid totalLength");
-    }
-    let length = 0;
-    for (const item of list) {
-      if (!(item instanceof Uint8Array)) throw new TypeError("Buffer.concat: expected Buffer or Uint8Array");
-      length += item.length;
-    }
-    const out = Buffer.alloc(totalLength === undefined ? length : totalLength);
-    let offset = 0;
-    for (const item of list) {
-      const count = Math.min(item.length, out.length - offset);
-      if (count > 0) out.set(item.subarray(0, count), offset);
-      offset += count;
-    }
-    return out;
-  }
-  static alloc(n, fill) {
-    const out = new Buffer(n);
-    if (fill !== undefined) out.fill(fill);
-    return out;
-  }
-  slice(a, b) { return Buffer.from(this.subarray(a, b)); }
-  toString(enc) {
-    enc = enc || "utf8";
-    if (enc === "base64") return __b64encode(this);
-    if (enc === "hex") return __bytesToHex(this);
-    if (enc === "utf8" || enc === "utf-8") return __utf8Decode(this);
-    if (enc === "utf16le" || enc === "utf-16le" || enc === "ucs2") {
-      let s = "";
-      for (let i = 0; i + 1 < this.length; i += 2) s += String.fromCharCode(this[i] | (this[i + 1] << 8));
-      return s;
-    }
-    if (enc === "latin1" || enc === "binary") {
-      let s = "";
-      for (let i = 0; i < this.length; i++) s += String.fromCharCode(this[i]);
-      return s;
-    }
-    throw new Error("Buffer.toString: unsupported encoding " + enc);
-  }
-}
+// Keep the same Node Buffer object for the global and require('buffer').
+const bufferModule = globalThis.__baka_buffer_module;
+const Buffer = bufferModule.Buffer;
+delete globalThis.__baka_buffer_module;
 
 function __fromBytes(bytes) {
   const out = new Buffer(bytes.length);
@@ -734,7 +673,7 @@ globalThis.__baka_modules = {
   dayjs: dayjs,
   cheerio: cheerioModule,
   pako: pako,
-  buffer: { Buffer: Buffer },
+  buffer: bufferModule,
   "big-integer": bigInt,
 };
 

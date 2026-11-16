@@ -144,6 +144,9 @@ val verifyPluginRuntime by tasks.registering {
             check(symbols.contains("[plugin-kind:auto]") && symbols.contains("baka_restore_plugins")) {
                 "Stale plugin runtime: $library. Run scripts/build-plugin-android.ps1 before packaging."
             }
+            check(symbols.contains("[plugin-buffer:node-6.0.3]")) {
+                "Node Buffer support missing from $library. Rebuild Rust Android libraries before packaging."
+            }
             check(listOf("nativeCreate", "nativeDecode", "nativeRelease").all { method ->
                 symbols.contains("Java_com_ryanheise_just_1audio_BakaAc4Decoder_$method")
             }) { "AC-4 decoder missing from $library. Rebuild Rust Android libraries before packaging." }
