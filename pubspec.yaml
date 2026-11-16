@@ -80,8 +80,8 @@ flutter:
   assets:
     - assets/branding/logo.png
     - assets/player/player_wave_mask.png
-    - assets/about/alipay.jpg
-    - assets/about/wechat.jpg
+    - assets/about/usdt-evm.png
+    - assets/about/usdt-tron.png
   shaders:
     - shaders/about_os3.frag
     - shaders/player_flowing.frag

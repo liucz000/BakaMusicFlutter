@@ -10,14 +10,27 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_locale.dart';
-import '../../services/backup_file_service.dart';
 import '../../services/workspace_application.dart';
 import '../../services/workspace_runtime.dart';
 import '../../widgets/workspace_version_preference.dart';
-import '../../ui/adaptive/adaptive_page_route.dart';
 import '../../ui/adaptive/adaptive_dialog.dart';
 import '../../widgets/baka_card.dart';
 import 'about_background.dart';
+
+const _usdtEvmAddress = '0xf8514927a34eac13ff7807a6428e20b7afd49e84';
+const _usdtTronAddress = 'TPnm9KKrcS7u1v8AZxnxC2CZSPRtwWqFrK';
+
+enum _UsdtNetwork {
+  bep20('BNB Smart Chain', 'BEP20', _usdtEvmAddress, 'usdt-evm.png'),
+  trc20('Tron', 'TRC20', _usdtTronAddress, 'usdt-tron.png'),
+  erc20('Ethereum', 'ERC20', _usdtEvmAddress, 'usdt-evm.png');
+
+  const _UsdtNetwork(this.name, this.standard, this.address, this.qrFile);
+  final String name;
+  final String standard;
+  final String address;
+  final String qrFile;
+}
 
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key, this.runtime});
@@ -32,6 +45,10 @@ class _AboutPageState extends State<AboutPage> {
   String _version = '';
   String? _failedLink;
   bool _openingLink = false;
+  bool _showUsdtSupport = false;
+  bool _usdtAddressCopied = false;
+  bool _usdtCopyFailed = false;
+  _UsdtNetwork _usdtNetwork = _UsdtNetwork.bep20;
 
   @override
   void initState() {
@@ -72,10 +89,10 @@ class _AboutPageState extends State<AboutPage> {
     if (mounted) setState(() => _failedLink = url);
   }
 
-  Widget _link(String title, String summary, String url) =>
+  Widget _link(String title, String? summary, String url) =>
       MiuixArrowPreference(
         title: tr(title),
-        summary: tr(summary),
+        summary: summary == null ? null : tr(summary),
         onClick: () => _open(url),
       );
 
@@ -127,6 +144,132 @@ class _AboutPageState extends State<AboutPage> {
       ],
     ),
   );
+
+  Future<void> _copyUsdtAddress() async {
+    try {
+      final network = _usdtNetwork;
+      await Clipboard.setData(ClipboardData(text: network.address));
+      if (mounted) {
+        setState(() {
+          _usdtAddressCopied = network == _usdtNetwork;
+          _usdtCopyFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _usdtCopyFailed = true);
+    }
+  }
+
+  Widget _usdtDialog() {
+    final theme = MiuixTheme.of(context);
+    return AdaptiveOverlayDialog(
+      show: _showUsdtSupport,
+      title: tr('USDT 支持'),
+      summary: tr('选择网络，再扫码或复制地址'),
+      onDismissRequest: () => setState(() => _showUsdtSupport = false),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final network in _UsdtNetwork.values)
+                ChoiceChip(
+                  key: ValueKey('usdt-network-${network.standard}'),
+                  label: Text(network.standard),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  selected: network == _usdtNetwork,
+                  selectedColor: theme.colors.primary,
+                  backgroundColor: theme.colors.surfaceContainer,
+                  labelStyle: theme.textStyles.body2.copyWith(
+                    color: network == _usdtNetwork
+                        ? theme.colors.onPrimary
+                        : theme.colors.onSurfaceContainer,
+                  ),
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() {
+                    _usdtNetwork = network;
+                    _usdtAddressCopied = false;
+                    _usdtCopyFailed = false;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            _usdtNetwork.name,
+            textAlign: TextAlign.center,
+            style: theme.textStyles.title4.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Image.asset(
+                    'assets/about/${_usdtNetwork.qrFile}',
+                    key: ValueKey('usdt-qr-${_usdtNetwork.standard}'),
+                    fit: BoxFit.contain,
+                    semanticLabel: tr('USDT 收款二维码，{0} 网络', [
+                      '${_usdtNetwork.name} (${_usdtNetwork.standard})',
+                    ]),
+                    filterQuality: FilterQuality.none,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SelectableText(
+            _usdtNetwork.address,
+            key: const ValueKey('usdt-address'),
+            textAlign: TextAlign.center,
+            style: theme.textStyles.body2.copyWith(
+              fontSize: 12,
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            tr('转账时，请选择上方对应网络的 USDT。'),
+            textAlign: TextAlign.center,
+            style: theme.textStyles.body2.copyWith(
+              fontSize: 12,
+              color: theme.colors.onSurfaceVariantSummary,
+            ),
+          ),
+          const SizedBox(height: 16),
+          MiuixButton(
+            onPressed: _copyUsdtAddress,
+            child: Semantics(
+              liveRegion: true,
+              child: Text(tr(_usdtAddressCopied ? '地址已复制' : '复制收款地址')),
+            ),
+          ),
+          if (_usdtCopyFailed)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(tr('复制失败，请长按地址手动复制。'), textAlign: TextAlign.center),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -233,7 +376,7 @@ class _AboutPageState extends State<AboutPage> {
                                 fade(
                                   0,
                                   Text(
-                                    tr('让喜欢的音乐，常伴左右'),
+                                    tr('把日常，调到喜欢的频率'),
                                     textAlign: TextAlign.center,
                                     style: theme.textStyles.body2.copyWith(
                                       color: theme.colors.onBackground,
@@ -255,7 +398,7 @@ class _AboutPageState extends State<AboutPage> {
                           ),
                           children: [
                             SizedBox(height: heroExtent),
-                            _group('关于 BakaMusic', [
+                            _group('应用信息', [
                               WorkspaceVersionPreference(
                                 version: _version,
                                 runtime:
@@ -263,31 +406,36 @@ class _AboutPageState extends State<AboutPage> {
                                     WorkspaceApplication.current?.runtime,
                               ),
                             ]),
-                            _group('软件作者', [
+                            _group('幕后 · GitHub', [
                               _link(
                                 '@Zencok',
-                                'GitHub',
+                                null,
                                 'https://github.com/Zencok',
                               ),
                               _link(
                                 '@Toskysun',
-                                'GitHub',
+                                null,
                                 'https://github.com/Toskysun',
                               ),
                             ]),
-                            _group('一起听歌', [
+                            _group('保持联络', [
+                              _link(
+                                'Telegram 频道',
+                                '更新与公告，订阅就能收到',
+                                'https://t.me/bakaisu',
+                              ),
                               _link(
                                 'Telegram 群组',
-                                '分享音乐，交流使用心得',
+                                '聊聊歌，也聊聊你的使用发现',
                                 'https://t.me/mvscute',
                               ),
                               _link(
                                 'QQ 群组',
-                                '分享音乐，交流使用心得',
+                                '找到同好，让歌单多一点惊喜',
                                 'https://qm.qq.com/q/VNyG9RoygE',
                               ),
                             ]),
-                            _group('支持开发者', [
+                            _group('给开发加点动力', [
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   16,
@@ -296,34 +444,45 @@ class _AboutPageState extends State<AboutPage> {
                                   4,
                                 ),
                                 child: Text(
-                                  tr(
-                                    '如果 BakaMusic 为你带来了好心情，欢迎请我们喝杯咖啡。你的支持会帮助我们继续维护和改进 BakaMusic。',
-                                  ),
+                                  tr('如果听得开心，欢迎留下一份心意，陪我们打磨下一版。'),
                                   style: theme.textStyles.body2.copyWith(
                                     color: theme.colors.onSurfaceVariantSummary,
                                   ),
                                 ),
                               ),
-                              for (final method in const ['wechat', 'alipay'])
-                                MiuixArrowPreference(
-                                  title: tr(
-                                    method == 'wechat' ? '微信支持' : '支付宝支持',
-                                  ),
-                                  onClick: () => Navigator.of(context).push(
-                                    AdaptivePageRoute<void>(
-                                      settings: RouteSettings(
-                                        name: '/about/support/$method',
-                                      ),
-                                      builder: (_) =>
-                                          SponsorCodePage(method: method),
-                                    ),
+                              _link(
+                                '爱发电',
+                                '前往 Zencok 的主页',
+                                'https://afdian.com/a/zencok',
+                              ),
+                              MiuixArrowPreference(
+                                title: tr('USDT 支持'),
+                                summary: tr('扫码支持 · 三种网络可选'),
+                                onClick: () => setState(() {
+                                  _usdtAddressCopied = false;
+                                  _usdtCopyFailed = false;
+                                  _showUsdtSupport = true;
+                                }),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  4,
+                                  16,
+                                  16,
+                                ),
+                                child: Text(
+                                  tr('支持完全自愿，不影响任何功能的使用。'),
+                                  style: theme.textStyles.body2.copyWith(
+                                    color: theme.colors.onSurfaceVariantSummary,
                                   ),
                                 ),
+                              ),
                             ]),
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 20),
                               child: Text(
-                                tr('让喜欢的音乐，常伴左右'),
+                                tr('下一首见。'),
                                 textAlign: TextAlign.center,
                                 style: theme.textStyles.body2.copyWith(
                                   color: theme.colors.onSurfaceVariantSummary,
@@ -333,6 +492,7 @@ class _AboutPageState extends State<AboutPage> {
                           ],
                         ),
                         _linkDialog(),
+                        _usdtDialog(),
                       ],
                     );
                   },
@@ -342,109 +502,6 @@ class _AboutPageState extends State<AboutPage> {
           ),
         );
       },
-    );
-  }
-}
-
-class SponsorCodePage extends StatefulWidget {
-  const SponsorCodePage({super.key, required this.method})
-    : assert(method == 'wechat' || method == 'alipay');
-  final String method;
-
-  @override
-  State<SponsorCodePage> createState() => _SponsorCodePageState();
-}
-
-class _SponsorCodePageState extends State<SponsorCodePage> {
-  bool _saving = false;
-  String? _message;
-
-  Future<void> _save() async {
-    if (_saving) return;
-    setState(() {
-      _saving = true;
-      _message = null;
-    });
-    try {
-      final data = await rootBundle.load('assets/about/${widget.method}.jpg');
-      final destination = await BackupFileService.saveBytes(
-        'BakaMusic-${widget.method}.jpg',
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-        mimeType: 'image/jpeg',
-      );
-      if (mounted && destination != null) {
-        setState(() => _message = tr('收款码已保存'));
-      }
-    } catch (_) {
-      if (mounted) setState(() => _message = tr('保存失败，请重试'));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    AppLocale.watch(context);
-    final theme = MiuixTheme.of(context);
-    return MiuixScaffold(
-      topBar: MiuixSmallTopAppBar(
-        title: tr(widget.method == 'wechat' ? '微信支持' : '支付宝支持'),
-        navigationIcon: MiuixIconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          child: MiuixIcon(
-            icon: Icons.arrow_back_rounded,
-            contentDescription: tr('返回'),
-          ),
-        ),
-      ),
-      content: (padding) => LayoutBuilder(
-        builder: (context, bounds) {
-          final inset = ((bounds.maxWidth - 440) / 2).clamp(
-            16.0,
-            double.infinity,
-          );
-          return ListView(
-            padding: padding + EdgeInsets.fromLTRB(inset, 16, inset, 24),
-            children: [
-              BakaCard(
-                insideMargin: EdgeInsets.zero,
-                child: AspectRatio(
-                  // Reserve the original image geometry before async decoding.
-                  aspectRatio: widget.method == 'wechat' ? 1461 / 1989 : 2 / 3,
-                  child: Image.asset(
-                    'assets/about/${widget.method}.jpg',
-                    fit: BoxFit.contain,
-                    semanticLabel: tr(
-                      widget.method == 'wechat' ? '微信收款码' : '支付宝收款码',
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                tr('支持完全自愿，不会解锁任何额外功能，也不会影响 App 的正常使用。'),
-                textAlign: TextAlign.center,
-                style: theme.textStyles.body2.copyWith(
-                  color: theme.colors.onSurfaceVariantSummary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              MiuixButton(
-                onPressed: _saving ? null : _save,
-                child: Text(tr(_saving ? '正在保存' : '保存收款码')),
-              ),
-              if (_message != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(_message!, textAlign: TextAlign.center),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
     );
   }
 }
