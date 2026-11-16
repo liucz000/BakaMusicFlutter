@@ -46,7 +46,6 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 baka-core = { path = "crates/baka-core" }
 baka-local-library = { path = "crates/baka-local-library" }
 baka-plugin-host = { path = "crates/baka-plugin-host" }
-baka-ffi = { path = "crates/baka-ffi" }
 baka-crypto = { path = "crates/baka-crypto" }
 baka-proxy = { path = "crates/baka-proxy" }
 
