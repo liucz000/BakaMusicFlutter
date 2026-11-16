@@ -11,6 +11,12 @@ reuses the existing Symphonia ALAC reader for virtual WAV. No FFmpeg is added.
 See [Apple streaming](src/apple/README.md) for supported VOD layouts and tests.
 Real provider/device verification remains separate from synthetic host tests.
 
+`resolve_apple_download()` keeps clear encoded ALAC/AAC M4A under the download
+task lease. Optional [download conversion](src/transcode/README.md) follows the
+desktop off/auto policy: lossless MP4 audio becomes FLAC, AAC/MP3 becomes MP3,
+and Dolby/DTS or native containers remain original. Rust streams FLAC or LAME
+CBR/V0 into staging; conversion failures retain the completed original download.
+
 `prepare_dtsx_playback()` accepts a supported original DTS UHD MP4 and produces
 48 kHz native 5.1/5.1.4 float PCM. It restores complete history for seeks, preserves edit
 timing and handles byte-aligned HTTP ranges. External HTTP sources require strong

@@ -1308,17 +1308,35 @@ unsafe fn call_impl(
             return Err("workspace_download_invalid_envelope".into());
         }
         let request = &args[0];
-        let task = if request["operation"] == "start" {
+        let task = if request["operation"] == "start" || request["operation"] == "transcode" {
             let lease = request["taskLease"]
                 .as_str()
                 .ok_or("workspace_download_invalid_lease")?;
-            Some(
-                engine
-                    .download_tasks
-                    .lock()
-                    .map_err(|_| "workspace_download_owner_poisoned")?
-                    .claim_transfer(lease)?,
-            )
+            if request["operation"] == "start" {
+                Some(
+                    engine
+                        .download_tasks
+                        .lock()
+                        .map_err(|_| "workspace_download_owner_poisoned")?
+                        .claim_transfer(lease)?,
+                )
+            } else if lease.is_empty() {
+                Some(
+                    engine
+                        .lx_network
+                        .workspace
+                        .admit_platform(baka_core::workspace::NetworkCapability::Download, None)?
+                        .guard(),
+                )
+            } else {
+                Some(
+                    engine
+                        .download_tasks
+                        .lock()
+                        .map_err(|_| "workspace_download_owner_poisoned")?
+                        .guard(lease)?,
+                )
+            }
         } else {
             None
         };

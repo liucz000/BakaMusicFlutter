@@ -1,11 +1,48 @@
 //! Source and lyric requests run in disposable, task-bound plugin contexts.
 use super::*;
 use baka_plugin_host::workspace_transport::WorkspaceRequestGuard;
+use futures_util::{FutureExt, future::BoxFuture};
 use serde_json::Value;
 struct Scope(Arc<plugin_lifecycle::Owner>);
 impl Drop for Scope {
     fn drop(&mut self) {
         self.0.stop();
+    }
+}
+struct AppleDownloadProvider {
+    host: Arc<PluginHost>,
+    scope: Arc<Scope>,
+    root: WorkspaceRequestGuard,
+    args: Vec<Value>,
+}
+impl AppleDownloadProvider {
+    async fn call(&self, entry: &str, args: &[Value]) -> Result<Value, String> {
+        self.scope.0.capture()?.publish(|| Ok(()))?;
+        self.root
+            .admit_followup()?
+            .run(async {
+                let result = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    self.host.call_entry(entry, args),
+                )
+                .await
+                .map_err(|_| "apple_download_callback_timeout")?
+                .map_err(|_| "apple_download_callback_failed".to_owned())?;
+                self.scope.0.capture()?.publish(|| Ok(result))
+            })
+            .await
+    }
+}
+impl baka_proxy::apple::KeyProvider for AppleDownloadProvider {
+    fn key(&self, request: Value) -> BoxFuture<'_, Result<Value, String>> {
+        async move { self.call("getAppleMusicKey", &[request]).await }.boxed()
+    }
+    fn refresh(&self) -> BoxFuture<'_, Result<Value, String>> {
+        async move { self.call("getMediaSource", &self.args).await }.boxed()
+    }
+    fn check(&self) -> Result<(), String> {
+        self.root.publish(|| Ok(()))?;
+        self.scope.0.capture()?.publish(|| Ok(()))
     }
 }
 pub(super) fn command(engine: &BakaEngine, request: &Value) -> Result<*mut c_char, String> {
@@ -69,7 +106,7 @@ async fn execute(
     args: &[Value],
     root: &WorkspaceRequestGuard,
 ) -> Result<Value, String> {
-    let scope = Scope(plugin_lifecycle::Owner::for_task(root.clone()));
+    let scope = Arc::new(Scope(plugin_lifecycle::Owner::for_task(root.clone())));
     let lease = scope.0.capture()?;
     let network = engine.lx_network.for_download(root)?;
     let rt = engine.rt.clone();
@@ -107,7 +144,19 @@ async fn execute(
     };
     root.publish(|| Ok(()))?;
     if kind == "audio" && baka_proxy::apple::is_source(&result) {
-        return Err("Apple Music 下载暂不可用，请先在线播放".into());
+        let provider = Arc::new(AppleDownloadProvider {
+            host,
+            scope,
+            root: root.clone(),
+            args: args.to_vec(),
+        });
+        let proxy = engine
+            .media_proxy
+            .get_or_try_init(baka_proxy::MediaProxy::start)
+            .await?;
+        let result = proxy.resolve_apple_download(result, provider, root).await?;
+        proxy.bind_playback_policy(&result, root)?;
+        return Ok(result);
     }
     let result = if kind == "audio" && baka_proxy::MediaProxy::needs_proxy(&result) {
         let proxy = engine

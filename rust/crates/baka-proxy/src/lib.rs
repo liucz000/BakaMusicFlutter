@@ -6,6 +6,7 @@ pub mod apple;
 mod dtsx;
 mod flac;
 pub mod local_alac;
+pub mod transcode;
 mod original;
 mod relay;
 mod transport;

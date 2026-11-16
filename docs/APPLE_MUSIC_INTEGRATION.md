@@ -203,3 +203,40 @@ and playback continued in the background. The device quality sheet opened
 successfully and displayed flac and 320k choices. File sizes remain unknown
 because the provider returned no sizes. Speaker/listening confirmation remains
 a separate user check; no audio capture was performed.
+
+
+## Apple downloads and desktop-aligned conversion (2026-11-16)
+
+Apple download resolution retains the disposable plugin generation through
+key/refresh callbacks. Task-bound proxy sessions return clear encoded M4A,
+retaining ALAC/AAC rather than the playback WAV representation. Native integrity,
+resumable task partials and collision handling apply; provider endpoints/keys
+remain in the plugin.
+
+Download settings now match desktop BakaMusic at e11c352e: Original (default) or
+Auto, inspecting actual codecs only for MP4/M4A/M4B/M4R. Lossless selects FLAC,
+AAC/MP3 selects MP3; Dolby/DTS, unknown codecs and native containers stay original.
+MP3 offers 192/256/320 kbps CBR and default LAME V0 VBR, with a finalized seek
+frame. Conversion failures keep and tag the original and complete with a warning;
+cancellation/revocation still stop work. Successful outputs receive tags before
+queue completion is persisted and the transferred source is removed.
+
+See `rust/crates/baka-proxy/src/transcode/DESIGN.md` for exact source reference,
+format/layout limitations, lifecycle and source/relinking notices. This change
+replaces the earlier uncommitted forced-target implementation; its prior build
+and real-provider measurements do not verify this correction.
+
+Validation for this correction: `cargo test -p baka-ffi -p baka-proxy --locked`
+passed (FFI 372 passed / 7 ignored; proxy 77 passed / 4 ignored), using
+`RUST_MIN_STACK=16777216` on Windows. After adding the high-rate FLAC roundtrip,
+all 6 focused conversion tests passed. Flutter download regressions: 57 passed,
+including real ALAC/AAC/MP4-FLAC and unsupported-cookie fallback downloads,
+metadata writing, durable cleanup, native source/task revocation, iOS submission
+and queue/settings restoration. Targeted Dart analysis passed. ARM64 release
+native build passed with bundled LAME; no APK install/device test was performed.
+Clippy completed with existing workspace/vendor warnings; the new rate-selection
+style warning was fixed. Change/quality scans and manual lifecycle/license review
+completed; scans alone do not establish runtime or format parity.
+
+iOS linking, background encoding and Android/iOS UI device journeys remain
+unverified.

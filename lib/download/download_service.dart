@@ -341,6 +341,8 @@ class DownloadService {
   static const _coverPrefsKey = 'download.writeCover';
   static const _lyricsPrefsKey = 'download.writeLyrics';
   static const _lyricFilePrefsKey = 'download.writeLyricFile';
+  static const _conversionPrefsKey = 'download.conversion';
+  static const _mp3BitratePrefsKey = 'download.mp3Bitrate';
 
   final QualityResolver _resolver;
   final RustBridge _bridge;
@@ -1053,7 +1055,6 @@ class DownloadService {
         generation: task.generation,
         requestedPath: task.filePath,
       );
-      final file = File(finalPath);
       final checkpoint = _tasks[task.id];
       if (checkpoint != null &&
           (checkpoint.generation == task.generation ||
@@ -1081,9 +1082,12 @@ class DownloadService {
             ? () => _checkDownload(cancellation)
             : null,
         cancellation: cancellation,
+        onConverted: (path) =>
+            _conversionCheckpoint(task.id, task.generation, path),
       );
       await _checkDownload(cancellation);
-      final size = await file.length();
+      final outputPath = postprocess.filePath ?? finalPath;
+      final size = await File(outputPath).length();
       await _checkDownload(cancellation);
       final current = _tasks[event.taskId];
       if (current == null || current.generation != task.generation) {
@@ -1093,13 +1097,17 @@ class DownloadService {
         current.copyWith(
           state: DownloadTaskState.completed,
           nativePhase: DownloadNativePhase.completed,
-          filePath: finalPath,
+          filePath: outputPath,
           receivedBytes: size,
           totalBytes: size,
           warnings: postprocess.warnings,
           clearError: true,
         ),
       );
+      await _persist();
+      if (storageErrorNotifier.value == null && outputPath != finalPath) {
+        await _removeConvertedInput(finalPath, cancellation);
+      }
       _iosAutomaticRetries.remove(event.taskId);
       return true;
     } catch (error) {
@@ -1171,6 +1179,27 @@ class DownloadService {
     );
   }
 
+  void _conversionCheckpoint(String taskId, int generation, String path) {
+    final current = _tasks[taskId];
+    if (current != null &&
+        (current.generation == generation ||
+            (_workspaceSuspended && current.generation == generation + 1))) {
+      _update(current.copyWith(filePath: path, transferComplete: true));
+    }
+  }
+
+  Future<void> _removeConvertedInput(
+    String path,
+    DownloadCancellationToken cancellation,
+  ) async {
+    // The completed queue entry has already been saved with the output path.
+    // If admission/persistence fails, retain the original for recovery.
+    try {
+      await _checkDownload(cancellation);
+      if (await File(path).exists()) await File(path).delete();
+    } catch (_) {}
+  }
+
   Future<void> setPostprocessOptions(DownloadPostprocessOptions options) async {
     settingsNotifier.value = settingsNotifier.value.copyWith(
       postprocess: options,
@@ -1181,6 +1210,8 @@ class DownloadService {
       prefs.setBool(_coverPrefsKey, options.writeCover),
       prefs.setBool(_lyricsPrefsKey, options.writeLyrics),
       prefs.setBool(_lyricFilePrefsKey, options.writeLyricFile),
+      prefs.setString(_conversionPrefsKey, options.conversion.name),
+      prefs.setString(_mp3BitratePrefsKey, options.mp3Bitrate.value),
     ]);
   }
 
@@ -1453,9 +1484,12 @@ class DownloadService {
           ? () => _checkDownload(cancellation)
           : null,
       cancellation: cancellation,
+      onConverted: (path) =>
+          _conversionCheckpoint(taskId, task.generation, path),
     );
     cancellation.throwIfCancelled();
-    final size = await File(result).length();
+    final outputPath = postprocess.filePath ?? result;
+    final size = await File(outputPath).length();
     await _checkDownload(cancellation);
     final current = _tasks[taskId];
     if (current != null && current.generation == task.generation) {
@@ -1463,13 +1497,17 @@ class DownloadService {
         current.copyWith(
           state: DownloadTaskState.completed,
           nativePhase: DownloadNativePhase.completed,
-          filePath: result,
+          filePath: outputPath,
           receivedBytes: size,
           totalBytes: size,
           warnings: postprocess.warnings,
           clearError: true,
         ),
       );
+      await _persist();
+      if (storageErrorNotifier.value == null && outputPath != result) {
+        await _removeConvertedInput(result, cancellation);
+      }
     }
   }
 
@@ -1639,6 +1677,11 @@ class DownloadService {
         writeCover: prefs.getBool(_coverPrefsKey) ?? true,
         writeLyrics: prefs.getBool(_lyricsPrefsKey) ?? true,
         writeLyricFile: prefs.getBool(_lyricFilePrefsKey) ?? false,
+        conversion: DownloadConversion.values.firstWhere(
+          (v) => v.name == prefs.getString(_conversionPrefsKey),
+          orElse: () => DownloadConversion.original,
+        ),
+        mp3Bitrate: DownloadMp3Bitrate.restore(prefs.get(_mp3BitratePrefsKey)),
       ),
     );
 

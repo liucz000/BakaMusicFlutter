@@ -34,3 +34,13 @@ ffmpeg -v error -f lavfi -i 'aevalsrc=0.04*sin(2*PI*211*t)|0.04*sin(2*PI*307*t)|
 The channel layout implied by the encoder is deliberately NOT treated as
 evidence by the application: 12-channel Vorbis has no standard speaker order.
 Tests separately supply explicit `pcmChannelMap` or expect unknown layout.
+
+## Download container fixture
+
+`alac/tone-flac.m4a` contains the same synthetic 24-bit PCM as `tone24.m4a`,
+but FLAC inside an MP4 container. It verifies codec-based conversion rather
+than extension-based target selection. No provider media or personal metadata.
+
+```sh
+ffmpeg -v error -i alac/tone24.m4a -c:a flac -bits_per_raw_sample 24 -strict -2 -map_metadata -1 -movflags +faststart -f mp4 alac/tone-flac.m4a
+```

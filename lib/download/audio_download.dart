@@ -14,6 +14,50 @@ Future<String> downloadAudioFile({
   required void Function(int received, int total) onProgress,
   required void Function(String path) onFinalized,
 }) async {
+  return _audioJob(
+    bridge: bridge,
+    taskLease: taskLease,
+    cancellation: cancellation,
+    onProgress: onProgress,
+    onFinalized: onFinalized,
+    start: {
+      'operation': 'start',
+      'source': {'url': url, 'headers': headers},
+      'destination': destination,
+    },
+  );
+}
+
+Future<String> transcodeDownloadedFile({
+  required RustBridge bridge,
+  required String? taskLease,
+  required String path,
+  required String mode,
+  required String bitrate,
+  required DownloadCancellationToken cancellation,
+  required void Function(String path) onFinalized,
+}) => _audioJob(
+  bridge: bridge,
+  taskLease: taskLease ?? '',
+  cancellation: cancellation,
+  onProgress: (_, _) {},
+  onFinalized: onFinalized,
+  start: {
+    'operation': 'transcode',
+    'destination': path,
+    'mode': mode,
+    'bitrate': bitrate,
+  },
+);
+
+Future<String> _audioJob({
+  required RustBridge bridge,
+  required String taskLease,
+  required Map<String, dynamic> start,
+  required DownloadCancellationToken cancellation,
+  required void Function(int received, int total) onProgress,
+  required void Function(String path) onFinalized,
+}) async {
   cancellation.throwIfCancelled();
   Future<Map<String, dynamic>> command(Map<String, dynamic> request) async =>
       Map<String, dynamic>.from(
@@ -21,11 +65,7 @@ Future<String> downloadAudioFile({
           {...request, 'taskLease': taskLease},
         ]) as Map,
       );
-  final started = await command({
-    'operation': 'start',
-    'source': {'url': url, 'headers': headers},
-    'destination': destination,
-  });
+  final started = await command(start);
   final id = started['id'] as String;
   var sentCancel = false;
   try {

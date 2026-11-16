@@ -14,6 +14,7 @@ import '../data/model/models.dart';
 import '../rust/bridge.dart';
 import '../rust/download_tags.dart';
 import 'download_cancellation.dart';
+import 'audio_download.dart';
 import 'download_http.dart';
 
 class DownloadPostprocessOptions {
@@ -22,33 +23,60 @@ class DownloadPostprocessOptions {
     this.writeCover = true,
     this.writeLyrics = true,
     this.writeLyricFile = false,
+    this.conversion = DownloadConversion.original,
+    this.mp3Bitrate = DownloadMp3Bitrate.v0,
   });
 
   final bool writeMetadata;
   final bool writeCover;
   final bool writeLyrics;
   final bool writeLyricFile;
+  final DownloadConversion conversion;
+  final DownloadMp3Bitrate mp3Bitrate;
 
   DownloadPostprocessOptions copyWith({
     bool? writeMetadata,
     bool? writeCover,
     bool? writeLyrics,
     bool? writeLyricFile,
+    DownloadConversion? conversion,
+    DownloadMp3Bitrate? mp3Bitrate,
   }) => DownloadPostprocessOptions(
     writeMetadata: writeMetadata ?? this.writeMetadata,
     writeCover: writeCover ?? this.writeCover,
     writeLyrics: writeLyrics ?? this.writeLyrics,
     writeLyricFile: writeLyricFile ?? this.writeLyricFile,
+    conversion: conversion ?? this.conversion,
+    mp3Bitrate: mp3Bitrate ?? this.mp3Bitrate,
+  );
+}
+
+enum DownloadConversion { original, auto }
+
+enum DownloadMp3Bitrate {
+  cbr192('192k'),
+  cbr256('256k'),
+  cbr320('320k'),
+  v0('v0');
+
+  const DownloadMp3Bitrate(this.value);
+  final String value;
+
+  static DownloadMp3Bitrate restore(Object? value) => values.firstWhere(
+    (rate) => rate.value == value || rate.value == '${value}k',
+    orElse: () => v0,
   );
 }
 
 class DownloadPostprocessResult {
   const DownloadPostprocessResult({
+    this.filePath,
     this.lyricFilePath,
     this.warnings = const [],
   });
 
   final String? lyricFilePath;
+  final String? filePath;
   final List<String> warnings;
 }
 
@@ -197,10 +225,32 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   Map<String, String> requestHeaders = const {},
   Future<void> Function()? checkAdmission,
   DownloadCancellationToken? cancellation,
+  void Function(String path)? onConverted,
 }) async {
   await checkAdmission?.call();
   cancellation?.throwIfCancelled();
   final warnings = <String>[];
+  if (options.conversion != DownloadConversion.original) {
+    try {
+      filePath = await transcodeDownloadedFile(
+        bridge: bridge,
+        taskLease: taskLease,
+        path: filePath,
+        mode: options.conversion.name,
+        bitrate: options.mp3Bitrate.value,
+        cancellation: cancellation ?? DownloadCancellationToken(),
+        onFinalized: onConverted ?? (_) {},
+      );
+    } catch (_) {
+      // Conversion is optional: a codec/staging failure keeps the completed
+      // download. Cancellation and revoked admission still stop the task.
+      await checkAdmission?.call();
+      cancellation?.throwIfCancelled();
+      warnings.add(tr('格式转换未完成，已保留原文件'));
+    }
+    await checkAdmission?.call();
+    cancellation?.throwIfCancelled();
+  }
   var lyrics = '';
   DownloadCover? cover;
 
@@ -288,6 +338,7 @@ Future<DownloadPostprocessResult> postprocessDownloadedTrack({
   }
 
   return DownloadPostprocessResult(
+    filePath: filePath,
     lyricFilePath: lyricFilePath,
     warnings: List.unmodifiable(warnings),
   );

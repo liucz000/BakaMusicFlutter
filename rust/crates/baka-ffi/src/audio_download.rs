@@ -65,10 +65,17 @@ pub fn command(
         .as_str()
         .ok_or("workspace_download_invalid_lease")?;
     match request["operation"].as_str().unwrap_or("") {
-        "start" => {
+        "start" | "transcode" => {
+            let converting = request["operation"] == "transcode";
             let task = task.ok_or("workspace_download_task_expired")?;
-            let owner = task.current_download()?;
-            let (task_id, _) = owner.identity();
+            let owner = if converting {
+                None
+            } else {
+                Some(task.current_download()?)
+            };
+            let task_id = owner
+                .as_ref()
+                .map_or("transcode", |owner| owner.identity().0);
             let destination = PathBuf::from(
                 request["destination"]
                     .as_str()
@@ -78,12 +85,24 @@ pub fn command(
                 return Err("invalid audio destination".into());
             }
             let source = request["source"].clone();
-            let url = Url::parse(source["url"].as_str().ok_or("missing audio URL")?)
-                .map_err(|_| "invalid audio URL")?;
-            if !matches!(url.scheme(), "http" | "https") {
-                return Err("invalid audio URL scheme".into());
+            if !converting {
+                let url = Url::parse(source["url"].as_str().ok_or("missing audio URL")?)
+                    .map_err(|_| "invalid audio URL")?;
+                if !matches!(url.scheme(), "http" | "https") {
+                    return Err("invalid audio URL scheme".into());
+                }
             }
             let part = integrity::part_path(&destination, task_id)?;
+            let conversion = if converting {
+                Some((
+                    baka_proxy::transcode::Mode::parse(request["mode"].as_str().unwrap_or("off"))?,
+                    baka_proxy::transcode::Mp3Bitrate::parse(
+                        request["bitrate"].as_str().unwrap_or("v0"),
+                    )?,
+                ))
+            } else {
+                None
+            };
             let admission = task.admit_followup()?;
             let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
             let job = Arc::new(Job {
@@ -105,6 +124,16 @@ pub fn command(
             }
             all.insert(id.clone(), job.clone());
             drop(all);
+            if let Some((format, bitrate)) = conversion {
+                rt.spawn_blocking(move || {
+                    let result = convert_file(&destination, format, bitrate, &job);
+                    let mut state = job.result.lock().unwrap();
+                    if state.is_none() {
+                        *state = Some(result);
+                    }
+                });
+                return Ok(json!({"id":id}));
+            }
             rt.spawn(async move {
                 // Stable partials survive cancellation and transport errors.
                 if let Err(error) = admission
@@ -162,6 +191,75 @@ pub fn command(
         }
         _ => Err("unknown audio download operation".into()),
     }
+}
+
+fn convert_file(
+    input: &Path,
+    mode: baka_proxy::transcode::Mode,
+    bitrate: baka_proxy::transcode::Mp3Bitrate,
+    job: &Job,
+) -> Result<String, String> {
+    check(job)?;
+    let before = std::fs::metadata(input).map_err(|_| "download_transcode_input_missing")?;
+    if !before.is_file() {
+        return Err("download_transcode_invalid_input".into());
+    }
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".baka-convert-")
+        .suffix(".tmp")
+        .tempfile_in(input.parent().ok_or("download_transcode_invalid_input")?)
+        .map_err(|_| "download_transcode_staging_failed")?;
+    let converted = baka_proxy::transcode::convert(
+        input,
+        temporary.as_file_mut(),
+        mode,
+        bitrate,
+        || check(job),
+        |received, total| {
+            job.received.store(received, Ordering::Relaxed);
+            job.total.store(total, Ordering::Relaxed);
+        },
+    )?;
+    check(job)?;
+    job.guard.publish(|| {
+        let mut state = job.result.lock().unwrap();
+        if job.cancelled.load(Ordering::Acquire) {
+            return Err("audio_download_cancelled".into());
+        }
+        let Some(target) = converted else {
+            let path = input.to_string_lossy().into_owned();
+            *state = Some(Ok(path.clone()));
+            return Ok(path);
+        };
+        let after = std::fs::metadata(input).map_err(|_| "download_transcode_input_changed")?;
+        if after.len() != before.len() || after.modified().ok() != before.modified().ok() {
+            return Err("download_transcode_input_changed".into());
+        }
+        let base = input.with_extension(target.extension());
+        let stem = base
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("download_transcode_invalid_input")?;
+        for n in 0..10000 {
+            let path = if n == 0 {
+                base.clone()
+            } else {
+                base.with_file_name(format!("{stem} ({n}).{}", target.extension()))
+            };
+            match persist_audio(temporary.path(), &path) {
+                Ok(()) => {
+                    // Keep the transferred source until Dart has persisted the
+                    // converted checkpoint. Conversion never deletes user input.
+                    let path = path.to_string_lossy().into_owned();
+                    *state = Some(Ok(path.clone()));
+                    return Ok(path);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return Err("download_transcode_publish_failed".into()),
+            }
+        }
+        Err("download_transcode_collision_limit".into())
+    })
 }
 async fn transfer(
     source: &Value,

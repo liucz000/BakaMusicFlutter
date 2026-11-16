@@ -1,4 +1,49 @@
 use super::*;
+
+#[test]
+fn conversion_jobs_preserve_sources_collisions_and_revocation() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let (_gate, owner, lease) = setup();
+        let guard = owner.guard(&lease).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("tone.m4a");
+        let bytes = include_bytes!("../../../baka-proxy/tests/fixtures/alac/tone16.m4a");
+        std::fs::write(&source, bytes).unwrap();
+        std::fs::write(dir.path().join("tone.flac"), b"existing user file").unwrap();
+        let result = command(
+            &rt,
+            &json!({"operation":"transcode", "taskLease":lease,
+                "destination":source, "mode":"auto", "bitrate":"v0"}),
+            Some(&guard),
+        ).unwrap();
+        let state = outcome(&rt, &lease, &result["id"]).await;
+        assert_eq!(state["state"], "completed");
+        assert!(state["filePath"].as_str().unwrap().ends_with("tone (1).flac"));
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        assert_eq!(std::fs::read(dir.path().join("tone.flac")).unwrap(), b"existing user file");
+        let job = Job {
+            lease: lease.clone(),
+            guard: guard.clone(),
+            cancelled: AtomicBool::new(true),
+            received: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            result: Mutex::new(None),
+        };
+        let convert = || convert_file(
+            &source,
+            baka_proxy::transcode::Mode::Auto,
+            baka_proxy::transcode::Mp3Bitrate::V0,
+            &job,
+        );
+        assert!(convert().is_err());
+        job.cancelled.store(false, Ordering::Release);
+        guard.retire_download_task().unwrap();
+        assert!(convert().is_err());
+        assert!(!dir.path().join("tone.mp3").exists());
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+    });
+}
 use crate::workspace_download_tasks::Owner;
 use baka_plugin_host::workspace_transport::WorkspaceTransport;
 fn setup() -> (WorkspaceTransport, Owner, String) {

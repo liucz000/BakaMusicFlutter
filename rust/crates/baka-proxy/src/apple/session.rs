@@ -74,9 +74,31 @@ impl Layout {
 impl MediaProxy {
     pub async fn resolve_apple(
         &self,
+        source: Value,
+        provider: Arc<dyn KeyProvider>,
+        guard: &WorkspaceRequestGuard,
+    ) -> Result<Value> {
+        self.resolve_apple_mode(source, provider, guard, false)
+            .await
+    }
+
+    /// Clear encoded M4A for downloads, preserving ALAC/AAC without PCM conversion.
+    pub async fn resolve_apple_download(
+        &self,
+        source: Value,
+        provider: Arc<dyn KeyProvider>,
+        guard: &WorkspaceRequestGuard,
+    ) -> Result<Value> {
+        guard.current_download()?;
+        self.resolve_apple_mode(source, provider, guard, true).await
+    }
+
+    async fn resolve_apple_mode(
+        &self,
         mut source: Value,
         provider: Arc<dyn KeyProvider>,
         guard: &WorkspaceRequestGuard,
+        download: bool,
     ) -> Result<Value> {
         let redirect_guard = guard.clone();
         let redirect_provider = provider.clone();
@@ -102,7 +124,8 @@ impl MediaProxy {
         let data = build_data(&source, &client, guard, provider.clone()).await?;
         let src =
             Url::parse(&spec(&source)?.playlist_url).map_err(|_| "apple_invalid_playlist_url")?;
-        let pcm = data.init.codec == "alac";
+        let alac = data.init.codec == "alac";
+        let pcm = alac && !download;
         let total = data.total;
         let track = Arc::new(Track {
             data: RwLock::new(Arc::new(data)),
@@ -141,7 +164,7 @@ impl MediaProxy {
         object.remove("appleMusic");
         object.remove("type");
         object.remove("headers");
-        object.insert("audioInfo".into(),serde_json::json!({"codec":if pcm{"alac"}else{"aac"},"decoder":if pcm{"symphonia"}else{"platform"},"outputVerified":false}));
+        object.insert("audioInfo".into(),serde_json::json!({"codec":if alac{"alac"}else{"aac"},"decoder":if pcm{"symphonia"}else{"platform"},"outputVerified":false}));
         let session = Arc::new(Session {
             src,
             headers: HeaderMap::new(),

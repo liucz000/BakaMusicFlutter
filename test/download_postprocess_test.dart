@@ -11,6 +11,16 @@ void main() {
     expect(options.writeCover, isTrue);
     expect(options.writeLyrics, isTrue);
     expect(options.writeLyricFile, isFalse);
+    expect(options.conversion, DownloadConversion.original);
+    expect(options.mp3Bitrate, DownloadMp3Bitrate.v0);
+  });
+
+  test('restores desktop MP3 rates and legacy fixed bitrate preferences', () {
+    expect(DownloadMp3Bitrate.restore('v0'), DownloadMp3Bitrate.v0);
+    expect(DownloadMp3Bitrate.restore('256k'), DownloadMp3Bitrate.cbr256);
+    expect(DownloadMp3Bitrate.restore(192), DownloadMp3Bitrate.cbr192);
+    expect(DownloadMp3Bitrate.restore(128), DownloadMp3Bitrate.v0);
+    expect(DownloadMp3Bitrate.restore(null), DownloadMp3Bitrate.v0);
   });
 
   test('uses native export, never original ciphertext or rich payload', () {

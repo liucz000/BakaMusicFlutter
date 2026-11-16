@@ -672,6 +672,38 @@ class _SettingsPageState extends State<SettingsPage> {
                 builder: (context, settings, _) => Column(
                   children: [
                     MiuixOverlayDropdownPreference(
+                      title: tr('下载格式转换'),
+                      summary: tr(
+                        '自动将 MP4/M4A 音频转为常用格式：无损音频转 FLAC，有损音频转 MP3；杜比等环绕音频保留原格式。',
+                      ),
+                      items: [tr('保持原格式'), tr('自动转换')],
+                      selectedIndex: settings.postprocess.conversion.index,
+                      onSelectedIndexChange: (index) => _setPostprocessOptions(
+                        settings.postprocess.copyWith(
+                          conversion: DownloadConversion.values[index],
+                        ),
+                      ),
+                    ),
+                    if (settings.postprocess.conversion ==
+                        DownloadConversion.auto)
+                      MiuixOverlayDropdownPreference(
+                        title: tr('MP3 比特率'),
+                        summary: tr('仅用于有损音频转 MP3，默认 V0 动态码率。'),
+                        items: [
+                          '192 kbps',
+                          '256 kbps',
+                          '320 kbps',
+                          tr('V0 动态码率（推荐）'),
+                        ],
+                        selectedIndex: settings.postprocess.mp3Bitrate.index,
+                        onSelectedIndexChange: (index) =>
+                            _setPostprocessOptions(
+                              settings.postprocess.copyWith(
+                                mp3Bitrate: DownloadMp3Bitrate.values[index],
+                              ),
+                            ),
+                      ),
+                    MiuixOverlayDropdownPreference(
                       title: tr("下载音质不可用时"),
                       items: [
                         for (final policy in DownloadQualityPolicy.values)
