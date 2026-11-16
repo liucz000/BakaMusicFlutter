@@ -11,6 +11,7 @@ void main() {
     ('audio/flac', 'FLAC'),
     ('audio/opus', 'OPUS'),
     ('audio/raw', 'PCM'),
+    ('audio/av3a', 'AUDIO VIVID'),
   ]) {
     testWidgets('platform format fills missing source facts for $codec', (
       tester,

@@ -335,6 +335,7 @@ class _AudioPlaybackDetailsState extends State<AudioPlaybackDetails> {
     'audio/opus' => 'OPUS',
     'audio/alac' => 'ALAC',
     'audio/ac4' => 'AC-4',
+    'audio/av3a' => 'Audio Vivid',
     'audio/ac3' => 'AC-3',
     'audio/eac3' => 'E-AC-3',
     String value when value.startsWith('audio/') => value.substring(6),

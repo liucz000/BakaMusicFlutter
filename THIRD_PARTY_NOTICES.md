@@ -12,6 +12,7 @@ notices. This index is not a complete dependency license inventory.
 | Apple Music-like Lyrics parser | Upstream license | [LICENSE-AMLL](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-AMLL) |
 | xmldom used by the lyric compatibility bundle | Upstream license | [LICENSE-xmldom](rust/crates/baka-plugin-host/src/shim/amll/LICENSE-xmldom) |
 | baka-ac4 decoder | GPL-3.0-or-later | [LICENSE](rust/crates/baka-ac4-core/LICENSE), [pinned import](rust/crates/baka-ac4-core/UPSTREAM.json) |
+| baka-av3a core/container 0.1.0 | GPL-3.0-or-later | [LICENSE](third_party/licenses/baka-av3a-GPL-3.0.txt), [source](https://github.com/Zencok/baka-av3a/tree/v0.1.0), registry checksums in rust/Cargo.lock |
 | compose-miuix-ui adaptations | Apache-2.0 | [LICENSE](third_party/miuix_about/LICENSE), [adaptation notice](third_party/miuix_about/NOTICE.md), [retained license](third_party/licenses/compose-miuix-LICENSE.txt) |
 | flutter_miuix top app bar adaptation | Apache-2.0 | [LICENSE](third_party/miuix_top_app_bar/LICENSE), [adaptation notice](third_party/miuix_top_app_bar/NOTICE.md) |
 | audio_service local fork | Upstream license | [LICENSE](third_party/audio_service/LICENSE), [patch notes](third_party/audio_service/BAKA_PATCHES.md) |

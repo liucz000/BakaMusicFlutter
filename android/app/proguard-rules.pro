@@ -39,3 +39,5 @@
 # Rust ALAC JNI exports use this class and its native method names.
 -keep class com.ryanheise.just_audio.BakaAlacDataSource { native <methods>; }
 -keep class com.ryanheise.just_audio.BakaAc4Decoder { native <methods>; }
+-keep class com.ryanheise.just_audio.BakaAv3aDecoder { native <methods>; }
+-keep class com.ryanheise.just_audio.BakaAv3aExtractor { native <methods>; }

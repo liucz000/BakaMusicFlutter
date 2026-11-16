@@ -191,6 +191,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "baka-av3a-container"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bda0521237fd9ceead7b0f45e1b648535f19a5c7f8c8a04e38d661cceb902a4f"
+dependencies = [
+ "baka-av3a-core",
+]
+
+[[package]]
+name = "baka-av3a-core"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4f19b008e9e371336cfe7a6cd6da005f10ab99b86492f0733eab798aaacaf61"
+
+[[package]]
 name = "baka-core"
 version = "0.1.0"
 dependencies = [
@@ -233,6 +248,8 @@ dependencies = [
  "aes",
  "axum",
  "baka-ac4-core",
+ "baka-av3a-container",
+ "baka-av3a-core",
  "baka-core",
  "baka-local-library",
  "baka-logging",

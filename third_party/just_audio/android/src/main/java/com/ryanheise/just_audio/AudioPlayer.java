@@ -653,7 +653,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         return mediaSource;
     }
 
-    private DefaultExtractorsFactory buildExtractorsFactory(Map<?, ?> options) {
+    private androidx.media3.extractor.ExtractorsFactory buildExtractorsFactory(Map<?, ?> options) {
         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory();
         boolean constantBitrateSeekingEnabled = true;
         boolean constantBitrateSeekingAlwaysEnabled = false;
@@ -669,7 +669,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         extractorsFactory.setConstantBitrateSeekingEnabled(constantBitrateSeekingEnabled);
         extractorsFactory.setConstantBitrateSeekingAlwaysEnabled(constantBitrateSeekingAlwaysEnabled);
         extractorsFactory.setMp3ExtractorFlags(mp3Flags);
-        return extractorsFactory;
+        return new BakaAv3aExtractorsFactory(extractorsFactory);
     }
 
     @SuppressWarnings("deprecation")
@@ -836,12 +836,15 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                     if (defaultRenderers[i].getTrackType() == C.TRACK_TYPE_AUDIO) audioIndexes.add(i);
                 }
                 platformAudioRendererIndexes = audioIndexes.stream().mapToInt(Integer::intValue).toArray();
-                Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 2);
+                Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 3);
                 ac4RendererIndex = defaultRenderers.length;
                 allRenderers[ac4RendererIndex] = new BakaAc4AudioRenderer(context, eventHandler, audioListener,
                     new BakaPvAudioSink(new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(true).build()), ac4Policy);
-                allRenderers[defaultRenderers.length + 1] = new ObserverRenderer();
+                allRenderers[defaultRenderers.length + 1] = new BakaAv3aAudioRenderer(context, eventHandler, audioListener,
+                    new BakaPvAudioSink(new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(true).build()));
+                allRenderers[defaultRenderers.length + 2] = new ObserverRenderer();
                 return allRenderers;
             };
             ExoPlayer.Builder builder = new ExoPlayer.Builder(context, renderersFactory);

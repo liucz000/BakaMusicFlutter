@@ -29,6 +29,12 @@ use std::cell::RefCell;
 mod ac4_decoder;
 #[cfg(target_os = "android")]
 mod ac4_jni;
+#[cfg(any(target_os = "android", test))]
+mod av3a_decoder;
+#[cfg(any(target_os = "android", test))]
+mod av3a_demux;
+#[cfg(target_os = "android")]
+mod av3a_jni;
 mod directory_scopes;
 mod lazy_plugin;
 #[cfg(target_os = "android")]

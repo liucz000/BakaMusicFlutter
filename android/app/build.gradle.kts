@@ -129,7 +129,13 @@ flutter {
 // Flutter packages prebuilt jniLibs; it does not run Cargo. In particular an
 // old x86_64 library silently treated `auto` as native while ARM64 worked.
 val verifyPluginRuntime by tasks.registering {
-    val libraries = fileTree("src/main/jniLibs") { include("**/libbaka_ffi.so") }
+    val requestedAbis = providers.gradleProperty("target-platform").orNull?.split(",")?.mapNotNull {
+        mapOf("android-arm64" to "arm64-v8a", "android-arm" to "armeabi-v7a", "android-x64" to "x86_64")[it]
+    }
+    val libraries = fileTree("src/main/jniLibs") {
+        if (requestedAbis.isNullOrEmpty()) include("**/libbaka_ffi.so")
+        else requestedAbis.forEach { include("$it/libbaka_ffi.so") }
+    }
     inputs.files(libraries)
     doLast {
         check(!libraries.isEmpty) { "Build Rust Android libraries before packaging." }
@@ -141,6 +147,11 @@ val verifyPluginRuntime by tasks.registering {
             check(listOf("nativeCreate", "nativeDecode", "nativeRelease").all { method ->
                 symbols.contains("Java_com_ryanheise_just_1audio_BakaAc4Decoder_$method")
             }) { "AC-4 decoder missing from $library. Rebuild Rust Android libraries before packaging." }
+            check(listOf("nativeCreate", "nativeDecode", "nativeRelease").all { method ->
+                symbols.contains("Java_com_ryanheise_just_1audio_BakaAv3aDecoder_$method")
+            } && listOf("nativeCreate", "nativeRequest", "nativeAccept", "nativeInfo", "nativeRange", "nativeTime", "nativeChannelMask", "nativeRelease").all { method ->
+                symbols.contains("Java_com_ryanheise_just_1audio_BakaAv3aExtractor_$method")
+            }) { "AV3A runtime missing from $library. Rebuild Rust Android libraries before packaging." }
             check(listOf("baka_platforms", "baka_reload_plugins", "baka_lyric_scene_create")
                 .none(symbols::contains)) {
                 "Retired or archived FFI packaged in $library. Rebuild with default Cargo features."
@@ -149,6 +160,18 @@ val verifyPluginRuntime by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(verifyPluginRuntime) }
+
+val verifyAv3aAssets by tasks.registering {
+    val model = file("src/main/assets/av3a/model.bin")
+    val lsf = file("src/main/assets/av3a/lsf.bin")
+    inputs.files(model, lsf)
+    doLast {
+        check(model.isFile && model.length() in 1..(32L * 1024 * 1024) && lsf.isFile && lsf.length() == 43976L) {
+            "AV3A assets missing. Run scripts/prepare-av3a-assets.py --source <asset directory> before packaging."
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyAv3aAssets) }
 
 // AGP always exempts common image/media extensions from compression. Finish
 // release APKs here, BEFORE Flutter copies them and before release archiving.
