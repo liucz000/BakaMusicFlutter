@@ -8,6 +8,7 @@ import '../l10n/app_locale.dart';
 import '../ui/system_bars.dart';
 import '../widgets/glass_dock.dart';
 import 'immersive_controls_controller.dart';
+import 'player_controls_accessibility.dart';
 import 'realtime_pv_model.dart';
 import 'realtime_pv_orientation.dart';
 import 'realtime_pv_painter.dart';
@@ -55,6 +56,8 @@ class RealtimePvSurface extends StatefulWidget {
 
 class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
   final _controls = ImmersiveControlsController();
+  final _accessibility = PlayerControlsAccessibility();
+  bool _popupOpen = false;
   RealtimePvModel? _model;
   RealtimePvPainter? _painter;
   bool _failed = false;
@@ -67,6 +70,7 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
   void initState() {
     super.initState();
     _controls.addListener(_changed);
+    _accessibility.addListener(_syncControlsAccessibility);
     _controls.setPlaying(widget.playing);
     RealtimePvAudio.acquire();
     _replaceModel();
@@ -80,7 +84,17 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _controls.setEnabled(!MediaQuery.accessibleNavigationOf(context));
+    _syncControlsAccessibility();
+  }
+
+  void _syncControlsAccessibility() {
+    if (!mounted) return;
+    _controls.setEnabled(
+      !_popupOpen &&
+          !_accessibility.keepsControlsVisible(
+            MediaQuery.accessibleNavigationOf(context),
+          ),
+    );
   }
 
   @override
@@ -135,23 +149,27 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
   }
 
   Future<void> _settings() async {
+    _popupOpen = true;
     _controls.setEnabled(false);
     try {
       await widget.onSettings();
     } finally {
       if (mounted) {
-        _controls.setEnabled(!MediaQuery.accessibleNavigationOf(context));
+        _popupOpen = false;
+        _syncControlsAccessibility();
       }
     }
   }
 
   Future<void> _queue() async {
+    _popupOpen = true;
     _controls.setEnabled(false);
     try {
       await widget.onQueue();
     } finally {
       if (mounted) {
-        _controls.setEnabled(!MediaQuery.accessibleNavigationOf(context));
+        _popupOpen = false;
+        _syncControlsAccessibility();
       }
     }
   }
@@ -162,6 +180,8 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
     widget.position.removeListener(_onPosition);
     _controls.removeListener(_changed);
     _controls.dispose();
+    _accessibility.removeListener(_syncControlsAccessibility);
+    _accessibility.dispose();
     _painter?.dispose();
     _model?.dispose();
     super.dispose();
@@ -215,12 +235,7 @@ class _RealtimePvSurfaceState extends State<RealtimePvSurface> {
             backgroundColor: const Color(0xff060607),
             body: Listener(
               behavior: HitTestBehavior.opaque,
-              onPointerDown: (_) {
-                _controls.setEnabled(
-                  !MediaQuery.accessibleNavigationOf(context),
-                );
-                _controls.pointerDown();
-              },
+              onPointerDown: (_) => _controls.pointerDown(),
               onPointerUp: (_) => _controls.pointerUp(),
               onPointerCancel: (_) => _controls.pointerUp(),
               onPointerSignal: (_) => _controls.activity(),

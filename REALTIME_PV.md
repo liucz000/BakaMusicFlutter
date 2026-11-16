@@ -797,3 +797,39 @@ The shared `D:\flutter` arm64 build script completed successfully. All five
 packaged native libraries are arm64 ELF machine 183; geometry/frame/audio/JNI
 symbols are present, and the loadable native segments match this release build.
 This package has not been used to establish end-to-end device playback evidence.
+
+## Android PV controls accessibility fix (2026-11-16)
+
+The reported always-visible toolbar and transport were observed during active
+PV playback on Android 17/API 37. Device accessibility diagnostics showed GKD
+and a wallet automation service declaring spoken feedback while touch
+exploration was disabled. The PV surface used Flutter's general
+`accessibleNavigation` flag to disable its idle timer, so those background
+services could keep both bars visible indefinitely.
+
+Android now reads `AccessibilityManager.isTouchExplorationEnabled` and listens
+for actual touch-exploration changes through an engine-owned plugin. The
+subscription survives Activity recreation and is removed when the engine or
+last Dart listener detaches. PV controls hide after five idle seconds during
+playback when touch exploration is off. Touch exploration, pause and open
+settings/queue popups keep them available. Native updates cannot reenable the
+timer while a popup is open. Other platforms and unavailable native readings
+retain Flutter's accessibility behavior.
+
+Validation: `flutter test test/realtime_pv_test.dart
+test/immersive_lyrics_test.dart --no-pub` passes all 21 tests. The added cases
+cover the reported general-accessibility/automation combination, actual touch
+exploration, unavailable native readings, live changes, popup completion,
+position updates, touch restoration and subscription cancellation. Targeted
+Dart analysis and diff whitespace checks pass. The shared `D:\flutter` ARM64
+release build succeeds; all five packaged native libraries are arm64 ELF
+machine 183. Test artifact:
+`D:/Downloads/BakaMusic-remote-adb/pv-controls-20261116/BakaMusic-PV-controls-arm64-v8a.apk`,
+24,146,776 bytes, SHA-256
+`796e28eb48b16b8b0e2ac7798831ae2b75dc6718210e1bca781605f1146a9f4e`.
+
+Remote installation attempts failed during the ADB transport handshake before
+any APK upload or package-manager invocation. The user then requested ending
+device verification and closing the temporary relay. This commit has no
+post-install device proof or actual TalkBack interaction proof; the original
+device screenshots/diagnostics are kept privately outside the repository.

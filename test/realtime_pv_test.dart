@@ -667,6 +667,117 @@ void main() {
     },
   );
 
+  for (final touchExploration in [false, true, null]) {
+    testWidgets(
+      'PV idle controls use Android touch exploration $touchExploration',
+      (tester) async {
+        final originalPlatform = debugDefaultTargetPlatformOverride;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(
+          () => debugDefaultTargetPlatformOverride = originalPlatform,
+        );
+        tester.view.physicalSize = const Size(844, 390);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final position = ValueNotifier(const Duration(seconds: 2));
+        addTearDown(position.dispose);
+        final popup = Completer<void>();
+        MockStreamHandlerEventSink? events;
+        var cancellations = 0;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel(
+            'cc.baka.music/player_controls_accessibility_state',
+          ),
+          (call) async => call.method == 'isTouchExplorationEnabled'
+              ? touchExploration
+              : null,
+        );
+        tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+          const EventChannel('cc.baka.music/player_controls_accessibility'),
+          MockStreamHandler.inline(
+            onListen: (_, sink) {
+              events = sink;
+              sink.success(touchExploration);
+            },
+            onCancel: (_) => cancellations++,
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(844, 390),
+                accessibleNavigation: true,
+              ),
+              child: RealtimePvSurface(
+                lines: _lines,
+                position: position,
+                seed: 'accessibility-fixture',
+                title: 'Live PV',
+                duration: const Duration(seconds: 10),
+                playing: true,
+                progressBuilder: (_) => const SizedBox(height: 24),
+                onTogglePlay: () {},
+                onPrevious: () {},
+                onNext: () {},
+                onSettings: () => popup.future,
+                onQueue: () async {},
+                onExit: () {},
+                onRetryLyrics: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        double opacity() => tester
+            .widget<AnimatedOpacity>(find.byType(AnimatedOpacity))
+            .opacity;
+        for (var second = 1; second <= 4; second++) {
+          position.value = Duration(seconds: second);
+          await tester.pump(const Duration(seconds: 1));
+          expect(opacity(), 1);
+        }
+        await tester.pump(const Duration(milliseconds: 1200));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(opacity(), touchExploration == false ? 0 : 1);
+        if (touchExploration == false) {
+          expect(
+            find.byIcon(Icons.queue_music_rounded).hitTestable(),
+            findsNothing,
+          );
+          events!.success(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 6));
+          expect(opacity(), 1);
+          await tester.tap(find.byIcon(Icons.tune_rounded));
+          events!.success(false);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 6));
+          expect(
+            opacity(),
+            1,
+            reason: 'Native updates must not override a popup',
+          );
+          popup.complete();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 5200));
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(opacity(), 0);
+          await tester.tapAt(const Offset(420, 190));
+          await tester.pump();
+          expect(opacity(), 1, reason: 'A touch restores both control bars');
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(cancellations, touchExploration == null ? 0 : 1);
+        expect(tester.takeException(), isNull);
+        debugDefaultTargetPlatformOverride = originalPlatform;
+      },
+    );
+  }
+
   for (final size in [
     const Size(844, 390),
     const Size(390, 844),

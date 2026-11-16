@@ -14,6 +14,7 @@ class BakaApplication : Application() {
             engine.plugins.add(DesktopLyricsPlugin())
             engine.plugins.add(OriginalMusicPlugin())
             engine.plugins.add(DocumentTreePlugin())
+            engine.plugins.add(PlayerControlsAccessibilityPlugin())
         }
     }
 }
