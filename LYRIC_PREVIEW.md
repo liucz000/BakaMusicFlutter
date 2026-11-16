@@ -28,3 +28,9 @@ ARM64 release APK built successfully; ZIP inspection confirmed only arm64-v8a
 libraries and the new native query symbol. SHA-256:
 `47f40238ad12ac245e7aaafd71c7b1c982cac11f131affa29aba2e6d1bd51a81`.
 Android fixed-build playback verification is pending; no installation was performed.
+
+The native follow handle now reuses discrete active/buffered flags and preview
+selection between main-group timing boundaries. Seek/discontinuity invalidation,
+per-frame interlude behavior and the existing ABI are preserved. See the
+[performance review](PERFORMANCE_REVIEW.md) for frozen-original comparisons,
+host CPU measurements and the separate device-validation limits.

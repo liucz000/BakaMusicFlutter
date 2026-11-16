@@ -17,6 +17,11 @@ struct Follow {
     count: usize,
     hot: Vec<bool>,
     buffered: Vec<bool>,
+    flags: Vec<u8>,
+    next_boundary: f64,
+    current: i32,
+    #[cfg(test)]
+    group_refreshes: usize,
     anchor: usize,
     last_time: Option<f64>,
     stiffness: f64,
@@ -29,9 +34,10 @@ impl Follow {
     // A single-line surface follows the newest singing main group, independent
     // of the buffered scroll anchor. Background members never replace it.
     fn current_line(&self) -> i32 {
-        let Some(time) = self.last_time else {
-            return -1;
-        };
+        self.current
+    }
+
+    fn scan_current_line(&self, time: f64) -> i32 {
         let latest = |hot_only: bool| {
             self.groups
                 .iter()
@@ -84,6 +90,11 @@ impl Follow {
             count: rows.len(),
             hot: vec![false; count],
             buffered: vec![false; count],
+            flags: vec![0; rows.len()],
+            next_boundary: f64::NEG_INFINITY,
+            current: -1,
+            #[cfg(test)]
+            group_refreshes: 0,
             anchor: 0,
             last_time: None,
             stiffness: 90.,
@@ -100,30 +111,53 @@ impl Follow {
                 .last_time
                 .is_some_and(|last| time < last || (time - last).abs() > 1.2);
         let previous_anchor = self.anchor;
-        let mut added = false;
-        let mut remaining_buffered = false;
-        for (index, group) in self.groups.iter().enumerate() {
-            let hot = group.start <= time && time < group.end;
-            added |= hot && !self.hot[index];
-            remaining_buffered |= hot && self.buffered[index];
-            self.hot[index] = hot;
-        }
-        if seek || added {
-            self.buffered.copy_from_slice(&self.hot);
-            if let Some(index) = self.buffered.iter().position(|active| *active) {
-                self.anchor = index;
-            } else if seek {
-                self.anchor = self
-                    .groups
-                    .iter()
-                    .position(|group| group.start >= time)
-                    .unwrap_or(self.groups.len() - 1);
+        // Group membership and preview identity are discrete. Between start/end
+        // boundaries, reuse them; interlude phase still advances every frame.
+        // Explicit seeks and discontinuities always rebuild the buffered state.
+        if seek || time >= self.next_boundary {
+            #[cfg(test)]
+            {
+                self.group_refreshes += 1;
             }
-        } else if !remaining_buffered {
-            self.buffered.fill(false);
-        }
-        if self.buffered.iter().all(|active| !active) && time >= self.groups.last().unwrap().end {
-            self.anchor = self.groups.len() - 1;
+            self.next_boundary = f64::INFINITY;
+            let mut added = false;
+            let mut remaining_buffered = false;
+            for (index, group) in self.groups.iter().enumerate() {
+                let hot = group.start <= time && time < group.end;
+                added |= hot && !self.hot[index];
+                remaining_buffered |= hot && self.buffered[index];
+                self.hot[index] = hot;
+                for boundary in [group.start, group.end] {
+                    if boundary > time {
+                        self.next_boundary = self.next_boundary.min(boundary);
+                    }
+                }
+            }
+            if seek || added {
+                self.buffered.copy_from_slice(&self.hot);
+                if let Some(index) = self.buffered.iter().position(|active| *active) {
+                    self.anchor = index;
+                } else if seek {
+                    self.anchor = self
+                        .groups
+                        .iter()
+                        .position(|group| group.start >= time)
+                        .unwrap_or(self.groups.len() - 1);
+                }
+            } else if !remaining_buffered {
+                self.buffered.fill(false);
+            }
+            if self.buffered.iter().all(|active| !active) && time >= self.groups.last().unwrap().end
+            {
+                self.anchor = self.groups.len() - 1;
+            }
+            for (index, group) in self.groups.iter().enumerate() {
+                let flag = u8::from(self.buffered[index]) | (u8::from(self.hot[index]) << 1);
+                for member in &group.members {
+                    self.flags[*member] = flag;
+                }
+            }
+            self.current = self.scan_current_line(time);
         }
         let interlude_time = time + 0.02;
         let interval =
@@ -165,13 +199,8 @@ impl Follow {
             }
         }
         self.interlude = interlude;
-        flags.fill(0);
-        for (index, group) in self.groups.iter().enumerate() {
-            let flag = u8::from(self.buffered[index]) | (u8::from(self.hot[index]) << 1);
-            for member in &group.members {
-                flags[*member] = flag;
-            }
-        }
+        // Callers own the output and may replace it between frames.
+        flags.copy_from_slice(&self.flags);
         output[0] = self.anchor as f64;
         output[1] = self.stiffness;
         output[2] = self.damping;
@@ -935,3 +964,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lyric_follow_regression.rs"]
+mod regression;
