@@ -3,6 +3,45 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
+/// Sandbox file operations only; Rust owns library identity and old-batch repair.
+/// A size bucket avoids comparing unrelated files. contentsEqual streams through
+/// Foundation rather than loading whole audio files into memory.
+final class MusicCopyFiles {
+  private var files = [Int64: [URL]]()
+
+  init(root: URL) throws {
+    var failure: Error?
+    guard let entries = FileManager.default.enumerator(at: root,
+      includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
+      options: [], errorHandler: { _, error in failure = error; return false }) else {
+      throw NSError(domain: "MusicCopy", code: 2)
+    }
+    for case let url as URL in entries {
+      let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+      if values.isSymbolicLink == true { entries.skipDescendants(); continue }
+      if values.isRegularFile == true { try insert(url) }
+    }
+    if let failure { throw failure }
+  }
+
+  private func size(_ url: URL) throws -> Int64 {
+    let values = try url.resourceValues(forKeys: [.fileSizeKey])
+    guard let size = values.fileSize else { throw NSError(domain: "MusicCopy", code: 3) }
+    return Int64(size)
+  }
+
+  func contains(_ url: URL) throws -> Bool {
+    let candidates = files[try size(url)] ?? []
+    return candidates.contains {
+      FileManager.default.contentsEqual(atPath: $0.path, andPath: url.path)
+    }
+  }
+
+  func insert(_ url: URL) throws {
+    files[try size(url), default: []].append(url)
+  }
+}
+
 /// Main-thread request ownership. UIKit dismissal is not cancellation once a
 /// selection has been accepted and its asynchronous work owns the result.
 final class DocumentPickerRequest {
@@ -368,6 +407,8 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
     let info = try musicCopiesDirectory()
     let root = URL(fileURLWithPath: info["directory"] as! String, isDirectory: true)
     let batch = UUID().uuidString
+    let copies = try MusicCopyFiles(root: root)
+    var added = false
     // Stage outside the scanned root; publish the whole batch by rename only
     // after every coordinated copy succeeds. Never modify selected originals.
     let staging = root.deletingLastPathComponent()
@@ -389,16 +430,26 @@ final class DocumentsPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate,
           }
           let target = destination.appendingPathComponent(readable.lastPathComponent)
           try FileManager.default.copyItem(at: readable, to: target)
+          // Compare only sandbox copies. Same names do not imply same audio;
+          // different names and old UUID batches may contain identical bytes.
+          if try copies.contains(target) {
+            try FileManager.default.removeItem(at: target)
+            return
+          }
           try FileManager.default.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
             ofItemAtPath: target.path)
+          try copies.insert(target)
+          added = true
         } catch { copyError = error }
       }
       if let error = coordinationError { throw error }
       if let error = copyError { throw error }
     }
-    try FileManager.default.moveItem(at: staging,
-      to: root.appendingPathComponent(batch, isDirectory: true))
+    if added {
+      try FileManager.default.moveItem(at: staging,
+        to: root.appendingPathComponent(batch, isDirectory: true))
+    }
     return info
   }
 

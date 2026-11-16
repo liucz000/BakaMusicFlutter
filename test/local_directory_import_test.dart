@@ -8,6 +8,91 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'copied audio stays unique through real worker rescans and source removal',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await Directory.systemTemp.createTemp('baka-copy-db-');
+      final media = await Directory.systemTemp.createTemp('baka-copy-media-');
+      final library = await LocalLibraryService.open(
+        bridge: await RustBridge.ensureCore(),
+        directory: storage.path,
+      );
+      addTearDown(() async {
+        await library.close();
+        await media.delete(recursive: true);
+        await storage.delete(recursive: true);
+      });
+      final audio = await File(
+        'rust/crates/baka-ffi/tests/tag_fixtures/tone.flac',
+      ).readAsBytes();
+      const grant = 'ios-music-copies-v1';
+      var source = await library.registerSource(
+        label: 'Copies',
+        kind: LocalSourceKind.directory,
+        grantRef: grant,
+      );
+      Future<void> scan() async {
+        source = await library.setSourceAvailability(
+          source: source.id,
+          generation: source.generation,
+          availability: LocalSourceAvailability.available,
+        );
+        final root = await library.bindDirectoryImport(
+          source: source.id,
+          generation: source.generation,
+          grantRef: grant,
+          directory: media.path,
+        );
+        final session = await library.startDirectoryImport(
+          source: source.id,
+          directory: root,
+        );
+        var sequence = '0';
+        for (var i = 0; i < 100; i++) {
+          final step = await library.stepDirectoryImport(
+            session,
+            sequence: sequence,
+            budget: 1,
+          );
+          sequence = step.nextSequence;
+          if (step.complete) {
+            await library.releaseDirectoryImport(session);
+            expect(await library.page(source.id), hasLength(1));
+            source = await library.source(source.id);
+            return;
+          }
+        }
+        fail('copy scan did not finish');
+      }
+
+      String? assetId;
+      for (var batch = 0; batch < 3; batch++) {
+        final directory = await Directory('${media.path}/batch-$batch')
+            .create();
+        await File('${directory.path}/renamed-$batch.flac').writeAsBytes(audio);
+        await scan();
+        final asset = (await library.page(source.id)).single;
+        assetId ??= asset.id;
+        expect(asset.id, assetId);
+        expect(
+          (await library.resolveAsset(asset.id)).metadata.status,
+          'parsed',
+        );
+      }
+      await library.removeSource(source.id);
+      source = await library.registerSource(
+        label: 'Copies',
+        kind: LocalSourceKind.directory,
+        grantRef: grant,
+      );
+      await scan();
+      expect(
+        await File('${media.path}/batch-0/renamed-0.flac').readAsBytes(),
+        audio,
+      );
+    },
+  );
+  test(
     'real directory imports through worker isolate with lifecycle barriers',
     () async {
       SharedPreferences.setMockInitialValues({});

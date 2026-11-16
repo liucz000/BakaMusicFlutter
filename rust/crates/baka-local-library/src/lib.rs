@@ -74,6 +74,11 @@ pub enum Commit {
     Replayed,
 }
 
+pub(crate) struct DirectoryEvidence<'a> {
+    locations: &'a [directory::DirectoryLocation],
+    duplicates: &'a [(String, String)],
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ScanProgress {
     pub generation: u64,
@@ -272,6 +277,29 @@ impl Library {
         complete: bool,
         locations: &[directory::DirectoryLocation],
     ) -> Result<Commit> {
+        self.commit_copied_directory_batch(
+            source,
+            generation,
+            sequence,
+            observations,
+            complete,
+            DirectoryEvidence {
+                locations,
+                duplicates: &[],
+            },
+        )
+    }
+
+    pub(crate) fn commit_copied_directory_batch(
+        &mut self,
+        source: &str,
+        generation: u64,
+        sequence: u64,
+        observations: Vec<Observation>,
+        complete: bool,
+        evidence: DirectoryEvidence<'_>,
+    ) -> Result<Commit> {
+        let locations = evidence.locations;
         if observations.len() != locations.len()
             || observations
                 .iter()
@@ -286,7 +314,7 @@ impl Library {
             sequence,
             observations,
             complete,
-            Some(locations),
+            Some(evidence),
         )
     }
 
@@ -297,14 +325,21 @@ impl Library {
         sequence: u64,
         observations: Vec<Observation>,
         complete: bool,
-        locations: Option<&[directory::DirectoryLocation]>,
+        evidence: Option<DirectoryEvidence<'_>>,
     ) -> Result<Commit> {
+        let locations = evidence.as_ref().map(|evidence| evidence.locations);
+        let duplicates = evidence
+            .as_ref()
+            .map_or(&[][..], |evidence| evidence.duplicates);
         // Bound before serialization or opening a transaction.
         if observations.len() > baka_core::local_library::MAX_BATCH_SIZE {
             return Err(Error::InvalidInput);
         }
         // Preserve the existing generic batch replay format for older callers.
         let payload = match locations {
+            Some(locations) if !duplicates.is_empty() => {
+                serde_json::to_string(&(complete, &observations, locations, duplicates))?
+            }
             Some(locations) => serde_json::to_string(&(complete, &observations, locations))?,
             None => serde_json::to_string(&(complete, &observations))?,
         };
@@ -391,6 +426,28 @@ impl Library {
         }
         if batch.marks_unseen_missing() {
             if locations.is_some() {
+                // Merge user-owned references before pruning old duplicate rows,
+                // inside the same final transaction. Originals remain untouched.
+                for (duplicate, kept) in duplicates {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO favorites(track_id)
+                         SELECT kt.id FROM assets da JOIN tracks dt ON dt.asset_id=da.id
+                         JOIN favorites f ON f.track_id=dt.id
+                         JOIN assets ka ON ka.source_id=da.source_id AND ka.locator=?3
+                         JOIN tracks kt ON kt.asset_id=ka.id
+                         WHERE da.source_id=?1 AND da.locator=?2 AND ka.seen_generation=?4",
+                        params![source, duplicate, kept, current],
+                    )?;
+                    tx.execute(
+                        "UPDATE OR IGNORE playlist_entries SET track_id=(
+                         SELECT t.id FROM tracks t JOIN assets a ON a.id=t.asset_id
+                         WHERE a.source_id=?1 AND a.locator=?3 AND a.seen_generation=?4)
+                         WHERE track_id IN (SELECT t.id FROM tracks t JOIN assets a ON a.id=t.asset_id
+                         WHERE a.source_id=?1 AND a.locator=?2)
+                         AND EXISTS(SELECT 1 FROM assets WHERE source_id=?1 AND locator=?3 AND seen_generation=?4)",
+                        params![source, duplicate, kept, current],
+                    )?;
+                }
                 // A completed directory scan is an authoritative music snapshot.
                 // Prune old omissions (including previously misindexed artwork)
                 // in this same transaction; partial/failed scans never get here.

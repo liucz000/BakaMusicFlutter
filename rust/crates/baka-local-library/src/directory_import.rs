@@ -38,12 +38,27 @@ impl DirectoryImport {
             .grant_ref
             .as_deref()
             .is_some_and(|grant| grant.starts_with(crate::directory::IOS_DIRECTORY_GRANT_PREFIX));
-        let scan = if materialized_only {
+        let mut scan = if materialized_only {
             DirectoryScan::open_materialized(root)
         } else {
             DirectoryScan::open(root)
         }
         .map_err(Error::DirectoryIo)?;
+        if descriptor.grant_ref.as_deref() == Some(crate::directory::IOS_COPIED_MUSIC_GRANT) {
+            // Keep an indexed representative when repairing old UUID batches.
+            // Favorites/playlist members take precedence over unused duplicates.
+            let mut statement = library.db.prepare(
+                "SELECT a.locator FROM assets a JOIN tracks t ON t.asset_id=a.id
+                 WHERE a.source_id=?1 ORDER BY
+                 (EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id) OR
+                  EXISTS(SELECT 1 FROM playlist_entries p WHERE p.track_id=t.id)) DESC,
+                 a.rowid",
+            )?;
+            let paths = statement
+                .query_map([source], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            scan.deduplicate_copies(paths);
+        }
         let generation = library.start_scan(source)?;
         Ok(Self {
             source: source.to_owned(),
@@ -144,13 +159,20 @@ impl DirectoryImport {
         if !batch.observations.is_empty() || batch.complete {
             // Keep the exact batch on any SQL error. Never advance read_dir
             // again until this transaction succeeds or the session is cancelled.
-            library.commit_directory_batch(
+            library.commit_copied_directory_batch(
                 &self.source,
                 self.generation,
                 self.sequence,
                 batch.observations.clone(),
                 batch.complete,
-                &batch.locations,
+                crate::DirectoryEvidence {
+                    locations: &batch.locations,
+                    duplicates: if batch.complete {
+                        self.scan.copy_duplicates()
+                    } else {
+                        &[]
+                    },
+                },
             )?;
             self.sequence += 1;
         }
@@ -191,6 +213,164 @@ impl DirectoryImport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copied_music_reimport_and_old_batches_remain_26_after_source_removal() {
+        let media = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let mut library = Library::open(storage.path().join("library.db")).unwrap();
+        let grant = crate::directory::IOS_COPIED_MUSIC_GRANT;
+        let source = library
+            .register_source("Copies", "directory", grant)
+            .unwrap()
+            .id;
+        library
+            .set_source_availability(&source, 0, "available")
+            .unwrap();
+        for batch in 0..4 {
+            let directory = media.path().join(format!("batch-{batch}"));
+            std::fs::create_dir(&directory).unwrap();
+            for song in 0..26u8 {
+                std::fs::write(directory.join(format!("{song}.flac")), [song; 64]).unwrap();
+            }
+            let mut scan = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+            let mut imported = 0;
+            loop {
+                let step = scan.step(&mut library, 3).unwrap();
+                imported += step.imported;
+                if step.complete {
+                    break;
+                }
+            }
+            assert_eq!(imported, 26);
+            assert_eq!(library.page(&source, None, 100).unwrap().len(), 26);
+        }
+        library.remove_source(&source).unwrap();
+        let source = library
+            .register_source("Copies", "directory", grant)
+            .unwrap()
+            .id;
+        library
+            .set_source_availability(&source, 0, "available")
+            .unwrap();
+        let mut scan = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+        while !scan.step(&mut library, 1).unwrap().complete {}
+        assert_eq!(library.page(&source, None, 100).unwrap().len(), 26);
+        // Copies are retained on disk. Index repair must never delete audio.
+        assert_eq!(
+            std::fs::read_dir(media.path().join("batch-0"))
+                .unwrap()
+                .count(),
+            26
+        );
+    }
+
+    #[test]
+    fn copied_music_repair_keeps_existing_favorite_identity_and_distinct_bytes() {
+        let media = tempfile::tempdir().unwrap();
+        let storage = tempfile::tempdir().unwrap();
+        let mut library = Library::open(storage.path().join("library.db")).unwrap();
+        let source = library
+            .register_source(
+                "Copies",
+                "directory",
+                crate::directory::IOS_COPIED_MUSIC_GRANT,
+            )
+            .unwrap()
+            .id;
+        library
+            .set_source_availability(&source, 0, "available")
+            .unwrap();
+        let original = media.path().join("original.flac");
+        let duplicate = media.path().join("renamed.flac");
+        std::fs::write(&original, [1; 64]).unwrap();
+        std::fs::write(&duplicate, [1; 64]).unwrap();
+        let original = std::fs::canonicalize(original).unwrap();
+        let duplicate = std::fs::canonicalize(duplicate).unwrap();
+        // Simulate a pre-fix index with both physical copies.
+        let generation = library.start_scan(&source).unwrap();
+        library
+            .commit_batch(
+                &source,
+                generation,
+                0,
+                vec![
+                    baka_core::local_library::Observation {
+                        locator: original.to_str().unwrap().into(),
+                        size: 64,
+                        modified_ms: None,
+                    },
+                    baka_core::local_library::Observation {
+                        locator: duplicate.to_str().unwrap().into(),
+                        size: 64,
+                        modified_ms: None,
+                    },
+                ],
+                true,
+            )
+            .unwrap();
+        let favorite = library
+            .page(&source, None, 100)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.observed.locator == duplicate.to_str().unwrap())
+            .unwrap();
+        library
+            .set_favorite(&favorite.track_id, &favorite.id, true)
+            .unwrap();
+        let playlist = library
+            .create_playlist_with_track("Keep", &favorite.track_id, &favorite.id)
+            .unwrap();
+        let kept = library
+            .page(&source, None, 100)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.observed.locator == original.to_str().unwrap())
+            .unwrap();
+        let other_playlist = library
+            .create_playlist_with_track("Other", &kept.track_id, &kept.id)
+            .unwrap();
+        let other = media.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("original.flac"), [2; 64]).unwrap();
+        for pass in 0..2 {
+            let mut scan = DirectoryImport::start(&mut library, &source, media.path()).unwrap();
+            if pass == 0 {
+                library.db.execute_batch("CREATE TRIGGER fail_copy_repair BEFORE DELETE ON assets BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+                loop {
+                    match scan.step(&mut library, 1) {
+                        Err(Error::Sql(_)) => break,
+                        Ok(step) => assert!(!step.complete),
+                        Err(error) => panic!("unexpected failure: {error}"),
+                    }
+                }
+                assert!(library.is_favorite(&favorite.track_id).unwrap());
+                assert!(!library.is_favorite(&kept.track_id).unwrap());
+                assert_eq!(library.playlist(&playlist.id).unwrap().track_count, 1);
+                library
+                    .db
+                    .execute_batch("DROP TRIGGER fail_copy_repair")
+                    .unwrap();
+            }
+            while !scan.step(&mut library, 1).unwrap().complete {}
+            let assets = library.page(&source, None, 100).unwrap();
+            assert_eq!(assets.len(), 2);
+            assert!(assets.iter().any(|a| a.id == kept.id));
+            assert!(library.is_favorite(&kept.track_id).unwrap());
+            assert_eq!(library.playlist(&playlist.id).unwrap().track_count, 1);
+            assert_eq!(library.playlist(&other_playlist.id).unwrap().track_count, 1);
+        }
+        // External original directories retain separate identical source files.
+        let external = library
+            .register_source("Originals", "directory", "external")
+            .unwrap()
+            .id;
+        library
+            .set_source_availability(&external, 0, "available")
+            .unwrap();
+        let mut scan = DirectoryImport::start(&mut library, &external, media.path()).unwrap();
+        while !scan.step(&mut library, 2).unwrap().complete {}
+        assert_eq!(library.page(&external, None, 100).unwrap().len(), 3);
+    }
     #[test]
     fn ios_placeholder_rescan_failure_preserves_existing_favorite_and_playlist() {
         let media = tempfile::tempdir().unwrap();

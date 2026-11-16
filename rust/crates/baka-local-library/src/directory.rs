@@ -1,6 +1,7 @@
 //! Incremental filesystem enumeration for explicitly selected local directories.
 //! This is a desktop/path adapter, not an Android content-URI or iOS grant API.
 use baka_core::local_library::{MAX_BATCH_SIZE, Observation};
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, ReadDir},
     io,
@@ -68,8 +69,43 @@ pub struct DirectoryScan {
     terminal: bool,
     materialized_only: bool,
     scope: Option<baka_original_io::scope::ScopeLease>,
+    copies: Option<CopyIdentity>,
+}
+
+#[derive(Default)]
+struct CopyIdentity {
+    preferred: std::collections::VecDeque<PathBuf>,
+    seen: std::collections::HashMap<[u8; 32], PathBuf>,
+    paths: std::collections::HashSet<PathBuf>,
+    duplicates: Vec<(String, String)>,
+}
+
+fn content_hash(path: &Path) -> io::Result<[u8; 32]> {
+    use io::Read;
+    let mut file = fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&buffer[..read]);
+    }
+    Ok(hash.finalize().into())
 }
 impl DirectoryScan {
+    pub(crate) fn copy_duplicates(&self) -> &[(String, String)] {
+        self.copies
+            .as_ref()
+            .map_or(&[], |copies| copies.duplicates.as_slice())
+    }
+    pub(crate) fn deduplicate_copies(&mut self, preferred: Vec<String>) {
+        self.copies = Some(CopyIdentity {
+            preferred: preferred.into_iter().map(PathBuf::from).collect(),
+            ..Default::default()
+        });
+    }
     /// Caller owns user selection/permission and source registration. No network
     /// path detection or sandbox enforcement is claimed by this low-level API.
     pub fn open(root: &Path) -> io::Result<Self> {
@@ -115,6 +151,7 @@ impl DirectoryScan {
             terminal: false,
             materialized_only,
             scope: Some(scope),
+            copies: None,
         })
     }
     pub fn cancel(&mut self) {
@@ -157,49 +194,106 @@ impl DirectoryScan {
             skipped: 0,
         };
         while batch.examined < budget {
-            let Some(directory) = self.stack.last_mut() else {
-                self.terminal = true;
-                self.scope.take();
-                batch.complete = true;
-                return Ok(batch);
+            let preferred = self
+                .copies
+                .as_mut()
+                .and_then(|copies| copies.preferred.pop_front());
+            let path = if let Some(path) = preferred {
+                batch.examined += 1;
+                if !path.starts_with(&self.root) {
+                    continue;
+                }
+                let mut excluded = has_nomedia(&self.root)?;
+                for parent in path
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|parent| *parent != self.root)
+                {
+                    let metadata = match fs::symlink_metadata(parent) {
+                        Ok(metadata) => metadata,
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                            excluded = true;
+                            break;
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    if metadata.file_type().is_symlink() || ignored_directory(parent)? {
+                        excluded = true;
+                        break;
+                    }
+                }
+                if excluded {
+                    continue;
+                }
+                match fs::symlink_metadata(&path) {
+                    Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
+                        path
+                    }
+                    Ok(_) => continue,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                }
+            } else {
+                let Some(directory) = self.stack.last_mut() else {
+                    self.terminal = true;
+                    self.scope.take();
+                    batch.complete = true;
+                    return Ok(batch);
+                };
+                let Some(entry) = directory.next() else {
+                    self.stack.pop();
+                    continue;
+                };
+                let entry = entry?;
+                batch.examined += 1;
+                entry.path()
             };
-            let Some(entry) = directory.next() else {
-                self.stack.pop();
-                continue;
-            };
-            let entry = entry?;
-            batch.examined += 1;
-            let kind = entry.file_type()?;
+            let kind = fs::symlink_metadata(&path)?.file_type();
             if kind.is_symlink() {
                 batch.skipped += 1;
                 continue;
             }
             if self.materialized_only {
-                materialized_metadata(&entry.path())?;
+                materialized_metadata(&path)?;
             }
             if kind.is_dir() {
-                if ignored_directory(&entry.path())? {
+                if ignored_directory(&path)? {
                     batch.skipped += 1;
                     continue;
                 }
                 if self.stack.len() >= MAX_DEPTH {
                     return Err(io::Error::other("directory depth limit exceeded"));
                 }
-                self.stack.push(fs::read_dir(entry.path())?);
+                self.stack.push(fs::read_dir(&path)?);
                 continue;
             }
-            if !kind.is_file() || !audio_candidate(&entry.path()) {
+            if !kind.is_file() || !audio_candidate(&path) {
                 batch.skipped += 1;
                 continue;
             }
             // Recheck without following symlinks. This reduces common races but
             // is not a handle-relative, adversarial TOCTOU containment boundary.
-            let metadata = fs::symlink_metadata(entry.path())?;
+            let metadata = fs::symlink_metadata(&path)?;
             if !metadata.is_file() || metadata.file_type().is_symlink() {
                 batch.skipped += 1;
                 continue;
             }
-            let path = entry.path();
+            if let Some(copies) = &mut self.copies {
+                if !copies.paths.insert(path.clone()) {
+                    batch.skipped += 1;
+                    continue;
+                }
+                let hash = content_hash(&path)?;
+                if let Some(kept) = copies.seen.get(&hash) {
+                    copies.duplicates.push((
+                        path.to_string_lossy().into_owned(),
+                        kept.to_string_lossy().into_owned(),
+                    ));
+                    batch.skipped += 1;
+                    continue;
+                }
+                copies.seen.insert(hash, path.clone());
+            }
             let locator = path
                 .to_str()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "non-UTF8 media path"))?

@@ -9,6 +9,31 @@ import just_audio
 
 class RunnerTests: XCTestCase {
 
+  func testMusicCopiesReuseBytesAcrossBatchesAndNamesWithoutMergingDifferentAudio() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let staging = root.appendingPathExtension("staging")
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: staging) }
+    let old = root.appendingPathComponent("old-batch/0", isDirectory: true)
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    let original = old.appendingPathComponent("song.flac")
+    let renamed = staging.appendingPathComponent("renamed.flac")
+    let different = staging.appendingPathComponent("song.flac")
+    try Data([1, 2, 3]).write(to: original)
+    try Data([1, 2, 3]).write(to: renamed)
+    try Data([3, 2, 1]).write(to: different)
+    let copies = try MusicCopyFiles(root: root)
+    XCTAssertTrue(try copies.contains(renamed))
+    XCTAssertFalse(try copies.contains(different))
+    try copies.insert(different)
+    let sameBatch = staging.appendingPathComponent("again.flac")
+    try Data([3, 2, 1]).write(to: sameBatch)
+    XCTAssertTrue(try copies.contains(sameBatch))
+    // A new picker rebuilds its index from retained files after source removal.
+    XCTAssertTrue(try MusicCopyFiles(root: root).contains(renamed))
+    XCTAssertEqual(try Data(contentsOf: original), Data([1, 2, 3]))
+  }
+
   func testSelectedDirectorySurvivesDismissalAndCancellationUntilGrantCompletes() {
     let request = DocumentPickerRequest()
     let picker = NSObject()
