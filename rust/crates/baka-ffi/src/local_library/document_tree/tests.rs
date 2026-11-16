@@ -790,3 +790,156 @@ fn invalid_parent_labels_and_duplicate_observations_cannot_publish_partial_entri
         0
     );
 }
+
+#[test]
+fn changing_flac_is_reread_and_committed_without_manual_resume() {
+    use std::io::Write;
+    let (_db, _media, mut owner, handle, path) = setup();
+    std::fs::write(
+        &path,
+        include_bytes!("../../../tests/tag_fixtures/tone.flac"),
+    )
+    .unwrap();
+    let (source, generation) = start(&mut owner, &handle);
+    let mut observations = 0;
+    let result = owner
+        .import_document_tree_batch_observed(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.flac")],
+            true,
+            |file, uri| {
+                observations += 1;
+                if observations == 2 {
+                    // An external writer changes the original during the first read.
+                    std::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&path)
+                        .unwrap()
+                        .write_all(&[0])
+                        .unwrap();
+                }
+                documents::observation(file, uri)
+            },
+        )
+        .unwrap();
+    assert_eq!(observations, 5); // Failed read, fresh read, final whole-batch check.
+    assert_eq!(result["imported"], 1);
+    assert_eq!(result["metadataStored"], 1);
+    assert_eq!(result["complete"], true);
+    assert_eq!(result["nextSequence"], "1");
+    let asset = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, ONE)
+        .unwrap();
+    assert_eq!(asset.observed.size, std::fs::metadata(&path).unwrap().len());
+}
+
+#[test]
+fn late_change_restarts_the_entire_batch_including_earlier_metadata() {
+    use std::io::Write;
+    let (_db, _media, mut owner, handle, path) = setup();
+    let later = path.with_file_name("later.wav");
+    std::fs::copy(&path, &later).unwrap();
+    let (source, generation) = start(&mut owner, &handle);
+    let mut observations = 0;
+    let result = owner
+        .import_document_tree_batch_observed(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav"), entry(&later, TWO, "Two.wav")],
+            true,
+            |file, uri| {
+                observations += 1;
+                if observations == 5 {
+                    std::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&path)
+                        .unwrap()
+                        .write_all(&[0])
+                        .unwrap();
+                }
+                documents::observation(file, uri)
+            },
+        )
+        .unwrap();
+    assert_eq!(observations, 11);
+    assert_eq!(result["imported"], 2);
+    assert_eq!(result["metadataStored"], 2);
+    let asset = owner
+        .library(&handle)
+        .unwrap()
+        .asset_by_locator(&source, ONE)
+        .unwrap();
+    assert_eq!(asset.observed.size, std::fs::metadata(&path).unwrap().len());
+}
+
+#[test]
+fn persistent_changes_are_bounded_and_never_publish_or_prune_existing_tracks() {
+    let (_db, _media, mut owner, handle, path) = setup();
+    let (source, generation) = start(&mut owner, &handle);
+    owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, TWO, "Keep.wav")],
+            true,
+        )
+        .unwrap();
+    let (_, generation) = start(&mut owner, &handle);
+    let mut observations = 0;
+    let error = owner
+        .import_document_tree_batch_observed(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            true,
+            |file, uri| {
+                observations += 1;
+                let mut observed = documents::observation(file, uri)?;
+                observed.size += observations;
+                Ok(observed)
+            },
+        )
+        .unwrap_err();
+    assert_eq!(error, "local_library_document_changed");
+    assert_eq!(observations, 2 * READ_ATTEMPTS as u64);
+    let library = owner.library(&handle).unwrap();
+    assert!(library.asset_by_locator(&source, ONE).is_err());
+    assert!(library.asset_by_locator(&source, TWO).unwrap().available);
+    assert_eq!(library.progress(&source).unwrap().next_sequence, 0);
+    assert_eq!(library.progress(&source).unwrap().state, "running");
+    // Explicit retry still uses the unchanged sequence and original batch.
+    let result = owner
+        .import_document_tree_batch(
+            &handle,
+            &source,
+            &generation,
+            "0",
+            vec![entry(&path, ONE, "One.wav")],
+            true,
+        )
+        .unwrap();
+    assert_eq!(result["imported"], 1);
+}
+
+#[test]
+fn unavailable_documents_do_not_enter_the_change_retry_loop() {
+    let (_db, _media, _owner, _handle, path) = setup();
+    let mut reads = 0;
+    let result = read_stable_batch(&[entry(&path, ONE, "One.wav")], |_, _| {
+        reads += 1;
+        Err("local_library_document_unavailable".into())
+    });
+    assert_eq!(result.err().unwrap(), "local_library_document_unavailable");
+    assert_eq!(reads, 1);
+}

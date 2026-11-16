@@ -72,6 +72,91 @@ fn valid_entry(root: &str, uri: &str, name: &str, parent: &str, relative: &str) 
                 .all(|p| !p.is_empty() && p != "." && p != ".."))
 }
 
+// Retry only observation changes, before any database mutation. Retain the same
+// descriptors and cursor batch; never skip a changing entry or finish a partial scan.
+const READ_ATTEMPTS: usize = 3;
+struct ParsedBatch {
+    metadata: Vec<(String, Value)>,
+    observations: Vec<baka_core::local_library::Observation>,
+    locations: Vec<DirectoryLocation>,
+}
+
+fn read_stable_batch(
+    entries: &[Entry],
+    mut observe: impl FnMut(&File, &str) -> Result<baka_core::local_library::Observation, String>,
+) -> Result<ParsedBatch, String> {
+    for attempt in 1..=READ_ATTEMPTS {
+        let mut batch = ParsedBatch {
+            metadata: Vec::new(),
+            observations: Vec::new(),
+            locations: Vec::new(),
+        };
+        let mut retained = Vec::new();
+        let mut changed = false;
+        for (index, entry) in entries.iter().enumerate() {
+            if !metadata::song_name(&entry.name) {
+                continue;
+            }
+            let before = observe(&entry.file, &entry.uri)?;
+            let recognized = metadata::recognizes_audio(entry.file.try_clone());
+            let after = observe(&entry.file, &entry.uri)?;
+            if observation_changed(&before, &after, attempt, index, "read") {
+                changed = true;
+                break;
+            }
+            if recognized {
+                let parsed = metadata::read_file(entry.file.try_clone(), Path::new(&entry.name));
+                batch.locations.push(DirectoryLocation {
+                    locator: entry.uri.clone(),
+                    directory_id: entry.parent_uri.clone(),
+                    relative_directory: entry.relative_directory.clone(),
+                });
+                batch.observations.push(before);
+                batch.metadata.push((entry.uri.clone(), parsed));
+                retained.push((index, entry));
+            }
+        }
+        if !changed {
+            // A previous file can change while a later one is being parsed.
+            for ((index, entry), before) in retained.iter().zip(&batch.observations) {
+                let after = observe(&entry.file, &entry.uri)?;
+                if observation_changed(before, &after, attempt, *index, "batch") {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if !changed {
+            return Ok(batch);
+        }
+    }
+    Err("local_library_document_changed".into())
+}
+
+fn observation_changed(
+    before: &baka_core::local_library::Observation,
+    after: &baka_core::local_library::Observation,
+    attempt: usize,
+    index: usize,
+    stage: &str,
+) -> bool {
+    if before == after {
+        return false;
+    }
+    // Do not log filenames, paths or provider URIs.
+    baka_logging::record(
+        "WARN",
+        "local",
+        "DocumentTree",
+        "document_observation_changed",
+        &format!(
+            "attempt={attempt}/{READ_ATTEMPTS} entry={index} stage={stage} size_before={} size_after={} modified_before={:?} modified_after={:?}",
+            before.size, after.size, before.modified_ms, after.modified_ms
+        ),
+    );
+    true
+}
+
 impl Owner {
     pub(super) fn start_document_tree(
         &mut self,
@@ -160,6 +245,28 @@ impl Owner {
         entries: Vec<Entry>,
         complete: bool,
     ) -> Result<Value, String> {
+        self.import_document_tree_batch_observed(
+            handle,
+            source,
+            generation,
+            sequence,
+            entries,
+            complete,
+            documents::observation,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn import_document_tree_batch_observed(
+        &mut self,
+        handle: &str,
+        source: &str,
+        generation: &str,
+        sequence: &str,
+        entries: Vec<Entry>,
+        complete: bool,
+        observe: impl FnMut(&File, &str) -> Result<baka_core::local_library::Observation, String>,
+    ) -> Result<Value, String> {
         let root = self.document_tree_root(handle, source, generation, sequence)?;
         if entries.len() > MAX_BATCH
             || entries
@@ -169,38 +276,11 @@ impl Owner {
             return Err("local_library_document_tree_invalid_batch".into());
         }
         let examined = entries.len();
-        let mut parsed = Vec::with_capacity(examined);
-        let mut observations = Vec::with_capacity(examined);
-        let mut locations = Vec::with_capacity(examined);
-        // Validate/read every candidate before publishing any part of this batch.
-        for entry in entries {
-            if !metadata::song_name(&entry.name) {
-                continue;
-            }
-            let before = documents::observation(&entry.file, &entry.uri)?;
-            let recognized = metadata::recognizes_audio(entry.file.try_clone());
-            if before != documents::observation(&entry.file, &entry.uri)? {
-                return Err("local_library_document_changed".into());
-            }
-            if recognized {
-                let metadata = metadata::read_file(entry.file.try_clone(), Path::new(&entry.name));
-                locations.push(DirectoryLocation {
-                    locator: entry.uri.clone(),
-                    directory_id: entry.parent_uri,
-                    relative_directory: entry.relative_directory,
-                });
-                observations.push(before);
-                parsed.push((entry.uri, metadata, entry.file));
-            }
-        }
-        // Keep every native duplicate alive until all reads finish. A file
-        // changed while a later candidate was being parsed must not publish
-        // the earlier observation or its metadata.
-        for ((uri, _, file), expected) in parsed.iter().zip(&observations) {
-            if documents::observation(file, uri)? != *expected {
-                return Err("local_library_document_changed".into());
-            }
-        }
+        let ParsedBatch {
+            metadata: parsed,
+            observations,
+            locations,
+        } = read_stable_batch(&entries, observe)?;
         let library = self.library(handle)?;
         let committed = library
             .commit_directory_batch(
@@ -215,7 +295,7 @@ impl Owner {
         // Look up exact locators without fetching/sorting the entire library.
         // Metadata publication uses the existing generation and observation CAS.
         let mut stored = 0;
-        for (uri, metadata, _) in &parsed {
+        for (uri, metadata) in &parsed {
             if metadata["status"] != "parsed" {
                 continue;
             }
