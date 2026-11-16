@@ -55,9 +55,9 @@ void _invalidateRemoteArtwork() {
   for (final client in _legacyClients.toList()) {
     client.close(force: true);
   }
-  _artworkByteCache.removeWhere((url, _) => _remote(url));
-  _readyArtworkBytes.removeWhere((url, _) => _remote(url));
-  _artworkSizes.removeWhere((url, _) => _remote(url));
+  for (final url in _artworkByteCache.keys.where(_remote).toList()) {
+    _evictArtwork(url);
+  }
 }
 
 /// Application-lifetime binding, installed before surfaces or prefetchers run.
@@ -97,15 +97,27 @@ class ArtworkWorkspaceBinding {
 
 class _ArtworkEntry {
   late final Future<Uint8List> future;
+  Uint8List? bytes;
 }
 
 final _artworkByteCache = <String, _ArtworkEntry>{};
-final _readyArtworkBytes = <String, Uint8List>{};
-final _artworkSizes = <String, int>{};
+int _artworkByteCount = 0;
 const artworkCacheByteLimit = 24 * 1024 * 1024;
 const artworkCacheEntryLimit = 72;
 
-Uint8List? peekArtworkBytes(String? url) => _readyArtworkBytes[url];
+Uint8List? peekArtworkBytes(String? url) {
+  if (url == null) return null;
+  final entry = _artworkByteCache[url];
+  if (entry == null || entry.bytes == null) return null;
+  _artworkByteCache.remove(url);
+  _artworkByteCache[url] = entry;
+  return entry.bytes;
+}
+
+void _evictArtwork(String url) {
+  final entry = _artworkByteCache.remove(url);
+  _artworkByteCount -= entry?.bytes?.length ?? 0;
+}
 
 Future<Uint8List> fetchArtworkBytesCached(String url) {
   final cached = _artworkByteCache.remove(url);
@@ -117,10 +129,7 @@ Future<Uint8List> fetchArtworkBytesCached(String url) {
   _artworkByteCache[url] = entry;
   entry.future = _loadAndCacheArtwork(url, entry);
   while (_artworkByteCache.length > artworkCacheEntryLimit) {
-    final oldest = _artworkByteCache.keys.first;
-    _artworkByteCache.remove(oldest);
-    _artworkSizes.remove(oldest);
-    _readyArtworkBytes.remove(oldest);
+    _evictArtwork(_artworkByteCache.keys.first);
   }
   return entry.future;
 }
@@ -129,23 +138,23 @@ Future<Uint8List> _loadAndCacheArtwork(String url, _ArtworkEntry entry) async {
   try {
     final bytes = await fetchArtworkBytes(url);
     if (identical(_artworkByteCache[url], entry)) {
-      _artworkSizes[url] = bytes.length;
-      _readyArtworkBytes[url] = bytes;
-      while (_artworkSizes.values.fold<int>(0, (a, b) => a + b) >
-          artworkCacheByteLimit) {
-        final oldest = _artworkSizes.keys.first;
-        _artworkSizes.remove(oldest);
-        _readyArtworkBytes.remove(oldest);
-        _artworkByteCache.remove(oldest);
+      entry.bytes = bytes;
+      _artworkByteCount += bytes.length;
+      while (_artworkByteCount > artworkCacheByteLimit) {
+        // Request/access order is shared with the entry limit. Completing an
+        // older request must not make it newer than a recently reused cover.
+        // Pending entries consume no byte budget and retain their shared Future.
+        final oldest = _artworkByteCache.keys.firstWhere(
+          (key) => _artworkByteCache[key]!.bytes != null,
+        );
+        _evictArtwork(oldest);
       }
     }
     return bytes;
   } catch (_) {
     // A cancelled old Future must not evict a fresh request for the same URL.
     if (identical(_artworkByteCache[url], entry)) {
-      _artworkByteCache.remove(url);
-      _artworkSizes.remove(url);
-      _readyArtworkBytes.remove(url);
+      _evictArtwork(url);
     }
     rethrow;
   }

@@ -66,7 +66,7 @@ rustc --edition=2024 --test -O rust/crates/baka-ffi/src/lyric_follow.rs -o $foll
 & $followTestExe --ignored --nocapture follow_frame_benchmark
 ```
 
-Validation in this commit:
+Validation in `fa02936`:
 
 - `cargo test -p baka-ffi --locked lyric_render`: 26 passed, three manual
   benchmarks skipped. Existing video-download test helper dead-code warnings
@@ -94,14 +94,54 @@ verified by these host tests.
 
 ## Remaining priorities
 
-1. Artwork byte-budget eviction currently follows completion/insertion order
-   in `_artworkSizes`, although entry-limit eviction follows access order.
-   Recently reused covers can be discarded under byte pressure and fetched
-   again. Reproduce with bounded cache-pressure tests before correcting it.
-2. `NativeLyricFollowTimeline.at` constructs two sets by traversing every row
+1. `NativeLyricFollowTimeline.at` constructs two sets by traversing every row
    on every tick. Measure its contribution on a device before changing the
    native/Dart contract or adding another cache.
-3. Capture comparable profile-mode UI/raster frame timings for full lyrics,
+2. Capture comparable profile-mode UI/raster frame timings for full lyrics,
    cover-only playback, large collection scrolling and paused playback. Keep
    refresh rate, source, output route and thermal conditions fixed; debug/test
    timings cannot substantiate device smoothness or power claims.
+
+## Implemented: consistent artwork LRU eviction
+
+`lib/player/artwork_network.dart` previously used three maps: pending/completed
+requests in access order, ready bytes, and byte sizes in completion order. Entry
+pressure respected recent access, but byte pressure could evict a cover that
+had just been reused. A slow request completing late could also outlive a newer
+request regardless of access order.
+
+The cache now stores requests and ready bytes in one ordered map, promotes
+completed covers on both synchronous peek and fetch reuse, and maintains its
+byte total incrementally. Entry and byte eviction share access order; byte
+eviction skips pending entries. Every removal, including workspace epoch
+invalidation, releases the removed entry's byte quota. The 72-entry/24-MiB
+limits, per-response bounds, native workspace authorization and stale-request
+identity guards remain unchanged.
+
+Before implementation, the new HTTP cache-pressure test made four requests for
+three covers with reuse of the first cover; after implementation it makes three
+and returns the original cached byte object. The out-of-order completion test
+also failed before the fix and passes afterward. These are reproducible request
+and eviction results, not an end-to-end latency percentage.
+
+Validation in this commit:
+
+- Artwork cache, workspace transport, palette, file artwork, floating player and
+  library pagination: 27 tests passed across six files before the additional
+  epoch-quota regression was added.
+- Updated cache/transport, flowing artwork, collection header, local song
+  artwork, actual shared local collection routes and media artwork publisher:
+  63 tests passed across seven files. Covers include the original-file path,
+  light/dark portrait/landscape routes, synchronous peek reuse, byte/entry
+  pressure, asynchronous completion, cancellation/reentry and byte-quota
+  release while preserving local covers across a workspace epoch change.
+- `flutter analyze --no-pub lib test`, Dart formatting and `git diff --check`
+  passed; app/test analysis reports no issues. The full-project baseline's eight
+  vendored informational lints are outside this optimization.
+- Manual review preserves the network authorization boundary, byte limits,
+  failure retry and stale-completion ownership checks. The bundled security
+  scanner does not support Dart, so it cannot certify this change.
+
+No Android/iOS device latency, visual or power measurement accompanies this
+cache change. The native library used for host integration retains the original
+user's uncommitted Live PV edits, which are excluded from both commits.

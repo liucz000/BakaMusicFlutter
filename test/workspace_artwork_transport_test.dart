@@ -120,6 +120,40 @@ void main() {
   });
 
   test(
+    'epoch invalidation releases byte quota while retaining local covers',
+    () async {
+      await online();
+      final cover = Uint8List(9 * 1024 * 1024);
+      final directory = await Directory.systemTemp.createTemp(
+        'baka-cover-quota-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final first = File('${directory.path}/first');
+      final second = File('${directory.path}/second');
+      await first.writeAsBytes(cover);
+      await second.writeAsBytes(cover);
+      final firstBytes = await fetchArtworkBytesCached(first.uri.toString());
+      final endpoint = await server((request) async {
+        request.response.add(cover);
+        await request.response.close();
+      });
+      final address = url(endpoint, 'quota');
+      await fetchArtworkBytesCached(address);
+      await policy.switchMode(WorkspaceMode.local);
+      expect(peekArtworkBytes(address), isNull);
+      final secondBytes = await fetchArtworkBytesCached(second.uri.toString());
+      expect(
+        identical(peekArtworkBytes(first.uri.toString()), firstBytes),
+        isTrue,
+      );
+      expect(
+        identical(peekArtworkBytes(second.uri.toString()), secondBytes),
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'FFI rejects an old or different-capability token before network dispatch',
     () async {
       await online();
