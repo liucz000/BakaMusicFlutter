@@ -684,6 +684,8 @@ const axiosModule = (function () {
       body_hex: bodyHex,
       timeout_ms: config.timeout || 0,
       want_bytes: config.responseType === "arraybuffer",
+      max_redirects: Number.isInteger(config.maxRedirects) && config.maxRedirects >= 0
+        ? Math.min(config.maxRedirects, 10) : null,
     };
 
     return __baka.http(JSON.stringify(cfg)).then((envelopeJson) => {
@@ -696,7 +698,10 @@ const axiosModule = (function () {
       else data = env.data;
 
       const response = { data, status: env.status, headers: env.headers, config };
-      if (env.status < 200 || env.status >= 300) {
+      const accepted = config.validateStatus === undefined
+        ? env.status >= 200 && env.status < 300
+        : !config.validateStatus || config.validateStatus(env.status);
+      if (!accepted) {
         // axios validateStatus default: reject so scripts fall back in catch.
         const err = new Error("Request failed with status code " + env.status);
         err.response = response;

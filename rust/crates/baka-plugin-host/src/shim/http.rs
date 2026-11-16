@@ -1,8 +1,11 @@
-//! axios backend: one reqwest client per plugin, one promise per request.
+//! axios backend: lazy clients per plugin/redirect limit, one promise per request.
 //!
 //! The JS-side axios shim (`js.rs`) normalizes call shapes, builds query
 //! strings and enforces axios' validateStatus semantics; this side only does
 //! the actual I/O and returns an envelope string that JS parses.
+//! `maxRedirects: 0` preserves 3xx/Location for plugins such as qishui's
+//! playlist importer. Other limits default to and are capped at 10; every
+//! cached client's policy still checks workspace network admission.
 //!
 //! The envelope (JSON string):
 //! `{"kind":"json"|"text"|"bytes"|"error", "data":..., "status":.., "headers":{..}}`
@@ -30,6 +33,9 @@ const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 /// back to a secondary lyric endpoint.
 const DEFAULT_TIMEOUT_MS: u64 = 20_000;
 const MAX_TIMEOUT_MS: u64 = 60_000;
+const MAX_REDIRECTS: usize = 10;
+
+type ClientSlot = OnceLock<std::result::Result<reqwest::Client, String>>;
 
 #[derive(Debug, Deserialize)]
 struct HttpConfig {
@@ -45,12 +51,14 @@ struct HttpConfig {
     timeout_ms: Option<u64>,
     #[serde(default)]
     want_bytes: bool,
+    #[serde(default)]
+    max_redirects: Option<usize>,
 }
 
 #[derive(Clone)]
 pub struct HttpShim {
     network: crate::lx_network::LxNetwork,
-    client: Arc<OnceLock<std::result::Result<reqwest::Client, String>>>,
+    clients: Arc<[ClientSlot; MAX_REDIRECTS + 1]>,
 }
 
 impl HttpShim {
@@ -65,21 +73,27 @@ impl HttpShim {
     pub fn with_network(network: crate::lx_network::LxNetwork) -> Self {
         Self {
             network,
-            client: Arc::new(OnceLock::new()),
+            clients: Arc::new(std::array::from_fn(|_| OnceLock::new())),
         }
     }
 
     // Most plugins only declare metadata at startup. Build their HTTP client
-    // on the first request, sharing it across calls but never across plugins.
-    fn client(&self) -> std::result::Result<reqwest::Client, String> {
+    // on the first request for each redirect limit, sharing it across calls
+    // but never across plugins. A no-follow call must not affect later calls.
+    fn client(&self, max_redirects: usize) -> std::result::Result<reqwest::Client, String> {
+        // Bound both redirect work and the number of cached clients per plugin.
+        let max_redirects = max_redirects.min(MAX_REDIRECTS);
         let workspace = self.network.clone();
-        self.client
+        self.clients[max_redirects]
             .get_or_init(|| {
                 crate::http_client_builder()
                     .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                         if !workspace.allowed() {
                             attempt.error("workspace_network_disabled")
-                        } else if attempt.previous().len() >= 10 {
+                        } else if max_redirects == 0 {
+                            // axios callers inspect the original 3xx Location.
+                            attempt.stop()
+                        } else if attempt.previous().len() > max_redirects {
                             attempt.error("too many redirects")
                         } else {
                             attempt.follow()
@@ -142,7 +156,7 @@ impl HttpShim {
         };
         request
             .run(async {
-                let client = self.client()?;
+                let client = self.client(config.max_redirects.unwrap_or(MAX_REDIRECTS))?;
                 Ok(self.perform(client, config).await)
             })
             .await
@@ -299,19 +313,19 @@ mod tests {
     fn clients_are_lazy_and_scoped_to_one_plugin() {
         let shim = HttpShim::new();
         let other = HttpShim::new();
-        assert!(shim.client.get().is_none());
-        assert!(!Arc::ptr_eq(&shim.client, &other.client));
+        assert!(shim.clients[MAX_REDIRECTS].get().is_none());
+        assert!(!Arc::ptr_eq(&shim.clients, &other.clients));
         let clone = shim.clone();
-        assert!(Arc::ptr_eq(&shim.client, &clone.client));
+        assert!(Arc::ptr_eq(&shim.clients, &clone.clients));
         std::thread::scope(|scope| {
             for _ in 0..8 {
                 scope.spawn(|| {
-                    shim.client().unwrap();
+                    shim.client(MAX_REDIRECTS).unwrap();
                 });
             }
         });
-        assert!(clone.client.get().unwrap().is_ok());
-        assert!(other.client.get().is_none());
+        assert!(clone.clients[MAX_REDIRECTS].get().unwrap().is_ok());
+        assert!(other.clients[MAX_REDIRECTS].get().is_none());
     }
 
     #[tokio::test]
@@ -322,7 +336,7 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&envelope).unwrap()["kind"],
             "error"
         );
-        assert!(shim.client.get().is_none());
+        assert!(shim.clients[MAX_REDIRECTS].get().is_none());
     }
 
     #[tokio::test]
@@ -341,7 +355,7 @@ mod tests {
             )
             .await;
         assert!(envelope.contains("workspace_network_disabled"));
-        assert!(shim.client.get().is_none());
+        assert!(shim.clients[MAX_REDIRECTS].get().is_none());
     }
 
     #[tokio::test]
@@ -372,10 +386,10 @@ mod tests {
         });
 
         let shim = HttpShim::new();
-        assert!(shim.client.get().is_none());
+        assert!(shim.clients[MAX_REDIRECTS].get().is_none());
         let config = serde_json::json!({"method":"get", "url":format!("http://{addr}/")});
         let envelope = shim.request_envelope(config.to_string()).await;
-        assert!(shim.client.get().unwrap().is_ok());
+        assert!(shim.clients[MAX_REDIRECTS].get().unwrap().is_ok());
         let v: serde_json::Value = serde_json::from_str(&envelope).unwrap();
         assert_eq!(v["kind"], "text", "{v}");
         assert_eq!(v["status"], 200);
