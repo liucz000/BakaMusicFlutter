@@ -1311,6 +1311,15 @@ const english = <String, String>{
   "无翻译": "No translation",
   "无罗马音": "No romanization",
   "逐字罗马音": "Word-synced romanization",
+  "格式转换未完成，已保留原文件":
+      "Audio conversion did not finish. The original file was kept.",
+  "下载格式转换": "Download audio conversion",
+  "自动将 MP4/M4A 音频转为常用格式：无损音频转 FLAC，有损音频转 MP3；杜比等环绕音频保留原格式。": "Convert MP4/M4A audio to common formats: lossless audio to FLAC and lossy audio to MP3. Dolby and other surround audio keep their original format.",
+  "保持原格式": "Keep original format",
+  "自动转换": "Convert automatically",
+  "MP3 比特率": "MP3 bitrate",
+  "仅用于有损音频转 MP3，默认 V0 动态码率。": "Only used when converting lossy audio to MP3. Defaults to V0 variable bitrate.",
+  "V0 动态码率（推荐）": "V0 variable bitrate (recommended)",
 };
 const traditionalChinese = <String, String>{
   "画面暂时无法生成，点击重试": "畫面暫時無法產生，點擊重試",
@@ -2571,4 +2580,13 @@ const traditionalChinese = <String, String>{
   "无翻译": "無翻譯",
   "无罗马音": "無羅馬音",
   "逐字罗马音": "逐字羅馬音",
+  "格式转换未完成，已保留原文件": "格式轉換未完成，已保留原始檔案",
+  "下载格式转换": "下載格式轉換",
+  "自动将 MP4/M4A 音频转为常用格式：无损音频转 FLAC，有损音频转 MP3；杜比等环绕音频保留原格式。":
+      "自動將 MP4/M4A 音訊轉為常用格式：無損音訊轉 FLAC，有損音訊轉 MP3；杜比等環繞音訊保留原始格式。",
+  "保持原格式": "保留原始格式",
+  "自动转换": "自動轉換",
+  "MP3 比特率": "MP3 位元率",
+  "仅用于有损音频转 MP3，默认 V0 动态码率。": "僅用於將有損音訊轉為 MP3，預設為 V0 動態位元率。",
+  "V0 动态码率（推荐）": "V0 動態位元率（推薦）",
 };

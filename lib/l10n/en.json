@@ -1241,5 +1241,13 @@
   "纯文本": "Plain text",
   "无翻译": "No translation",
   "无罗马音": "No romanization",
-  "逐字罗马音": "Word-synced romanization"
+  "逐字罗马音": "Word-synced romanization",
+  "格式转换未完成，已保留原文件": "Audio conversion did not finish. The original file was kept.",
+  "下载格式转换": "Download audio conversion",
+  "自动将 MP4/M4A 音频转为常用格式：无损音频转 FLAC，有损音频转 MP3；杜比等环绕音频保留原格式。": "Convert MP4/M4A audio to common formats: lossless audio to FLAC and lossy audio to MP3. Dolby and other surround audio keep their original format.",
+  "保持原格式": "Keep original format",
+  "自动转换": "Convert automatically",
+  "MP3 比特率": "MP3 bitrate",
+  "仅用于有损音频转 MP3，默认 V0 动态码率。": "Only used when converting lossy audio to MP3. Defaults to V0 variable bitrate.",
+  "V0 动态码率（推荐）": "V0 variable bitrate (recommended)"
 }
