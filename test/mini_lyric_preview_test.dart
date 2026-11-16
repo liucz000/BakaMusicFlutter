@@ -84,6 +84,57 @@ void main() {
   );
 
   for (final compact in [false, true]) {
+    testWidgets(
+      'preview follows singing line while scroll holds overlap: $compact',
+      (tester) async {
+        final timeline = NativeLyricFollowTimeline();
+        addTearDown(timeline.dispose);
+        lines = [
+          LyricLine(
+            startTime: Duration.zero,
+            lineDuration: const Duration(seconds: 4),
+            text: 'Previous',
+          ),
+          LyricLine(
+            startTime: const Duration(seconds: 2),
+            lineDuration: const Duration(seconds: 4),
+            text: 'Current',
+          ),
+          LyricLine(
+            startTime: const Duration(seconds: 3),
+            lineDuration: const Duration(seconds: 4),
+            text: 'Backing',
+            isBG: true,
+          ),
+        ];
+        timeline.setLines(lines);
+        await show(
+          tester,
+          timeline.at(Duration.zero).currentLine,
+          compact: compact,
+        );
+        for (final ms in [1000, 2000, 3000, 4000]) {
+          position.value = Duration(milliseconds: ms);
+          final frame = timeline.at(position.value);
+          expect(frame.anchor, 0);
+          await show(tester, frame.currentLine, compact: compact);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.text(ms < 2000 ? 'Previous' : 'Current'), findsOneWidget);
+          expect(find.text('Backing'), findsNothing);
+          if (ms >= 2000) expect(find.text('Previous'), findsNothing);
+        }
+        position.value = const Duration(seconds: 1);
+        await show(
+          tester,
+          timeline.at(position.value, seeking: true).currentLine,
+          compact: compact,
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Previous'), findsOneWidget);
+        expect(find.text('Current'), findsNothing);
+      },
+    );
+
     testWidgets('waiting dots retain preview bounds and taps: $compact', (
       tester,
     ) async {

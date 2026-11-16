@@ -30,6 +30,7 @@ char * baka_ios_download_paths(const char * input);
 char * baka_last_error(void);
 double baka_lyric_background_motion(double slide, int32_t kind);
 double baka_lyric_edge_blur(double position, double height, int32_t kind);
+int32_t baka_lyric_follow_current_line(const uint8_t * handle);
 int32_t baka_lyric_follow_frame(uint8_t * handle, double time, bool seeking, uint8_t * flags, size_t count, double * output);
 void baka_lyric_follow_free(uint8_t * handle);
 uint8_t * baka_lyric_follow_new(const double * input, size_t count, int32_t * mapping);

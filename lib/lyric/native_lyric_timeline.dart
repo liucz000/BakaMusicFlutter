@@ -183,6 +183,11 @@ class NativeLyricMath {
         Void Function(Pointer<Uint8>),
         void Function(Pointer<Uint8>)
       >('baka_lyric_follow_free');
+  static final followCurrentLine = _lib
+      .lookupFunction<
+        Int32 Function(Pointer<Uint8>),
+        int Function(Pointer<Uint8>)
+      >('baka_lyric_follow_current_line', isLeaf: true);
   static final _lib = bakaNativeLibrary;
   static final timeline = _lib
       .lookupFunction<
@@ -485,6 +490,7 @@ class NativeLyricFollowTimeline {
   ({
     int anchor,
     int groupAnchor,
+    int currentLine,
     Set<int> active,
     Set<int> hot,
     NativeLyricSpringParameters spring,
@@ -495,6 +501,7 @@ class NativeLyricFollowTimeline {
       return (
         anchor: -1,
         groupAnchor: -1,
+        currentLine: -1,
         active: <int>{},
         hot: <int>{},
         spring: const NativeLyricSpringParameters(),
@@ -511,6 +518,7 @@ class NativeLyricFollowTimeline {
     );
     return (
       anchor: anchor,
+      currentLine: NativeLyricMath.followCurrentLine(_handle),
       groupAnchor: anchor < 0 ? -1 : _output[0].toInt(),
       interlude:
           NativeLyricMath.interludeFrame(

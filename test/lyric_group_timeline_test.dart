@@ -54,16 +54,20 @@ void main() {
     timeline.setLines([line(0, 500), line(200, 1000), line(800, 1200)]);
     expect(timeline.at(Duration.zero).active, {0});
     expect(timeline.at(const Duration(milliseconds: 200)).anchor, 0);
+    expect(timeline.at(const Duration(milliseconds: 200)).currentLine, 1);
     final ended = timeline.at(const Duration(milliseconds: 500));
     expect(ended.active, {0, 1});
     expect(ended.hot, {1});
     expect(ended.anchor, 0);
+    expect(ended.currentLine, 1);
     final incoming = timeline.at(const Duration(milliseconds: 800));
     expect(incoming.active, {1, 2});
     expect(incoming.anchor, 1);
+    expect(incoming.currentLine, 2);
     final seek = timeline.at(const Duration(milliseconds: 500), seeking: true);
     expect(seek.active, {1});
     expect(seek.anchor, 1);
+    expect(seek.currentLine, 1);
   });
 
   test(

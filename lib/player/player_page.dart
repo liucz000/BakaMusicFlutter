@@ -79,6 +79,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   final LyricClock _clock = LyricClock();
   final ValueNotifier<int> _activeLine = ValueNotifier(-1);
+  final ValueNotifier<int> _previewLine = ValueNotifier(-1);
   final _controls = ImmersiveControlsController();
   final _playerSettingsAnchor = GlobalKey();
   LyricDisplayOptions _lyricDisplay = const LyricDisplayOptions();
@@ -262,6 +263,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
       restartInterlude: _interludeRestartRequested,
     );
     _needsLyricTimelineSeek = false;
+    _previewLine.value = state.currentLine;
     _interludeRestartRequested = false;
     _interludePresence.update(
       state.interlude,
@@ -404,6 +406,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _clock.lyricPosition.removeListener(_onLyricTick);
     _clock.dispose();
     _activeLine.dispose();
+    _previewLine.dispose();
     _controlsPlaying?.cancel();
     _controls.removeListener(_onControlsChanged);
     _controls.dispose();
@@ -426,6 +429,7 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
     _manualExitTimer?.cancel();
     _manualMode = false;
     _activeLine.value = -1;
+    _previewLine.value = -1;
     _controls.activity();
     setState(() {
       _loadingLyric = track != null;
@@ -970,15 +974,15 @@ class _PlayerPageState extends State<PlayerPage> with TickerProviderStateMixin {
 
   Widget _coverLyricPreview({required bool compact}) =>
       ValueListenableBuilder<int>(
-        valueListenable: _activeLine,
+        valueListenable: _previewLine,
         builder: (context, active, _) {
           if (_groups.isEmpty) return const SizedBox.shrink();
-          final index = active.clamp(0, _groups.length - 1);
+          final index = active.clamp(0, _lines.length - 1);
           return MiniLyricPreview(
             key: const ValueKey('player-cover-lyric-preview'),
             onTap: () => setState(() => _showLyrics = true),
             lines: _lines,
-            lineIndex: _groups[index].main,
+            lineIndex: index,
             position: _clock.lyricPosition,
             active: active >= 0,
             nonDynamic: _nativeTimeline.isNonDynamic,

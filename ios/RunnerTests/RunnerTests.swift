@@ -333,6 +333,7 @@ class RunnerTests: XCTestCase {
     "baka_last_error",
     "baka_lyric_background_motion",
     "baka_lyric_edge_blur",
+    "baka_lyric_follow_current_line",
     "baka_lyric_follow_frame",
     "baka_lyric_follow_free",
     "baka_lyric_follow_new",

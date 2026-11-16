@@ -26,6 +26,30 @@ struct Follow {
 }
 
 impl Follow {
+    // A single-line surface follows the newest singing main group, independent
+    // of the buffered scroll anchor. Background members never replace it.
+    fn current_line(&self) -> i32 {
+        let Some(time) = self.last_time else {
+            return -1;
+        };
+        let latest = |hot_only: bool| {
+            self.groups
+                .iter()
+                .enumerate()
+                .filter(|(index, group)| group.start <= time && (!hot_only || self.hot[*index]))
+                .max_by(|(_, a), (_, b)| {
+                    a.start
+                        .total_cmp(&b.start)
+                        .then_with(|| b.main.cmp(&a.main))
+                })
+                .map(|(_, group)| group.main)
+        };
+        latest(true)
+            .or_else(|| latest(false))
+            .or_else(|| self.groups.first().map(|group| group.main))
+            .map_or(-1, |main| main as i32)
+    }
+
     fn new(rows: &[[f64; 4]], mapping: &mut [i32]) -> Self {
         let mut groups: Vec<Group> = Vec::new();
         for (index, row) in rows.iter().enumerate() {
@@ -171,6 +195,14 @@ pub unsafe extern "C" fn baka_lyric_follow_new(
     }
     let mapping = unsafe { std::slice::from_raw_parts_mut(mapping, count * 2) };
     Box::into_raw(Box::new(Follow::new(rows, mapping))).cast::<u8>()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn baka_lyric_follow_current_line(handle: *const u8) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    unsafe { &*handle.cast::<Follow>() }.current_line()
 }
 
 #[unsafe(no_mangle)]
@@ -680,6 +712,35 @@ mod tests {
         assert_eq!(incoming.0, 1);
         assert_eq!(incoming.1, [0, 3, 3]);
         assert_eq!(frame(&mut state, 1.2, false).0, 2);
+    }
+    #[test]
+    fn single_line_selection_ignores_buffered_anchor_and_backgrounds() {
+        let mut state = timeline(&[
+            [1., 4., 0., 1.],
+            [2., 5., 0., 2.],
+            [3., 8., 1., 3.],
+            [9., 10., 0., 9.],
+        ]);
+        assert_eq!(state.current_line(), -1);
+        frame(&mut state, 0., false);
+        assert_eq!(state.current_line(), 0);
+        frame(&mut state, 1., false);
+        assert_eq!(frame(&mut state, 2., false).0, 0);
+        assert_eq!(state.current_line(), 1);
+        frame(&mut state, 3., false);
+        assert_eq!(state.current_line(), 1);
+        assert_eq!(frame(&mut state, 4., false).0, 0);
+        assert_eq!(state.current_line(), 1);
+        frame(&mut state, 6., true);
+        assert_eq!(state.current_line(), 1);
+        frame(&mut state, 9., false);
+        assert_eq!(state.current_line(), 3);
+        frame(&mut state, 1.5, true);
+        assert_eq!(state.current_line(), 0);
+        assert_eq!(
+            unsafe { baka_lyric_follow_current_line(std::ptr::null()) },
+            -1
+        );
     }
     #[test]
     fn seeks_clear_buffers_and_pick_upcoming_groups_in_gaps() {

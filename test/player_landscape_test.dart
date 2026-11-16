@@ -1059,6 +1059,62 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
     },
   );
 
+  testWidgets(
+    'real preview advances while the full-page overlap stays buffered',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      PlayerCoverSettings.instance.value = PlayerCoverStyle.immersive;
+      PlayerService.instance.currentTrack.value = Track(
+        platform: track.platform,
+        id: 98,
+        title: 'Overlapping fixture',
+        raw: {
+          'lyric':
+              '[1000,4000]Previous(1000,4000)\n[3000,4000]Current(3000,4000)',
+        },
+      );
+      addTearDown(() {
+        PlayerService.instance.currentTrack.value = track;
+        PlayerCoverSettings.instance.value = PlayerCoverStyle.classic;
+      });
+      for (final size in [const Size(390, 844), const Size(844, 390)]) {
+        await mount(tester, size);
+        final preview = find.byType(MiniLyricPreview);
+        final clock = tester
+            .widget<LyricLineTile>(
+              find.byType(LyricLineTile, skipOffstage: false).first,
+            )
+            .clock;
+        final positions = StreamController<Duration>(sync: true);
+        final playing = StreamController<bool>(sync: true);
+        addTearDown(() async {
+          await positions.close();
+          await playing.close();
+        });
+        clock.bind(
+          initialPosition: const Duration(seconds: 1),
+          positionStream: positions.stream,
+          playingStream: playing.stream,
+        );
+        await tester.pump();
+        expect(tester.widget<MiniLyricPreview>(preview).lineIndex, 0);
+        for (final seconds in [2, 3, 4, 5]) {
+          positions.add(Duration(seconds: seconds));
+          await tester.pump();
+          expect(
+            tester.widget<MiniLyricPreview>(preview).lineIndex,
+            seconds < 3 ? 0 : 1,
+          );
+        }
+        positions.add(const Duration(seconds: 2));
+        await tester.pump();
+        expect(tester.widget<MiniLyricPreview>(preview).lineIndex, 0);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
+
   testWidgets('immersive preview receives native intro and interlude states', (
     tester,
   ) async {
