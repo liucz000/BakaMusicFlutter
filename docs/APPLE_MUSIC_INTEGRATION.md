@@ -1,0 +1,127 @@
+# Apple Music / Temari 原生集成方案
+
+日期：2026-11-16。范围：客户端方案设计 + 外部插件仓库接口实现。
+本次没有接入客户端原生播放，不宣称 AAC/ALAC 已可播放；Android 优先，Apple 平台另行评估。
+这不是本地音乐 P0 的新增前置项，不改变本地文件直读政策或既有本地 P0 顺序。
+
+## 依据与现状
+
+| 依据 | 精确位置/版本 | 已确认 |
+| --- | --- | --- |
+| Temari 本地源码 | `../Temari`，85c67622adb339142a1dc22841a09e0b81373694，Cargo 0.3.1 | Rust 标准库实现、无第三方依赖；template_from_json + rounds::decrypt |
+| kunyin | `../kunyin`，a76f2f353be1508bc92ac68654a27885709c0dbe | platform/am 下 HLS、初始化段、索引、虚拟 MP4、Temari 模板调度；PlayerViewModel 的 AAC/ALAC 分流 |
+| 歌词参考 | `D:/Downloads/apple-music-lyrics.js`，导出版本 1.0.0 | TTML 原文交给宿主，不移植其独立 token/第三方 API 路由 |
+| 已有解码 | `rust/crates/baka-proxy/src/local_alac.rs` | Symphonia 0.6.1 的 ALAC/isomp4 已启用，本地可 seek FD → PCM/WAV |
+| 已有桥接 | baka-ffi/src/local_alac_jni.rs、third_party/just_audio/android/.../BakaAlacDataSource.java | 原始本地文件描述符入口，不可直接用于网络 HLS |
+| 已有代理 | baka-proxy/src/lib.rs、baka-ffi/src/playback.rs、plugin_call.rs | 只按 ekey/cek 识别加密源；普通取流在分流前要求顶层 url |
+
+以上是源码观察，不是参考应用运行或当前设备播放证明。
+Temari 与 kunyin 保留 MIT 许可/版权；复用代码前记录对应源文件及版本。
+
+## 职责边界
+
+插件负责所有音源业务 HTTP：搜索、专辑、歌手、歌词、取流、解密模板 API。
+`../baka-plugins/plugins/am.js` 是通用模板；音源地址、鉴权与适配由分发端注入。
+客户端不硬编码 c.wwwweb.top、不保存音源账号、不实现备用搜索/歌词业务。
+
+Rust 负责 HLS/MP4 解析、Range 音频下载、Temari 解密、ALAC 解码、seek、会话缓存和取消。
+Flutter 复用原播放器/歌词 UI，只接收可播放的本机代理地址、时长和用户可理解的错误。
+不引入 JS/WASM 解密、FFmpeg 或 kunyin 的第二套 ALAC 解码器。
+
+```mermaid
+flowchart TD
+  A[插件 getMediaSource] --> B[原生识别 apple-hls v1]
+  B --> C[下载清单与初始化段 / 构建样本索引]
+  C --> D[所属插件 getAppleMusicKey]
+  D --> E[Temari 模板 / 分片样本解密]
+  E --> F{实际编码}
+  F -->|AAC| G[虚拟 M4A]
+  F -->|ALAC| H[已有 Symphonia 解码核心 / 虚拟 WAV]
+  G --> I[本机 MediaProxy / Range]
+  H --> I
+  I --> J[just_audio / Media3]
+```
+
+## 插件与宿主协议
+
+规范及 HTTP 合约见 `../baka-plugins/docs/APPLE_MUSIC.md`。
+`getMediaSource` 返回 type=apple-hls、quality、可选 expiresAt，
+appleMusic={version:1,playlistUrl,adamId,keyEndpoint,codec,audioGroup}。
+不含顶层 url；旧版按无可用源失败，避免将加密 HLS 标成普通音频。
+首个客户端改动必须在 playback.rs 的 URL 校验之前识别此描述，且 plugin_call.rs
+直接 getMediaSource 和下载入口要一致处理。未知版本明确失败，不落回普通 URL。
+
+Key callback 只从当前 provider 的已注册实例调用 `getAppleMusicKey`，
+参数 {adamId,uri,keyEndpoint}，得到原始模板 JSON。
+仅在取流 promise 已结束后调用，不在 QuickJS 锁内回调同一实例，避免死锁。
+以 WorkspaceRequestGuard 和播放请求 token 约束实例归属、账号配置版本和会话寿命。
+remove/reload、切工作区、停止或下一首后，旧模板和异步结果不得再发布。
+插件不可在 descriptor 指定别的 provider、任意 JS 入口或注入客户端请求头。
+
+## 原生模块与实现顺序
+
+1. 固定依赖与协议：将 Temari 以保留许可的 vendored Rust crate 加入 workspace，
+   基于上表提交固定源码；正式构建不得引用开发机 `D:/Github/Music/Temari` 绝对路径。
+   rlib 静态链接到已有 baka 原生库，不增加 Temari JNI/.so。定义 AppleHlsDescriptorV1，
+   加入严格解析、未知版本、不可用编码错误和代理分流；保留现有 ekey/cek 回归。
+2. `baka-proxy/src/apple/`：拆为 playlist、mp4、index、decrypt、reader、session；
+   基于 kunyin 移植行为，Rust 解析版本以本地 fixture 验证。新增异步 key-provider trait，
+   由 baka-ffi 实现插件回调；proxy 不依赖某家后端或业务字段。
+3. AAC 先闭环：解析媒体清单、EXT-X-MAP、BYTERANGE、KEY 切换和相对 URL，
+   拒绝直播/未支持 master 或编码组合并明确错误；需要 master 支持时明确选择目标变体，
+   不把 master 当媒体清单继续解析。解析 moov/trex/tfhd/tfdt/trun/senc 的实际样本与子样本范围，
+   保留明文范围，只解密受保护样本；重建正常 moov/mdat 表，输出可 Range 的虚拟 M4A。
+4. ALAC 复用：从 local_alac.rs 提取与文件来源无关的解码/PCM/WAV 核心，
+   本地 OriginalFile/FD 包装保持原行为。新增网络 ApplePacketSource 或可 seek MediaSource，
+   将解密后的 ALAC 包和真实 codec config 交给同一 Symphonia decoder。
+   优先包级输入以免重复网络读；验证 reset/seek 初始化、bit depth、sample rate、channels，
+   不能仅按 flac/hires 标签选择解码器。不得更改本地源为复制到缓存的路径。
+5. 接回现有播放与歌词：代理消化 descriptor 后才返回本机 url、空上游鉴权头、实际媒体信息。
+   使用当前 Rust TTML/富歌词解析和 vocal/timeline 规则，JS 不降级排版或时间。
+   `chroma/chase` 及 translation/romanization 补充字段须验证当前宿主是否消费，缺口单独列清。
+
+## 流式读取、seek 与生命周期
+
+- 先读取索引所需范围，不能等整首下载完成才能起播；为每个 box/sample/index 设置长度上限，
+  对范围、加法溢出、畸形 sample count 和 Temari 模板长度做验证，避免不可信输入触发 panic/OOM。
+  Temari 原始 template parser 有简化 JSON 处理；宿主先用 serde 校验、大小限制后再转换，
+  不以未经验证的字符串直接进入含断言的辅助加载函数。
+- 按 (session,keyUri) 合并模板请求，解密分片 LRU 暂定 24 MiB；合并相同在途 Range，
+  阻塞解密/解码在 spawn_blocking 上，限制并行数并检查取消。
+  逐包 PCM 缓存而不是缓存全曲 PCM；模板随会话释放，不持久化到歌曲/日志。
+- seek 按样本时间索引定位分片/包，解码后丢弃前导帧，按请求的 WAV 字节位置精确输出；
+  覆盖 AAC priming、ALAC 时标换算、最后不足一包和首尾边界；大于 RIFF 上限不能截断长度，
+  必须选 RF64 支持或明确拒绝该输出路径。
+- 代理校验 Range/Content-Range、EOF、短响应和源变化；音频请求不携带插件 API Key，
+  沿用工作区网络守卫、超时和重定向规则。代理会话使用随机令牌，撤销后不可继续读取。
+- URL/模板鉴权失效最多刷新一次，通过所属插件重新取流；核对歌曲/编码/采样参数后重建会话，
+  无法保持参数时安全重新准备，不能将两种质量的数据拼接；普通网络重试单独限次。
+- 第一阶段仅会话内缓存；现有下载器不得直接存储加密 m3u8 并报告成功。
+  播放闭环之前下载明确不支持；后续共享解密读取器写 M4A，不以解密成功宣称下载可播放。
+
+## 验收与体积
+
+| 阶段 | 必须通过 | 当前状态 |
+| --- | --- | --- |
+| 插件 | 分发注入、搜索分页、专辑全部页、歌手作品、原始 TTML、媒体描述和 key 回调、无凭据泄露 | mock 合约已实现；真实 API 待联调 |
+| Rust 协议 | 旧 ekey/cek 不回归；新旧宿主可预期失败；未知版本/越界明确拒绝 | 待实现 |
+| 解密 | Temari 对照向量；公开分片/多 key/subsample；逐包输出与参考一致 | 待实现 |
+| 播放 | AAC + 16/24-bit ALAC、不同采样率，PCM 与可信解码参考一致；真实起播、暂停/切歌/seek | 待实现 |
+| 稳定性 | 短读、超时、过期刷新、取消、工作区切换、移除插件、无死锁与残留会话 | 待实现 |
+| 歌词 | TTML 翻译/罗马音/双声部/背景声/时间轴和封面滑动复用 | 待设备验证 |
+| Android | arm64 release APK，仅 arm64 库；真实设备音频与前后台证据 | 待实现后验证 |
+
+构建使用 D:/flutter，APK 默认 `--target-platform android-arm64 --split-per-abi`。
+比较同一提交基线、相同 release 配置的 APK 总大小、压缩后 native entries 与库未压缩大小；
+复用 ALAC/HTTP/MP4 能力，预计新增主要为 Temari 与解析适配。
+kunyin 的 arm64 libtemari.so 为 690288 字节，仅是参考，不能当作本项目最终 APK 增量。
+集成后再给体积结论，不把此前 0.5–1.5 MB 估算当测量值。
+
+## 本次交付记录
+
+仅新增本方案与插件仓库的通用 am.js、ikun 注入、订阅/页面配置及 mock 测试。
+没有修改现有 Rust 播放器或本地 ALAC，未导入整个 kunyin、未引入 FFmpeg、未构建新 APK。
+下一步按上述 1→5 实施客户端；真实接口联调需要有效音源 Key，但不应把它写进仓库或文档。
+插件验证：`npm test` 142 项，109 通过、33 跳过、0 失败（AM 9 项通过）；
+`node --check plugins/am.js`、插件仓库 `git diff --check` 通过。
+安全扫描新增插件无发现；未执行客户端构建或设备测试，因为本次客户端只有方案文档。
