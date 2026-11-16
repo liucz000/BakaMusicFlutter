@@ -1,0 +1,146 @@
+import 'dart:async';
+
+import 'package:baka_music/data/lyric/lyric_line.dart';
+import 'package:baka_music/data/model/models.dart';
+import 'package:baka_music/features/search/lyric_search_result.dart';
+import 'package:baka_music/rust/bridge.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Track candidate(int id) => Track(
+  platform: 'KG',
+  id: id,
+  title: '親親表哥 / A long alternative version of this song',
+  artists: ['罗大佑'],
+  durationMs: 291000,
+  raw: const {'language': '粤语'},
+);
+
+LyricText lyrics({bool word = true}) => LyricText(
+  rawLrc: '[00:01.00]Hello',
+  parsedLines: [
+    LyricLine(
+      startTime: const Duration(seconds: 1),
+      text: 'Hello',
+      translation: word ? '你好' : null,
+      romanization: word ? 'hello' : null,
+      words: word
+          ? [
+              LyricWord(
+                startTime: const Duration(seconds: 1),
+                duration: const Duration(seconds: 1),
+                text: 'Hello',
+              ),
+            ]
+          : null,
+    ),
+  ],
+);
+
+void main() {
+  test(
+    'probes limit concurrency, reuse reads and discard queued work on close',
+    () async {
+      final pending = <Completer<LyricText>>[];
+      final probes = LyricSearchProbes((_) {
+        final result = Completer<LyricText>();
+        pending.add(result);
+        return result.future;
+      });
+      final tracks = List.generate(6, candidate);
+      final results = tracks.map(probes.load).toList();
+      expect(identical(results.first, probes.load(tracks.first)), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(pending, hasLength(3));
+      probes.dispose();
+      for (final result in pending) {
+        result.complete(lyrics());
+      }
+      expect((await Future.wait(results)).whereType<LyricText>(), hasLength(3));
+      expect(pending, hasLength(3));
+    },
+  );
+
+  for (final brightness in Brightness.values) {
+    for (final width in [320.0, 900.0]) {
+      testWidgets('features wrap at $width in $brightness with large text', (
+        tester,
+      ) async {
+        tester.view.reset();
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final probes = LyricSearchProbes((_) async => lyrics());
+        addTearDown(probes.dispose);
+        var selected = false;
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              theme: ThemeData(brightness: brightness),
+              home: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(1.6)),
+                child: Scaffold(
+                  body: ListView(
+                    children: [
+                      LyricSearchResult(
+                        track: candidate(1),
+                        probes: probes,
+                        onTap: () => selected = true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('粤语 · 4:51'), findsOneWidget);
+        for (final label in ['逐字', '翻译', '罗马音']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text(candidate(1).title));
+        expect(selected, isTrue);
+      });
+    }
+  }
+
+  testWidgets('failed probes retry and show confirmed missing features', (
+    tester,
+  ) async {
+    var calls = 0;
+    final pending = Completer<LyricText>();
+    final probes = LyricSearchProbes((_) {
+      calls++;
+      return calls == 1 ? pending.future : Future.value(lyrics(word: false));
+    });
+    addTearDown(probes.dispose);
+    await tester.pumpWidget(
+      MiuixSystemTheme(
+        child: MaterialApp(
+          home: Scaffold(
+            body: LyricSearchResult(
+              track: candidate(1),
+              probes: probes,
+              onTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('正在读取歌词类型…'), findsOneWidget);
+    expect(find.text('无翻译'), findsNothing);
+    pending.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('类型读取失败，点击重试'));
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    for (final label in ['逐行', '无翻译', '无罗马音']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+}

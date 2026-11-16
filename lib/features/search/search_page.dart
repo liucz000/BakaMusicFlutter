@@ -28,6 +28,7 @@ import '../../widgets/track_actions.dart';
 import '../collections/collection_page.dart';
 import '../plugins/plugins_page.dart';
 import 'search_tabs.dart';
+import 'lyric_search_result.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({
@@ -102,6 +103,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _lyricProbes.dispose();
     _generation++;
     _hotGeneration++;
     _requests.dispose();
@@ -583,18 +585,18 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  late final _lyricProbes = LyricSearchProbes(
+    (track) => _bridge.getLyric(track, useAssociatedSource: false),
+  );
+
   Widget _result(int index) {
     if (widget.selectLyric) {
       final track = _tracks[index];
-      return MiuixBasicComponent(
-        title: track.title,
-        summary: track.artists.join(' / '),
-        startAction: Padding(
-          padding: EdgeInsets.only(right: 16),
-          child: TrackArtwork(url: track.artwork, size: 88),
-        ),
-        endActions: const [Icon(Icons.check_circle_outline_rounded)],
-        onClick: () async {
+      return LyricSearchResult(
+        key: ObjectKey(track),
+        track: track,
+        probes: _lyricProbes,
+        onTap: () async {
           if (_selectingCover) return;
           _selectingCover = true;
           try {

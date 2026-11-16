@@ -1232,5 +1232,14 @@
   "其他音频输出": "Other audio output",
   "AirPlay": "AirPlay",
   "复制导入音乐": "Copy music into app",
-  "选择音乐文件并复制到应用内，占用额外空间；原文件保持不变": "Select music files to copy into the app. Uses additional storage; originals stay unchanged."
+  "选择音乐文件并复制到应用内，占用额外空间；原文件保持不变": "Select music files to copy into the app. Uses additional storage; originals stay unchanged.",
+  "语种未知": "Unknown language",
+  "正在读取歌词类型…": "Checking lyric features…",
+  "类型读取失败，点击重试": "Could not check features. Tap to retry",
+  "暂无可用歌词": "No lyrics available",
+  "逐行": "Line synced",
+  "纯文本": "Plain text",
+  "无翻译": "No translation",
+  "无罗马音": "No romanization",
+  "逐字罗马音": "Word-synced romanization"
 }
