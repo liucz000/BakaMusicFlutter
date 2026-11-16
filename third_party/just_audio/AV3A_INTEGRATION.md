@@ -29,16 +29,18 @@ Long seeks are not constant-time random-access decoding.
 
 ## Build
 
-Provide compatible assets you are entitled to use, then stage them locally:
+The required `model.bin`, `lsf.bin` and checksum manifest are versioned under
+`android/app/src/main/assets/av3a/`. A clean checkout includes the assets needed
+for local and GitHub Actions builds; no separate download or staging is required.
+To update the assets from a compatible source directory:
 
 ```sh
 python scripts/prepare-av3a-assets.py --source PATH_TO_ASSETS
 ```
 
-The source directory must contain `model.bin` and `lsf.bin`. The staged files
-live under ignored `android/app/src/main/assets/av3a/` and enter the APK;
-they are not committed to this repository. Gradle rejects missing assets and
-native libraries without the required decoder/extractor JNI exports.
+The source directory must contain `model.bin` and `lsf.bin`. Commit both updated
+files and the generated `assets.json` together. Gradle rejects missing assets
+and native libraries without the required decoder/extractor JNI exports.
 
 `scripts/build-plugin-android.ps1` builds ARM64 by default. Use `-Targets` to
 explicitly build another installed Rust target. Manual Flutter test APKs use

@@ -1,6 +1,5 @@
 # Miscellaneous
 /.local/
-/android/app/src/main/assets/av3a/
 /android/app/src/androidTest/assets/av3a/
 /signing/
 /android/key.properties

@@ -1,4 +1,4 @@
-"""Stage caller-provided AV3A assets for the Android APK; never add them to Git."""
+"""Update the versioned AV3A assets and checksum manifest for the Android APK."""
 import argparse
 import hashlib
 import json
@@ -30,7 +30,7 @@ def main():
         name: {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
         for name, data in assets.items()
     }, indent=2) + '\n', encoding='utf-8')
-    print('Staged AV3A model and LSF codebook in ignored Android assets')
+    print('Updated versioned AV3A model, LSF codebook and checksum manifest')
 
 
 if __name__ == '__main__':
