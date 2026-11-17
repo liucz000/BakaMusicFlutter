@@ -40,10 +40,11 @@ class MainActivity : AudioServiceActivity() {
     private var pendingSourceFile: File? = null
     private var pendingExportName: String? = null
 
-    // Use the window's texture composition path for Android containers where
-    // a separate SurfaceView can remain black after returning from Home.
-    // Apply consistently: containers may mask the host manufacturer/model.
-    override fun getRenderMode(): RenderMode = RenderMode.texture
+    // SurfaceView is the ordinary high-performance path. The old container
+    // workaround is opt-in at build time; choose before FlutterView creation,
+    // without recreating the shared audio engine on background/foreground.
+    override fun getRenderMode(): RenderMode =
+        if (BuildConfig.BAKA_TEXTURE_RENDERING) RenderMode.texture else super.getRenderMode()
 
     // Flutter invokes this only after its route stack has handled Back.
     // Keep the task/engine alive on older Android and Android containers too.

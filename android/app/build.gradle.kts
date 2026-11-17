@@ -35,10 +35,21 @@ val hasReleaseSigning =
     listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
         .all { !it.isNullOrBlank() }
 
+// Normal Android uses SurfaceView. Keep the old TextureView workaround available
+// explicitly for affected containers, without guessing from manufacturer/model.
+val mainRenderMode = providers.gradleProperty("bakaMainRenderMode").getOrElse("surface")
+require(mainRenderMode in setOf("surface", "texture")) {
+    "bakaMainRenderMode must be surface or texture (was '$mainRenderMode')."
+}
+
 android {
     namespace = "cc.baka.music"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -51,6 +62,7 @@ android {
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        buildConfigField("boolean", "BAKA_TEXTURE_RENDERING", (mainRenderMode == "texture").toString())
         testInstrumentationRunner = providers.gradleProperty("bakaInstrumentationRunner")
             .getOrElse("cc.baka.music.OriginalSourceRecoveryInstrumentation")
 

@@ -145,3 +145,67 @@ Validation in this commit:
 No Android/iOS device latency, visual or power measurement accompanies this
 cache change. The native library used for host integration retains the original
 user's uncommitted Live PV edits, which are excluded from both commits.
+
+## Android main-window render mode (2026-11-17)
+
+The ordinary Android build now uses Flutter's default render mode (SurfaceView
+for the opaque main Activity). Previously MainActivity forced TextureView on
+every device to work around a reported Zhuo Yi Tong resume black screen. The
+affected-container root cause and the workaround's success were not verified.
+Flutter documents SurfaceView as its preferred performance path; this change
+does not by itself establish an FPS improvement or fix the container report.
+
+The old main-window path remains available through the Gradle property
+`bakaMainRenderMode=texture`. Accepted values are `surface` (the default) and
+`texture`; other values fail configuration. Gradle generates a native boolean
+BuildConfig constant so the mode is selected before FlutterView creation.
+There is no device-brand detection, resume timer, Activity/engine recreation,
+or change to the separate desktop-lyrics overlay, blur effects or navigation.
+
+Ordinary arm64 release build in PowerShell, using the configured release key:
+
+```powershell
+$env:ORG_GRADLE_PROJECT_bakaMainRenderMode = 'surface'
+& D:/flutter/bin/flutter.bat build apk --release --target-platform android-arm64 --split-per-abi
+Remove-Item Env:ORG_GRADLE_PROJECT_bakaMainRenderMode
+```
+
+For a container compatibility build, set that environment variable to `texture`
+instead. This is a Gradle property, not a Dart define. Keep the signing identity
+and app data when switching builds; uninstalling is unnecessary. A Settings
+switch is not part of this change. Both variants still need the same device
+acceptance: Home/launcher, root Back, recents, notification entry, background
+playback, lock/unlock, lyrics and MV, including the affected container.
+
+Validation in this commit (Windows, shared Flutter 3.47.7 / Dart 3.13.5):
+
+- `flutter test --no-pub test/app_page_transitions_test.dart
+  test/secondary_navigation_test.dart
+  test/adaptive_detail_workspace_transition_test.dart`: 24 passed.
+- `:app:compileDebugKotlin -Ptarget-platform=android-arm64
+  -PbakaMainRenderMode=texture`: passed. Generated BuildConfig enables Texture;
+  JVM bytecode for MainActivity returns `RenderMode.texture`.
+- `:app:generateReleaseBuildConfig -Ptarget-platform=android-arm64` without a
+  render-mode property: passed, generating `BAKA_TEXTURE_RENDERING=false`.
+  Release MainActivity bytecode calls its superclass's default render mode.
+- `gradlew help -PbakaMainRenderMode=invalid`: rejected with the expected
+  configuration error rather than silently building an unintended mode.
+- `scripts/build-plugin-android.ps1 -Targets aarch64-linux-android`: passed,
+  rebuilding the current Rust arm64 release library with default features.
+  The packaged input and Cargo output have matching SHA-256 checksums.
+
+- `flutter build apk --release --no-pub --target-platform android-arm64
+  --split-per-abi --obfuscate --split-debug-info <archive>/dart-symbols` with
+  `ORG_GRADLE_PROJECT_bakaMainRenderMode=surface`: passed. The ordinary APK is
+  version 0.5.0 (5000), 23,057,245 bytes, with Dart symbols archived separately.
+  Existing Gradle/Kotlin deprecation warnings remain.
+- `apksigner verify --verbose`: passed, v2/v3 signatures valid, one signer.
+  `apkanalyzer manifest debuggable`: false. `aapt2 dump badging` reports only
+  `arm64-v8a`. ZIP inspection additionally checks that all five packaged `.so`
+  files are ELF64/AArch64 and required app/Flutter/Rust libraries are present.
+- ZIP CRC validation, `scripts/check-apk-compression.py` and `git diff --check`:
+  passed. APK, SHA-256 checksum, Dart symbols and available R8/native symbol
+  outputs are archived under ignored `artifacts/release/`.
+
+No device installation or frame-time comparison accompanies this build; Zhuo Yi
+Tong resume acceptance and a measured smoothness improvement remain unverified.
