@@ -208,24 +208,39 @@ fn ladder(preferred: &str) -> Vec<String> {
             .collect(),
     }
 }
-fn qualities(track: &Value, provider: &Value, lx: Option<(&Value, &str)>) -> Vec<String> {
+fn qualities(
+    track: &Value,
+    provider: &Value,
+    lx: Option<(&Value, &str)>,
+    preferred: &str,
+) -> Vec<String> {
     if let Some((lx, source)) = lx {
         return strings(&lx["sources"][source]["qualities"]);
     }
-    if let Some(map) = track["qualities"].as_object().filter(|map| !map.is_empty()) {
-        return map.keys().cloned().collect();
-    }
-    if let Some(map) = track["source"].as_object() {
-        let keys: Vec<_> = map
+    let supported = strings(&provider["supportedQualities"]);
+    let mut available: Vec<_> = track["qualities"]
+        .as_object()
+        .filter(|map| !map.is_empty())
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default();
+    if available.is_empty()
+        && let Some(map) = track["source"].as_object()
+    {
+        available = map
             .iter()
             .filter(|(_, v)| !v["url"].is_null() || !v["size"].is_null())
             .map(|(k, _)| k.clone())
             .collect();
-        if !keys.is_empty() {
-            return keys;
-        }
     }
-    strings(&provider["supportedQualities"])
+    if !available.is_empty() {
+        if supported.iter().any(|quality| quality == preferred)
+            && !available.iter().any(|quality| quality == preferred)
+        {
+            available.push(preferred.to_owned());
+        }
+        return available;
+    }
+    supported
 }
 fn duration(track: &Value) -> Option<f64> {
     baka_core::duration_ms_from_metadata(track).map(|milliseconds| milliseconds as f64)
@@ -388,7 +403,7 @@ impl Request<'_> {
             .as_ref()
             .zip(code)
             .filter(|(lx, code)| lx["kind"] == "lx" && lx["sources"][*code].is_object());
-        let allowed = qualities(&track, provider, route);
+        let allowed = qualities(&track, provider, route, &self.preferred);
         let mut last = "no supported quality at or below preference".to_owned();
         for quality in ladder(&self.preferred)
             .into_iter()
@@ -740,12 +755,26 @@ mod tests {
         assert_eq!(source_code("卍-QQ"), None);
         let lx = json!({"sources":{"tx":{"qualities":["320k"]}}});
         assert_eq!(
-            qualities(&json!({"qualities":{"master":{}}}), &p, Some((&lx, "tx"))),
+            qualities(
+                &json!({"qualities":{"master":{}}}),
+                &p,
+                Some((&lx, "tx")),
+                "master"
+            ),
             ["320k"]
         );
         assert_eq!(
-            qualities(&json!({"source":{"hires":{"size":42}}}), &p, None),
+            qualities(&json!({"source":{"hires":{"size":42}}}), &p, None, "hires"),
             ["hires"]
+        );
+        assert_eq!(
+            qualities(
+                &json!({"source":{"128k":{"url":"https://example.test/audio"}}}),
+                &p,
+                None,
+                "flac"
+            ),
+            ["128k", "flac"]
         );
     }
 }

@@ -65,6 +65,44 @@ fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
 }
 
 #[test]
+fn playback_attempts_supported_preferred_quality_missing_from_search_results() {
+    let script = r#"let requested=[]; module.exports={platform:'Test',
+        supportedQualities:['128k','hires','atmos','atmos_plus'],
+        getMediaSource:async(t,q)=>{
+            requested.push(q);
+            if(q!==t.expected) throw Error('quality unavailable');
+            return {url:'https://example.test/'+q,quality:q};
+        }, requested:()=>requested};"#;
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    for quality in ["hires", "atmos", "atmos_plus"] {
+        let resolved = call(
+            engine,
+            "__playbackResolve",
+            json!([{
+                "platform":"test",
+                "track":{"id":quality,"expected":quality,"qualities":{"128k":{}}},
+                "preferred":quality,
+                "fallback":false
+            }]),
+        );
+        assert_eq!(resolved["requestedQuality"], quality);
+        assert_eq!(resolved["quality"], quality);
+        assert_eq!(
+            resolved["source"]["url"],
+            format!("https://example.test/{quality}")
+        );
+    }
+    assert_eq!(
+        call(engine, "requested", json!([])),
+        json!(["hires", "atmos", "atmos_plus"])
+    );
+    unsafe { baka_engine_free(engine) };
+}
+
+#[test]
 fn superseding_playback_closes_plugin_http_and_allows_the_next_selection() {
     use std::io::{Read, Write};
     let script = r#"const axios=require('axios');module.exports={platform:'Test',supportedQualities:['128k'],
