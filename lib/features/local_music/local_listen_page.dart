@@ -32,6 +32,7 @@ class LocalListenPage extends StatefulWidget {
     required this.onPlay,
     this.upgradeNotice,
     this.onPlayQueue,
+    this.deviceScan = false,
   });
 
   final Future<void> Function(List<Track>)? onPlayQueue;
@@ -39,6 +40,7 @@ class LocalListenPage extends StatefulWidget {
   final Future<LocalMusicSession> session;
   final VoidCallback onOpenLibrary, onSearchLibrary;
   final Future<void> Function() onAddDirectory;
+  final bool deviceScan;
   final Future<void> Function(LocalMusicSession session, Track track) onPlay;
 
   @override
@@ -344,7 +346,9 @@ class _LocalListenPageState extends State<LocalListenPage> {
                                 Icons.create_new_folder_outlined,
                                 size: 20,
                               ),
-                              label: Text(tr('添加音乐目录')),
+                              label: Text(
+                                tr(widget.deviceScan ? '扫描设备音乐' : '添加音乐目录'),
+                              ),
                             ),
                           ],
                         ),
@@ -550,7 +554,13 @@ class _LocalListenPageState extends State<LocalListenPage> {
     return HomeIntroSection(
       icon: empty ? Icons.library_music_outlined : null,
       title: tr(empty ? '让音乐住进来' : '随时，听点喜欢的。'),
-      summary: tr(hasTracks ? '从一首熟悉的歌开始。' : '选一个音乐文件夹，开始收藏你的声音。'),
+      summary: tr(
+        hasTracks
+            ? '从一首熟悉的歌开始。'
+            : widget.deviceScan
+            ? '扫描设备上的音乐，开始收藏你的声音。'
+            : '选一个音乐文件夹，开始收藏你的声音。',
+      ),
       action: hasTracks
           ? _browseLibraryButton(context, primary: true)
           : _addDirectoryButton(context, primary: true),
@@ -578,12 +588,20 @@ class _LocalListenPageState extends State<LocalListenPage> {
                       const Icon(Icons.create_new_folder_outlined, size: 18),
                       const SizedBox(width: 8),
                     ],
-                    Text(tr(_addingDirectory ? '正在打开…' : '添加音乐目录')),
+                    Text(
+                      tr(
+                        _addingDirectory
+                            ? '正在打开…'
+                            : widget.deviceScan
+                            ? '扫描设备音乐'
+                            : '添加音乐目录',
+                      ),
+                    ),
                   ],
                 ),
               )
             : MiuixTextButton(
-                tr('添加音乐目录'),
+                tr(widget.deviceScan ? '扫描设备音乐' : '添加音乐目录'),
                 minHeight: 48,
                 onPressed: _addingDirectory ? null : _addDirectory,
               ),

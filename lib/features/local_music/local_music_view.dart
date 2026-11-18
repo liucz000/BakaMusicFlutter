@@ -27,6 +27,7 @@ class LocalMusicView extends StatefulWidget {
     required this.onChooseSource,
     required this.onPlay,
     this.onPlayQueue,
+    this.onScanDevice,
     this.searchRequest = 0,
     this.importLabel = '添加音乐目录',
     this.sourceLabel = '重新扫描当前目录',
@@ -39,6 +40,7 @@ class LocalMusicView extends StatefulWidget {
   final Future<void> Function() onChooseSource;
   final Future<void> Function(Track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function()? onScanDevice;
   @override
   State<LocalMusicView> createState() => _LocalMusicViewState();
 }
@@ -84,6 +86,7 @@ class _LocalMusicViewState extends State<LocalMusicView> {
       builder: (_) => LocalSourceManagementPage(
         session: session,
         onChooseDirectory: widget.onChooseDirectory,
+        onScanDevice: widget.onScanDevice,
         onSelect: (id) async {
           await session.selectSource(id);
           if (mounted && identical(session, widget.session)) {
@@ -144,11 +147,16 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 ),
               ),
               IconButton(
-                tooltip: tr('添加音乐目录'),
+                tooltip: tr(widget.onScanDevice != null ? '扫描设备音乐' : '添加音乐目录'),
                 onPressed: disabled
                     ? null
-                    : () => _run(widget.onChooseDirectory),
-                icon: const Icon(Icons.create_new_folder_outlined),
+                    : () =>
+                          _run(widget.onScanDevice ?? widget.onChooseDirectory),
+                icon: Icon(
+                  widget.onScanDevice != null
+                      ? Icons.search_rounded
+                      : Icons.create_new_folder_outlined,
+                ),
               ),
               BakaMenu<String>(
                 tooltip: tr('更多操作'),
@@ -156,11 +164,25 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 items: [
                   BakaMenuItem(
                     'add',
-                    tr(widget.importLabel),
+                    tr(
+                      widget.onScanDevice != null
+                          ? '扫描设备音乐'
+                          : widget.importLabel,
+                    ),
                     icon: Icons.add_rounded,
                   ),
+                  if (widget.onScanDevice != null)
+                    BakaMenuItem(
+                      'folder',
+                      tr('添加音乐目录'),
+                      icon: Icons.create_new_folder_outlined,
+                    ),
                   if (LocalMusicRuntime.supportsCopyImport)
-                    BakaMenuItem('copy', tr('复制导入音乐'), icon: Icons.file_copy_outlined),
+                    BakaMenuItem(
+                      'copy',
+                      tr('复制导入音乐'),
+                      icon: Icons.file_copy_outlined,
+                    ),
                   BakaMenuItem(
                     'scan',
                     tr(widget.sourceLabel),
@@ -175,6 +197,8 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                 ],
                 onSelected: (value) {
                   if (value == 'add') {
+                    _run(widget.onScanDevice ?? widget.onChooseDirectory);
+                  } else if (value == 'folder') {
                     _run(widget.onChooseDirectory);
                   } else if (value == 'copy') {
                     _run(() async {
@@ -184,8 +208,14 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                           title: Text(tr('复制导入音乐')),
                           content: Text(tr('选择音乐文件并复制到应用内，占用额外空间；原文件保持不变')),
                           actions: [
-                            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('取消'))),
-                            TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('继续'))),
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: Text(tr('取消')),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: Text(tr('继续')),
+                            ),
                           ],
                         ),
                       );
@@ -265,10 +295,12 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     const SizedBox(height: 8),
                     Text(
                       tr(
-                        selected.grantRef?.startsWith(
-                                  'android-original-document-v1:',
-                                ) ==
-                                true
+                        selected.kind == LocalSourceKind.mediaStore
+                            ? '请允许访问音频，然后重新扫描。音乐记录、收藏和歌单会保留。'
+                            : selected.grantRef?.startsWith(
+                                    'android-original-document-v1:',
+                                  ) ==
+                                  true
                             ? '请重新选择原音乐文件并允许访问。音乐记录、收藏和歌单会保留。'
                             : selected.availability ==
                                   LocalSourceAvailability.permissionRequired
@@ -279,10 +311,12 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                     const SizedBox(height: 8),
                     MiuixTextButton(
                       tr(
-                        selected.grantRef?.startsWith(
-                                  'android-original-document-v1:',
-                                ) ==
-                                true
+                        selected.kind == LocalSourceKind.mediaStore
+                            ? '扫描设备音乐'
+                            : selected.grantRef?.startsWith(
+                                    'android-original-document-v1:',
+                                  ) ==
+                                  true
                             ? '重新选择原文件'
                             : selected.availability ==
                                   LocalSourceAvailability.permissionRequired
@@ -293,7 +327,8 @@ class _LocalMusicViewState extends State<LocalMusicView> {
                       onPressed: disabled
                           ? null
                           : () => _run(
-                              selected.grantRef?.startsWith(
+                              selected.kind != LocalSourceKind.mediaStore &&
+                                      selected.grantRef?.startsWith(
                                             'android-original-document-v1:',
                                           ) !=
                                           true &&
@@ -360,7 +395,11 @@ class _LocalMusicViewState extends State<LocalMusicView> {
             const SizedBox(height: 8),
             Center(
               child: Text(
-                tr('添加一个音乐目录，就能在这里浏览和播放。'),
+                tr(
+                  widget.onScanDevice != null
+                      ? '查找设备上的音频，直接播放原文件'
+                      : '添加一个音乐目录，就能在这里浏览和播放。',
+                ),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -369,9 +408,14 @@ class _LocalMusicViewState extends State<LocalMusicView> {
               child: FilledButton.icon(
                 onPressed: disabled
                     ? null
-                    : () => _run(widget.onChooseDirectory),
+                    : () =>
+                          _run(widget.onScanDevice ?? widget.onChooseDirectory),
                 icon: const Icon(Icons.add_rounded),
-                label: Text(tr(widget.importLabel)),
+                label: Text(
+                  tr(
+                    widget.onScanDevice != null ? '扫描设备音乐' : widget.importLabel,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 12),

@@ -12,6 +12,7 @@ mod document_lyrics;
 mod document_tree;
 mod documents;
 mod lyrics;
+mod media_store;
 mod metadata;
 
 fn directory_scope(
@@ -111,6 +112,23 @@ enum Command {
         handle: String,
         uri: String,
         label: String,
+    },
+    MediaStoreStart {
+        handle: String,
+    },
+    MediaStoreOriginals {
+        handle: String,
+        source: String,
+        generation: String,
+        entries: Vec<media_store::Original>,
+    },
+    MediaStoreBatch {
+        handle: String,
+        source: String,
+        generation: String,
+        sequence: String,
+        entries: Vec<media_store::Input>,
+        complete: bool,
     },
     DocumentTreeBatch {
         handle: String,
@@ -478,6 +496,28 @@ impl Owner {
                     None => self.bind_document(&handle, &asset_id, documents::open_fd(fd)?),
                 }
             }
+            Command::MediaStoreStart { handle } => self.start_media_store(&handle),
+            Command::MediaStoreOriginals {
+                handle,
+                source,
+                generation,
+                entries,
+            } => self.record_media_store_originals(&handle, &source, &generation, entries),
+            Command::MediaStoreBatch {
+                handle,
+                source,
+                generation,
+                sequence,
+                entries,
+                complete,
+            } => self.import_media_store_batch(
+                &handle,
+                &source,
+                &generation,
+                &sequence,
+                entries,
+                complete,
+            ),
             Command::DocumentTreeStart { handle, uri, label } => {
                 self.start_document_tree(&handle, &uri, &label)
             }
@@ -546,11 +586,12 @@ impl Owner {
                 if !asset.available {
                     return Err("local_library_asset_unavailable".into());
                 }
-                if source.kind == "documentTree"
-                    && source.grant_ref.as_deref().is_some_and(|grant| {
-                        grant.starts_with(documents::GRANT_PREFIX)
-                            || grant.starts_with(document_tree::GRANT_PREFIX)
-                    })
+                if media_store::is_source(&source)
+                    || (source.kind == "documentTree"
+                        && source.grant_ref.as_deref().is_some_and(|grant| {
+                            grant.starts_with(documents::GRANT_PREFIX)
+                                || grant.starts_with(document_tree::GRANT_PREFIX)
+                        }))
                 {
                     return self.resolve_document(
                         &handle,
@@ -645,7 +686,7 @@ impl Owner {
                     if persistence == "failed" {
                         return Err("local_library_metadata_write_failed".into());
                     }
-                    return Ok(json!({"metadataPersistence":persistence}));
+                    return Ok(json!({"metadata":metadata,"metadataPersistence":persistence}));
                 }
                 let artwork = self
                     .artwork_cache

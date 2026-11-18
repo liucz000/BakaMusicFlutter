@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import '../rust/bridge.dart';
 import 'android_local_directory.dart';
 import 'android_document_tree.dart';
+import 'android_media_store.dart';
 import 'android_original_music.dart';
 import 'local_library_service.dart';
 import 'library_service.dart';
@@ -32,8 +33,9 @@ class AndroidLocalMusicRuntime {
       session.library.assetAccess = documents;
       final documentSource = await documents.restore();
       final treeSource = await AndroidDocumentTree().restore(session);
+      final mediaSource = await AndroidMediaStore().restore(session);
       await AndroidLocalDirectory().restore(session);
-      final selectedDocument = documentSource ?? treeSource;
+      final selectedDocument = mediaSource ?? documentSource ?? treeSource;
       if (session.selected == null && selectedDocument != null) {
         await session.selectSource(selectedDocument);
       }
@@ -135,6 +137,11 @@ class AndroidLocalMusicRuntime {
       AndroidDocumentTree().chooseAndScan(session);
 
   static Future<void> rescan(LocalMusicSession session) async {
+    if (session.selected == null ||
+        session.selected?.grantRef == LocalLibraryService.mediaStoreGrant) {
+      await AndroidMediaStore().scan(session);
+      return;
+    }
     if (await AndroidDocumentTree().rescan(session)) return;
     if (await AndroidOriginalMusicAccess(session.library).recover(session)) {
       return;

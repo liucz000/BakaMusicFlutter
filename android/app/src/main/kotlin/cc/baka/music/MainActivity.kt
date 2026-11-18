@@ -218,13 +218,7 @@ class MainActivity : AudioServiceActivity() {
             "pickDownloadDirectory", "pickLocalMusicDirectory" -> {
                 pendingResult = result
                 try {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        if (call.method == "pickDownloadDirectory") {
-                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                        }
-                        putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-                    }
+                    val intent = MusicDirectoryPicker.intent(write = call.method == "pickDownloadDirectory")
                     startActivityForResult(intent, REQUEST_PICK_DIRECTORY)
                 } catch (error: Exception) {
                     pendingResult = null

@@ -608,7 +608,7 @@ mod tests {
             let (_media, storage, library, _source) = setup();
             library
                 .db
-                .execute_batch("DROP TABLE directory_roots; DROP TABLE asset_directories; PRAGMA user_version=8;")
+                .execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; DROP TABLE asset_directories; PRAGMA user_version=8;")
                 .unwrap();
             if conflict {
                 library

@@ -146,6 +146,29 @@ void main() {
   const channel = MethodChannel('cc.baka.music/documents');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  test('all-files fallback scans verified storage through Rust without a SAF picker', () async {
+    final session = Session();
+    final calls = <String>[];
+    var authorized = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(authorized, isTrue);
+      calls.add(call.method);
+      if (call.method == 'downloadStorageInfo') {
+        return {'music': '/storage/Music', 'sdk': 37};
+      }
+      expect(call.method, 'verifyLocalMusicDirectory');
+      expect((call.arguments as Map)['directory'], '/storage');
+      return {'availability': 'available', 'directory': '/storage'};
+    });
+    await AndroidLocalDirectory(
+      requestAccess: () async {
+        authorized = true;
+      },
+    ).scanStorage(session);
+    expect(calls, ['downloadStorageInfo', 'verifyLocalMusicDirectory']);
+    expect(session.imports, ['/storage']);
+  });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
   test('root disappearing between probe and bind stays offline while later roots restore', () async {
     final session = MultipleSession();

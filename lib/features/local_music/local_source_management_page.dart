@@ -16,11 +16,13 @@ class LocalSourceManagementPage extends StatefulWidget {
     required this.session,
     required this.onChooseDirectory,
     required this.onSelect,
+    this.onScanDevice,
   });
 
   final LocalMusicSession session;
   final Future<void> Function() onChooseDirectory;
   final Future<void> Function(String) onSelect;
+  final Future<void> Function()? onScanDevice;
 
   @override
   State<LocalSourceManagementPage> createState() =>
@@ -143,7 +145,11 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        tr('选择设备上的文件夹，直接播放原文件'),
+                        tr(
+                          widget.onScanDevice != null
+                              ? '查找设备上的音频，直接播放原文件'
+                              : '选择设备上的文件夹，直接播放原文件',
+                        ),
                         style: theme.textStyles.body2.copyWith(
                           color: theme.colors.onSurfaceVariantSummary,
                         ),
@@ -156,7 +162,9 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
                         ),
                         onPressed: disabled
                             ? null
-                            : () => _run(widget.onChooseDirectory),
+                            : () => _run(
+                                widget.onScanDevice ?? widget.onChooseDirectory,
+                              ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -165,13 +173,49 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
                               size: 20,
                             ),
                             const SizedBox(width: 8),
-                            Flexible(child: Text(tr('添加音乐目录'))),
+                            Flexible(
+                              child: Text(
+                                tr(
+                                  widget.onScanDevice != null
+                                      ? '扫描设备音乐'
+                                      : '添加音乐目录',
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
                     ],
                   ),
                 ),
+                if (widget.onScanDevice != null) ...[
+                  const SizedBox(height: 12),
+                  BakaCard(
+                    insideMargin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        MiuixArrowPreference(
+                          title: tr('添加音乐目录'),
+                          summary: tr('选择其他文件夹中的音乐'),
+                          onClick: disabled
+                              ? null
+                              : () => _run(widget.onChooseDirectory),
+                        ),
+                        MiuixArrowPreference(
+                          title: tr('扫描未收录的文件'),
+                          summary: tr('允许所有文件访问后，扫描内部存储中的音乐'),
+                          onClick: disabled
+                              ? null
+                              : () => _run(
+                                  () => LocalMusicRuntime.scanStorage(
+                                    widget.session,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (LocalMusicRuntime.supportsCopyImport) ...[
                   const SizedBox(height: 12),
                   BakaCard(

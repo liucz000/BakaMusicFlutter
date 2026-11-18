@@ -41,6 +41,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
           hasPlayer: LocalWorkspaceMiniPlayer.isVisible(player),
           pageBuilder: (context, index, select) => switch (index) {
             0 => LocalListenPage(
+              deviceScan: LocalMusicRuntime.supportsDeviceScan,
               upgradeNotice: const WorkspaceUpgradeNotice(),
               session: _session,
               onOpenLibrary: () => select(1),
@@ -74,7 +75,7 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                 select(1);
                 await WidgetsBinding.instance.endOfFrame;
                 if (!context.mounted) return;
-                await LocalMusicRuntime.chooseDirectory(session);
+                await LocalMusicRuntime.scanDevice(session);
               },
             ),
             1 => AndroidLocalMusicPage(

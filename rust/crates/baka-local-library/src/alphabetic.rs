@@ -61,7 +61,8 @@ impl Library {
             COALESCE(NULLIF(json_extract(m.payload,'$.title'),''),NULLIF(json_extract(m.payload,'$.fileName'),''),'未读取标题')
             FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id
             WHERE (?1 IS NULL OR a.source_id=?1)
-            AND (?2=0 OR EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id))
+            AND (?1 IS NOT NULL OR a.id IN (SELECT id FROM visible_assets))
+            AND (?2=0 OR EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id))
             AND (?3 IS NULL OR EXISTS(SELECT 1 FROM artist_memberships x WHERE x.asset_id=a.id AND x.name=?3))
             AND (?4 IS NULL OR EXISTS(SELECT 1 FROM album_memberships x WHERE x.asset_id=a.id AND x.candidate_key=?4))
             AND (?5 IS NULL OR EXISTS(SELECT 1 FROM asset_directories x WHERE x.asset_id=a.id AND x.directory_id=?5))
@@ -88,7 +89,7 @@ impl Library {
             return Err(Error::InvalidInput);
         }
         let mut stmt = self.db.prepare(r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-            m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
+            m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
             FROM assets a JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id WHERE a.id=?1"#)?;
         let mut result = Vec::new();
         for id in ids {

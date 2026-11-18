@@ -65,6 +65,29 @@ class AndroidLocalDirectory {
     return true;
   }
 
+  /// Explicit fallback for originals absent from the OS index. This actually
+  /// uses Rust File API enumeration after all-files access, without SAF.
+  Future<void> scanStorage(LocalMusicSession session) async {
+    await _requestAccess();
+    final info = await _channel.invokeMapMethod<String, dynamic>(
+      'downloadStorageInfo',
+    );
+    final music = info?['music'];
+    if (music is! String || !p.posix.isAbsolute(music)) {
+      throw const FormatException('invalid_local_directory_response');
+    }
+    final (availability, canonical) = await _verify(p.posix.dirname(music));
+    if (availability != LocalSourceAvailability.available ||
+        canonical == null) {
+      throw StateError('local_directory_unavailable');
+    }
+    await session.importDirectory(
+      label: '内部存储',
+      grantRef: '$prefix$canonical',
+      directory: canonical,
+    );
+  }
+
   /// Check all persisted roots without prompting, scanning, or touching media.
   Future<void> restore(LocalMusicSession session) async {
     String? after;

@@ -104,7 +104,7 @@ impl Library {
         }
         let mut stmt = self.db.prepare(
             "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
              FROM asset_directories am JOIN assets a ON a.id=am.asset_id
              JOIN tracks t ON t.asset_id=a.id LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE am.source_id=?1 AND am.directory_id=?2 COLLATE BINARY AND am.asset_id>?3

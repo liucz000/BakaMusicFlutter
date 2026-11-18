@@ -135,6 +135,7 @@ Widget _host(
   _Session session, {
   required Future<void> Function() choose,
   Future<void> Function()? source,
+  Future<void> Function()? scanDevice,
   int searchRequest = 0,
   bool active = true,
 }) => MiuixSystemTheme(
@@ -146,6 +147,7 @@ Widget _host(
           searchRequest: searchRequest,
           session: session,
           onChooseDirectory: choose,
+          onScanDevice: scanDevice,
           onChooseSource: source ?? () async {},
           onPlay: (Track _) async {},
         ),
@@ -166,6 +168,56 @@ Future<void> menuAction(
 }
 
 void main() {
+  testWidgets(
+    'fresh Android library scans device from its empty-state button',
+    (tester) async {
+      final session = _Session();
+      var scans = 0, folders = 0;
+      await tester.pumpWidget(
+        _host(
+          session,
+          choose: () async {
+            folders++;
+          },
+          scanDevice: () async {
+            scans++;
+          },
+        ),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, '扫描设备音乐'));
+      await tester.pumpAndSettle();
+      expect(scans, 1);
+      expect(folders, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'device scan is primary while choosing a folder stays available',
+    (tester) async {
+      final session = _Session();
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      var scans = 0, folders = 0;
+      await tester.pumpWidget(
+        _host(
+          session,
+          choose: () async {
+            folders++;
+          },
+          scanDevice: () async {
+            scans++;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('扫描设备音乐'));
+      await tester.pumpAndSettle();
+      expect(scans, 1);
+      expect(folders, 0);
+      await menuAction(tester, '更多操作', '添加音乐目录');
+      expect(folders, 1);
+    },
+  );
   for (final kind in LocalBrowseKind.values) {
     testWidgets('${kind.value} opens in all and selected directory scopes', (
       tester,

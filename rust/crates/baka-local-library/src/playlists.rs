@@ -621,7 +621,7 @@ mod tests {
             lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
             lib.db
                 .execute_batch(
-                    "DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; PRAGMA user_version=5;",
+                    "DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; PRAGMA user_version=5;",
                 )
                 .unwrap();
             if conflict {

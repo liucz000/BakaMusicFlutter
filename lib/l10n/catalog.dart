@@ -1338,6 +1338,14 @@ const english = <String, String>{
   "MP3 比特率": "MP3 bitrate",
   "仅用于有损音频转 MP3，默认 V0 动态码率。": "Only used when converting lossy audio to MP3. Defaults to V0 variable bitrate.",
   "V0 动态码率（推荐）": "V0 variable bitrate (recommended)",
+  "扫描设备音乐": "Scan device music",
+  "查找设备上的音频，直接播放原文件": "Find audio on your device and play the original files",
+  "选择其他文件夹中的音乐": "Choose music from another folder",
+  "扫描未收录的文件": "Scan files missing from the library",
+  "允许所有文件访问后，扫描内部存储中的音乐":
+      "Allow all-files access to scan music in internal storage",
+  "扫描设备上的音乐，开始收藏你的声音。": "Scan music on your device and start your collection.",
+  "请允许访问音频，然后重新扫描。音乐记录、收藏和歌单会保留。": "Allow audio access, then scan again. Your music records, favorites and playlists will be kept.",
 };
 const traditionalChinese = <String, String>{
   "画面暂时无法生成，点击重试": "畫面暫時無法產生，點擊重試",
@@ -2622,4 +2630,11 @@ const traditionalChinese = <String, String>{
   "MP3 比特率": "MP3 位元率",
   "仅用于有损音频转 MP3，默认 V0 动态码率。": "僅用於將有損音訊轉為 MP3，預設為 V0 動態位元率。",
   "V0 动态码率（推荐）": "V0 動態位元率（推薦）",
+  "扫描设备音乐": "掃描裝置音樂",
+  "查找设备上的音频，直接播放原文件": "尋找裝置上的音訊，直接播放原始檔案",
+  "选择其他文件夹中的音乐": "選擇其他資料夾中的音樂",
+  "扫描未收录的文件": "掃描尚未收錄的檔案",
+  "允许所有文件访问后，扫描内部存储中的音乐": "允許存取所有檔案後，掃描內部儲存空間中的音樂",
+  "扫描设备上的音乐，开始收藏你的声音。": "掃描裝置上的音樂，開始收藏你的聲音。",
+  "请允许访问音频，然后重新扫描。音乐记录、收藏和歌单会保留。": "請允許存取音訊，然後重新掃描。音樂記錄、收藏和歌單會保留。",
 };

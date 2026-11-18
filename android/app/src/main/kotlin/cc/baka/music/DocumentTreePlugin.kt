@@ -103,10 +103,7 @@ class DocumentTreePlugin : FlutterPlugin, ActivityAware,
                 if (host == null || picker != null) { result.error("original_music_busy", null, null); return }
                 picker = result
                 try {
-                    host.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
-                        putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-                    }, 4208)
+                    host.startActivityForResult(MusicDirectoryPicker.intent(), 4208)
                 } catch (_: Exception) { picker = null; result.error("original_music_unavailable", null, null) }
             }
             "probe" -> execute(result) { probe(tree(call.argument<String>("uri"))) }

@@ -84,15 +84,19 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
     this.library, {
     MethodChannel? channel,
     MethodChannel? treeChannel,
+    MethodChannel? mediaChannel,
     this.onSourceChanged,
   }) : _channel = channel ?? const MethodChannel('cc.baka.music/originalMusic'),
        _treeChannel =
-           treeChannel ?? const MethodChannel('cc.baka.music/documentTree');
+           treeChannel ?? const MethodChannel('cc.baka.music/documentTree'),
+       _mediaChannel =
+           mediaChannel ?? const MethodChannel('cc.baka.music/mediaStore');
   static const prefix = 'android-original-document-v1:';
   final LocalLibraryService library;
   final Future<void> Function(String sourceId)? onSourceChanged;
   final MethodChannel _channel;
   final MethodChannel _treeChannel;
+  final MethodChannel _mediaChannel;
   Future<void> _tail = Future.value();
 
   Future<T> _open<T>(
@@ -258,7 +262,11 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
       final isTree =
           source.grantRef?.startsWith(LocalLibraryService.documentTreePrefix) ??
           false;
-      if (!isTree && !(source.grantRef?.startsWith(prefix) ?? false)) {
+      final isMediaStore =
+          source.grantRef == LocalLibraryService.mediaStoreGrant;
+      if (!isTree &&
+          !isMediaStore &&
+          !(source.grantRef?.startsWith(prefix) ?? false)) {
         return operation();
       }
       try {
@@ -271,7 +279,7 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
             );
             if (onSourceChanged != null) await onSourceChanged!(source.id);
           }
-          if (isTree) {
+          if (isTree || isMediaStore) {
             await library.bindTreeDocument(
               assetId,
               file['fd'] as int,
@@ -293,7 +301,19 @@ class AndroidOriginalMusicAccess implements LocalLyricAssetAccess {
               failure.code == 'original_music_permission_required'
               ? LocalSourceAvailability.permissionRequired
               : LocalSourceAvailability.offline;
-          if (isTree) {
+          if (isMediaStore) {
+            // A deleted song is not a revoked library permission. Keep other
+            // songs usable; a subsequent scan marks only missing entries.
+            final probe = await _mediaChannel.invokeMapMethod<String, dynamic>(
+              'probe',
+            );
+            if (probe?['available'] is! bool) {
+              throw const FormatException('media_store_invalid_probe');
+            }
+            availability = probe!['available'] == true
+                ? LocalSourceAvailability.available
+                : LocalSourceAvailability.permissionRequired;
+          } else if (isTree) {
             // Losing one child is not proof that its whole tree is offline.
             // Probe the saved root; a rescan can mark that child missing.
             final root = source.grantRef!.substring(

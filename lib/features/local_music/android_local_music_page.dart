@@ -119,6 +119,11 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                 onChooseDirectory: () async {
                   await LocalMusicRuntime.chooseDirectory(session);
                 },
+                onScanDevice: LocalMusicRuntime.supportsDeviceScan
+                    ? () async {
+                        await LocalMusicRuntime.scanDevice(session);
+                      }
+                    : null,
                 onChooseSource: () => LocalMusicRuntime.rescan(session),
                 onPlayQueue: (tracks) async {
                   final player = PlayerService.instance;

@@ -4,6 +4,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../rust/bridge.dart';
 import 'android_local_music_runtime.dart';
+import 'android_media_store.dart';
+import 'android_local_directory.dart';
 import 'ios_music_directory.dart';
 import 'library_service.dart';
 import 'local_music_session.dart';
@@ -53,6 +55,15 @@ class LocalMusicRuntime {
       : AndroidLocalMusicRuntime.chooseDirectory(session);
 
   static bool get supportsCopyImport => Platform.isIOS;
+  static bool get supportsDeviceScan => Platform.isAndroid;
+
+  static Future<bool> scanDevice(LocalMusicSession session) =>
+      Platform.isAndroid
+      ? AndroidMediaStore().scan(session)
+      : chooseDirectory(session);
+
+  static Future<void> scanStorage(LocalMusicSession session) =>
+      AndroidLocalDirectory().scanStorage(session);
 
   static Future<void> importCopies(LocalMusicSession session) async {
     if (!Platform.isIOS) throw UnsupportedError('ios_music_copy_only');

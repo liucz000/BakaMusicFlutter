@@ -36,6 +36,15 @@ pub struct MetadataEntry {
     pub favorite: bool,
 }
 impl Library {
+    /// Exact indexed lookup for adapters preserving richer, current parsed tags.
+    pub fn has_current_metadata(&self, id: &str) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT NOT t.metadata_stale AND m.payload IS NOT NULL FROM tracks t
+             LEFT JOIN track_metadata m ON m.asset_id=t.asset_id WHERE t.asset_id=?1",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
     /// One indexed identity lookup; readable without granting source access.
     pub fn track_details(&self, id: &str) -> Result<Value> {
         let asset = self.asset(id)?;
@@ -198,7 +207,7 @@ impl Library {
         }
         let mut query = self.db.prepare(
             "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.source_id=?1 AND a.id>?2 ORDER BY a.id LIMIT ?3")?;
@@ -236,8 +245,8 @@ impl Library {
         let pattern = query.map(search_pattern).transpose()?;
         let mut statement = self.db.prepare(
             r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
-             FROM assets a JOIN tracks t ON t.asset_id=a.id
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
+             FROM visible_assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.id>?1 AND (?2 IS NULL OR
                 baka_search_fold(a.locator) LIKE ?2 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?2 ESCAPE '\')
@@ -279,7 +288,7 @@ impl Library {
         let pattern = search_pattern(query)?;
         let mut statement = self.db.prepare(
             r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
-                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorites f WHERE f.track_id=t.id)
+                m.payload,t.metadata_stale,EXISTS(SELECT 1 FROM favorite_assets f WHERE f.asset_id=a.id)
              FROM assets a JOIN tracks t ON t.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
              WHERE a.source_id=?1 AND a.id>?2 AND (

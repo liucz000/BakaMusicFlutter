@@ -77,7 +77,8 @@ impl Library {
             "WITH grouped AS (
                 SELECT source_id,{key} AS group_key,{label} AS label,
                     COUNT(*) AS count,MIN(asset_id) AS representative
-                FROM {table} WHERE ?1 IS NULL OR source_id=?1
+                FROM {table} WHERE (?1 IS NULL OR source_id=?1)
+                AND (?1 IS NOT NULL OR asset_id IN (SELECT id FROM visible_assets))
                 GROUP BY source_id,{key} LIMIT 50001
              ) SELECT g.source_id,s.label,s.availability,g.group_key,g.count,
                 g.representative,m.payload,g.label,{title} AS title

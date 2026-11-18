@@ -4,6 +4,21 @@ Rust owns original-file recognition, metadata, identity and scan commits. Androi
 adapters supply authorized descriptors and bounded directory batches; Flutter owns
 UI orchestration. Music is read from its original source without copying it.
 
+## Android MediaStore default scan
+
+`mediaStoreStart` / `mediaStoreBatch` accept bounded system audio cursor rows
+without opening originals during enumeration. Rust validates URI/volume/folder scope,
+publishes system metadata, deduplicates OS-confirmed originals in global browsing,
+and retains current richer native tags. Missing quality properties are parsed
+from original descriptors in a bounded enrichment phase. Stable source/track IDs,
+favorites, playlists and existing queue references are preserved. Successful
+rescans mark omitted rows unavailable without pruning collections. Media content
+URI resolution uses OS-authorized original descriptors and second-precision
+index timestamps followed by full-stat read guards. SAF and direct Rust directory
+scans remain explicit alternatives. See
+[`ANDROID_MEDIASTORE_SCAN.md`](ANDROID_MEDIASTORE_SCAN.md)
+for product behavior, authorization boundaries, limitations and validation.
+
 ## Android SAF observation recovery
 
 A tree batch holds at most eight original descriptors. A size or modification-time

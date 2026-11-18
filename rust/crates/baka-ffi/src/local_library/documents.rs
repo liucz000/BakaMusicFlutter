@@ -13,6 +13,7 @@ pub(super) struct Binding {
     pub(super) uri: String,
     pub(super) name: String,
     pub(super) file: File,
+    observed: Observation,
     pub(super) lyric_choices: Vec<(String, String)>,
 }
 
@@ -177,13 +178,16 @@ impl Owner {
             .is_some_and(|root| {
                 super::document_tree::contains_document(root, &asset.observed.locator)
             });
-        if source.kind != "documentTree"
-            || (!single && !tree)
-            || !valid_uri(&asset.observed.locator)
+        let media = super::media_store::is_source(&source)
+            && super::media_store::valid_uri(&asset.observed.locator);
+        if !media
+            && (source.kind != "documentTree"
+                || (!single && !tree)
+                || !valid_uri(&asset.observed.locator))
         {
             return Err("local_library_document_identity_mismatch".into());
         }
-        let display_name = if tree {
+        let display_name = if tree || media {
             name.filter(|n| super::document_tree::valid_name(n))
                 .ok_or("local_library_document_name_required")?
         } else {
@@ -192,7 +196,20 @@ impl Owner {
         if source.availability != "available" || !asset.available {
             return Err("local_library_source_unavailable".into());
         }
-        if observation(&file, &asset.observed.locator)? != asset.observed {
+        let observed = observation(&file, &asset.observed.locator)?;
+        // MediaStore DATE_MODIFIED has second precision, unlike fstat. Keep a
+        // full fstat snapshot for all subsequent reads under this binding.
+        let matches = if media {
+            observed.size == asset.observed.size
+                && asset.observed.modified_ms.is_none_or(|mtime| {
+                    observed
+                        .modified_ms
+                        .is_some_and(|actual| actual / 1000 == mtime / 1000)
+                })
+        } else {
+            observed == asset.observed
+        };
+        if !matches {
             return Err("local_library_document_changed".into());
         }
         if !self.documents.contains_key(asset_id) && self.documents.len() >= MAX_BINDINGS {
@@ -206,6 +223,7 @@ impl Owner {
                 uri: asset.observed.locator,
                 name: display_name.into(),
                 file,
+                observed,
                 lyric_choices: Vec::new(),
             },
         );
@@ -238,21 +256,24 @@ impl Owner {
         {
             return Err("local_library_document_binding_expired".into());
         }
-        if observation(&binding.file, &binding.uri)? != asset.observed {
+        if observation(&binding.file, &binding.uri)? != binding.observed {
             return Err("local_library_document_changed".into());
         }
         if lyrics_only {
             return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,
                 "lyrics":lyrics::read_document(binding.file.try_clone())}));
         }
-        let artwork = self.artwork_cache.as_deref().and_then(|cache| {
-            metadata::artwork_file_cached(binding.file.try_clone(), cache, &binding.uri)
-        });
+        let artwork = (!metadata_only)
+            .then_some(self.artwork_cache.as_deref())
+            .flatten()
+            .and_then(|cache| {
+                metadata::artwork_file_cached(binding.file.try_clone(), cache, &binding.uri)
+            });
         if artwork_only {
             return Ok(json!({"assetId":asset.id,"trackId":asset.track_id,"artwork":artwork}));
         }
         let parsed = metadata::read_file(binding.file.try_clone(), Path::new(&binding.name));
-        let unchanged = observation(&binding.file, &binding.uri)? == asset.observed;
+        let unchanged = observation(&binding.file, &binding.uri)? == binding.observed;
         let uri = binding.uri.clone();
         let persistence = if parsed["status"] != "parsed" {
             "skipped"
@@ -273,7 +294,7 @@ impl Owner {
             if persistence == "failed" {
                 return Err("local_library_metadata_write_failed".into());
             }
-            return Ok(json!({"metadataPersistence":persistence}));
+            return Ok(json!({"metadata":parsed,"metadataPersistence":persistence}));
         }
         if !unchanged {
             return Err("local_library_document_changed".into());

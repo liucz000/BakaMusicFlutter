@@ -34,6 +34,7 @@ class LocalMusicSession extends ChangeNotifier {
   Future<void> _tail = Future.value();
   Future<void>? _close;
   LocalImportPhase _lastPhase = LocalImportPhase.idle;
+  bool _lastEnriching = false;
 
   static Future<LocalMusicSession> open({
     required RustBridge bridge,
@@ -59,12 +60,14 @@ class LocalMusicSession extends ChangeNotifier {
             'examined=${importer.examined}, imported=${importer.imported}, skipped=${importer.skipped}',
       );
     }
-    if (phase != _lastPhase &&
-        (phase == LocalImportPhase.complete ||
-            phase == LocalImportPhase.cancelled ||
-            phase == LocalImportPhase.error)) {
+    if ((importer.enriching && !_lastEnriching) ||
+        (phase != _lastPhase &&
+            (phase == LocalImportPhase.complete ||
+                phase == LocalImportPhase.cancelled ||
+                phase == LocalImportPhase.error))) {
       _revision++;
     }
+    _lastEnriching = importer.enriching;
     _lastPhase = phase;
     _notify();
   }
@@ -141,6 +144,20 @@ class LocalMusicSession extends ChangeNotifier {
     required String uri,
     required String label,
     required LocalImportDriver driver,
+  }) => importPlatformSource(
+    directory: uri,
+    label: label,
+    driver: driver,
+    kind: LocalSourceKind.documentTree,
+    grantRef: '${LocalLibraryService.documentTreePrefix}$uri',
+  );
+
+  Future<void> importPlatformSource({
+    required String directory,
+    required String label,
+    required LocalImportDriver driver,
+    required LocalSourceKind kind,
+    required String grantRef,
   }) {
     if (_closing || _disposed) {
       return Future.error(StateError('local_music_session_closed'));
@@ -155,12 +172,16 @@ class LocalMusicSession extends ChangeNotifier {
         _checkOpen();
         final source = await library.registerSource(
           label: label,
-          kind: LocalSourceKind.documentTree,
-          grantRef: '${LocalLibraryService.documentTreePrefix}$uri',
+          kind: kind,
+          grantRef: grantRef,
         );
         _checkOpen();
         _importSource = source.id;
-        await importer.start(source: source.id, directory: uri, driver: driver);
+        await importer.start(
+          source: source.id,
+          directory: directory,
+          driver: driver,
+        );
         _checkOpen();
         _selected = await library.source(source.id);
         _revision++;

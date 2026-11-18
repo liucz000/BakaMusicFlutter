@@ -15,6 +15,7 @@ mod favorites;
 mod folders;
 mod maintenance;
 mod metadata;
+mod originals;
 mod playlists;
 mod relocation;
 #[cfg(test)]
@@ -121,7 +122,7 @@ impl Library {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", 1)?;
-        } else if !(1..=12).contains(&version) || app != APPLICATION_ID {
+        } else if !(1..=13).contains(&version) || app != APPLICATION_ID {
             return Err(Error::IncompatibleDatabase);
         }
         if version < 2 {
@@ -167,6 +168,10 @@ impl Library {
         if version < 12 {
             tx.execute_batch(include_str!("migration_v12.sql"))?;
             tx.pragma_update(None, "user_version", 12)?;
+        }
+        if version < 13 {
+            tx.execute_batch(include_str!("migration_v13.sql"))?;
+            tx.pragma_update(None, "user_version", 13)?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -425,7 +430,7 @@ impl Library {
             }
         }
         if batch.marks_unseen_missing() {
-            if locations.is_some() {
+            if locations.is_some() && sources::read(&tx, source)?.kind != "mediaStore" {
                 // Merge user-owned references before pruning old duplicate rows,
                 // inside the same final transaction. Originals remain untouched.
                 for (duplicate, kept) in duplicates {

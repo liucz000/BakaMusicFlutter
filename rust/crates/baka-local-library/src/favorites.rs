@@ -50,7 +50,7 @@ impl Library {
     /// offline sources and missing originals, without loading track metadata.
     pub fn favorite_count(&self) -> Result<i64> {
         Ok(self.db.query_row(
-            "SELECT COUNT(*) FROM favorites f JOIN tracks t ON t.id=f.track_id JOIN assets a ON a.id=t.asset_id",
+            "SELECT COUNT(*) FROM favorite_assets f JOIN visible_assets a ON a.id=f.asset_id",
             [],
             |row| row.get(0),
         )?)
@@ -58,7 +58,7 @@ impl Library {
 
     pub fn is_favorite(&self, track_id: &str) -> Result<bool> {
         Ok(self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM favorites WHERE track_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM favorite_assets f JOIN tracks t ON t.asset_id=f.asset_id WHERE t.id=?1)",
             [track_id],
             |row| row.get(0),
         )?)
@@ -84,7 +84,10 @@ impl Library {
                 [track_id],
             )?;
         } else {
-            tx.execute("DELETE FROM favorites WHERE track_id=?1", [track_id])?;
+            tx.execute("DELETE FROM favorites WHERE track_id=?1 OR track_id IN (
+                SELECT t.id FROM original_members own JOIN original_members peer
+                ON peer.identity=own.identity AND peer.size=own.size AND peer.modified_seconds=own.modified_seconds
+                JOIN tracks t ON t.asset_id=peer.asset_id WHERE own.asset_id=?2)", params![track_id,asset_id])?;
         }
         tx.commit()?;
         Ok(())
@@ -126,9 +129,9 @@ impl Library {
             r#"SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision,
                 m.payload,t.metadata_stale
              FROM assets a JOIN tracks t ON t.asset_id=a.id
-             JOIN favorites f ON f.track_id=t.id
+             JOIN favorite_assets f ON f.asset_id=a.id
              LEFT JOIN track_metadata m ON m.asset_id=a.id
-             WHERE (?1 IS NULL OR a.source_id=?1) AND a.id>?2 AND (?3 IS NULL OR
+             WHERE (?1 IS NULL OR a.source_id=?1) AND (?1 IS NOT NULL OR a.id IN (SELECT id FROM visible_assets)) AND a.id>?2 AND (?3 IS NULL OR
                 baka_search_fold(a.locator) LIKE ?3 ESCAPE '\' OR baka_search_fold(COALESCE(m.search_text,'')) LIKE ?3 ESCAPE '\')
              ORDER BY a.id LIMIT ?4"#)?;
         let rows = statement.query_map(

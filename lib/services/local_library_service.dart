@@ -269,6 +269,7 @@ abstract interface class LocalLyricAssetAccess implements LocalAssetAccess {
 /// Does not activate plugins, request permissions or scan files on its own.
 class LocalLibraryService {
   static const documentTreePrefix = 'android-document-tree-v1:';
+  static const mediaStoreGrant = 'android-media-store-v1:external';
   LocalAssetAccess? assetAccess;
   Future<T> _withAsset<T>(String id, Future<T> Function() read) =>
       assetAccess?.read(id, read) ?? read();
@@ -344,6 +345,53 @@ class LocalLibraryService {
     );
     _notifyScanComplete(step);
     return step;
+  }
+
+  Future<LocalDirectorySession> startMediaStoreImport() async {
+    final result = await _directoryCommand({'op': 'mediaStoreStart'}) as Map;
+    final source = LocalSource.fromJson(
+      result['source'] as Map<String, dynamic>,
+    );
+    return LocalDirectorySession._(
+      this,
+      'media-store',
+      source.id,
+      source.generation,
+    );
+  }
+
+  Future<LocalDirectoryStep> commitMediaStoreBatch({
+    required LocalDirectorySession session,
+    required String sequence,
+    required List<Map<String, dynamic>> entries,
+    required bool complete,
+  }) async {
+    _checkSession(session);
+    final step = LocalDirectoryStep.fromJson(
+      await _directoryCommand({
+        'op': 'mediaStoreBatch',
+        'source': session.source,
+        'generation': session.generation,
+        'sequence': sequence,
+        'entries': entries,
+        'complete': complete,
+      }) as Map<String, dynamic>,
+    );
+    _notifyScanComplete(step);
+    return step;
+  }
+
+  Future<void> recordMediaStoreOriginals(
+    LocalDirectorySession session,
+    List<Map<String, dynamic>> entries,
+  ) async {
+    _checkSession(session);
+    await _directoryCommand({
+      'op': 'mediaStoreOriginals',
+      'source': session.source,
+      'generation': session.generation,
+      'entries': entries,
+    });
   }
 
   void _notifyScanComplete(LocalDirectoryStep step) {

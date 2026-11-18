@@ -201,7 +201,7 @@ fn v4_favorites_migration_preserves_tracks_and_rolls_back_conflicts() {
     for conflict in [false, true] {
         let (dir, lib, source) = setup();
         lib.db
-            .execute_batch("DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
+            .execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; DROP TABLE playlist_entries; DROP TABLE playlists; DROP TABLE favorites; PRAGMA user_version=4;")
             .unwrap();
         if conflict {
             lib.db
@@ -962,7 +962,7 @@ fn v1_migration_preserves_assets_and_does_not_invent_platform_grants() {
             .db
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        12
+        13
     );
     drop(library);
     assert_eq!(
@@ -1278,7 +1278,7 @@ fn v2_metadata_migration_and_failure_preserve_existing_database() {
                 lib.db
                     .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                     .unwrap(),
-                12
+                13
             );
         }
     }
@@ -1468,7 +1468,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
         payload["artists"] = serde_json::json!(["Same", "Same", "Other"]);
         lib.store_metadata(&asset, generation, &payload).unwrap();
         lib.set_favorite(&asset.track_id, &asset.id, true).unwrap();
-        lib.db.execute_batch("DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; PRAGMA user_version=6;").unwrap();
+        lib.db.execute_batch("DROP VIEW favorite_assets; DROP VIEW visible_assets; DROP VIEW original_members; DROP TABLE original_assets; DROP TABLE directory_roots; DROP TABLE asset_directories; DROP TABLE album_memberships; DROP TABLE artist_memberships; PRAGMA user_version=6;").unwrap();
         if conflict {
             lib.db
                 .execute_batch("CREATE INDEX artist_memberships_asset ON assets(id);")
@@ -1499,7 +1499,7 @@ fn artist_index_migration_backfills_and_rolls_back_on_failure() {
             lib.db
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            12
+            13
         );
         drop(lib);
         assert_eq!(
