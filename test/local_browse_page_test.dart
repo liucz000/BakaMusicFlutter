@@ -176,9 +176,13 @@ void main() {
     expect(find.text('目录 b'), findsOneWidget);
     final pending = Completer<List<LocalCollectionSummary>>();
     second.pending = pending;
-    await tester.tap(find.byTooltip('刷新'));
+    final refreshing = tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pump(const Duration(milliseconds: 1100));
     await tester.pumpWidget(const SizedBox());
     pending.complete([]);
+    await refreshing;
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

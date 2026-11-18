@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -8,6 +11,13 @@ import 'local_music_session.dart';
 
 /// Publish the system index first, then read missing properties from originals.
 class AndroidMediaStore {
+  // Session scoped: a new database/process must establish its own successful
+  // baseline. Never reuse a platform preference after database replacement.
+  static final _checkpoints = Expando<String>();
+  static final _syncs = Expando<Future<void>>();
+  static final changes = const EventChannel('cc.baka.music/mediaStoreChanges')
+      .receiveBroadcastStream()
+      .map((_) {});
   AndroidMediaStore({
     MethodChannel? channel,
     Future<void> Function(int sdk)? requestAccess,
@@ -35,7 +45,11 @@ class AndroidMediaStore {
     return probe!['available'] as bool;
   }
 
-  Future<bool> scan(LocalMusicSession session) async {
+  Future<bool> scan(
+    LocalMusicSession session, {
+    bool select = true,
+    bool showProgress = true,
+  }) async {
     try {
       if (!await _available(prompt: true)) {
         throw PlatformException(code: 'original_music_permission_required');
@@ -44,7 +58,14 @@ class AndroidMediaStore {
       await restore(session);
       rethrow;
     }
+    _checkpoints[session] = null;
+    final before = await _snapshot();
+    final originalsBefore = before == null
+        ? null
+        : await _checkpoint(session, '', originalsOnly: true);
     await session.importPlatformSource(
+      select: select,
+      showProgress: showProgress,
       directory: LocalLibraryService.mediaStoreGrant,
       label: '设备音乐',
       kind: LocalSourceKind.mediaStore,
@@ -53,9 +74,100 @@ class AndroidMediaStore {
         session.library,
         channel: channel,
         onSourceChanged: session.refreshSource,
+        onCompleted: () async {
+          if (before == null) return;
+          final after = await _snapshot();
+          if (before == after &&
+              originalsBefore ==
+                  await _checkpoint(session, '', originalsOnly: true)) {
+            _checkpoints[session] = await _checkpoint(session, after!);
+          }
+        },
       ),
     );
     return true;
+  }
+
+  Future<String?> _snapshot() async {
+    try {
+      final value = await channel.invokeMethod<dynamic>('snapshot');
+      return value is List && value.isNotEmpty ? jsonEncode(value) : null;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<String> _checkpoint(
+    LocalMusicSession session,
+    String snapshot, {
+    bool originalsOnly = false,
+  }) async {
+    final sources = <Object>[];
+    String? after;
+    while (true) {
+      final page = await session.library.sourcePage(afterId: after);
+      if (page.isEmpty) break;
+      for (final source in page) {
+        if (originalsOnly && source.kind == LocalSourceKind.mediaStore) {
+          continue;
+        }
+        sources.add([source.id, source.generation, source.availability.name]);
+      }
+      after = page.last.id;
+    }
+    return jsonEncode([snapshot, sources]);
+  }
+
+  /// A pull checks provider counters, and only scans changed libraries. Concurrent
+  /// pulls share one operation; the refresh indicator follows actual completion.
+  Future<void> synchronize(LocalMusicSession session, {bool prompt = true}) {
+    final pending = _syncs[session];
+    if (pending != null) return pending;
+    late Future<void> operation;
+    operation = _synchronize(session, prompt: prompt).whenComplete(() {
+      if (identical(_syncs[session], operation)) _syncs[session] = null;
+    });
+    _syncs[session] = operation;
+    return operation;
+  }
+
+  Future<void> _synchronize(
+    LocalMusicSession session, {
+    required bool prompt,
+  }) async {
+    if (!prompt) {
+      String? after;
+      var saved = false;
+      while (true) {
+        final page = await session.library.sourcePage(afterId: after);
+        if (page.isEmpty) break;
+        saved |= page.any(
+          (s) => s.grantRef == LocalLibraryService.mediaStoreGrant,
+        );
+        after = page.last.id;
+      }
+      if (!saved) return;
+    }
+    if (session.importer.hasSession) {
+      // Keep explicit pause/error controls meaningful. Never cancel another
+      // directory scan just because a list was pulled.
+      await session.importer.waitForSettled();
+      if (session.importer.hasSession) return;
+    }
+    if (await _available()) {
+      final snapshot = await _snapshot();
+      if (snapshot != null &&
+          _checkpoints[session] == await _checkpoint(session, snapshot)) {
+        return;
+      }
+    } else if (!prompt) {
+      await restore(session);
+      return;
+    }
+    await scan(session, select: false, showProgress: false);
+    await session.importer.waitForSettled();
   }
 
   /// Restore permission state without a permission prompt or automatic scan.
@@ -87,15 +199,18 @@ class AndroidMediaStoreDriver implements LocalImportDriver {
     this.library, {
     required this.channel,
     this.onSourceChanged,
+    this.onCompleted,
   });
   final LocalLibraryService library;
   final MethodChannel channel;
   final Future<void> Function(String)? onSourceChanged;
+  final Future<void> Function()? onCompleted;
   String? _token;
   List<LocalSource> _originalSources = [];
   int _originalSource = 0;
   String? _originalAfter, _qualityAfter;
   bool _indexed = false;
+  bool _completed = false;
 
   LocalDirectoryStep _progress(
     String sequence, {
@@ -146,6 +261,7 @@ class AndroidMediaStoreDriver implements LocalImportDriver {
       _originalSource = 0;
       _originalAfter = _qualityAfter = null;
       _indexed = false;
+      _completed = false;
       return session;
     } catch (_) {
       await channel.invokeMethod<void>('release', {'token': _token});
@@ -226,6 +342,7 @@ class AndroidMediaStoreDriver implements LocalImportDriver {
           }
         }
         if (page.isNotEmpty) _qualityAfter = page.last.asset.id;
+        _completed = page.isEmpty;
         return _progress(
           (BigInt.parse(sequence) + BigInt.one).toString(),
           complete: page.isEmpty,
@@ -279,5 +396,6 @@ class AndroidMediaStoreDriver implements LocalImportDriver {
     if (_token == null) return;
     await channel.invokeMethod<void>('release', {'token': _token});
     _token = null;
+    if (_completed) await onCompleted?.call();
   }
 }

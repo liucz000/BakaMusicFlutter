@@ -88,6 +88,8 @@ class _Library extends Fake implements LocalLibraryService {
 
 class _Importer extends ChangeNotifier implements LocalImportController {
   @override
+  DateTime? get completedAt => null;
+  @override
   LocalImportPhase get phase => LocalImportPhase.complete;
   @override
   int get examined => 5;
@@ -136,6 +138,7 @@ Widget _host(
   required Future<void> Function() choose,
   Future<void> Function()? source,
   Future<void> Function()? scanDevice,
+  Future<void> Function()? refresh,
   int searchRequest = 0,
   bool active = true,
 }) => MiuixSystemTheme(
@@ -148,6 +151,7 @@ Widget _host(
           session: session,
           onChooseDirectory: choose,
           onScanDevice: scanDevice,
+          onRefresh: refresh,
           onChooseSource: source ?? () async {},
           onPlay: (Track _) async {},
         ),
@@ -168,6 +172,84 @@ Future<void> menuAction(
 }
 
 void main() {
+  testWidgets(
+    'pull synchronizes originals, waits, and does not invoke search or picker',
+    (tester) async {
+      final session = _Session()..selected = await _Library().source('saved');
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      final release = Completer<void>();
+      var refreshes = 0;
+      await tester.pumpWidget(
+        _host(
+          session,
+          choose: () async => fail('picker'),
+          refresh: () async {
+            refreshes++;
+            await release.future;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(refreshes, 1);
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      release.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(RefreshProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('local-library-search')),
+        'Artist',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('搜索'));
+      await tester.pumpAndSettle();
+      expect(session.library.allQueries.last, 'Artist');
+      expect(refreshes, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'category stays in the music workspace and searching returns to songs',
+    (tester) async {
+      final session = _Session()..selected = await _Library().source('saved');
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      await tester.pumpWidget(
+        _host(session, choose: () async => fail('picker')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('local-browse-albums')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final tabs = tester.widget<TabBar>(find.byType(TabBar)).controller!;
+      expect(tabs.animation!.value, greaterThan(0));
+      expect(tabs.animation!.value, lessThan(1));
+      expect(find.byType(TabBarView), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<LocalBrowsePage>(find.byType(LocalBrowsePage)).embedded,
+        isTrue,
+      );
+      expect(find.byType(LocalTrackList), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('local-library-search')),
+        'Song',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LocalBrowsePage), findsNothing);
+      expect(session.library.allQueries.last, 'Song');
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'fresh Android library scans device from its empty-state button',
     (tester) async {
@@ -210,7 +292,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('扫描设备音乐'));
+      await menuAction(tester, '更多操作', '扫描设备音乐');
       await tester.pumpAndSettle();
       expect(scans, 1);
       expect(folders, 0);
@@ -219,9 +301,7 @@ void main() {
     },
   );
   for (final kind in LocalBrowseKind.values) {
-    testWidgets('${kind.value} opens in all and selected directory scopes', (
-      tester,
-    ) async {
+    testWidgets('${kind.value} browses the unified library', (tester) async {
       final session = _Session()..selected = await _Library().source('saved');
       addTearDown(session.dispose);
       addTearDown(session.importer.dispose);
@@ -231,12 +311,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LocalBrowsePage), findsOneWidget);
       expect(session.library.catalogs.last, (kind.value, null));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await menuAction(tester, '浏览范围', 'Music');
-      await tester.tap(find.text(kind.label));
-      await tester.pumpAndSettle();
-      expect(session.library.catalogs.last, (kind.value, 'saved'));
+      expect(find.text('全部音乐'), findsNothing);
+      expect(find.byTooltip('浏览范围'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
@@ -263,15 +339,8 @@ void main() {
         var picks = 0;
         await tester.pumpWidget(_host(session, choose: () async => picks++));
         await tester.pumpAndSettle();
-        await menuAction(tester, tr('浏览范围'), '用户音乐目录');
-        expect(
-          find.text(english ? 'Folder access required' : '需要目錄存取權限'),
-          findsWidgets,
-        );
+        await menuAction(tester, tr('更多操作'), tr('添加音乐目录'));
         final picker = find.text(english ? 'Add music folder' : '新增音樂目錄');
-        await tester.ensureVisible(picker.last);
-        await tester.tap(picker.last);
-        await tester.pumpAndSettle();
         expect(picks, 1);
         // The same default controls also translate before any folder is chosen.
         session.selected = null;
@@ -306,7 +375,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.library.allQueries, [null]);
       final search = find.byKey(const ValueKey('local-library-search'));
-      expect(tester.widget<TextField>(search).decoration!.hintText, '搜索全部来源');
+      expect(
+        tester.widget<TextField>(search).decoration!.hintText,
+        '搜索歌曲、歌手、专辑',
+      );
       await tester.ensureVisible(search);
       await tester.enterText(search, 'Across folders');
       await tester.pumpAndSettle();
@@ -323,65 +395,38 @@ void main() {
     LocalSourceAvailability.offline,
     LocalSourceAvailability.permissionRequired,
   ]) {
-    testWidgets(
-      'unavailable selected source has a visible recovery action: $availability',
-      (tester) async {
-        final session = _Session()
-          ..selected = LocalSource.fromJson({
-            'id': 'saved',
-            'label': 'SD card music',
-            'kind': 'directory',
-            'grantRef': 'private/path',
-            'generation': '1',
-            'availability': availability.name,
-          });
-        addTearDown(session.dispose);
-        addTearDown(session.importer.dispose);
-        var directories = 0, rescans = 0;
-        await tester.pumpWidget(
-          _host(
-            session,
-            choose: () async => directories++,
-            source: () async => rescans++,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('全部音乐'), findsOneWidget);
-        await menuAction(tester, '浏览范围', 'SD card music');
-        final message = availability == LocalSourceAvailability.offline
-            ? '请检查存储设备是否连接，然后重新扫描。已加入曲库的音乐记录会保留。'
-            : '请重新选择原音乐目录并允许访问。已加入曲库的音乐记录会保留。';
-        expect(find.text(message), findsOneWidget);
-        expect(find.textContaining('private/path'), findsNothing);
-        final action = availability == LocalSourceAvailability.offline
-            ? '重新扫描当前目录'
-            : '添加音乐目录';
-        await tester.ensureVisible(find.text(action));
-        await tester.tap(find.text(action));
-        await tester.pumpAndSettle();
-        expect(
-          directories,
-          availability == LocalSourceAvailability.permissionRequired ? 1 : 0,
-        );
-        expect(
-          rescans,
-          availability == LocalSourceAvailability.offline ? 1 : 0,
-        );
-        await menuAction(tester, '浏览范围', '全部音乐');
-        expect(find.text(message), findsNothing);
-        expect(
-          tester
-              .widget<TextField>(
-                find.byKey(const ValueKey('local-library-search')),
-              )
-              .decoration!
-              .hintText,
-          '搜索全部来源',
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
+    testWidgets('source recovery stays in management actions: $availability', (
+      tester,
+    ) async {
+      final session = _Session()
+        ..selected = LocalSource.fromJson({
+          'id': 'saved',
+          'label': 'SD card music',
+          'kind': 'directory',
+          'grantRef': 'private/path',
+          'generation': '1',
+          'availability': availability.name,
+        });
+      addTearDown(session.dispose);
+      addTearDown(session.importer.dispose);
+      var directories = 0, rescans = 0;
+      await tester.pumpWidget(
+        _host(
+          session,
+          choose: () async => directories++,
+          source: () async => rescans++,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('全部音乐'), findsNothing);
+      expect(find.byTooltip('浏览范围'), findsNothing);
+      expect(find.textContaining('private/path'), findsNothing);
+      await menuAction(tester, '更多操作', '重新扫描当前目录');
+      expect(rescans, 1);
+      expect(directories, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets(
@@ -565,8 +610,8 @@ void main() {
       await tester.tap(find.text('Music'));
       await tester.pumpAndSettle();
       expect(session.selected!.id, 'saved');
-      expect(find.byType(LocalTrackList), findsOneWidget);
-      expect(session.library.reads, 1);
+      expect(find.byType(LocalBrowsePage), findsOneWidget);
+      expect(session.library.catalogs.last, ('folders', 'saved'));
       await tester.pumpWidget(const SizedBox());
       session.dispose();
     },

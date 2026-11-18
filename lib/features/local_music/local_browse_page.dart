@@ -5,6 +5,7 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/shell/workspace_content_body.dart';
 import '../../widgets/alphabetic_list_view.dart';
 import '../../widgets/baka_card.dart';
 import 'local_collection_artwork.dart';
@@ -29,18 +30,29 @@ class LocalBrowsePage extends StatefulWidget {
     required this.onPlay,
     this.source,
     this.onPlayQueue,
+    this.embedded = false,
+    this.header,
+    this.revision = 0,
+    this.onRefresh,
   });
   final LocalLibraryService library;
   final LocalBrowseKind kind;
   final String? source;
   final Future<void> Function(Track) onPlay;
   final Future<void> Function(List<Track>)? onPlayQueue;
+  final bool embedded;
+  final Widget? header;
+  final int revision;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<LocalBrowsePage> createState() => _LocalBrowsePageState();
 }
 
-class _LocalBrowsePageState extends State<LocalBrowsePage> {
+class _LocalBrowsePageState extends State<LocalBrowsePage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.embedded;
   List<LocalCollectionSummary> _items = const [];
   bool _loading = true, _failed = false, _opening = false;
   int _request = 0;
@@ -56,7 +68,8 @@ class _LocalBrowsePageState extends State<LocalBrowsePage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.library != widget.library ||
         oldWidget.source != widget.source ||
-        oldWidget.kind != widget.kind) {
+        oldWidget.kind != widget.kind ||
+        oldWidget.revision != widget.revision) {
       _items = const [];
       _load();
     }
@@ -83,7 +96,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage> {
 
   Future<void> _open(LocalCollectionSummary item) async {
     if (_opening || _loading || _failed) return;
-    setState(() => _opening = true);
+    _opening = true;
     final request = _request;
     try {
       await openLocalTrackCollection(
@@ -105,7 +118,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage> {
         isCurrent: () => mounted && request == _request,
       );
     } finally {
-      if (mounted) setState(() => _opening = false);
+      _opening = false;
     }
   }
 
@@ -116,9 +129,120 @@ class _LocalBrowsePageState extends State<LocalBrowsePage> {
       ? item.relativeDirectory.split('/').last
       : item.title;
 
+  Future<void> _refresh() async {
+    try {
+      await Future.wait([
+        if (widget.onRefresh != null) widget.onRefresh!(),
+        Future<void>.delayed(const Duration(milliseconds: 1100)),
+      ]);
+      if (mounted) await _load();
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = MiuixTheme.of(context);
+    Widget content(EdgeInsets insets) => RefreshIndicator(
+      onRefresh: _refresh,
+      child: AlphabeticListView<LocalCollectionSummary>(
+        items: _items,
+        label: _title,
+        padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        header: Padding(
+          padding: EdgeInsets.only(bottom: widget.embedded ? 4 : 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.header != null) widget.header!,
+              if (!widget.embedded)
+                Text(
+                  tr(widget.source == null ? '全部音乐' : '当前目录'),
+                  style: theme.textStyles.footnote1,
+                ),
+              if (!widget.embedded) const SizedBox(height: 8),
+              if (_failed)
+                TextButton(onPressed: _load, child: Text(tr('读取失败，点击重试'))),
+              if (!_loading && !_failed && _items.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  child: Text(
+                    tr('还没有可浏览的内容，添加音乐目录后再来看看。'),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        itemBuilder: (context, item) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: BakaCard(
+            key: ValueKey((item.sourceId, item.key)),
+            insideMargin: const EdgeInsets.all(14),
+            // Keep the interactive subtree mounted while preparing a route.
+            // MiuixCard changes its subtree when onPressed becomes null.
+            onPressed: () => _open(item),
+            child: Row(
+              children: [
+                LocalCollectionArtwork(
+                  library: widget.library,
+                  identity: (item.sourceId, item.key, _request),
+                  loadFirst: () =>
+                      widget.library.metadataByIds([item.firstAssetId]),
+                  label: _title(item),
+                  icon: widget.kind.icon,
+                  size: 72,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _title(item),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textStyles.subtitle,
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        tr('{0} 首', [item.trackCount]),
+                        style: theme.textStyles.footnote1,
+                      ),
+                      if (!widget.embedded ||
+                          widget.source != null ||
+                          item.availability != 'available')
+                        Text(
+                          item.availability == 'available'
+                              ? item.sourceLabel
+                              : '${item.sourceLabel} · ${tr(item.availability == 'offline' ? '来源离线' : '需要目录访问权限')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textStyles.footnote1.copyWith(
+                            color: theme.colors.onSurfaceVariantSummary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: theme.colors.onSurfaceVariantSummary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (widget.embedded) {
+      return content(
+        EdgeInsets.only(bottom: WorkspaceDockInsets.bottomOf(context)),
+      );
+    }
     return Material(
       type: MaterialType.transparency,
       child: MiuixScaffold(
@@ -130,108 +254,11 @@ class _LocalBrowsePageState extends State<LocalBrowsePage> {
             onPressed: () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.arrow_back_rounded),
           ),
-          actions: [
-            IconButton(
-              tooltip: tr('刷新'),
-              onPressed: _loading || _opening ? null : _load,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ],
         ),
         content: (padding) => AdaptivePageBody(
           padding: padding,
           maxWidth: 960,
-          builder: (context, insets) => RefreshIndicator(
-            onRefresh: _load,
-            child: AlphabeticListView<LocalCollectionSummary>(
-              items: _items,
-              label: _title,
-              padding: insets + const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              header: Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      tr(widget.source == null ? '全部音乐' : '当前目录'),
-                      style: theme.textStyles.footnote1,
-                    ),
-                    const SizedBox(height: 8),
-                    if (_loading) const LinearProgressIndicator(),
-                    if (_failed)
-                      TextButton(
-                        onPressed: _load,
-                        child: Text(tr('读取失败，点击重试')),
-                      ),
-                    if (!_loading && !_failed && _items.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 48),
-                        child: Text(
-                          tr('还没有可浏览的内容，添加音乐目录后再来看看。'),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              itemBuilder: (context, item) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: BakaCard(
-                  insideMargin: const EdgeInsets.all(14),
-                  onPressed: _loading || _failed || _opening
-                      ? null
-                      : () => _open(item),
-                  child: Row(
-                    children: [
-                      LocalCollectionArtwork(
-                        library: widget.library,
-                        identity: (item.sourceId, item.key, _request),
-                        loadFirst: () =>
-                            widget.library.metadataByIds([item.firstAssetId]),
-                        label: _title(item),
-                        icon: widget.kind.icon,
-                        size: 72,
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _title(item),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textStyles.subtitle,
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              tr('{0} 首', [item.trackCount]),
-                              style: theme.textStyles.footnote1,
-                            ),
-                            Text(
-                              item.availability == 'available'
-                                  ? item.sourceLabel
-                                  : '${item.sourceLabel} · ${tr(item.availability == 'offline' ? '来源离线' : '需要目录访问权限')}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textStyles.footnote1.copyWith(
-                                color: theme.colors.onSurfaceVariantSummary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: theme.colors.onSurfaceVariantSummary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          builder: (context, insets) => content(insets),
         ),
       ),
     );

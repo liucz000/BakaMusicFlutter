@@ -49,7 +49,7 @@ class CoveredAlbums extends Albums {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
-  for (final kind in ['music', 'album', 'playlist']) {
+  for (final kind in ['music', 'root', 'album', 'playlist']) {
     testWidgets('$kind keeps rows and play-all styling while playback awaits', (
       tester,
     ) async {
@@ -70,6 +70,7 @@ void main() {
           : LocalTrackList(
               library: library,
               source: 's',
+              pinnedSearch: kind == 'root',
               album: kind == 'album'
                   ? (await (library as Albums).albumGroupsPage('s')).first
                   : null,
@@ -81,7 +82,11 @@ void main() {
               onPlayQueue: (_) async {},
             );
       await tester.pumpWidget(
-        MiuixSystemTheme(child: MaterialApp(home: detail)),
+        MiuixSystemTheme(
+          child: MaterialApp(
+            home: Material(type: MaterialType.transparency, child: detail),
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       final rowFinder = find.byType(MusicTrackTile).first;
@@ -99,16 +104,26 @@ void main() {
           .map((element) => (element.widget as MusicTrackTile).onTap != null)
           .toList();
       final requests = library.requests.length;
-      if (kind != 'music') {
+      if (kind != 'music' && kind != 'root') {
         expect(
           tester.widget<CollectionView>(find.byType(CollectionView)).onPlay,
           isNotNull,
         );
       }
+      final playAll = kind == 'root'
+          ? tester.widget<FilledButton>(find.byType(FilledButton).first)
+          : null;
       tester.widget<MusicTrackTile>(rowFinder).onTap!();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(plays, 1);
+      if (playAll != null) {
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton).first),
+          same(playAll),
+        );
+        expect(playAll.onPressed, isNotNull);
+      }
       expect(tester.element(rowFinder), same(rowElement));
       expect(
         tester.widgetList<MusicTrackTile>(find.byType(MusicTrackTile)).toList(),
@@ -127,7 +142,7 @@ void main() {
         rows,
       );
       expect(library.requests.length, requests);
-      if (kind != 'music') {
+      if (kind != 'music' && kind != 'root') {
         expect(
           tester.widget<CollectionView>(find.byType(CollectionView)).onPlay,
           isNotNull,
@@ -331,6 +346,7 @@ void main() {
             tester.widget<CollectionView>(find.byType(CollectionView)).artwork,
             cover.uri.toString(),
           );
+          await tester.pump(const Duration(milliseconds: 1100));
           await tester.pumpAndSettle();
           expect(tint(), expected);
           expect(library.coverIds.where((id) => id == '0'), hasLength(1));

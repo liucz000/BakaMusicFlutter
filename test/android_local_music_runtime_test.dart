@@ -6,6 +6,7 @@ import 'package:baka_music/services/local_import_controller.dart';
 import 'package:baka_music/services/local_media_resolver.dart';
 import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -118,46 +119,61 @@ void main() {
     expect(session.selected!.id, replacement.id);
     expect(replacement.id, isNot(source));
   });
-  test(
-    'rescan refuses unselected and unrelated sources without importing copies',
-    () async {
-      final support = await Directory.systemTemp.createTemp(
-        'baka-rescan-scope-',
-      );
-      final bridge = await RustBridge.ensureCore();
-      final session = await LocalMusicSession.open(
-        bridge: bridge,
-        directory: support.path,
-      );
-      addTearDown(() async {
-        await session.close();
-        session.dispose();
-        await support.delete(recursive: true);
-      });
-      await Directory('${support.path}/local_music_imports').create();
-      await expectLater(
-        AndroidLocalMusicRuntime.rescan(session),
-        throwsStateError,
-      );
-      final other = await session.library.registerSource(
-        label: 'Other',
-        kind: LocalSourceKind.documentTree,
-        grantRef: 'other-tree',
-      );
-      await session.selectSource(other.id);
-      await expectLater(
-        AndroidLocalMusicRuntime.rescan(session),
-        throwsStateError,
-      );
-      await expectLater(
-        AndroidLocalMusicRuntime.rescanManagedCopies(session, support),
-        throwsStateError,
-      );
-      expect(session.selected!.id, other.id);
-      expect(await session.library.sourcePage(), hasLength(1));
-      expect(session.importer.hasSession, isFalse);
-    },
-  );
+  test('rescan defaults to device music and refuses unrelated sources without copies', () async {
+    final support = await Directory.systemTemp.createTemp('baka-rescan-scope-');
+    final bridge = await RustBridge.ensureCore();
+    final session = await LocalMusicSession.open(
+      bridge: bridge,
+      directory: support.path,
+    );
+    addTearDown(() async {
+      await session.close();
+      session.dispose();
+      await support.delete(recursive: true);
+    });
+    await Directory('${support.path}/local_music_imports').create();
+    const channel = MethodChannel('cc.baka.music/mediaStore');
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          throw PlatformException(code: 'test_device_scan');
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+    await expectLater(
+      AndroidLocalMusicRuntime.rescan(session),
+      throwsA(
+        isA<PlatformException>().having(
+          (error) => error.code,
+          'code',
+          'test_device_scan',
+        ),
+      ),
+    );
+    expect(calls, isNotEmpty);
+    expect(calls.every((method) => method == 'probe'), isTrue);
+    expect(await session.library.sourcePage(), isEmpty);
+    final other = await session.library.registerSource(
+      label: 'Other',
+      kind: LocalSourceKind.documentTree,
+      grantRef: 'other-tree',
+    );
+    await session.selectSource(other.id);
+    await expectLater(
+      AndroidLocalMusicRuntime.rescan(session),
+      throwsStateError,
+    );
+    await expectLater(
+      AndroidLocalMusicRuntime.rescanManagedCopies(session, support),
+      throwsStateError,
+    );
+    expect(session.selected!.id, other.id);
+    expect(await session.library.sourcePage(), hasLength(1));
+    expect(session.importer.hasSession, isFalse);
+  });
 
   test(
     'managed root lost after probe remains selectable offline and retries',

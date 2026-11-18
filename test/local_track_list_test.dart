@@ -469,7 +469,7 @@ void main() {
       final refreshing = tester
           .widget<RefreshIndicator>(find.byType(RefreshIndicator))
           .onRefresh();
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1100));
       expect(tester.element(find.byType(MusicTrackTile).first), same(before));
       library.metadataReads.clear();
       library.indexPending!.complete(library.index());
@@ -496,7 +496,7 @@ void main() {
       find.byType(RefreshIndicator),
     );
     final refreshing = indicator.onRefresh();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
     expect(rows, findsWidgets);
     expect(tester.element(rows.first), same(before));
     library.pending!.complete(List.generate(50, (index) => entry('$index')));
@@ -798,8 +798,12 @@ void main() {
     expect(library.allRequests.last, ('shared', 'all-49', 50));
     expect(find.textContaining('需要重新授予文件访问权限'), findsOneWidget);
     await resetCollectionScroll(tester);
-    await tester.tap(find.byTooltip('刷新'));
+    final refreshing = tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pump(const Duration(milliseconds: 1100));
     await tester.pumpAndSettle();
+    await refreshing;
     expect(library.allRequests.last, ('shared', null, 50));
     expect(tester.takeException(), isNull);
   });
@@ -1151,8 +1155,12 @@ void main() {
         isNull,
       );
       await resetCollectionScroll(tester);
-      await tester.tap(find.byTooltip('刷新'));
+      final refreshing = tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();
+      await refreshing;
       expect(library.requests.last, ('s', null, 50));
       expect(tester.takeException(), isNull);
     },

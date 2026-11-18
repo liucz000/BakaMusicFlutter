@@ -1346,6 +1346,8 @@ const english = <String, String>{
       "Allow all-files access to scan music in internal storage",
   "扫描设备上的音乐，开始收藏你的声音。": "Scan music on your device and start your collection.",
   "请允许访问音频，然后重新扫描。音乐记录、收藏和歌单会保留。": "Allow audio access, then scan again. Your music records, favorites and playlists will be kept.",
+  "搜索歌曲、歌手、专辑": "Search songs, artists, albums",
+  "同步失败，请检查音乐访问权限后重试": "Could not sync. Check music access and try again.",
 };
 const traditionalChinese = <String, String>{
   "画面暂时无法生成，点击重试": "畫面暫時無法產生，點擊重試",
@@ -2637,4 +2639,6 @@ const traditionalChinese = <String, String>{
   "允许所有文件访问后，扫描内部存储中的音乐": "允許存取所有檔案後，掃描內部儲存空間中的音樂",
   "扫描设备上的音乐，开始收藏你的声音。": "掃描裝置上的音樂，開始收藏你的聲音。",
   "请允许访问音频，然后重新扫描。音乐记录、收藏和歌单会保留。": "請允許存取音訊，然後重新掃描。音樂記錄、收藏和歌單會保留。",
+  "搜索歌曲、歌手、专辑": "搜尋歌曲、歌手、專輯",
+  "同步失败，请检查音乐访问权限后重试": "同步失敗，請檢查音樂存取權限後重試",
 };

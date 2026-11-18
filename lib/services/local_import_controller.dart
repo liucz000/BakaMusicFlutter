@@ -50,6 +50,8 @@ class LocalImportController extends ChangeNotifier {
   int get imported => _imported;
   Object? get error => _error;
   bool get enriching => _enriching;
+  DateTime? _completedAt;
+  DateTime? get completedAt => _completedAt;
   bool _enriching = false;
   bool get hasSession => _session != null;
   LocalDirectorySession? _session;
@@ -70,6 +72,9 @@ class LocalImportController extends ChangeNotifier {
   }
 
   void _publish(LocalImportPhase next, [Object? failure]) {
+    if (next == LocalImportPhase.complete && _phase != next) {
+      _completedAt = DateTime.now();
+    }
     if (next != _phase || next == LocalImportPhase.error) {
       AppLog.instance.record(
         'scan_${next.name}',
@@ -243,6 +248,30 @@ class LocalImportController extends ChangeNotifier {
         rethrow;
       }
     });
+  }
+
+  /// Wait for an active operation without polling or holding a UI frame open
+  /// after the user pauses it. Errors stay actionable in the import panel.
+  Future<void> waitForSettled() async {
+    bool settled() =>
+        _phase != LocalImportPhase.starting &&
+        _phase != LocalImportPhase.running;
+    if (settled()) {
+      if (_phase == LocalImportPhase.error) throw _error!;
+      return;
+    }
+    final done = Completer<void>();
+    void changed() {
+      if (settled() && !done.isCompleted) done.complete();
+    }
+
+    addListener(changed);
+    try {
+      await done.future;
+      if (_phase == LocalImportPhase.error) throw _error!;
+    } finally {
+      removeListener(changed);
+    }
   }
 
   /// Failure is retryable; never close the library before this succeeds.

@@ -81,6 +81,150 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test(
+    'unchanged refresh skips enumeration; changes with the same count sync',
+    () async {
+      var generation = 1;
+      var entries = [row(1)];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'probe':
+            return {'sdk': 37, 'available': true};
+          case 'snapshot':
+            return [
+              ['external_primary', 'version', '$generation'],
+            ];
+          case 'start':
+            return 'token';
+          case 'step':
+            return {'entries': entries, 'complete': true};
+          case 'release':
+            return null;
+        }
+        fail('unexpected ${call.method}');
+      });
+      final adapter = AndroidMediaStore(channel: channel);
+      await adapter.scan(session);
+      await session.importer.waitForSettled();
+      final first = (await session.library.allMetadataPage()).single;
+      calls.clear();
+      await adapter.synchronize(session);
+      expect(calls, ['probe', 'snapshot']);
+      expect(
+        (await session.library.allMetadataPage()).single.asset.id,
+        first.asset.id,
+      );
+      generation++;
+      entries = [
+        {
+          ...row(1),
+          'title': 'Renamed without changing count',
+          'modifiedMs': 2000,
+        },
+      ];
+      await adapter.synchronize(session);
+      expect(calls.where((c) => c == 'start'), hasLength(1));
+      expect(session.showImportProgress, isFalse);
+      expect(
+        (await session.library.allMetadataPage()).single.metadata?.title,
+        'Renamed without changing count',
+      );
+      calls.clear();
+      await AndroidMediaStore(channel: channel).synchronize(session);
+      expect(calls, ['probe', 'snapshot']);
+    },
+  );
+
+  test('concurrent refresh waits for indexing and shares the scan', () async {
+    final entered = Completer<void>(), release = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'probe':
+          return {'sdk': 37, 'available': true};
+        case 'snapshot':
+          return [
+            ['external_primary', 'v1', '1'],
+          ];
+        case 'start':
+          return 'token';
+        case 'step':
+          entered.complete();
+          await release.future;
+          return {
+            'entries': [row(1)],
+            'complete': true,
+          };
+        case 'release':
+          return null;
+      }
+      fail('unexpected ${call.method}');
+    });
+    final adapter = AndroidMediaStore(channel: channel);
+    var finished = false;
+    final first = adapter.synchronize(session)..then((_) => finished = true);
+    final second = adapter.synchronize(session);
+    expect(identical(first, second), isTrue);
+    await entered.future;
+    expect(finished, isFalse);
+    release.complete();
+    await first;
+    expect(session.importer.phase, LocalImportPhase.complete);
+    expect(calls.where((c) => c == 'start'), hasLength(1));
+  });
+
+  test(
+    'changing counters during scan and older providers never cache a baseline',
+    () async {
+      var snapshotCalls = 0;
+      var older = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        switch (call.method) {
+          case 'probe':
+            return {'sdk': older ? 29 : 37, 'available': true};
+          case 'snapshot':
+            return older
+                ? null
+                : [
+                    ['external_primary', 'v1', '${snapshotCalls++}'],
+                  ];
+          case 'start':
+            return 'token';
+          case 'step':
+            return {
+              'entries': [row(1)],
+              'complete': true,
+            };
+          case 'release':
+            return null;
+        }
+        fail('unexpected ${call.method}');
+      });
+      final adapter = AndroidMediaStore(channel: channel);
+      await adapter.synchronize(session);
+      await adapter.synchronize(session);
+      expect(calls.where((c) => c == 'start'), hasLength(2));
+      older = true;
+      calls.clear();
+      await adapter.synchronize(session);
+      await adapter.synchronize(session);
+      expect(calls.where((c) => c == 'start'), hasLength(2));
+    },
+  );
+
+  test('foreground synchronization does not prompt or create an unrequested source', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      fail('fresh foreground must not request platform access');
+    });
+    await AndroidMediaStore(channel: channel)
+        .synchronize(session, prompt: false);
+    expect(calls, isEmpty);
+    expect(session.selected, isNull);
+  });
+
   test('system-confirmed originals repair existing duplicates and retain folder identities', () async {
     final library = session.library;
     final old = await library.registerSource(
@@ -112,6 +256,7 @@ void main() {
     );
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
+      if (call.method == 'snapshot') return null;
       if (call.method == 'probe') return {'sdk': 37, 'available': true};
       if (call.method == 'start') return 'token';
       if (call.method == 'originals') {
@@ -151,6 +296,7 @@ void main() {
   test('index publishes before bounded quality reads and enrichment pauses and resumes', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
+      if (call.method == 'snapshot') return null;
       if (call.method == 'probe') return {'sdk': 37, 'available': true};
       if (call.method == 'start') return 'token';
       if (call.method == 'step') {
@@ -233,6 +379,7 @@ void main() {
         var allowed = false;
         messenger.setMockMethodCallHandler(channel, (call) async {
           calls.add(call.method);
+          if (call.method == 'snapshot') return null;
           switch (call.method) {
             case 'probe':
               return {'sdk': sdk, 'available': allowed};
@@ -259,7 +406,14 @@ void main() {
         await until(session.importer, LocalImportPhase.complete);
         expect(session.selected!.kind, LocalSourceKind.mediaStore);
         expect(session.showImportProgress, isTrue);
-        expect(calls, ['probe', 'probe', 'start', 'step', 'release']);
+        expect(calls, [
+          'probe',
+          'probe',
+          'snapshot',
+          'start',
+          'step',
+          'release',
+        ]);
         final tracks = await session.library.metadataPage(session.selected!.id);
         expect(tracks.single.metadata!.title, 'Song 1');
         expect(tracks.single.metadata!.durationMs, 500);
@@ -273,6 +427,7 @@ void main() {
       var allowed = true;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call.method);
+        if (call.method == 'snapshot') return null;
         if (call.method == 'probe') return {'sdk': 37, 'available': allowed};
         if (call.method == 'start') return 'token';
         if (call.method == 'step') {
@@ -316,6 +471,7 @@ void main() {
       var failCursor = false;
       messenger.setMockMethodCallHandler(channel, (call) async {
         calls.add(call.method);
+        if (call.method == 'snapshot') return null;
         if (call.method == 'probe') return {'sdk': 37, 'available': true};
         if (call.method == 'start') return 'token';
         if (call.method == 'step') {

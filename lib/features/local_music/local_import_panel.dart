@@ -62,7 +62,16 @@ class _LocalImportPanelState extends State<LocalImportPanel> {
 
   void _scheduleDismiss() {
     _dismissTimer?.cancel();
-    _dismissTimer = Timer(const Duration(seconds: 5), _dismiss);
+    final completed = widget.controller.completedAt;
+    final elapsed = completed == null
+        ? Duration.zero
+        : DateTime.now().difference(completed);
+    final remaining = const Duration(milliseconds: 1200) - elapsed;
+    if (remaining <= Duration.zero) {
+      _dismissed = true;
+      return;
+    }
+    _dismissTimer = Timer(remaining, _dismiss);
   }
 
   void _dismiss() {

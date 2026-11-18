@@ -8,7 +8,8 @@ play them, and rescan without losing collections. It does not expand P0.
 - Home and Music use **Scan device music** by default. Android 13+ requests
   `READ_MEDIA_AUDIO`; Android 12 and earlier request `READ_EXTERNAL_STORAGE`.
   Existing all-files access can also satisfy OS access. Opening the app restores
-  availability without requesting permission or scanning automatically.
+  availability without requesting permission. An already authorized device
+  library synchronizes silently when the Music workspace enters the foreground.
 - Kotlin queries `MediaStore.Audio.Media` on every mounted external volume,
   including removable volumes on Android 10+. It keeps one cursor open at a
   time and returns at most 128 rows per batch. It does not filter `IS_MUSIC`,
@@ -70,7 +71,49 @@ the fast index phase. Completion of index ingestion refreshes the browser before
 enrichment completes. Enrichment supports pause/resume, skips unavailable items,
 and retries missing properties on a later scan; unreadable properties stay unknown.
 Adding another folder/file-scan source after a device scan requires a device
-rescan to establish the new correspondence.
+sync to establish the new correspondence; source-generation changes invalidate
+the fast unchanged check.
+
+## Foreground synchronization and Music workspace
+
+On Android 11+, synchronization compares mounted volume names, provider versions
+and `MediaStore.getGeneration` counters, plus local source generations and
+availability. This detects replacements/edits with unchanged song counts. Only a
+fully completed scan with equal before/after counters and unchanged original
+sources establishes a checkpoint. It belongs to the current library session;
+database replacement or app restart never inherits an unrelated checkpoint.
+An unchanged pull performs no media enumeration or audio reads. Older providers
+and uncertain snapshots fall back to bounded enumeration and native metadata
+reuse. The first foreground sync in each process establishes a fresh baseline.
+
+An OS ContentObserver listens only while Music is active and the app is in the
+foreground. Notifications coalesce for 700 ms; changes received during a sync
+schedule a follow-up check. No background polling, periodic job or wake lock is
+used. Concurrent pulls share the current sync, preserve the selected source and
+wait for completion. Pause/error controls retain ownership of an existing scan.
+Automatic sync never opens a permission prompt or creates an unrequested source.
+Startup, observer and pull syncs suppress the scan card; manual scan progress is
+still available. The pull indicator has a minimum 1.1-second refresh phase so a
+fast unchanged result does not cut off its entrance animation.
+
+The Music workspace now has one search field, four animated tabs (songs, albums,
+artists, folders), and a vertical overflow menu fixed to their right. It shows
+the unified library without an additional all-music/scope selector. Categories
+remain inside the workspace with retained scroll positions; details still use
+the shared collection route. Folder management opens scoped folder browsing.
+Search submits a query and returns to Songs. Search/category loading bars were
+removed. Manual completion feedback expires after 1.2 seconds; returning to a
+page does not revive expired feedback, and expanded details remain readable.
+
+Preparing a collection route keeps card callbacks and artwork subtrees mounted;
+MiuixCard must not switch to its disabled subtree merely to reject repeat taps.
+A private operation guard rejects duplicates without restyling every card. Song
+playback similarly leaves the root play-all button styled and mounted. Embedded
+category lists share a 12 logical-pixel top inset, with no empty loading/title
+spacer shifting one category.
+
+These are implementation constraints, not measured battery-life or vendor-wide
+performance claims.
 
 The platform cursor is trusted to associate its row metadata with its URI;
 Rust validates scope/shape and OS descriptor access remains authoritative.
@@ -112,3 +155,28 @@ is covered by host tests only.
 The release APK contains only arm64-v8a native libraries. SHA256:
 `de56a29f1a69ea87b7281b09e9f3f162f93e22e337149ddafa18b504f4320490`.
 No speed or completeness claim applies to other vendors/providers.
+
+
+### Music workspace follow-up validation (this commit)
+
+- Seventeen related Flutter suites: **191 passed**, including MediaStore sync,
+  import/session state, Music/browse/track/collection UI, and the three mandatory
+  navigation transition suites. Tests hold playback/route preparation pending to
+  assert stable buttons, cards and artwork elements and blocked duplicate actions.
+  All three embedded category kinds assert the same first-card inset. Refresh
+  tests advance the actual minimum animation interval before awaiting completion.
+- Targeted Flutter analysis: no issues. `git diff --check` passed.
+- Earlier in this session, adding a synthetic WAV changed the first test device's
+  library from 275 to 276 through foreground observer synchronization without a
+  scan card. The synthetic file was removed. This is change-notification evidence,
+  not a battery measurement or a scan-speed benchmark.
+- Final ARM64 APK installed successfully on the currently connected replacement
+  phone, model 22041216C, Android API 37, without clearing application data. Its
+  settled count matches its current MediaStore index. Startup has no scan card.
+  Album, artist and folder first-card accessibility bounds all begin at y=606
+  physical pixels; Songs' count row has the same content origin. Album push video
+  frames retain the category card until the shared collection route covers it.
+  This device currently has one indexed song; multi-card subtree stability is
+  established by host tests, not a multi-card device recording.
+- Final APK contains only `arm64-v8a` native libraries. SHA256:
+  `479b6bbaced99b815281ae23af2973ca7f2692b90666793e5be2384df4eba840`.

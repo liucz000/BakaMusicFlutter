@@ -38,6 +38,12 @@ class LocalTrackList extends StatefulWidget {
     this.allSources = false,
     this.header,
     this.pinnedSearch = false,
+    this.searchFooter,
+    this.browsePages = const [],
+    this.browseIndex = 0,
+    this.browseController,
+    this.onSearch,
+    this.onRefresh,
     this.artist,
     this.album,
     this.folder,
@@ -70,6 +76,12 @@ class LocalTrackList extends StatefulWidget {
   /// Shares the list scroll viewport with source/import controls.
   final Widget? header;
   final bool pinnedSearch;
+  final Widget? searchFooter;
+  final List<Widget> browsePages;
+  final int browseIndex;
+  final TabController? browseController;
+  final VoidCallback? onSearch;
+  final Future<void> Function()? onRefresh;
   @override
   State<LocalTrackList> createState() => _LocalTrackListState();
 }
@@ -339,7 +351,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
       if (sourceChanged) {
         _load(reset: true);
       } else {
-        _refresh();
+        _reload();
       }
     }
   }
@@ -373,6 +385,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
   }
 
   void _onSearchChanged(String value) {
+    widget.onSearch?.call();
     _searchTimer?.cancel();
     _query = value.trim();
     _request++;
@@ -532,12 +545,26 @@ class _LocalTrackListState extends State<LocalTrackList> {
     }
   }
 
-  Future<void> _refresh() =>
+  Future<void> _reload() =>
       _load(reset: true, retainResults: true, preserveScroll: true);
+
+  bool _syncFailed = false;
+  Future<void> _refresh() async {
+    if (mounted) setState(() => _syncFailed = false);
+    try {
+      await Future.wait([
+        if (widget.onRefresh != null) widget.onRefresh!(),
+        Future<void>.delayed(const Duration(milliseconds: 1100)),
+      ]);
+    } catch (_) {
+      if (mounted) setState(() => _syncFailed = true);
+    }
+    if (mounted) await _reload();
+  }
 
   void _beginPlayback() {
     _playing = true;
-    if (widget.pinnedSearch || _playFailed || _snapshotTooLarge) {
+    if (_playFailed || _snapshotTooLarge) {
       setState(() {
         _playFailed = false;
         _snapshotTooLarge = false;
@@ -547,7 +574,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
 
   void _endPlayback() {
     _playing = false;
-    if (mounted && widget.pinnedSearch) setState(() {});
   }
 
   Future<void> _playSnapshot() async {
@@ -754,6 +780,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
         child: RefreshIndicator(
           onRefresh: _refresh,
           child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
             controller: _scroll,
             padding: EdgeInsets.fromLTRB(
               20,
@@ -769,10 +796,12 @@ class _LocalTrackListState extends State<LocalTrackList> {
                   children: [
                     if (widget.header != null) ...[
                       widget.header!,
-                      const SizedBox(height: 12),
+                      if (!widget.pinnedSearch) const SizedBox(height: 12),
                     ],
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      padding: EdgeInsets.symmetric(
+                        vertical: widget.pinnedSearch ? 4 : 12,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -806,6 +835,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                           if (_loading && !widget.pinnedSearch)
                             Text(tr('正在读取曲目…')),
                           if (_failed) Text(tr('曲目读取失败，请重试。')),
+                          if (_syncFailed) Text(tr('同步失败，请检查音乐访问权限后重试')),
                           if (_failed)
                             TextButton(
                               onPressed: () => _load(preserveScroll: true),
@@ -858,7 +888,6 @@ class _LocalTrackListState extends State<LocalTrackList> {
                                   onPressed:
                                       _loading ||
                                           _failed ||
-                                          _playing ||
                                           _itemCount == 0
                                       ? null
                                       : _playSnapshot,
@@ -912,20 +941,30 @@ class _LocalTrackListState extends State<LocalTrackList> {
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
           child: _searchField(context),
         ),
-        SizedBox(
-          height: 2,
-          child: _loading
-              ? LinearProgressIndicator(semanticsLabel: tr('正在读取曲目…'))
-              : null,
-        ),
+        if (widget.searchFooter != null) widget.searchFooter!,
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: (_) => _resettingSearchScroll,
-            child: browser,
+            child: widget.browsePages.isEmpty
+                ? browser
+                : TabBarView(
+                    controller: widget.browseController,
+                    children: [
+                      _RetainedMusicPage(child: browser),
+                      ...widget.browsePages,
+                    ],
+                  ),
           ),
         ),
       ],
     );
+  }
+
+  void _submitSearch() {
+    widget.onSearch?.call();
+    _searchTimer?.cancel();
+    _load(reset: true, query: _search.text, retainResults: widget.pinnedSearch);
+    _searchFocus.unfocus();
   }
 
   Widget _searchField(BuildContext context) => TextField(
@@ -933,23 +972,13 @@ class _LocalTrackListState extends State<LocalTrackList> {
     controller: _search,
     focusNode: _searchFocus,
     onChanged: _onSearchChanged,
-    onSubmitted: widget.pinnedSearch
-        ? (_) {
-            _searchTimer?.cancel();
-            _load(
-              reset: true,
-              query: _search.text,
-              retainResults: widget.pinnedSearch,
-            );
-            _searchFocus.unfocus();
-          }
-        : null,
+    onSubmitted: widget.pinnedSearch ? (_) => _submitSearch() : null,
     textInputAction: TextInputAction.search,
     decoration: musicSearchDecoration(
       context,
       tr(
         widget.allSources
-            ? '搜索全部来源'
+            ? '搜索歌曲、歌手、专辑'
             : widget.source == null
             ? '搜索全部本地收藏'
             : '搜索当前来源',
@@ -967,9 +996,9 @@ class _LocalTrackListState extends State<LocalTrackList> {
               },
             ),
           IconButton(
-            tooltip: tr('刷新'),
-            icon: const Icon(Icons.refresh_rounded, size: 21),
-            onPressed: _loading ? null : () => _load(reset: !_failed),
+            tooltip: tr('搜索'),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 21),
+            onPressed: _loading ? null : _submitSearch,
           ),
         ],
       ),
@@ -1213,5 +1242,24 @@ class _LocalTrackListState extends State<LocalTrackList> {
         icon: const Icon(Icons.more_vert_rounded, size: 21),
       ),
     );
+  }
+}
+
+/// Keep the lazy song viewport and its scroll position when browsing categories.
+class _RetainedMusicPage extends StatefulWidget {
+  const _RetainedMusicPage({required this.child});
+  final Widget child;
+  @override
+  State<_RetainedMusicPage> createState() => _RetainedMusicPageState();
+}
+
+class _RetainedMusicPageState extends State<_RetainedMusicPage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

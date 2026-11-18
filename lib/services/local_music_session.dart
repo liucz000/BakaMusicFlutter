@@ -158,6 +158,8 @@ class LocalMusicSession extends ChangeNotifier {
     required LocalImportDriver driver,
     required LocalSourceKind kind,
     required String grantRef,
+    bool select = true,
+    bool showProgress = true,
   }) {
     if (_closing || _disposed) {
       return Future.error(StateError('local_music_session_closed'));
@@ -176,14 +178,16 @@ class LocalMusicSession extends ChangeNotifier {
           grantRef: grantRef,
         );
         _checkOpen();
-        _importSource = source.id;
+        _importSource = showProgress ? source.id : null;
         await importer.start(
           source: source.id,
           directory: directory,
           driver: driver,
         );
         _checkOpen();
-        _selected = await library.source(source.id);
+        if (select || _selected?.id == source.id) {
+          _selected = await library.source(source.id);
+        }
         _revision++;
       } catch (failure) {
         _error = failure;

@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Controller extends ChangeNotifier implements LocalImportController {
   @override
+  DateTime? completedAt;
+  @override
   LocalImportPhase phase = LocalImportPhase.running;
   @override
   bool hasSession = true;
@@ -77,8 +79,19 @@ Widget _host(
 );
 
 void main() {
+  testWidgets('returning to the library never revives an expired completion', (
+    tester,
+  ) async {
+    final controller = _Controller()
+      ..phase = LocalImportPhase.complete
+      ..completedAt = DateTime.now().subtract(const Duration(seconds: 2));
+    await tester.pumpWidget(_host(controller, compactCompleted: true));
+    expect(find.text('目录扫描完成'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
   testWidgets(
-    'completion dismisses after five seconds without resetting on updates',
+    'completion dismisses after 1.2 seconds without resetting on updates',
     (tester) async {
       final controller = _Controller();
       await tester.pumpWidget(_host(controller, compactCompleted: true));
@@ -86,10 +99,10 @@ void main() {
       expect(find.text('正在扫描音乐目录'), findsOneWidget);
       controller.update(LocalImportPhase.complete);
       await tester.pump();
-      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 900));
       expect(find.text('目录扫描完成'), findsOneWidget);
       controller.update(LocalImportPhase.complete);
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('目录扫描完成'), findsNothing);
       controller.update(LocalImportPhase.complete);
       await tester.pump();

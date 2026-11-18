@@ -1,5 +1,7 @@
 import '../../ui/shell/workspace_page_scaffold.dart';
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -8,7 +10,6 @@ import '../../services/local_music_runtime.dart';
 import '../../services/local_music_session.dart';
 import '../../services/player_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
-import '../../ui/adaptive/adaptive_layout.dart';
 import 'local_music_view.dart';
 import 'local_playlists_page.dart';
 import '../../data/model/models.dart';
@@ -29,10 +30,82 @@ class AndroidLocalMusicPage extends StatefulWidget {
 
 class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
   late Future<LocalMusicSession> _session;
+  StreamSubscription<void>? _changes;
+  Timer? _changeTimer;
+  late final AppLifecycleListener _lifecycle;
+  bool _active = false;
+  bool _autoSyncing = false, _syncAgain = false;
   @override
   void initState() {
     super.initState();
     _session = LocalMusicRuntime.open();
+    _lifecycle = AppLifecycleListener(
+      onResume: _updateWatching,
+      onInactive: _stopWatching,
+      onPause: _stopWatching,
+      onHide: _stopWatching,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _active = TickerMode.valuesOf(context).enabled;
+    _updateWatching();
+  }
+
+  void _stopWatching() {
+    _changes?.cancel();
+    _changes = null;
+    _changeTimer?.cancel();
+  }
+
+  void _updateWatching() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!_active ||
+        widget.playlists ||
+        !LocalMusicRuntime.supportsDeviceScan ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      _stopWatching();
+      return;
+    }
+    if (_changes != null) return;
+    _changes = LocalMusicRuntime.musicChanges.listen(
+      (_) => _scheduleSync(),
+      onError: (Object _) {},
+    );
+    _scheduleSync();
+  }
+
+  void _scheduleSync() {
+    if (_autoSyncing) {
+      _syncAgain = true;
+      return;
+    }
+    _changeTimer?.cancel();
+    _changeTimer = Timer(const Duration(milliseconds: 700), () async {
+      _autoSyncing = true;
+      try {
+        final session = await _session;
+        if (!mounted || _changes == null) return;
+        await LocalMusicRuntime.synchronize(session, prompt: false);
+      } catch (_) {
+        // The existing progress/recovery panel owns actionable scan errors.
+      } finally {
+        _autoSyncing = false;
+        if (_syncAgain && mounted && _changes != null) {
+          _syncAgain = false;
+          _scheduleSync();
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _stopWatching();
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _play(LocalMusicSession session, List<Track> tracks) async {
@@ -75,9 +148,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
     return WorkspacePageScaffold(
       title: tr('音乐'),
       subtitle: tr('找到此刻想听的音乐'),
-      compactHeader: widget.root
-          ? AdaptiveLayout.of(context).searchCompactHeader
-          : null,
+      compactHeader: widget.root ? true : null,
       secondary: !widget.root,
       topBar: widget.root
           ? null
@@ -125,6 +196,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                       }
                     : null,
                 onChooseSource: () => LocalMusicRuntime.rescan(session),
+                onRefresh: () => LocalMusicRuntime.synchronize(session),
                 onPlayQueue: (tracks) async {
                   final player = PlayerService.instance;
                   player.setLocalMediaResolver(session.resolver);

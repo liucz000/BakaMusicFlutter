@@ -65,6 +65,20 @@ class LocalMusicRuntime {
   static Future<void> scanStorage(LocalMusicSession session) =>
       AndroidLocalDirectory().scanStorage(session);
 
+  static Stream<void> get musicChanges => AndroidMediaStore.changes;
+
+  static Future<void> synchronize(
+    LocalMusicSession session, {
+    bool prompt = true,
+  }) async {
+    if (Platform.isAndroid) {
+      await AndroidMediaStore().synchronize(session, prompt: prompt);
+    } else {
+      await rescan(session);
+      await session.importer.waitForSettled();
+    }
+  }
+
   static Future<void> importCopies(LocalMusicSession session) async {
     if (!Platform.isIOS) throw UnsupportedError('ios_music_copy_only');
     await IosMusicDirectory(session.library).chooseCopies(session);

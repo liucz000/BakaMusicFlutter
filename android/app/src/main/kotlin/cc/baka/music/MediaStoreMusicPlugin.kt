@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -14,6 +15,7 @@ import android.provider.MediaStore
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.EventChannel
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -21,6 +23,8 @@ import java.util.concurrent.Executors
 class MediaStoreMusicPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
+    private lateinit var changes: EventChannel
+    private var observer: ContentObserver? = null
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var attached = false
@@ -38,12 +42,35 @@ class MediaStoreMusicPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         attached = true
         channel = MethodChannel(binding.binaryMessenger, "cc.baka.music/mediaStore")
         channel.setMethodCallHandler(this)
+        changes = EventChannel(binding.binaryMessenger, "cc.baka.music/mediaStoreChanges")
+        changes.setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                stopWatching()
+                val watcher = object : ContentObserver(main) {
+                    override fun onChange(selfChange: Boolean) { events.success(true) }
+                }
+                try {
+                    context.contentResolver.registerContentObserver(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, watcher)
+                    observer = watcher
+                } catch (_: Exception) {
+                    events.error("original_music_unavailable", null, null)
+                }
+            }
+            override fun onCancel(arguments: Any?) { stopWatching() }
+        })
     }
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         attached = false
         channel.setMethodCallHandler(null)
+        stopWatching()
+        changes.setStreamHandler(null)
         io.execute { scans.values.forEach { it.close() }; scans.clear() }
         io.shutdown()
+    }
+    private fun stopWatching() {
+        observer?.let { context.contentResolver.unregisterContentObserver(it) }
+        observer = null
     }
     private fun available(): Boolean {
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -59,6 +86,20 @@ class MediaStoreMusicPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             try {
                 val value: Any? = when (call.method) {
                     "probe" -> mapOf("available" to available(), "sdk" to Build.VERSION.SDK_INT)
+                    "snapshot" -> {
+                        if (!available()) throw SecurityException()
+                        // Generation is a provider counter, not a song-count heuristic.
+                        // Older providers safely fall back to bounded enumeration.
+                        if (Build.VERSION.SDK_INT < 30) null else {
+                            val mounted = volumes()
+                            val stamps = mounted.map { volume ->
+                                listOf(volume, MediaStore.getVersion(context, volume),
+                                    MediaStore.getGeneration(context, volume).toString())
+                            }
+                            check(mounted == volumes())
+                            stamps
+                        }
+                    }
                     "start" -> {
                         if (!available()) throw SecurityException()
                         check(scans.isEmpty())
