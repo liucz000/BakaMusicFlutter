@@ -180,3 +180,51 @@ No speed or completeness claim applies to other vendors/providers.
   established by host tests, not a multi-card device recording.
 - Final APK contains only `arm64-v8a` native libraries. SHA256:
   `479b6bbaced99b815281ae23af2973ca7f2692b90666793e5be2384df4eba840`.
+
+### Local playback queue follow-up (2026-11-19, this commit)
+
+P0 listening acceptance: tapping a song must start that song in the complete
+current collection and allow continuous playback, with the same original-file
+artwork visible in the queue.
+
+Previously local row callbacks replaced the queue with a one-element list.
+Rows now pass the complete playable scope and selected start index through the
+existing player. Rust captures songs/search/favorites/artist/album/folder scopes
+in native browse-index order, including rows beyond the first lazy page. The
+existing 10,000-track / 8 MiB snapshot bounds remain. Playlist rows reconcile
+the native playable snapshot with the complete displayed order and filter;
+Home recent rows use their recent-list order. Duplicate taps and stale async
+results cannot replace the queue, and a missing selected original leaves the
+previous queue intact. Play-all confirmation remains a separate action.
+
+Queue rows now use shared saved-local artwork resolution from asset/track
+identity, with identity validation and the same revision-aware artwork cache as
+browsing. Only mounted rows resolve artwork; queue creation does not extract
+every song's artwork. Rebuilds retain row artwork state, and reopening reuses
+the cache. Unavailable originals or mismatched identities retain placeholders.
+The current-song indicator overlays the cover. Local artwork resolution does
+not fall back to remote artwork or copy original audio.
+
+Host validation:
+
+- Native library: **91 passed, one ignored**; FFI local-library suites:
+  **66 passed**. Includes scoped snapshot membership and ordering.
+- Seventeen playback/local UI/navigation suites: **178 passed**, including the
+  three mandatory navigation transition suites. Two real native-service facade
+  suites: **6 passed** against the rebuilt host library.
+- Five queue/artwork/recovery/action suites: **61 passed**. The artwork test
+  covers a 120-song lazy queue, current-row cover, identity mismatch, unavailable
+  original, rebuild retention and cache reuse on reopening. Its final expanded
+  reopening assertion also passed independently. Counts overlap with the above
+  groups and are not a unique-test total.
+- Targeted Flutter analysis: no issues. Native ARM64 library rebuilt before
+  packaging; final APK/device validation recorded below.
+
+Final release APK contains only `arm64-v8a` native libraries. SHA256:
+`f0287d27499c17e9076c27a96f8882be4be5318a00d05e31a25984637e409ca0`.
+Installed successfully on model 2512BPNDAC / Android API 37 without clearing
+application data. The user subsequently confirmed the reported scrolling/row
+playback issue was a mistaken observation and requested submission. This is
+user confirmation; the agent's independent full-count/next-song device journey
+was not completed before that instruction. Host scope and artwork regression
+evidence remains separate from device confirmation.

@@ -3,11 +3,16 @@ use serde_json::{Value, json};
 
 impl Library {
     pub fn browse_playback(&self, source: Option<&str>, query: Option<&str>) -> Result<Value> {
+        self.browse_scope_playback(&json!({"source": source, "query": query}))
+    }
+
+    /// Capture the complete displayed scope in the same order as its lazy index.
+    pub fn browse_scope_playback(&self, scope: &Value) -> Result<Value> {
         let transaction = self.db.unchecked_transaction()?;
-        if let Some(source) = source {
+        if let Some(source) = scope["source"].as_str() {
             self.source(source)?;
         }
-        let index = self.browse_index(&json!({"source": source, "query": query}))?;
+        let index = self.browse_index(scope)?;
         let entries = index["entries"].as_array().ok_or(Error::InvalidInput)?;
         if entries.len() > 10000 {
             return Err(Error::BrowseTooLarge);

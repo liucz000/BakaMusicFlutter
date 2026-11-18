@@ -35,7 +35,7 @@ Future<void> openLocalTrackCollection(
   required LocalLibraryService library,
   required String source,
   required Future<void> Function(Track) onPlay,
-  required Future<void> Function(List<Track>)? onPlayQueue,
+  required Future<void> Function(List<Track>, {int startIndex})? onPlayQueue,
   required bool Function() isCurrent,
   LocalAlbumGroup? album,
   String? artist,

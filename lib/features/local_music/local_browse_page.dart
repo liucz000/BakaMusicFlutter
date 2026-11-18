@@ -39,7 +39,7 @@ class LocalBrowsePage extends StatefulWidget {
   final LocalBrowseKind kind;
   final String? source;
   final Future<void> Function(Track) onPlay;
-  final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
   final bool embedded;
   final Widget? header;
   final int revision;

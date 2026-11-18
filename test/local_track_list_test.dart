@@ -48,6 +48,7 @@ class Library extends Fake implements LocalLibraryService {
   Future<LocalPlaylistPlayback> browsePlayback({
     String? source,
     String? query,
+    Map<String, Object?>? scope,
   }) {
     browseSnapshots++;
     snapshotSource = source;
@@ -347,6 +348,29 @@ class AllSourcesPagingLibrary extends AllSourcesLibrary {
 }
 
 class AllSourcesLibrary extends MixedFavorites {
+  @override
+  Future<LocalPlaylistPlayback> browsePlayback({
+    String? source,
+    String? query,
+    Map<String, Object?>? scope,
+  }) async => LocalPlaylistPlayback.fromJson({
+    'tracks': [
+      {
+        'asset': {
+          'id': 'a',
+          'trackId': 'track-a',
+          'sourceId': 'online-root',
+          'available': true,
+          'metadataRevision': 0,
+          'observed': {'locator': 'a.flac', 'size': 1, 'modifiedMs': 0},
+        },
+        'metadata': null,
+        'stale': true,
+        'favorite': false,
+      },
+    ],
+    'skipped': 1,
+  });
   final allRequests = <(String?, String?, int)>[];
   Completer<List<LocalMetadataEntry>>? allPending;
   @override
@@ -369,7 +393,7 @@ Widget host(
   Library library, {
   String? source = 's',
   Future<void> Function(Track)? play,
-  Future<void> Function(List<Track>)? playQueue,
+  Future<void> Function(List<Track>, {int startIndex})? playQueue,
   int revision = 0,
   bool allSources = false,
   bool pinnedSearch = false,
@@ -399,7 +423,7 @@ void main() {
         host(
           library,
           pinnedSearch: true,
-          playQueue: (tracks) async => queues.add(tracks),
+          playQueue: (tracks, {int startIndex = 0}) async => queues.add(tracks),
         ),
       );
       await tester.pumpAndSettle();
@@ -430,7 +454,11 @@ void main() {
       ..snapshotPending = Completer<LocalPlaylistPlayback>();
     var queues = 0;
     await tester.pumpWidget(
-      host(library, pinnedSearch: true, playQueue: (_) async => queues++),
+      host(
+        library,
+        pinnedSearch: true,
+        playQueue: (_, {int startIndex = 0}) async => queues++,
+      ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('播放全部'));
@@ -818,7 +846,8 @@ void main() {
           source: null,
           allSources: true,
           play: (track) async => played.add(track),
-          playQueue: (_) async => fail('must not use favorites snapshot'),
+          playQueue: (tracks, {int startIndex = 0}) async =>
+              played.add(tracks[startIndex]),
         ),
       );
       await tester.pumpAndSettle();
@@ -864,7 +893,7 @@ void main() {
       host(
         library,
         source: null,
-        playQueue: (_) async {
+        playQueue: (_, {int startIndex = 0}) async {
           calls++;
         },
       ),
@@ -890,7 +919,7 @@ void main() {
         host(
           library,
           source: null,
-          playQueue: (tracks) async {
+          playQueue: (tracks, {int startIndex = 0}) async {
             queues.add(tracks);
           },
         ),

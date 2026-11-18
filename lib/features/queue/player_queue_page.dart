@@ -20,6 +20,7 @@ import '../../data/model/models.dart';
 import '../../widgets/music_video_badge.dart';
 import '../../widgets/track_actions.dart';
 import '../../widgets/track_artwork.dart';
+import '../../widgets/saved_track_artwork.dart';
 import '../../services/player_service.dart';
 
 class PlayerQueuePage extends StatefulWidget {
@@ -363,7 +364,13 @@ class _PlayerQueuePageState extends State<PlayerQueuePage> {
                               Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  TrackArtwork(url: _artwork(track), size: 48),
+                                  if (track.isLocal)
+                                    SavedTrackArtwork(track: track)
+                                  else
+                                    TrackArtwork(
+                                      url: _artwork(track),
+                                      size: 48,
+                                    ),
                                   if (isCurrent)
                                     Container(
                                       width: 48,

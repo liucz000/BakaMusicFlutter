@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../data/model/models.dart';
 import '../services/library_service.dart';
+import '../services/local_artwork_cache.dart';
+import '../player/artwork_network.dart';
 import 'track_artwork.dart';
 
 /// Resolve old local history/queue records by their original asset identity.
@@ -21,6 +23,14 @@ class SavedTrackArtwork extends StatefulWidget {
 
 class _SavedTrackArtworkState extends State<SavedTrackArtwork> {
   late Future<String?> _artwork;
+
+  String? _savedArtwork(Track track) {
+    final artwork = track.artwork;
+    if (!track.isLocal) return artwork;
+    final uri = Uri.tryParse(artwork ?? '');
+    return uri != null && isLocalArtworkUri(uri) ? artwork : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -39,8 +49,9 @@ class _SavedTrackArtworkState extends State<SavedTrackArtwork> {
   }
 
   Future<String?> _read(Track track) async {
-    if (!track.isLocal || track.artwork?.isNotEmpty == true) {
-      return track.artwork;
+    final saved = _savedArtwork(track);
+    if (!track.isLocal || saved?.isNotEmpty == true) {
+      return saved;
     }
     try {
       final library = await (await LibraryService.open()).localLibraryFor(
@@ -49,7 +60,7 @@ class _SavedTrackArtworkState extends State<SavedTrackArtwork> {
       final id = track.raw['assetId'] as String;
       final asset = await library.asset(id);
       if (asset.trackId != track.id) return null;
-      return await library.resolveArtwork(id);
+      return await LocalArtworkCache.resolve(library, asset);
     } catch (_) {
       return null;
     }
@@ -59,7 +70,7 @@ class _SavedTrackArtworkState extends State<SavedTrackArtwork> {
   Widget build(BuildContext context) => FutureBuilder<String?>(
     key: ObjectKey(_artwork),
     future: _artwork,
-    initialData: widget.track.artwork,
+    initialData: _savedArtwork(widget.track),
     builder: (context, snapshot) => TrackArtwork(
       url: snapshot.data,
       size: widget.size,

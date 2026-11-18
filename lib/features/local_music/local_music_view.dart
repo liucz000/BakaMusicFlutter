@@ -37,7 +37,7 @@ class LocalMusicView extends StatefulWidget {
   final Future<void> Function() onChooseDirectory;
   final Future<void> Function() onChooseSource;
   final Future<void> Function(Track) onPlay;
-  final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
   final Future<void> Function()? onScanDevice;
   final Future<void> Function()? onRefresh;
   @override

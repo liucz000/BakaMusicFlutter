@@ -303,8 +303,11 @@ class _LocalTrackIdentityMenu extends TrackIdentityMenu {
           final error = PlayerService.instance.playbackError.value;
           if (error != null) throw StateError(error);
         },
-        onPlayQueue: (tracks) async {
-          await PlayerService.instance.playQueue(tracks);
+        onPlayQueue: (tracks, {int startIndex = 0}) async {
+          await PlayerService.instance.playQueue(
+            tracks,
+            startIndex: startIndex,
+          );
           final error = PlayerService.instance.playbackError.value;
           if (error != null) throw StateError(error);
         },

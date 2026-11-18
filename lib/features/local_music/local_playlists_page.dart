@@ -59,7 +59,7 @@ class LocalPlaylistsPage extends StatefulWidget {
   final String? initialAction;
   final LocalLibraryService library;
   final Future<void> Function(Track) onPlay;
-  final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
   final LocalMetadataEntry? addEntry;
 
   /// Stable identities from the shared player; Rust validates the pair.
@@ -590,8 +590,41 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
 
   Future<void> _playEntry(LocalPlaylistEntry item) => _run(() async {
     final isCurrentIntent = LocalPlaybackIntent.capture(context);
+    final request = _request;
     final entry = item.track;
     if (!await _checkPlaybackSource(entry, isCurrentIntent)) return;
+    if (request != _request) return;
+    final onPlayQueue = widget.onPlayQueue;
+    if (onPlayQueue != null) {
+      final snapshot = await widget.library.playlistPlayback(_selected!.id);
+      if (!mounted || !isCurrentIntent() || request != _request) return;
+      // The viewport already owns the complete playlist order and text filter.
+      // Keep only members still present and playable in the native snapshot.
+      final playable = {
+        for (final track in snapshot.tracks) track.asset.id: track,
+      };
+      final query = _detailFilter.text.trim();
+      final tracks = [
+        for (final member in _entries)
+          if (playable.containsKey(member.track.asset.id) &&
+              collectionTrackMatches(_memberTrack(member), query))
+            _playbackTrack(playable[member.track.asset.id]!),
+      ];
+      final startIndex = tracks.indexWhere(
+        (track) => track.raw['assetId'] == entry.asset.id,
+      );
+      if (startIndex < 0) throw StateError('local_queue_track_unavailable');
+      for (final source
+          in snapshot.tracks.map((track) => track.asset.sourceId).toSet()) {
+        final current = await widget.library.source(source);
+        if (!mounted || !isCurrentIntent() || request != _request) return;
+        if (current.availability != LocalSourceAvailability.available) {
+          throw StateError('local_playlist_source_unavailable');
+        }
+      }
+      await onPlayQueue(tracks, startIndex: startIndex);
+      return;
+    }
     await widget.onPlay(
       Track(
         platform: Track.localPlatform,
@@ -614,17 +647,16 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
     ),
   );
 
-  Track _memberTrack(LocalPlaylistEntry item) => Track(
+  Track _memberTrack(LocalPlaylistEntry item) => _playbackTrack(item.track);
+
+  Track _playbackTrack(LocalMetadataEntry entry) => Track(
     platform: Track.localPlatform,
-    id: item.track.asset.trackId,
-    title: item.track.metadata?.title ?? tr('未读取标题'),
-    artists: item.track.metadata?.artists ?? const [],
-    album: item.track.metadata?.album,
-    durationMs: item.track.metadata?.durationMs,
-    raw: {
-      'assetId': item.track.asset.id,
-      'localQuality': item.track.metadata?.quality,
-    },
+    id: entry.asset.trackId,
+    title: entry.metadata?.title ?? tr('未读取标题'),
+    artists: entry.metadata?.artists ?? const [],
+    album: entry.metadata?.album,
+    durationMs: entry.metadata?.durationMs,
+    raw: {'assetId': entry.asset.id, 'localQuality': entry.metadata?.quality},
   );
 
   Widget _collectionDetail(BuildContext context, LocalPlaylist selected) {

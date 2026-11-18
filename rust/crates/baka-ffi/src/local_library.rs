@@ -199,6 +199,7 @@ enum Action {
     BrowsePlayback {
         source: Option<String>,
         query: Option<String>,
+        scope: Option<Value>,
     },
     CollectionIndex {
         kind: String,
@@ -1009,8 +1010,16 @@ fn counter(value: &str) -> baka_local_library::Result<u64> {
 }
 fn execute(library: &mut Library, action: Action) -> baka_local_library::Result<Value> {
     Ok(match action {
-        Action::BrowsePlayback { source, query } => {
-            library.browse_playback(source.as_deref(), query.as_deref())?
+        Action::BrowsePlayback {
+            source,
+            query,
+            scope,
+        } => {
+            if let Some(scope) = scope {
+                library.browse_scope_playback(&scope)?
+            } else {
+                library.browse_playback(source.as_deref(), query.as_deref())?
+            }
         }
         Action::CollectionIndex {
             kind,

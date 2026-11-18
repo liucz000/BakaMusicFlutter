@@ -36,7 +36,7 @@ void main() {
             album: album,
             collectionDetail: true,
             onPlay: (_) async {},
-            onPlayQueue: (_) async {},
+            onPlayQueue: (_, {int startIndex = 0}) async {},
           ),
         ),
       ),
@@ -85,7 +85,7 @@ void main() {
                   album: group,
                   collectionDetail: true,
                   onPlay: (_) async {},
-                  onPlayQueue: (_) async {},
+                  onPlayQueue: (_, {int startIndex = 0}) async {},
                 );
               case 'artist':
                 detail = LocalTrackList(
@@ -95,7 +95,7 @@ void main() {
                   collectionDetail: true,
                   detailCount: 51,
                   onPlay: (_) async {},
-                  onPlayQueue: (_) async {},
+                  onPlayQueue: (_, {int startIndex = 0}) async {},
                 );
               case 'folder':
                 final library = Folders();
@@ -106,7 +106,7 @@ void main() {
                   folder: group,
                   collectionDetail: true,
                   onPlay: (_) async {},
-                  onPlayQueue: (_) async {},
+                  onPlayQueue: (_, {int startIndex = 0}) async {},
                 );
               case 'playlist':
                 final library = Playlists()..titles['p'] = 'Evening';
@@ -115,7 +115,7 @@ void main() {
                   library: library,
                   initialPlaylist: await library.playlist('p'),
                   onPlay: (_) async {},
-                  onPlayQueue: (_) async {},
+                  onPlayQueue: (_, {int startIndex = 0}) async {},
                 );
             }
             await tester.pumpWidget(

@@ -950,9 +950,14 @@ class LocalLibraryService {
   Future<LocalPlaylistPlayback> browsePlayback({
     String? source,
     String? query,
+    Map<String, Object?>? scope,
   }) async => LocalPlaylistPlayback.fromJson(
-    await _action({'op': 'browsePlayback', 'source': source, 'query': query})
-        as Map<String, dynamic>,
+    await _action({
+      'op': 'browsePlayback',
+      'source': source,
+      'query': query,
+      'scope': ?scope,
+    }) as Map<String, dynamic>,
   );
 
   /// Cross-source stored favorites; callers must check source availability before playback.

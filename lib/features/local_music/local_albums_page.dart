@@ -23,7 +23,7 @@ class LocalAlbumsPage extends StatefulWidget {
   final LocalLibraryService library;
   final String source;
   final Future<void> Function(Track) onPlay;
-  final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
   @override
   State<LocalAlbumsPage> createState() => _LocalAlbumsPageState();
 }

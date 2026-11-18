@@ -72,6 +72,23 @@ void main() {
       );
       expect((await service.browsePlayback(query: 'absent')).tracks, isEmpty);
       expect(await service.favoriteCount(), 0);
+      expect(
+        (await service.browsePlayback(
+          scope: {'source': sources.first, 'favorites': true},
+        )).tracks,
+        isEmpty,
+      );
+      final selected = snapshot.tracks.single.asset;
+      await service.setFavorite(
+        trackId: selected.trackId,
+        assetId: selected.id,
+        favorite: true,
+      );
+      final filtered = await service.browsePlayback(
+        scope: {'source': sources.first, 'favorites': true, 'query': 'shared'},
+      );
+      expect(filtered.tracks.single.asset.id, selected.id);
+      expect(filtered.skipped, 0);
     },
   );
   test(

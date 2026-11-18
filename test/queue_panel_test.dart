@@ -13,6 +13,7 @@ import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/player/player_page.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
+import 'package:baka_music/services/local_library_service.dart';
 import 'package:baka_music/services/local_music_session.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/ui/adaptive/adaptive_display_region.dart';
@@ -20,6 +21,7 @@ import 'package:baka_music/ui/adaptive/adaptive_sheet.dart';
 import 'package:baka_music/ui/shell/app_shell.dart';
 import 'package:baka_music/widgets/mini_player_bar.dart';
 import 'package:baka_music/widgets/track_artwork.dart';
+import 'package:baka_music/widgets/saved_track_artwork.dart';
 import 'package:baka_music/widgets/alphabetic_rail.dart';
 import 'package:baka_music/widgets/current_track_locator.dart';
 import 'package:flutter/material.dart';
@@ -32,6 +34,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'playback_loading_test.dart' show ControlledAudioPlayer;
+
+class _CoverLibrary extends Fake implements LocalLibraryService {
+  _CoverLibrary(this.cover);
+  final String cover;
+  final reads = <String>[];
+  @override
+  Future<LocalAsset> asset(String id) async => LocalAsset.fromJson({
+    'id': id,
+    'trackId': id == '2' ? 'wrong-track' : 'track-$id',
+    'sourceId': 'originals',
+    'available': id != '3',
+    'metadataRevision': 1,
+    'observed': {'locator': '$id.flac', 'size': 42, 'modifiedMs': 1},
+  });
+  @override
+  Future<String?> resolveArtwork(String id) async {
+    reads.add(id);
+    return cover;
+  }
+}
 
 DisplayFeature hinge(Rect rect) => DisplayFeature(
   bounds: rect,
@@ -186,6 +208,84 @@ void main() {
     await tester.tap(find.text('Open queue'));
     await tester.pumpAndSettle();
   }
+
+  queueWidgetTest(
+    'local queue resolves visible original covers lazily and retains them on rebuild',
+    (tester) async {
+      final cover = File('${directory.path}/queue-cover.png');
+      await cover.writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+        ),
+      );
+      final library = _CoverLibrary(cover.uri.toString());
+      LibraryService.bindLocalLibrary(library);
+      addTearDown(() async {
+        LibraryService.bindLocalLibrary(null);
+        await cover.delete();
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'player.state.v1',
+        jsonEncode({
+          'index': 0,
+          'queue': List.generate(
+            120,
+            (i) => {
+              'platform': '__local_library__',
+              'raw': {
+                'id': 'track-$i',
+                'assetId': '$i',
+                'title': 'Original $i',
+              },
+            },
+          ),
+        }),
+      );
+      await PlayerService.instance.restoreFromPrefs();
+      await mount(tester, const Size(390, 844), localWorkspace: true);
+      await open(tester);
+      for (var i = 0; i < 50 && library.reads.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      final covers = find.descendant(
+        of: find.byType(PlayerQueuePage),
+        matching: find.byType(SavedTrackArtwork),
+      );
+      expect(covers, findsWidgets);
+      final current = covers.evaluate().first;
+      final artwork = find.descendant(
+        of: find.byElementPredicate((element) => identical(element, current)),
+        matching: find.byType(TrackArtwork),
+      );
+      expect(tester.widget<TrackArtwork>(artwork).url, cover.uri.toString());
+      expect(library.reads, contains('0'));
+      expect(library.reads, isNot(contains('2')));
+      expect(library.reads, isNot(contains('3')));
+      expect(library.reads.length, lessThan(20));
+      final reads = List.of(library.reads);
+      final snapshot = PlayerService.instance.queueNotifier.value;
+      PlayerService.instance.queueNotifier.value = PlayerQueueSnapshot(
+        tracks: snapshot.tracks,
+        currentIndex: 1,
+        workspace: snapshot.workspace,
+      );
+      await tester.pumpAndSettle();
+      expect(covers.evaluate().first, same(current));
+      expect(tester.widget<TrackArtwork>(artwork).url, cover.uri.toString());
+      expect(library.reads, reads);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await mount(tester, const Size(390, 844), localWorkspace: true);
+      await open(tester);
+      await tester.pumpAndSettle();
+      expect(library.reads.where((id) => id == '0'), hasLength(1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   queueWidgetTest(
     'production local home shares its library session and opens local queue without autoplay',

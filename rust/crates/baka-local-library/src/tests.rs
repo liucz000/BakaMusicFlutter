@@ -343,6 +343,20 @@ fn browse_playback_covers_complete_results_in_display_order_and_skips_offline_so
         .map(|entry| &entry["asset"]["id"])
         .collect();
     assert_eq!(actual, expected);
+    let asset = library.page(&source, None, 1).unwrap().remove(0);
+    library
+        .set_favorite(&asset.track_id, &asset.id, true)
+        .unwrap();
+    let scope = serde_json::json!({"source":source,"favorites":true,"query":"Track"});
+    let filtered = library.browse_scope_playback(&scope).unwrap();
+    assert_eq!(filtered["tracks"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["tracks"][0]["asset"]["id"], asset.id);
+    let absent = library
+        .browse_scope_playback(&serde_json::json!({
+            "source":source,"artist":"absent"
+        }))
+        .unwrap();
+    assert!(absent["tracks"].as_array().unwrap().is_empty());
     library
         .set_source_availability(&second, 1, "offline")
         .unwrap();
@@ -356,7 +370,7 @@ fn browse_playback_covers_complete_results_in_display_order_and_skips_offline_so
         library.browse_playback(None, Some("absent")).unwrap()["tracks"],
         serde_json::json!([])
     );
-    assert_eq!(library.favorite_count().unwrap(), 0);
+    assert_eq!(library.favorite_count().unwrap(), 1);
     assert!(library.browse_playback(Some("absent"), None).is_err());
 }
 

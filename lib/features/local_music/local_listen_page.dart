@@ -35,7 +35,7 @@ class LocalListenPage extends StatefulWidget {
     this.deviceScan = false,
   });
 
-  final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
   final Widget? upgradeNotice;
   final Future<LocalMusicSession> session;
   final VoidCallback onOpenLibrary, onSearchLibrary;
@@ -409,7 +409,15 @@ class _LocalListenPageState extends State<LocalListenPage> {
                                     });
                                     try {
                                       if (current()) {
-                                        await widget.onPlay(session, track);
+                                        final queue = widget.onPlayQueue;
+                                        if (queue != null) {
+                                          await queue(
+                                            _recent,
+                                            startIndex: _recent.indexOf(track),
+                                          );
+                                        } else {
+                                          await widget.onPlay(session, track);
+                                        }
                                       }
                                     } catch (_) {
                                       if (mounted && current()) {

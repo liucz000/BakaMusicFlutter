@@ -1005,7 +1005,7 @@ void main() {
                     root: true,
                     library: library,
                     onPlay: (_) async => plays++,
-                    onPlayQueue: (_) async => plays++,
+                    onPlayQueue: (_, {int startIndex = 0}) async => plays++,
                   )
                 : const SizedBox(),
           ),
@@ -1192,7 +1192,7 @@ void main() {
           onPlay: (_) async {
             fail('reorder must not play');
           },
-          onPlayQueue: (_) async {
+          onPlayQueue: (_, {int startIndex = 0}) async {
             fail('reorder must not replace queue');
           },
         ),
@@ -1220,7 +1220,7 @@ void main() {
             onPlay: (_) async {
               singles++;
             },
-            onPlayQueue: (_) async {
+            onPlayQueue: (_, {int startIndex = 0}) async {
               queues++;
             },
           ),
@@ -1261,7 +1261,7 @@ void main() {
           LocalPlaylistsPage(
             library: library,
             onPlay: (_) async {},
-            onPlayQueue: (_) async {
+            onPlayQueue: (_, {int startIndex = 0}) async {
               queues++;
             },
           ),
@@ -1291,7 +1291,7 @@ void main() {
         LocalPlaylistsPage(
           library: library,
           onPlay: (_) async {},
-          onPlayQueue: (_) async {
+          onPlayQueue: (_, {int startIndex = 0}) async {
             calls++;
           },
         ),
@@ -1323,7 +1323,7 @@ void main() {
           LocalPlaylistsPage(
             library: library,
             onPlay: (_) async {},
-            onPlayQueue: (tracks) async {
+            onPlayQueue: (tracks, {int startIndex = 0}) async {
               queues.add(tracks);
             },
           ),

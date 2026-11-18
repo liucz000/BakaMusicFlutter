@@ -65,7 +65,7 @@ class LocalTrackList extends StatefulWidget {
   final int? detailCount;
   final String? initialArtwork;
   final Future<void> Function(Track track) onPlay;
-  final Future<void> Function(List<Track>)? onPlayQueue;
+  final Future<void> Function(List<Track>, {int startIndex})? onPlayQueue;
 
   /// Owner increments after import/metadata updates; returns to the first page.
   final int revision;
@@ -737,6 +737,37 @@ class _LocalTrackListState extends State<LocalTrackList> {
         setState(() => _playFailed = true);
         return;
       }
+      final onPlayQueue = widget.onPlayQueue;
+      if (onPlayQueue != null) {
+        final snapshot = await library.browsePlayback(
+          scope: {
+            'source': widget.source,
+            'favorites': _favoritesOnly,
+            'artist': widget.artist,
+            'album': widget.album?.key,
+            'folder': widget.folder?.directoryId,
+            'query': _query.isEmpty ? null : _query,
+          },
+        );
+        if (!mounted || !isCurrentIntent() || request != _request) return;
+        final startIndex = snapshot.tracks.indexWhere(
+          (candidate) => candidate.asset.id == entry.asset.id,
+        );
+        if (startIndex < 0) throw StateError('local_queue_track_unavailable');
+        for (final id
+            in snapshot.tracks.map((item) => item.asset.sourceId).toSet()) {
+          final current = await library.source(id);
+          if (!mounted || !isCurrentIntent() || request != _request) return;
+          if (current.availability != LocalSourceAvailability.available) {
+            throw StateError('local_snapshot_source_unavailable');
+          }
+        }
+        await onPlayQueue(
+          snapshot.tracks.map(_playbackTrack).toList(growable: false),
+          startIndex: startIndex,
+        );
+        return;
+      }
       await onPlay(
         Track(
           platform: Track.localPlatform,
@@ -759,6 +790,16 @@ class _LocalTrackListState extends State<LocalTrackList> {
       _endPlayback();
     }
   }
+
+  Track _playbackTrack(LocalMetadataEntry entry) => Track(
+    platform: Track.localPlatform,
+    id: entry.asset.trackId,
+    title: entry.metadata?.title ?? tr('未读取标题'),
+    artists: entry.metadata?.artists ?? const [],
+    album: entry.metadata?.album,
+    durationMs: entry.metadata?.durationMs,
+    raw: {'assetId': entry.asset.id, 'localQuality': entry.metadata?.quality},
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -886,9 +927,7 @@ class _LocalTrackListState extends State<LocalTrackList> {
                                 ),
                                 FilledButton.icon(
                                   onPressed:
-                                      _loading ||
-                                          _failed ||
-                                          _itemCount == 0
+                                      _loading || _failed || _itemCount == 0
                                       ? null
                                       : _playSnapshot,
                                   icon: const Icon(

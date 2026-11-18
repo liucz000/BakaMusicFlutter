@@ -108,10 +108,14 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
     super.dispose();
   }
 
-  Future<void> _play(LocalMusicSession session, List<Track> tracks) async {
+  Future<void> _play(
+    LocalMusicSession session,
+    List<Track> tracks, {
+    int startIndex = 0,
+  }) async {
     final player = PlayerService.instance;
     player.setLocalMediaResolver(session.resolver);
-    await player.playQueue(tracks);
+    await player.playQueue(tracks, startIndex: startIndex);
     if (player.playbackError.value != null) {
       throw StateError('local_playback_failed');
     }
@@ -130,7 +134,8 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
               root: widget.root,
               library: session.library,
               onPlay: (track) => _play(session, [track]),
-              onPlayQueue: (tracks) => _play(session, tracks),
+              onPlayQueue: (tracks, {int startIndex = 0}) =>
+                  _play(session, tracks, startIndex: startIndex),
             );
           }
           return Center(
@@ -197,10 +202,10 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
                     : null,
                 onChooseSource: () => LocalMusicRuntime.rescan(session),
                 onRefresh: () => LocalMusicRuntime.synchronize(session),
-                onPlayQueue: (tracks) async {
+                onPlayQueue: (tracks, {int startIndex = 0}) async {
                   final player = PlayerService.instance;
                   player.setLocalMediaResolver(session.resolver);
-                  await player.playQueue(tracks);
+                  await player.playQueue(tracks, startIndex: startIndex);
                   if (player.playbackError.value != null) {
                     throw StateError('local_playback_failed');
                   }

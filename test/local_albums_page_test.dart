@@ -78,7 +78,8 @@ void main() {
               library: lib,
               source: 's',
               onPlay: (_) async {},
-              onPlayQueue: (tracks) async => queues.add(tracks),
+              onPlayQueue: (tracks, {int startIndex = 0}) async =>
+                  queues.add(tracks),
             ),
           ),
         ),

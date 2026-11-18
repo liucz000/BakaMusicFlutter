@@ -15,7 +15,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'local_albums_page_test.dart' show Albums;
-import 'local_playlists_page_test.dart' show Playlists;
+import 'local_playlists_page_test.dart' show Playlists, trackJson;
 import 'local_track_list_test.dart' show Library, entry;
 import 'support/local_collection_setup.dart';
 
@@ -46,6 +46,15 @@ class CoveredAlbums extends Albums {
       ids.map(entry).toList();
 }
 
+class StablePlaylists extends Playlists {
+  @override
+  Future<LocalPlaylistPlayback> playlistPlayback(String id) async =>
+      LocalPlaylistPlayback.fromJson({
+        'tracks': [trackJson('a'), trackJson('b')],
+        'skipped': 0,
+      });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeLocalCollectionPlayer);
@@ -56,7 +65,7 @@ void main() {
       final pending = Completer<void>();
       var plays = 0;
       final library = kind == 'album' ? Albums() : Library();
-      final playlists = Playlists()..titles['p'] = 'Stable playlist';
+      final playlists = StablePlaylists()..titles['p'] = 'Stable playlist';
       final detail = kind == 'playlist'
           ? LocalPlaylistsPage(
               library: playlists,
@@ -65,7 +74,10 @@ void main() {
                 plays++;
                 return pending.future;
               },
-              onPlayQueue: (_) async {},
+              onPlayQueue: (_, {int startIndex = 0}) {
+                plays++;
+                return pending.future;
+              },
             )
           : LocalTrackList(
               library: library,
@@ -79,7 +91,10 @@ void main() {
                 plays++;
                 return pending.future;
               },
-              onPlayQueue: (_) async {},
+              onPlayQueue: (_, {int startIndex = 0}) {
+                plays++;
+                return pending.future;
+              },
             );
       await tester.pumpWidget(
         MiuixSystemTheme(
@@ -180,7 +195,7 @@ void main() {
               library: playlists,
               initialPlaylist: await playlists.playlist('p'),
               onPlay: (_) async {},
-              onPlayQueue: (_) {
+              onPlayQueue: (_, {int startIndex = 0}) {
                 queues++;
                 return pending.future;
               },
@@ -191,7 +206,7 @@ void main() {
               album: (await library.albumGroupsPage('s')).first,
               collectionDetail: true,
               onPlay: (_) async {},
-              onPlayQueue: (_) {
+              onPlayQueue: (_, {int startIndex = 0}) {
                 queues++;
                 return pending.future;
               },
@@ -294,7 +309,7 @@ void main() {
                   library: library,
                   source: 's',
                   onPlay: (_) async {},
-                  onPlayQueue: (_) async {},
+                  onPlayQueue: (_, {int startIndex = 0}) async {},
                 ),
               ),
             ),

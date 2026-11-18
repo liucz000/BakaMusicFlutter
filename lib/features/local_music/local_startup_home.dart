@@ -59,12 +59,12 @@ class _LocalStartupHomeState extends State<LocalStartupHome> {
                   throw StateError('local_playback_failed');
                 }
               },
-              onPlayQueue: (tracks) async {
+              onPlayQueue: (tracks, {int startIndex = 0}) async {
                 final session = await _session;
                 if (!context.mounted) return;
                 final player = PlayerService.instance;
                 player.setLocalMediaResolver(session.resolver);
-                await player.playQueue(tracks);
+                await player.playQueue(tracks, startIndex: startIndex);
                 if (player.playbackError.value != null) {
                   throw StateError('local_playback_failed');
                 }
