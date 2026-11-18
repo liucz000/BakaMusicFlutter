@@ -6,9 +6,9 @@ pub mod apple;
 mod dtsx;
 mod flac;
 pub mod local_alac;
-pub mod transcode;
 mod original;
 mod relay;
+pub mod transcode;
 mod transport;
 mod vorbis;
 
@@ -788,7 +788,14 @@ async fn serve(
             return Ok(Body::empty());
         }
         let body = if let Decoder::Apple(layout) = &session.decoder {
-            Box::pin(apple::stream(shared.clone(), session.clone(), layout.clone(), start, end)).await
+            Box::pin(apple::stream(
+                shared.clone(),
+                session.clone(),
+                layout.clone(),
+                start,
+                end,
+            ))
+            .await
         } else if let Decoder::Original(layout) = &session.decoder {
             original::stream(shared.clone(), session.clone(), layout.clone(), start, end).await
         } else if let Decoder::Flac(layout) = &session.decoder {

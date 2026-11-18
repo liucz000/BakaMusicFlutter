@@ -3,8 +3,8 @@
 
 use crate::rounds_gen::*;
 
-pub use crate::rounds_gen::ST_SIZE;
 pub use crate::rounds_gen::St;
+pub use crate::rounds_gen::ST_SIZE;
 
 pub const CTX_SIZE: usize = 0x8000;
 
@@ -26,7 +26,11 @@ pub struct Template {
 
 impl Template {
     pub fn new(ctx: Vec<u8>, st_init: St, r1_entry: R1Entry) -> Template {
-        Template { ctx, st_init, r1_entry }
+        Template {
+            ctx,
+            st_init,
+            r1_entry,
+        }
     }
 }
 
@@ -78,8 +82,8 @@ fn process_block(tmpl: &Template, st: &mut St, ct: &[u8], bi: usize, out16: &mut
         mid.r14 & 0xFF,
     );
     let r2v = round2_sub6400(
-        ctx, st, r2.rdi, r2.rsi, r2.rdx, r2.rcx, r2.r8, r2.r9, r2.rax, r2.rbx,
-        r2.r10, r2.r11, r2.r13, r2.r14, r2.r15, 0,
+        ctx, st, r2.rdi, r2.rsi, r2.rdx, r2.rcx, r2.r8, r2.r9, r2.rax, r2.rbx, r2.r10, r2.r11,
+        r2.r13, r2.r14, r2.r15, 0,
     );
 
     // R3 boundary parameters (from decrypt_tool.decrypt_sample)
@@ -90,9 +94,8 @@ fn process_block(tmpl: &Template, st: &mut St, ct: &[u8], bi: usize, out16: &mut
         ^ st[0x5F0]
         ^ t4(ctx, 0x4ac0, ((r8p >> 24) & 0xFF) ^ 0x29)
         ^ t4(ctx, 0x2ff0, ((st[0x298] >> 16) & 0xFF) ^ 0xD6);
-    let v9 = t4(ctx, 0x4ac0, cp12[0])
-        ^ st[0x540]
-        ^ t4(ctx, 0x2ff0, ((r2v.v171 >> 16) & 0xFF) ^ 0x69);
+    let v9 =
+        t4(ctx, 0x4ac0, cp12[0]) ^ st[0x540] ^ t4(ctx, 0x2ff0, ((r2v.v171 >> 16) & 0xFF) ^ 0x69);
     let v11 = t4(ctx, 0x3950, (st[0x298] & 0xFF) ^ 0x57)
         ^ st[0x538]
         ^ t4(ctx, 0x46a0, ((r8p >> 8) & 0xFF) ^ 0x2F);
@@ -128,7 +131,13 @@ fn decrypt_blocks_into(tmpl: &Template, ciphertext: &[u8], out: &mut [u8]) {
     let nblocks = ciphertext.len() / 16;
     let mut st = tmpl.st_init;
     for bi in 0..nblocks {
-        process_block(tmpl, &mut st, ciphertext, bi, &mut out[bi * 16..bi * 16 + 16]);
+        process_block(
+            tmpl,
+            &mut st,
+            ciphertext,
+            bi,
+            &mut out[bi * 16..bi * 16 + 16],
+        );
     }
 }
 
@@ -203,7 +212,6 @@ fn reconstruct_block(pt: &[(u32, u8)], blk: &mut [u8]) {
     }
 }
 
-
 /// Decrypt one sample. The 16-byte-aligned prefix is decrypted and a
 /// non-16-aligned tail passes through unchanged (matching decrypt_tool.main /
 /// decrypt_song.py). This is the single-sample public API.
@@ -219,7 +227,6 @@ pub(crate) fn decrypt_into(tmpl: &Template, sample: &[u8], out: &mut Vec<u8>) {
     decrypt_sample_into(tmpl, &sample[..head_len], out);
     out.extend_from_slice(&sample[head_len..]);
 }
-
 
 /// Parallel batch decryption: samples are independent (SAMPLE-AES resets per
 /// sample), so a whole sample stream decrypts across all cores.

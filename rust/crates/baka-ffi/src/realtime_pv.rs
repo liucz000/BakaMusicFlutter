@@ -344,7 +344,11 @@ impl Plan {
     fn primary_before(&self, upper: usize) -> Option<usize> {
         upper.checked_sub(1).map(|i| {
             let foreground = self.foreground_prefix[i];
-            if foreground == usize::MAX { i } else { foreground }
+            if foreground == usize::MAX {
+                i
+            } else {
+                foreground
+            }
         })
     }
 
@@ -815,8 +819,20 @@ mod tests {
             let p = Plan::new(&json!({"lines":lines})).unwrap();
             let ptr = &p as *const Plan as *const u8;
             let mut frame = vec![0.; p.stride * SLOTS];
-            for time in [-1., 0., 999_999., 1_000_000., 2_000_000., 6_999_999.,
-                7_000_000., 8_000_000., 12_000_000., 0., f64::NAN, f64::INFINITY] {
+            for time in [
+                -1.,
+                0.,
+                999_999.,
+                1_000_000.,
+                2_000_000.,
+                6_999_999.,
+                7_000_000.,
+                8_000_000.,
+                12_000_000.,
+                0.,
+                f64::NAN,
+                f64::INFINITY,
+            ] {
                 p.frame(time, false, &mut frame);
                 let before = frame.clone();
                 assert_eq!(unsafe { baka_pv_primary(ptr, time) }, frame[0] as i32);

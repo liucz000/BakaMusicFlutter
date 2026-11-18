@@ -16,12 +16,21 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
             &json!({"operation":"transcode", "taskLease":lease,
                 "destination":source, "mode":"auto", "bitrate":"v0"}),
             Some(&guard),
-        ).unwrap();
+        )
+        .unwrap();
         let state = outcome(&rt, &lease, &result["id"]).await;
         assert_eq!(state["state"], "completed");
-        assert!(state["filePath"].as_str().unwrap().ends_with("tone (1).flac"));
+        assert!(
+            state["filePath"]
+                .as_str()
+                .unwrap()
+                .ends_with("tone (1).flac")
+        );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
-        assert_eq!(std::fs::read(dir.path().join("tone.flac")).unwrap(), b"existing user file");
+        assert_eq!(
+            std::fs::read(dir.path().join("tone.flac")).unwrap(),
+            b"existing user file"
+        );
         let job = Job {
             lease: lease.clone(),
             guard: guard.clone(),
@@ -30,12 +39,14 @@ fn conversion_jobs_preserve_sources_collisions_and_revocation() {
             total: AtomicU64::new(0),
             result: Mutex::new(None),
         };
-        let convert = || convert_file(
-            &source,
-            baka_proxy::transcode::Mode::Auto,
-            baka_proxy::transcode::Mp3Bitrate::V0,
-            &job,
-        );
+        let convert = || {
+            convert_file(
+                &source,
+                baka_proxy::transcode::Mode::Auto,
+                baka_proxy::transcode::Mp3Bitrate::V0,
+                &job,
+            )
+        };
         assert!(convert().is_err());
         job.cancelled.store(false, Ordering::Release);
         guard.retire_download_task().unwrap();

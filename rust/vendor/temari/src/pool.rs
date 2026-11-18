@@ -30,8 +30,8 @@ struct Job {
     ptrs: *const *const u8,
     lens: *const usize,
     offs: *const usize,
-    n: usize,      // number of samples
-    pairs: usize,  // number of 2-lane work items (ceil(n/2))
+    n: usize,     // number of samples
+    pairs: usize, // number of 2-lane work items (ceil(n/2))
     next: AtomicUsize,
     pending: AtomicUsize,
     finished: AtomicBool,
@@ -161,17 +161,15 @@ fn worker_loop(shared: Arc<Shared>) {
             // live for the whole call; each pair (2i, 2i+1) is owned by
             // exactly one worker and writes disjoint output regions.
             let i1 = p * 2;
-            let (ptr1, len1, off1) = unsafe {
-                (*job.ptrs.add(i1), *job.lens.add(i1), *job.offs.add(i1))
-            };
+            let (ptr1, len1, off1) =
+                unsafe { (*job.ptrs.add(i1), *job.lens.add(i1), *job.offs.add(i1)) };
             let sample1 = unsafe { slice::from_raw_parts(ptr1, len1) };
             let out1 = unsafe { slice::from_raw_parts_mut(job.out.add(off1), len1) };
             let tmpl = unsafe { &*job.tmpl };
             let i2 = i1 + 1;
             if i2 < job.n {
-                let (ptr2, len2, off2) = unsafe {
-                    (*job.ptrs.add(i2), *job.lens.add(i2), *job.offs.add(i2))
-                };
+                let (ptr2, len2, off2) =
+                    unsafe { (*job.ptrs.add(i2), *job.lens.add(i2), *job.offs.add(i2)) };
                 let sample2 = unsafe { slice::from_raw_parts(ptr2, len2) };
                 let out2 = unsafe { slice::from_raw_parts_mut(job.out.add(off2), len2) };
                 crate::rounds::decrypt_region_pair_into(tmpl, sample1, sample2, out1, out2);
@@ -195,7 +193,9 @@ fn pool() -> &'static Pool {
             .and_then(|v| v.parse::<usize>().ok())
             .filter(|&w| w > 0)
             .unwrap_or_else(|| {
-                std::thread::available_parallelism().map(|p| p.get()).unwrap_or(4)
+                std::thread::available_parallelism()
+                    .map(|p| p.get())
+                    .unwrap_or(4)
             });
         Pool::new(workers)
     })
@@ -204,18 +204,17 @@ fn pool() -> &'static Pool {
 /// Decrypt `samples` in parallel, writing each plaintext into `out` at the
 /// offset given by `offs[i]` (each region is exactly `len == samples[i].len()`).
 /// Caller must ensure `out.len() >= offs[n-1] + lens[n-1]`.
-pub(crate) fn par_decrypt_into(
-    tmpl: &Template,
-    samples: &[&[u8]],
-    offs: &[usize],
-    out: &mut [u8],
-) {
+pub(crate) fn par_decrypt_into(tmpl: &Template, samples: &[&[u8]], offs: &[usize], out: &mut [u8]) {
     let n = samples.len();
     if n == 0 {
         return;
     }
     if n == 1 {
-        crate::rounds::decrypt_region_into(tmpl, samples[0], &mut out[offs[0]..offs[0] + samples[0].len()]);
+        crate::rounds::decrypt_region_into(
+            tmpl,
+            samples[0],
+            &mut out[offs[0]..offs[0] + samples[0].len()],
+        );
         return;
     }
     // build raw pointer + lens arrays (the job can't hold `&[u8]` refs)

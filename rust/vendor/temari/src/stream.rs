@@ -10,7 +10,7 @@
 //! The library stays pure std and blocking; the language bindings layer async
 //! on top (Python `asyncio.to_thread`, Go goroutine+channel).
 
-use crate::rounds::{Template, decrypt_par_into};
+use crate::rounds::{decrypt_par_into, Template};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
