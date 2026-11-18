@@ -356,6 +356,7 @@ struct PendingPlugin {
     source: String,
     src_url: String,
     variables: String,
+    storage_root: Option<String>,
     snapshot: Option<String>,
 }
 
@@ -422,6 +423,10 @@ fn load_pending(
         plugin.network.clone(),
         &lease,
     )?;
+    if let Some(root) = &plugin.storage_root {
+        rt.block_on(host.configure_storage(std::path::Path::new(root)))
+            .map_err(|e| e.to_string())?;
+    }
     let mut metadata = host_metadata(rt, &host, &plugin.id, &plugin.src_url)?;
     metadata["_lazySnapshot"] = serde_json::json!(lazy_plugin::snapshot(plugin, &metadata));
     let host = RegisteredPlugin::ready(host, metadata.clone(), plugin.clone(), lease);
@@ -542,6 +547,7 @@ unsafe fn engine_new_impl(sources_json: *const c_char) -> Result<*mut BakaEngine
             source: source.clone(),
             src_url: "".into(),
             variables: "{}".into(),
+            storage_root: None,
             snapshot: None,
         };
         let loaded = load_pending(&rt, &source, false)?;
@@ -842,6 +848,10 @@ unsafe fn reload_plugins_impl(
             requested_kind: file.to_string(),
             source: source.to_string(),
             src_url: src_url.to_string(),
+            storage_root: object
+                .get("storageRoot")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
             snapshot: object
                 .get("lazySnapshot")
                 .and_then(serde_json::Value::as_str)

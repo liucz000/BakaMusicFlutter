@@ -337,6 +337,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rquickjs",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",

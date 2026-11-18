@@ -233,6 +233,24 @@ impl PluginHost {
         }
     }
 
+    /// Install durable plugin storage under the application support directory.
+    pub async fn configure_storage(&self, root: &std::path::Path) -> Result<()> {
+        if !root.is_absolute() {
+            return Err(BakaError::js(
+                self.id.as_str(),
+                "storage root must be absolute",
+            ));
+        }
+        let root = root.to_owned();
+        let id = self.id.as_str().to_owned();
+        self.context
+            .with(move |ctx| {
+                shim::storage::install(&ctx, root, &id)
+                    .map_err(|e| BakaError::js(&id, e.to_string()))
+            })
+            .await
+    }
+
     async fn run<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
         self.lifecycle
             .run(work)

@@ -123,6 +123,10 @@ async fn execute(
             network,
             &lease,
         )?;
+        if let Some(root) = &source.storage_root {
+            rt.block_on(host.configure_storage(std::path::Path::new(root)))
+                .map_err(|e| e.to_string())?;
+        }
         host.stop_background_driver();
         lease.publish(|| Ok(host))
     })

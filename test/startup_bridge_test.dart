@@ -1,12 +1,21 @@
+import 'dart:io';
 import 'dart:convert';
 
 import 'package:baka_music/rust/bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('concurrent bootstrap shares fully restored engine and isolates bad plugins', () async {
+    final support = await Directory.systemTemp.createTemp('baka-startup-');
+    final previousPaths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _StartupPaths(support.path);
+    addTearDown(() async {
+      PathProviderPlatform.instance = previousPaths;
+      await support.delete(recursive: true);
+    });
     final registry = [
       {
         'platform': 'good',
@@ -44,4 +53,11 @@ void main() {
     );
     expect((await bridge.search('Good', 'hello', 1)).$2, isTrue);
   });
+}
+
+class _StartupPaths extends PathProviderPlatform {
+  _StartupPaths(this.root);
+  final String root;
+  @override
+  Future<String?> getApplicationSupportPath() async => root;
 }

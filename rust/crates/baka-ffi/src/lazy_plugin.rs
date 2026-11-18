@@ -143,6 +143,10 @@ impl RegisteredPlugin {
                             source.network.clone(),
                             &slot.lease,
                         )?;
+                        if let Some(root) = &source.storage_root {
+                            rt.block_on(host.configure_storage(std::path::Path::new(root)))
+                                .map_err(|e| e.to_string())?;
+                        }
                         let actual = host_metadata(&rt, &host, &source.id, &source.src_url)?;
                         let mut expected = slot.metadata.clone();
                         expected.as_object_mut().unwrap().remove("_lazySnapshot");
@@ -190,6 +194,7 @@ mod tests {
             source: "let n=0; module.exports={platform:'Test',search:async()=>++n}".into(),
             src_url: "".into(),
             variables: "{}".into(),
+            storage_root: None,
             snapshot: None,
         }
     }

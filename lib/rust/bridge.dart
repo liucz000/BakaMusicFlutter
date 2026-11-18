@@ -21,12 +21,26 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
 
 import '../data/model/models.dart';
 import '../data/model/music_video.dart';
 import '../data/model/music_comment.dart';
 import 'native_library.dart';
+
+Future<String?> _pluginStorageRoot() async {
+  try {
+    return p.join(
+      (await getApplicationSupportDirectory()).path,
+      'plugin-storage',
+    );
+  } on MissingPluginException {
+    return null;
+  }
+}
 
 /// 每个 isolate 各自持有一份：平台库句柄 + 函数签名查找。
 class _BakaFfi {
@@ -659,9 +673,17 @@ class RustBridge {
     final permit =
         workspacePermit ??
         (acquirePermit ? await _capturePluginPermit() : null);
-    final payload = reorderOnly
-        ? plugins.where((p) => p['enabled'] != 'false').toList()
-        : plugins;
+    final storageRoot = await _pluginStorageRoot();
+    final payload =
+        (reorderOnly
+                ? plugins.where((plugin) => plugin['enabled'] != 'false')
+                : plugins)
+            .map(
+              (plugin) => storageRoot == null
+                  ? {...plugin}
+                  : {...plugin, 'storageRoot': storageRoot},
+            )
+            .toList();
     final engine = _engineAddress;
     final catalogJson = await Isolate.run(
       () => _BakaFfi.instance.reloadPlugins(
@@ -1262,7 +1284,12 @@ class RustBridge {
         decodeError = error.toString();
       }
     }
-    final payload = installed;
+    final storageRoot = installed.isEmpty ? null : await _pluginStorageRoot();
+    final payload = storageRoot == null
+        ? installed
+        : installed
+              .map((plugin) => {...plugin, 'storageRoot': storageRoot})
+              .toList();
 
     final warmed = await Isolate.run(() {
       final address = _BakaFfi.instance.engineNew(sources);

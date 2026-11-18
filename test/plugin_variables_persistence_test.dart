@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
 import 'dart:convert';
 
 import 'package:baka_music/rust/bridge.dart';
@@ -7,6 +11,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory storageDirectory;
+  late PathProviderPlatform previousPaths;
+  setUp(() async {
+    storageDirectory = await Directory.systemTemp.createTemp(
+      'baka-plugin-test-',
+    );
+    previousPaths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _PluginPaths(storageDirectory.path);
+  });
+  tearDown(() async {
+    PathProviderPlatform.instance = previousPaths;
+    await storageDirectory.delete(recursive: true);
+  });
 
   test('plugin variables survive restore and failed writes retain old runtime values', () async {
     const channel = MethodChannel('plugins.flutter.io/shared_preferences');
@@ -78,4 +95,11 @@ probe:()=>({key:env.getUserVariables().apikey || '',direct:env.userVariables.api
     await bridge.restorePlugins();
     await expectRuntime();
   });
+}
+
+class _PluginPaths extends PathProviderPlatform {
+  _PluginPaths(this.root);
+  final String root;
+  @override
+  Future<String?> getApplicationSupportPath() async => root;
 }

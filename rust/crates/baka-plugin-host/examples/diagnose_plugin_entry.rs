@@ -7,12 +7,15 @@ use std::time::Duration;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() != 4 {
-        return Err("usage: diagnose_plugin_entry SCRIPT ENTRY ARGS_JSON".into());
+    if !(4..=5).contains(&args.len()) {
+        return Err("usage: diagnose_plugin_entry SCRIPT ENTRY ARGS_JSON [STORAGE_ROOT]".into());
     }
     let source = std::fs::read_to_string(&args[1])?;
     let parameters: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&args[3])?)?;
     let host = PluginHost::new("entry-diagnostic").await?;
+    if let Some(root) = args.get(4) {
+        host.configure_storage(std::path::Path::new(root)).await?;
+    }
     host.load_script(&source).await?;
     let result = tokio::time::timeout(
         Duration::from_secs(30),

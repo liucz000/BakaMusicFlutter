@@ -675,6 +675,11 @@ globalThis.__baka_modules = {
   pako: pako,
   buffer: bufferModule,
   "big-integer": bigInt,
+  "baka/storage": {
+    getItem: key => __baka.storage_get(String(key)),
+    setItem: (key, value) => __baka.storage_set(String(key), String(value)),
+    removeItem: key => __baka.storage_remove(String(key)),
+  },
 };
 
 globalThis.require = function require(name) {

@@ -45,6 +45,7 @@ mod http;
 pub mod js;
 mod lx_http;
 pub(crate) mod qrc;
+pub(crate) mod storage;
 mod timers;
 mod web;
 

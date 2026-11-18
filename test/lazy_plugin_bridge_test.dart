@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
 import 'dart:convert';
 
 import 'package:baka_music/rust/bridge.dart';
@@ -6,6 +10,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory storageDirectory;
+  late PathProviderPlatform previousPaths;
+  setUp(() async {
+    storageDirectory = await Directory.systemTemp.createTemp(
+      'baka-plugin-test-',
+    );
+    previousPaths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _PluginPaths(storageDirectory.path);
+  });
+  tearDown(() async {
+    PathProviderPlatform.instance = previousPaths;
+    await storageDirectory.delete(recursive: true);
+  });
 
   test(
     'snapshots persist, defer restoration and invalidate on mutations',
@@ -63,4 +80,11 @@ void main() {
       expect(bridge.installedPluginInfo('lazy'), isNull);
     },
   );
+}
+
+class _PluginPaths extends PathProviderPlatform {
+  _PluginPaths(this.root);
+  final String root;
+  @override
+  Future<String?> getApplicationSupportPath() async => root;
 }
