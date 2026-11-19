@@ -64,9 +64,37 @@ speaker placement. The proxy has no QQ-specific HRTF or room renderer.
 
 Analysis of QQ Music 20.9.8.8 (7608) on 2026-11-19 found a libvorbisfile Ogg
 decoder producing signed little-endian PCM16 and separate SuperSound spatial
-and device branches. The exact 714 resource's live effect chain and speaker
-mapping remain unverified. Do not copy the AV3A adapter's 7.1.4 permutation
-into this path solely because the advertised channel counts match.
+and device branches. Later Xposed observation of a Q005/5300 resource found
+16-channel, 48 kHz decoded PCM entering `Car916ReFilter` (audioType 14), then
+12-channel PCM16 AudioTrack output with Java mask `0xB58FC` (native/WAVE
+`0x2D63F`). The observed instance uses `DownmixType=714`, identity output
+reordering, zero configured delays and a zero additional remix matrix.
+
+Independent arm64 calls to the supplied SO established the 16-to-12 matrix.
+For **Car916 input PCM indices**, not a universal Vorbis speaker convention:
+
+```text
+y0  = x0 + 0.875880063*x8       y1  = x1 + 0.875880063*x9
+y2  = x2                      y3  = x3
+y4  = x4 + 0.482418120*x8       y5  = x5 + 0.482418120*x9
+y6  = x6                      y7  = x7
+y8  = x10 + 0.707106769*x12     y9  = x11 + 0.707106769*x13
+y10 = x14 + 0.707106769*x12     y11 = x15 + 0.707106769*x13
+```
+
+All sixteen channel impulses through the full audioType-14 pipeline matched
+this routing with empty AEP paths and the built-in effect/limiter configuration.
+This narrow probe does not establish clipping behavior, EOF draining or HRTF
+equivalence. The `com.tencent.freemusic` 1.0.0 (1000003) lite sample returned
+the same direct matrix; its full pipeline and audioType 12 emitted no PCM with
+empty AEP paths and need further initialization/configuration investigation.
+The older audioType-5 `Car714ReFilter` exchanged input indices 0/1 in its default
+12-channel impulse test. Different branches therefore require separate proof.
+
+The supplied Q003/5200 resource's active branch, encoded speaker mapping and
+listening equivalence remain unverified. No playback behavior changed in this
+research update. Do not copy the AV3A adapter's 7.1.4 permutation into this path
+solely because the advertised channel counts match.
 
 The existing private `supplied_vorbis_sample` test passed on a caller-supplied
 12-channel, 44100 Hz sample: 6130029 frames, full PCM/HEAD/range/seek consistency.
