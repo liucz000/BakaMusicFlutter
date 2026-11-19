@@ -199,6 +199,24 @@ fn source(server: &Server) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn extended_pcm_policy_keeps_software_flac_an_independent_preference() {
+    let (bytes, _) = fixture(16384, 2, true);
+    let origin = server(bytes, false).await;
+    let proxy = MediaProxy::start().await.unwrap();
+    let raw = source(&origin);
+    let platform = proxy
+        .prepare_playback_with_policy(raw.clone(), false)
+        .await
+        .unwrap();
+    if !cfg!(target_os = "ios") {
+        assert_eq!(platform["url"], raw["url"]);
+        assert_eq!(platform["audioInfo"]["decoder"], "platform");
+    }
+    let software = proxy.prepare_playback_with_policy(raw, true).await.unwrap();
+    assert_eq!(software["playbackDecoder"], "rust-flac-pcm");
+}
+
+#[tokio::test]
 async fn pcm_starts_before_slow_origin_finishes_read_window() {
     let (flac, pcm) = fixture(16384, 8, true);
     // Enough complete frames to decode, but less than the 256 KiB HTTP window.
@@ -413,16 +431,25 @@ async fn dropped_stream_releases_workers_and_stops_origin_reads() {
     let origin = server(bytes, false).await;
     let proxy = MediaProxy::start().await.unwrap();
     let prepared = proxy.prepare_playback(source(&origin)).await.unwrap();
-    let client = baka_plugin_host::http_client_builder().build().unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
     let url = prepared["url"].as_str().unwrap();
     for _ in 0..6 {
-        let mut response = client.get(url).send().await.unwrap();
+        let mut response = client
+            .get(url)
+            .header("connection", "close")
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status(), 200);
         assert!(response.chunk().await.unwrap().is_some());
         drop(response);
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // Observe cancellation after the TCP close has reached the Windows server.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         let before = origin.origin.sent.load(Ordering::SeqCst);
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         assert_eq!(
             origin.origin.sent.load(Ordering::SeqCst),
             before,

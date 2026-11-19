@@ -8,6 +8,7 @@ mod flac;
 pub mod local_alac;
 mod original;
 mod relay;
+mod surround;
 pub mod transcode;
 mod transport;
 mod vorbis;

@@ -46,32 +46,9 @@ comparisons. Native decoder tests should use release builds.
 
 ## Extended Vorbis playback
 
-`prepare_vorbis()` preserves 9–18 encoded channels as virtual PCM24 WAV.
-Vorbis defines speaker order only through eight channels; a QQ Galaxy 7.1.4
-quality label or a count of twelve does not establish encoded speaker positions.
-Without `pcmChannelMap`, the WAV retains encoded order with a zero speaker mask.
-A supplied map is validated and reordered into ascending WAVE speaker bits,
-with evidence labelled provider-declared rather than independently verified.
-
-For an unknown layout, preparation also returns a separate
-`compatibilitySource`. It averages all channels at 1/N and duplicates the result
-to L/R. This is mono content carried by two channels: it loses stereo direction
-and may cause cancellation or altered balance. The shared playback loader only
-selects it after an explicit renderer/format preparation failure. It is not the
-default for every Galaxy track and is not binaural or spatial rendering.
-Retaining twelve discrete channels likewise does not prove correct physical
-speaker placement. The proxy has no QQ-specific HRTF or room renderer.
-
-Analysis of QQ Music 20.9.8.8 (7608) on 2026-11-19 found a libvorbisfile Ogg
-decoder producing signed little-endian PCM16 and separate SuperSound spatial
-and device branches. Later Xposed observation of a Q005/5300 resource found
-16-channel, 48 kHz decoded PCM entering `Car916ReFilter` (audioType 14), then
-12-channel PCM16 AudioTrack output with Java mask `0xB58FC` (native/WAVE
-`0x2D63F`). The observed instance uses `DownmixType=714`, identity output
-reordering, zero configured delays and a zero additional remix matrix.
-
-Independent arm64 calls to the supplied SO established the 16-to-12 matrix.
-For **Car916 input PCM indices**, not a universal Vorbis speaker convention:
+Every 16-channel Vorbis source uses the application's 16-to-12 policy, regardless
+of provider, quality label, filename or `pcmChannelMap`. Native decoding feeds
+this matrix in encoded PCM index order:
 
 ```text
 y0  = x0 + 0.875880063*x8       y1  = x1 + 0.875880063*x9
@@ -82,30 +59,55 @@ y8  = x10 + 0.707106769*x12     y9  = x11 + 0.707106769*x13
 y10 = x14 + 0.707106769*x12     y11 = x15 + 0.707106769*x13
 ```
 
-All sixteen channel impulses through the full audioType-14 pipeline matched
-this routing with empty AEP paths and the built-in effect/limiter configuration.
-This narrow probe does not establish clipping behavior, EOF draining or HRTF
-equivalence. The `com.tencent.freemusic` 1.0.0 (1000003) lite sample returned
-the same direct matrix; its full pipeline and audioType 12 emitted no PCM with
-empty AEP paths and need further initialization/configuration investigation.
-The older audioType-5 `Car714ReFilter` exchanged input indices 0/1 in its default
-12-channel impulse test. Different branches therefore require separate proof.
+Output is PCM24 at the original sample rate, in
+`FL FR FC LFE BL BR SL SR TFL TFR TBL TBR` order. The extensible WAV carries
+mask `0x2D63F` (Android Java mask `0xB58FC`). This is an application policy,
+not a claim that all 16-channel Vorbis has a standardized authored layout.
+`audioInfo` records the neutral processing policy and output speakers.
 
-The supplied Q003/5200 resource's active branch, encoded speaker mapping and
-listening equivalence remain unverified. No playback behavior changed in this
-research update. Do not copy the AV3A adapter's 7.1.4 permutation into this path
-solely because the advertised channel counts match.
+After mixing, one linked peak limiter applies the same gain to all twelve
+channels, including LFE and heights. It preserves polarity and relative levels
+and leaves quiet audio at unity gain outside the peak envelope. Its ceiling is
+0.999, with finite linear attack ramps over 5 ms and release ramps over 100 ms.
+For each frame's required gain `g[k]`, output gain at `n` is the minimum of 1,
+`g[n]`, preceding `g[k]+(n-k)/release`, and following
+`g[k]+(k-n)/attack` inside those windows. Monotonic deques keep processing
+amortized O(1) per frame. This is sample-peak protection, not oversampled
+true-peak protection or a recreation of a proprietary limiter.
 
-The existing private `supplied_vorbis_sample` test passed on a caller-supplied
-12-channel, 44100 Hz sample: 6130029 frames, full PCM/HEAD/range/seek consistency.
-Against FFmpeg float32 at the same encoded indices, PCM24 maximum absolute
-error was 2.980232238769531e-7 and RMSE was 3.6652862071695515e-8.
-These are host decoder checks, not QQ renderer equivalence or listening proof.
-To reproduce, set `BAKA_VORBIS_SAMPLE` and `BAKA_PCM_OUTPUT` to private paths,
-then run from the project root:
+Lookahead changes delivery latency only. EOS drains every retained frame without
+adding silence or changing duration. Each HTTP range restores two seconds of
+Vorbis overlap and finite limiter history, processes skipped packets, and returns
+the same PCM bytes as sequential playback. Buffers and workers remain bounded;
+this does not establish cold-seek latency or whole-process RSS guarantees.
+Playback discovery is independent of the software FLAC setting. Downloads keep
+the original format.
+
+Other 9-18-channel counts retain encoded order with a zero speaker mask unless
+`pcmChannelMap` supplies explicit positions; supplied maps are validated and
+sorted into ascending WAVE speaker bits. Unknown layouts also provide a separate
+`compatibilitySource`, averaging all channels at 1/N and duplicating mono to L/R.
+The shared loader selects that source only after a renderer preparation failure.
+This fallback can cancel content and loses directional information. Sixteen
+channels use the explicit 12-channel layout and do not generate this fallback.
+
+The output layout permits platform surround/spatial rendering but does not add
+an application HRTF, room model or head tracking. Correct WAV topology and host
+numerical checks do not establish headphone listening improvement or the actual
+physical output route. Device and listening verification remain separate.
+
+Validation covers all sixteen independently measured impulse routes, reversed
+polarity, isolated LFE/heights, shared overloaded gain, finite-history recovery,
+nonfinite sanitization, and EOF. A generated 16-channel fixture checks native
+source discovery with software FLAC disabled, brute-force reference gain/mixing,
+PCM24 peak bounds, full length, HEAD and unaligned ranges across peaks, seeks and
+EOS. The FFI test exercises the real playback resolver without source labels.
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml -p baka-proxy --test vorbis_pcm supplied_vorbis_sample -- --ignored --exact
+cargo test --manifest-path rust/Cargo.toml -p baka-proxy --release --lib surround::tests
+cargo test --manifest-path rust/Cargo.toml -p baka-proxy --release --test vorbis_pcm --test flac_pcm -- --test-threads=1
+cargo test --manifest-path rust/Cargo.toml -p baka-ffi --lib playback_tests -- --test-threads=1
 ```
 
-Media, signed URLs, generated PCM and raw device diagnostics stay outside Git.
+Media, signed URLs, generated research PCM and raw device diagnostics stay outside
+Git. Checked-in audio fixtures are original synthetic signals only.

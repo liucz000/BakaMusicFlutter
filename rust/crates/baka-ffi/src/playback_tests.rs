@@ -39,6 +39,86 @@ fn engine() -> *mut BakaEngine {
 }
 
 #[test]
+fn playback_resolver_prepares_sixteen_channel_audio_with_software_flac_disabled() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = format!("http://{}/opaque", listener.local_addr().unwrap());
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async move {
+            let app = axum::Router::new().route(
+                "/opaque",
+                axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                    let bytes = include_bytes!("../../baka-proxy/tests/fixtures/vorbis16.ogg");
+                    let range = headers["range"]
+                        .to_str()
+                        .unwrap()
+                        .strip_prefix("bytes=")
+                        .unwrap();
+                    let (a, b) = range.split_once('-').unwrap();
+                    let a = a.parse::<usize>().unwrap();
+                    let b = b.parse::<usize>().unwrap().min(bytes.len() - 1);
+                    axum::http::Response::builder()
+                        .status(206)
+                        .header("content-length", b - a + 1)
+                        .header("content-range", format!("bytes {a}-{b}/{}", bytes.len()))
+                        .body(axum::body::Body::from(bytes[a..=b].to_vec()))
+                        .unwrap()
+                }),
+            );
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), app)
+                .with_graceful_shutdown(async {
+                    let _ = stop_rx.await;
+                })
+                .await
+                .unwrap();
+        });
+    });
+    let script = format!(
+        "module.exports={{platform:'Test',supportedQualities:['128k'],getMediaSource:async()=>({{url:{}}})}};",
+        json!(endpoint)
+    );
+    let sources = CString::new(json!({"test":script}).to_string()).unwrap();
+    let engine = unsafe { baka_engine_new(sources.as_ptr()) };
+    assert!(!engine.is_null());
+    result(unsafe { baka_plugin_catalog(engine) });
+    let resolved = call(
+        engine,
+        "__playbackResolve",
+        json!([{
+            "platform":"test","track":{"id":1},"preferred":"128k","fallback":false,"softwareFlac":false
+        }]),
+    );
+    let source = &resolved["source"];
+    assert_ne!(source["url"], endpoint);
+    assert_eq!(source["playbackDecoder"], "rust-vorbis-pcm");
+    assert_eq!(source["audioInfo"]["sourceChannels"], 16);
+    assert_eq!(source["audioInfo"]["pcmChannels"], 12);
+    assert_eq!(source["audioInfo"]["channelMask"], 0x2d63f);
+    let native = unsafe { &*engine };
+    native.rt.block_on(async {
+        let client = baka_plugin_host::http_client_builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let response = client
+            .get(source["url"].as_str().unwrap())
+            .header("range", "bytes=0-103")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 206);
+        let pcm = response.bytes().await.unwrap();
+        assert_eq!(pcm.len(), 104);
+        assert_eq!(&pcm[40..44], &0x2d63fu32.to_le_bytes());
+    });
+    unsafe { baka_engine_free(engine) };
+    stop_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[test]
 fn playback_preserves_provider_quality_and_reports_the_route_on_cache_hits() {
     let script = r#"module.exports={platform:'Test',supportedQualities:['flac'],
         getMediaSource:async(t,q)=>({url:'https://example.test/audio.mp3',quality:t.actual})};"#;

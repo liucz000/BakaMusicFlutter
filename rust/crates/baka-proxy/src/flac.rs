@@ -115,17 +115,33 @@ impl MediaProxy {
     /// Playback-only preparation, AFTER encrypted source resolution. Downloads
     /// deliberately never call this method and retain their original container.
     pub async fn prepare_playback(&self, source: Value) -> Result<Value> {
-        self.prepare_playback_inner(source, cfg!(target_os = "ios"))
+        self.prepare_playback_with_policy(source, true).await
+    }
+
+    /// Extended Vorbis preparation is unconditional; software FLAC remains an
+    /// independent preference. Source count is discovered from codec headers.
+    pub async fn prepare_playback_with_policy(
+        &self,
+        source: Value,
+        software_flac: bool,
+    ) -> Result<Value> {
+        let apple = cfg!(target_os = "ios");
+        self.prepare_playback_inner(source, apple, software_flac || apple)
             .await
     }
 
     /// Explicit Apple policy also lets host tests exercise the iOS decoder path.
     /// Standard Vorbis streams require PCM as well as large/multichannel ones.
     pub async fn prepare_apple_playback(&self, source: Value) -> Result<Value> {
-        self.prepare_playback_inner(source, true).await
+        self.prepare_playback_inner(source, true, true).await
     }
 
-    async fn prepare_playback_inner(&self, source: Value, apple: bool) -> Result<Value> {
+    async fn prepare_playback_inner(
+        &self,
+        source: Value,
+        apple: bool,
+        software_flac: bool,
+    ) -> Result<Value> {
         let ac4_container = source["url"]
             .as_str()
             .and_then(|raw| Url::parse(raw).ok())
@@ -199,6 +215,9 @@ impl MediaProxy {
                 "decoder":"platform", "processing":"none", "outputVerified":false,
                 "layoutEvidence":"codec-default", "spatialOutput":"unverified"
             });
+        }
+        if !software_flac {
+            return Ok(source);
         }
         let Some(layout) = Layout::parse(&probe, total)? else {
             return Ok(source);

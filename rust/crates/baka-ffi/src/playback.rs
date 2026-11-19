@@ -460,28 +460,22 @@ impl Request<'_> {
                     }
                     let started = Instant::now();
                     let dtsx = source["quality"].as_str().unwrap_or(&quality) == "dts";
-                    let prepared = if dtsx
-                        || self.software_flac
-                        || baka_proxy::MediaProxy::needs_proxy(&source)
-                        || !self.guard.cache_scope().is_null()
+                    let prepared = match self
+                        .engine
+                        .media_proxy
+                        .get_or_try_init(baka_proxy::MediaProxy::start)
+                        .await
                     {
-                        match self
-                            .engine
-                            .media_proxy
-                            .get_or_try_init(baka_proxy::MediaProxy::start)
-                            .await
-                        {
-                            Ok(proxy) => match proxy.resolve(source).await {
-                                Ok(source) if dtsx => proxy.prepare_dtsx_playback(source).await,
-                                Ok(source) if self.software_flac => {
-                                    proxy.prepare_playback(source).await
-                                }
-                                other => other,
-                            },
-                            Err(e) => Err(e),
-                        }
-                    } else {
-                        Ok(source)
+                        Ok(proxy) => match proxy.resolve(source).await {
+                            Ok(source) if dtsx => proxy.prepare_dtsx_playback(source).await,
+                            Ok(source) => {
+                                proxy
+                                    .prepare_playback_with_policy(source, self.software_flac)
+                                    .await
+                            }
+                            other => other,
+                        },
+                        Err(e) => Err(e),
                     };
                     self.record_timing(json!({"stage":"prepareSource","ms":started.elapsed().as_millis(),"ok":prepared.is_ok()}));
                     match prepared {

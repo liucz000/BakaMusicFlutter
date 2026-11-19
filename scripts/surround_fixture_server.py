@@ -1,6 +1,6 @@
 """Loopback-only, explicit-file range server for the Android surround probe.
 
-Usage: python scripts/surround_fixture_server.py SMALL51 LARGE51 VORBIS12 REPORT
+Usage: python scripts/surround_fixture_server.py SMALL51 LARGE51 VORBIS12 REPORT [VORBIS16]
 No directory listing, arbitrary paths, device identifiers or source URLs in report.
 """
 import http.server
@@ -11,9 +11,11 @@ import sys
 
 
 def main():
-    if len(sys.argv) != 5:
+    if len(sys.argv) not in (5, 6):
         raise SystemExit(__doc__)
     files = dict(zip(['/small51', '/large51', '/vorbis12'], map(Path, sys.argv[1:4])))
+    if len(sys.argv) == 6:
+        files['/vorbis16'] = Path(sys.argv[5])
     if not all(p.is_file() for p in files.values()):
         raise SystemExit('Missing sample file')
     report = Path(sys.argv[4])

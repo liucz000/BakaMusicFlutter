@@ -2,6 +2,7 @@
 // Run scripts/surround_fixture_server.py then adb reverse tcp:18764 tcp:18764.
 // Build with flutter build apk --release --target-platform android-arm64
 // --split-per-abi -t tool/surround_device_probe.dart. Restore normal APK afterward.
+// Add --dart-define=BAKA_SURROUND_PROBE_CASES=vorbis16 for only the 16-channel case.
 // No app preferences/plugin registry/queue are touched. App-local volume 0.03.
 import 'dart:async';
 import 'dart:convert';
@@ -18,6 +19,10 @@ import 'package:baka_music/rust/native_library.dart';
 import 'package:baka_music/services/audio_compatibility.dart';
 
 const base = 'http://127.0.0.1:18764';
+const probeCases = String.fromEnvironment(
+  'BAKA_SURROUND_PROBE_CASES',
+  defaultValue: 'small51,large51,vorbis12',
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,7 +43,7 @@ Future<void> main() async {
   player.errorStream.listen((_) {});
   await player.setVolume(0.03);
   final reports = <Map<String, dynamic>>[];
-  for (final name in ['small51', 'large51', 'vorbis12']) {
+  for (final name in probeCases.split(',')) {
     final report = <String, dynamic>{'case': name};
     int? engine;
     try {
@@ -71,6 +76,8 @@ Future<void> main() async {
           (player.position - paused).abs() < const Duration(milliseconds: 100);
       final target = name == 'small51'
           ? const Duration(seconds: 2)
+          : name == 'vorbis16'
+          ? const Duration(seconds: 3)
           : const Duration(seconds: 120);
       await player.seek(target).timeout(const Duration(seconds: 30));
       unawaited(player.play());
@@ -131,7 +138,7 @@ Future<void> main() async {
       'platform': 'probe',
       'preferred': 'master',
       'fallback': false,
-      'softwareFlac': true,
+      'softwareFlac': name != 'vorbis16',
     },
   ]).toNativeUtf8();
   try {

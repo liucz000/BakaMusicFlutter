@@ -1,5 +1,5 @@
-//! Vorbis beyond eight channels has no standard speaker mapping. Never infer
-//! 7.1.4 from a count: preserve discrete channels and disclose compatibility mixing.
+//! Extended Vorbis PCM playback. Sixteen channels use the application's 7.1.4
+//! fold policy; other nonstandard layouts retain discrete/explicit-map behavior.
 use super::flac::{Chunk, RemoteReader};
 use super::*;
 use lewton::inside_ogg::OggStreamReader;
@@ -18,12 +18,17 @@ pub(super) struct Layout {
     // Ascending WAVE speaker order; None mixes all unknown channels equally
     // to mono, duplicated to L/R. This is not spatial rendering.
     order: Option<Vec<usize>>,
+    fold_16: bool,
     header: Vec<u8>,
     data_len: u64,
 }
 impl Layout {
     fn channels(&self) -> usize {
-        self.order.as_ref().map_or(2, Vec::len)
+        if self.fold_16 {
+            12
+        } else {
+            self.order.as_ref().map_or(2, Vec::len)
+        }
     }
     fn align(&self) -> u64 {
         self.channels() as u64 * 3
@@ -174,17 +179,28 @@ impl MediaProxy {
         )
         .await?;
         let samples = final_granule(&tail, packet.stream_serial())?;
-        let declared = declared_order(&source, channels)?;
-        let layout_evidence = if declared.is_some() {
+        let fold_16 = channels == 16;
+        let declared = if fold_16 {
+            None
+        } else {
+            declared_order(&source, channels)?
+        };
+        let layout_evidence = if fold_16 {
+            "application-policy"
+        } else if declared.is_some() {
             "provider-declared"
         } else if channels <= 8 {
             "codec-default"
         } else {
             "unknown"
         };
-        let (order, mask) = match declared.or_else(|| standard_order(channels)) {
-            Some((order, mask)) => (Some(order), mask),
-            None => (Some((0..channels).collect()), 0),
+        let (order, mask) = if fold_16 {
+            (Some((0..12).collect()), super::surround::MASK)
+        } else {
+            match declared.or_else(|| standard_order(channels)) {
+                Some((order, mask)) => (Some(order), mask),
+                None => (Some((0..channels).collect()), 0),
+            }
         };
         let output_channels = order.as_ref().map_or(2, Vec::len);
         let align = output_channels as u64 * 3;
@@ -211,12 +227,18 @@ impl MediaProxy {
         source["audioInfo"]["decoder"] = serde_json::json!("rust-vorbis-pcm");
         source["audioInfo"]["pcmChannels"] = serde_json::json!(output_channels);
         source["audioInfo"]["pcmBits"] = serde_json::json!(24);
-        source["audioInfo"]["processing"] = serde_json::json!(if mask != 0 {
+        source["audioInfo"]["processing"] = serde_json::json!(if fold_16 {
+            "16-to-12-linked-peak"
+        } else if mask != 0 {
             "channel-reorder"
         } else {
             "unknown-layout-discrete"
         });
         source["audioInfo"]["layoutEvidence"] = serde_json::json!(layout_evidence);
+        if fold_16 {
+            source["audioInfo"]["pcmChannelMap"] = serde_json::json!(super::surround::SPEAKERS);
+            source["audioInfo"]["channelMask"] = serde_json::json!(mask);
+        }
         let layout = Layout {
             rate,
             source_channels: channels,
@@ -224,6 +246,7 @@ impl MediaProxy {
             samples,
             source_total: total,
             order,
+            fold_16,
             header,
             data_len,
         };
@@ -332,6 +355,9 @@ fn decode(
     {
         return Err(io::Error::other("Vorbis layout changed"));
     }
+    if layout.fold_16 {
+        return decode_surround(decoder, layout, start, end, sender);
+    }
     let mut cursor = start.max(HEADER);
     let pcm_end = end.min(HEADER + layout.data_len - 1);
     let target = (cursor - HEADER) / layout.align();
@@ -407,11 +433,122 @@ fn decode(
     }
     Ok(())
 }
-fn write_i24(out: &mut Vec<u8>, value: f32) {
+
+fn decode_surround(
+    mut decoder: OggStreamReader<RemoteReader>,
+    layout: &Layout,
+    start: u64,
+    end: u64,
+    sender: &mpsc::Sender<Chunk>,
+) -> io::Result<()> {
+    let mut cursor = start.max(HEADER);
+    let pcm_end = end.min(HEADER + layout.data_len - 1);
+    let target = (cursor - HEADER) / layout.align();
+    // Two seconds restore Vorbis overlap AND the finite 100 ms limiter history.
+    // Process skipped packets too; skipping DSP would change gain after a seek.
+    let seek = target.saturating_sub(u64::from(layout.rate) * 2);
+    if seek > 0 {
+        decoder.seek_absgp_pg(seek).map_err(io::Error::other)?;
+    }
+    let mut position = if seek == 0 { Some(0u64) } else { None };
+    let mut renderer = None;
+    let mut bytes = Vec::with_capacity(64 * 1024);
+    let mut pcm = Vec::with_capacity(layout.align() as usize);
+    let mut emit = |index: u64, frame: super::surround::Frame| -> io::Result<bool> {
+        let a = HEADER + index * layout.align();
+        let b = a + layout.align();
+        if b <= cursor {
+            return Ok(false);
+        }
+        if a > cursor {
+            return Err(io::Error::other("Vorbis seek left a PCM gap"));
+        }
+        pcm.clear();
+        for sample in frame {
+            write_i24(&mut pcm, sample);
+        }
+        let next = b.min(pcm_end + 1);
+        bytes.extend_from_slice(&pcm[(cursor - a) as usize..(next - a) as usize]);
+        cursor = next;
+        let done = cursor > pcm_end;
+        if bytes.len() >= 64 * 1024 || done {
+            sender
+                .blocking_send(Ok(Bytes::from(std::mem::take(&mut bytes))))
+                .map_err(|_| io::Error::other("PCM cancelled"))?;
+        }
+        Ok(done)
+    };
+    let mut done = false;
+    while !done && position.is_none_or(|p| p < layout.samples) {
+        if sender.is_closed() {
+            return Err(io::Error::other("PCM cancelled"));
+        }
+        let Some(packet): Option<Vec<Vec<f32>>> = decoder
+            .read_dec_packet_generic()
+            .map_err(io::Error::other)?
+        else {
+            break;
+        };
+        if decoder.stream_serial() != layout.serial || packet.len() != 16 {
+            return Err(io::Error::other("Chained or changed Vorbis stream"));
+        }
+        let frames = packet[0].len();
+        if packet.iter().any(|ch| ch.len() != frames) {
+            return Err(io::Error::other("Unequal Vorbis channels"));
+        }
+        if frames == 0 {
+            continue;
+        }
+        let sample_start = match position {
+            Some(p) => p,
+            None => {
+                let Some(gp) = decoder.get_last_absgp() else {
+                    continue;
+                };
+                gp.checked_sub(frames as u64)
+                    .ok_or_else(|| io::Error::other("Invalid Vorbis granule"))?
+            }
+        };
+        let renderer = renderer
+            .get_or_insert_with(|| super::surround::Renderer::new(layout.rate, sample_start));
+        let available = (layout.samples.saturating_sub(sample_start) as usize).min(frames);
+        for (frame, _) in packet[0].iter().take(available).enumerate() {
+            if sender.is_closed() {
+                return Err(io::Error::other("PCM cancelled"));
+            }
+            if let Some((index, output)) =
+                renderer.push(std::array::from_fn(|ch| packet[ch][frame]))
+            {
+                done = emit(index, output)?;
+                if done {
+                    break;
+                }
+            }
+        }
+        position = Some(sample_start + available as u64);
+    }
+    if !done && let Some(renderer) = &mut renderer {
+        while let Some((index, output)) = renderer.drain() {
+            if emit(index, output)? {
+                done = true;
+                break;
+            }
+        }
+    }
+    if !done {
+        return Err(io::Error::other("Truncated Vorbis PCM"));
+    }
+    if end >= HEADER + layout.data_len {
+        sender
+            .blocking_send(Ok(Bytes::from(vec![0])))
+            .map_err(|_| io::Error::other("PCM cancelled"))?;
+    }
+    Ok(())
+}
+fn write_i24(out: &mut Vec<u8>, value: impl Into<f64>) {
+    let value = value.into();
     let value = if value.is_finite() { value } else { 0.0 };
-    let sample = (value as f64 * 8388608.0)
-        .round()
-        .clamp(-8388608.0, 8388607.0) as i32;
+    let sample = (value * 8388608.0).round().clamp(-8388608.0, 8388607.0) as i32;
     out.extend_from_slice(&sample.to_le_bytes()[..3]);
 }
 
