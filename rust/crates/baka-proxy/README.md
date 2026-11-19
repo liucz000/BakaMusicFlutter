@@ -43,3 +43,41 @@ Imported decoder sources are verified with `python scripts/sync-dtsx.py --check`
 and `python scripts/sync-ac4-core.py --check` from the project root. Tests include
 generated MP4 inputs, entity changes, edited ranges and optional local PCM
 comparisons. Native decoder tests should use release builds.
+
+## Extended Vorbis playback
+
+`prepare_vorbis()` preserves 9–18 encoded channels as virtual PCM24 WAV.
+Vorbis defines speaker order only through eight channels; a QQ Galaxy 7.1.4
+quality label or a count of twelve does not establish encoded speaker positions.
+Without `pcmChannelMap`, the WAV retains encoded order with a zero speaker mask.
+A supplied map is validated and reordered into ascending WAVE speaker bits,
+with evidence labelled provider-declared rather than independently verified.
+
+For an unknown layout, preparation also returns a separate
+`compatibilitySource`. It averages all channels at 1/N and duplicates the result
+to L/R. This is mono content carried by two channels: it loses stereo direction
+and may cause cancellation or altered balance. The shared playback loader only
+selects it after an explicit renderer/format preparation failure. It is not the
+default for every Galaxy track and is not binaural or spatial rendering.
+Retaining twelve discrete channels likewise does not prove correct physical
+speaker placement. The proxy has no QQ-specific HRTF or room renderer.
+
+Analysis of QQ Music 20.9.8.8 (7608) on 2026-11-19 found a libvorbisfile Ogg
+decoder producing signed little-endian PCM16 and separate SuperSound spatial
+and device branches. The exact 714 resource's live effect chain and speaker
+mapping remain unverified. Do not copy the AV3A adapter's 7.1.4 permutation
+into this path solely because the advertised channel counts match.
+
+The existing private `supplied_vorbis_sample` test passed on a caller-supplied
+12-channel, 44100 Hz sample: 6130029 frames, full PCM/HEAD/range/seek consistency.
+Against FFmpeg float32 at the same encoded indices, PCM24 maximum absolute
+error was 2.980232238769531e-7 and RMSE was 3.6652862071695515e-8.
+These are host decoder checks, not QQ renderer equivalence or listening proof.
+To reproduce, set `BAKA_VORBIS_SAMPLE` and `BAKA_PCM_OUTPUT` to private paths,
+then run from the project root:
+
+```sh
+cargo test --manifest-path rust/Cargo.toml -p baka-proxy --test vorbis_pcm supplied_vorbis_sample -- --ignored --exact
+```
+
+Media, signed URLs, generated PCM and raw device diagnostics stay outside Git.
