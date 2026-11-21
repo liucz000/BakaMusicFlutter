@@ -223,7 +223,7 @@ async fn unsupported_input_is_rejected_before_publishing_pcm() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
+async fn remote_ranges_pin_entity_and_reject_changed_weak_or_unavailable_origins() {
     use axum::{
         Router,
         http::{HeaderMap, StatusCode},
@@ -244,6 +244,15 @@ async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
             let data = data.clone();
             let mode = state.load(Ordering::SeqCst);
             async move {
+                let unavailable = match mode {
+                    3 => Some(StatusCode::UNAUTHORIZED),
+                    4 => Some(StatusCode::FORBIDDEN),
+                    5 => Some(StatusCode::SERVICE_UNAVAILABLE),
+                    _ => None,
+                };
+                if let Some(status) = unavailable {
+                    return status.into_response();
+                }
                 let etag = match mode {
                     0 => "\"original\"",
                     1 => "\"changed\"",
@@ -312,6 +321,49 @@ async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
             .await
             .is_err()
     );
+    // Provider expiry/denial and offline service failure must reject both
+    // fresh preparation and reads through an already published PCM session.
+    for unavailable in [3, 4, 5] {
+        mode.store(unavailable, Ordering::SeqCst);
+        assert!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                proxy.prepare_dtsx_playback(json!({"url":url}))
+            )
+            .await
+            .expect("unavailable origin must fail promptly")
+            .is_err()
+        );
+        let failed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let response = client
+                .get(pcm_url)
+                .header("range", "bytes=68-100")
+                .send()
+                .await
+                .unwrap();
+            !response.status().is_success() || response.bytes().await.is_err()
+        })
+        .await
+        .expect("unavailable PCM read must not hang");
+        assert!(failed, "unavailable origin must not emit successful PCM");
+    }
+    // Recovery requires preparing a usable source again. The resulting PCM
+    // still has to match the original decoder output, not an empty success.
+    mode.store(0, Ordering::SeqCst);
+    let recovered = proxy
+        .prepare_dtsx_playback(json!({"url":url}))
+        .await
+        .unwrap();
+    let audio = client
+        .get(recovered["url"].as_str().unwrap())
+        .header("range", "bytes=68-8191")
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&audio[..], &pcm[..8192 - 68]);
     task.abort();
 }
 

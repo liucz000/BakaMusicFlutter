@@ -6,6 +6,37 @@ below Dolby in the existing settings and quality menus. Provider keys remain
 a playback URL. Provider downgrades retain their actual quality. Undeclared
 per-song DTS availability is not inferred from a platform capability list.
 
+## 2026-11-21 delivery acceptance closure
+
+The agreed Android delivery scope is accepted: supported native DTS playback,
+bundled HPX models, and optional headphone spatial effects for ordinary music
+and DTS. The user explicitly accepted code/theoretical validation where external
+conditions are unavailable. Such checks close this delivery's conditional gates;
+they are not reported as physical-device or acoustic certification. Historical
+open-gate notes below describe their respective earlier builds.
+
+| Acceptance area | Evidence and result |
+| --- | --- |
+| Playback, models and settings | Previously installed ARM64 release verifies ordinary stereo and six-channel DTS reaching Rust HPX, settings persistence, paused/playing position restoration, seek, background playback and end/repeat. All 40 model assets are bundled and hash pinned. |
+| Unavailable/expired origins | Generated local-origin regressions reject HTTP 401, 403 and 503 during both preparation and reads through a published PCM session, within five-second test deadlines. Preparing a usable source afterward restores byte-exact reference PCM. Strong ETag changes, original-file identity and workspace/session revocation remain covered. This models denial/service failure, not a real provider's credential refresh or a physical network disconnection. |
+| Focus, calls and route loss | Fifty Flutter regressions cover interruption/resume intent, user cancellation, route policy, mixing, loading and workspace/live-stream behavior. Code review confirms Android's noisy-route event pauses playback; Android focus handling uses the existing player/audio-session path. Bluetooth/headphone hardware and real incoming calls were unavailable: their event-driven behavior is accepted by code/theoretical review, without claiming actual call or Bluetooth listening evidence. |
+| Failure and recovery controls | Source loading retains its 30-second deadline and controls their five-second deadline; epoch guards reject stale completion. Live streams retain bounded automatic retries. Ordinary tracks use an explicit play/reselection attempt after failure; universal automatic URL refresh or VOD reconnection is not promised. |
+| Background and memory | A new 120.807-second DTS+HPX observation contains five PLAYING samples across end/repeat. Process PSS changes from 351334 to 333313 KiB (about 343.1 to 325.5 MiB), without a sustained increase in those samples. The separate 900.64-second/31-sample baseline below predates HPX. Neither is a codec-only memory measurement or a 15-minute HPX soak. |
+| Unavailable long-run/power measurements | Accepted by theoretical review: PCM writes have a 1024-frame limit, worker/body queues are bounded, and backpressure suspends further source work when queues fill. PCM stays native without copying entire music files or passing PCM through Dart. At ten channels the adapter's input/output buffers total 56 KiB per active sink, excluding model/DSP state, decoder/index, AudioTrack and other process allocations. These properties limit queue growth; they do not establish wattage, thermal behavior, a 32 MiB codec ceiling or leak freedom. |
+
+Current proxy validation: 63 release tests pass (43 library, five DTS PCM,
+11 workspace and four streaming); one optional external-input case is ignored
+in that command, with prior real six-/ten-channel source evidence recorded below.
+The 50 Flutter tests and this acceptance update add no production-code changes.
+The installed APK therefore remains the interior-reload fix build, SHA-256
+`98e9cfbc48a80cba5cacc3fab2d0ef7e14ecddbe9d9ed19a6cbe7ddaf66b76a3`.
+
+Hardware listening, real-call/Bluetooth qualification and instrumented power or
+long-duration HPX profiling may be performed later; under the requested evidence
+rule they no longer block this delivery. General DTS core/arbitrary profiles,
+arbitrary object rendering, universal 500 ms cold seeking, and iOS/desktop HPX
+integration remain outside this accepted Android scope.
+
 ## Sources and ownership
 
 `scripts/sync-dtsx.py` imports core/container/stream sources from the private
@@ -115,8 +146,9 @@ HPX settings or quality while preserving progress.
   `98e9cfbc48a80cba5cacc3fab2d0ef7e14ecddbe9d9ed19a6cbe7ddaf66b76a3`.
 
 These device observations close the reproduced interior-reload failure. They are
-not acoustic latency measurements or a universal cold-seek bound; source expiry,
-offline/focus/headphone listening and memory/power gates below remain separate.
+not acoustic latency measurements or a universal cold-seek bound. The delivery
+closure above records the subsequent automated and theoretical acceptance of
+source failure, focus/routes and memory/power behavior.
 
 ## 2026-11-21 HPX Android music integration
 
@@ -184,10 +216,11 @@ that APK. It was also reproduced at 197.596 seconds during a headphone-profile
 change. The preparation/seek sequencing correction and subsequent verification
 are recorded above; arbitrary seek latency is still not certified.
 
-Bluetooth/headphone listening, incoming-call focus, source expiry/offline recovery,
-power acceptance and the separate 15-minute memory/power gate remain open. iOS and
-desktop sinks do not expose or apply this Android effect. See the module README
-for detailed ownership and format boundaries.
+At that build, Bluetooth/headphone listening, incoming-call focus, source failure
+and memory/power acceptance were deferred. Their subsequent closure under the
+user's automated/theoretical evidence rule is recorded above. iOS and desktop
+sinks do not expose or apply this Android effect. See the module README for
+detailed ownership and format boundaries.
 
 ## 2026-11-21 M4 worker baseline before HPX integration
 
