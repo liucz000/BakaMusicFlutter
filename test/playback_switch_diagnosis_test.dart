@@ -22,6 +22,10 @@ class _Audio extends AudioPlayer {
   int plays = 0;
   Completer<void>? loadGate;
   Completer<void>? loadEntered;
+  Duration cursor = Duration.zero;
+  Duration? loadedPosition;
+  @override
+  Duration get position => cursor;
 
   @override
   bool get playing => audible;
@@ -53,6 +57,7 @@ class _Audio extends AudioPlayer {
     Duration? initialPosition,
   }) async {
     installed = (source as UriAudioSource).uri.toString();
+    loadedPosition = initialPosition;
     loadEntered?.complete();
     await loadGate?.future;
     return const Duration(minutes: 3);
@@ -76,6 +81,7 @@ class _Request {
 class _Resolver extends QualityResolver {
   _Resolver(super.bridge);
   final requests = <_Request>[];
+  String? lastPreferred;
 
   @override
   Future<ResolvedMedia> resolveDetailed(
@@ -86,6 +92,7 @@ class _Resolver extends QualityResolver {
     bool fallback = true,
     bool softwareFlac = false,
   }) {
+    lastPreferred = preferred;
     final request = _Request(track);
     requests.add(request);
     return request.result.future;
@@ -322,6 +329,28 @@ void main() {
           .completeError(StateError('bad ID source'));
       await badIdExpectation;
       expect(audio.audible, isFalse);
+
+      // Applying effects reloads the same selection and actual quality, and
+      // carries position and paused intent through the asynchronous resolver.
+      final ready = service.playAt(0);
+      (await resolver.request(14)).succeed();
+      await ready;
+      await handler.pause();
+      audio.cursor = const Duration(seconds: 17);
+      final selected = service.currentTrack.value;
+      final pausedReload = service.reloadAudioEffects();
+      (await resolver.request(15)).succeed();
+      await pausedReload;
+      expect(service.currentTrack.value?.id, selected?.id);
+      expect(audio.loadedPosition, const Duration(seconds: 17));
+      expect(audio.audible, isFalse);
+      expect(resolver.lastPreferred, '128k');
+      await handler.play();
+      final playingReload = service.reloadAudioEffects();
+      (await resolver.request(16)).succeed();
+      await playingReload;
+      expect(audio.audible, isTrue);
+      expect(service.currentTrack.value?.id, selected?.id);
     },
   );
 }

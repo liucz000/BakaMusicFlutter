@@ -48,7 +48,8 @@ The explicit WAVE mapping is `L R C LFE1 Ls Rs` -> `FL FR FC LFE SL SR`;
 and `0x2d60f`, with IEEE float subtype. This is a deliberate platform topology
 approximation: DTS height angles are not identical to the top-speaker identities
 in the DTS standard. Original DTS speaker names and the separate platform map
-remain in `audioInfo`; the adapter neither renders objects nor enables HPX.
+remain in `audioInfo`; the source adapter does not itself apply HPX. The shared
+Android PCM sink can apply the optional headphone effect described below.
 The WAVE bit order follows [Microsoft's format contract](https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible).
 
 Media3 1.11.1 parses the float subtype and maps the WAVE mask into
@@ -84,11 +85,84 @@ speaker placement, platform spatialization or listening verification. See
   is implied; see IOS_STATUS.md. Android build checks likewise do not establish
   hardware spatial rendering or actual provider-wide availability.
 
-## 2026-11-21 M4 worker integration validation
+## 2026-11-21 HPX Android music integration
+
+Headphone spatial audio is now optional shared playback functionality for ordinary
+music and DTS, rather than a DTS-only proxy effect. The Android Media3 sink calls
+Rust after decode; platform-decoded stereo and native multichannel PCM use the
+same bounded renderer. Flutter owns controls only. Both settings pages place the
+controls inside the existing playback card. The default is disabled.
+
+The application bundles 40 committed model assets: 12 complete banks, 21 bound
+selections, six correction profiles and the catalog. They are pinned to research
+commit `82d40a945bfe825cd1810779dbc06f56c1ab19d3`, with exact file hashes in
+`rust/crates/baka-ffi/src/hpx/MODELS.json`. Reproduce/verify with
+`scripts/sync-hpx-models.py`; no SDK or media is bundled. Product labels describe
+the controls without displaying internal model identifiers or provenance.
+
+Supported rates are 44.1/48/96 kHz, with mono/stereo/5.1/7.1/5.1.4 inputs and
+stereo float32 output. Unsupported rates/layouts bypass the effect. Four modes
+apply to mono/stereo; multichannel uses its corresponding native bank. Headphone
+correction supports in-ear, on-ear and over-ear profiles. Preferences are validated
+and atomically saved in Rust before publication, restored before either startup
+entry can load playback, and shared between workspaces. Changing a setting reloads
+the current selection at its position and actual quality while retaining pause
+intent. In-flight loads and retained online sessions in the local workspace use
+the next sink configuration instead of issuing a new request across that boundary.
+
+PCM writes borrow bounded direct buffers and consume at most 1024 frames per call.
+The sink retains pending output across retries. The renderer compensates initial
+latency and drains exactly the source duration. Seek/discontinuity/replacement
+starts a fresh HPX history; this is not joint DTS+HPX checkpoint reconstruction.
+Encoded passthrough/offload is disabled when the effect is enabled. Original local
+source IO and the DTS worker reconstruction contract remain unchanged.
+
+Validation for this commit:
+
+- Seven Rust release tests cover all banks, all stereo presets and correction
+  profiles, fragment invariance, short-track duration, fresh DSP state, PCM
+  normalization, invalid input and persistent/corrupt settings.
+- Twelve Android plugin unit tests pass, including HPX partial output retries,
+  EOS draining, flush/discontinuity and unsupported-format bypass.
+- Thirty-nine relevant Flutter regressions pass, including serialized settings,
+  failed saves and playback reload position/quality/paused/playing intent.
+  Targeted Dart analysis finds no issues.
+- DTS source and all 40 model-file integrity checks pass. Security scanner covers
+  the new Java sink and Python import script with no findings; it does not cover
+  Rust. JNI bounds/non-aliasing, handle ownership and local persistence were
+  manually reviewed. No runtime PCM pointers are retained.
+- ARM64 Rust release and split APK builds pass. ZIP verification confirms only
+  arm64 native libraries; packaged Rust bytes match Gradle's stripped release.
+  APK SHA-256: `e56261a111d4d694e001788bd2a91c1f916a2770627969d1a68e9f3bb63496c0`.
+- The release APK was installed with `adb install -r`, retaining app data, on the
+  connected Android 17/API 37 device. Ordinary 44.1 kHz stereo (Vorbis) and 48 kHz
+  six-channel DTS both report actual Rust HPX PCM processing. DTS details show
+  six source channels and two system channels, float32. Paused setting changes,
+  play/pause, seeks, background playback and return were exercised. The saved
+  enabled/front/over-ear configuration survives installation/process replacement.
+  A complete DTS end/repeat also reconfigures a fresh six-channel HPX session.
+  A 192 kHz Master source takes the original-output bypass as specified.
+  These are runtime/transport observations, not acoustic headphone verification.
+
+One final provider-backed DTS reload retaining position 137.455 seconds did not
+complete within the application load deadline. Reselecting another track and
+returning to DTS near the beginning succeeds and reports real HPX processing in
+the final APK. The failed interior reload is not isolated to network, decoder
+preroll or source lifetime; it remains an open acceptance case. This commit does
+not certify arbitrary interior DTS reloads or a universal seek latency. Applying
+settings to an already loaded DTS track also uses the reload path and inherits
+this limitation.
+
+Bluetooth/headphone listening, incoming-call focus, source expiry/offline recovery,
+power acceptance and the separate 15-minute memory/power gate remain open. iOS and
+desktop sinks do not expose or apply this Android effect. See the module README
+for detailed ownership and format boundaries.
+
+## 2026-11-21 M4 worker baseline before HPX integration
 
 The application uses the existing Media3/AudioTrack and audio_service controls.
-Each DTS PCM request uses the pinned upstream worker; HPX is imported but not
-activated. First-PCM diagnostics (DtsWorker) report elapsed milliseconds,
+Each DTS PCM request uses the pinned upstream worker; HPX was imported but not
+activated in this baseline. First-PCM diagnostics (DtsWorker) report elapsed milliseconds,
 reader bytes, original length, target sample and channels; no URL, key, path or
 device identifier is recorded. Reader bytes include indexing and bounded
 prefetch on that request. They measure HTTP PCM publication, not acoustic onset.
@@ -113,7 +187,7 @@ prefetch on that request. They measure HTTP PCM publication, not acoustic onset.
   A separate 900.64-second ADB baseline has 31 PLAYING samples. This establishes
   sampled playback state, not acoustic output, power or every control journey.
 
-HPX model delivery/settings, headphones/Bluetooth, incoming-call focus, source
+At that baseline, HPX model delivery/settings, headphones/Bluetooth, incoming-call focus, source
 expiry/offline recovery, repeated device switches and 15-minute memory/power
 acceptance remain separate M4/M5 work. No general 500 ms cold-seek promise is made.
 

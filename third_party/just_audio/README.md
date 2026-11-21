@@ -1,5 +1,12 @@
 # just_audio
 
+This application fork adds native decoder routing and a shared Android PCM sink
+for optional headphone spatial audio. The platform retains decoding, source IO,
+audio focus and transport; Rust owns effect models and DSP. See
+[`hpx/README.md`](../../rust/crates/baka-ffi/src/hpx/README.md) and
+[`DTSX_INTEGRATION.md`](../../docs/DTSX_INTEGRATION.md) for ownership, supported
+formats and validation. Controls are shared between online and local settings.
+
 just_audio is a feature-rich audio player for Android, iOS, macOS, web, Linux and Windows.
 
 [Platform Support](#platform-support) — [API Documentation](https://pub.dev/documentation/just_audio/latest/just_audio/just_audio-library.html) — [Tutorials](#tutorials) — [Background Audio](https://pub.dev/packages/just_audio_background) — [Community Support](https://stackoverflow.com/questions/tagged/just-audio)

@@ -17,6 +17,7 @@ import 'rust/bridge.dart';
 import 'download/download_service.dart';
 import 'services/library_service.dart';
 import 'services/player_service.dart';
+import 'services/hpx_settings.dart';
 import 'services/workspace_service.dart';
 import 'services/workspace_application.dart';
 import 'ui/shell/workspace_home.dart';
@@ -198,6 +199,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
   failures.throwFirst();
 
   final readyBridge = bridge!;
+  await HpxSettings.instance.initialize();
   final resolver = application?.resolver ?? QualityResolver(readyBridge);
   PlayerService.init(
     handler!,
@@ -213,6 +215,7 @@ Future<void> _startupBody(void Function(WorkspaceApplication) publish) async {
           }
         : null,
   );
+  HpxSettings.instance.onApplied = PlayerService.instance.reloadAudioEffects;
   if (!_localStartup) readyBridge.startLxUpdates();
 
   // Restore required state concurrently; desktop lyrics start afterwards so

@@ -1672,6 +1672,22 @@ class PlayerService {
     } catch (_) {}
   }
 
+  /// Recreate the decoder/sink while retaining selection, position and pause.
+  Future<void> reloadAudioEffects() async {
+    if (currentTrack.value == null ||
+        _queueIndex < 0 ||
+        _videoActive ||
+        _pendingPlaybackToken != null ||
+        continuingCurrentInLocal) {
+      return;
+    }
+    await _playCurrent(
+      seekTo: position,
+      autoPlay: isPlaying,
+      preferredQuality: activeQualityNotifier.value,
+    );
+  }
+
   Future<void> switchQuality(String quality) async {
     if (!QualityResolver.qualityChoices.containsKey(quality)) {
       throw ArgumentError.value(quality, 'quality');

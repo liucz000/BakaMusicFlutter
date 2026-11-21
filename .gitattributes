@@ -1,2 +1,6 @@
 # Native build entry points must also work after a Windows checkout.
 scripts/*.sh text eol=lf
+rust/crates/baka-ffi/src/hpx/assets/*.hpx binary
+rust/crates/baka-ffi/src/hpx/assets/*.selection binary
+rust/crates/baka-ffi/src/hpx/assets/*.profile binary
+rust/crates/baka-ffi/src/hpx/assets/catalog.json -text whitespace=cr-at-eol

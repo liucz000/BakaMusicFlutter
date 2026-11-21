@@ -65,6 +65,7 @@ mod download_source;
 mod download_source_tests;
 mod download_state;
 mod download_tags;
+mod hpx;
 #[cfg(test)]
 mod lx_update_workspace_tests;
 mod lx_updates;
@@ -1116,6 +1117,13 @@ unsafe fn call_impl(
             return Err("cloud_backup_invalid_envelope".into());
         }
         return to_c_string(cloud_backup::command(engine, args[0].clone())?.to_string());
+    }
+
+    if entry == "__hpxSettings" {
+        if !platform.is_empty() || args.len() != 1 {
+            return Err("hpx_invalid_envelope".into());
+        }
+        return to_c_string(hpx::command(args[0].clone())?.to_string());
     }
 
     if entry == "__webdav" {

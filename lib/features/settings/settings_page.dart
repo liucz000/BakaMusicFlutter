@@ -33,6 +33,8 @@ import '../../services/backup_file_service.dart';
 import '../../services/library_service.dart';
 import '../../services/player_service.dart';
 import 'background_playback_preferences.dart';
+import 'hpx_preferences.dart';
+import '../../services/hpx_settings.dart';
 import 'player_screen_awake_preference.dart';
 import 'player_status_bar_preference.dart';
 import '../../player/player_status_bar.dart';
@@ -520,6 +522,8 @@ class _SettingsPageState extends State<SettingsPage> {
               BackgroundPlaybackPreferences(
                 onError: widget.snackbarHost.showSnackbar,
               ),
+              if (HpxSettings.supported)
+                HpxPreferences(onError: widget.snackbarHost.showSnackbar),
               ValueListenableBuilder(
                 valueListenable: player.preferredQualityNotifier,
                 builder: (context, quality, _) => QualityPreference(

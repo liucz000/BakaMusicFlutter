@@ -15,6 +15,8 @@ import '../../player/player_status_bar.dart';
 import '../../player/player_screen_awake.dart';
 import '../settings/sleep_timer_preference.dart';
 import '../settings/audio_mixing_preference.dart';
+import '../settings/hpx_preferences.dart';
+import '../../services/hpx_settings.dart';
 import '../../services/audio_mixing_settings.dart';
 import '../settings/bluetooth_lyric_preference.dart';
 import '../../services/bluetooth_lyric_service.dart';
@@ -62,6 +64,10 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                     onError: (message) =>
                         setState(() => _playbackError = message),
                   ),
+                  if (HpxSettings.supported)
+                    HpxPreferences(onError: (message) {
+                      if (mounted) setState(() => _playbackError = message);
+                    }),
                   if (BluetoothLyricService.supported)
                     BluetoothLyricPreference(
                       enabled: BluetoothLyricService.instance.enabled,

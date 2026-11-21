@@ -26,6 +26,7 @@ baka-core = { workspace = true }
 baka-local-library = { workspace = true }
 baka-plugin-host = { workspace = true }
 baka-proxy = { workspace = true }
+baka-dtsx-core.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 futures-util = "0.3"
 regex = "1"
