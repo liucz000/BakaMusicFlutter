@@ -121,8 +121,8 @@ fn independent_and_correlated_holes_restore_band_norms_and_seed_order() {
         assert_eq!(output.noise_seed, seed);
         let mut offset = 0;
         for &n in &BAND_SIZES[..21] {
-            for channel in 0..2 {
-                let values = &output.vectors[channel][offset..offset + n as usize];
+            for vector in &output.vectors {
+                let values = &vector[offset..offset + n as usize];
                 let square: f64 = values.iter().map(|&x| f64::from(x).powi(2)).sum();
                 assert!((square - 1.).abs() < 1e-6);
                 assert!(values.iter().all(|&x| x != 0.));

@@ -13,6 +13,9 @@ pub enum OutputLayout {
     #[default]
     Stereo,
     Surround51,
+    /// External 7.1 PCM for HPX: L R C LFE Lsr Rsr Lss Rss.
+    /// Compressed source decoding into this layout is not yet supported.
+    Surround71,
     Surround514,
 }
 
@@ -24,6 +27,7 @@ impl OutputLayout {
         match self {
             Self::Stereo => &[L, R],
             Self::Surround51 => &[L, R, C, Lfe1, Ls, Rs],
+            Self::Surround71 => &[L, R, C, Lfe1, Lsr, Rsr, Lss, Rss],
             Self::Surround514 => &[L, R, C, Lfe1, Ls, Rs, Lh, Rh, Lhr, Rhr],
         }
     }
@@ -42,12 +46,31 @@ impl OutputLayout {
         let supported = match self {
             Self::Stereo => matches!(source.mask(), 0xf | 0x802f),
             Self::Surround51 => source.mask() == 0xf,
+            Self::Surround71 => false,
             Self::Surround514 => source.mask() == 0x802f,
         };
         if supported {
             Ok(())
         } else {
             Err(PcmError::UnsupportedConfiguration)
+        }
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn external_seven_one_does_not_enable_unimplemented_compressed_decoding() {
+        let layout = OutputLayout::Surround71;
+        assert_eq!(layout.channels(), 8);
+        use Speaker::*;
+        assert_eq!(layout.speakers(), &[L, R, C, Lfe1, Lsr, Rsr, Lss, Rss]);
+        for mask in [0xf, 0x802f] {
+            assert_eq!(
+                layout.validate_source(SpeakerLayout::new(mask).unwrap()),
+                Err(PcmError::UnsupportedConfiguration)
+            );
         }
     }
 }

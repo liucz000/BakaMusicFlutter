@@ -250,6 +250,8 @@ pub(super) struct RemoteReader {
     window: Vec<u8>,
     response: Option<reqwest::Response>,
     expected_etag: Option<HeaderValue>,
+    cancellation: Option<baka_dtsx_stream::Cancellation>,
+    received_bytes: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl RemoteReader {
@@ -271,17 +273,27 @@ impl RemoteReader {
             window: Vec::new(),
             response: None,
             expected_etag: None,
+            cancellation: None,
+            received_bytes: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 
     pub(super) fn pin_etag(&mut self, etag: Option<HeaderValue>) {
         self.expected_etag = etag;
     }
+
+    pub(super) fn pin_cancellation(&mut self, token: baka_dtsx_stream::Cancellation) {
+        self.cancellation = Some(token);
+    }
+
+    pub(super) fn received_bytes(&self) -> Arc<std::sync::atomic::AtomicU64> {
+        self.received_bytes.clone()
+    }
 }
 
 impl Read for RemoteReader {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.sender.is_closed() {
+        if self.sender.is_closed() || self.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
             return Err(io::Error::other("PCM request cancelled"));
         }
         if out.is_empty() || self.position >= self.total {
@@ -303,10 +315,20 @@ impl Read for RemoteReader {
             let start = self.window_start;
             let size = WINDOW.min(self.total - start);
             let runtime = self.runtime.clone();
+            let cancellation = self.cancellation.clone();
             let chunk = runtime.block_on(async {
                 tokio::select! {
                     biased;
                     _ = self.sender.closed() => Err(io::Error::other("PCM request cancelled")),
+                    _ = async {
+                        if let Some(token) = cancellation {
+                            while !token.is_cancelled() {
+                                tokio::time::sleep(Duration::from_millis(5)).await;
+                            }
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    } => Err(io::Error::other("PCM worker cancelled")),
                     result = tokio::time::timeout(Duration::from_secs(15), async {
                         let admission = self.session.admission()?;
                         let read = async {
@@ -350,6 +372,8 @@ impl Read for RemoteReader {
                 }
             };
             let n = (size as usize - self.window.len()).min(chunk.len());
+            self.received_bytes
+                .fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed);
             self.window.extend_from_slice(&chunk[..n]);
             if self.window.len() == size as usize {
                 self.response = None;

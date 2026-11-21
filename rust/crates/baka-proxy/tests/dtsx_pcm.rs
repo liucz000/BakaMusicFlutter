@@ -316,6 +316,85 @@ async fn remote_ranges_pin_entity_and_reject_changed_or_weak_etags() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn first_pcm_does_not_require_the_complete_remote_source() {
+    use axum::{
+        Router,
+        http::{HeaderMap, StatusCode},
+        routing::get,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let mut data = fixture::mp4(256, None).0;
+    // A large legal trailing atom must be skipped, not downloaded before PCM.
+    data.extend_from_slice(&(2 * 1024 * 1024u32).to_be_bytes());
+    data.extend_from_slice(b"free");
+    data.resize(data.len() + 2 * 1024 * 1024 - 8, 0);
+    let data = Arc::new(data);
+    let total = data.len();
+    let sent = Arc::new(AtomicUsize::new(0));
+    let bytes = sent.clone();
+    let router = Router::new().route(
+        "/source",
+        get(move |headers: HeaderMap| {
+            let data = data.clone();
+            let bytes = bytes.clone();
+            async move {
+                let (a, b) = headers["range"]
+                    .to_str()
+                    .unwrap()
+                    .strip_prefix("bytes=")
+                    .unwrap()
+                    .split_once('-')
+                    .unwrap();
+                let a: usize = a.parse().unwrap();
+                let b = b.parse::<usize>().unwrap().min(data.len() - 1);
+                bytes.fetch_add(b - a + 1, Ordering::SeqCst);
+                (
+                    StatusCode::PARTIAL_CONTENT,
+                    [
+                        ("etag", "\"original\"".to_owned()),
+                        ("content-range", format!("bytes {a}-{b}/{}", data.len())),
+                    ],
+                    data[a..=b].to_vec(),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/source", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    let proxy = MediaProxy::start().await.unwrap();
+    let source = proxy
+        .prepare_dtsx_playback(json!({"url":url}))
+        .await
+        .unwrap();
+    let client = baka_plugin_host::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let audio = client
+        .get(source["url"].as_str().unwrap())
+        .header("range", "bytes=68-8191")
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(audio.len(), 8192 - 68);
+    assert!(audio.iter().all(|b| *b == 0));
+    assert!(
+        sent.load(Ordering::SeqCst) < total / 2,
+        "first PCM must precede full source download"
+    );
+    task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires local DTS_MP4 and DTS_PCM native multichannel frozen test inputs"]
 async fn real_source_ranges_match_frozen_pcm() {
     let path = std::env::var("DTS_MP4").expect("DTS_MP4");

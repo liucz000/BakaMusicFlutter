@@ -11,9 +11,10 @@ temari = { path = "../../vendor/temari" }
 base64 = "0.23.1"
 serde = { version = "1", features = ["derive"] }
 baka-original-io.workspace = true
+baka-logging.workspace = true
 baka-ac4-core.workspace = true
 baka-dtsx-container.workspace = true
-baka-dtsx-stream = { workspace = true, features = ["certified-seek"] }
+baka-dtsx-stream = { workspace = true, features = ["playback"] }
 baka-crypto.workspace = true
 baka-plugin-host.workspace = true
 axum = "0.8"

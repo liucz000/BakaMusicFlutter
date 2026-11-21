@@ -1,4 +1,6 @@
 use super::*;
+#[path = "hpx_tests.rs"]
+mod hpx;
 use crate::fixture;
 use std::{
     cell::Cell,
@@ -84,6 +86,24 @@ fn ready(control: &Control) {
         let s = control.snapshot();
         s.prepared.is_some() && !s.busy
     });
+}
+#[test]
+fn ordinary_playback_rejects_hpx_without_invalidating_queued_pcm() {
+    let player = Playback::new(Options::default()).unwrap();
+    let c = player.control();
+    let generation = c
+        .select(source(8, 1, Arc::new(AtomicUsize::new(0))), 0)
+        .unwrap();
+    ready(&c);
+    c.set_paused(false).unwrap();
+    full(&c);
+    c.set_paused(true).unwrap();
+    let before = format!("{:?}", c.snapshot());
+    assert_eq!(
+        c.set_hpx_controls(generation, 0, &[]),
+        Err(ControlError::HpxUnavailable)
+    );
+    assert_eq!(format!("{:?}", c.snapshot()), before);
 }
 fn full(control: &Control) {
     wait(|| {
@@ -609,5 +629,188 @@ fn shutdown_flushes_external_audio_and_joins_even_on_sink_error_or_panic() {
         sink.reset_failure = 0;
         assert_eq!(player.shutdown(&mut sink), Delivery::Closed);
         assert_eq!(sink.frames, 0);
+    }
+}
+
+// Models a device owner that services blocking lifecycle work BETWEEN pumps.
+// Acks are consumed, including repeated flushes for the same generation.
+#[derive(Default)]
+struct DeferredSink {
+    recording: Recording,
+    reset_request: Option<u64>,
+    reset_ready: Option<u64>,
+    pause_request: Option<bool>,
+    pause_ready: Option<bool>,
+    pause_requests: Vec<bool>,
+    configurations: usize,
+    reset_error: bool,
+    pause_error: bool,
+}
+impl Sink for DeferredSink {
+    type Error = ();
+    fn reset(&mut self, _: u64) -> Result<(), ()> {
+        panic!("asynchronous reset must use poll_reset")
+    }
+    fn set_paused(&mut self, _: bool) -> Result<(), ()> {
+        panic!("asynchronous pause must use poll_set_paused")
+    }
+    fn poll_reset(&mut self, generation: u64) -> Result<bool, ()> {
+        self.reset_request = Some(generation);
+        if self.reset_error {
+            return Err(());
+        }
+        if self.reset_ready != Some(generation) {
+            return Ok(false);
+        }
+        self.reset_ready = None;
+        self.reset_request = None;
+        self.pause_request = None;
+        self.recording.reset(generation)?;
+        Ok(true)
+    }
+    fn poll_set_paused(&mut self, paused: bool) -> Result<bool, ()> {
+        assert!(self.reset_request.is_none());
+        self.pause_request = Some(paused);
+        self.pause_requests.push(paused);
+        if self.pause_error {
+            return Err(());
+        }
+        if self.pause_ready != Some(paused) {
+            return Ok(false);
+        }
+        self.pause_ready = None;
+        self.pause_request = None;
+        self.recording.set_paused(paused)?;
+        Ok(true)
+    }
+    fn configure(&mut self, layout: OutputLayout, rate: u32) -> Result<bool, ()> {
+        assert!(self.reset_request.is_none() && self.pause_request.is_none());
+        self.configurations += 1;
+        Ok(layout == OutputLayout::Stereo && rate == 48000)
+    }
+    fn write(&mut self, first: u64, pcm: &[f32]) -> Result<usize, ()> {
+        assert!(self.reset_request.is_none() && self.pause_request.is_none());
+        self.recording.write(first, pcm)
+    }
+}
+fn deferred_player() -> (Playback, Control, DeferredSink) {
+    let mut player = Playback::new(Options::default()).unwrap();
+    let control = player.control();
+    control
+        .select(source(8, 1, Arc::new(AtomicUsize::new(0))), 0)
+        .unwrap();
+    ready(&control);
+    control.set_paused(false).unwrap();
+    full(&control);
+    let mut sink = DeferredSink::default();
+    sink.recording.limit = Some(7);
+    sink.reset_ready = Some(control.snapshot().generation);
+    sink.pause_ready = Some(false);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Samples(7));
+    (player, control, sink)
+}
+#[test]
+fn pending_reset_coalesces_seek_without_publishing_stale_pcm() {
+    let (mut player, control, mut sink) = deferred_player();
+    control.seek(1024).unwrap();
+    full(&control);
+    let old_generation = control.snapshot().generation;
+    for _ in 0..8 {
+        assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+        assert_eq!(control.snapshot().buffered_packets, 2);
+    }
+    assert_eq!(sink.recording.positions.len(), 1);
+    assert_eq!(sink.configurations, 1);
+    // Controls remain usable while the device reset is pending.
+    let other = control.clone();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(other.seek(13)).unwrap());
+    rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    full(&control);
+    let generation = control.snapshot().generation;
+    assert_ne!(generation, old_generation);
+    sink.reset_ready = Some(old_generation);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+    assert_eq!(sink.reset_request, Some(generation));
+    assert_eq!(sink.recording.positions.len(), 1);
+    sink.reset_ready = Some(generation);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+    assert_eq!(sink.pause_request, Some(false));
+    assert_eq!(sink.configurations, 1);
+    sink.pause_ready = Some(false);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Samples(7));
+    assert_eq!(sink.recording.positions.last(), Some(&(generation, 13, 7)));
+    assert_eq!(sink.configurations, 2);
+    sink.reset_ready = Some(generation);
+    assert_eq!(player.shutdown(&mut sink), Delivery::Closed);
+}
+#[test]
+fn pending_pause_reversal_requires_latest_acknowledgement() {
+    let (mut player, control, mut sink) = deferred_player();
+    control.set_paused(true).unwrap();
+    assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+    assert_eq!(sink.recording.positions.len(), 1);
+    control.set_paused(false).unwrap();
+    // A late pause ack cannot authorize resume or bypass its pending request.
+    sink.pause_ready = Some(true);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+    assert_eq!(sink.pause_request, Some(false));
+    assert_eq!(sink.recording.positions.len(), 1);
+    sink.pause_ready = Some(false);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Samples(7));
+    assert_eq!(sink.recording.positions.last().unwrap().1, 7);
+    assert_eq!(sink.pause_requests, [false, true, false, false]);
+    control.set_paused(true).unwrap();
+    sink.pause_ready = Some(true);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Paused);
+    sink.reset_ready = Some(control.snapshot().generation);
+    assert_eq!(player.shutdown(&mut sink), Delivery::Closed);
+}
+#[test]
+fn shutdown_joins_but_does_not_report_closed_before_reset_ack() {
+    let (mut player, control, mut sink) = deferred_player();
+    control.set_paused(true).unwrap();
+    assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+    assert_eq!(player.shutdown(&mut sink), Delivery::Idle);
+    assert!(player.thread.is_none());
+    assert!(control.snapshot().closed);
+    assert_eq!(control.seek(0), Err(ControlError::Closed));
+    assert_eq!(sink.recording.resets.len(), 1);
+    sink.pause_ready = Some(true);
+    assert_eq!(player.shutdown(&mut sink), Delivery::Idle);
+    assert_eq!(sink.recording.positions.len(), 1);
+    sink.reset_ready = Some(control.snapshot().generation);
+    assert_eq!(player.output().pump(&mut sink), Delivery::Closed);
+    assert_eq!(sink.recording.resets.len(), 2);
+    // A completed close does not repeatedly flush the hardware.
+    assert_eq!(player.shutdown(&mut sink), Delivery::Closed);
+    assert_eq!(sink.recording.resets.len(), 2);
+}
+#[test]
+fn asynchronous_lifecycle_errors_fail_closed_and_allow_flush_retry() {
+    for pause_error in [false, true] {
+        let (mut player, control, mut sink) = deferred_player();
+        if pause_error {
+            control.set_paused(true).unwrap();
+            assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+            sink.pause_error = true;
+        } else {
+            control.seek(1024).unwrap();
+            full(&control);
+            assert_eq!(player.output().pump(&mut sink), Delivery::Idle);
+            sink.reset_error = true;
+        }
+        assert_eq!(
+            player.output().pump(&mut sink),
+            Delivery::Failed(Failure::Sink)
+        );
+        assert_eq!(control.snapshot().buffered_packets, 0);
+        assert_eq!(control.snapshot().failure, Some(Failure::Sink));
+        sink.reset_error = false;
+        assert_eq!(player.shutdown(&mut sink), Delivery::Idle);
+        assert!(player.thread.is_none());
+        assert_eq!(sink.recording.positions.len(), 1);
+        sink.reset_ready = Some(control.snapshot().generation);
+        assert_eq!(player.shutdown(&mut sink), Delivery::Closed);
     }
 }

@@ -1,13 +1,39 @@
 use super::*;
 use crate::Pull;
 
-type Stream = Mp4Stream<Box<dyn Reader>>;
+enum Stream {
+    Native(Box<Mp4Stream<Box<dyn Reader>>>),
+    Hpx(Box<super::hpx::Stream>),
+}
+impl Stream {
+    fn timeline(&self) -> baka_dtsx_container::PcmTimeline {
+        match self {
+            Self::Native(s) => s.timeline(),
+            Self::Hpx(s) => s.timeline(),
+        }
+    }
+    fn poll_into(&mut self, output: &mut [f32]) -> Result<Pull, Failure> {
+        match self {
+            Self::Native(s) => s.poll_into(output).map_err(|_| Failure::Decode),
+            Self::Hpx(s) => s.poll_into(output),
+        }
+    }
+    fn prepare(&mut self, target: u64, options: Options) -> Result<PreparedSeek, Failure> {
+        match self {
+            Self::Native(s) => s
+                .prepare_seek_to_sample(target, options.seek)
+                .map_err(|_| Failure::Prepare),
+            Self::Hpx(s) => s.seek(target),
+        }
+    }
+}
 struct Active {
     factory: Option<SourceFactory>,
     identity: Option<SourceIdentity>,
     stream: Option<Stream>,
     token: Cancellation,
     generation: u64,
+    hpx: Option<Arc<SpatialProcessor>>,
 }
 impl Active {
     fn prepare(
@@ -16,6 +42,7 @@ impl Active {
         options: Options,
     ) -> Result<Option<PreparedSeek>, Failure> {
         self.generation = command.generation;
+        self.hpx = command.hpx;
         if command.source.is_some() || command.target.is_none() {
             self.stream = None;
             self.identity = None;
@@ -35,15 +62,25 @@ impl Active {
                 return Err(Failure::SourceChanged);
             }
             self.identity = Some(opened.identity);
-            self.stream = Some(
-                Mp4Stream::open(opened.reader, options.stream, self.token.clone())
-                    .map_err(|_| Failure::Index)?,
-            );
+            self.stream = Some(if let Some(processor) = &self.hpx {
+                Stream::Hpx(Box::new(super::hpx::Stream::open(
+                    opened.reader,
+                    options.stream,
+                    self.token.clone(),
+                    (**processor).clone(),
+                    &command.controls,
+                )?))
+            } else {
+                Stream::Native(Box::new(
+                    Mp4Stream::open(opened.reader, options.stream, self.token.clone())
+                        .map_err(|_| Failure::Index)?,
+                ))
+            });
         }
         self.stream
             .as_mut()
             .unwrap()
-            .prepare_seek_to_sample(target, options.seek)
+            .prepare(target, options)
             .map(Some)
             .map_err(|_| Failure::Prepare)
     }
@@ -55,6 +92,7 @@ pub(super) fn run(shared: &Shared, options: Options) {
         stream: None,
         token: Cancellation::new(),
         generation: 0,
+        hpx: None,
     };
     loop {
         let mut s = shared.lock();
@@ -72,16 +110,19 @@ pub(super) fn run(shared: &Shared, options: Options) {
             break;
         }
         if let Some(command) = s.command.take() {
+            let mut retired = None;
             if active.token.is_cancelled() || command.source.is_some() || command.target.is_none() {
-                active.stream = None;
+                retired = active.stream.take();
                 active.token = Cancellation::new();
             }
             s.token = active.token.clone();
             s.snapshot.pending_commands = 0;
             s.snapshot.busy = true;
             drop(s);
+            drop(retired);
             let result = active.prepare(command, options);
             let mut s = shared.lock();
+            let mut retired = None;
             s.snapshot.busy = false;
             if s.snapshot.generation == active.generation
                 && !s.snapshot.closed
@@ -90,16 +131,22 @@ pub(super) fn run(shared: &Shared, options: Options) {
                 match result {
                     Ok(prepared) => {
                         s.snapshot.prepared = prepared;
+                        s.source_frames = active
+                            .stream
+                            .as_ref()
+                            .map(|s| s.timeline().source_range().end.div_ceil(1024) * 1024);
                         s.snapshot.sample_frames =
                             active.stream.as_ref().map(|s| s.timeline().sample_frames());
                     }
                     Err(e) => {
                         s.fail(e);
-                        active.stream = None;
+                        retired = active.stream.take();
                     }
                 }
             }
             shared.wake.notify_all();
+            drop(s);
+            drop(retired);
             continue;
         }
         let mut block = s.free.pop().expect("bounded PCM pool");
@@ -115,6 +162,7 @@ pub(super) fn run(shared: &Shared, options: Options) {
                     .map_err(|_| Failure::Decode)
             });
         let mut s = shared.lock();
+        let mut retired = None;
         s.snapshot.busy = false;
         if s.snapshot.generation != active.generation
             || s.snapshot.closed
@@ -142,7 +190,7 @@ pub(super) fn run(shared: &Shared, options: Options) {
                         Ok(Pull::Progress) => {}
                         Err(e) => {
                             s.fail(e);
-                            active.stream = None;
+                            retired = active.stream.take();
                         }
                         _ => unreachable!(),
                     }
@@ -150,5 +198,7 @@ pub(super) fn run(shared: &Shared, options: Options) {
             }
         }
         shared.wake.notify_all();
+        drop(s);
+        drop(retired);
     }
 }

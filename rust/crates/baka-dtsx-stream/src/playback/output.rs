@@ -7,6 +7,27 @@ pub trait Sink {
     /// Discard ALL samples buffered for the previous generation before new PCM.
     fn reset(&mut self, generation: u64) -> Result<(), Self::Error>;
     fn set_paused(&mut self, paused: bool) -> Result<(), Self::Error>;
+    /// Nonblocking reset barrier. False means pending: no pause/configure/write
+    /// callback follows, and the next pump polls the latest generation again.
+    /// Return true ONLY after all previous external PCM has been discarded.
+    /// An asynchronous adapter overrides this method; run any blocking device
+    /// service outside pump, without holding or reentering the publication gate.
+    /// Requests may be superseded before acknowledgement. Never acknowledge a
+    /// stale generation. After a completed barrier, failure/close can request a
+    /// NEW flush with the SAME generation: do not cache success by generation.
+    /// The default preserves synchronous sinks.
+    fn poll_reset(&mut self, generation: u64) -> Result<bool, Self::Error> {
+        self.reset(generation).map(|()| true)
+    }
+    /// Nonblocking pause/resume barrier. False suppresses configure/write and
+    /// causes the next pump to poll the latest desired state, even if a pending
+    /// pause was reversed. True acknowledges that exact desired state, not an
+    /// older request. Device completion must not require PCM from this pump.
+    /// For endpoints needing priming, resume may acknowledge permission to write
+    /// after requesting start; it need not wait for the hardware STARTED state.
+    fn poll_set_paused(&mut self, paused: bool) -> Result<bool, Self::Error> {
+        self.set_paused(paused).map(|()| true)
+    }
     /// Configure the actual output before its first write in each generation.
     /// Return false if unsupported. Existing sinks remain stereo-only; native
     /// adapters must opt in and honor layout.speakers() in subsequent writes.
@@ -23,6 +44,8 @@ pub trait Sink {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
+    /// No PCM accepted, including a pending sink lifecycle barrier. On shutdown,
+    /// this is NOT a completed flush: service the sink and pump/shutdown again.
     Idle,
     Paused,
     Samples(usize),
@@ -58,8 +81,10 @@ impl Output {
             || (s.snapshot.failure.is_some() && !self.failed_reset)
             || (s.snapshot.closed && !self.failed_reset);
         if reset {
-            if sink.reset(generation).is_err() {
-                return failed(&self.shared, &mut s);
+            match sink.poll_reset(generation) {
+                Ok(true) => (),
+                Ok(false) => return Delivery::Idle,
+                Err(_) => return failed(&self.shared, &mut s),
             }
             self.generation = Some(generation);
             self.failed_reset = s.snapshot.failure.is_some() || s.snapshot.closed;
@@ -74,10 +99,14 @@ impl Output {
         }
         let paused = s.snapshot.paused || !s.snapshot.selected;
         if self.paused != Some(paused) {
-            if sink.set_paused(paused).is_err() {
-                return failed(&self.shared, &mut s);
+            // Invalidate the old acknowledgement BEFORE polling: a pending
+            // pause can be reversed back to that old value between pumps.
+            self.paused = None;
+            match sink.poll_set_paused(paused) {
+                Ok(true) => self.paused = Some(paused),
+                Ok(false) => return Delivery::Idle,
+                Err(_) => return failed(&self.shared, &mut s),
             }
-            self.paused = Some(paused);
         }
         if paused {
             return Delivery::Paused;

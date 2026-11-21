@@ -1,9 +1,8 @@
 //! Original DTS UHD MP4 to a seekable virtual float WAV; no music/PCM file copy.
 use super::*;
 use baka_dtsx_container::{Mp4Index, Options, PcmTimeline};
-use baka_dtsx_stream::{
-    Cancellation, CertifiedSeekOptions, Mp4Stream, OutputLayout, Pull, StreamOptions,
-};
+use baka_dtsx_stream::playback::{Delivery, Failure, OpenedSource, Playback, Sink, SourceIdentity};
+use baka_dtsx_stream::{Cancellation, OutputLayout, StreamOptions};
 use std::{
     io::{self, Read, Seek},
     time::SystemTime,
@@ -322,7 +321,65 @@ pub(super) async fn stream(
     ))
 }
 
-fn decode<R: Read + Seek>(
+trait WorkerReader: Read + Seek + Send + 'static {
+    fn bind_cancellation(&mut self, _token: Cancellation) {}
+    fn received_bytes(&self) -> Option<Arc<std::sync::atomic::AtomicU64>> {
+        None
+    }
+}
+impl WorkerReader for std::fs::File {}
+impl WorkerReader for flac::RemoteReader {
+    fn bind_cancellation(&mut self, token: Cancellation) {
+        self.pin_cancellation(token);
+    }
+    fn received_bytes(&self) -> Option<Arc<std::sync::atomic::AtomicU64>> {
+        Some(flac::RemoteReader::received_bytes(self))
+    }
+}
+
+/// One staged PCM chunk. Blocking HTTP delivery runs outside the worker's
+/// publication gate; Media3 backpressure bounds both decoding and source reads.
+struct RangeSink {
+    start: u64,
+    end: u64,
+    header_len: u64,
+    output: OutputLayout,
+    pending: Option<Bytes>,
+    complete: bool,
+}
+impl Sink for RangeSink {
+    type Error = io::Error;
+    fn reset(&mut self, _generation: u64) -> io::Result<()> {
+        self.pending = None;
+        Ok(())
+    }
+    fn set_paused(&mut self, _paused: bool) -> io::Result<()> {
+        Ok(())
+    }
+    fn configure(&mut self, layout: OutputLayout, rate: u32) -> io::Result<bool> {
+        Ok(layout == self.output && rate == 48000)
+    }
+    fn write(&mut self, first_sample: u64, pcm: &[f32]) -> io::Result<usize> {
+        if self.pending.is_some() || self.complete {
+            return Ok(0);
+        }
+        let channels = self.output.channels();
+        let frames = pcm.len() / channels;
+        let first = self.header_len + first_sample * channels as u64 * 4;
+        let last = first + pcm.len() as u64 * 4;
+        let a = self.start.saturating_sub(first) as usize;
+        let b = (self.end + 1).min(last).saturating_sub(first) as usize;
+        if b > a {
+            let mut bytes = Vec::with_capacity(pcm.len() * 4);
+            bytes.extend(pcm.iter().flat_map(|sample| sample.to_le_bytes()));
+            self.pending = Some(Bytes::from(bytes).slice(a..b));
+        }
+        self.complete = last > self.end;
+        Ok(frames)
+    }
+}
+
+fn decode<R: WorkerReader>(
     reader: R,
     layout: &Layout,
     start: u64,
@@ -330,6 +387,9 @@ fn decode<R: Read + Seek>(
     sender: &mpsc::Sender<Chunk>,
     token: Cancellation,
 ) -> io::Result<()> {
+    let started = std::time::Instant::now();
+    let received_bytes = reader.received_bytes();
+    let mut reported_first_pcm = false;
     let send = |bytes: Vec<u8>| {
         sender
             .blocking_send(Ok(Bytes::from(bytes)))
@@ -337,54 +397,84 @@ fn decode<R: Read + Seek>(
     };
     let header_len = layout.header_len();
     let align = layout.align();
-    let channels = layout.output.channels();
-    let options = StreamOptions {
-        output_layout: layout.output,
-        ..StreamOptions::default()
-    };
-    let mut stream = Mp4Stream::open(reader, options, token.clone()).map_err(io::Error::other)?;
-    if stream.timeline().sample_frames() != layout.frames {
-        return Err(io::Error::other("DTS timeline changed"));
-    }
-    stream
-        .prepare_seek_to_sample(
+    let mut playback = Playback::new(baka_dtsx_stream::playback::Options {
+        stream: StreamOptions {
+            output_layout: layout.output,
+            ..StreamOptions::default()
+        },
+        ..Default::default()
+    })
+    .map_err(io::Error::other)?;
+    let control = playback.control();
+    // This request transfers its already validated reader exactly once. It
+    // never reopens a URL under a weaker identity after an interruption.
+    let identity = SourceIdentity::new(
+        format!(
+            "{}:{:?}:{:?}",
+            layout.source_total, layout.modified, layout.etag
+        )
+        .as_bytes(),
+    )
+    .map_err(io::Error::other)?;
+    let mut reader = Some(reader);
+    control
+        .select(
+            Box::new(move |cancellation| {
+                let mut reader = reader.take().ok_or(Failure::Open)?;
+                reader.bind_cancellation(cancellation);
+                Ok(OpenedSource::new(reader, identity.clone()))
+            }),
             start.saturating_sub(header_len) / align,
-            CertifiedSeekOptions::default(),
         )
         .map_err(io::Error::other)?;
+    control.set_paused(false).map_err(io::Error::other)?;
     if start < header_len {
         send(layout.header[start as usize..].to_vec())?;
     }
-    let mut pcm = vec![0.; 1024 * channels];
-    let mut bytes = vec![0; pcm.len() * 4];
+    let mut sink = RangeSink {
+        start,
+        end,
+        header_len,
+        output: layout.output,
+        pending: None,
+        complete: false,
+    };
     loop {
         if token.is_cancelled() || sender.is_closed() {
             return Err(io::Error::other("DTS request cancelled"));
         }
-        match stream.poll_into(&mut pcm).map_err(io::Error::other)? {
-            Pull::Progress => {}
-            Pull::End => return Err(io::Error::other("Truncated DTS PCM")),
-            Pull::Samples {
-                first_sample,
-                frames,
-            } => {
-                let first = header_len + first_sample * align;
-                let last = first + frames as u64 * align;
-                for (sample, bytes) in pcm[..frames * channels]
-                    .iter()
-                    .zip(bytes.as_chunks_mut::<4>().0.iter_mut())
-                {
-                    bytes.copy_from_slice(&sample.to_le_bytes());
+        let snapshot = control.snapshot();
+        if snapshot
+            .sample_frames
+            .is_some_and(|frames| frames != layout.frames)
+        {
+            return Err(io::Error::other("DTS timeline changed"));
+        }
+        match playback.output().pump(&mut sink) {
+            Delivery::Samples(_) => {
+                if let Some(bytes) = sink.pending.take() {
+                    sender
+                        .blocking_send(Ok(bytes))
+                        .map_err(|_| io::Error::other("DTS request cancelled"))?;
+                    if !reported_first_pcm {
+                        reported_first_pcm = true;
+                        baka_logging::record("INFO", "playback", "DtsWorker", "First PCM delivered", &serde_json::json!({
+                            "ms": started.elapsed().as_millis(),
+                            "sourceBytes": received_bytes.as_ref().map(|n| n.load(std::sync::atomic::Ordering::Relaxed)),
+                            "sourceTotal": layout.source_total,
+                            "targetSample": start.saturating_sub(header_len) / align,
+                            "channels": layout.output.channels(),
+                        }).to_string());
+                    }
                 }
-                let a = start.saturating_sub(first) as usize;
-                let b = (end + 1).min(last).saturating_sub(first) as usize;
-                if b > a {
-                    send(bytes[a..b].to_vec())?;
-                }
-                if last > end {
+                if sink.complete {
                     return Ok(());
                 }
             }
+            Delivery::Idle | Delivery::Paused => std::thread::sleep(Duration::from_millis(2)),
+            Delivery::End => return Err(io::Error::other("Truncated DTS PCM")),
+            Delivery::Failed(error) => return Err(io::Error::other(error)),
+            Delivery::Closed => return Err(io::Error::other("DTS worker closed")),
         }
     }
 }
@@ -392,6 +482,89 @@ fn decode<R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn worker_drop_cancels_in_flight_range_while_pcm_receiver_remains_open() {
+        use axum::{Router, routing::get};
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let notify = entered.clone();
+        let router = Router::new().route(
+            "/source",
+            get(move || {
+                let notify = notify.clone();
+                async move {
+                    notify.notify_one();
+                    std::future::pending::<&'static str>().await
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/source", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let proxy = MediaProxy::start().await.unwrap();
+        // Rapid switches must cancel worker I/O, independently of the HTTP body
+        // receiver and the ordinary 15-second network timeout.
+        for _ in 0..20 {
+            let mut playback = Playback::new(Default::default()).unwrap();
+            let control = playback.control();
+            let (sender, receiver) = mpsc::channel::<Chunk>(2);
+            let shared = proxy.shared.clone();
+            let runtime = tokio::runtime::Handle::current();
+            let session = Arc::new(Session {
+                src: url.clone(),
+                headers: Default::default(),
+                total: 100,
+                decoder: Decoder::Relay,
+                mime: "application/octet-stream",
+                policy: Mutex::new(None),
+            });
+            control
+                .select(
+                    Box::new(move |token| {
+                        let mut reader = flac::RemoteReader::new(
+                            shared.clone(),
+                            session.clone(),
+                            runtime.clone(),
+                            sender.clone(),
+                            100,
+                        );
+                        reader.pin_cancellation(token);
+                        Ok(OpenedSource::new(
+                            reader,
+                            SourceIdentity::new(b"test-entity").unwrap(),
+                        ))
+                    }),
+                    0,
+                )
+                .unwrap();
+            control.set_paused(false).unwrap();
+            tokio::time::timeout(Duration::from_secs(2), entered.notified())
+                .await
+                .unwrap();
+            tokio::time::timeout(
+                Duration::from_millis(250),
+                tokio::task::spawn_blocking(move || {
+                    let mut sink = RangeSink {
+                        start: 0,
+                        end: 10,
+                        header_len: 68,
+                        output: OutputLayout::Stereo,
+                        pending: None,
+                        complete: false,
+                    };
+                    assert_eq!(playback.shutdown(&mut sink), Delivery::Closed);
+                }),
+            )
+            .await
+            .expect("worker stop must interrupt origin I/O")
+            .unwrap();
+            assert!(control.snapshot().closed);
+            drop(receiver);
+        }
+        server.abort();
+    }
 
     #[test]
     fn wave_headers_match_android_extractor_fixtures_and_bound_riff_size() {

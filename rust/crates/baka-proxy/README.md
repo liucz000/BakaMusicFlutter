@@ -18,7 +18,12 @@ and Dolby/DTS or native containers remain original. Rust streams FLAC or LAME
 CBR/V0 into staging; conversion failures retain the completed original download.
 
 `prepare_dtsx_playback()` accepts a supported original DTS UHD MP4 and produces
-48 kHz native 5.1/5.1.4 float PCM. It restores complete history for seeks, preserves edit
+48 kHz native 5.1/5.1.4 float PCM through the pinned DTS playback worker.
+A nonblocking sink stages one chunk and sends it outside the publication gate;
+two queued worker packets and two HTTP chunks bound backpressure. Worker stop
+interrupts pending remote reads even when the PCM receiver remains open. Numeric
+first-PCM diagnostics report elapsed time and source bytes without URLs or keys.
+It restores complete history for seeks, preserves edit
 timing and handles byte-aligned HTTP ranges. External HTTP sources require strong
 ETag, Range and stable length. Registered native QMC/CENC decryption sessions are
 retained as the PCM session's parent and use their existing source authorization;

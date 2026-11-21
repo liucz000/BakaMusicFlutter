@@ -1,6 +1,6 @@
 # DTS:X native source integration
 
-Updated 2026-11-13. The `dts` quality is displayed as **空间音频 DTS:X**, immediately
+Updated 2026-11-21. The `dts` quality is displayed as **空间音频 DTS:X**, immediately
 below Dolby in the existing settings and quality menus. Provider keys remain
 `dts`; the decoder validates the real MP4/udts configuration before publishing
 a playback URL. Provider downgrades retain their actual quality. Undeclared
@@ -9,11 +9,9 @@ per-song DTS availability is not inferred from a platform capability list.
 ## Sources and ownership
 
 `scripts/sync-dtsx.py` imports core/container/stream sources from the private
-`Zencok/baka-dtsx` multichannel commit
-`3602c9c217d06a5c86048c8680957537376c0da7`, with only the two LFE source/test
-files from fix `985fdad33a5f33fbc9ec63840271baf5d43c57e9`. Newer HPX/object work
-and the upstream working tree are excluded. Reproduce with
-`python scripts/sync-dtsx.py --upstream ../baka-dtsx --revision 3602c9c --fix 985fdad`. The file/SHA-256 manifest is
+`Zencok/baka-dtsx` commit
+`5c16ecf606395cf36c1d3635cf8e6f775c76ccfe`. Reproduce with
+`python scripts/sync-dtsx.py --upstream ../baka-dtsx --revision 5c16ecf`. The file/SHA-256 manifest is
 `rust/crates/baka-dtsx-core/UPSTREAM.json`; `--check` rejects drift across all
 three crates. Application Cargo manifests are separate from the imported files.
 No SDK, oracle, research reports, native decoder binaries or media are imported.
@@ -26,7 +24,7 @@ native loopback server used by the existing PCM adapters. PCM never crosses Dart
 and no music/PCM file is copied into application storage. Downloads retain the
 original source and do not call this playback adapter.
 
-Each Range owns a fresh decoder session. For an interior offset, the imported
+Each Range owns an upstream `Playback` worker and a fresh decoder session. For an interior offset, the imported
 stream restores complete native checkpoint history with sequential preroll;
 it never treats a container sync flag as sufficient history. Byte-level slicing
 handles partial float/sample frames and ranges crossing the WAV header.
@@ -35,6 +33,13 @@ Output is 48 kHz float32 with six channels for a matching 5.1 source or ten for
 layouts fail instead of being guessed or silently mixed. Buffers, RIFF size,
 HTTP lengths and seek/range arithmetic use the actual 24/40-byte frame size and
 68-byte WAVE_FORMAT_EXTENSIBLE header. No stereo compatibility source is attached.
+The HTTP sink stages at most one chunk and sends it outside the worker publication
+gate. The worker has two queued packets plus one reusable in-flight packet; the
+HTTP body has two chunks. Media3 backpressure stops source reading once these
+bounds fill. Receiver closure cancels the request; worker cancellation independently
+interrupts pending remote reads, including while the receiver remains open.
+An interrupted reader is not reopened under a weaker identity. New HTTP ranges
+own new workers, preserving isolation across Media3 seek and source replacement.
 Native output does not use the stereo-only certified reconstruction accelerator;
 cold seeks may require decoding the full prefix.
 
@@ -65,11 +70,11 @@ speaker placement, platform spatialization or listening verification. See
 - File access uses original-IO scope leases and direct reads; size/mtime changes
   since indexing reject later PCM requests. These checks do not establish
   immutability against an external writer that preserves both values.
-- The existing four-worker semaphore bounds simultaneous decoding requests.
+- The existing four-request semaphore bounds simultaneous decoding requests.
   Each request has a two-chunk channel; receiver closure cancels I/O and the
-  codec token, including reconstruction. Checkpoint and reconstruction buffers
-  retain upstream bounds. Per-request reconstruction can use up to eight scoped
-  threads; these bounds do not establish a process-wide memory/power acceptance.
+  codec token, including reconstruction. Each request also has one upstream
+  decoder worker. Checkpoint and reconstruction buffers retain upstream bounds.
+  These bounds do not establish a process-wide memory/power acceptance.
 - Workspace admission, token expiry and response failure handling use the same
   session policy as other native proxy sources.
 - Supported configuration remains UHD Profile 2, 48 kHz supported full mixes.
@@ -79,7 +84,40 @@ speaker placement, platform spatialization or listening verification. See
   is implied; see IOS_STATUS.md. Android build checks likewise do not establish
   hardware spatial rendering or actual provider-wide availability.
 
-## Validation
+## 2026-11-21 M4 worker integration validation
+
+The application uses the existing Media3/AudioTrack and audio_service controls.
+Each DTS PCM request uses the pinned upstream worker; HPX is imported but not
+activated. First-PCM diagnostics (DtsWorker) report elapsed milliseconds,
+reader bytes, original length, target sample and channels; no URL, key, path or
+device identifier is recorded. Reader bytes include indexing and bounded
+prefetch on that request. They measure HTTP PCM publication, not acoustic onset.
+
+- Final proxy release checks: 43 unit, 5 DTS, 11 FLAC and 4 encoded-stream tests
+  passed; two optional external-input cases skipped in the ordinary command.
+- The real-source DTS case was then run for both native six-channel and ten-channel
+  media. First, tail, unaligned middle and return-to-start match frozen PCM exactly.
+- Twenty stops during an in-flight HTTP request pass the 250 ms shutdown bound,
+  while the PCM receiver stays open. The large-source regression publishes PCM
+  before downloading the complete source.
+- Flutter playback/details/compatibility/loading/switch/local tests: 39 passed.
+- Media3 Android unit validation: :just_audio:testDebugUnitTest passed.
+- Clippy for the proxy library passes with one pre-existing Apple playlist warning.
+- DTS source manifest verification passes. AC-4 sources are unchanged; its existing
+  manifest check fails at src/decoder.rs. Relevant AC-4 proxy release tests pass.
+  The unrelated 20,000-iteration AC-4 debug fuzz run was stopped before completion.
+- Imported DTS all-feature module checks: 446 passed, 18 licensed-input tests ignored,
+  with RUST_MIN_STACK=67108864. The default Windows debug test stack overflowed
+  before retry. These host tests do not constitute an HPX app validation.
+- ARM64 release APK was built, installed, and DTS app playback is now user-confirmed.
+  A separate 900.64-second ADB baseline has 31 PLAYING samples. This establishes
+  sampled playback state, not acoustic output, power or every control journey.
+
+HPX model delivery/settings, headphones/Bluetooth, incoming-call focus, source
+expiry/offline recovery, repeated device switches and 15-minute memory/power
+acceptance remain separate M4/M5 work. No general 500 ms cold-seek promise is made.
+
+## Historical validation (2026-11-13)
 
 Real source tests use local input paths supplied through `DTS_MP4` and `DTS_PCM`;
 these inputs are never committed. The ordinary test suite uses generated silent

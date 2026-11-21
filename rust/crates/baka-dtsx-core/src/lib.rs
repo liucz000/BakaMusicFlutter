@@ -17,10 +17,12 @@ mod capture_eq;
 mod frame;
 mod fullband;
 mod fullband_tables;
+pub mod hpx;
 mod lfe;
 mod lfe_tables;
 mod metadata;
 mod noise_sequence;
+mod object_renderer;
 mod pcm;
 mod refinement;
 mod session;
@@ -45,17 +47,27 @@ pub use ace_audio::{
     AceAudioFrame, AceAudioPlanes,
 };
 pub use allocation::{AllocationFrame, AllocationParser};
-pub use frame::{Corruption, Frame, FrameParser, ParseError, StreamParameters, Unsupported};
+pub use frame::{
+    AudioChunk, Corruption, EncodedObjectMask, Frame, FrameParser, MetadataChunk, NavigationFrame,
+    NavigationParameters, NavigationParser, ParseError, Presentation, StreamParameters,
+    StreamVersion, Unsupported,
+};
 pub use fullband::{
     ACE_BANDS, CodingMode, FullBandError, FullBandPrefix, FullBandPrefixParser, LongTermParameters,
 };
 pub use lfe::{LFE_SAMPLES, LfeDecoder, LfeError, LfeFrame, LfeMode};
 pub use metadata::{
-    DrcCurve, DrcProfile, FullChannelMixMetadata, MetadataError, ObjectGain, PresentationScales,
-    RenderingException, Representation, Speaker, SpeakerLayout, SpeakerRoute, SpeakerRouting,
-    StaticLoudness,
+    DrcCurve, DrcProfile, FullChannelMixMetadata, MetadataError, MetadataObjectList, ObjectGain,
+    PresentationScales, RenderingException, Representation, Speaker, SpeakerLayout, SpeakerRoute,
+    SpeakerRouting, StaticLoudness,
 };
 pub use noise_sequence::AceNoiseSequence;
+pub use object_renderer::{
+    CoherentWaveformBlock, ControlledObjectBlock, ExtendedSource, ExtendedSourceControl,
+    MAX_OBJECT_POINTS, MAX_RENDER_OBJECTS, MAX_RENDER_SAMPLES, MAX_RENDER_WAVEFORMS, ObjectBlock,
+    ObjectRenderError, ObjectRenderer, PointSource, PointSourceControl, SourceNormalization,
+    SpatialObjectBlock, WaveformId,
+};
 #[cfg(feature = "seek-research")]
 pub use pcm::research::{
     CaptureCheckpoint, CaptureDecoder, LimiterSummary, ProbeDecoder, ReplayLimiter,

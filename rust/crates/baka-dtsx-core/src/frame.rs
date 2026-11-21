@@ -4,6 +4,12 @@
 use crate::bits::Bits;
 use std::fmt;
 
+mod navigation;
+pub use navigation::{
+    AudioChunk, EncodedObjectMask, MetadataChunk, NavigationFrame, NavigationParameters,
+    NavigationParser, Presentation, StreamVersion,
+};
+
 const SYNC: [u8; 4] = [0x40, 0x41, 0x1b, 0xf2];
 const NON_SYNC: [u8; 4] = [0x71, 0xc4, 0x42, 0xe8];
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
@@ -48,6 +54,12 @@ pub enum Corruption {
     ChunkId,
     ChunkSize,
     FrameSize,
+    PresentationCount,
+    ChunkCount,
+    ChunkIndex,
+    DuplicateChunkIndex,
+    UnknownChunkId,
+    MetadataCrc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +69,8 @@ pub enum Unsupported {
     DtsHd,
     NonFullChannelMix,
     AudioChunkType(u8),
+    StreamVersion { major: u8, minor: u8 },
+    PeakBitRateSmoothing,
 }
 
 /// Incomplete data preserves parser state. Corrupt/unsupported input invalidates

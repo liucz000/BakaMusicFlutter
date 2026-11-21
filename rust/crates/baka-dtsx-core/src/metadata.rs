@@ -4,6 +4,8 @@ use std::fmt;
 
 mod routing;
 pub use routing::{Speaker, SpeakerLayout, SpeakerRoute, SpeakerRouting};
+mod object_list;
+pub use object_list::MetadataObjectList;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetadataError {

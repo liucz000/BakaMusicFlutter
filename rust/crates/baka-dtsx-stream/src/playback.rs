@@ -5,6 +5,7 @@
 //! not just a URL/path. A source replacement requires `Control::select`.
 //! Sink callbacks must be nonblocking and must not reenter this playback object.
 mod control;
+mod hpx;
 mod output;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ mod worker;
 use crate::{
     Cancellation, CertifiedSeekOptions, Mp4Stream, OutputLayout, PreparedSeek, StreamOptions,
 };
+use baka_dtsx_core::hpx::headphone::spatial::SpatialProcessor;
 pub use control::Control;
 pub use output::{Delivery, Output, Sink};
 use std::{
@@ -75,6 +77,11 @@ pub enum ControlError {
     NoSource,
     InvalidTarget,
     GenerationExhausted,
+    HpxUnavailable,
+    NotPrepared,
+    StaleGeneration,
+    InvalidControls,
+    InvalidModel,
 }
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -130,6 +137,8 @@ struct Command {
     source: Option<SourceFactory>,
     target: Option<u64>, // None is stop, Some is select/seek.
     generation: u64,
+    controls: Arc<[baka_dtsx_core::hpx::session::ControlEvent]>,
+    hpx: Option<Arc<SpatialProcessor>>,
 }
 struct State {
     snapshot: Snapshot,
@@ -138,6 +147,9 @@ struct State {
     queue: VecDeque<Block>,
     free: Vec<Block>,
     capacity: usize,
+    controls: Arc<[baka_dtsx_core::hpx::session::ControlEvent]>,
+    source_frames: Option<u64>,
+    hpx: Option<Arc<SpatialProcessor>>,
 }
 impl State {
     fn clear_pcm(&mut self) {
@@ -188,10 +200,34 @@ pub struct Playback {
 }
 impl Playback {
     pub fn new(options: Options) -> crate::Result<Self> {
+        Self::build(options, None)
+    }
+    /// Source-owning HPX worker with stereo sink output. The caller prepares and
+    /// authenticates the model before entry. Source decoding remains native
+    /// 48 kHz 6/10; every seek replays joint decoder/HPX history from origin.
+    /// No certified reconstruction or extra checkpoint cache is used for HPX.
+    pub fn with_hpx(options: Options, mut processor: SpatialProcessor) -> crate::Result<Self> {
+        if processor.sample_rate() != 48000
+            || !matches!(
+                processor.input_layout(),
+                OutputLayout::Surround51 | OutputLayout::Surround514
+            )
+        {
+            return Err(crate::Error::InvalidOptions("HPX compressed topology"));
+        }
+        processor.reset();
+        Self::build(options, Some(processor))
+    }
+    fn build(options: Options, hpx: Option<SpatialProcessor>) -> crate::Result<Self> {
         options.seek.validate()?;
         if !(1..=4).contains(&options.queue_packets) {
             return Err(crate::Error::InvalidOptions("playback queue"));
         }
+        let layout = if hpx.is_some() {
+            OutputLayout::Stereo
+        } else {
+            options.stream.output_layout
+        };
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 snapshot: Snapshot {
@@ -213,15 +249,17 @@ impl Playback {
                 queue: VecDeque::with_capacity(options.queue_packets),
                 free: (0..=options.queue_packets)
                     .map(|_| Block {
-                        pcm: vec![0.; 1024 * options.stream.output_layout.channels()]
-                            .into_boxed_slice(),
-                        layout: options.stream.output_layout,
+                        pcm: vec![0.; 1024 * layout.channels()].into_boxed_slice(),
+                        layout,
                         first: 0,
                         frames: 0,
                         offset: 0,
                     })
                     .collect(),
                 capacity: options.queue_packets,
+                controls: Arc::from([]),
+                source_frames: None,
+                hpx: hpx.map(Arc::new),
             }),
             wake: Condvar::new(),
         });
@@ -256,7 +294,10 @@ impl Playback {
 
     /// Close controls, cancel work, flush the same sink used by `output`, and join.
     /// Joins even if the sink returns an error or unwinds. Drop alone cannot flush
-    /// an externally owned sink. A failed reset can be retried with this method.
+    /// an externally owned sink. Idle means an asynchronous reset is pending,
+    /// NOT that external PCM was flushed. Service the sink outside this call and
+    /// retry shutdown (or output.pump) until Closed. Controls are already closed
+    /// and the worker joined, including while reset is pending or failed.
     pub fn shutdown<S: Sink>(&mut self, sink: &mut S) -> Delivery {
         self.close();
         let result =
