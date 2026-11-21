@@ -85,6 +85,39 @@ speaker placement, platform spatialization or listening verification. See
   is implied; see IOS_STATUS.md. Android build checks likewise do not establish
   hardware spatial rendering or actual provider-wide availability.
 
+## 2026-11-21 DTS interior reload correction
+
+The first HPX build exposed a source-load failure when rebuilding native DTS at
+an interior position. A reload at 197.596 seconds timed out after the existing
+30-second deadline; native logs only showed the opening PCM request. In contrast,
+a direct seek to 123.904 seconds delivered its target PCM in 3033 ms. This
+distinguished source preparation from successful indexed Range reconstruction.
+
+Android native DTS now prepares its progressive WAV at zero while paused, then
+requests the saved position after preparation has published its seek map. The
+same source epoch/current-selection checks guard the deferred seek. Both stages
+share the original source-load deadline; cancellation and timeout still stop the
+attempt and cannot autoplay a late result. Other codecs and Apple behavior retain
+their previous initial-position path. This sequencing also applies when changing
+HPX settings or quality while preserving progress.
+
+- Forty-two relevant Flutter tests pass. Added regressions cover prepare-before-
+  seek ordering, paused restoration, superseded sources and a stalled deferred
+  seek sharing the cancellable deadline. Targeted Dart analysis is clean.
+- The new ARM64 split APK was installed on the same Android 17/API 37 device.
+  Native DTS at 197.596 seconds now survives a headphone-profile change and
+  restores that exact paused position; play then resumes. Changing a setting
+  while playing at 246.307 seconds returns to PLAYING at 246.435 seconds in an
+  8.879-second ADB sample. Both paths report actual six-channel HPX processing;
+  the subsequent track end/repeat creates another fresh HPX session.
+- Packaged native libraries are ARM64-only and match the stripped release Rust
+  build. Current APK SHA-256:
+  `98e9cfbc48a80cba5cacc3fab2d0ef7e14ecddbe9d9ed19a6cbe7ddaf66b76a3`.
+
+These device observations close the reproduced interior-reload failure. They are
+not acoustic latency measurements or a universal cold-seek bound; source expiry,
+offline/focus/headphone listening and memory/power gates below remain separate.
+
 ## 2026-11-21 HPX Android music integration
 
 Headphone spatial audio is now optional shared playback functionality for ordinary
@@ -117,7 +150,7 @@ starts a fresh HPX history; this is not joint DTS+HPX checkpoint reconstruction.
 Encoded passthrough/offload is disabled when the effect is enabled. Original local
 source IO and the DTS worker reconstruction contract remain unchanged.
 
-Validation for this commit:
+Validation for HPX commit `928bb7f`:
 
 - Seven Rust release tests cover all banks, all stereo presets and correction
   profiles, fragment invariance, short-track duration, fresh DSP state, PCM
@@ -144,14 +177,12 @@ Validation for this commit:
   A 192 kHz Master source takes the original-output bypass as specified.
   These are runtime/transport observations, not acoustic headphone verification.
 
-One final provider-backed DTS reload retaining position 137.455 seconds did not
+In that build, a provider-backed DTS reload retaining position 137.455 seconds did not
 complete within the application load deadline. Reselecting another track and
 returning to DTS near the beginning succeeds and reports real HPX processing in
-the final APK. The failed interior reload is not isolated to network, decoder
-preroll or source lifetime; it remains an open acceptance case. This commit does
-not certify arbitrary interior DTS reloads or a universal seek latency. Applying
-settings to an already loaded DTS track also uses the reload path and inherits
-this limitation.
+that APK. It was also reproduced at 197.596 seconds during a headphone-profile
+change. The preparation/seek sequencing correction and subsequent verification
+are recorded above; arbitrary seek latency is still not certified.
 
 Bluetooth/headphone listening, incoming-call focus, source expiry/offline recovery,
 power acceptance and the separate 15-minute memory/power gate remain open. iOS and

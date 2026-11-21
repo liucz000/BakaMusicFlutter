@@ -21,6 +21,8 @@ class ControlledAudioPlayer extends AudioPlayer {
   var pauses = 0;
   var plays = 0;
   var seeks = 0;
+  Duration? soughtPosition;
+  Completer<void>? seekGate;
   var stops = 0;
   @override
   Future<void> stop() async {
@@ -44,6 +46,8 @@ class ControlledAudioPlayer extends AudioPlayer {
   @override
   Future<void> seek(Duration? position, {int? index}) async {
     seeks++;
+    soughtPosition = position;
+    await seekGate?.future;
   }
 
   @override
@@ -155,6 +159,85 @@ void main() {
       await loading.timeout(const Duration(seconds: 1));
       expect(player.plays, 1);
       expect(player.seeks, 0);
+      await player.dispose();
+    },
+  );
+
+  test(
+    'native DTS prepares its seek map before restoring an interior position',
+    () async {
+      final player = ControlledAudioPlayer();
+      final handler = BakaAudioHandler(audioPlayer: player);
+      final loading = handler.playTrack(
+        track,
+        MediaSource(
+          url: 'https://example.test/native.wav',
+          audioInfo: {'decoder': 'baka-dtsx-rust'},
+        ),
+        initialPosition: const Duration(seconds: 197),
+        autoPlay: false,
+      );
+      await player.loadStarted.future;
+      expect(player.initial, Duration.zero);
+      expect(player.seeks, 0);
+      player.loaded.complete(const Duration(minutes: 4));
+      await loading;
+      expect(player.soughtPosition, const Duration(seconds: 197));
+      expect(player.plays, 0);
+      await player.dispose();
+    },
+  );
+
+  test(
+    'superseded native DTS load cannot seek the replacement source',
+    () async {
+      final player = ControlledAudioPlayer();
+      final handler = BakaAudioHandler(audioPlayer: player);
+      var current = true;
+      final loading = handler.playTrack(
+        track,
+        MediaSource(
+          url: 'https://example.test/native.wav',
+          audioInfo: {'decoder': 'baka-dtsx-rust'},
+        ),
+        initialPosition: const Duration(seconds: 197),
+        isCurrent: () => current,
+      );
+      await player.loadStarted.future;
+      current = false;
+      player.loaded.complete(const Duration(minutes: 4));
+      await loading;
+      expect(player.seeks, 0);
+      expect(player.plays, 0);
+      await player.dispose();
+    },
+  );
+
+  test(
+    'native DTS deferred seek shares the cancellable source deadline',
+    () async {
+      final player = ControlledAudioPlayer()..seekGate = Completer<void>();
+      final handler = BakaAudioHandler(
+        audioPlayer: player,
+        sourceLoadTimeout: const Duration(milliseconds: 30),
+      );
+      final loading = handler.playTrack(
+        track,
+        MediaSource(
+          url: 'https://example.test/native.wav',
+          audioInfo: {'decoder': 'baka-dtsx-rust'},
+        ),
+        initialPosition: const Duration(seconds: 197),
+      );
+      final failed = expectLater(loading, throwsA(isA<TimeoutException>()));
+      await player.loadStarted.future;
+      player.loaded.complete(const Duration(minutes: 4));
+      await failed;
+      expect(player.stops, 1);
+      expect(player.plays, 0);
+      player.seekGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(player.plays, 0);
       await player.dispose();
     },
   );

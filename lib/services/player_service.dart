@@ -617,16 +617,30 @@ class BakaAudioHandler extends BaseAudioHandler {
           };
         },
         load: (attempt) async {
+          final seekAfterPrepare =
+              defaultTargetPlatform == TargetPlatform.android &&
+              attempt.audioInfo['decoder'] == 'baka-dtsx-rust' &&
+              (initialPosition ?? Duration.zero) > Duration.zero;
           try {
-            await player
-                .setAudioSource(
-                  AudioSource.uri(
-                    Uri.parse(attempt.url),
-                    headers: attempt.headers,
-                  ),
-                  initialPosition: initialPosition,
-                )
-                .timeout(sourceLoadTimeout);
+            await (() async {
+              // Let the progressive WAV publish its seek map before requesting
+              // an interior position. An initial reset can otherwise keep the
+              // first HTTP read at zero until the source-load deadline.
+              await player.setAudioSource(
+                AudioSource.uri(
+                  Uri.parse(attempt.url),
+                  headers: attempt.headers,
+                ),
+                initialPosition: seekAfterPrepare
+                    ? Duration.zero
+                    : initialPosition,
+              );
+              if (seekAfterPrepare &&
+                  sourceEpoch == _sourceEpoch &&
+                  (isCurrent?.call() ?? true)) {
+                await player.seek(initialPosition);
+              }
+            })().timeout(sourceLoadTimeout);
           } on TimeoutException {
             // Future.timeout does not cancel native work. Invalidate this
             // source before releasing the native player and the serial tail.
