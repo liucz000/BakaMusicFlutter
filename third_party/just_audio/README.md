@@ -7,6 +7,11 @@ audio focus and transport; Rust owns effect models and DSP. See
 [`DTSX_INTEGRATION.md`](../../docs/DTSX_INTEGRATION.md) for ownership, supported
 formats and validation. Controls are shared between online and local settings.
 
+Samsung FLAC codecs negotiate integer PCM before decoding to avoid the observed
+float-output noise and timestamp drift. Other codec and Rust PCM routes retain
+float support. See [SAMSUNG_FLAC_DIAGNOSIS.md](../../docs/SAMSUNG_FLAC_DIAGNOSIS.md)
+for the compatibility boundary and validation.
+
 just_audio is a feature-rich audio player for Android, iOS, macOS, web, Linux and Windows.
 
 [Platform Support](#platform-support) — [API Documentation](https://pub.dev/documentation/just_audio/latest/just_audio/just_audio-library.html) — [Tutorials](#tutorials) — [Background Audio](https://pub.dev/packages/just_audio_background) — [Community Support](https://stackoverflow.com/questions/tagged/just-audio)

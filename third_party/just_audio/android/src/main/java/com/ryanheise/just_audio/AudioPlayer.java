@@ -824,6 +824,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         if (player == null) {
             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
                 Renderer[] defaultRenderers = new DefaultRenderersFactory(context) {
+                    @Override protected androidx.media3.exoplayer.mediacodec.MediaCodecAdapter.Factory getCodecAdapterFactory() {
+                        return new BakaCodecAdapterFactory(super.getCodecAdapterFactory());
+                    }
                     @Override protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(
                             Context sinkContext, boolean floatOutput, boolean playbackParams) {
                         androidx.media3.exoplayer.audio.AudioSink sink = super.buildAudioSink(sinkContext, true, playbackParams);
