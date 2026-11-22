@@ -43,12 +43,14 @@ module.exports={platform:'Input test',version:'1',
           await bridge.callEntry(plugin.id, '__playById', [' MID ', []]) as Map;
       expect(resolved['track']['id'], 42);
       expect(resolved['track']['songmid'], 'MID');
+      expect(resolved['track']['platform'], plugin.platform);
       final reused = await bridge.callEntry(plugin.id, '__playById', [
         'MID',
         [resolved['track']],
       ]) as Map;
       expect(reused['queueIndex'], 0);
       expect(reused['track']['id'], 42);
+      expect(reused['track']['platform'], plugin.platform);
       await expectLater(
         bridge.callEntry(plugin.id, '__importMusicSheet', ['empty']),
         throwsA(isA<RustBridgeException>()),

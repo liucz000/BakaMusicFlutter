@@ -132,8 +132,11 @@ void main() {
       await databaseFactory.setDatabasesPath(directory.path);
       await LibraryService.open();
       final db = await LibraryDb.open();
+      // Registry locators can exceed the native download task ID limit. Music
+      // selected by ID must keep the same platform name as list selections.
+      final pluginId = 'registry-${List.filled(160, 'x').join()}';
       final bridge = await RustBridge.ensure({
-        'test': r"""
+        pluginId: r"""
           let release; let started = false; const finished = new Set();
           module.exports = {
             platform: 'test',
@@ -290,7 +293,7 @@ void main() {
       }
 
       // Slow ID lookup is part of the same request lifetime as list selection.
-      final slowId = service.playById('test', 'slow-selection');
+      final slowId = service.playById(pluginId, 'slow-selection');
       await waitForId();
       expect(audio.audible, isFalse);
       final newer = service.playAt(1);
@@ -302,7 +305,7 @@ void main() {
       expect(service.queueLength, 3);
       expect(resolver.requests.length, 12);
 
-      final slowStop = service.playById('test', 'slow-stop');
+      final slowStop = service.playById(pluginId, 'slow-stop');
       await waitForId();
       await handler.stop(); // System stop must invalidate the request too.
       await bridge.callEntry('test', 'releaseInfo', []);
@@ -312,23 +315,27 @@ void main() {
       expect(resolver.requests.length, 12);
 
       // Pause in ID lookup carries through to native source loading.
-      final pausedId = service.playById('test', 'slow-paused');
+      final pausedId = service.playById(pluginId, 'slow-paused');
       await waitForId();
       await handler.pause();
       await bridge.callEntry('test', 'releaseInfo', []);
       (await resolver.request(12)).succeed();
       await pausedId;
       expect(service.currentTrack.value?.id, 'slow-paused');
+      expect(service.currentTrack.value?.platform, 'test');
+      expect(service.currentTrack.value?.toPluginJson()['platform'], 'test');
+      expect(service.queueLength, 4);
       expect(audio.audible, isFalse);
       expect(service.isPlaying, isFalse);
 
       // ID entry retains its existing error reporting contract.
-      final badId = service.playById('test', 'slow-paused');
+      final badId = service.playById(pluginId, 'slow-paused');
       final badIdExpectation = expectLater(badId, throwsStateError);
       (await resolver.request(13)).result
           .completeError(StateError('bad ID source'));
       await badIdExpectation;
       expect(audio.audible, isFalse);
+      expect(service.queueLength, 4);
 
       // Applying effects reloads the same selection and actual quality, and
       // carries position and paused intent through the asynchronous resolver.

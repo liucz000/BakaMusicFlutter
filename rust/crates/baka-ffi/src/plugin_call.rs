@@ -149,7 +149,10 @@ async fn execute(
     } else if entry == "__importMusicSheet" {
         music_input::import(&host, platform, args).await?
     } else if entry == "__playById" {
-        music_input::resolve_id(&host, platform, args).await?
+        let music_platform = slot.metadata["platform"]
+            .as_str()
+            .ok_or("missing plugin platform")?;
+        music_input::resolve_id(&host, music_platform, args).await?
     } else if entry == "__qualityChoices" {
         quality_request::resolve(&host, args).await?
     } else if entry == "getMusicComments" {
