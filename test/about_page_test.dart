@@ -197,7 +197,6 @@ void main() {
       '@Toskysun',
       'Telegram 频道',
       'Telegram 群组',
-      'QQ 群组',
       '爱发电',
     ]) {
       await reveal(tester, title);
@@ -209,7 +208,6 @@ void main() {
       'https://github.com/Toskysun',
       'https://t.me/bakaisu',
       'https://t.me/mvscute',
-      'https://qm.qq.com/q/VNyG9RoygE',
       'https://afdian.com/a/zencok',
     ]);
   });

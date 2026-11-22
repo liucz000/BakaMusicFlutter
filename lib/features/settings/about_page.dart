@@ -429,11 +429,6 @@ class _AboutPageState extends State<AboutPage> {
                                 '聊聊歌，也聊聊你的使用发现',
                                 'https://t.me/mvscute',
                               ),
-                              _link(
-                                'QQ 群组',
-                                '找到同好，让歌单多一点惊喜',
-                                'https://qm.qq.com/q/VNyG9RoygE',
-                              ),
                             ]),
                             _group('给开发加点动力', [
                               Padding(
