@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:baka_music/data/db/library_db.dart';
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/local_music/local_listen_page.dart';
+import 'package:baka_music/widgets/mini_player_bar.dart';
 import 'package:baka_music/rust/bridge.dart';
 import 'package:baka_music/services/library_service.dart';
 import 'package:baka_music/services/local_library_service.dart';
@@ -235,6 +236,7 @@ void main() {
             child: child!,
           ),
           home: Scaffold(
+            bottomNavigationBar: const MiniPlayerBar(localWorkspace: true),
             body: LocalListenPage(
               session: sessionFuture,
               onOpenLibrary: () => visits++,
@@ -246,15 +248,12 @@ void main() {
           ),
         ),
       );
-  Finder playButton() => find
-      .descendant(
-        of: find.byKey(const ValueKey('local-home-playback-control')),
-        matching: find.byType(Icon),
-      )
-      .first;
-  const failure = '本地播放失败，请检查来源或重新扫描。';
+  Finder playButton() => find.descendant(
+    of: find.byType(MiniPlayerBar),
+    matching: find.byIcon(Icons.play_arrow_rounded),
+  );
   testWidgets(
-    'restored continue entry reports unavailable source and retries original file without losing queue',
+    'shared playback bar retries unavailable original file without a duplicate home control',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -263,10 +262,17 @@ void main() {
       expect(audio.audible, false);
       expect(PlayerService.instance.position, const Duration(seconds: 12));
       await tester.pumpWidget(page());
-      expect(find.text('继续听'), findsOneWidget);
+      expect(find.text('继续听'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('local-home-playback-control')),
+        findsNothing,
+      );
       await tester.pump();
       await tester.runAsync(() => tester.tap(playButton()));
-      await settleUntil(tester, () => find.text(failure).evaluate().isNotEmpty);
+      await settleUntil(
+        tester,
+        () => PlayerService.instance.playbackError.value != null,
+      );
       expect(audio.installed, isEmpty);
       expect(PlayerService.instance.queueNotifier.value.current!.id, track.id);
       expect(find.text('浏览曲库'), findsNothing);
@@ -276,12 +282,11 @@ void main() {
           tester.view.physicalSize = size;
           await tester.pumpWidget(page(brightness: brightness, scale: 2));
           await tester.pump();
-          await tester.scrollUntilVisible(
-            find.text(failure),
-            160,
-            scrollable: find.byType(Scrollable).first,
+          expect(find.byType(MiniPlayerBar), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('local-home-playback-control')),
+            findsNothing,
           );
-          expect(find.text(failure), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
       }
@@ -320,7 +325,7 @@ void main() {
           isTrue,
         );
       });
-      expect(find.text(failure), findsNothing);
+      expect(PlayerService.instance.playbackError.value, isNull);
       expect(
         PlayerService.instance.queueNotifier.value.tracks.single.id,
         track.id,
@@ -362,7 +367,7 @@ void main() {
     },
   );
   testWidgets(
-    'continue loading disables repeat activation and ignores late failure after leaving',
+    'shared playback loading can finish after leaving the home without a stale widget update',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -392,12 +397,10 @@ void main() {
       await tester.pump();
       await tester.runAsync(() => tester.tap(playButton()));
       await settleUntil(tester, () => audio.installed.length == before + 1);
-      final button = tester.widget<IconButton>(
-        find
-            .ancestor(of: playButton(), matching: find.byType(IconButton))
-            .first,
+      expect(
+        find.byKey(const ValueKey('local-home-playback-control')),
+        findsNothing,
       );
-      expect(button.onPressed, isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await runTask(tester, () async {
         audio.loadGate!.completeError(StateError('fixture load failure'));

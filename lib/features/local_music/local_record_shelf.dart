@@ -1,11 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import '../../l10n/app_locale.dart';
 
-/// Presentation only: native collection identities and the shared detail route
-/// are supplied by the local library owner. Browsing never changes playback.
+/// Native collection identities and shared detail actions come from the owner.
+/// Turning a sleeve only browses: it never changes the playback queue.
 class LocalRecord {
   const LocalRecord({
     required this.identity,
@@ -30,7 +32,7 @@ class LocalRecordShelf extends StatefulWidget {
 }
 
 class _LocalRecordShelfState extends State<LocalRecordShelf> {
-  final _pages = PageController(viewportFraction: .74);
+  final _pages = PageController();
   int _selected = 0;
 
   @override
@@ -57,14 +59,14 @@ class _LocalRecordShelfState extends State<LocalRecordShelf> {
   }
 
   void _turn(int page, bool reduced) {
-    if (page < 0 || page >= widget.records.length) return;
+    if (page < 0 || page >= widget.records.length || !_pages.hasClients) return;
     if (reduced) {
       _pages.jumpToPage(page);
     } else {
       _pages.animateToPage(
         page,
-        duration: const Duration(milliseconds: 360),
-        curve: Curves.easeOutCubic,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutQuart,
       );
     }
   }
@@ -87,173 +89,270 @@ class _LocalRecordShelfState extends State<LocalRecordShelf> {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
+        constraints: const BoxConstraints(maxWidth: 520),
         child: LayoutBuilder(
           builder: (context, bounds) {
-            final coverSize = (bounds.maxWidth * .70).clamp(140.0, 300.0);
+            final cover = (bounds.maxWidth * .60).clamp(150.0, 260.0);
+            final stageHeight = cover * 1.26 + 24;
             return Column(
               key: const ValueKey('local-record-shelf'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(top: 12, bottom: 8),
-                  child: Text(
-                    tr('唱片架'),
-                    style: theme.textStyles.subtitle.copyWith(
-                      color: theme.colors.onSurfaceVariantSummary,
-                    ),
+                  padding: const EdgeInsets.only(top: 4, bottom: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          tr('唱片架'),
+                          style: theme.textStyles.subtitle.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${_selected + 1} / ${widget.records.length}',
+                        style: theme.textStyles.footnote1.copyWith(
+                          color: theme.colors.onSurfaceVariantSummary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 SizedBox(
-                  height: coverSize + 48,
-                  child: PageView.builder(
-                    key: const ValueKey('local-record-pages'),
-                    controller: _pages,
-                    itemCount: widget.records.length,
-                    onPageChanged: (page) => setState(() => _selected = page),
-                    itemBuilder: (context, index) {
-                      final item = widget.records[index];
-                      final selected = index == _selected;
-                      return Center(
-                        child: AnimatedRotation(
-                          turns: reduced || selected
-                              ? 0
-                              : (index < _selected ? -.025 : .025),
-                          duration: reduced
-                              ? Duration.zero
-                              : const Duration(milliseconds: 320),
-                          curve: Curves.easeOutCubic,
-                          child: AnimatedScale(
-                            scale: reduced || selected ? 1 : .84,
-                            duration: reduced
-                                ? Duration.zero
-                                : const Duration(milliseconds: 320),
-                            curve: Curves.easeOutCubic,
-                            child: Semantics(
-                              container: true,
-                              key: ValueKey<Object>((
-                                'local-record-semantics',
-                                item.identity,
-                              )),
-                              selected: selected,
-                              button: true,
-                              label: item.title,
-                              onTap: selected
-                                  ? item.onOpen
-                                  : () => _turn(index, reduced),
-                              excludeSemantics: true,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(20),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: theme.colors.onSurface.withValues(
-                                        alpha: selected ? .12 : .04,
-                                      ),
-                                      blurRadius: 20,
-                                      offset: const Offset(0, 10),
+                  height: stageHeight,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (event) {
+                      // The scroll viewport owns drag arbitration. Taps use the
+                      // visible centre/side lanes rather than invisible page cells.
+                      final x = event.localPosition.dx - bounds.maxWidth / 2;
+                      if (x.abs() <= cover / 2) {
+                        record.onOpen();
+                      } else {
+                        _turn(_selected + (x < 0 ? -1 : 1), reduced);
+                      }
+                    },
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: AnimatedBuilder(
+                            animation: _pages,
+                            builder: (context, _) {
+                              final page =
+                                  _pages.hasClients &&
+                                      _pages.position.hasContentDimensions
+                                  ? (_pages.page ?? _selected.toDouble())
+                                  : _selected.toDouble();
+                              final visible =
+                                  [
+                                    for (
+                                      int i = 0;
+                                      i < widget.records.length;
+                                      i++
+                                    )
+                                      if ((i - page).abs() <= 2.5) i,
+                                  ]..sort(
+                                    (a, b) => (b - page).abs().compareTo(
+                                      (a - page).abs(),
                                     ),
-                                  ],
-                                ),
-                                child: Material(
-                                  type: MaterialType.transparency,
-                                  borderRadius: BorderRadius.circular(20),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: InkWell(
-                                    key: ValueKey<Object>((
-                                      'local-record-cover',
-                                      item.identity,
-                                    )),
-                                    onTap: selected
-                                        ? item.onOpen
-                                        : () => _turn(index, reduced),
-                                    child: SizedBox.square(
-                                      dimension: coverSize,
-                                      child: item.artwork(coverSize),
+                                  );
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  for (final index in visible)
+                                    _lane(
+                                      index,
+                                      page,
+                                      bounds.maxWidth,
+                                      cover,
+                                      reduced,
                                     ),
-                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: ExcludeSemantics(
+                            child: PageView.builder(
+                              key: const ValueKey('local-record-pages'),
+                              controller: _pages,
+                              itemCount: widget.records.length,
+                              onPageChanged: (value) =>
+                                  setState(() => _selected = value),
+                              itemBuilder: (_, _) => const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (widget.records.length > 1)
+                      IconButton(
+                        key: const ValueKey('local-record-previous'),
+                        tooltip: tr('上一张专辑'),
+                        onPressed: _selected == 0
+                            ? null
+                            : () => _turn(_selected - 1, reduced),
+                        icon: const Icon(Icons.chevron_left_rounded, size: 22),
+                      ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: record.onOpen,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 6,
+                            horizontal: 4,
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                record.title,
+                                key: const ValueKey('local-record-title'),
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textStyles.title3.copyWith(
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                            ),
+                              if (record.subtitle.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  record.subtitle,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textStyles.footnote1.copyWith(
+                                    color: theme.colors.onSurfaceVariantSummary,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                InkWell(
-                  onTap: record.onOpen,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          record.title,
-                          key: const ValueKey('local-record-title'),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textStyles.title3.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (record.subtitle.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            record.subtitle,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textStyles.body2.copyWith(
-                              color: theme.colors.onSurfaceVariantSummary,
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
+                    if (widget.records.length > 1)
+                      IconButton(
+                        key: const ValueKey('local-record-next'),
+                        tooltip: tr('下一张专辑'),
+                        onPressed: _selected == widget.records.length - 1
+                            ? null
+                            : () => _turn(_selected + 1, reduced),
+                        icon: const Icon(Icons.chevron_right_rounded, size: 22),
+                      ),
+                  ],
                 ),
-                if (widget.records.length > 1)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          key: const ValueKey('local-record-previous'),
-                          tooltip: tr('上一张专辑'),
-                          onPressed: _selected == 0
-                              ? null
-                              : () => _turn(_selected - 1, reduced),
-                          icon: const Icon(Icons.chevron_left_rounded),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Text(
-                            '${_selected + 1} / ${widget.records.length}',
-                            style: theme.textStyles.footnote1.copyWith(
-                              color: theme.colors.onSurfaceVariantSummary,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          key: const ValueKey('local-record-next'),
-                          tooltip: tr('下一张专辑'),
-                          onPressed: _selected == widget.records.length - 1
-                              ? null
-                              : () => _turn(_selected + 1, reduced),
-                          icon: const Icon(Icons.chevron_right_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
                 const SizedBox(height: 12),
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _lane(
+    int index,
+    double page,
+    double width,
+    double cover,
+    bool reduced,
+  ) {
+    final item = widget.records[index];
+    final delta = index - page;
+    final distance = delta.abs().clamp(0.0, 2.5);
+    final near = distance.clamp(0.0, 1.0);
+    final turn = near * near * (3 - 2 * near);
+    final translation =
+        delta.sign *
+        width *
+        (distance <= 1 ? .36 * distance : .36 + .14 * (distance - 1));
+    final scale = reduced ? 1.0 : 1 - .22 * near - .08 * (distance - near);
+    final transform = Matrix4.identity()
+      ..setEntry(3, 2, reduced ? 0 : .0016)
+      ..rotateY(reduced ? 0 : -delta.sign * turn * math.pi * .31)
+      ..scaleByDouble(scale, scale, 1, 1);
+    final selected = index == _selected;
+    final colors = MiuixTheme.of(context).colors;
+    return Positioned(
+      key: ValueKey<Object>(('local-record-lane', item.identity)),
+      left: (width - cover) / 2 + translation,
+      top: 16 + (reduced ? 0 : near * cover * .07),
+      width: cover,
+      child: Transform(
+        key: ValueKey<Object>(('local-record-transform', item.identity)),
+        transform: transform,
+        alignment: Alignment.center,
+        child: Semantics(
+          key: ValueKey<Object>(('local-record-semantics', item.identity)),
+          container: true,
+          selected: selected,
+          button: true,
+          label: item.title,
+          excludeSemantics: true,
+          onTap: selected ? item.onOpen : () => _turn(index, reduced),
+          child: Column(
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.onSurface.withValues(alpha: .14),
+                      blurRadius: 22,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  key: ValueKey<Object>(('local-record-cover', item.identity)),
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox.square(
+                    dimension: cover,
+                    child: RepaintBoundary(child: item.artwork(cover)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              ExcludeSemantics(
+                child: IgnorePointer(
+                  child: ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (rect) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x38FFFFFF), Color(0x00FFFFFF)],
+                      stops: [0, .95],
+                    ).createShader(rect),
+                    child: SizedBox(
+                      height: cover * .22,
+                      width: cover,
+                      child: ClipRect(
+                        child: OverflowBox(
+                          alignment: Alignment.topCenter,
+                          minHeight: cover,
+                          maxHeight: cover,
+                          child: Transform.flip(
+                            flipY: true,
+                            child: RepaintBoundary(child: item.artwork(cover)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,4 +1,7 @@
 import 'package:baka_music/features/local_music/local_record_shelf.dart';
+
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,10 +75,18 @@ void main() {
             .toBoolOrNull(),
         true,
       );
-      await tester.tap(
-        find.byKey(const ValueKey<Object>(('local-record-cover', 2))),
+      // The transparent scroll viewport handles gestures over the painted lanes.
+      await tester.tapAt(
+        tester.getCenter(
+          find.byKey(const ValueKey<Object>(('local-record-cover', 2))),
+        ),
       );
       expect(opened, [2]);
+      final selectedNode = tester.getSemantics(
+        find.byKey(const ValueKey<Object>(('local-record-semantics', 2))),
+      );
+      selectedNode.owner!.performAction(selectedNode.id, SemanticsAction.tap);
+      expect(opened, [2, 2]);
       semantics.dispose();
       await tester.pumpWidget(const SizedBox());
     },
@@ -97,13 +108,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('local-record-next')));
       await tester.pumpAndSettle();
       expect(title(tester), 'Album 2');
-      await mount(tester, [3, 2, 1]);
+      await mount(tester, [2, 3, 1]);
       await tester.pumpAndSettle();
       expect(title(tester), 'Album 2');
       await mount(tester, [2]);
       await tester.pumpAndSettle();
       expect(title(tester), 'Album 2');
       expect(find.byType(IconButton), findsNothing);
+      await mount(tester, [3, 1]);
+      await tester.pumpAndSettle();
+      expect(title(tester), 'Album 3');
       await mount(tester, []);
       await tester.pumpAndSettle();
       expect(find.byType(PageView), findsNothing);
@@ -111,6 +125,39 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('perspective follows fractional drag and side taps only focus', (
+    tester,
+  ) async {
+    await mount(tester, [1, 2, 3]);
+    await tester.pumpAndSettle();
+    final first = find.byKey(
+      const ValueKey<Object>(('local-record-transform', 1)),
+    );
+    final settled = tester.widget<Transform>(first).transform.clone();
+    final stage = find.byKey(const ValueKey('local-record-pages'));
+    final drag = await tester.startGesture(tester.getCenter(stage));
+    await drag.moveBy(const Offset(-30, 0));
+    await tester.pump();
+    await drag.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    expect(tester.widget<Transform>(first).transform, isNot(settled));
+    expect(opened, isEmpty);
+    await drag.up();
+    await tester.pumpAndSettle();
+    // Return to the first sleeve, then touch the visible right-hand neighbour.
+    await mount(tester, [1]);
+    await tester.pumpAndSettle();
+    await mount(tester, [1, 2, 3]);
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(stage);
+    await tester.tapAt(Offset(rect.right - 24, rect.center.dy));
+    await tester.pumpAndSettle();
+    expect(title(tester), 'Album 2');
+    expect(opened, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final brightness in Brightness.values) {
     testWidgets(
@@ -133,11 +180,13 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('local-record-next')));
           await tester.pumpAndSettle();
           expect(title(tester), 'Album 2');
-          for (final rotation in tester.widgetList<AnimatedRotation>(
-            find.byType(AnimatedRotation),
-          )) {
-            expect(rotation.turns, 0);
-            expect(rotation.duration, Duration.zero);
+          for (final id in [1, 2]) {
+            final matrix = tester
+                .widget<Transform>(
+                  find.byKey(ValueKey<Object>(('local-record-transform', id))),
+                )
+                .transform;
+            expect(matrix.isIdentity(), isTrue);
           }
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());

@@ -1,6 +1,8 @@
 import '../home/home_intro_section.dart';
 import 'local_collection_artwork.dart';
 import 'local_record_shelf.dart';
+import 'local_browse_page.dart';
+import '../../widgets/baka_card.dart';
 import '../../player/player_navigation.dart';
 import 'local_track_list.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -58,11 +60,11 @@ class _LocalListenPageState extends State<LocalListenPage> {
   bool _addingDirectory = false;
   bool _addFailed = false;
   bool _playingPreview = false;
-  bool _continuing = false;
   bool _playFailed = false;
   int _historyRequest = 0;
   List<Track> _recent = const [];
   List<LocalCollectionSummary> _albums = const [];
+  List<LocalCollectionSummary> _artists = const [];
   Future<void> _readRecent() async {
     final request = ++_historyRequest;
     try {
@@ -96,6 +98,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
       _libraryFailed = false;
       _preview = const [];
       _albums = const [];
+      _artists = const [];
       _playFailed = false;
       unawaited(_attachSession(widget.session));
     }
@@ -144,6 +147,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
         _hasLocalTracks = false;
         _preview = const [];
         _albums = const [];
+        _artists = const [];
       });
       return;
     }
@@ -153,6 +157,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
         _hasLocalTracks = null;
         _preview = const [];
         _albums = const [];
+        _artists = const [];
       }
     });
     unawaited(
@@ -170,21 +175,32 @@ class _LocalListenPageState extends State<LocalListenPage> {
               _hasLocalTracks = rows.isNotEmpty;
               _preview = rows;
             });
-            unawaited(() async {
-              try {
-                final albums = await session.library.collectionIndex(
-                  'albums',
-                  limit: 24,
-                );
-                if (mounted &&
-                    request == _libraryReadRequest &&
-                    identical(session, _session)) {
-                  setState(() => _albums = albums);
+            for (final kind in ['albums', 'artists']) {
+              unawaited(() async {
+                try {
+                  final items = await session.library.collectionIndex(
+                    kind,
+                    limit: kind == 'albums' ? 24 : 12,
+                  );
+                  if (mounted &&
+                      request == _libraryReadRequest &&
+                      identical(session, _session) &&
+                      session.revision == revision) {
+                    setState(() {
+                      if (kind == 'albums') {
+                        _albums = items
+                            .where((item) => item.album != null)
+                            .toList();
+                      } else {
+                        _artists = items;
+                      }
+                    });
+                  }
+                } catch (_) {
+                  // A missing category never blocks the other music entries.
                 }
-              } catch (_) {
-                /* Songs remain usable if album information is missing. */
-              }
-            }());
+              }());
+            }
           })
           .catchError((Object _) {
             if (mounted &&
@@ -195,6 +211,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 _libraryFailed = true;
                 _preview = const [];
                 _albums = const [];
+                _artists = const [];
               });
             }
           }),
@@ -216,39 +233,8 @@ class _LocalListenPageState extends State<LocalListenPage> {
     }
   }
 
-  Future<void> _toggleContinue(Track track) async {
-    if (_continuing || _playingPreview) return;
-    final player = PlayerService.instance;
-    final intentCurrent = LocalPlaybackIntent.capture(context);
-    bool current() {
-      final selected = player.currentTrack.value;
-      return mounted &&
-          intentCurrent() &&
-          selected?.platform == track.platform &&
-          selected?.id == track.id &&
-          selected?.raw['assetId'] == track.raw['assetId'];
-    }
-
-    setState(() {
-      _continuing = true;
-      _playFailed = false;
-    });
-    try {
-      await player.togglePlayPause();
-      // The player retains a failed selection and reports resolver/load failures
-      // through its notifier. A successful Future alone does not mean playback.
-      if (current() && player.playbackError.value != null) {
-        setState(() => _playFailed = true);
-      }
-    } catch (_) {
-      if (current()) setState(() => _playFailed = true);
-    } finally {
-      if (mounted) setState(() => _continuing = false);
-    }
-  }
-
   Future<void> _playPreview(LocalMetadataEntry entry) async {
-    if (_playingPreview || _continuing || !entry.asset.available) return;
+    if (_playingPreview || !entry.asset.available) return;
     final session = _session;
     if (session == null) return;
     final request = _libraryReadRequest;
@@ -290,7 +276,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   }
 
   Future<void> _playRecent(Track track) async {
-    if (_playingPreview || _continuing || _session == null) return;
+    if (_playingPreview || _session == null) return;
     final session = _session!;
     final current = LocalPlaybackIntent.capture(context);
     setState(() {
@@ -354,7 +340,6 @@ class _LocalListenPageState extends State<LocalListenPage> {
                         action: _addDirectoryButton(context, primary: true),
                       ),
                     ),
-                  if (current != null) _continueListening(context, current),
                   if (_libraryFailed)
                     HomeIntroSection(
                       title: tr('曲库暂时未能打开'),
@@ -410,16 +395,24 @@ class _LocalListenPageState extends State<LocalListenPage> {
                               subtitle: track.artists.join(' / '),
                               artwork: SavedTrackArtwork(
                                 track: track,
-                                size: 140,
-                                radius: 18,
+                                size: 112,
+                                radius: 12,
                               ),
-                              onTap: _playingPreview || _continuing
+                              onTap: _playingPreview
                                   ? null
                                   : () => _playRecent(track),
                             ),
                         ],
                       ),
                     ),
+                  ],
+                  if (_artists.isNotEmpty && _session != null) ...[
+                    _catalogTitle(context, LocalBrowseKind.artists),
+                    _artistRail(),
+                  ],
+                  if (_albums.isNotEmpty && _session != null) ...[
+                    _catalogTitle(context, LocalBrowseKind.albums),
+                    _albumGrid(),
                   ],
                 ],
               );
@@ -431,7 +424,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
   }
 
   Widget _sectionTitle(BuildContext context, String label) => Padding(
-    padding: const EdgeInsets.only(top: 28, bottom: 14),
+    padding: const EdgeInsets.only(top: 20, bottom: 12),
     child: Text(
       label,
       style: MiuixTheme.of(context).textStyles.title3
@@ -447,11 +440,11 @@ class _LocalListenPageState extends State<LocalListenPage> {
   }) {
     final theme = MiuixTheme.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 16),
+      padding: const EdgeInsetsDirectional.only(end: 14),
       child: SizedBox(
-        width: 140,
+        width: 112,
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -462,7 +455,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 label,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textStyles.body1.copyWith(
+                style: theme.textStyles.body2.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -484,6 +477,165 @@ class _LocalListenPageState extends State<LocalListenPage> {
     );
   }
 
+  Widget _catalogTitle(BuildContext context, LocalBrowseKind kind) => Padding(
+    padding: const EdgeInsets.only(top: 24, bottom: 12),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            tr(kind.label),
+            style: MiuixTheme.of(context).textStyles.title3
+                .copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+        MiuixTextButton(
+          tr('全部'),
+          onPressed: () {
+            final session = _session;
+            if (session == null) return;
+            Navigator.of(context).push(
+              AdaptivePageRoute<void>(
+                builder: (_) => LocalBrowsePage(
+                  library: session.library,
+                  kind: kind,
+                  revision: session.revision,
+                  onPlay: (track) => widget.onPlay(session, track),
+                  onPlayQueue: widget.onPlayQueue,
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    ),
+  );
+
+  Widget _collectionArtwork(LocalCollectionSummary item, double size) {
+    final session = _session!;
+    return LocalCollectionArtwork(
+      library: session.library,
+      identity: (item.sourceId, item.key, _checkedRevision),
+      loadFirst: () => session.library.metadataByIds([item.firstAssetId]),
+      label: item.title,
+      size: size,
+    );
+  }
+
+  Widget _artistRail() {
+    final theme = MiuixTheme.of(context);
+    return SingleChildScrollView(
+      key: const ValueKey('local-home-artists'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final artist in _artists)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 16),
+              child: SizedBox(
+                width: 96,
+                child: InkWell(
+                  key: ValueKey((
+                    'local-home-artist',
+                    artist.sourceId,
+                    artist.key,
+                  )),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _openCollection(_session!, artist, artist: true),
+                  child: Column(
+                    children: [
+                      ClipOval(child: _collectionArtwork(artist, 80)),
+                      const SizedBox(height: 10),
+                      Text(
+                        artist.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textStyles.body2.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        tr('{0} 首', [artist.trackCount]),
+                        style: theme.textStyles.footnote1.copyWith(
+                          color: theme.colors.onSurfaceVariantSummary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _albumGrid() {
+    final theme = MiuixTheme.of(context);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final largeType = MediaQuery.textScalerOf(context).scale(14) > 20;
+        final columns = largeType || bounds.maxWidth < 340
+            ? 1
+            : bounds.maxWidth >= 680
+            ? 3
+            : 2;
+        final width = (bounds.maxWidth - 12 * (columns - 1)) / columns;
+        return Wrap(
+          key: const ValueKey('local-home-albums'),
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final album in _albums.take(6))
+              SizedBox(
+                width: width,
+                child: BakaCard(
+                  key: ValueKey((
+                    'local-home-album',
+                    album.sourceId,
+                    album.key,
+                  )),
+                  insideMargin: const EdgeInsets.all(10),
+                  cornerRadius: 16,
+                  onPressed: () => _openCollection(_session!, album),
+                  child: Row(
+                    children: [
+                      _collectionArtwork(album, 56),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              album.album?.displayAlbum ?? album.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textStyles.body2.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              tr('{0} 首', [album.trackCount]),
+                              style: theme.textStyles.footnote1.copyWith(
+                                color: theme.colors.onSurfaceVariantSummary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   void _retryLibrary() {
     if (_session == null) {
       unawaited(_attachSession(widget.session));
@@ -493,13 +645,18 @@ class _LocalListenPageState extends State<LocalListenPage> {
     }
   }
 
-  void _openAlbum(LocalMusicSession session, LocalCollectionSummary album) {
+  void _openCollection(
+    LocalMusicSession session,
+    LocalCollectionSummary album, {
+    bool artist = false,
+  }) {
     Navigator.of(context).push(
       AdaptivePageRoute<void>(
         builder: (_) => LocalTrackList(
           library: session.library,
           source: album.sourceId,
-          album: album.album,
+          album: artist ? null : album.album,
+          artist: artist ? album.key : null,
           revision: session.revision,
           onPlayQueue: widget.onPlayQueue,
           collectionDetail: true,
@@ -531,7 +688,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
               label: album.album?.displayAlbum ?? album.title,
               size: size,
             ),
-            onOpen: () => _openAlbum(session, album),
+            onOpen: () => _openCollection(session, album),
           ),
       ];
     }
@@ -550,7 +707,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
             size: size,
           ),
           onOpen: () {
-            if (!_playingPreview && !_continuing && entry.asset.available) {
+            if (!_playingPreview && entry.asset.available) {
               _playPreview(entry);
             }
           },
@@ -570,53 +727,6 @@ class _LocalListenPageState extends State<LocalListenPage> {
       ];
     }
     return const [];
-  }
-
-  Widget _continueListening(BuildContext context, Track track) {
-    final theme = MiuixTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr('继续听'),
-                  style: theme.textStyles.footnote1.copyWith(
-                    color: theme.colors.onSurfaceVariantSummary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textStyles.body1,
-                ),
-              ],
-            ),
-          ),
-          StreamBuilder<bool>(
-            stream: PlayerService.instance.playingStream,
-            initialData: PlayerService.instance.isPlaying,
-            builder: (context, state) => IconButton(
-              key: const ValueKey('local-home-playback-control'),
-              tooltip: tr(state.data == true ? '暂停' : '播放'),
-              onPressed: _continuing || _playingPreview
-                  ? null
-                  : () => _toggleContinue(track),
-              icon: Icon(
-                state.data == true
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _addDirectoryButton(BuildContext context, {bool primary = false}) =>
