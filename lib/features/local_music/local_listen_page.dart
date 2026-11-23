@@ -1,7 +1,6 @@
 import '../home/home_intro_section.dart';
 import 'local_collection_artwork.dart';
-import 'local_home_lyric_stage.dart';
-import '../../rust/bridge.dart';
+import 'local_record_shelf.dart';
 import '../../player/player_navigation.dart';
 import 'local_track_list.dart';
 import '../../ui/adaptive/adaptive_page_route.dart';
@@ -136,6 +135,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
     final source = session?.selected;
     final revision = session?.revision;
     if (source?.id == _checkedSource && revision == _checkedRevision) return;
+    final sourceChanged = source?.id != _checkedSource;
     _checkedSource = source?.id;
     _checkedRevision = revision;
     final request = ++_libraryReadRequest;
@@ -148,10 +148,12 @@ class _LocalListenPageState extends State<LocalListenPage> {
       return;
     }
     setState(() {
-      _hasLocalTracks = null;
       _libraryFailed = false;
-      _preview = const [];
-      _albums = const [];
+      if (sourceChanged) {
+        _hasLocalTracks = null;
+        _preview = const [];
+        _albums = const [];
+      }
     });
     unawaited(
       session.library
@@ -172,7 +174,7 @@ class _LocalListenPageState extends State<LocalListenPage> {
               try {
                 final albums = await session.library.collectionIndex(
                   'albums',
-                  limit: 4,
+                  limit: 24,
                 );
                 if (mounted &&
                     request == _libraryReadRequest &&
@@ -334,42 +336,10 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 padding: insets + const EdgeInsets.only(top: 8, bottom: 28),
                 children: [
                   if (widget.upgradeNotice != null) widget.upgradeNotice!,
-                  if (current != null)
-                    LocalHomeLyricStage(
-                      track: current,
-                      load: (track) async =>
-                          (await RustBridge.instance.getLyric(track))
-                              .parsedLines ??
-                          const [],
-                      positionStream: PlayerService.instance.positionStream,
-                      position: PlayerService.instance.position,
-                      offsetMs: PlayerService.instance.lyricOffsetMs,
-                      sourceRevision:
-                          PlayerService.instance.lyricSourceRevision,
-                      artwork: SavedTrackArtwork(
-                        track: current,
-                        size: 132,
-                        radius: 20,
-                      ),
-                      onOpen: () =>
-                          openPlayerPage(context, localWorkspace: true),
-                      playbackControl: StreamBuilder<bool>(
-                        stream: PlayerService.instance.playingStream,
-                        initialData: PlayerService.instance.isPlaying,
-                        builder: (context, state) => IconButton(
-                          key: const ValueKey('local-home-playback-control'),
-                          tooltip: tr(state.data == true ? '暂停' : '播放'),
-                          onPressed: _continuing || _playingPreview
-                              ? null
-                              : () => _toggleContinue(current),
-                          icon: Icon(
-                            state.data == true
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                          ),
-                        ),
-                      ),
-                    )
+                  if (_albums.isNotEmpty ||
+                      _preview.isNotEmpty ||
+                      current != null)
+                    LocalRecordShelf(records: _records(current))
                   else if (_hasLocalTracks == false)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 32),
@@ -383,14 +353,16 @@ class _LocalListenPageState extends State<LocalListenPage> {
                         ),
                         action: _addDirectoryButton(context, primary: true),
                       ),
-                    )
-                  else if (_preview.isNotEmpty && _recent.isEmpty)
-                    _libraryOpening(context, _preview.first),
+                    ),
+                  if (current != null) _continueListening(context, current),
                   if (_libraryFailed)
                     HomeIntroSection(
                       title: tr('曲库暂时未能打开'),
                       summary: tr('原始文件不会受影响，可前往音乐页重试。'),
-                      action: _browseLibraryButton(context, primary: true),
+                      action: MiuixTextButton(
+                        tr('重试'),
+                        onPressed: _retryLibrary,
+                      ),
                     )
                   else if (_hasLocalTracks == null && current == null)
                     Padding(
@@ -422,7 +394,6 @@ class _LocalListenPageState extends State<LocalListenPage> {
                               color: theme.colors.error,
                             ),
                           ),
-                          _browseLibraryButton(context),
                         ],
                       ),
                     ),
@@ -450,58 +421,6 @@ class _LocalListenPageState extends State<LocalListenPage> {
                       ),
                     ),
                   ],
-                  if (_albums.isNotEmpty && _session != null) ...[
-                    _sectionTitle(context, tr('专辑')),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final album in _albums)
-                            _coverTile(
-                              label: album.album?.displayAlbum ?? tr('未知专辑'),
-                              artwork: LocalCollectionArtwork(
-                                library: _session!.library,
-                                identity: (
-                                  album.sourceId,
-                                  album.key,
-                                  _checkedRevision,
-                                ),
-                                loadFirst: () => _session!.library
-                                    .metadataByIds([album.firstAssetId]),
-                                label: album.album?.displayAlbum ?? tr('未知专辑'),
-                                size: 140,
-                              ),
-                              onTap: () => Navigator.of(context).push(
-                                AdaptivePageRoute<void>(
-                                  builder: (_) => LocalTrackList(
-                                    library: _session!.library,
-                                    source: album.sourceId,
-                                    album: album.album,
-                                    onPlayQueue: widget.onPlayQueue,
-                                    collectionDetail: true,
-                                    detailCount: album.trackCount,
-                                    onPlay: (track) =>
-                                        widget.onPlay(_session!, track),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_hasLocalTracks == true &&
-                      !_playFailed &&
-                      !_libraryFailed &&
-                      (_recent.isNotEmpty || current != null))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 20),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: _browseLibraryButton(context),
-                      ),
-                    ),
                 ],
               );
             },
@@ -565,74 +484,136 @@ class _LocalListenPageState extends State<LocalListenPage> {
     );
   }
 
-  Widget _libraryOpening(BuildContext context, LocalMetadataEntry entry) {
+  void _retryLibrary() {
+    if (_session == null) {
+      unawaited(_attachSession(widget.session));
+    } else {
+      _checkedRevision = null;
+      _sessionChanged();
+    }
+  }
+
+  void _openAlbum(LocalMusicSession session, LocalCollectionSummary album) {
+    Navigator.of(context).push(
+      AdaptivePageRoute<void>(
+        builder: (_) => LocalTrackList(
+          library: session.library,
+          source: album.sourceId,
+          album: album.album,
+          revision: session.revision,
+          onPlayQueue: widget.onPlayQueue,
+          collectionDetail: true,
+          detailCount: album.trackCount,
+          onPlay: (track) => widget.onPlay(session, track),
+        ),
+      ),
+    );
+  }
+
+  List<LocalRecord> _records(Track? current) {
+    final session = _session;
+    final albums = _albums.where((album) => album.album != null).toList();
+    if (albums.isNotEmpty && session != null) {
+      return [
+        for (final album in albums)
+          LocalRecord(
+            identity: (album.sourceId, album.key),
+            title: album.album?.displayAlbum ?? album.title,
+            subtitle: [
+              ...?album.album?.displayAlbumArtists,
+              tr('{0} 首', [album.trackCount]),
+            ].join(' · '),
+            artwork: (size) => LocalCollectionArtwork(
+              library: session.library,
+              identity: (album.sourceId, album.key, _checkedRevision),
+              loadFirst: () =>
+                  session.library.metadataByIds([album.firstAssetId]),
+              label: album.album?.displayAlbum ?? album.title,
+              size: size,
+            ),
+            onOpen: () => _openAlbum(session, album),
+          ),
+      ];
+    }
+    if (_preview.isNotEmpty && session != null) {
+      final entry = _preview.first;
+      return [
+        LocalRecord(
+          identity: entry.asset.id,
+          title: entry.metadata?.title ?? tr('未读取标题'),
+          subtitle: entry.metadata?.artists.isNotEmpty == true
+              ? entry.metadata!.artists.join(' / ')
+              : tr('暂无艺术家标签'),
+          artwork: (size) => LocalTrackArtwork(
+            library: session.library,
+            entry: entry,
+            size: size,
+          ),
+          onOpen: () {
+            if (!_playingPreview && !_continuing && entry.asset.available) {
+              _playPreview(entry);
+            }
+          },
+        ),
+      ];
+    }
+    if (current != null) {
+      return [
+        LocalRecord(
+          identity: (current.platform, current.id, current.raw['assetId']),
+          title: current.album ?? current.title,
+          subtitle: current.artists.join(' / '),
+          artwork: (size) =>
+              SavedTrackArtwork(track: current, size: size, radius: 20),
+          onOpen: () => openPlayerPage(context, localWorkspace: true),
+        ),
+      ];
+    }
+    return const [];
+  }
+
+  Widget _continueListening(BuildContext context, Track track) {
     final theme = MiuixTheme.of(context);
     return Padding(
-      key: const ValueKey('local-home-library-opening'),
-      padding: const EdgeInsets.symmetric(vertical: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.only(top: 20),
+      child: Row(
         children: [
-          Text(
-            tr('从曲库开始'),
-            style: theme.textStyles.subtitle.copyWith(
-              color: theme.colors.onSurfaceVariantSummary,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('继续听'),
+                  style: theme.textStyles.footnote1.copyWith(
+                    color: theme.colors.onSurfaceVariantSummary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textStyles.body1,
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 20),
-          InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: _playingPreview || _continuing || !entry.asset.available
-                ? null
-                : () => _playPreview(entry),
-            child: LayoutBuilder(
-              builder: (context, bounds) {
-                final cover = LocalTrackArtwork(
-                  library: _session!.library,
-                  entry: entry,
-                  size: 148,
-                );
-                final title = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.metadata?.title ?? tr('未读取标题'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textStyles.title2.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      entry.metadata?.artists.isNotEmpty == true
-                          ? entry.metadata!.artists.join(' / ')
-                          : tr('暂无艺术家标签'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textStyles.body2.copyWith(
-                        color: theme.colors.onSurfaceVariantSummary,
-                      ),
-                    ),
-                  ],
-                );
-                return bounds.maxWidth < 330
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [cover, const SizedBox(height: 20), title],
-                      )
-                    : Row(
-                        children: [
-                          cover,
-                          const SizedBox(width: 24),
-                          Expanded(child: title),
-                        ],
-                      );
-              },
+          StreamBuilder<bool>(
+            stream: PlayerService.instance.playingStream,
+            initialData: PlayerService.instance.isPlaying,
+            builder: (context, state) => IconButton(
+              key: const ValueKey('local-home-playback-control'),
+              tooltip: tr(state.data == true ? '暂停' : '播放'),
+              onPressed: _continuing || _playingPreview
+                  ? null
+                  : () => _toggleContinue(track),
+              icon: Icon(
+                state.data == true
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
+              ),
             ),
           ),
-          const SizedBox(height: 18),
-          _browseLibraryButton(context),
         ],
       ),
     );
@@ -675,29 +656,6 @@ class _LocalListenPageState extends State<LocalListenPage> {
                 tr(widget.deviceScan ? '扫描设备音乐' : '添加音乐目录'),
                 minHeight: 48,
                 onPressed: _addingDirectory ? null : _addDirectory,
-              ),
-      );
-
-  Widget _browseLibraryButton(BuildContext context, {bool primary = false}) =>
-      ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: primary
-            ? MiuixButton(
-                onPressed: widget.onOpenLibrary,
-                colors: MiuixButtonDefaults.buttonColorsPrimary(context),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.library_music_rounded, size: 18),
-                    const SizedBox(width: 8),
-                    Text(tr('浏览曲库')),
-                  ],
-                ),
-              )
-            : MiuixTextButton(
-                tr('浏览曲库'),
-                minHeight: 48,
-                onPressed: widget.onOpenLibrary,
               ),
       );
 }

@@ -269,20 +269,29 @@ void main() {
       await settleUntil(tester, () => find.text(failure).evaluate().isNotEmpty);
       expect(audio.installed, isEmpty);
       expect(PlayerService.instance.queueNotifier.value.current!.id, track.id);
-      await tester.tap(find.text('浏览曲库'));
-      expect(visits, 1);
+      expect(find.text('浏览曲库'), findsNothing);
+      expect(visits, 0);
       for (final size in [const Size(320, 900), const Size(844, 390)]) {
         for (final brightness in Brightness.values) {
           tester.view.physicalSize = size;
           await tester.pumpWidget(page(brightness: brightness, scale: 2));
           await tester.pump();
-          await tester.ensureVisible(find.text('浏览曲库'));
+          await tester.scrollUntilVisible(
+            find.text(failure),
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
           expect(find.text(failure), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
       }
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpWidget(page());
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pump();
       await runTask(tester, () async {
         source = await session.library.setSourceAvailability(
           source: source.id,

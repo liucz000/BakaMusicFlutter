@@ -946,16 +946,17 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         ),
       );
       await tester.pumpAndSettle();
-      await waitForHome(tester, find.text('从曲库开始'));
-      expect(find.text('浏览曲库'), findsOneWidget);
+      await waitForHome(
+        tester,
+        find.byKey(const ValueKey('local-record-shelf')),
+      );
+      expect(find.text('浏览曲库'), findsNothing);
       expect(find.text('添加音乐目录'), findsNothing);
       expect(find.text('曲库一瞥'), findsNothing);
       expect(find.text('Home song'), findsOneWidget);
       expect(opens, 0);
       expect(plays, 0);
-      await tester.tap(find.text('浏览曲库'));
-      await tester.pump();
-      expect(opens, 1);
+      expect(opens, 0);
       expect(plays, 0);
       expect(additions, 0);
       expect(find.text('搜索本地曲库'), findsNothing);
