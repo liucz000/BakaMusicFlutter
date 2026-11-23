@@ -10,6 +10,7 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 import 'local_collection_navigation.dart';
 
 class LocalAlbumsPage extends StatefulWidget {
@@ -105,7 +106,10 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => MiuixScaffold(
+  Widget build(BuildContext context) =>
+      ThemeWallpaper(child: Builder(builder: _buildPage));
+
+  Widget _buildPage(BuildContext context) => MiuixScaffold(
     containerColor: localWorkspaceSurface(context),
     topBar: MiuixSmallTopAppBar(
       title: tr('专辑'),

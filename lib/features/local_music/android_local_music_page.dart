@@ -1,4 +1,5 @@
 import '../../ui/shell/workspace_page_scaffold.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 
 import 'dart:async';
 
@@ -124,6 +125,12 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    return widget.root
+        ? _buildPage(context)
+        : ThemeWallpaper(child: Builder(builder: _buildPage));
+  }
+
+  Widget _buildPage(BuildContext context) {
     if (widget.playlists) {
       return FutureBuilder<LocalMusicSession>(
         future: _session,

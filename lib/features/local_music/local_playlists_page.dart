@@ -25,6 +25,7 @@ import '../../widgets/baka_menu.dart';
 import '../../widgets/music_track_tile.dart';
 import '../../widgets/track_artwork.dart';
 import '../../ui/shell/workspace_page_scaffold.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
@@ -1062,6 +1063,12 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
 
   @override
   Widget build(BuildContext context) {
+    return widget.root
+        ? _buildPage(context)
+        : ThemeWallpaper(child: Builder(builder: _buildPage));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final disabled = _loading || _busy;
     final selected = _selected;
     if (selected != null) return _collectionDetail(context, selected);

@@ -5,6 +5,7 @@ import '../../data/model/models.dart';
 import '../../l10n/strings.dart';
 import '../../services/local_library_service.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../ui/shell/workspace_content_body.dart';
 import '../../widgets/alphabetic_list_view.dart';
 import '../../widgets/baka_card.dart';
@@ -144,6 +145,12 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    return widget.embedded
+        ? _buildPage(context)
+        : ThemeWallpaper(child: Builder(builder: _buildPage));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final theme = MiuixTheme.of(context);
     Widget content(EdgeInsets insets) => RefreshIndicator(
       onRefresh: _refresh,

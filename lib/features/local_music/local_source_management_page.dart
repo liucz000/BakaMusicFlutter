@@ -6,6 +6,7 @@ import '../../services/local_library_service.dart';
 import '../../services/local_music_session.dart';
 import '../../services/local_music_runtime.dart';
 import '../../ui/adaptive/adaptive_page_body.dart';
+import '../../ui/wallpaper/theme_wallpaper.dart';
 import '../../widgets/baka_card.dart';
 import 'local_source_browser.dart';
 import 'local_workspace_surface.dart';
@@ -104,7 +105,10 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
       });
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) =>
+      ThemeWallpaper(child: Builder(builder: _buildPage));
+
+  Widget _buildPage(BuildContext context) => AnimatedBuilder(
     animation: widget.session,
     builder: (context, _) {
       final disabled = _busy || widget.session.busy;
