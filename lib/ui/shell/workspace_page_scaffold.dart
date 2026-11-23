@@ -54,14 +54,9 @@ class _WorkspacePageScaffoldState extends State<WorkspacePageScaffold> {
           : layout.isLandscape
           ? null
           : compact
-          ? WallpaperHeaderBlur(
-              child: MiuixSmallTopAppBar(
-                title: widget.title,
-                color: wallpaper
-                    ? WallpaperScope.surface(context, surface, header: true)
-                    : null,
-                navigationIcon: widget.navigationIcon,
-              ),
+          ? WallpaperSmallTopAppBar(
+              title: widget.title,
+              navigationIcon: widget.navigationIcon,
             )
           : WorkspaceTopAppBar(
               title: widget.title,

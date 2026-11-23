@@ -117,7 +117,7 @@ class _LocalSourceManagementPageState extends State<LocalSourceManagementPage> {
         type: MaterialType.transparency,
         child: MiuixScaffold(
           containerColor: localWorkspaceSurface(context),
-          topBar: MiuixSmallTopAppBar(
+          topBar: WallpaperSmallTopAppBar(
             title: tr('管理音乐目录'),
             navigationIcon: IconButton(
               tooltip: tr('返回'),

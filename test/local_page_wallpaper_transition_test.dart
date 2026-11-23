@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'local_browse_page_test.dart' show BrowseLibrary;
 import 'local_playlists_page_test.dart' show Playlists;
@@ -43,6 +44,17 @@ class _Categories extends BrowseLibrary {
 }
 
 void main() {
+  late Directory directory;
+  late File wallpaper;
+  setUpAll(() async {
+    directory = await Directory.systemTemp.createTemp('baka-local-header-');
+    wallpaper = File('${directory.path}/wallpaper.png');
+    final image = img.Image(width: 32, height: 32);
+    img.fill(image, color: img.ColorRgba8(230, 50, 70, 255));
+    await wallpaper.writeAsBytes(img.encodePng(image));
+  });
+  tearDownAll(() => directory.delete(recursive: true));
+
   for (final dark in [false, true]) {
     for (final size in [const Size(390, 844), const Size(844, 390)]) {
       testWidgets('local secondary pages cover their underlay $dark $size', (
@@ -50,11 +62,13 @@ void main() {
       ) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
+        tester.view.padding = const FakeViewPadding(top: 24);
+        tester.view.viewPadding = const FakeViewPadding(top: 24);
         addTearDown(tester.view.reset);
         final previous = WallpaperSettings.instance.value;
         WallpaperSettings.instance.value = WallpaperState(
           options: const WallpaperOptions(enabled: true, blur: 0),
-          imagePath: File('assets/branding/logo.png').absolute.path,
+          imagePath: wallpaper.path,
         );
         addTearDown(() => WallpaperSettings.instance.value = previous);
         final library = _Categories();
@@ -116,7 +130,7 @@ void main() {
             ),
           );
           await tester.pump();
-          Future<void> checkBackground() async {
+          Future<void> checkBackground({bool header = false}) async {
             final boundary = tester.renderObject<RenderRepaintBoundary>(
               find.byKey(capture),
             );
@@ -134,6 +148,32 @@ void main() {
                     reason: '${entry.key} must paint its own background',
                   );
                 }
+                if (header) {
+                  final surface =
+                      (dark ? MiuixThemeData.dark() : MiuixThemeData.light())
+                          .colors
+                          .surface;
+                  final expected = Color.alphaBlend(
+                    surface.withValues(alpha: .72),
+                    const Color(0xffe63246),
+                  );
+                  // Blank left edge samples avoid title and back-button ink.
+                  // Check both status-bar padding and the actual toolbar.
+                  for (final y in [2, 40]) {
+                    final offset = (y * image.width + 2) * 4;
+                    for (final (channel, value) in [
+                      (0, expected.r),
+                      (1, expected.g),
+                      (2, expected.b),
+                    ]) {
+                      expect(
+                        bytes.getUint8(offset + channel),
+                        closeTo((value * 255).round(), 2),
+                        reason: '${entry.key} wallpaper covers header y=$y',
+                      );
+                    }
+                  }
+                }
               } finally {
                 image.dispose();
               }
@@ -145,7 +185,7 @@ void main() {
             await checkBackground();
           }
           await tester.pumpAndSettle();
-          await checkBackground();
+          await checkBackground(header: true);
           navigator.currentState!.pop();
           await tester.pump();
           await checkBackground();

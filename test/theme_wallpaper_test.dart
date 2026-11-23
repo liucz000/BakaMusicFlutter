@@ -170,6 +170,57 @@ void main() {
     },
   );
 
+  testWidgets('small headers retain wallpaper and contrast policy on toggles', (
+    tester,
+  ) async {
+    for (final dark in [false, true]) {
+      for (final highContrast in [false, true]) {
+        settings.value = WallpaperState(
+          imagePath: file.path,
+          options: const WallpaperOptions(enabled: true, blur: 0),
+        );
+        const header = WallpaperSmallTopAppBar(title: 'Header');
+        await mount(
+          tester,
+          dark: dark,
+          highContrast: highContrast,
+          child: MiuixScaffold(
+            containerColor: Colors.transparent,
+            topBar: header,
+            content: (_) => const SizedBox.expand(),
+          ),
+        );
+        final element = tester.element(find.byType(MiuixSmallTopAppBar));
+        final surface = (dark ? MiuixThemeData.dark() : MiuixThemeData.light())
+            .colors
+            .surface;
+        expect(
+          tester
+              .widget<MiuixSmallTopAppBar>(find.byType(MiuixSmallTopAppBar))
+              .color,
+          highContrast ? surface : Colors.transparent,
+        );
+        expect(
+          tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+          !highContrast,
+        );
+        settings.value = const WallpaperState();
+        await tester.pumpAndSettle();
+        expect(tester.element(find.byType(MiuixSmallTopAppBar)), same(element));
+        expect(
+          tester
+              .widget<MiuixSmallTopAppBar>(find.byType(MiuixSmallTopAppBar))
+              .color,
+          surface,
+        );
+        expect(
+          tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
+          isFalse,
+        );
+      }
+    }
+  });
+
   testWidgets(
     'contain adds a blurred fill and blur never wraps foreground controls',
     (tester) async {

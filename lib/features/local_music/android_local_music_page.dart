@@ -164,7 +164,7 @@ class _AndroidLocalMusicPageState extends State<AndroidLocalMusicPage> {
       secondary: !widget.root,
       topBar: widget.root
           ? null
-          : MiuixSmallTopAppBar(
+          : WallpaperSmallTopAppBar(
               title: tr(widget.root ? '曲库' : '本地音频'),
               navigationIcon: widget.root
                   ? null

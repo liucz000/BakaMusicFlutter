@@ -617,56 +617,49 @@ class _LogPageState extends State<LogPage> with WidgetsBindingObserver {
       title: tr('日志'),
       subtitle: '',
       secondary: true,
-      topBar: WallpaperHeaderBlur(
-        child: MiuixSmallTopAppBar(
-          title: tr('日志'),
-          color: WallpaperScope.surface(
-            context,
-            theme.colors.surface,
-            header: true,
-          ),
-          navigationIcon: _iconAction(
-            '返回',
-            Icons.arrow_back_rounded,
-            () => Navigator.of(context).maybePop(),
-          ),
-          actions: [
-            SizedBox.square(
-              dimension: 40,
-              child: BakaMenu<bool>(
-                tooltip: tr('导出日志'),
-                enabled: !_busy,
-                items: [
-                  BakaMenuItem(
-                    false,
-                    tr('导出筛选结果'),
-                    icon: Icons.filter_alt_outlined,
-                  ),
-                  BakaMenuItem(
-                    true,
-                    tr('导出全部日志'),
-                    icon: Icons.description_outlined,
-                    summary: tr('分享前请检查是否包含个人信息。'),
-                  ),
-                ],
-                onSelected: _export,
-                child: const Icon(Icons.ios_share_rounded, size: 22),
-              ),
-            ),
-            const SizedBox(width: 4),
-            _iconAction(
-              '清空记录',
-              Icons.delete_outline_rounded,
-              _busy
-                  ? null
-                  : () {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _clear = true);
-                    },
-              color: theme.colors.error,
-            ),
-          ],
+      topBar: WallpaperSmallTopAppBar(
+        title: tr('日志'),
+        navigationIcon: _iconAction(
+          '返回',
+          Icons.arrow_back_rounded,
+          () => Navigator.of(context).maybePop(),
         ),
+        actions: [
+          SizedBox.square(
+            dimension: 40,
+            child: BakaMenu<bool>(
+              tooltip: tr('导出日志'),
+              enabled: !_busy,
+              items: [
+                BakaMenuItem(
+                  false,
+                  tr('导出筛选结果'),
+                  icon: Icons.filter_alt_outlined,
+                ),
+                BakaMenuItem(
+                  true,
+                  tr('导出全部日志'),
+                  icon: Icons.description_outlined,
+                  summary: tr('分享前请检查是否包含个人信息。'),
+                ),
+              ],
+              onSelected: _export,
+              child: const Icon(Icons.ios_share_rounded, size: 22),
+            ),
+          ),
+          const SizedBox(width: 4),
+          _iconAction(
+            '清空记录',
+            Icons.delete_outline_rounded,
+            _busy
+                ? null
+                : () {
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    setState(() => _clear = true);
+                  },
+            color: theme.colors.error,
+          ),
+        ],
       ),
       content: (padding) => Stack(
         fit: StackFit.expand,

@@ -55,26 +55,18 @@ class _AppearanceCustomizationPageState
       settings: widget.wallpaperSettings,
       child: Builder(
         builder: (context) {
-          final theme = MiuixTheme.of(context);
           return MiuixScaffold(
             snackbarHost: MiuixSnackbarHost(state: _snackbar),
             containerColor: Colors.transparent,
-            topBar: WallpaperHeaderBlur(
-              child: MiuixSmallTopAppBar(
-                title: tr('图标与壁纸'),
-                // The centered title must reserve the back button's hit area,
-                // including when translated text is displayed at a large scale.
-                titlePadding: 72,
-                color: WallpaperScope.surface(
-                  context,
-                  theme.colors.surface,
-                  header: true,
-                ),
-                navigationIcon: IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
+            topBar: WallpaperSmallTopAppBar(
+              title: tr('图标与壁纸'),
+              // The centered title must reserve the back button's hit area,
+              // including when translated text is displayed at a large scale.
+              titlePadding: 72,
+              navigationIcon: IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: () => Navigator.of(context).maybePop(),
               ),
             ),
             content: (padding) => AdaptivePageBody(

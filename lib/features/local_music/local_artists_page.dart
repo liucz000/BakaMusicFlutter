@@ -111,7 +111,7 @@ class _LocalArtistsPageState extends State<LocalArtistsPage> {
 
   Widget _buildPage(BuildContext context) => MiuixScaffold(
     containerColor: localWorkspaceSurface(context),
-    topBar: MiuixSmallTopAppBar(
+    topBar: WallpaperSmallTopAppBar(
       title: tr('艺术家'),
       navigationIcon: IconButton(
         tooltip: tr('返回'),

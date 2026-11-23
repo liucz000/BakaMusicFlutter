@@ -12,6 +12,7 @@ import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/plugin_discovery.dart';
 import 'package:baka_music/ui/adaptive/app_page_transitions.dart';
 import 'package:baka_music/ui/wallpaper/wallpaper_settings.dart';
+import 'package:baka_music/ui/wallpaper/theme_wallpaper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -272,6 +273,46 @@ getTopLists:async()=>[
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('wallpaper browser header stays transparent after scrolling', (
+    tester,
+  ) async {
+    final previous = WallpaperSettings.instance.value;
+    WallpaperSettings.instance.value = WallpaperState(
+      imagePath: File('assets/branding/logo.png').absolute.path,
+      options: const WallpaperOptions(enabled: true),
+    );
+    addTearDown(() => WallpaperSettings.instance.value = previous);
+    await mount(
+      tester,
+      page: DiscoveryBrowsePage(
+        platform: platform,
+        session: session,
+        isEnd: true,
+        initialItems: [
+          for (var i = 0; i < 30; i++)
+            MusicEntity(
+              platform: platform,
+              kind: SearchKind.sheet,
+              raw: {'id': 'wallpaper-$i', 'title': 'Sheet $i'},
+            ),
+        ],
+      ),
+    );
+    await tester.drag(browser, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final header = tester.widget<AppBar>(find.byType(AppBar));
+    expect(header.backgroundColor, Colors.transparent);
+    expect(header.scrolledUnderElevation, 0);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(WallpaperHeaderBlur),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('failed next page retains loaded cards and retries same page', (
     tester,

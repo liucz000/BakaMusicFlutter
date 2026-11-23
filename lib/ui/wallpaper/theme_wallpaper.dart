@@ -91,6 +91,39 @@ class WallpaperHeaderBlur extends StatelessWidget {
   );
 }
 
+/// Small headers share the wallpaper through the entire status-bar safe area.
+/// Keep the surface and blur policy together so a transparent page cannot
+/// accidentally retain Miuix's default opaque toolbar.
+class WallpaperSmallTopAppBar extends StatelessWidget {
+  const WallpaperSmallTopAppBar({
+    super.key,
+    required this.title,
+    this.navigationIcon,
+    this.actions,
+    this.titlePadding = MiuixTopAppBarDefaults.titlePadding,
+  });
+
+  final String title;
+  final Widget? navigationIcon;
+  final List<Widget>? actions;
+  final double titlePadding;
+
+  @override
+  Widget build(BuildContext context) => WallpaperHeaderBlur(
+    child: MiuixSmallTopAppBar(
+      title: title,
+      titlePadding: titlePadding,
+      navigationIcon: navigationIcon,
+      actions: actions,
+      color: WallpaperScope.surface(
+        context,
+        MiuixTheme.of(context).colors.surface,
+        header: true,
+      ),
+    ),
+  );
+}
+
 /// Shares FileImage's cache between the fixed background and settings preview.
 /// Rust caps the long edge at 2048, so neither decodes the original huge photo.
 /// Blur applies to the image only, never text/list content; there is no ticker.

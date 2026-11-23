@@ -111,7 +111,7 @@ class _LocalAlbumsPageState extends State<LocalAlbumsPage> {
 
   Widget _buildPage(BuildContext context) => MiuixScaffold(
     containerColor: localWorkspaceSurface(context),
-    topBar: MiuixSmallTopAppBar(
+    topBar: WallpaperSmallTopAppBar(
       title: tr('专辑'),
       navigationIcon: IconButton(
         tooltip: tr('返回'),

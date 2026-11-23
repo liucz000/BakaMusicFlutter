@@ -111,7 +111,7 @@ class _LocalFoldersPageState extends State<LocalFoldersPage> {
 
   Widget _buildPage(BuildContext context) => MiuixScaffold(
     containerColor: localWorkspaceSurface(context),
-    topBar: MiuixSmallTopAppBar(
+    topBar: WallpaperSmallTopAppBar(
       title: tr('文件夹'),
       navigationIcon: IconButton(
         tooltip: tr('返回'),

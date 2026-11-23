@@ -196,6 +196,8 @@ class _DiscoveryBrowsePageState extends State<DiscoveryBrowsePage> {
               : colors.surface,
           appBar: AppBar(
             title: Text(tr(widget.charts ? '全部榜单' : '推荐歌单')),
+            scrolledUnderElevation: WallpaperScope.activeOf(context) ? 0 : null,
+            flexibleSpace: const WallpaperHeaderBlur(child: SizedBox.expand()),
             backgroundColor: WallpaperScope.surface(
               context,
               colors.surface,

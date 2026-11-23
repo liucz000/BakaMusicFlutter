@@ -1079,7 +1079,7 @@ class _LocalPlaylistsPageState extends State<LocalPlaylistsPage> {
       secondary: !widget.root,
       topBar: widget.root
           ? null
-          : MiuixSmallTopAppBar(
+          : WallpaperSmallTopAppBar(
               title: tr(
                 _addTarget == null ? (widget.root ? '歌单' : '本地歌单') : '添加到本地歌单',
               ),

@@ -254,7 +254,7 @@ class _LocalBrowsePageState extends State<LocalBrowsePage>
       type: MaterialType.transparency,
       child: MiuixScaffold(
         containerColor: localWorkspaceSurface(context),
-        topBar: MiuixSmallTopAppBar(
+        topBar: WallpaperSmallTopAppBar(
           title: tr(widget.kind.label),
           navigationIcon: IconButton(
             tooltip: tr('返回'),

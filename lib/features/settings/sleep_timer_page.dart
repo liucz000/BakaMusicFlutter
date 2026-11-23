@@ -101,21 +101,13 @@ class _SleepTimerPageState extends State<SleepTimerPage> {
           child: Builder(
             builder: (context) => MiuixScaffold(
               containerColor: Colors.transparent,
-              topBar: WallpaperHeaderBlur(
-                child: MiuixSmallTopAppBar(
-                  title: tr('定时停止'),
-                  titlePadding: 72,
-                  color: WallpaperScope.surface(
-                    context,
-                    colors.surface,
-                    header: true,
-                  ),
-                  navigationIcon: IconButton(
-                    tooltip: MaterialLocalizations.of(context)
-                        .backButtonTooltip,
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
+              topBar: WallpaperSmallTopAppBar(
+                title: tr('定时停止'),
+                titlePadding: 72,
+                navigationIcon: IconButton(
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: () => Navigator.of(context).maybePop(),
                 ),
               ),
               content: (padding) => AdaptivePageBody(
