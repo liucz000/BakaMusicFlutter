@@ -140,10 +140,15 @@ void main() {
         await (() async {
           while (h.runtime.busy ||
               tester
-                      .widget<SegmentedButton<WorkspaceMode>>(
-                        find.byType(SegmentedButton<WorkspaceMode>),
+                      .widget<TextButton>(
+                        find.descendant(
+                          of: find.byKey(
+                            const ValueKey('workspace-option-online'),
+                          ),
+                          matching: find.byType(TextButton),
+                        ),
                       )
-                      .onSelectionChanged ==
+                      .onPressed ==
                   null) {
             await Future<void>.delayed(const Duration(milliseconds: 1));
             await tester.pump();

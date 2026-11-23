@@ -96,44 +96,40 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SegmentedButton<WorkspaceMode>(
+            LayoutBuilder(
               key: const ValueKey('workspace-mode-control'),
-              segments: [
-                ButtonSegment(
-                  value: WorkspaceMode.local,
-                  icon: const Icon(Icons.library_music_rounded, size: 20),
-                  label: Text(tr('本地音乐')),
-                ),
-                ButtonSegment(
-                  value: WorkspaceMode.online,
-                  icon: const Icon(Icons.public_rounded, size: 20),
-                  label: Text(tr('在线音乐')),
-                ),
-              ],
-              selected: {widget.runtime.mode},
-              showSelectedIcon: false,
-              onSelectionChanged: switching || !widget.runtime.operational
-                  ? null
-                  : (value) => _switch(value.single),
-              style: ButtonStyle(
-                minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
-                shape: const WidgetStatePropertyAll(
-                  RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(12)),
-                  ),
-                ),
-                foregroundColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.selected)
-                      ? theme.colors.onPrimary
-                      : theme.colors.onSurface,
-                ),
-                backgroundColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.selected)
-                      ? theme.colors.primary
-                      : theme.colors.surfaceContainer,
-                ),
-                textStyle: WidgetStatePropertyAll(theme.textStyles.button),
-              ),
+              builder: (context, constraints) {
+                final stacked =
+                    constraints.maxWidth <
+                    280 * MediaQuery.textScalerOf(context).scale(1);
+                final choices = [
+                  for (final mode in WorkspaceMode.values)
+                    _WorkspaceOption(
+                      key: ValueKey('workspace-option-${mode.name}'),
+                      mode: mode,
+                      selected: widget.runtime.mode == mode,
+                      onPressed: switching || !widget.runtime.operational
+                          ? null
+                          : () => _switch(mode),
+                    ),
+                ];
+                return stacked
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          choices[0],
+                          const SizedBox(height: 8),
+                          choices[1],
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(child: choices[0]),
+                          const SizedBox(width: 10),
+                          Expanded(child: choices[1]),
+                        ],
+                      );
+              },
             ),
             if (switching)
               Padding(
@@ -163,6 +159,79 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
           ],
         );
       },
+    );
+  }
+}
+
+/// A quiet selection surface inside the shared settings card.
+class _WorkspaceOption extends StatelessWidget {
+  const _WorkspaceOption({
+    super.key,
+    required this.mode,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final WorkspaceMode mode;
+  final bool selected;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MiuixTheme.of(context);
+    final colors = theme.colors;
+    final foreground = selected ? colors.primary : colors.onSurface;
+    return MergeSemantics(
+      child: Semantics(
+        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        child: TextButton(
+          onPressed: onPressed,
+          style: TextButton.styleFrom(
+            foregroundColor: foreground,
+            disabledForegroundColor: foreground.withValues(alpha: 0.5),
+            backgroundColor: selected
+                ? colors.primary.withValues(alpha: 0.10)
+                : colors.onSurface.withValues(alpha: 0.04),
+            padding: const EdgeInsets.all(14),
+            minimumSize: const Size(0, 72),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            textStyle: theme.textStyles.body1.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    mode == WorkspaceMode.local
+                        ? Icons.library_music_rounded
+                        : Icons.public_rounded,
+                    size: 24,
+                  ),
+                  const Spacer(),
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    size: 20,
+                    color: selected
+                        ? null
+                        : colors.onSurface.withValues(alpha: 0.25),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(tr(mode == WorkspaceMode.local ? '本地音乐' : '在线音乐')),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

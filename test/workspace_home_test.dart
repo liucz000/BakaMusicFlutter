@@ -150,11 +150,19 @@ void main() {
             expect(reads, 0);
             expect(
               tester
-                  .widget<SegmentedButton<WorkspaceMode>>(
-                    find.byType(SegmentedButton<WorkspaceMode>),
+                  .widget<Semantics>(
+                    find
+                        .descendant(
+                          of: find.byKey(
+                            const ValueKey('workspace-option-local'),
+                          ),
+                          matching: find.byType(Semantics),
+                        )
+                        .first,
                   )
+                  .properties
                   .selected,
-              {WorkspaceMode.local},
+              true,
             );
             release.complete();
             for (var i = 0; i < 200 && runtime.busy; i++) {

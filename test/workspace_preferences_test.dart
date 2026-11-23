@@ -30,7 +30,9 @@ void main() {
     final boundary = tester.renderObject<RenderRepaintBoundary>(
       find.byKey(const ValueKey('workspace-card-paint')),
     );
-    final rect = tester.getRect(find.byType(SegmentedButton<WorkspaceMode>));
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('workspace-mode-control')),
+    );
     final origin = boundary.localToGlobal(Offset.zero);
     final image = await boundary.toImage();
     try {
