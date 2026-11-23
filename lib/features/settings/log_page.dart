@@ -606,6 +606,12 @@ class _LogPageState extends State<LogPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     AppLocale.watch(context);
+    // A secondary route must paint its own wallpaper: the outgoing workspace
+    // remains painted beneath it throughout the route transition.
+    return ThemeWallpaper(child: Builder(builder: _buildPage));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final theme = MiuixTheme.of(context);
     return WorkspacePageScaffold(
       title: tr('日志'),
