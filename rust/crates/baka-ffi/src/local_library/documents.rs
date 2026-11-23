@@ -196,6 +196,10 @@ impl Owner {
         if source.availability != "available" || !asset.available {
             return Err("local_library_source_unavailable".into());
         }
+        if !self.documents.contains_key(asset_id) && self.documents.len() >= MAX_BINDINGS {
+            return Err("local_library_document_handle_limit".into());
+        }
+        let library = self.library(handle)?;
         let observed = observation(&file, &asset.observed.locator)?;
         // MediaStore DATE_MODIFIED has second precision, unlike fstat. Keep a
         // full fstat snapshot for all subsequent reads under this binding.
@@ -209,11 +213,25 @@ impl Owner {
         } else {
             observed == asset.observed
         };
-        if !matches {
+        if !matches && media {
+            // MediaStore size/DATE_MODIFIED can lag behind the original. Its
+            // authorized URI still locates this same asset: probe the open file
+            // and commit a new observation rather than trusting stale cursor data
+            // or asking the user to rename the song. Never relink by filename.
+            if !metadata::recognizes_audio(file.try_clone())
+                || observation(&file, &asset.observed.locator)? != observed
+                || !library
+                    .refresh_media_observation(
+                        &asset,
+                        super::counter(&source.generation).map_err(|e| e.to_string())?,
+                        &observed,
+                    )
+                    .map_err(|e| e.to_string())?
+            {
+                return Err("local_library_document_changed".into());
+            }
+        } else if !matches {
             return Err("local_library_document_changed".into());
-        }
-        if !self.documents.contains_key(asset_id) && self.documents.len() >= MAX_BINDINGS {
-            return Err("local_library_document_handle_limit".into());
         }
         self.documents.insert(
             asset_id.into(),

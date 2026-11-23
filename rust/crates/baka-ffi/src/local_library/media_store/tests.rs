@@ -206,6 +206,108 @@ fn media_descriptor_binding_compares_second_precision_then_checks_full_stat_snap
 }
 
 #[test]
+fn stale_cursor_snapshot_recovers_from_stable_audio_without_renaming_or_losing_collections() {
+    for (name, bytes) in [
+        (
+            "弥音QQ(128k)@212412592@据说真的有神@木秦.m4a",
+            include_bytes!("../../../../baka-proxy/tests/fixtures/alac/tone16.m4a").as_slice(),
+        ),
+        (
+            "忘不了就别忘了 - 水木年华、许飞.mp3",
+            include_bytes!("../../../tests/tag_fixtures/tone.mp3").as_slice(),
+        ),
+    ] {
+        for stale_size in [false, true] {
+            let db = tempfile::tempdir().unwrap();
+            let path = db.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let file = std::fs::File::open(&path).unwrap();
+            let uri = "content://media/external_primary/audio/media/1";
+            let observed = documents::observation(&file, uri).unwrap();
+            let mut owner = Owner::default();
+            let handle = owner
+                .command(json!({"version":1,"command":{"op":"open","directory":db.path()}}))
+                .unwrap()["handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let start = command(&mut owner, &handle, json!({"op":"mediaStoreStart"})).unwrap();
+            let mut entry = row(1);
+            entry["name"] = json!(name);
+            entry["size"] = json!(observed.size + u64::from(stale_size));
+            entry["modifiedMs"] = json!(if stale_size {
+                observed.modified_ms.unwrap() / 1000 * 1000
+            } else {
+                1000
+            });
+            batch(&mut owner, &handle, &start, vec![entry], "0", true).unwrap();
+            let library = owner.library(&handle).unwrap();
+            let source = start["source"]["id"].as_str().unwrap();
+            let asset = library.asset_by_locator(source, uri).unwrap();
+            library
+                .set_favorite(&asset.track_id, &asset.id, true)
+                .unwrap();
+            let playlist = library.create_playlist("Keep originals").unwrap();
+            library
+                .set_playlist_track(&playlist.id, &asset.track_id, &asset.id, true)
+                .unwrap();
+            let progress = library.progress(source).unwrap();
+            assert!(library.has_current_metadata(&asset.id).unwrap());
+            owner
+                .bind_document_named(&handle, &asset.id, file, Some(name))
+                .unwrap();
+            let library = owner.library(&handle).unwrap();
+            let refreshed = library.asset(&asset.id).unwrap();
+            assert_eq!(refreshed.observed, observed);
+            assert_eq!(refreshed.track_id, asset.track_id);
+            assert!(library.is_favorite(&asset.track_id).unwrap());
+            assert_eq!(
+                library.playlist_page(&playlist.id, 0, 10).unwrap()[0]
+                    .entry
+                    .asset
+                    .id,
+                asset.id
+            );
+            assert!(!library.has_current_metadata(&asset.id).unwrap());
+            assert_eq!(library.progress(source).unwrap(), progress);
+            let resolved = owner
+                .resolve_document(&handle, &asset.id, false, false, false)
+                .unwrap();
+            assert_eq!(resolved["uri"], uri);
+            assert_eq!(resolved["metadataPersistence"], "stored");
+            assert_eq!(resolved["metadata"]["fileName"], name);
+            let persisted = owner.library(&handle).unwrap().asset(&asset.id).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+            // A change after validation still fails; recovery never weakens a binding.
+            std::fs::write(&path, b"changed during playback preparation").unwrap();
+            assert_eq!(
+                owner
+                    .resolve_document(&handle, &asset.id, false, false, false)
+                    .unwrap_err(),
+                "local_library_document_changed"
+            );
+            owner.documents.remove(&asset.id);
+            assert_eq!(
+                owner
+                    .bind_document_named(
+                        &handle,
+                        &asset.id,
+                        std::fs::File::open(&path).unwrap(),
+                        Some(name)
+                    )
+                    .unwrap_err(),
+                "local_library_document_changed"
+            );
+            assert_eq!(
+                owner.library(&handle).unwrap().asset(&asset.id).unwrap(),
+                persisted
+            );
+            assert!(!owner.documents.contains_key(&asset.id));
+        }
+    }
+}
+
+#[test]
 fn media_store_reads_real_quality_from_original_and_reuses_old_folder_metadata() {
     let db = tempfile::tempdir().unwrap();
     let file_path = db.path().join("original.wav");

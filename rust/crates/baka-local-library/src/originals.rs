@@ -2,6 +2,53 @@
 use super::*;
 
 impl Library {
+    /// Reconcile one OS-opened MediaStore original without starting/completing a
+    /// library scan. The adapter must probe a stable, authorized descriptor first.
+    /// Preserve user identities; invalidate metadata and correspondence atomically.
+    pub fn refresh_media_observation(
+        &mut self,
+        expected: &Asset,
+        generation: u64,
+        observed: &Observation,
+    ) -> Result<bool> {
+        if observed.locator != expected.observed.locator
+            || observed.modified_ms.is_none_or(|m| m < 0)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let size = signed(observed.size)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx.query_row(
+            "SELECT a.id,t.id,a.source_id,a.locator,a.size,a.modified_ms,a.available,t.metadata_revision
+             FROM assets a JOIN tracks t ON t.asset_id=a.id WHERE a.id=?1",
+            [&expected.id], row_asset).optional()?;
+        let source = sources::read(&tx, &expected.source_id)?;
+        if current.as_ref() != Some(expected)
+            || !expected.available
+            || source.kind != "mediaStore"
+            || source.availability != "available"
+            || source.generation != generation.to_string()
+        {
+            return Ok(false);
+        }
+        tx.execute(
+            "UPDATE assets SET size=?2,modified_ms=?3 WHERE id=?1",
+            params![expected.id, size, observed.modified_ms],
+        )?;
+        tx.execute(
+            "UPDATE tracks SET metadata_stale=1 WHERE asset_id=?1",
+            [&expected.id],
+        )?;
+        tx.execute(
+            "DELETE FROM original_assets WHERE asset_id=?1",
+            [&expected.id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn record_original(
         &mut self,
         expected: &Asset,
@@ -51,6 +98,101 @@ impl Library {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn media_refresh_checks_scope_snapshot_and_generation_and_invalidates_evidence() {
+        for kind in ["mediaStore", "directory"] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut library = Library::open(dir.path().join("library.db")).unwrap();
+            let source = library.register_source("Original", kind, "grant").unwrap();
+            library
+                .set_source_availability(&source.id, 0, "available")
+                .unwrap();
+            let generation = library.start_scan(&source.id).unwrap();
+            let before = Observation {
+                locator: "content://media/external_primary/audio/media/1".into(),
+                size: 123,
+                modified_ms: Some(1000),
+            };
+            library
+                .commit_batch(&source.id, generation, 0, vec![before.clone()], true)
+                .unwrap();
+            let asset = library
+                .asset_by_locator(&source.id, &before.locator)
+                .unwrap();
+            assert!(
+                library
+                    .record_original(&asset, &before.locator, 123, 1000)
+                    .unwrap()
+            );
+            let after = Observation {
+                size: 456,
+                modified_ms: Some(2000),
+                ..before.clone()
+            };
+            assert!(
+                !library
+                    .refresh_media_observation(&asset, generation + 1, &after)
+                    .unwrap()
+            );
+            let mut stale = asset.clone();
+            stale.metadata_revision += 1;
+            assert!(
+                !library
+                    .refresh_media_observation(&stale, generation, &after)
+                    .unwrap()
+            );
+            let wrong = Observation {
+                locator: "content://media/external_primary/audio/media/2".into(),
+                ..after.clone()
+            };
+            assert!(
+                library
+                    .refresh_media_observation(&asset, generation, &wrong)
+                    .is_err()
+            );
+            assert_eq!(library.asset(&asset.id).unwrap(), asset);
+            assert_eq!(
+                library
+                    .refresh_media_observation(&asset, generation, &after)
+                    .unwrap(),
+                kind == "mediaStore"
+            );
+            let refreshed = library.asset(&asset.id).unwrap();
+            assert_eq!(
+                refreshed.observed,
+                if kind == "mediaStore" {
+                    after.clone()
+                } else {
+                    before
+                }
+            );
+            let evidence: i64 = library
+                .db
+                .query_row(
+                    "SELECT COUNT(*) FROM original_assets WHERE asset_id=?1",
+                    [&asset.id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(evidence, if kind == "mediaStore" { 0 } else { 1 });
+            library
+                .set_source_availability(&source.id, generation, "offline")
+                .unwrap();
+            let epoch = library
+                .source(&source.id)
+                .unwrap()
+                .generation
+                .parse()
+                .unwrap();
+            assert!(
+                !library
+                    .refresh_media_observation(&refreshed, epoch, &after)
+                    .unwrap()
+            );
+            assert_eq!(library.asset(&asset.id).unwrap(), refreshed);
+        }
+    }
 
     #[test]
     fn v12_upgrade_preserves_records_and_rolls_back_schema_conflicts() {

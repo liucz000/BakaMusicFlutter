@@ -40,6 +40,34 @@ play them, and rescan without losing collections. It does not expand P0.
 
 ## Boundaries and limitations
 
+### Stale provider snapshots (2026-11-24)
+
+Opening an indexed MediaStore original now recovers a stale cursor size or
+second-precision modification time using the OS-authorized descriptor. Rust
+probes the audio and requires identical full `fstat` snapshots before and after
+the probe, then reconciles that one observation in a transaction guarded by the
+asset snapshot, source generation and availability. Asset/track IDs, favorites,
+playlists and scan checkpoints are retained. Old parsed metadata is marked stale
+and old original-correspondence evidence is removed before tags are read again.
+No filename matching, URI-to-path inference, music copies or full-library retry
+is involved. SAF/directory bindings retain their existing snapshot checks.
+
+Missing/unreadable resources, invalid audio and files changing during a bound
+read still fail. This repairs indexed originals; it does not make unindexed OS
+rows appear or change the existing explicit filesystem-scan fallback. Host
+regressions cover stale size/time, both reported filename shapes, stable user
+collections and rejection after a subsequent file change. Device playback of the
+two unchanged supplied samples succeeded before this fix; that is not device
+proof of stale-index recovery. Updated-binary device recovery remains pending.
+
+Validation for this commit: `cargo test -p baka-local-library --lib` passed
+92 tests (one manual timing test ignored); `cargo test -p baka-ffi
+local_library:: --lib` passed 67 tests. Pre-fix sample playback was observed on
+Android 17 with app version 0.5.0, preserving the original names and observing
+`PLAYING` with an advancing position for each file. Both provider snapshots
+matched the originals on this device, so the reported stale-index state was
+reproduced in host tests rather than on the connected device.
+
 The system audio index is not a complete filesystem enumeration: unindexed
 formats, `.nomedia` directories and files the OS does not expose as audio may be
 absent. The explicit original-file fallback exists for that reason. System
