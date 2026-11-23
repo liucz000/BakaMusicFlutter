@@ -946,9 +946,10 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
         ),
       );
       await tester.pumpAndSettle();
-      await waitForHome(tester, find.text('随时，听点喜欢的。'));
+      await waitForHome(tester, find.text('从曲库开始'));
       expect(find.text('浏览曲库'), findsOneWidget);
-      expect(find.text('添加音乐目录'), findsOneWidget);
+      expect(find.text('添加音乐目录'), findsNothing);
+      expect(find.text('曲库一瞥'), findsNothing);
       expect(find.text('Home song'), findsOneWidget);
       expect(opens, 0);
       expect(plays, 0);
@@ -957,8 +958,8 @@ getLyric:async(track)=>({rawLrc:track.lyric??Array.from({length:60},(_,i)=>
       expect(opens, 1);
       expect(plays, 0);
       expect(additions, 0);
-      await tester.tap(find.text('搜索本地曲库'));
-      expect(searches, 1);
+      expect(find.text('搜索本地曲库'), findsNothing);
+      expect(searches, 0);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

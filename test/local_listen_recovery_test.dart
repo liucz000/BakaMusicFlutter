@@ -248,8 +248,8 @@ void main() {
       );
   Finder playButton() => find
       .descendant(
-        of: find.byType(LocalListenPage),
-        matching: find.byTooltip('播放'),
+        of: find.byKey(const ValueKey('local-home-playback-control')),
+        matching: find.byType(Icon),
       )
       .first;
   const failure = '本地播放失败，请检查来源或重新扫描。';
