@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:baka_music/data/model/models.dart';
 import 'package:baka_music/features/settings/workspace_preferences.dart';
+import 'package:baka_music/features/local_music/local_settings_page.dart';
 import 'package:baka_music/l10n/strings.dart';
 import 'package:baka_music/services/player_service.dart';
 import 'package:baka_music/services/workspace_runtime.dart';
@@ -15,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'workspace_service_test.dart' show NativeWorkspaceFixture;
 
@@ -51,6 +53,65 @@ void main() {
       image.dispose();
     }
   }
+
+  testWidgets('local settings keep workspace options side by side at 320px', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final native = NativeWorkspaceFixture();
+      final policy = WorkspaceService(
+        invoke: (command) async => native.call(command),
+        read: () async => null,
+        write: (_) async {},
+      );
+      await policy.restore();
+      final runtime = WorkspaceRuntime(policy: policy, onlineSteps: []);
+      final player = _Player();
+      final downloads = ValueNotifier(0);
+      try {
+        await runtime.unlock(confirmed: true);
+        await tester.pumpWidget(
+          MiuixSystemTheme(
+            child: MaterialApp(
+              home: WorkspaceControlsScope(
+                runtime: runtime,
+                player: player,
+                activeDownloads: downloads,
+                child: const LocalSettingsPage(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final mode in WorkspaceMode.values) {
+          await runtime.switchMode(mode);
+          await tester.pumpAndSettle();
+          final local = tester.getRect(
+            find.byKey(const ValueKey('workspace-option-local')),
+          );
+          final online = tester.getRect(
+            find.byKey(const ValueKey('workspace-option-online')),
+          );
+          expect(local.top, online.top);
+          expect(local.width, online.width);
+          expect(local.right, lessThan(online.left));
+          expect(tester.takeException(), isNull);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await runtime.close();
+        runtime.dispose();
+        policy.dispose();
+        native.dispose();
+        player.currentTrack.dispose();
+        downloads.dispose();
+      }
+    });
+  });
 
   for (final fail in [false, true]) {
     testWidgets(

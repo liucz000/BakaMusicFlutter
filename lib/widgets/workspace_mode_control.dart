@@ -101,7 +101,7 @@ class _WorkspaceModeControlState extends State<WorkspaceModeControl> {
               builder: (context, constraints) {
                 final stacked =
                     constraints.maxWidth <
-                    280 * MediaQuery.textScalerOf(context).scale(1);
+                    240 * MediaQuery.textScalerOf(context).scale(1);
                 final choices = [
                   for (final mode in WorkspaceMode.values)
                     _WorkspaceOption(

@@ -1,4 +1,6 @@
 import 'package:baka_music/features/settings/about_page.dart';
+import 'package:baka_music/features/settings/appearance_preferences.dart';
+import 'package:baka_music/features/settings/workspace_preferences.dart';
 import 'package:baka_music/features/settings/language_preference.dart';
 import 'package:baka_music/features/local_music/local_workspace_shell.dart';
 import 'package:baka_music/features/local_music/local_settings_page.dart';
@@ -450,8 +452,22 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('曲库与文件'), findsNothing);
-      // Earlier sections can put appearance outside the ListView's lazy build
-      // range. Reach the language row before checking its card ancestry.
+      final settingsList = tester.widget<ListView>(
+        find
+            .descendant(
+              of: find.byType(LocalSettingsPage),
+              matching: find.byType(ListView),
+            )
+            .first,
+      );
+      final sections =
+          (settingsList.childrenDelegate as SliverChildListDelegate).children;
+      expect(sections[0], isA<WorkspacePreferences>());
+      expect(sections[1], isA<MiuixSmallTitle>());
+      expect(sections[2], isA<AppearancePreferences>());
+      final listInsets = settingsList.padding! as EdgeInsets;
+      expect(listInsets.left, 16);
+      expect(listInsets.right, 16);
       await tester.scrollUntilVisible(
         find.byType(LanguagePreference),
         150,

@@ -45,9 +45,18 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
     content: (padding) => AdaptivePageBody(
       padding: padding,
       builder: (context, insets) => ListView(
-        padding: insets + const EdgeInsets.fromLTRB(16, 0, 16, 32),
+        padding: insets + const EdgeInsets.only(bottom: 32),
         children: [
           const WorkspacePreferences(),
+          MiuixSmallTitle(tr('外观')),
+          AppearancePreferences(onError: () => setState(() => _failed = true)),
+          if (_failed)
+            BakaCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(tr('外观设置保存失败')),
+              ),
+            ),
           if (BackgroundPlayback.supported ||
               PlayerScreenAwakeSettings.supported ||
               PlayerStatusBarSettings.supported ||
@@ -65,9 +74,11 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
                         setState(() => _playbackError = message),
                   ),
                   if (HpxSettings.supported)
-                    HpxPreferences(onError: (message) {
-                      if (mounted) setState(() => _playbackError = message);
-                    }),
+                    HpxPreferences(
+                      onError: (message) {
+                        if (mounted) setState(() => _playbackError = message);
+                      },
+                    ),
                   if (BluetoothLyricService.supported)
                     BluetoothLyricPreference(
                       enabled: BluetoothLyricService.instance.enabled,
@@ -112,15 +123,6 @@ class _LocalSettingsPageState extends State<LocalSettingsPage> {
             MiuixSmallTitle(tr('桌面歌词')),
             const DesktopLyricPreferences(),
           ],
-          MiuixSmallTitle(tr('外观')),
-          AppearancePreferences(onError: () => setState(() => _failed = true)),
-          if (_failed)
-            BakaCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(tr('外观设置保存失败')),
-              ),
-            ),
           const SizedBox(height: 16),
           MiuixSmallTitle(tr('关于')),
           BakaCard(
